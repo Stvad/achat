@@ -62,7 +62,7 @@ const Video = ({message}: {message: Message}) => {
   return <button className="file" onClick={() => setWanted(true)} disabled={wanted}>{wanted ? 'Loading…' : `Play ${message.body}`}</button>
 }
 
-const SPEEDS = [1, 1.25, 1.5, 2]
+const SPEEDS = [1, 1.25, 1.5, 2, 2.5, 3]
 const SPEED_KEY = 'achat.playback-speed'
 
 const Audio = ({message}: {message: Message}) => {
