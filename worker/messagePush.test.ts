@@ -50,7 +50,7 @@ beforeEach(async () => {
   stored = new Map()
   server = new Map()
   const registration = {pushManager, active: {postMessage: () => {}}}
-  vi.stubGlobal('localStorage', {getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value)})
+  vi.stubGlobal('localStorage', {getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)})
   vi.stubGlobal('window', {PushManager: class {}, Notification: class {}})
   vi.stubGlobal('matchMedia', () => ({matches: false}))
   vi.stubGlobal('Notification', {
@@ -59,7 +59,7 @@ beforeEach(async () => {
   })
   vi.stubGlobal('navigator', {
     userAgent: 'Android', platform: 'Linux', maxTouchPoints: 5, onLine: true,
-    serviceWorker: {ready: Promise.resolve(registration), getRegistration: async () => registration},
+    serviceWorker: {ready: Promise.resolve(registration), getRegistration: async () => ({...registration, getNotifications: async () => []})},
   })
   vi.stubGlobal('fetch', async (path: string) => Response.json(path === '/push/key' ? {publicKey: 'public'} : {endsAt: Date.now() + 1e9}))
   await openApp()
@@ -88,6 +88,27 @@ describe('message notifications', () => {
     await startAndSettle()
     expect([made, server.size]).toEqual([0, 0])
     expect(messages.messagePushState()).toEqual({kind: 'off', asked: true})
+  })
+
+  it('ends the subscription at sign-out even if the server never hears of it', async () => {
+    const deleted: string[] = []
+    vi.stubGlobal('caches', {delete: async (name: string) => deleted.push(name)})
+    await messages.turnOnMessagePush(registrar)
+    await messages.forgetNotifications()
+    expect(subscription).toBeNull()
+    expect(server.size, 'the server was not told').toBe(1)
+    expect(deleted).toEqual(['achat-room-names-v1'])
+    expect(messages.messagePushState(), 'the next account is asked again').toEqual({kind: 'off', asked: false})
+    await startAndSettle()
+    expect(made, 'and nothing comes back by itself').toBe(1)
+  })
+
+  it('leaves the delivery test its subscription at sign-out', async () => {
+    vi.stubGlobal('caches', {delete: async () => true})
+    await messages.turnOnMessagePush(registrar)
+    await test.turnOn('Phone')
+    await messages.forgetNotifications()
+    expect(subscription).toEqual({key: 'key1'})
   })
 
   it('says so when the person refuses permission', async () => {
