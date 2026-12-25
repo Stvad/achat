@@ -1,6 +1,6 @@
 # 4. Which engine: matrix-js-sdk or Sable's Rust core
 
-2026-12-26. **Open.** Recommendation: move to Sable's core, with our own interface. An earlier version of this page recommended staying, partly because of a mistake about unknown message types, corrected below.
+2026-12-26. **Accepted:** move to Sable's core, with our own interface (option 2). Built on the branch `rust-engine`; the live app stays on matrix-js-sdk until the new one has been tried on real phones.
 
 ## What was tried
 
