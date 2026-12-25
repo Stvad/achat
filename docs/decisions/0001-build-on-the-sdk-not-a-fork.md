@@ -1,6 +1,6 @@
 # 1. Build on matrix-js-sdk instead of forking a client
 
-2026-12-25. Accepted for step 1; worth revisiting before step 2 gets far.
+2026-12-25. Accepted for step 1. Revisited the next day: see decision 4.
 
 ## Choice
 
@@ -13,7 +13,7 @@ Sizes are non-test TypeScript, measured at each project's current head.
 | | Lines | For | Against |
 |---|---|---|---|
 | **Element Web** | 283k | Complete | Too big to reshape by asking, and it's being moved to a new engine right now |
-| **Sable** (rewrite) | 81k, plus a Rust core | The best mobile client of the three: Android and iOS wrappers, push, voice, tests | Svelte and Rust, so nothing from Knowledge Medium carries over; not built for runtime changes |
+| **Sable** (rewrite) | 81k, plus 127k of Svelte and about 185k of Rust | The best mobile client of the three: Android and iOS wrappers, push, voice, tests | Svelte and Rust, so Knowledge Medium's facet files carry over but none of its React code does; not built for runtime changes |
 | **Cinny** | 96k | Same stack as ours (React, Vite, js-sdk), pleasant | No push, no voice recording, no tests; extension points would have to be cut into existing components |
 
 All three are AGPL. Knowledge Medium's facet code is under the Elastic License, so combining them means relicensing that code.
