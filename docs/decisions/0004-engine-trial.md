@@ -1,6 +1,6 @@
 # 4. Which engine: matrix-js-sdk or Sable's Rust core
 
-2026-12-26. **Open.** Recommendation: stay on matrix-js-sdk for now.
+2026-12-26. **Open.** Recommendation: move to Sable's core, with our own interface. An earlier version of this page recommended staying, partly because of a mistake about unknown message types, corrected below.
 
 ## What was tried
 
@@ -21,16 +21,27 @@ Not measured: matrix.org, where preparing the first sync is probably most of the
 ## Changing it
 
 - Adding a method to the Rust core took about ten lines and a two-minute rebuild.
-- From JavaScript, Sable's core can send, encrypt and read back an event type it doesn't know. Its live timeline leaves such messages out, even with hidden events on, so a plugin's own message type would need a Rust change to appear in a conversation. Unknown room state does appear.
+- From JavaScript, Sable's core can send, encrypt and read event types it doesn't know. With `hidden_events` on, it also delivers them live and decrypted, but in a separate `aggregations` list, so the interface has to place them in the conversation by time. The first test looked only at the main list and wrongly concluded that they were dropped.
 - With matrix-js-sdk everything but the cryptography is JavaScript, so plugins could reach all of it.
 
-## Why stay
+## The options
 
-The slowness that prompted this is mostly fixed, and the JavaScript engine is the one that can be changed at runtime, which is the point of the project. One person writes nearly all of Sable's core, so adopting it means being ready to own it.
+1. **Stay on matrix-js-sdk.** Still actively maintained, but Element pays for it and is moving Element Web to the Rust SDK. No date, and nothing said about what follows for the JavaScript one.
+2. **Sable's core, our interface.** Threads, search, unread counts, drafts and more already exist. One person writes nearly all of it, so expect to own a fork. AGPL: whoever gets the app can ask for its source.
+3. **The official Rust SDK with Element's own bindings,** as in their Aurora experiment. A company behind it and less code to own, but it calls itself highly experimental, and we'd build much of what Sable's core adds.
 
-## What would change this
+## Why move, and why now
 
-- The first load on matrix.org still being painful, with nobody willing to wait it out once per device.
-- Needing threads, search and accurate unread counts, and finding that building them costs more than owning a Rust fork.
+It is where the ecosystem is going, and there's little to migrate yet: one user, and a small interface. Moving means signing in again on every device.
+
+What it costs: a bigger download, slower unlocking, and a Rust toolchain for changes to the engine.
+
+## How the layers would work
+
+The SDK and Sable's code are compiled into one file, and TypeScript reaches only what that file exposes. Two engines can't run side by side on one account's keys. So when something is too rigid, in this order:
+
+1. Build it in TypeScript from the general calls: raw events, room state, account data, sending any event type.
+2. If a general call is missing, add one in a crate of our own, compiled in beside Sable's.
+3. Change Sable's code in our fork only when neither works, and send general fixes back.
 
 `src/chat/api.ts` stays the only thing the interface depends on, so the engine underneath can still be replaced.
