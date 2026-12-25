@@ -4,6 +4,7 @@ import {
 } from 'matrix-js-sdk'
 import {CryptoEvent, EventShieldColour, EventShieldReason, type EventEncryptionInfo} from 'matrix-js-sdk/lib/crypto-api'
 import type {RoomMessageEventContent} from 'matrix-js-sdk/lib/types'
+import {fetchRoomKeys} from '@/matrix/encryption'
 import {downloadMedia, encryptAttachment} from '@/matrix/media'
 import type {ChatApi, Message, Reaction, RoomSummary} from './api'
 import {createReuser} from './reuse'
@@ -87,6 +88,7 @@ const msgtypeFor = (mime: string) =>
   mime.startsWith('image/') ? MsgType.Image : mime.startsWith('audio/') ? MsgType.Audio : mime.startsWith('video/') ? MsgType.Video : MsgType.File
 
 const NOTIFY_MS = 200
+const KEY_RETRY_MS = 30_000
 
 export const createMatrixChat = (client: MatrixClient): ChatApi & {dispose(): void} => {
   const me = client.getSafeUserId()
@@ -112,6 +114,16 @@ export const createMatrixChat = (client: MatrixClient): ChatApi & {dispose(): vo
     MatrixEventEvent.Decrypted, MatrixEventEvent.Replaced,
   ] as const
   clientEvents.forEach(event => client.on(event, changed))
+
+  const keysAsked = new Set<string>()
+  /** Once per room: what the backup didn't have, asking again won't bring. */
+  const askForMissingKeys = (room: Room) => {
+    const {roomId} = room
+    if (keysAsked.has(roomId) || !room.getLiveTimeline().getEvents().some(event => event.isDecryptionFailure())) return
+    keysAsked.add(roomId)
+    const askAgain = () => keysAsked.delete(roomId)
+    void fetchRoomKeys(client, roomId).then(done => done || askAgain(), () => setTimeout(askAgain, KEY_RETRY_MS))
+  }
 
   const requireRoom = (roomId: string): Room => {
     const room = client.getRoom(roomId)
@@ -206,6 +218,7 @@ export const createMatrixChat = (client: MatrixClient): ChatApi & {dispose(): vo
     messages: roomId => {
       const room = client.getRoom(roomId)
       if (!room) return []
+      askForMissingKeys(room)
       const reuse = reuseMessages.get(roomId) ?? createReuser<Message>()
       reuseMessages.set(roomId, reuse)
       return reuse(visibleMessages(room))

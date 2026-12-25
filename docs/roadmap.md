@@ -45,6 +45,8 @@ Afterwards, delete the test: `worker/deliveryTest.ts`, its tables and routes, `s
 
 In rough order: replies, sending reactions, editing and deleting, voice recording, threads, verifying by comparing emoji, formatted text, search, room and member management. Calls only if someone misses them.
 
+Own homeserver: staying on matrix.org for now (decided 2026-12-26). Decide again before inviting friends, because accounts can't move between servers and a server's name can never change.
+
 Open question: speed with a large account. The app uses classic sync, which downloads every room before showing any. matrix.org also offers sliding sync, which doesn't. Measure with a real account before deciding. Images also download at full size, only when near the screen; thumbnails are the next step if rooms full of photos feel heavy.
 
 ## 3. Changing it from inside

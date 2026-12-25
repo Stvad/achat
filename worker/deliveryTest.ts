@@ -53,13 +53,13 @@ export const subscribe = async (db: Database, body: Body, appOrigin: string, now
   if (!isId(deviceId) || !label || !target) return refuse(400, 'That isn’t a valid device name and subscription.')
 
   const known = await findDevice(db, deviceId)
-  if (!known) {
+  const running = !!known && known.stopped_at === null && known.ends_at > now
+  if (!running) {
     // Anyone who finds the address can enrol, so old and abandoned devices must not hold a place.
     const row = await db.prepare('SELECT COUNT(*) AS devices FROM push_test_devices WHERE stopped_at IS NULL AND dead_at IS NULL AND ends_at > ?')
       .bind(now).first<{devices: number}>()
     if (row!.devices >= MAX_DEVICES) return refuse(409, 'The test already has all the devices it can take.')
   }
-  const running = !!known && known.stopped_at === null && known.ends_at > now
   if (running && known.dead_at !== null && known.endpoint === target.endpoint) return refuse(410, 'That subscription no longer works.')
   if (running && known.dead_at === null && known.endpoint !== target.endpoint) await recordLoss(db, deviceId, 'replaced', now)
 
