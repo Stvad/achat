@@ -22,5 +22,5 @@ export default defineConfig({
   // The crypto package finds its .wasm through import.meta.url, which pre-bundling breaks.
   optimizeDeps: {exclude: ['@matrix-org/matrix-sdk-crypto-wasm']},
   build: {target: 'es2023', chunkSizeWarningLimit: 2000},
-  test: {environment: 'happy-dom', include: ['src/**/*.test.{ts,tsx}']},
+  test: {environment: 'happy-dom', include: ['{src,worker,scripts}/**/*.test.{ts,tsx,mjs}']},
 })

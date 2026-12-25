@@ -1,7 +1,8 @@
 node_modules/
 dist/
 .wrangler/
-.local/
+.local
 .DS_Store
 .env*
 .dev.vars
+.vapid-private-key
