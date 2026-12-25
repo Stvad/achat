@@ -9,7 +9,7 @@ const only = (allowed, message) => ({
 })
 
 export default tseslint.config(
-  {ignores: ['dist/**', '.local/**', '.wrangler/**', '.claude/**', 'src/facets/**']},
+  {ignores: ['dist/**', '.local/**', '.wrangler/**', '.claude/**', 'src/facets/**', 'src/engine/generated/**']},
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -28,7 +28,7 @@ export default tseslint.config(
   {files: ['**/*.{js,mjs}'], languageOptions: {globals: {...globals.node, ...globals.browser}}},
   {files: ['public/sw.js'], languageOptions: {globals: globals.serviceworker}},
 
-  // The dependency arrow: matrix → chat → app → features. See docs/architecture.md.
+  // The dependency arrow: engine → chat → app → features. See docs/architecture.md.
   {
     // Features are written against the same surface extensions will get. If one needs
     // something that isn't here, add it to the chat API or an extension point.
@@ -45,13 +45,13 @@ export default tseslint.config(
     rules: only('^(?!\\./(database|deliveryTest|matrixPush|webpush|pushSubscription)(\\.ts)?$)', 'Push code may use only the platform and other push code.'),
   },
   {
-    files: ['src/chat/**/*.ts', 'src/matrix/**/*.ts'],
-    rules: only('^(@/app/|@/features|\\.\\./app|\\.\\./features)', 'The Matrix and chat layers must not know about the UI.'),
+    files: ['src/chat/**/*.ts', 'src/engine/**/*.ts'],
+    rules: only('^(@/app/|@/features|\\.\\./app|\\.\\./features)', 'The engine and chat layers must not know about the UI.'),
   },
   {
     // App.tsx is the composition root: the one place that sees every layer.
     files: ['src/app/**/*.{ts,tsx}'],
     ignores: ['src/app/App.tsx', 'src/app/*.test.tsx'],
-    rules: only('^(@/features|matrix-js-sdk)', 'The app shell reaches Matrix through @/chat/api and features through facets.'),
+    rules: only('^(@/features|@/engine/generated)', 'The app shell reaches the engine through @/chat/api and features through facets.'),
   },
 )

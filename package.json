@@ -19,7 +19,6 @@
     "deploy": "node scripts/deploy.mjs"
   },
   "dependencies": {
-    "matrix-js-sdk": "45.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -33,6 +32,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
     "happy-dom": "^21.0.4",
+    "matrix-js-sdk": "45.4.0",
     "playwright": "1.64.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.76.0",

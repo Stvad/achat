@@ -1,22 +1,22 @@
 import {useEffect, useState, type FormEvent} from 'react'
-import {unlockWithRecoveryKey, watchEncryptionStatus, type EncryptionStatus} from '@/matrix/encryption'
-import type {Connection} from '@/matrix/client'
+import type {Engine} from '@/engine/engine'
+import {unlockWithRecoveryKey, watchEncryptionStatus, type EncryptionStatus} from '@/engine/recovery'
 
-export const RecoveryBanner = ({connection: {client, recoveryKeys}}: {connection: Connection}) => {
+export const RecoveryBanner = ({engine}: {engine: Engine}) => {
   const [status, setStatus] = useState<EncryptionStatus | null>(null)
   const [open, setOpen] = useState(false)
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => watchEncryptionStatus(client, setStatus), [client])
+  useEffect(() => watchEncryptionStatus(engine, setStatus), [engine])
 
   const unlock = async (event: FormEvent) => {
     event.preventDefault()
     setBusy(true)
     setError('')
     try {
-      await unlockWithRecoveryKey(client, recoveryKeys, key)
+      await unlockWithRecoveryKey(engine, key)
       setKey('')
       setOpen(false)
     } catch (e) {

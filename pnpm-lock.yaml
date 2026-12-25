@@ -166,9 +166,6 @@ importers:
 
   .:
     dependencies:
-      matrix-js-sdk:
-        specifier: 45.4.0
-        version: 45.4.0
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -203,6 +200,9 @@ importers:
       happy-dom:
         specifier: ^21.0.4
         version: 21.0.4
+      matrix-js-sdk:
+        specifier: 45.4.0
+        version: 45.4.0
       playwright:
         specifier: 1.64.0
         version: 1.64.0

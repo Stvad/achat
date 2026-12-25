@@ -1,0 +1,92 @@
+import {createRpc, type CoreEvent, type Rpc, type RpcError} from './generated/protocol'
+import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
+
+/** The engine refused or failed. `code` is one of its documented reasons. */
+export class EngineError extends Error {
+  readonly code: string
+
+  constructor(method: string, reason: string) {
+    let detail: Partial<RpcError> = {}
+    try {
+      detail = JSON.parse(reason) as RpcError
+    } catch {
+      // Not one of its own errors, for example a failed download.
+    }
+    const frames = detail.report?.frames.map(frame => frame.message).join(': ')
+    super(`${method}: ${frames || detail.code || reason}`)
+    this.code = detail.code ?? 'failed'
+  }
+}
+
+export interface Engine {
+  /** Every call the engine offers, typed. */
+  rpc: Rpc
+  media(source: string): Promise<Uint8Array<ArrayBuffer>>
+  sendAttachment(details: AttachmentDetails, bytes: Uint8Array<ArrayBuffer>): Promise<void>
+  onEvent(listener: (event: CoreEvent) => void): () => void
+  /** Calls back once if the engine crashes. It can't be used after that. */
+  onCrash(listener: (message: string) => void): () => void
+  /** Finishes writing, then ends the engine. Another one must not start before this resolves. */
+  stop(): Promise<void>
+}
+
+const STOP_MS = 5000
+
+export const startEngine = (): Engine => {
+  const worker = new Worker(new URL('./worker.ts', import.meta.url), {type: 'module'})
+  const waiting = new Map<number, {method: string; resolve: (value: unknown) => void; reject: (error: Error) => void}>()
+  const eventListeners = new Set<(event: CoreEvent) => void>()
+  const crashListeners = new Set<(message: string) => void>()
+  let lastId = 0
+  let ended: string | null = null
+
+  const end = (reason: string) => {
+    if (ended) return
+    ended = reason
+    worker.terminate()
+    waiting.forEach(({method, reject}) => reject(new EngineError(method, reason)))
+    waiting.clear()
+  }
+  const crash = (message: string) => {
+    if (ended) return
+    end(message)
+    crashListeners.forEach(listener => listener(message))
+  }
+
+  worker.onerror = event => crash(event.message || 'The engine stopped unexpectedly.')
+  worker.onmessage = ({data}: MessageEvent<EngineReply>) => {
+    if ('events' in data) return data.events.forEach(event => eventListeners.forEach(listener => listener(event)))
+    if ('crashed' in data) return crash(data.crashed)
+    if ('log' in data) return console.warn(data.log)
+    const call = waiting.get(data.id)
+    waiting.delete(data.id)
+    if ('error' in data) call?.reject(new EngineError(call.method, data.error))
+    else call?.resolve(data.value)
+  }
+
+  const ask = <T>(method: string, request: EngineRequest, transfer: Transferable[] = []): Promise<T> =>
+    new Promise((resolve, reject) => {
+      if (ended) return reject(new EngineError(method, ended))
+      const id = ++lastId
+      waiting.set(id, {method, resolve: resolve as (value: unknown) => void, reject})
+      worker.postMessage({id, request}, transfer)
+    })
+
+  const listen = <T>(listeners: Set<T>, listener: T) => {
+    listeners.add(listener)
+    return () => void listeners.delete(listener)
+  }
+
+  return {
+    rpc: createRpc((method: string, params: unknown) => ask(method, {kind: 'call', method, params})),
+    media: source => ask('media', {kind: 'media', source}),
+    sendAttachment: (details, bytes) => ask('attachment', {kind: 'attachment', details, bytes}, [bytes.buffer]),
+    onEvent: listener => listen(eventListeners, listener),
+    onCrash: listener => listen(crashListeners, listener),
+    stop: async () => {
+      if (ended) return
+      await Promise.race([ask('shutdown', {kind: 'shutdown'}), new Promise(resolve => setTimeout(resolve, STOP_MS))]).catch(() => {})
+      end('The engine was stopped.')
+    },
+  }
+}

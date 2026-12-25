@@ -1,7 +1,7 @@
 import {createRoot} from 'react-dom/client'
 import {App} from '@/app/App'
 import {followNotificationTaps} from '@/app/route'
-import {parseOAuthCallback} from '@/matrix/auth'
+import {parseOAuthCallback} from '@/engine/oauth'
 import './styles.css'
 
 const callback = parseOAuthCallback(location.hash)

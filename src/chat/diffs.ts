@@ -1,0 +1,20 @@
+import type {VectorDiff} from '@/engine/generated/protocol'
+
+/** Applies the engine's changes to a list it sent earlier, in place. */
+export const applyDiffs = <T>(list: T[], diffs: readonly VectorDiff<T>[]): void => {
+  for (const diff of diffs) {
+    switch (diff.op) {
+      case 'append': list.push(...diff.values); break
+      case 'clear': list.length = 0; break
+      case 'push_front': list.unshift(diff.value); break
+      case 'push_back': list.push(diff.value); break
+      case 'pop_front': list.shift(); break
+      case 'pop_back': list.pop(); break
+      case 'insert': list.splice(diff.index, 0, diff.value); break
+      case 'set': list[diff.index] = diff.value; break
+      case 'remove': list.splice(diff.index, 1); break
+      case 'truncate': list.length = diff.length; break
+      case 'reset': list.splice(0, list.length, ...diff.values); break
+    }
+  }
+}

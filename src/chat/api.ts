@@ -1,7 +1,7 @@
 /**
  * The chat domain: what every part of achat above the Matrix layer talks to.
  *
- * Features use only this, never matrix-js-sdk or the session. That is deliberate: it's the
+ * Features use only this, never the engine or the session. That is deliberate: it's the
  * vocabulary extensions (and the agents that write them) will build with, and it is where
  * a room-by-room permission check can sit once extensions aren't all our own code.
  */
@@ -28,7 +28,7 @@ export interface Message {
   senderName: string
   mine: boolean
   sentAt: number
-  /** Matrix msgtype (`m.text`, `m.image`, `m.audio`…), `m.sticker`, or `undecryptable`. */
+  /** Matrix msgtype (`m.text`, `m.image`, `m.audio`…), `m.sticker`, `gallery` or `undecryptable`. */
   kind: string
   body: string
   edited: boolean
@@ -37,7 +37,7 @@ export interface Message {
   /** Why the shown content may not be what the sender wrote. The shell displays this, not
    *  renderers, so a custom one can't hide it. A `sign` is a small mark that explains itself. */
   trustIssue: {text: string; level: 'warning' | 'note' | 'sign'} | null
-  /** Raw event content, for renderers of kinds the core doesn't model. Written by the sender: don't trust it. */
+  /** What the engine knows about it beyond this; its shape depends on `kind`. Written by the sender: don't trust it. */
   content: Readonly<Record<string, unknown>>
 }
 
@@ -46,6 +46,8 @@ export interface ChatApi {
   subscribe(listener: () => void): () => void
   /** Goes up on every change; pairs with `subscribe` for useSyncExternalStore. */
   version(): number
+  /** False until there's something to show, or it's known that there won't be. */
+  ready(): boolean
   rooms(): readonly RoomSummary[]
   room(roomId: string): RoomSummary | null
   messages(roomId: string): readonly Message[]

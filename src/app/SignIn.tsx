@@ -1,8 +1,14 @@
 import {useState, type FormEvent} from 'react'
-import {beginOAuth, discoverSignIn, signInWithPassword, type SignInMethod} from '@/matrix/auth'
-import type {Session} from '@/matrix/session'
+import {discoverSignIn, type SignInMethod} from '@/engine/homeserver'
+import {beginOAuth} from '@/engine/oauth'
 
-export const SignIn = ({initialError, onSession}: {initialError?: string; onSession: (session: Session) => void}) => {
+export interface PasswordSignIn {
+  homeserver: string
+  user: string
+  password: string
+}
+
+export const SignIn = ({initialError, onPassword}: {initialError?: string; onPassword: (details: PasswordSignIn) => Promise<void>}) => {
   const [server, setServer] = useState('matrix.org')
   const [method, setMethod] = useState<Extract<SignInMethod, {kind: 'password'}> | null>(null)
   const [user, setUser] = useState('')
@@ -15,10 +21,10 @@ export const SignIn = ({initialError, onSession}: {initialError?: string; onSess
     setBusy(true)
     setError('')
     try {
-      if (method) return onSession(await signInWithPassword(method.homeserverUrl, user, password))
+      if (method) return await onPassword({homeserver: method.homeserver, user, password})
       const found = await discoverSignIn(server)
       if (found.kind === 'password') setMethod(found)
-      else location.assign(await beginOAuth(found))
+      else location.assign(await beginOAuth(found.homeserver, found.server))
     } catch (e) {
       setError((e as Error).message)
     }
