@@ -131,9 +131,10 @@ export const createMatrixChat = (client: MatrixClient): ChatApi & {dispose(): vo
     return rememberedEncrypted.get(room.roomId)!
   }
 
-  let shields = new WeakMap<MatrixEvent, TrustIssue>()
+  const shields = new WeakMap<MatrixEvent, {issue: TrustIssue; checkedAt: number}>()
+  let trustVersion = 0
   const trustChanged = () => {
-    shields = new WeakMap()
+    trustVersion++
     changed()
   }
   const trustEvents = [CryptoEvent.UserTrustStatusChanged, CryptoEvent.DevicesUpdated, CryptoEvent.KeysChanged] as const
@@ -143,15 +144,17 @@ export const createMatrixChat = (client: MatrixClient): ChatApi & {dispose(): vo
     const event = original.replacingEvent() ?? original // judge the version being shown
     if (!event.isEncrypted()) return isEncrypted(room) ? clearTextIssue(room, event) : null
     if (event.isDecryptionFailure() || event.isBeingDecrypted()) return null
-    if (!shields.has(event)) {
-      const cache = shields
-      cache.set(event, null)
-      void client.getCrypto()!.getEncryptionInfoForEvent(event).then(shieldIssue, () => UNCONFIRMED).then(issue => {
-        cache.set(event, issue)
-        if (issue) changed()
-      })
-    }
-    return shields.get(event) ?? null
+    const known = shields.get(event)
+    if (known?.checkedAt === trustVersion) return known.issue
+    // Keep showing the last verdict while checking again, so a warning never blinks off.
+    const verdict = {issue: known?.issue ?? null, checkedAt: trustVersion}
+    shields.set(event, verdict)
+    void client.getCrypto()!.getEncryptionInfoForEvent(event).then(shieldIssue, () => UNCONFIRMED).then(issue => {
+      const differs = issue?.text !== verdict.issue?.text || issue?.severe !== verdict.issue?.severe
+      verdict.issue = issue
+      if (differs && shields.get(event) === verdict) changed()
+    })
+    return verdict.issue
   }
 
   const visibleMessages = (room: Room): Message[] =>

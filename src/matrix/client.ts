@@ -1,4 +1,4 @@
-import {ClientEvent, createClient, IndexedDBStore, OAuth2, PendingEventOrdering, SyncState, type MatrixClient} from 'matrix-js-sdk'
+import {ClientEvent, createClient, IndexedDBStore, PendingEventOrdering, SyncState, type MatrixClient} from 'matrix-js-sdk'
 import {RecoveryKeyHolder} from './encryption'
 import {saveSession, type Session} from './session'
 
@@ -62,13 +62,8 @@ export const wipe = ({client, session}: Connection): Promise<void> => {
 
 /** Ends the session on the server where possible, then wipes this device's local data. */
 export const signOut = async (connection: Connection): Promise<void> => {
-  const {client, session} = connection
   try {
-    if (session.oauthClientId) {
-      const token = client.getRefreshToken()
-      const oauth = new OAuth2(await client.getAuthMetadata(), {clientId: session.oauthClientId})
-      if (token) await oauth.revokeToken(token, 'refresh_token')
-    } else await client.logout(true)
+    await connection.client.logout(true)
   } catch (error) {
     // Offline, or already signed out elsewhere. Local data still has to go.
     console.warn('Server sign-out failed', error)
