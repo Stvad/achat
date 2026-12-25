@@ -103,6 +103,21 @@ describe('message notifications', () => {
     expect(made, 'and nothing comes back by itself').toBe(1)
   })
 
+  it('clears local data at sign-out without waiting for a change that hangs', async () => {
+    const deleted: string[] = []
+    vi.stubGlobal('caches', {delete: async (name: string) => deleted.push(name)})
+    let finish = () => {}
+    const slow = {...registrar, register: () => new Promise<void>(resolve => { finish = resolve })}
+    const turningOn = messages.turnOnMessagePush(slow)
+    await vi.waitFor(() => expect(made).toBe(1))
+    const forgetting = messages.forgetNotifications()
+    await vi.waitFor(() => expect(deleted).toEqual(['achat-room-names-v1']))
+    finish()
+    await Promise.all([turningOn, forgetting])
+    expect(subscription).toBeNull()
+    expect(messages.messagePushState()).toEqual({kind: 'off', asked: false})
+  })
+
   it('leaves the delivery test its subscription at sign-out', async () => {
     vi.stubGlobal('caches', {delete: async () => true})
     await messages.turnOnMessagePush(registrar)

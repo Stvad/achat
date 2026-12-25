@@ -41,7 +41,7 @@ export const onSubscriptionReplaced = (listener: () => void): (() => void) => {
 }
 
 export const newSubscription = async (manager: PushManager): Promise<PushSubscription> => {
-  const response = await fetch('/push/key')
+  const response = await fetch('/push/key', {signal: AbortSignal.timeout(15_000)}) // others are waiting in `exclusively`
   if (!response.ok) throw new Error(`The server answered ${response.status}. Try again later.`)
   const {publicKey} = await response.json() as {publicKey: string}
   const subscription = await manager.subscribe({userVisibleOnly: true, applicationServerKey: publicKey})

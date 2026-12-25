@@ -130,15 +130,21 @@ export const clearReadNotifications = async (rooms: readonly {id: string; unread
 /** For signing out: nothing about this account may keep reaching the device. The server may not
  *  have heard about it, for example offline, so this ends the subscription from this side. The
  *  one case left is a device in the delivery test, which keeps the subscription until that ends. */
-export const forgetNotifications = (): Promise<void> =>
-  exclusively(async () => {
+export const forgetNotifications = async (): Promise<void> => {
+  const forget = () => {
     localStorage.removeItem(STORAGE_KEY)
     setState(readState())
-    const results = await Promise.allSettled([
-      navigator.serviceWorker?.getRegistration().then(registration => registration && releaseSubscription('messages')),
-      caches.delete(NAMES),
-      clearReadNotifications([]),
-    ])
-    const failure = results.find(result => result.status === 'rejected')
-    if (failure) throw failure.reason
-  })
+  }
+  forget()
+  const results = await Promise.allSettled([
+    caches.delete(NAMES),
+    clearReadNotifications([]),
+    // Only this waits its turn: a change still running could otherwise save its result afterwards.
+    exclusively(async () => {
+      forget()
+      if (await navigator.serviceWorker?.getRegistration()) await releaseSubscription('messages')
+    }),
+  ])
+  const failure = results.find(result => result.status === 'rejected')
+  if (failure) throw failure.reason
+}
