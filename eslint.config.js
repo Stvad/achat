@@ -1,0 +1,51 @@
+import js from '@eslint/js'
+import globals from 'globals'
+import reactHooks from 'eslint-plugin-react-hooks'
+import tseslint from 'typescript-eslint'
+import commentHygiene from './eslint-rules/comment-hygiene.js'
+
+const only = (allowed, message) => ({
+  'no-restricted-imports': ['error', {patterns: [{regex: allowed, message}]}],
+})
+
+export default tseslint.config(
+  {ignores: ['dist/**', '.local/**', '.wrangler/**', '.claude/**', 'src/facets/**']},
+  js.configs.recommended,
+  ...tseslint.configs.recommended,
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    plugins: {'react-hooks': reactHooks},
+    rules: {'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'error'},
+  },
+  {
+    plugins: {comments: commentHygiene},
+    rules: {
+      'comments/no-invisible-jsdoc': 'error',
+      'comments/no-review-provenance': 'error',
+    },
+  },
+  {files: ['eslint-rules/**'], rules: {'no-irregular-whitespace': ['error', {skipComments: true}]}},
+  {files: ['**/*.{js,mjs}'], languageOptions: {globals: {...globals.node, ...globals.browser}}},
+  {files: ['public/sw.js'], languageOptions: {globals: globals.serviceworker}},
+
+  // The dependency arrow: matrix → chat → app → features. See docs/architecture.md.
+  {
+    // Features are written against the same surface extensions will get. If one needs
+    // something that isn't here, add it to the chat API or an extension point.
+    files: ['src/features/**/*.{ts,tsx}'],
+    rules: only(
+      '^(?!react$|\\./|@/chat/api$|@/app/(context|extensionPoints)$|@/facets/)',
+      'Features may import only react, @/chat/api, @/app/context, @/app/extensionPoints and @/facets.',
+    ),
+  },
+  {
+    files: ['src/chat/**/*.ts', 'src/matrix/**/*.ts'],
+    rules: only('^(@/app/|@/features|\\.\\./app|\\.\\./features)', 'The Matrix and chat layers must not know about the UI.'),
+  },
+  {
+    // App.tsx is the composition root: the one place that sees every layer.
+    files: ['src/app/**/*.{ts,tsx}'],
+    ignores: ['src/app/App.tsx', 'src/app/*.test.tsx'],
+    rules: only('^(@/features|matrix-js-sdk)', 'The app shell reaches Matrix through @/chat/api and features through facets.'),
+  },
+)

@@ -1,0 +1,66 @@
+// A throwaway Synapse on localhost for tests: no federation, no rate limits, data in a temp
+// folder that is deleted on stop. Installed once into .local/ with uv.
+import {execFileSync, spawn} from 'node:child_process'
+import {appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs'
+import {createServer} from 'node:net'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+
+const VERSION = '1.167.1'
+const VENV = `.local/synapse-${VERSION}`
+const python = join(VENV, 'bin/python')
+
+export const freePort = () =>
+  new Promise(resolve => {
+    const server = createServer().listen(0, '127.0.0.1', () => {
+      const {port} = server.address()
+      server.close(() => resolve(port))
+    })
+  })
+
+const install = () => {
+  if (existsSync(join(VENV, 'bin/synapse_homeserver'))) return
+  execFileSync('uv', ['venv', '--quiet', '--clear', '--python', '3.12', VENV], {stdio: 'inherit'})
+  execFileSync('uv', ['pip', 'install', '--quiet', '--python', python, `matrix-synapse==${VERSION}`], {stdio: 'inherit'})
+}
+
+export const startHomeserver = async () => {
+  install()
+  const dir = mkdtempSync(join(tmpdir(), 'achat-synapse-'))
+  const port = await freePort()
+  const config = join(dir, 'homeserver.yaml')
+  const executable = join(process.cwd(), VENV, 'bin/python')
+  execFileSync(executable, ['-m', 'synapse.app.homeserver', '--server-name', 'localhost', '--config-path', config,
+    '--data-directory', dir, '--generate-config', '--report-stats', 'no'], {cwd: dir, stdio: 'pipe'})
+  const unlimited = '{per_second: 1000, burst_count: 1000}'
+  appendFileSync(config, `
+listeners: [{port: ${port}, type: http, bind_addresses: ['127.0.0.1'], resources: [{names: [client, media]}]}]
+trusted_key_servers: []
+federation_domain_whitelist: []
+enable_registration: true
+enable_registration_without_verification: true
+rc_message: ${unlimited}
+rc_registration: ${unlimited}
+rc_joins: {local: ${unlimited}}
+rc_invites: {per_room: ${unlimited}, per_user: ${unlimited}, per_issuer: ${unlimited}}
+rc_login: {address: ${unlimited}, account: ${unlimited}, failed_attempts: ${unlimited}}
+`)
+  const server = spawn(executable, ['-m', 'synapse.app.homeserver', '--config-path', config], {cwd: dir, stdio: 'pipe'})
+  let log = ''
+  server.stdout.on('data', chunk => (log += chunk))
+  server.stderr.on('data', chunk => (log += chunk))
+  const url = `http://localhost:${port}`
+  const stop = () => {
+    server.kill()
+    rmSync(dir, {recursive: true, force: true})
+  }
+  for (let i = 0; i < 120; i++) {
+    if (server.exitCode !== null) break
+    if (await fetch(`${url}/_matrix/client/versions`).then(r => r.ok, () => false)) return {url, stop}
+    await new Promise(resolve => setTimeout(resolve, 250))
+  }
+  const file = join(dir, 'homeserver.log')
+  if (existsSync(file)) log += readFileSync(file, 'utf8')
+  stop()
+  throw new Error(`Synapse didn’t start:\n${log.slice(-3000)}`)
+}

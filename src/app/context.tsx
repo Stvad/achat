@@ -1,0 +1,27 @@
+import {createContext, useContext, useMemo, useSyncExternalStore, type ReactNode} from 'react'
+import type {ChatApi} from '@/chat/api'
+import type {Facet, FacetRuntime} from '@/facets/facet.js'
+
+const Context = createContext<{chat: ChatApi; runtime: FacetRuntime} | null>(null)
+
+export const AppProvider = ({chat, runtime, children}: {chat: ChatApi; runtime: FacetRuntime; children: ReactNode}) => {
+  const value = useMemo(() => ({chat, runtime}), [chat, runtime])
+  return <Context value={value}>{children}</Context>
+}
+
+const useApp = () => {
+  const app = useContext(Context)
+  if (!app) throw new Error('Must be used inside AppProvider')
+  return app
+}
+
+export const useChat = (): ChatApi => useApp().chat
+export const useFacet = <Input, Output>(facet: Facet<Input, Output>): Output => useApp().runtime.read(facet)
+
+/** Reads from the chat and re-reads after every change. `select` must depend only on `deps`. */
+export const useChatData = <T,>(select: (chat: ChatApi) => T, deps: readonly unknown[]): T => {
+  const chat = useChat()
+  const version = useSyncExternalStore(chat.subscribe, chat.version)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => select(chat), [chat, version, ...deps])
+}

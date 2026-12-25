@@ -1,0 +1,56 @@
+/**
+ * The chat domain: what every part of achat above the Matrix layer talks to.
+ *
+ * Features use only this, never matrix-js-sdk or the session. That is deliberate: it's the
+ * vocabulary extensions (and the agents that write them) will build with, and it is where
+ * a room-by-room permission check can sit once extensions aren't all our own code.
+ */
+export interface RoomSummary {
+  id: string
+  name: string
+  encrypted: boolean
+  invited: boolean
+  unread: number
+  lastActivity: number
+  preview: string
+}
+
+export interface Reaction {
+  key: string
+  count: number
+  mine: boolean
+}
+
+export interface Message {
+  id: string
+  roomId: string
+  senderId: string
+  senderName: string
+  mine: boolean
+  sentAt: number
+  /** Matrix msgtype (`m.text`, `m.image`, `m.audio`…), `m.sticker`, or `undecryptable`. */
+  kind: string
+  body: string
+  edited: boolean
+  reactions: readonly Reaction[]
+  status: 'sent' | 'sending' | 'failed'
+  /** Raw event content, for renderers of kinds the core doesn't model. Written by the sender: don't trust it. */
+  content: Readonly<Record<string, unknown>>
+}
+
+export interface ChatApi {
+  /** Calls back after anything visible changed, at most once per frame or so. */
+  subscribe(listener: () => void): () => void
+  /** Goes up on every change; pairs with `subscribe` for useSyncExternalStore. */
+  version(): number
+  rooms(): readonly RoomSummary[]
+  room(roomId: string): RoomSummary | null
+  messages(roomId: string): readonly Message[]
+  /** Resolves to whether there may be more history before what is now loaded. */
+  loadOlder(roomId: string): Promise<boolean>
+  sendText(roomId: string, body: string): Promise<void>
+  sendFile(roomId: string, file: File): Promise<void>
+  markRead(roomId: string): Promise<void>
+  join(roomId: string): Promise<void>
+  media(message: Message): Promise<Blob>
+}

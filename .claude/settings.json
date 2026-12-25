@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && out=$(pnpm install --frozen-lockfile 2>&1) || { echo 'pnpm install FAILED: fix this before trusting any test result'; echo \"$out\" | tail -10; }",
+            "statusMessage": "Checking node_modules against the lockfile…",
+            "timeout": 300
+          }
+        ]
+      }
+    ]
+  }
+}

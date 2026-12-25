@@ -1,0 +1,11 @@
+# Resolve only versions published at least 7 days ago (minutes): most hijacked releases
+# are caught within days. Never lower this or add an exclude to get a version sooner.
+minimumReleaseAge: 10080
+
+# Report a stale node_modules instead of running a non-frozen install that rewrites the lockfile.
+verifyDepsBeforeRun: warn
+
+# Every dependency with an install script must be listed, or the install fails.
+allowBuilds:
+  esbuild: true
+  workerd: true

@@ -1,0 +1,37 @@
+working here:
+- read `docs/vision.md` and `docs/architecture.md` before designing anything. Step 3 (people reshaping the app from inside) is the reason for most of the structure.
+- give real opinions and push back. Say which claims you measured and which you reasoned.
+- keys and messages are paramount. Never let a change drop the encryption store or a session, or answer an edge case by signing someone out. Element on another device may be the only other copy.
+- never sign a development build in to a real account: use the test homeserver. Never ask for a password or recovery key.
+- nothing private in commits, docs or tests: no real names, room names, message text, Matrix ids or account ids.
+- avoid machinery for marginal cases. This is for a small group of friends, and rollouts can be coordinated.
+- fix small adjacent problems within the task and say so. Suggest larger refactorings instead of doing them unasked.
+
+inner loop:
+- one test file: `pnpm vitest run <path>`. Full gate before each commit: `pnpm check`, under a minute. Read its last line (`check: PASS` or `check: FAIL (…)`); a pipe hides the exit code.
+- browser test alone: `pnpm build && node scripts/browser-test.mjs [chromium|webkit] [--shots <dir>]`. It starts its own Matrix server and serves `dist/` with the production headers. Look at the screenshots after changing the interface.
+- `pnpm dev` takes port 5273, or `PORT`, and fails if it's taken. Don't use a server you didn't start.
+- UI checks run in headless Playwright, never in the user's browser. Playwright is pinned to a version; its browsers have to match it.
+
+code:
+- layers point one way: matrix → chat → app → features. Lint enforces it. If a feature needs something the chat API lacks, extend the API; don't import around it.
+- new behaviour goes in as a feature through a facet unless it's part of the shell. If there's no extension point for it, adding one is part of the work.
+- everything in `message.content` was written by the sender. Validate types before use, and never render it as HTML.
+- `src/facets` is copied from Knowledge Medium. Don't edit it here (`docs/architecture.md`).
+
+comments:
+- keep what an editor would act on: an invariant, or why the obvious refactor is wrong. How it was learned goes in the commit message.
+- a long comment is a symptom. Fix the code first: a named predicate, a type, a constant.
+
+testing:
+- write the test first where there's logic. Don't write tests that restate the code.
+- after adding a guard, remove it and see a named test fail. A negative test never seen to fail is not evidence.
+- wait on outcomes, never on time.
+
+git:
+- in the main checkout, commit to the current branch after each change, only your own files. In a worktree, open a ready-for-review pull request.
+- never merge a pull request unless told to in the request you're acting on.
+- deploying is publishing: `pnpm deploy` when asked to ship, not after every commit.
+
+docs:
+- a decision with real alternatives gets a short file in `docs/decisions/`. Design docs carry a status line; code and tests win when they disagree.
