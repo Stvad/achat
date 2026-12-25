@@ -11,8 +11,7 @@
     "run_worker_first": ["/push/*"]
   },
   "d1_databases": [
-    // The zeros make a deploy fail until the database exists (docs/roadmap.md, Notifications).
-    {"binding": "DB", "database_name": "achat", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "worker/migrations"}
+    {"binding": "DB", "database_name": "achat", "database_id": "7325f47c-5beb-4ad7-9353-cd08fd4c1340", "migrations_dir": "worker/migrations"}
   ],
   // UTC. In California: 9:23, 13:23, 18:23 and 21:23, or an hour later in summer.
   "triggers": {"crons": ["23 2,5,17,21 * * *"]},

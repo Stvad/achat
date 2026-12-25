@@ -54,7 +54,9 @@ export const subscribe = async (db: Database, body: Body, appOrigin: string, now
 
   const known = await findDevice(db, deviceId)
   if (!known) {
-    const row = await db.prepare('SELECT COUNT(*) AS devices FROM push_test_devices').first<{devices: number}>()
+    // Anyone who finds the address can enrol, so old and abandoned devices must not hold a place.
+    const row = await db.prepare('SELECT COUNT(*) AS devices FROM push_test_devices WHERE stopped_at IS NULL AND dead_at IS NULL AND ends_at > ?')
+      .bind(now).first<{devices: number}>()
     if (row!.devices >= MAX_DEVICES) return refuse(409, 'The test already has all the devices it can take.')
   }
   const running = !!known && known.stopped_at === null && known.ends_at > now

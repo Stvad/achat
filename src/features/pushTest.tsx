@@ -25,7 +25,7 @@ const PushTest = () => {
   return (
     <details className="push-test">
       <summary>Notification test{state.kind === 'on' && (broken ? ': stopped working' : ': on')}</summary>
-      <p className="quiet">Sends this device a few test notifications a day for two weeks, to see if they can be relied on. It records only when each one arrives and the name you give the device.</p>
+      <p className="quiet">Sends this device a few test notifications a day for two weeks, to see if they can be relied on. It stores the name you give the device, the address your browser gives out for notifications, and when each one arrives.</p>
       {state.kind === 'needs-home-screen' && <p>Add achat to your home screen first (Share, then Add to Home Screen), and open it from there.</p>}
       {broken && <p role="status">This device stopped getting notifications. Turn them on again to keep testing.</p>}
       {(state.kind === 'off' || broken) && (

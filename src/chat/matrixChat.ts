@@ -41,7 +41,6 @@ const SHIELD_TEXT: Partial<Record<EventShieldReason, string>> = {
   [EventShieldReason.UNKNOWN_DEVICE]: 'Sent from an unknown or deleted device',
   [EventShieldReason.VERIFICATION_VIOLATION]: 'The sender’s identity changed since you verified it',
   [EventShieldReason.MISMATCHED_SENDER]: 'The sender doesn’t match the device that encrypted this',
-  [EventShieldReason.AUTHENTICITY_NOT_GUARANTEED]: 'Restored from backup, sender not confirmed',
 }
 
 const UNCONFIRMED = {text: 'The sender can’t be confirmed', severe: false}
@@ -49,6 +48,9 @@ const UNCONFIRMED = {text: 'The sender can’t be confirmed', severe: false}
 const shieldIssue = (info: EventEncryptionInfo | null): TrustIssue => {
   if (!info) return UNCONFIRMED
   if (info.shieldColour === EventShieldColour.NONE) return null
+  // True of every message whose key came from the backup, so labelling it marks a new device's
+  // whole history and says nothing about any one message.
+  if (info.shieldReason === EventShieldReason.AUTHENTICITY_NOT_GUARANTEED) return null
   const text = (info.shieldReason !== null && SHIELD_TEXT[info.shieldReason]) || UNCONFIRMED.text
   return {text, severe: info.shieldColour === EventShieldColour.RED}
 }

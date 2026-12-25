@@ -55,7 +55,7 @@ Other extension points: controls beside the text box (`composerActionsFacet`), a
 
 - **One tab at a time** (`src/matrix/soleTab.ts`). Refresh tokens work once, so two running clients would sign the device out, and both would write to one encryption store.
 - **The push Worker** sends only to the push services of Google, Apple and Mozilla (`parseTarget`), so it can't be used to make requests elsewhere, and takes changes only from achat's own pages.
-- **Trust labels** sit in the shell's message row, outside the replaceable renderer, so a customization can't hide that a message wasn't encrypted or its sender can't be confirmed.
+- **Trust labels** sit in the shell's message row, outside the replaceable renderer, so a customization can't hide that a message wasn't encrypted or its sender can't be confirmed. One case is left unlabelled on purpose: messages whose keys came from the server backup. It applies to all history on a new device, so the label was only noise. The risk accepted is that a dishonest homeserver could add keys to the backup and forge old messages.
 - **A forced sign-out erases nothing by itself.** The server can be wrong, and the device may hold the only copy of some keys, so the person chooses. The cost: signing a lost phone out remotely doesn't wipe it.
 
 The session token and encryption store sit in browser storage unencrypted, as in other web clients. Whoever has the unlocked device has the messages.

@@ -74,6 +74,8 @@ describe('requests', () => {
     for (let i = 10; i < 30; i++) expect((await turnOn({deviceId: `${i}111111-1111-4111-8111-111111111111`})).status).toBe(200)
     expect((await turnOn({deviceId: '99111111-1111-4111-8111-111111111111'})).status).toBe(409)
     expect((await turnOn({deviceId: '10111111-1111-4111-8111-111111111111'})).status).toBe(200)
+    await post('unsubscribe', {deviceId: '11111111-1111-4111-8111-111111111111'})
+    expect((await turnOn({deviceId: OTHER})).status, 'a device that left frees its place').toBe(200)
   })
 })
 

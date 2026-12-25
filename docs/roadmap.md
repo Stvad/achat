@@ -24,14 +24,9 @@ Matrix servers push by calling a gateway over HTTPS, so this needs a small Worke
 
 #### First: the delivery test
 
-iPhone web apps are reported to lose their subscriptions silently, so measure before relying on push. The test is built; it runs once the steps below are done. Anyone who turns on "Notification test", below the room list, gets four notifications a day for two weeks. The server records when each arrives and every time a subscription is lost. It involves no Matrix account or message.
+iPhone web apps are reported to lose their subscriptions silently, so measure before relying on push. Anyone who turns on "Notification test", below the room list, gets four notifications a day for two weeks. The server records when each arrives and every time a subscription is lost. It involves no Matrix account or message.
 
-Setting it up, once, from a clean checkout. Deploys fail until step 1 is done:
-
-1. `pnpm exec wrangler d1 create achat`, then put the id it prints in `wrangler.jsonc` and commit.
-2. `pnpm exec wrangler d1 migrations apply DB --remote`
-3. `pnpm deploy`
-4. `pnpm vapid`, then `pnpm exec wrangler secret put VAPID_PRIVATE_KEY < .vapid-private-key`, then delete that file. Replacing the key later ends every subscription.
+Set up on 2026-12-26: the D1 database `achat`, its migrations, and the Worker secret `VAPID_PRIVATE_KEY` (made with `pnpm vapid`). Replacing that key ends every subscription.
 
 On each iPhone, install achat to the home screen first. Then use the phones normally: opening the app all the time hides the problem, because that's when a lost subscription gets repaired.
 
