@@ -30,6 +30,7 @@ interface Pending {
 // localStorage, not sessionStorage: an installed iOS app can come back from the sign-in page
 // in a fresh browsing context.
 const PENDING_KEY = 'achat.oauth-pending'
+export const forgetPendingOAuth = (): void => localStorage.removeItem(PENDING_KEY)
 const redirectUri = () => `${location.origin}/`
 
 export const isAuthServer = (value: unknown): value is AuthServer => {
@@ -90,7 +91,7 @@ export const completeOAuth = async (callback: OAuthCallback): Promise<OAuthSessi
   const pending = JSON.parse(localStorage.getItem(PENDING_KEY) ?? 'null') as Pending | null
   // Only the response to the sign-in this browser started may consume it.
   if (!pending || pending.state !== callback.state) throw new Error('That sign-in link has expired. Please try again.')
-  localStorage.removeItem(PENDING_KEY)
+  forgetPendingOAuth()
   if ('error' in callback) throw new Error(callback.error)
   const {homeserver, tokenEndpoint, clientId, deviceId, verifier} = pending
   const tokens = await readJson(await fetch(tokenEndpoint, {

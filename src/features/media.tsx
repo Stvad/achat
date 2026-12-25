@@ -109,7 +109,10 @@ const AttachFile = ({roomId}: {roomId: string}) => {
   const send = async (file: File | undefined) => {
     if (!file) return
     setState('sending')
-    setState(await chat.sendFile(roomId, file).then(() => 'idle' as const, () => 'failed' as const))
+    setState(await chat.sendFile(roomId, file).then(() => 'idle' as const, error => {
+      console.warn('The file didn’t send', error)
+      return 'failed' as const
+    }))
   }
   return (
     <label className="icon-button" title={state === 'failed' ? 'That file didn’t send. Try again.' : 'Attach a file'}>

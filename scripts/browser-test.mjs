@@ -106,6 +106,7 @@ const scenario = async (name, homeserver, app) => {
   }, 15_000)
   const browser = await playwright[name].launch()
   const problems = []
+  const logged = []
   try {
     const context = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
     const page = await context.newPage()
@@ -114,6 +115,7 @@ const scenario = async (name, homeserver, app) => {
     page.on('pageerror', error => /access control checks/.test(error.message) || problems.push(`page error: ${error.message}`))
     // Taking a screenshot injects a style that WebKit reports as blocked.
     if (!values.shots) page.on('console', message => /Content.Security.Policy|Refused to/i.test(message.text()) && problems.push(message.text()))
+    page.on('console', message => ['error', 'warning'].includes(message.type()) && logged.push(message.text().trim().slice(0, 300)))
     const shot = async label => values.shots && page.screenshot({path: join(values.shots, `${name}-${label}.png`)})
 
     await page.goto(app)
@@ -324,7 +326,7 @@ const scenario = async (name, homeserver, app) => {
     assert.deepEqual(problems, [])
   } catch (error) {
     const page = browser.contexts()[0]?.pages()[0]
-    if (page) console.error(`[${name}] page said:\n${await page.locator('body').innerText().catch(() => '')}\n${problems.join('\n')}`)
+    if (page) console.error(`[${name}] page said:\n${await page.locator('body').innerText().catch(() => '')}\n${[...problems, ...logged.slice(-20)].join('\n')}`)
     if (page && values.shots) await page.screenshot({path: join(values.shots, `${name}-failure.png`)})
     throw error
   } finally {

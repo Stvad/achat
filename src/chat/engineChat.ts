@@ -220,7 +220,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
     sendFile: async (roomId, file) => {
       const details = {room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream'}
-      await engine.sendAttachment(details, new Uint8Array(await file.arrayBuffer()))
+      await engine.sendAttachment(details, file)
     },
     markRead: async roomId => {
       await rpc.timeline.markRead({room_id: roomId})

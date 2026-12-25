@@ -1,22 +1,17 @@
+import {deleteDatabases} from './databases'
 import type {Engine} from './engine'
+import {forgetPendingOAuth} from './oauth'
+import {eraseOldVersion} from './oldVersion'
 
-/** Every local database of this app starts with this (see STORE_ID in worker.ts). */
+/** Every database of the engine starts with this (see STORE_ID in worker.ts). */
 const PREFIX = 'achat'
 
-const deleteDatabase = (name: string): Promise<void> =>
-  new Promise((resolve, reject) => {
-    const request = indexedDB.deleteDatabase(name)
-    request.onsuccess = () => resolve()
-    request.onerror = () => reject(request.error)
-    // Another tab still has it open. It's deleted when that closes.
-    request.onblocked = () => resolve()
-  })
-
-/** Ends the engine and deletes every message and key it kept on this device. */
+/** Ends the engine and deletes every login, message and key on this device. */
 export const wipe = async (engine: Engine): Promise<void> => {
   await engine.stop()
-  const names = (await indexedDB.databases()).flatMap(({name}) => (name?.startsWith(PREFIX) ? name : []))
-  await Promise.all(names.map(deleteDatabase))
+  forgetPendingOAuth()
+  await eraseOldVersion()
+  await deleteDatabases(name => name.startsWith(PREFIX))
 }
 
 /** Ends the session on the server where possible, then wipes this device's local data. */

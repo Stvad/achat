@@ -1,0 +1,94 @@
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {eraseOldVersion, retireOldVersion} from './oldVersion'
+
+const ME = '@me:example.org'
+const session = {homeserverUrl: 'https://hs.example', userId: ME, deviceId: 'OLD', accessToken: 'access', refreshToken: 'refresh', oauthClientId: 'client'}
+const MINE = [`matrix-js-sdk:achat-sync:${ME}:OLD`, `achat-crypto:${ME}:OLD::matrix-sdk-crypto`]
+
+let databases: string[]
+let requests: {url: string; body: string; auth: string | null}[]
+let answer: (url: string) => Response
+
+const metadata = () => Response.json({revocation_endpoint: 'https://auth.example/revoke'})
+const save = (value: object) => localStorage.setItem('achat.session', JSON.stringify(value))
+
+beforeEach(() => {
+  localStorage.clear()
+  databases = [...MINE, 'achat-session']
+  requests = []
+  answer = url => (url.endsWith('/auth_metadata') ? metadata() : new Response())
+  vi.stubGlobal('indexedDB', {
+    databases: async () => databases.map(name => ({name})),
+    deleteDatabase: (name: string) => {
+      databases = databases.filter(other => other !== name)
+      const request: {onsuccess?: () => void} = {}
+      queueMicrotask(() => request.onsuccess?.())
+      return request
+    },
+  })
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    requests.push({url, body: String(init?.body ?? ''), auth: new Headers(init?.headers).get('Authorization')})
+    return answer(url)
+  })
+})
+afterEach(() => vi.unstubAllGlobals())
+
+describe('retiring what the matrix-js-sdk version left', () => {
+  it('ends the old session on the server, then erases it and its databases only', async () => {
+    save(session)
+    localStorage.setItem(`mx_pending_events_!room:x`, 'unsent')
+    localStorage.setItem('achat.other', 'kept')
+    await retireOldVersion(ME)
+    const revoked = requests.find(({url}) => url === 'https://auth.example/revoke')
+    expect(Object.fromEntries(new URLSearchParams(revoked?.body))).toEqual({token: 'refresh', token_type_hint: 'refresh_token', client_id: 'client'})
+    expect(databases).toEqual(['achat-session'])
+    expect(Object.keys(localStorage)).toEqual(['achat.other'])
+  })
+
+  it('logs a password session out', async () => {
+    save({...session, oauthClientId: undefined, refreshToken: undefined})
+    await retireOldVersion(ME)
+    expect(requests).toEqual([{url: 'https://hs.example/_matrix/client/v3/logout', body: '', auth: 'Bearer access'}])
+    expect(databases).toEqual(['achat-session'])
+  })
+
+  it.each([
+    ['the server can’t be reached', () => { throw new TypeError('offline') }],
+    ['the server fails', () => new Response(null, {status: 502})],
+  ])('keeps everything to try again when %s', async (_, failure) => {
+    save(session)
+    answer = failure
+    await expect(retireOldVersion(ME)).rejects.toThrow()
+    expect(databases).toHaveLength(3)
+    expect(localStorage.getItem('achat.session')).not.toBeNull()
+  })
+
+  it('goes on when the server no longer knows the session', async () => {
+    save({...session, oauthClientId: undefined})
+    answer = () => new Response(null, {status: 401})
+    await retireOldVersion(ME)
+    expect(databases).toEqual(['achat-session'])
+  })
+
+  it('leaves another account’s keys alone: this one’s backup doesn’t have them', async () => {
+    save(session)
+    await retireOldVersion('@someone-else:example.org')
+    expect(databases).toHaveLength(3)
+    expect(requests).toEqual([])
+    expect(localStorage.getItem('achat.session')).not.toBeNull()
+  })
+
+  it('makes no request when there is nothing to retire', async () => {
+    databases = ['achat-session']
+    await retireOldVersion(ME)
+    expect(requests).toEqual([])
+  })
+})
+
+it('erases it even when the server can’t be reached, when asked to erase the device', async () => {
+  save(session)
+  answer = () => { throw new TypeError('offline') }
+  await eraseOldVersion()
+  expect(databases).toEqual(['achat-session'])
+  expect(localStorage.getItem('achat.session')).toBeNull()
+})

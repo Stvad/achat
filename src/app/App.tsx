@@ -4,6 +4,8 @@ import {signOut, wipe} from '@/engine/device'
 import {startEngine, type Engine} from '@/engine/engine'
 import type {SessionInfo} from '@/engine/generated/protocol'
 import {completeOAuth, type OAuthCallback} from '@/engine/oauth'
+import {retireOldVersion} from '@/engine/oldVersion'
+import {watchEncryptionStatus} from '@/engine/recovery'
 import {claimTab, isTabFree} from '@/engine/soleTab'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
@@ -25,6 +27,9 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const updateReady = useUpdateReady()
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
   useEffect(() => () => chat.dispose(), [chat])
+  useEffect(() => watchEncryptionStatus(engine, status => {
+    if (status === 'ready') retireOldVersion(session.user_id).catch(e => console.warn('The old version’s data stays for now', e))
+  }), [engine, session])
   const runtime = useMemo(() => resolveAppRuntimeSync(features, {overrides: new Map()}), [])
   return (
     <AppProvider chat={chat} runtime={runtime}>

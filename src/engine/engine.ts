@@ -22,7 +22,7 @@ export interface Engine {
   /** Every call the engine offers, typed. */
   rpc: Rpc
   media(source: string): Promise<Uint8Array<ArrayBuffer>>
-  sendAttachment(details: AttachmentDetails, bytes: Uint8Array<ArrayBuffer>): Promise<void>
+  sendAttachment(details: AttachmentDetails, file: Blob): Promise<void>
   onEvent(listener: (event: CoreEvent) => void): () => void
   /** Calls back once if the engine crashes. It can't be used after that. */
   onCrash(listener: (message: string) => void): () => void
@@ -31,6 +31,14 @@ export interface Engine {
 }
 
 const STOP_MS = 5000
+
+/** The engine reads the sizes of the file and its thumbnail (8 bytes each) and the thumbnail's
+ *  width and height (4 bytes each) before the files themselves. We send no thumbnail. */
+const frameAttachment = async (file: Blob): Promise<Uint8Array<ArrayBuffer>> => {
+  const header = new DataView(new ArrayBuffer(24))
+  header.setBigUint64(0, BigInt(file.size), true)
+  return new Uint8Array(await new Blob([header, file]).arrayBuffer())
+}
 
 export const startEngine = (): Engine => {
   const worker = new Worker(new URL('./worker.ts', import.meta.url), {type: 'module'})
@@ -80,7 +88,10 @@ export const startEngine = (): Engine => {
   return {
     rpc: createRpc((method: string, params: unknown) => ask(method, {kind: 'call', method, params})),
     media: source => ask('media', {kind: 'media', source}),
-    sendAttachment: (details, bytes) => ask('attachment', {kind: 'attachment', details, bytes}, [bytes.buffer]),
+    sendAttachment: async (details, file) => {
+      const bytes = await frameAttachment(file)
+      await ask('attachment', {kind: 'attachment', details, bytes}, [bytes.buffer])
+    },
     onEvent: listener => listen(eventListeners, listener),
     onCrash: listener => listen(crashListeners, listener),
     stop: async () => {

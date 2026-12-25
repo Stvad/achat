@@ -1,4 +1,4 @@
-import type {Engine} from './engine'
+import {EngineError, type Engine} from './engine'
 import type {EncryptionStatusView} from './generated/protocol'
 
 export type EncryptionStatus =
@@ -28,6 +28,17 @@ export const watchEncryptionStatus = (engine: Engine, report: (status: Encryptio
   return stop
 }
 
+const REFUSALS: Partial<Record<string, string>> = {
+  denied: 'That recovery key doesn’t match this account.',
+  key_storage_out_of_sync: 'The key is right, but the account’s stored keys are incomplete. Element can repair them.',
+}
+
 /** Verifies this device and connects the key backup, given a recovery key or passphrase. */
-export const unlockWithRecoveryKey = (engine: Engine, key: string): Promise<null> =>
-  engine.rpc.encryption.recoverIdentity({recovery_key: key.trim()})
+export const unlockWithRecoveryKey = async (engine: Engine, key: string): Promise<void> => {
+  try {
+    await engine.rpc.encryption.recoverIdentity({recovery_key: key.trim()})
+  } catch (error) {
+    const refusal = error instanceof EngineError && REFUSALS[error.code]
+    throw refusal ? new Error(refusal, {cause: error}) : error
+  }
+}
