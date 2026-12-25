@@ -18,10 +18,10 @@ const run = name =>
     })
   })
 
-// The browser test serves the built app, so it waits for the build and nothing else.
+// These two serve the built app, so they wait for the build and nothing else.
 const builtAndDriven = async () => {
   const build = await run('build')
-  return build.ok ? [build, await run('test:browser')] : [build]
+  return build.ok ? [build, ...(await Promise.all([run('test:browser'), run('test:push')]))] : [build]
 }
 
 const results = (await Promise.all([run('typecheck'), run('lint'), run('test'), builtAndDriven()])).flat()

@@ -1,0 +1,57 @@
+import type {Database} from './database'
+import {lost, received, sendPings, subscribe, unsubscribe, type Answer} from './deliveryTest'
+import {vapidPublicKey} from './webpush'
+
+interface Env {
+  ASSETS: {fetch: typeof fetch}
+  DB: Database
+  VAPID_PRIVATE_KEY?: string
+}
+
+const MAX_BODY = 4096
+
+const vapidKey = (env: Env): JsonWebKey => {
+  if (!env.VAPID_PRIVATE_KEY) throw new Error('The secret VAPID_PRIVATE_KEY is not set')
+  return JSON.parse(env.VAPID_PRIVATE_KEY)
+}
+
+const readBody = async (request: Request): Promise<Record<string, unknown> | null> => {
+  const text = await request.text()
+  if (text.length > MAX_BODY) return null
+  try {
+    const body: unknown = JSON.parse(text)
+    return typeof body === 'object' && body !== null ? body as Record<string, unknown> : null
+  } catch {
+    return null
+  }
+}
+
+const answer = async (request: Request, env: Env, {origin, pathname}: URL): Promise<Answer> => {
+  if (request.method === 'GET' && pathname === '/push/key') return {status: 200, body: {publicKey: vapidPublicKey(vapidKey(env))}}
+  if (request.method !== 'POST') return {status: 404}
+  // Browsers always send Origin with a POST, so another site can't act through someone's browser.
+  if (request.headers.get('origin') !== origin) return {status: 403}
+  const body = await readBody(request)
+  if (!body) return {status: 400}
+  switch (pathname) {
+    case '/push/test/subscribe': return subscribe(env.DB, body, origin, Date.now())
+    case '/push/test/lost': return lost(env.DB, body, Date.now())
+    case '/push/test/received': return received(env.DB, body, Date.now())
+    case '/push/test/unsubscribe': return unsubscribe(env.DB, body, Date.now())
+    default: return {status: 404}
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url)
+    if (!url.pathname.startsWith('/push/')) return env.ASSETS.fetch(request)
+    const {status, body} = await answer(request, env, url)
+    return new Response(body ? JSON.stringify(body) : null, {
+      status,
+      headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'},
+    })
+  },
+
+  scheduled: (_event: unknown, env: Env): Promise<void> => sendPings(env.DB, vapidKey(env)),
+}

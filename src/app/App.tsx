@@ -8,6 +8,7 @@ import {connect, signOut, startSync, whenSynced, wipe, type Connection} from '@/
 import {clearSession, loadSession, saveSession, type Session} from '@/matrix/session'
 import {claimTab, isTabFree} from '@/matrix/soleTab'
 import {AppProvider} from './context'
+import {sidePanelItemsFacet} from './extensionPoints'
 import {RecoveryBanner} from './RecoveryBanner'
 import {RoomList} from './RoomList'
 import {RoomView} from './RoomView'
@@ -31,6 +32,7 @@ const Shell = ({connection, onSignOut}: {connection: Connection; onSignOut: () =
           {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
           <RecoveryBanner connection={connection} />
           <RoomList selected={selected} />
+          {runtime.read(sidePanelItemsFacet).map(({id, Component}) => <Component key={id} />)}
           <small className="quiet pad">{connection.client.getUserId()} · {__APP_VERSION__}</small>
         </nav>
         <main>{selected ? <RoomView key={selected} roomId={selected} /> : <p className="quiet pad">Pick a room.</p>}</main>

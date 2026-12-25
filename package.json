@@ -11,8 +11,11 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:browser": "node scripts/browser-test.mjs",
+    "test:push": "node scripts/push-test.mjs",
     "check": "node scripts/check.mjs",
     "icons": "node scripts/icons.mjs",
+    "vapid": "node scripts/vapid.mjs",
+    "push:report": "node scripts/push-report.mjs",
     "deploy": "node scripts/deploy.mjs"
   },
   "dependencies": {

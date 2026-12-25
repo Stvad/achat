@@ -14,6 +14,16 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
+## The Worker
+
+`worker/` runs on Cloudflare beside the static files and handles only `/push/*`; everything else is served as a file, with the headers in `public/_headers`. For now it holds the notification delivery test (`docs/roadmap.md`).
+
+- `worker/webpush.ts` encrypts and signs pushes. It knows nothing about the test, and will carry real notifications.
+- `worker/deliveryTest.ts` is the test, with its tables in `worker/migrations`. A random id made by the app stands for a device. Beside it are the name its owner typed, the browser's push address, and when pushes were sent and arrived.
+- `public/sw.js` shows notifications and reports arrivals. `src/features/pushTestDevice.ts` subscribes this device and checks at each start that it still is.
+
+None of these import React, `src/matrix` or `src/chat`, so any of those can be replaced without touching push. ESLint enforces it.
+
 ## Why features can't touch matrix-js-sdk
 
 `src/chat/api.ts` is the vocabulary that extensions, and agents writing them, will build with. Our own features go through it too, so gaps show up now rather than when the first extension needs something. It's also the one place to put a per-room permission check later: an object that offers only one room's messages can be handed to code that shouldn't see the others.
@@ -34,6 +44,8 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 
 `src/facets` is copied unchanged from Knowledge Medium (`src/facets`, revision `9df60da4bf`), which has the pieces step 3 needs next: compiling extensions in the browser, approving them per device, and a safe mode. Send fixes there first, then copy them back. If a second change is ever needed, publish it as a package instead.
 
+Other extension points: controls beside the text box (`composerActionsFacet`), and items below the room list (`sidePanelItemsFacet`).
+
 ## Security boundaries
 
 - **Its own origin.** Browsers isolate storage by origin, so anything served from the same one could read the keys. Nothing else may be hosted beside achat, previews included.
@@ -42,6 +54,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 - **The recovery key** is held in memory only while an unlock runs.
 
 - **One tab at a time** (`src/matrix/soleTab.ts`). Refresh tokens work once, so two running clients would sign the device out, and both would write to one encryption store.
+- **The push Worker** sends only to the push services of Google, Apple and Mozilla (`parseTarget`), so it can't be used to make requests elsewhere, and takes changes only from achat's own pages.
 - **Trust labels** sit in the shell's message row, outside the replaceable renderer, so a customization can't hide that a message wasn't encrypted or its sender can't be confirmed.
 - **A forced sign-out erases nothing by itself.** The server can be wrong, and the device may hold the only copy of some keys, so the person chooses. The cost: signing a lost phone out remotely doesn't wipe it.
 

@@ -39,6 +39,12 @@ export default tseslint.config(
     ),
   },
   {
+    // These outlive the UI framework and the Matrix engine, either of which may be replaced.
+    files: ['src/features/pushTestDevice.ts', 'worker/**/*.ts'],
+    ignores: ['**/*.test.ts', '**/*.testing.ts'],
+    rules: only('^(?!\\./(database|deliveryTest|webpush)$)', 'Push code may use only the platform and the other files in worker/.'),
+  },
+  {
     files: ['src/chat/**/*.ts', 'src/matrix/**/*.ts'],
     rules: only('^(@/app/|@/features|\\.\\./app|\\.\\./features)', 'The Matrix and chat layers must not know about the UI.'),
   },

@@ -24,5 +24,15 @@ export const composerActionsFacet = defineFacet<ComposerAction>({
   combine: dedupById('composer-actions'),
 })
 
+/** Something at the bottom of the room list panel, for the app as a whole rather than a room. */
+export interface SidePanelItem {
+  id: string
+  Component: ComponentType
+}
+export const sidePanelItemsFacet = defineFacet<SidePanelItem>({
+  id: 'side-panel-items',
+  combine: dedupById('side-panel-items'),
+})
+
 export const pickRenderer = (renderers: readonly MessageRenderer[], message: Message): MessageRenderer | undefined =>
   renderers.findLast(renderer => renderer.matches(message))

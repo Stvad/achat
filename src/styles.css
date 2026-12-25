@@ -60,6 +60,11 @@ label input { color: var(--ink); font-size: 1rem; }
 .rooms time, .preview { color: var(--quiet); font-size: .85rem; }
 .badge { min-width: 1.4rem; padding: 0 .4rem; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-size: .8rem; text-align: center; }
 
+.push-test { padding: .6rem 1rem; border-top: 1px solid var(--line); font-size: .9rem; }
+.push-test summary { cursor: pointer; }
+.push-test > :not(summary) { margin-top: .6rem; }
+.push-test form { display: grid; gap: .6rem; }
+
 .timeline { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; }
 .timeline ol { display: flex; flex-direction: column; gap: 2px; min-height: 100%; justify-content: flex-end; padding: 1rem; }
 .older, .day { align-self: center; padding: .6rem; color: var(--quiet); font-size: .8rem; }
