@@ -1,5 +1,8 @@
 // This device's side of the notification delivery test (docs/roadmap.md, Notifications).
-// Imports nothing, so it works under any interface.
+// No UI framework, so it works under any interface.
+import {
+  askPermission, exclusively, holdSubscription, newSubscription, pushManager, pushSupport, releaseSubscription,
+} from './pushSubscription'
 
 export type PushTestState =
   | {kind: 'unsupported' | 'needs-home-screen' | 'off'}
@@ -23,13 +26,9 @@ const load = (): Saved | null => {
 }
 const save = (saved: Saved) => localStorage.setItem(STORAGE_KEY, JSON.stringify(saved))
 
-const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-const isInstalled = () => (navigator as {standalone?: boolean}).standalone === true || matchMedia('(display-mode: standalone)').matches
-
 export const currentState = (): PushTestState => {
-  // First, because Safari on an iPhone has no push at all until the app is installed.
-  if (isApple() && !isInstalled()) return {kind: 'needs-home-screen'}
-  if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) return {kind: 'unsupported'}
+  const support = pushSupport()
+  if (support !== 'ok') return {kind: support}
   const running = load()?.running
   return running ? {kind: 'on', label: running.label, working: Notification.permission === 'granted'} : {kind: 'off'}
 }
@@ -43,17 +42,6 @@ const checked = async (response: Response): Promise<Response> => {
   throw new Error(error ?? `The server answered ${response.status}. Try again later.`)
 }
 
-/** Without this check, `serviceWorker.ready` waits forever in a development build. */
-const pushManager = async (): Promise<PushManager> => {
-  if (!(await navigator.serviceWorker.getRegistration())) throw new Error('The app isn’t fully installed yet. Reload and try again.')
-  return (await navigator.serviceWorker.ready).pushManager
-}
-
-const newSubscription = async (manager: PushManager): Promise<PushSubscription> => {
-  const {publicKey} = await (await checked(await fetch('/push/key'))).json() as {publicKey: string}
-  return manager.subscribe({userVisibleOnly: true, applicationServerKey: publicKey})
-}
-
 /** Tells the server about this device's subscription, getting a new one if there is none or
  *  the push service has dropped it. */
 const enrol = async (manager: PushManager, deviceId: string, label: string, existing: PushSubscription | null) => {
@@ -65,40 +53,43 @@ const enrol = async (manager: PushManager, deviceId: string, label: string, exis
     response = await send(await newSubscription(manager))
   }
   const {endsAt} = await (await checked(response)).json() as {endsAt: number}
+  holdSubscription('test')
   save({deviceId, running: {label, endsAt}})
 }
 
-/** Call this directly from a tap, with nothing awaited before it: iOS only shows the
- *  permission question then. */
+/** Call this directly from a tap (see `askPermission`). */
 export const turnOn = async (label: string): Promise<PushTestState> => {
-  const permission = await Notification.requestPermission()
-  if (permission !== 'granted') throw new Error('Notifications are blocked for achat. Allow them in the phone’s settings, then try again.')
-  const manager = await pushManager()
-  await enrol(manager, load()?.deviceId ?? crypto.randomUUID(), label, await manager.getSubscription())
+  await askPermission()
+  await exclusively(async () => {
+    const manager = await pushManager()
+    await enrol(manager, load()?.deviceId ?? crypto.randomUUID(), label, await manager.getSubscription())
+  })
   return currentState()
 }
 
 /** The server hears first. Otherwise it would count the missing subscription as a loss. */
-export const turnOff = async (): Promise<PushTestState> => {
+export const turnOff = (): Promise<PushTestState> => exclusively(leave)
+
+const leave = async (): Promise<PushTestState> => {
   const saved = load()
   if (saved?.running) {
     await checked(await post('unsubscribe', {deviceId: saved.deviceId}))
     save({...saved, running: null})
-    await (await (await pushManager()).getSubscription())?.unsubscribe()
+    await releaseSubscription('test')
   }
   return currentState()
 }
 
 /** Run at every app start. Finds out whether the subscription is still there, records it if
  *  not, and tries to get a new one. */
-export const checkOnStart = async (): Promise<PushTestState> => {
+export const checkOnStart = (): Promise<PushTestState> => exclusively(async () => {
   const saved = load()
   const state = currentState()
   if (!saved?.running || state.kind !== 'on') return state
   const manager = await pushManager()
   const {active} = await navigator.serviceWorker.ready
   active?.postMessage('send-push-reports')
-  if (Date.now() >= saved.running.endsAt) return turnOff()
+  if (Date.now() >= saved.running.endsAt) return leave()
   const existing = await manager.getSubscription()
   if (!existing) await checked(await post('lost', {deviceId: saved.deviceId}))
   try {
@@ -108,4 +99,4 @@ export const checkOnStart = async (): Promise<PushTestState> => {
     if (existing) throw error
     return {...state, working: false}
   }
-}
+})

@@ -24,6 +24,16 @@ export const composerActionsFacet = defineFacet<ComposerAction>({
   combine: dedupById('composer-actions'),
 })
 
+/** Something to tell or ask the person, above the room list. Render nothing when there's nothing. */
+export interface Notice {
+  id: string
+  Component: ComponentType
+}
+export const noticesFacet = defineFacet<Notice>({
+  id: 'notices',
+  combine: dedupById('notices'),
+})
+
 /** Something at the bottom of the room list panel, for the app as a whole rather than a room. */
 export interface SidePanelItem {
   id: string

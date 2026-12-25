@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Status:** current, last checked against the code 2026-12-25.
+> **Status:** current, last checked against the code 2026-12-26.
 
 ## 1. A client we can install — in progress
 
@@ -10,21 +10,22 @@
 - [x] Shows edits and reactions
 - [x] Installs as an app, opens offline, notices new versions
 - [ ] Confirmed on a real iPhone and a real Android phone
-- [ ] Notifications (below)
+- [x] Notifications about new messages (below)
+- [ ] Confirmed that they arrive on real phones
 - [ ] On the iPhone, check that the room header stays visible while the keyboard is open
 - [ ] Images on matrix.org load. If they don't, look at `connect-src` first: its signed-in media endpoint may redirect to another host
 
 ### Notifications
 
-Matrix servers push by calling a gateway over HTTPS, so this needs a small Worker beside the static files:
+The app asks once, after signing in; later it's a switch below the room list. A notification names the room and says "New message". How it works and who learns what is in [architecture.md](architecture.md#notifications).
 
-1. The app subscribes to Web Push and registers a pusher on the homeserver with `format: event_id_only`. The subscription travels in the pusher's own `data`, so the gateway stores nothing.
-2. The homeserver calls the Worker, which forwards the event id through Web Push. It never has message content or keys. It must only forward to known push services, or it becomes an open relay.
-3. The service worker shows "New message". Showing the text means decrypting inside the service worker, which can't safely share the encryption store with an open app. Treat that as a separate step.
+Tested against a real Synapse, a fake push service, and Chromium. Not tested: matrix.org calling the gateway, the real push services, and real phones, including whether an iPhone hides a notification that the app takes down at once because it's already open.
 
-#### First: the delivery test
+It doesn't show the message or its sender. The homeserver can't read them either, so the service worker would have to decrypt, and it can't safely open the encryption store while the app has it open. That's a separate step, and so is following each room's own notification settings in encrypted rooms: there the server can't tell a mention from any other message.
 
-iPhone web apps are reported to lose their subscriptions silently, so measure before relying on push. Anyone who turns on "Notification test", below the room list, gets four notifications a day for two weeks. The server records when each arrives and every time a subscription is lost. It involves no Matrix account or message.
+#### The delivery test
+
+iPhone web apps are reported to lose their subscriptions silently, so measure before relying on push. It shares one subscription with message notifications, and either can be turned off without the other. Anyone who turns on "Notification test", below the room list, gets four notifications a day for two weeks. The server records when each arrives and every time a subscription is lost. It involves no Matrix account or message.
 
 Set up on 2026-12-26: the D1 database `achat`, its migrations, and the Worker secret `VAPID_PRIVATE_KEY` (made with `pnpm vapid`). Replacing that key ends every subscription.
 
@@ -37,9 +38,9 @@ On each iPhone, install achat to the home screen first. Then use the phones norm
 - **lost**: `missing` and `replaced` were found by the app when it started, `refused` by the push service.
 - A phone that is off or offline gets its pushes late, so ask the owner before blaming the platform for one bad delay. A median over a minute is the platform.
 
-**Use native push, by wrapping the same web app in Capacitor, if** on any iPhone in normal use a subscription is lost without its owner doing anything, or more than 3 of the roughly 56 are missed. A messenger that goes quiet without saying so is worse than one with no notifications. If only delays are bad, look at whether they matter before deciding. If the iPhones do well, build the gateway above.
+**Use native push, by wrapping the same web app in Capacitor, if** on any iPhone in normal use a subscription is lost without its owner doing anything, or more than 3 of the roughly 56 are missed. A messenger that goes quiet without saying so is worse than one with no notifications. If only delays are bad, look at whether they matter before deciding.
 
-Afterwards, delete the test: `worker/deliveryTest.ts`, its tables and routes, `src/features/pushTest*`, and the report. `worker/webpush.ts` and most of the push code in `public/sw.js` stay for the gateway.
+Afterwards, delete the test: `worker/deliveryTest.ts`, its tables and routes, `src/features/pushTest*`, and the report. The rest of the push code is for message notifications and stays.
 
 ## 2. A client good enough to switch to
 

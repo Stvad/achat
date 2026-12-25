@@ -35,8 +35,8 @@ export interface Message {
   reactions: readonly Reaction[]
   status: 'sent' | 'sending' | 'failed'
   /** Why the shown content may not be what the sender wrote. The shell displays this, not
-   *  renderers, so a custom one can't hide it. */
-  trustIssue: {text: string; severe: boolean} | null
+   *  renderers, so a custom one can't hide it. A `sign` is a small mark that explains itself. */
+  trustIssue: {text: string; level: 'warning' | 'note' | 'sign'} | null
   /** Raw event content, for renderers of kinds the core doesn't model. Written by the sender: don't trust it. */
   content: Readonly<Record<string, unknown>>
 }
@@ -59,4 +59,12 @@ export interface ChatApi {
   markRead(roomId: string): Promise<void>
   join(roomId: string): Promise<void>
   media(message: Message): Promise<Blob>
+  /** Asks the homeserver to push to this device through Web Push (worker/matrixPush.ts). */
+  notifications: {
+    /** Changes with every sign-in. */
+    session: string
+    register(target: {endpoint: string; key: string; auth: string}): Promise<void>
+    unregister(key: string): Promise<void>
+    isRegistered(key: string): Promise<boolean>
+  }
 }

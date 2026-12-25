@@ -3,6 +3,7 @@ import type {Message} from '@/chat/api'
 import {useChat, useChatData, useFacet} from './context'
 import {formatDay, formatTime} from './dates'
 import {composerActionsFacet, messageRenderersFacet, pickRenderer} from './extensionPoints'
+import {TrustNote} from './TrustNote'
 
 /** One broken renderer must not take the conversation down with it. */
 class RenderBoundary extends Component<{fallback: ReactNode; children: ReactNode}, {failed: boolean}> {
@@ -20,7 +21,7 @@ const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup:
         <RenderBoundary key={renderer?.id} fallback={<p className="text">{message.body}</p>}>
           {renderer && <renderer.Component message={message} />}
         </RenderBoundary>
-        {message.trustIssue && <span className={message.trustIssue.severe ? 'trust severe' : 'trust'}>{message.trustIssue.text}</span>}
+        {message.trustIssue && <TrustNote issue={message.trustIssue} />}
         <span className="meta">
           {message.edited && 'edited · '}
           {message.status === 'failed' ? 'Not sent' : message.status === 'sending' ? 'Sending…'

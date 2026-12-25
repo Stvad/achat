@@ -1,0 +1,152 @@
+// @vitest-environment node
+// Message notifications and the delivery test sharing one browser subscription.
+import {beforeEach, describe, expect, it, vi} from 'vitest'
+import type * as MessagePush from '@/features/messagePush'
+import type * as PushTest from '@/features/pushTestDevice'
+
+const SESSION = 'DEVICE1'
+let subscription: {key: string} | null
+let made: number
+let mayAsk: boolean
+let permission: NotificationPermission
+let stored: Map<string, string>
+/** What the homeserver has registered, key to endpoint. */
+let server: Map<string, string>
+let messages: typeof MessagePush
+let test: typeof PushTest
+
+const registrar = {
+  session: SESSION,
+  register: async ({endpoint, key}: {endpoint: string; key: string}) => void server.set(key, endpoint),
+  unregister: async (key: string) => void server.delete(key),
+  isRegistered: async (key: string) => server.has(key),
+}
+
+const asSubscription = (key: string) => ({
+  endpoint: `https://web.push.apple.com/${key}`,
+  unsubscribe: async () => { subscription = null; return true },
+  toJSON: () => ({endpoint: `https://web.push.apple.com/${key}`, keys: {p256dh: key, auth: 'auth'}}),
+})
+const pushManager = {
+  getSubscription: async () => subscription && asSubscription(subscription.key),
+  subscribe: async () => {
+    subscription = {key: `key${++made}`}
+    return asSubscription(subscription.key)
+  },
+}
+
+/** As after closing and reopening the app: storage survives, everything in memory doesn't. */
+const openApp = async () => {
+  vi.resetModules()
+  messages = await import('@/features/messagePush')
+  test = await import('@/features/pushTestDevice')
+}
+
+beforeEach(async () => {
+  subscription = null
+  made = 0
+  mayAsk = true
+  permission = 'default'
+  stored = new Map()
+  server = new Map()
+  const registration = {pushManager, active: {postMessage: () => {}}}
+  vi.stubGlobal('localStorage', {getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value)})
+  vi.stubGlobal('window', {PushManager: class {}, Notification: class {}})
+  vi.stubGlobal('matchMedia', () => ({matches: false}))
+  vi.stubGlobal('Notification', {
+    get permission() { return permission },
+    requestPermission: async () => (permission = mayAsk ? 'granted' : 'denied'),
+  })
+  vi.stubGlobal('navigator', {
+    userAgent: 'Android', platform: 'Linux', maxTouchPoints: 5, onLine: true,
+    serviceWorker: {ready: Promise.resolve(registration), getRegistration: async () => registration},
+  })
+  vi.stubGlobal('fetch', async (path: string) => Response.json(path === '/push/key' ? {publicKey: 'public'} : {endsAt: Date.now() + 1e9}))
+  await openApp()
+})
+
+const startAndSettle = async () => {
+  const stop = messages.keepMessagePushWorking(registrar)
+  await test.checkOnStart() // queued behind it
+  return stop
+}
+
+describe('message notifications', () => {
+  it('registers this device when turned on, and removes it when turned off', async () => {
+    expect(messages.messagePushState()).toEqual({kind: 'off', asked: false})
+    await messages.turnOnMessagePush(registrar)
+    expect(messages.messagePushState()).toEqual({kind: 'on'})
+    expect([...server]).toEqual([['key1', 'https://web.push.apple.com/key1']])
+    await messages.turnOffMessagePush(registrar)
+    expect(messages.messagePushState()).toEqual({kind: 'off', asked: true})
+    expect([server.size, subscription]).toEqual([0, null])
+  })
+
+  it('does nothing at start unless it was turned on', async () => {
+    await startAndSettle()
+    messages.declineMessagePush()
+    await startAndSettle()
+    expect([made, server.size]).toEqual([0, 0])
+    expect(messages.messagePushState()).toEqual({kind: 'off', asked: true})
+  })
+
+  it('says so when the person refuses permission', async () => {
+    mayAsk = false
+    await expect(messages.turnOnMessagePush(registrar)).rejects.toThrow('blocked')
+    expect(server.size).toBe(0)
+  })
+
+  it('gets a new subscription at start when the server dropped the old one as dead', async () => {
+    await messages.turnOnMessagePush(registrar)
+    server.clear()
+    await openApp()
+    await startAndSettle()
+    expect([...server.keys()]).toEqual(['key2'])
+  })
+
+  it('keeps the subscription when someone signed in again', async () => {
+    await messages.turnOnMessagePush(registrar)
+    server.clear()
+    await openApp()
+    messages.keepMessagePushWorking({...registrar, session: 'DEVICE2'})
+    await vi.waitFor(() => expect([...server.keys()]).toEqual(['key1']))
+  })
+
+  it('registers a subscription that vanished and came back different, and removes the old one', async () => {
+    await messages.turnOnMessagePush(registrar)
+    subscription = null
+    await openApp()
+    await startAndSettle()
+    expect([...server.keys()]).toEqual(['key2'])
+  })
+})
+
+describe('sharing the subscription with the delivery test', () => {
+  it('survives the test being turned off', async () => {
+    await messages.turnOnMessagePush(registrar)
+    await test.turnOn('Phone')
+    await test.turnOff()
+    expect(subscription).toEqual({key: 'key1'})
+    expect(server.has('key1')).toBe(true)
+  })
+
+  it('leaves the test working when turned off', async () => {
+    await test.turnOn('Phone')
+    await messages.turnOnMessagePush(registrar)
+    await messages.turnOffMessagePush(registrar)
+    expect(subscription).toEqual({key: 'key1'})
+    expect(server.size).toBe(0)
+    await test.turnOff()
+    expect(subscription).toBeNull()
+  })
+
+  it('follows when the test replaces the subscription', async () => {
+    await messages.turnOnMessagePush(registrar)
+    const stop = await startAndSettle()
+    subscription = null
+    await test.turnOn('Phone')
+    await vi.waitFor(() => expect([...server.keys()]).toEqual(['key2']))
+    expect(made).toBe(2)
+    stop()
+  })
+})

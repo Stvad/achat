@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The notification test from end to end, on this machine: the real Worker and D1 under
-// `wrangler dev`, a fake push service, and the real service worker in Chromium.
+// Notifications from end to end, on this machine: the real Worker and D1 under `wrangler dev`,
+// a fake push service, a real homeserver, and the real service worker in Chromium.
 import assert from 'node:assert/strict'
 import {execFileSync, spawn} from 'node:child_process'
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
@@ -9,8 +9,9 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
 import {createPhone, decrypt, readVapid} from '../worker/decrypt.testing.ts'
+import {notify} from '../worker/matrixPush.ts'
 import {createVapidKey, vapidPublicKey} from '../worker/webpush.ts'
-import {freePort} from './homeserver.mjs'
+import {freePort, startHomeserver} from './homeserver.mjs'
 
 const env = {...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false'}
 const dir = mkdtempSync(join(tmpdir(), 'achat-push-'))
@@ -63,9 +64,60 @@ const startWorker = async vapid => {
   return url
 }
 
+/** Has a real homeserver announce a message to `phone`, and returns what the phone would get.
+ *  The gateway here is the Worker's own code, with a push service that keeps what it's sent:
+ *  the deployed one rightly refuses to call anything on this machine. */
+const pushFromHomeserver = async phone => {
+  const [port, vapid, calls, sent] = [await freePort(), await createVapidKey(), [], []]
+  const gateway = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = JSON.parse(Buffer.concat(chunks).toString())
+    calls.push({path: request.url, body})
+    const answer = await notify(body, vapid, 'https://achat.example', async (url, init) => {
+      sent.push({url, body: init.body})
+      return new Response(null, {status: 201})
+    })
+    response.writeHead(answer.status, {'content-type': 'application/json'}).end(JSON.stringify(answer.body))
+  }).listen(port, '127.0.0.1')
+  cleanups.push(() => gateway.close())
+
+  const homeserver = await startHomeserver("ip_range_whitelist: ['127.0.0.1', '::1']")
+  cleanups.push(homeserver.stop)
+  const matrix = async (method, path, body, token) => {
+    const response = await fetch(`${homeserver.url}/_matrix/client/v3/${path}`, {
+      method, headers: {'content-type': 'application/json', ...(token && {authorization: `Bearer ${token}`})}, body: JSON.stringify(body),
+    })
+    assert.equal(response.status, 200, await response.clone().text())
+    return response.json()
+  }
+  const register = async username => (await matrix('POST', 'register', {username, password: 'test-password', auth: {type: 'm.login.dummy'}})).access_token
+  const [alice, bob] = await Promise.all([register('alice'), register('bob')])
+  const {room_id: roomId} = await matrix('POST', 'createRoom', {preset: 'trusted_private_chat', is_direct: true, invite: ['@alice:localhost']}, bob)
+  await matrix('POST', `join/${encodeURIComponent(roomId)}`, {}, alice)
+  // As `notifications.register` in src/chat/matrixChat.ts does.
+  const endpoint = 'https://web.push.apple.com/alice'
+  await matrix('POST', 'pushers/set', {
+    kind: 'http', app_id: 'dev.achat.web', pushkey: phone.keys.p256dh, app_display_name: 'achat', device_display_name: 'achat', lang: 'en',
+    data: {url: `http://127.0.0.1:${port}/_matrix/push/v1/notify`, format: 'event_id_only', endpoint, auth: phone.keys.auth},
+  }, alice)
+  await matrix('PUT', `rooms/${encodeURIComponent(roomId)}/send/m.room.message/1`, {msgtype: 'm.text', body: 'the secret text'}, bob)
+  await until('the homeserver to push', () => sent.length)
+
+  const [{path, body}] = calls
+  assert.equal(path, '/_matrix/push/v1/notify')
+  assert.deepEqual([body.notification.devices[0].data.endpoint, body.notification.devices[0].data.auth], [endpoint, phone.keys.auth])
+  assert.doesNotMatch(JSON.stringify(calls), /the secret text|bob/)
+  assert.equal(sent[0].url, endpoint)
+  const payload = await decrypt(sent[0].body, phone)
+  assert.deepEqual(JSON.parse(payload), {type: 'message', roomId, unread: 1})
+  step('a real homeserver’s push reaches the phone, without who wrote it or what they said')
+  return {payload, roomId}
+}
+
 const run = async () => {
   const [phone, vapid, service] = [await createPhone(), await createVapidKey(), await startPushService()]
-  const url = await startWorker(vapid)
+  const [url, fromHomeserver] = await Promise.all([startWorker(vapid), pushFromHomeserver(phone)])
   const post = (path, body, origin = url) =>
     fetch(`${url}/push/test/${path}`, {method: 'POST', headers: {origin, 'content-type': 'application/json'}, body: JSON.stringify(body)})
   const cron = async () => {
@@ -125,6 +177,20 @@ const run = async () => {
   await deliver('not json')
   await until('a notification for a push nobody understands', async () => (await shown()).includes('Something new.'))
   step('the service worker shows it and reports it')
+
+  await page.evaluate(async roomId => {
+    const names = await caches.open('achat-room-names-v1')
+    await names.put('/room-names', new Response(JSON.stringify({[roomId]: 'Dinner plans'})))
+  }, fromHomeserver.roomId)
+  const notified = () => page.evaluate(async tag => (await (await navigator.serviceWorker.ready).getNotifications({tag})).map(({title, body}) => [title, body]), fromHomeserver.roomId)
+  // With the app closed, because the service worker takes the notification down again when it's open.
+  await page.goto('about:blank')
+  await deliver(fromHomeserver.payload)
+  await page.goto(url)
+  await until('the message notification', async () => (await notified()).length)
+  assert.deepEqual(await notified(), [['Dinner plans', 'New message']])
+  await page.evaluate(async tag => (await (await navigator.serviceWorker.ready).getNotifications({tag})).forEach(shown => shown.close()), fromHomeserver.roomId)
+  step('a message is announced under the room’s name, which only the phone knows')
 
   const [second] = await cron()
   await context.setOffline(true)

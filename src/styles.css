@@ -48,6 +48,7 @@ label input { color: var(--ink); font-size: 1rem; }
 .bar .quiet { font-size: .8rem; }
 .back { display: none; margin-left: -.6rem; }
 .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; padding: .75rem 1rem; background: var(--mine); font-size: .9rem; }
+.banner + .banner { border-top: 1px solid var(--line); }
 .banner label { flex: 1 1 100%; }
 
 .search { width: auto !important; margin: .75rem 1rem; }
@@ -58,8 +59,11 @@ label input { color: var(--ink); font-size: 1rem; }
 .room-name, .preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .room-name { font-weight: 600; }
 .rooms time, .preview { color: var(--quiet); font-size: .85rem; }
-.badge { min-width: 1.4rem; padding: 0 .4rem; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-size: .8rem; text-align: center; }
+.badge { justify-self: end; min-width: 1.4rem; padding: 0 .4rem; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-size: .8rem; text-align: center; }
 
+.choices { display: flex; margin-left: auto; gap: .5rem; align-items: center; }
+.setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; padding: .6rem 1rem; border-top: 1px solid var(--line); font-size: .9rem; }
+.setting > span { flex: 1; }
 .push-test { padding: .6rem 1rem; border-top: 1px solid var(--line); font-size: .9rem; }
 .push-test summary { cursor: pointer; }
 .push-test > :not(summary) { margin-top: .6rem; }
@@ -79,7 +83,10 @@ label input { color: var(--ink); font-size: 1rem; }
 [data-status=failed] .meta { color: var(--error); }
 [data-status=sending] .bubble { opacity: .7; }
 .trust { display: block; color: var(--quiet); font-size: .75rem; }
-.trust.severe { color: var(--error); font-weight: 600; }
+.trust.warning { color: var(--error); font-weight: 600; }
+.trust-sign { float: right; margin: .1rem 0 0 .35rem; padding: 0; border: 0; background: none; line-height: 0; position: relative; }
+.trust-sign::after { content: ''; position: absolute; inset: -12px; }
+.trust-sign svg { width: 12px; height: 12px; fill: none; stroke: var(--quiet); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .reactions { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .2rem; }
 .media { display: block; max-width: 100%; max-height: 50vh; border-radius: 8px; }
 .placeholder { width: 14rem; height: 10rem; background: var(--line); }

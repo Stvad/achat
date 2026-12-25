@@ -40,9 +40,9 @@ export default tseslint.config(
   },
   {
     // These outlive the UI framework and the Matrix engine, either of which may be replaced.
-    files: ['src/features/pushTestDevice.ts', 'worker/**/*.ts'],
+    files: ['src/features/{pushTestDevice,pushSubscription,messagePush}.ts', 'worker/**/*.ts'],
     ignores: ['**/*.test.ts', '**/*.testing.ts'],
-    rules: only('^(?!\\./(database|deliveryTest|webpush)$)', 'Push code may use only the platform and the other files in worker/.'),
+    rules: only('^(?!\\./(database|deliveryTest|matrixPush|webpush|pushSubscription)(\\.ts)?$)', 'Push code may use only the platform and other push code.'),
   },
   {
     files: ['src/chat/**/*.ts', 'src/matrix/**/*.ts'],

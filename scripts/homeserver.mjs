@@ -24,7 +24,8 @@ const install = () => {
   execFileSync('uv', ['pip', 'install', '--quiet', '--python', python, `matrix-synapse==${VERSION}`], {stdio: 'inherit'})
 }
 
-export const startHomeserver = async () => {
+/** `extraConfig` is YAML added to the end of homeserver.yaml. */
+export const startHomeserver = async (extraConfig = '') => {
   install()
   const dir = mkdtempSync(join(tmpdir(), 'achat-synapse-'))
   const port = await freePort()
@@ -44,6 +45,7 @@ rc_registration: ${unlimited}
 rc_joins: {local: ${unlimited}}
 rc_invites: {per_room: ${unlimited}, per_user: ${unlimited}, per_issuer: ${unlimited}}
 rc_login: {address: ${unlimited}, account: ${unlimited}, failed_attempts: ${unlimited}}
+${extraConfig}
 `)
   const server = spawn(executable, ['-m', 'synapse.app.homeserver', '--config-path', config], {cwd: dir, stdio: 'pipe'})
   let log = ''

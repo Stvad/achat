@@ -3,12 +3,13 @@ import {HttpApiEvent} from 'matrix-js-sdk'
 import {createMatrixChat} from '@/chat/matrixChat'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
+import {forgetNotifications} from '@/features/messagePush'
 import {completeOAuth, type OAuthCallback} from '@/matrix/auth'
 import {connect, signOut, startSync, whenSynced, wipe, type Connection} from '@/matrix/client'
 import {clearSession, loadSession, saveSession, type Session} from '@/matrix/session'
 import {claimTab, isTabFree} from '@/matrix/soleTab'
 import {AppProvider} from './context'
-import {sidePanelItemsFacet} from './extensionPoints'
+import {noticesFacet, sidePanelItemsFacet} from './extensionPoints'
 import {RecoveryBanner} from './RecoveryBanner'
 import {RoomList} from './RoomList'
 import {RoomView} from './RoomView'
@@ -31,6 +32,7 @@ const Shell = ({connection, onSignOut}: {connection: Connection; onSignOut: () =
           </header>
           {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
           <RecoveryBanner connection={connection} />
+          {runtime.read(noticesFacet).map(({id, Component}) => <Component key={id} />)}
           <RoomList selected={selected} />
           {runtime.read(sidePanelItemsFacet).map(({id, Component}) => <Component key={id} />)}
           <small className="quiet pad">{connection.client.getUserId()} · {__APP_VERSION__}</small>
@@ -119,6 +121,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   }
   const ended = useCallback(() => {
     clearSession()
+    forgetNotifications().catch(e => console.warn('Notifications not cleared', e))
     setError('')
     setSession(null)
   }, [])

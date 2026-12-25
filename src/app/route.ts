@@ -17,4 +17,10 @@ const subscribe = (listener: () => void) => {
   addEventListener('hashchange', listener)
   return () => removeEventListener('hashchange', listener)
 }
+/** Tapping a notification while the app is open (public/sw.js). */
+export const followNotificationTaps = () =>
+  navigator.serviceWorker?.addEventListener('message', ({data}: MessageEvent<{openRoom?: unknown} | null>) => {
+    if (typeof data?.openRoom === 'string') location.hash = roomHref(data.openRoom)
+  })
+
 export const useSelectedRoom = () => roomFromHash(useSyncExternalStore(subscribe, () => location.hash))

@@ -42,18 +42,18 @@ const SHIELD_TEXT: Partial<Record<EventShieldReason, string>> = {
   [EventShieldReason.UNKNOWN_DEVICE]: 'Sent from an unknown or deleted device',
   [EventShieldReason.VERIFICATION_VIOLATION]: 'The sender’s identity changed since you verified it',
   [EventShieldReason.MISMATCHED_SENDER]: 'The sender doesn’t match the device that encrypted this',
+  [EventShieldReason.AUTHENTICITY_NOT_GUARANTEED]: 'Restored from backup, so this device can’t confirm who sent it',
 }
 
-const UNCONFIRMED = {text: 'The sender can’t be confirmed', severe: false}
+const UNCONFIRMED: TrustIssue = {text: 'The sender can’t be confirmed', level: 'note'}
 
 const shieldIssue = (info: EventEncryptionInfo | null): TrustIssue => {
   if (!info) return UNCONFIRMED
   if (info.shieldColour === EventShieldColour.NONE) return null
-  // True of every message whose key came from the backup, so labelling it marks a new device's
-  // whole history and says nothing about any one message.
-  if (info.shieldReason === EventShieldReason.AUTHENTICITY_NOT_GUARANTEED) return null
-  const text = (info.shieldReason !== null && SHIELD_TEXT[info.shieldReason]) || UNCONFIRMED.text
-  return {text, severe: info.shieldColour === EventShieldColour.RED}
+  const text = (info.shieldReason !== null && SHIELD_TEXT[info.shieldReason]) || 'The sender can’t be confirmed'
+  if (info.shieldColour === EventShieldColour.RED) return {text, level: 'warning'}
+  // True of all history on a new device, so spelling it out on each message would only be noise.
+  return {text, level: info.shieldReason === EventShieldReason.AUTHENTICITY_NOT_GUARANTEED ? 'sign' : 'note'}
 }
 
 /** The homeserver can put readable events into an encrypted room, claiming any sender. It
@@ -62,7 +62,7 @@ const shieldIssue = (info: EventEncryptionInfo | null): TrustIssue => {
 const clearTextIssue = (room: Room, event: MatrixEvent): TrustIssue => {
   if (event.status !== null) return null // our own message, still being sent
   const enabledAt = room.currentState.getStateEvents('m.room.encryption', '')?.getTs() ?? 0
-  return {text: 'Not encrypted', severe: event.getTs() >= enabledAt}
+  return {text: 'Not encrypted', level: event.getTs() >= enabledAt ? 'warning' : 'note'}
 }
 
 const toMessage = (room: Room, event: MatrixEvent, me: string, trustIssue: TrustIssue): Message | null => {
@@ -89,6 +89,7 @@ const msgtypeFor = (mime: string) =>
 
 const NOTIFY_MS = 200
 const KEY_RETRY_MS = 30_000
+const PUSH_APP = 'dev.achat.web'
 
 export const createMatrixChat = (client: MatrixClient): ChatApi & {dispose(): void} => {
   const me = client.getSafeUserId()
@@ -164,7 +165,7 @@ export const createMatrixChat = (client: MatrixClient): ChatApi & {dispose(): vo
     const verdict = {issue: known?.issue ?? null, checkedAt: trustVersion}
     shields.set(event, verdict)
     void client.getCrypto()!.getEncryptionInfoForEvent(event).then(shieldIssue, () => UNCONFIRMED).then(issue => {
-      const differs = issue?.text !== verdict.issue?.text || issue?.severe !== verdict.issue?.severe
+      const differs = issue?.text !== verdict.issue?.text || issue?.level !== verdict.issue?.level
       verdict.issue = issue
       if (differs && shields.get(event) === verdict) changed()
     })
@@ -247,6 +248,20 @@ export const createMatrixChat = (client: MatrixClient): ChatApi & {dispose(): vo
       await client.joinRoom(roomId)
     },
     media: message => downloadMedia(client, message.content),
+    notifications: {
+      session: client.getDeviceId()!,
+      register: async ({endpoint, key, auth}) => {
+        // The homeserver passes `data` on to the gateway with every push, beyond the fields it knows.
+        const data = {url: `${location.origin}/_matrix/push/v1/notify`, format: 'event_id_only', endpoint, auth}
+        await client.setPusher({
+          kind: 'http', app_id: PUSH_APP, pushkey: key, data, app_display_name: 'achat', device_display_name: 'achat', lang: navigator.language,
+        })
+      },
+      unregister: async key => {
+        await client.removePusher(key, PUSH_APP)
+      },
+      isRegistered: async key => (await client.getPushers()).pushers.some(({app_id, pushkey}) => app_id === PUSH_APP && pushkey === key),
+    },
     dispose: () => {
       clientEvents.forEach(event => client.off(event, changed))
       trustEvents.forEach(event => client.off(event, trustChanged))

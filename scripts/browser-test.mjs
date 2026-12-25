@@ -124,6 +124,17 @@ const scenario = async (name, homeserver, app) => {
     await shot('sign-in')
     await page.getByRole('button', {name: 'Sign in'}).click()
 
+    await page.getByRole('link', {name: /Secret plans/}).waitFor()
+    const ask = page.getByText('Get notified about new messages')
+    if (await page.evaluate(() => 'PushManager' in window && 'Notification' in window)) {
+      await ask.waitFor()
+      await shot('ask')
+      await page.getByRole('button', {name: 'Not now'}).click()
+      await ask.waitFor({state: 'detached'})
+      await page.getByText('Notifications are off.').waitFor()
+      step('asks once about notifications')
+    } else step('has no push, so the question is not tested here')
+
     await page.getByRole('link', {name: /Secret plans/}).click()
     await page.getByText('Can’t decrypt this yet').waitFor()
     step('a new device can’t read old messages')
@@ -140,6 +151,19 @@ const scenario = async (name, homeserver, app) => {
     await page.getByRole('link', {name: /Secret plans/}).click()
     await page.getByRole('listitem').getByText('written before achat existed').waitFor()
     step('the recovery key unlocks them')
+
+    const restored = page.getByRole('listitem').filter({hasText: 'written before achat existed'})
+    const sign = restored.getByRole('button', {name: /^Restored from backup/})
+    const explanation = restored.locator('.trust', {hasText: 'Restored from backup'})
+    await sign.waitFor()
+    assert.equal(await explanation.count(), 0, 'the reason stays out of the way')
+    await sign.click()
+    await explanation.waitFor()
+    await shot('sign')
+    await sign.click()
+    await explanation.waitFor({state: 'detached'})
+    await shot('sign-closed')
+    step('a restored message carries a small sign that explains itself')
 
     await page.getByLabel('Message', {exact: true}).fill('hello from achat')
     await page.getByRole('button', {name: 'Send'}).click()
@@ -176,6 +200,7 @@ const scenario = async (name, homeserver, app) => {
     await page.reload()
     await page.getByRole('listitem').getByText('hello from achat').waitFor()
     await page.evaluate(() => navigator.serviceWorker.ready)
+    assert.equal(await ask.count(), 0, '“Not now” must last')
     step('a reload keeps the session and keys')
 
     // A page of history with nothing to show must not stop the loading: rename the room 60 times.
@@ -269,11 +294,13 @@ const scenario = async (name, homeserver, app) => {
     }
 
     await page.getByRole('link', {name: 'Back to rooms'}).click()
+    await page.evaluate(async () => (await caches.open('achat-room-names-v1')).put('/room-names', new Response('{}')))
     page.once('dialog', dialog => dialog.accept())
     await page.getByRole('button', {name: 'Sign out'}).click()
     await page.getByLabel('Server').waitFor()
-    const left = await page.evaluate(async () => ({session: localStorage.getItem('achat.session'), databases: (await indexedDB.databases()).map(d => d.name)}))
-    assert.deepEqual(left, {session: null, databases: []})
+    const left = await page.evaluate(async () => ({session: localStorage.getItem('achat.session'), databases: (await indexedDB.databases()).map(d => d.name),
+      names: await caches.has('achat-room-names-v1')}))
+    assert.deepEqual(left, {session: null, databases: [], names: false})
     step('signing out leaves no keys or messages behind')
 
     const signIn = async () => {

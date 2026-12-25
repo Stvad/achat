@@ -1,5 +1,6 @@
 import type {Database} from './database'
 import {lost, received, sendPings, subscribe, unsubscribe, type Answer} from './deliveryTest'
+import {notify} from './matrixPush'
 import {vapidPublicKey} from './webpush'
 
 interface Env {
@@ -29,6 +30,10 @@ const readBody = async (request: Request): Promise<Record<string, unknown> | nul
 const answer = async (request: Request, env: Env, {origin, pathname}: URL): Promise<Answer> => {
   if (request.method === 'GET' && pathname === '/push/key') return {status: 200, body: {publicKey: vapidPublicKey(vapidKey(env))}}
   if (request.method !== 'POST') return {status: 404}
+  if (pathname === '/_matrix/push/v1/notify') {
+    const body = await readBody(request)
+    return body ? notify(body, vapidKey(env), origin) : {status: 400}
+  }
   // Browsers always send Origin with a POST, so another site can't act through someone's browser.
   if (request.headers.get('origin') !== origin) return {status: 403}
   const body = await readBody(request)
@@ -45,7 +50,7 @@ const answer = async (request: Request, env: Env, {origin, pathname}: URL): Prom
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
-    if (!url.pathname.startsWith('/push/')) return env.ASSETS.fetch(request)
+    if (!/^\/(push|_matrix\/push)\//.test(url.pathname)) return env.ASSETS.fetch(request)
     const {status, body} = await answer(request, env, url)
     return new Response(body ? JSON.stringify(body) : null, {
       status,
