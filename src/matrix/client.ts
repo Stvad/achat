@@ -11,7 +11,10 @@ const cryptoPrefix = ({userId, deviceId}: Session) => `achat-crypto:${userId}:${
 
 export const connect = async (session: Session): Promise<Connection> => {
   const recoveryKeys = new RecoveryKeyHolder()
-  const store = new IndexedDBStore({indexedDB, localStorage, dbName: `achat-sync:${session.userId}:${session.deviceId}`})
+  const store = new IndexedDBStore({
+    indexedDB, localStorage, dbName: `achat-sync:${session.userId}:${session.deviceId}`,
+    workerFactory: () => new Worker(new URL('./sync.worker.ts', import.meta.url), {type: 'module'}),
+  })
   const client = createClient({
     baseUrl: session.homeserverUrl,
     userId: session.userId,
@@ -26,7 +29,8 @@ export const connect = async (session: Session): Promise<Connection> => {
     },
     store,
     cryptoCallbacks: recoveryKeys.callbacks,
-    timelineSupport: true,
+    // Leave `timelineSupport` off. After a gap in syncing it keeps the older messages in a
+    // separate timeline, and the chat layer only reads the live one.
     disableVoip: true,
   })
   await store.startup()
@@ -49,19 +53,23 @@ export const whenSynced = (client: MatrixClient): Promise<void> =>
     client.on(ClientEvent.Sync, onSync)
   })
 
+export const wipe = ({client}: Connection, session: Session): Promise<void> => {
+  client.stopClient()
+  return client.clearStores({cryptoDatabasePrefix: cryptoPrefix(session)})
+}
+
 /** Ends the session on the server where possible, then wipes this device's local data. */
-export const signOut = async ({client}: Connection, session: Session): Promise<void> => {
+export const signOut = async (connection: Connection, session: Session): Promise<void> => {
+  const {client} = connection
   try {
     if (session.oauthClientId) {
       const token = client.getRefreshToken() ?? session.refreshToken
       const oauth = new OAuth2(await client.getAuthMetadata(), {clientId: session.oauthClientId})
       if (token) await oauth.revokeToken(token, 'refresh_token')
-      client.stopClient()
     } else await client.logout(true)
   } catch (error) {
     // Offline, or already signed out elsewhere. Local data still has to go.
     console.warn('Server sign-out failed', error)
-    client.stopClient()
   }
-  await client.clearStores({cryptoDatabasePrefix: cryptoPrefix(session)})
+  await wipe(connection, session)
 }

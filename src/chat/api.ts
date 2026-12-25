@@ -34,6 +34,9 @@ export interface Message {
   edited: boolean
   reactions: readonly Reaction[]
   status: 'sent' | 'sending' | 'failed'
+  /** Why the shown content may not be what the sender wrote. The shell displays this, not
+   *  renderers, so a custom one can't hide it. */
+  trustIssue: {text: string; severe: boolean} | null
   /** Raw event content, for renderers of kinds the core doesn't model. Written by the sender: don't trust it. */
   content: Readonly<Record<string, unknown>>
 }

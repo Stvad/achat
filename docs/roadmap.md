@@ -11,6 +11,8 @@
 - [x] Installs as an app, opens offline, notices new versions
 - [ ] Confirmed on a real iPhone and a real Android phone
 - [ ] Notifications (below)
+- [ ] On the iPhone, check that the room header stays visible while the keyboard is open
+- [ ] Images on matrix.org load. If they don't, look at `connect-src` first: its signed-in media endpoint may redirect to another host
 
 ### Notifications
 
@@ -26,7 +28,7 @@ Before relying on it, run the two-week delivery test: a few pushes a day to seve
 
 In rough order: replies, sending reactions, editing and deleting, voice recording, threads, verifying by comparing emoji, formatted text, search, room and member management. Calls only if someone misses them.
 
-Open question: speed with a large account. The app uses classic sync, which downloads every room before showing any. matrix.org also offers sliding sync, which doesn't. Measure with a real account before deciding.
+Open question: speed with a large account. The app uses classic sync, which downloads every room before showing any. matrix.org also offers sliding sync, which doesn't. Measure with a real account before deciding. Images also download at full size, only when near the screen; thumbnails are the next step if rooms full of photos feel heavy.
 
 ## 3. Changing it from inside
 

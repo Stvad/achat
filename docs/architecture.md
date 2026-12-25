@@ -41,4 +41,8 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 - **Files** are never shown with a sender-chosen type that can run script (`safeMimeType`).
 - **The recovery key** is held in memory only while an unlock runs.
 
+- **One tab at a time** (`src/matrix/soleTab.ts`). Refresh tokens work once, so two running clients would sign the device out, and both would write to one encryption store.
+- **Trust labels** sit in the shell's message row, outside the replaceable renderer, so a customization can't hide that a message wasn't encrypted or its sender can't be confirmed.
+- **A forced sign-out erases nothing by itself.** The server can be wrong, and the device may hold the only copy of some keys, so the person chooses. The cost: signing a lost phone out remotely doesn't wipe it.
+
 The session token and encryption store sit in browser storage unencrypted, as in other web clients. Whoever has the unlocked device has the messages.

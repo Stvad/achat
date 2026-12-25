@@ -61,7 +61,8 @@ export const downloadMedia = async (client: MatrixClient, content: MediaContent)
   const mxc = content.file?.url ?? content.url
   const http = mxc && client.mxcUrlToHttp(mxc, undefined, undefined, undefined, false, true, true)
   if (!http) throw new Error('This message has no file.')
-  const response = await fetch(http, {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})
+  // Not plain fetch: access tokens expire within minutes, and this refreshes them.
+  const response = await client.http.authedFetch(http)
   if (!response.ok) throw new Error(`Couldn’t download the file (${response.status}).`)
   const data = await response.arrayBuffer()
   return new Blob([content.file ? await decryptAttachment(data, content.file) : data], {type: safeMimeType(content.info?.mimetype)})

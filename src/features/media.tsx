@@ -3,6 +3,19 @@ import {useChat} from '@/app/context'
 import {composerActionsFacet, messageRenderersFacet} from '@/app/extensionPoints'
 import type {Message} from '@/chat/api'
 
+/** Turns true once the element is near the visible part of the conversation, and stays true. */
+const useNearView = () => {
+  const ref = useRef<HTMLDivElement>(null)
+  const [near, setNear] = useState(false)
+  useEffect(() => {
+    if (near) return
+    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && setNear(true), {root: ref.current!.closest('.timeline'), rootMargin: '400px 0px'})
+    observer.observe(ref.current!)
+    return () => observer.disconnect()
+  }, [near])
+  return [ref, near] as const
+}
+
 const useMediaUrl = (message: Message, wanted = true) => {
   const chat = useChat()
   const [state, setState] = useState<{url?: string; error?: string}>({})
@@ -30,9 +43,15 @@ const useMediaUrl = (message: Message, wanted = true) => {
 }
 
 const Image = ({message}: {message: Message}) => {
-  const {url, error} = useMediaUrl(message)
-  if (error) return <p className="text quiet">{message.body}: {error}</p>
-  return url ? <img className="media" src={url} alt={message.body} /> : <div className="media placeholder" aria-label="Loading image" />
+  const [ref, near] = useNearView()
+  const {url, error} = useMediaUrl(message, near)
+  return (
+    <div ref={ref}>
+      {error ? <p className="text quiet">{message.body}: {error}</p>
+        : url ? <img className="media" src={url} alt={message.body} />
+          : <div className="media placeholder" />}
+    </div>
+  )
 }
 
 const Video = ({message}: {message: Message}) => {
@@ -47,10 +66,10 @@ const SPEEDS = [1, 1.25, 1.5, 2]
 const SPEED_KEY = 'achat.playback-speed'
 
 const Audio = ({message}: {message: Message}) => {
-  const {url, error} = useMediaUrl(message)
+  const [ref, near] = useNearView()
+  const {url, error} = useMediaUrl(message, near)
   const player = useRef<HTMLAudioElement>(null)
   const [speed, setSpeed] = useState(() => Number(localStorage.getItem(SPEED_KEY)) || 1)
-  if (error) return <p className="text quiet">{message.body}: {error}</p>
   const applySpeed = () => {
     if (player.current) player.current.playbackRate = speed
   }
@@ -61,7 +80,8 @@ const Audio = ({message}: {message: Message}) => {
     if (player.current) player.current.playbackRate = faster
   }
   return (
-    <div className="audio">
+    <div className="audio" ref={ref}>
+      {error && <p className="text quiet">{message.body}: {error}</p>}
       <audio ref={player} src={url} controls onLoadedMetadata={applySpeed} onPlay={applySpeed} />
       <button className="chip" onClick={next} aria-label={`Playback speed ${speed}×`}>{speed}×</button>
     </div>

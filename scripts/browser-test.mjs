@@ -69,6 +69,10 @@ const device = async (homeserver, user, {register = false} = {}) => {
   return client
 }
 
+const plainText = (client, roomId, body) => fetch(`${client.baseUrl}/_matrix/client/v3/rooms/${roomId}/send/m.room.message/${crypto.randomUUID()}`, {
+  method: 'PUT', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: JSON.stringify({msgtype: 'm.text', body}),
+})
+
 const setUpRecovery = async (client, user) => {
   const crypto = client.getCrypto()
   await crypto.bootstrapCrossSigning({
@@ -84,9 +88,13 @@ const encryption = {type: 'm.room.encryption', state_key: '', content: {algorith
 const scenario = async (name, homeserver, app) => {
   const step = text => console.log(`[${name}] ${text}`)
   const [alice, bob] = await Promise.all([device(homeserver, `alice-${name}`, {register: true}), device(homeserver, `bob-${name}`, {register: true})])
-  const recoveryKey = await setUpRecovery(alice, `alice-${name}`)
+  const [recoveryKey] = await Promise.all([setUpRecovery(alice, `alice-${name}`), setUpRecovery(bob, `bob-${name}`)])
   const {room_id: roomId} = await alice.createRoom({name: 'Secret plans', invite: [bob.getUserId()], initial_state: [encryption]})
   await bob.joinRoom(roomId)
+  // Long enough for three pages of history: 20 from the first sync, then 40 at a time.
+  const {room_id: longRoom} = await alice.createRoom({name: 'Long read'})
+  for (let sent = 0; sent < 90; sent += 10)
+    await Promise.all(Array.from({length: 10}, (_, i) => plainText(alice, longRoom, `line ${sent + i}`)))
   await until('Bob to see Alice', () => bob.getRoom(roomId)?.getJoinedMemberCount() === 2)
   await bob.sendTextMessage(roomId, 'written before achat existed')
   await until('Alice’s first device to read it', () => alice.getRoom(roomId)?.getLiveTimeline().getEvents()
@@ -96,8 +104,6 @@ const scenario = async (name, homeserver, app) => {
     const response = await fetch(`${homeserver}/_matrix/client/v3/room_keys/version`, {headers: {Authorization: `Bearer ${alice.getAccessToken()}`}})
     return (await response.json()).count > 0
   }, 15_000)
-  alice.stopClient()
-
   const browser = await playwright[name].launch()
   const problems = []
   try {
@@ -150,6 +156,12 @@ const scenario = async (name, homeserver, app) => {
     await page.getByText('🎉 1').waitFor()
     step('messages, edits and reactions work both ways, encrypted')
 
+    assert.equal((await plainText(bob, roomId, 'psst, in the clear')).status, 200)
+    const clear = page.getByRole('listitem').filter({hasText: 'psst, in the clear'})
+    await clear.getByText('Not encrypted').waitFor()
+    assert.equal(await page.getByRole('listitem').getByText('Not encrypted').count(), 1, 'encrypted messages must not be flagged')
+    step('a message the server could have forged is flagged')
+
     await page.getByLabel('Attach a file').setInputFiles('public/icon-192.png')
     const image = page.getByRole('img', {name: 'icon-192.png'})
     await image.waitFor()
@@ -165,12 +177,83 @@ const scenario = async (name, homeserver, app) => {
     await page.evaluate(() => navigator.serviceWorker.ready)
     step('a reload keeps the session and keys')
 
+    // A page of history with nothing to show must not stop the loading: rename the room 60 times.
+    for (let i = 1; i <= 60; i++) await alice.setRoomName(roomId, i === 60 ? 'Secret plans' : `Name ${i}`)
+    // Then miss more messages than one sync returns.
+    await page.getByRole('link', {name: 'Back to rooms'}).click()
+    await context.setOffline(true)
+    for (let i = 1; i <= 45; i++) await bob.sendTextMessage(roomId, `missed ${i}.`)
+    await context.setOffline(false)
+    await page.getByRole('link', {name: /Secret plans.*missed 45\./s}).click()
+    const timeline = page.locator('.timeline')
+    await timeline.getByText('missed 45.', {exact: true}).waitFor()
+    await until('the whole history', async () => {
+      await timeline.evaluate(element => { element.scrollTop = 0 })
+      return page.getByText('Start of the conversation').isVisible()
+    })
+    const seen = await page.locator('.message .text').allInnerTexts()
+    const missing = Array.from({length: 45}, (_, i) => `missed ${i + 1}.`).filter(text => !seen.includes(text))
+    assert.deepEqual(missing, [], 'no message may vanish after a gap')
+    assert.ok(seen.includes('written before achat existed'))
+    step('nothing is lost after being offline, and all history loads')
+
+    const reading = timeline.getByText('missed 20.', {exact: true})
+    await reading.evaluate(element => element.scrollIntoView({block: 'center'}))
+    await page.waitForFunction(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))))
+    const before = (await reading.boundingBox()).y
+    await bob.sendTextMessage(roomId, 'arrives while reading')
+    await timeline.getByText('arrives while reading').waitFor({state: 'attached'})
+    assert.ok(Math.abs((await reading.boundingBox()).y - before) < 2, 'text being read must not move')
+    step('a new message doesn’t move what you’re reading')
+
+    const second = await context.newPage()
+    second.setDefaultTimeout(10_000)
+    await second.goto(app)
+    await second.getByRole('button', {name: 'Use it here'}).click()
+    await second.getByRole('link', {name: /Secret plans/}).waitFor()
+    await page.getByText('achat moved to another tab').waitFor()
+    await second.close()
+    await page.getByRole('button', {name: 'Check again'}).click()
+    await page.getByRole('listitem').getByText('arrives while reading').waitFor()
+    step('only one tab runs at a time')
+
+    // Hold back a page of history, so there's a moment to measure before it lands above.
+    // Done inside the page: WebKit doesn't show Playwright requests once a service worker runs.
+    await page.evaluate(() => {
+      const real = window.fetch
+      const held = new Promise(resolve => (window.letThrough = resolve))
+      window.pagesAsked = 0
+      window.fetch = async (...args) => {
+        if (/\/messages\?/.test(String(args[0])) && ++window.pagesAsked > 1) await held
+        return real(...args)
+      }
+    })
+    await page.getByRole('link', {name: 'Back to rooms'}).click()
+    await page.getByRole('link', {name: /Long read/}).click()
+    await until('a second page to be asked for', async () => {
+      await timeline.evaluate(element => { element.scrollTop = 0 })
+      return page.evaluate(() => window.pagesAsked > 1)
+    })
+    const settled = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+    await settled()
+    const top = await page.locator('.message').first().elementHandle()
+    const count = await page.locator('.message').count()
+    assert.ok(await timeline.evaluate(e => e.scrollHeight - e.clientHeight - e.scrollTop > 100), 'must be scrolled up for this to mean anything')
+    const topBefore = (await top.boundingBox()).y
+    await page.evaluate(() => window.letThrough())
+    await until('older messages above', async () => (await page.locator('.message').count()) > count)
+    await settled()
+    assert.ok(Math.abs((await top.boundingBox()).y - topBefore) < 2, 'older messages must not push the text away')
+    step('older messages load without moving what you’re reading')
+    await page.getByRole('link', {name: 'Back to rooms'}).click()
+    await page.getByRole('link', {name: /Secret plans/}).click()
+
     if (name === 'chromium') {
       await page.reload() // now controlled by the service worker, so the shell gets cached
-      await page.getByRole('listitem').getByText('hello from achat').waitFor()
+      await page.getByRole('listitem').getByText('arrives while reading').waitFor()
       await context.setOffline(true)
       await page.reload()
-      await page.getByText('Loading your rooms').or(page.getByRole('listitem').getByText('hello from achat')).first().waitFor()
+      await page.getByText('Loading your rooms').or(page.getByRole('listitem').getByText('arrives while reading')).first().waitFor()
       await context.setOffline(false)
       step('the app opens offline')
       await page.getByRole('link', {name: 'Back to rooms'}).waitFor()
@@ -183,6 +266,25 @@ const scenario = async (name, homeserver, app) => {
     const left = await page.evaluate(async () => ({session: localStorage.getItem('achat.session'), databases: (await indexedDB.databases()).map(d => d.name)}))
     assert.deepEqual(left, {session: null, databases: []})
     step('signing out leaves no keys or messages behind')
+
+    const signIn = async () => {
+      await page.getByLabel('Server').fill(homeserver)
+      await page.getByRole('button', {name: 'Continue'}).click()
+      await page.getByLabel('Username').fill(`alice-${name}`)
+      await page.getByLabel('Password').fill(PASSWORD)
+      await page.getByRole('button', {name: 'Sign in'}).click()
+      await page.getByRole('link', {name: /Secret plans/}).waitFor()
+    }
+    await signIn()
+    await page.evaluate(async () => {
+      const {homeserverUrl, accessToken} = JSON.parse(localStorage.getItem('achat.session'))
+      await fetch(`${homeserverUrl}/_matrix/client/v3/logout`, {method: 'POST', headers: {Authorization: `Bearer ${accessToken}`}})
+    })
+    await page.getByText('this device was signed out').waitFor()
+    assert.ok(await page.evaluate(() => localStorage.getItem('achat.session')), 'nothing may be erased without asking')
+    await page.getByRole('button', {name: 'Erase messages'}).click()
+    await signIn()
+    step('a forced sign-out asks before erasing, then lets you back in')
     assert.deepEqual(problems, [])
   } catch (error) {
     const page = browser.contexts()[0]?.pages()[0]
@@ -191,6 +293,7 @@ const scenario = async (name, homeserver, app) => {
     throw error
   } finally {
     bob.stopClient()
+    alice.stopClient()
     await browser.close()
   }
 }

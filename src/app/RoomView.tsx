@@ -1,6 +1,7 @@
-import {Component, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode} from 'react'
+import {Component, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject} from 'react'
 import type {Message} from '@/chat/api'
 import {useChat, useChatData, useFacet} from './context'
+import {formatDay, formatTime} from './dates'
 import {composerActionsFacet, messageRenderersFacet, pickRenderer} from './extensionPoints'
 
 /** One broken renderer must not take the conversation down with it. */
@@ -10,7 +11,7 @@ class RenderBoundary extends Component<{fallback: ReactNode; children: ReactNode
   render = () => (this.state.failed ? this.props.fallback : this.props.children)
 }
 
-const MessageRow = ({message, startsGroup}: {message: Message; startsGroup: boolean}) => {
+const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup: boolean}) => {
   const renderer = pickRenderer(useFacet(messageRenderersFacet), message)
   return (
     <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}`} data-status={message.status}>
@@ -19,10 +20,11 @@ const MessageRow = ({message, startsGroup}: {message: Message; startsGroup: bool
         <RenderBoundary key={renderer?.id} fallback={<p className="text">{message.body}</p>}>
           {renderer && <renderer.Component message={message} />}
         </RenderBoundary>
+        {message.trustIssue && <span className={message.trustIssue.severe ? 'trust severe' : 'trust'}>{message.trustIssue.text}</span>}
         <span className="meta">
           {message.edited && 'edited · '}
           {message.status === 'failed' ? 'Not sent' : message.status === 'sending' ? 'Sending…'
-            : new Date(message.sentAt).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}
+            : formatTime(message.sentAt)}
         </span>
       </div>
       {message.reactions.length > 0 && (
@@ -30,68 +32,97 @@ const MessageRow = ({message, startsGroup}: {message: Message; startsGroup: bool
       )}
     </li>
   )
-}
+})
 
 const GROUP_GAP_MS = 5 * 60_000
 const dayOf = (message: Message) => new Date(message.sentAt).toDateString()
+
+const NEAR_BOTTOM_PX = 80
+
+/** Follows new messages at the bottom. Anywhere else, keeps what's being read in place when
+ *  messages are added above or below it, or images above finish loading. */
+const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, content: unknown) => {
+  const atBottom = useRef(true)
+  const anchor = useRef<{element: Element; top: number} | null>(null)
+
+  const remember = useCallback(() => {
+    const el = scroller.current!
+    atBottom.current = el.scrollHeight - el.clientHeight - el.scrollTop < NEAR_BOTTOM_PX
+    const edge = el.getBoundingClientRect().top
+    const element = [...el.querySelectorAll('.message')].find(row => row.getBoundingClientRect().bottom > edge)
+    anchor.current = element ? {element, top: element.getBoundingClientRect().top - edge} : null
+  }, [scroller])
+
+  const settle = useCallback(() => {
+    const el = scroller.current!
+    const shift = atBottom.current ? el.scrollHeight - el.clientHeight - el.scrollTop
+      : anchor.current?.element.isConnected ? anchor.current.element.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.current.top : 0
+    // Writing scrollTop stops an iPhone's momentum scrolling, so only when it matters.
+    if (Math.abs(shift) >= 1) el.scrollTop += shift
+  }, [scroller])
+
+  useLayoutEffect(settle, [settle, content])
+  useEffect(() => {
+    const el = scroller.current!
+    const observer = new ResizeObserver(settle) // images load and the keyboard opens later
+    observer.observe(el)
+    observer.observe(el.firstElementChild!)
+    return () => observer.disconnect()
+  }, [scroller, settle])
+
+  return {atBottom, onScroll: remember}
+}
 
 const Timeline = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const messages = useChatData(c => c.messages(roomId), [roomId])
   const scroller = useRef<HTMLDivElement>(null)
-  const top = useRef<HTMLDivElement>(null)
-  // Distance from the bottom survives both new messages and older ones added above.
-  const fromBottom = useRef(0)
+  const top = useRef<HTMLLIElement>(null)
+  const {atBottom, onScroll} = useSteadyScroll(scroller, messages)
   const [more, setMore] = useState(true)
+  const [pages, setPages] = useState(0)
   const [error, setError] = useState('')
-  const loading = useRef(false)
-
-  useLayoutEffect(() => {
-    const el = scroller.current!
-    const stick = () => { el.scrollTop = el.scrollHeight - el.clientHeight - fromBottom.current }
-    stick()
-    const observer = new ResizeObserver(stick) // images and the keyboard change heights later
-    observer.observe(el)
-    observer.observe(el.firstElementChild!)
-    return () => observer.disconnect()
-  }, [messages])
 
   useEffect(() => {
     if (!more || error) return
+    let asked = false
     const observer = new IntersectionObserver(async ([entry]) => {
-      if (!entry.isIntersecting || loading.current) return
-      loading.current = true
+      if (!entry.isIntersecting || asked) return
+      asked = true
       try {
         setMore(await chat.loadOlder(roomId))
+        setPages(n => n + 1)
       } catch (e) {
         setError((e as Error).message)
       }
-      loading.current = false
     }, {root: scroller.current, rootMargin: '600px 0px 0px'})
     observer.observe(top.current!)
     return () => observer.disconnect()
-    // Re-observing after each page asks again if the page was too short to push the marker away.
-  }, [chat, roomId, more, error, messages.length])
+    // An observer reports only changes, so each page needs a new one: a page of joins and
+    // leaves adds nothing visible and leaves the marker where it was.
+  }, [chat, roomId, more, error, pages])
 
   const lastId = messages.at(-1)?.id
   useEffect(() => {
-    const read = () => document.visibilityState === 'visible' && fromBottom.current < 80 && void chat.markRead(roomId).catch(() => {})
+    const read = () => document.visibilityState === 'visible' && atBottom.current && void chat.markRead(roomId).catch(() => {})
     read()
     document.addEventListener('visibilitychange', read)
     return () => document.removeEventListener('visibilitychange', read)
-  }, [chat, roomId, lastId])
+  }, [chat, roomId, lastId, atBottom])
 
   return (
-    <div className="timeline" ref={scroller} onScroll={({currentTarget: el}) => { fromBottom.current = Math.max(0, el.scrollHeight - el.clientHeight - el.scrollTop) }}>
+    <div className="timeline" ref={scroller} onScroll={onScroll}>
       <ol>
-        <div ref={top} className="older">
+        <li ref={top} className="older">
           {error ? <button className="chip" onClick={() => setError('')}>Couldn’t load older messages. Try again</button> : more ? 'Loading…' : 'Start of the conversation'}
-        </div>
-        {messages.map((message, i) => {
+        </li>
+        {/* Flat, so each row keeps its own key: nested arrays are keyed by position, and older
+            messages arriving would rebuild every row. */}
+        {messages.flatMap((message, i) => {
           const previous = messages[i - 1]
           const newDay = !previous || dayOf(previous) !== dayOf(message)
           return [
-            newDay && <li key={`day-${message.id}`} className="day">{new Date(message.sentAt).toLocaleDateString([], {weekday: 'short', month: 'short', day: 'numeric'})}</li>,
+            newDay && <li key={`day-${message.id}`} className="day">{formatDay(message.sentAt)}</li>,
             <MessageRow key={message.id} message={message}
               startsGroup={newDay || previous.senderId !== message.senderId || message.sentAt - previous.sentAt > GROUP_GAP_MS} />,
           ]
