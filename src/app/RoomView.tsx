@@ -38,6 +38,7 @@ const GROUP_GAP_MS = 5 * 60_000
 const dayOf = (message: Message) => new Date(message.sentAt).toDateString()
 
 const NEAR_BOTTOM_PX = 80
+const RETRY_MS = 5000
 
 /** Follows new messages at the bottom. Anywhere else, keeps what's being read in place when
  *  messages are added above or below it, or images above finish loading. */
@@ -79,7 +80,7 @@ const Timeline = ({roomId}: {roomId: string}) => {
   const scroller = useRef<HTMLDivElement>(null)
   const top = useRef<HTMLLIElement>(null)
   const {atBottom, onScroll} = useSteadyScroll(scroller, messages)
-  const [more, setMore] = useState(true)
+  const more = useChatData(c => c.hasOlder(roomId), [roomId])
   const [pages, setPages] = useState(0)
   const [error, setError] = useState('')
 
@@ -90,7 +91,7 @@ const Timeline = ({roomId}: {roomId: string}) => {
       if (!entry.isIntersecting || asked) return
       asked = true
       try {
-        setMore(await chat.loadOlder(roomId))
+        await chat.loadOlder(roomId)
         setPages(n => n + 1)
       } catch (e) {
         setError((e as Error).message)
@@ -101,6 +102,17 @@ const Timeline = ({roomId}: {roomId: string}) => {
     // An observer reports only changes, so each page needs a new one: a page of joins and
     // leaves adds nothing visible and leaves the marker where it was.
   }, [chat, roomId, more, error, pages])
+
+  useEffect(() => {
+    if (!error) return
+    const retry = () => setError('')
+    const timer = setTimeout(retry, RETRY_MS)
+    addEventListener('online', retry)
+    return () => {
+      clearTimeout(timer)
+      removeEventListener('online', retry)
+    }
+  }, [error])
 
   const lastId = messages.at(-1)?.id
   useEffect(() => {
@@ -114,7 +126,7 @@ const Timeline = ({roomId}: {roomId: string}) => {
     <div className="timeline" ref={scroller} onScroll={onScroll}>
       <ol>
         <li ref={top} className="older">
-          {error ? <button className="chip" onClick={() => setError('')}>Couldn’t load older messages. Try again</button> : more ? 'Loading…' : 'Start of the conversation'}
+          {error ? <button className="chip" onClick={() => setError('')}>Couldn’t load older messages. Retrying…</button> : more ? 'Loading…' : 'Start of the conversation'}
         </li>
         {/* Flat, so each row keeps its own key: nested arrays are keyed by position, and older
             messages arriving would rebuild every row. */}

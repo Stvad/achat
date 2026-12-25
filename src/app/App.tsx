@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState} from 'react'
+import {useCallback, useEffect, useMemo, useState} from 'react'
 import {HttpApiEvent} from 'matrix-js-sdk'
 import {createMatrixChat} from '@/chat/matrixChat'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
@@ -44,7 +44,7 @@ type Phase =
   | {kind: 'running' | 'rejected'; connection: Connection}
   | {kind: 'failed'; message: string}
 
-const Connected = ({session, onSignedOut}: {session: Session; onSignedOut: () => void}) => {
+const Connected = ({onSignedOut}: {onSignedOut: () => void}) => {
   const [phase, setPhase] = useState<Phase>({kind: 'starting'})
   const [wanted, setWanted] = useState(false)
   useEffect(() => {
@@ -63,8 +63,10 @@ const Connected = ({session, onSignedOut}: {session: Session; onSignedOut: () =>
         setPhase({kind: 'taken-over'})
       })
       if (stopped) return release()
-      // Another tab may have refreshed the tokens since this one was opened.
-      const connection = await connect(loadSession() ?? session)
+      // Read only now: another tab may have refreshed the tokens or signed out meanwhile.
+      const session = loadSession()
+      if (!session) return onSignedOut()
+      const connection = await connect(session)
       live = connection
       if (stopped) return connection.client.stopClient()
       // Not wiped here: the server can be wrong, and this may be the only copy of some keys.
@@ -78,7 +80,7 @@ const Connected = ({session, onSignedOut}: {session: Session; onSignedOut: () =>
     }
     run().catch(e => !stopped && setPhase({kind: 'failed', message: (e as Error).message}))
     return stop
-  }, [session, wanted])
+  }, [wanted, onSignedOut])
 
   switch (phase.kind) {
     case 'starting':
@@ -94,11 +96,11 @@ const Connected = ({session, onSignedOut}: {session: Session; onSignedOut: () =>
         <main className="gate">
           <p>The server says this device was signed out.</p>
           <button className="primary" onClick={() => location.reload()}>Try again</button>
-          <button className="chip" onClick={() => void wipe(phase.connection, session).finally(onSignedOut)}>Erase messages and keys here, then sign in</button>
+          <button className="chip" onClick={() => void wipe(phase.connection).finally(onSignedOut)}>Erase messages and keys here, then sign in</button>
         </main>
       )
     case 'running':
-      return <Shell connection={phase.connection} onSignOut={() => void signOut(phase.connection, session).finally(onSignedOut)} />
+      return <Shell connection={phase.connection} onSignOut={() => void signOut(phase.connection).finally(onSignedOut)} />
   }
 }
 
@@ -113,16 +115,16 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     setError('')
     setSession(next)
   }
-  const ended = () => {
+  const ended = useCallback(() => {
     clearSession()
     setError('')
     setSession(null)
-  }
+  }, [])
   useEffect(() => {
     if (callback) completeOAuth(callback).then(start, e => setError((e as Error).message)).finally(() => setFinishing(false))
   }, [callback])
 
   if (finishing) return <main className="gate"><p className="quiet">Signing you in…</p></main>
   if (!session) return <SignIn key={error} initialError={error} onSession={start} />
-  return <Connected session={session} onSignedOut={ended} />
+  return <Connected onSignedOut={ended} />
 }

@@ -49,8 +49,11 @@ export interface ChatApi {
   rooms(): readonly RoomSummary[]
   room(roomId: string): RoomSummary | null
   messages(roomId: string): readonly Message[]
-  /** Resolves to whether there may be more history before what is now loaded. */
-  loadOlder(roomId: string): Promise<boolean>
+  /** Whether there may be history before what's loaded. Can turn true again: after a gap in
+   *  syncing, the room restarts from its newest messages. */
+  hasOlder(roomId: string): boolean
+  /** Loads one page, which may contain nothing visible. */
+  loadOlder(roomId: string): Promise<void>
   sendText(roomId: string, body: string): Promise<void>
   sendFile(roomId: string, file: File): Promise<void>
   markRead(roomId: string): Promise<void>

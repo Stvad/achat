@@ -110,7 +110,8 @@ const scenario = async (name, homeserver, app) => {
     const context = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
     const page = await context.newPage()
     page.setDefaultTimeout(10_000)
-    page.on('pageerror', error => problems.push(`page error: ${error.message}`))
+    // WebKit reports a request cut off by going offline, which this test does on purpose, as a page error.
+    page.on('pageerror', error => /access control checks/.test(error.message) || problems.push(`page error: ${error.message}`))
     // Taking a screenshot injects a style that WebKit reports as blocked.
     if (!values.shots) page.on('console', message => /Content.Security.Policy|Refused to/i.test(message.text()) && problems.push(message.text()))
     const shot = async label => values.shots && page.screenshot({path: join(values.shots, `${name}-${label}.png`)})
@@ -192,9 +193,17 @@ const scenario = async (name, homeserver, app) => {
       return page.getByText('Start of the conversation').isVisible()
     })
     const seen = await page.locator('.message .text').allInnerTexts()
-    const missing = Array.from({length: 45}, (_, i) => `missed ${i + 1}.`).filter(text => !seen.includes(text))
-    assert.deepEqual(missing, [], 'no message may vanish after a gap')
-    assert.ok(seen.includes('written before achat existed'))
+    const wanted = ['written before achat existed', ...Array.from({length: 45}, (_, i) => `missed ${i + 1}.`)]
+    assert.deepEqual(wanted.filter(text => !seen.includes(text)), [], 'no message may vanish after a gap')
+    // The same again without leaving the room, which had already reached its start.
+    await context.setOffline(true)
+    for (let i = 46; i <= 80; i++) await bob.sendTextMessage(roomId, `missed ${i}.`)
+    await context.setOffline(false)
+    await timeline.getByText('missed 80.', {exact: true}).waitFor()
+    await until('the second gap to fill', async () => {
+      await timeline.evaluate(element => { element.scrollTop = 0 })
+      return (await timeline.getByText('missed 46.', {exact: true}).count()) === 1
+    })
     step('nothing is lost after being offline, and all history loads')
 
     const reading = timeline.getByText('missed 20.', {exact: true})

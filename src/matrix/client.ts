@@ -5,6 +5,8 @@ import {saveSession, type Session} from './session'
 export interface Connection {
   client: MatrixClient
   recoveryKeys: RecoveryKeyHolder
+  /** The session this client is really using, so signing out erases the right one. */
+  session: Session
 }
 
 const cryptoPrefix = ({userId, deviceId}: Session) => `achat-crypto:${userId}:${deviceId}`
@@ -35,7 +37,7 @@ export const connect = async (session: Session): Promise<Connection> => {
   })
   await store.startup()
   await client.initRustCrypto({cryptoDatabasePrefix: cryptoPrefix(session)})
-  return {client, recoveryKeys}
+  return {client, recoveryKeys, session}
 }
 
 export const startSync = (client: MatrixClient): Promise<void> =>
@@ -53,17 +55,17 @@ export const whenSynced = (client: MatrixClient): Promise<void> =>
     client.on(ClientEvent.Sync, onSync)
   })
 
-export const wipe = ({client}: Connection, session: Session): Promise<void> => {
+export const wipe = ({client, session}: Connection): Promise<void> => {
   client.stopClient()
   return client.clearStores({cryptoDatabasePrefix: cryptoPrefix(session)})
 }
 
 /** Ends the session on the server where possible, then wipes this device's local data. */
-export const signOut = async (connection: Connection, session: Session): Promise<void> => {
-  const {client} = connection
+export const signOut = async (connection: Connection): Promise<void> => {
+  const {client, session} = connection
   try {
     if (session.oauthClientId) {
-      const token = client.getRefreshToken() ?? session.refreshToken
+      const token = client.getRefreshToken()
       const oauth = new OAuth2(await client.getAuthMetadata(), {clientId: session.oauthClientId})
       if (token) await oauth.revokeToken(token, 'refresh_token')
     } else await client.logout(true)
@@ -71,5 +73,5 @@ export const signOut = async (connection: Connection, session: Session): Promise
     // Offline, or already signed out elsewhere. Local data still has to go.
     console.warn('Server sign-out failed', error)
   }
-  await wipe(connection, session)
+  await wipe(connection)
 }

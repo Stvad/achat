@@ -2,7 +2,7 @@ import {
   ClientEvent, Direction, EventStatus, KnownMembership, MatrixEventEvent, MsgType, NotificationCountType, RoomEvent, RoomStateEvent,
   type MatrixClient, type MatrixEvent, type Room,
 } from 'matrix-js-sdk'
-import {EventShieldColour, EventShieldReason, type EventEncryptionInfo} from 'matrix-js-sdk/lib/crypto-api'
+import {CryptoEvent, EventShieldColour, EventShieldReason, type EventEncryptionInfo} from 'matrix-js-sdk/lib/crypto-api'
 import type {RoomMessageEventContent} from 'matrix-js-sdk/lib/types'
 import {downloadMedia, encryptAttachment} from '@/matrix/media'
 import type {ChatApi, Message, Reaction, RoomSummary} from './api'
@@ -44,18 +44,22 @@ const SHIELD_TEXT: Partial<Record<EventShieldReason, string>> = {
   [EventShieldReason.AUTHENTICITY_NOT_GUARANTEED]: 'Restored from backup, sender not confirmed',
 }
 
+const UNCONFIRMED = {text: 'The sender can’t be confirmed', severe: false}
+
 const shieldIssue = (info: EventEncryptionInfo | null): TrustIssue => {
-  if (!info || info.shieldColour === EventShieldColour.NONE) return null
-  const text = (info.shieldReason !== null && SHIELD_TEXT[info.shieldReason]) || 'The sender can’t be confirmed'
+  if (!info) return UNCONFIRMED
+  if (info.shieldColour === EventShieldColour.NONE) return null
+  const text = (info.shieldReason !== null && SHIELD_TEXT[info.shieldReason]) || UNCONFIRMED.text
   return {text, severe: info.shieldColour === EventShieldColour.RED}
 }
 
 /** The homeserver can put readable events into an encrypted room, claiming any sender. It
- *  also picks their timestamps, so one that seems to predate encryption still gets a label. */
+ *  also picks their timestamps, so one that seems to predate encryption still gets a label.
+ *  Call only for encrypted rooms. */
 const clearTextIssue = (room: Room, event: MatrixEvent): TrustIssue => {
-  if (event.isEncrypted() || event.status !== null) return null
-  const enabled = room.currentState.getStateEvents('m.room.encryption', '')
-  return enabled ? {text: 'Not encrypted', severe: event.getTs() >= enabled.getTs()} : null
+  if (event.status !== null) return null // our own message, still being sent
+  const enabledAt = room.currentState.getStateEvents('m.room.encryption', '')?.getTs() ?? 0
+  return {text: 'Not encrypted', severe: event.getTs() >= enabledAt}
 }
 
 const toMessage = (room: Room, event: MatrixEvent, me: string, trustIssue: TrustIssue): Message | null => {
@@ -113,17 +117,37 @@ export const createMatrixChat = (client: MatrixClient): ChatApi & {dispose(): vo
     return room
   }
 
-  const shields = new WeakMap<MatrixEvent, TrustIssue>()
+  // The crypto store remembers that a room was encrypted even if the server stops saying so.
+  const rememberedEncrypted = new Map<string, boolean>()
+  const isEncrypted = (room: Room): boolean => {
+    if (room.hasEncryptionStateEvent()) return true
+    if (!rememberedEncrypted.has(room.roomId)) {
+      rememberedEncrypted.set(room.roomId, false)
+      void client.getCrypto()?.isEncryptionEnabledInRoom(room.roomId).then(encrypted => {
+        rememberedEncrypted.set(room.roomId, encrypted)
+        if (encrypted) changed()
+      })
+    }
+    return rememberedEncrypted.get(room.roomId)!
+  }
+
+  let shields = new WeakMap<MatrixEvent, TrustIssue>()
+  const trustChanged = () => {
+    shields = new WeakMap()
+    changed()
+  }
+  const trustEvents = [CryptoEvent.UserTrustStatusChanged, CryptoEvent.DevicesUpdated, CryptoEvent.KeysChanged] as const
+  trustEvents.forEach(event => client.on(event, trustChanged))
+
   const trustIssueOf = (room: Room, original: MatrixEvent): TrustIssue => {
     const event = original.replacingEvent() ?? original // judge the version being shown
-    const clear = clearTextIssue(room, event)
-    if (clear) return clear
-    if (!event.isEncrypted() || event.isDecryptionFailure() || event.isBeingDecrypted()) return null
+    if (!event.isEncrypted()) return isEncrypted(room) ? clearTextIssue(room, event) : null
+    if (event.isDecryptionFailure() || event.isBeingDecrypted()) return null
     if (!shields.has(event)) {
-      shields.set(event, null)
-      void client.getCrypto()?.getEncryptionInfoForEvent(event).then(info => {
-        const issue = shieldIssue(info)
-        shields.set(event, issue)
+      const cache = shields
+      cache.set(event, null)
+      void client.getCrypto()!.getEncryptionInfoForEvent(event).then(shieldIssue, () => UNCONFIRMED).then(issue => {
+        cache.set(event, issue)
         if (issue) changed()
       })
     }
@@ -139,7 +163,7 @@ export const createMatrixChat = (client: MatrixClient): ChatApi & {dispose(): vo
     return {
       id: room.roomId,
       name: room.name,
-      encrypted: room.hasEncryptionStateEvent(),
+      encrypted: isEncrypted(room),
       invited: room.getMyMembership() === KnownMembership.Invite,
       unread: room.getUnreadNotificationCount(NotificationCountType.Total),
       lastActivity: last?.getTs() ?? room.getLastActiveTimestamp(),
@@ -148,7 +172,6 @@ export const createMatrixChat = (client: MatrixClient): ChatApi & {dispose(): vo
   }
 
   const upload = async (room: Room, file: File) => {
-    // The crypto store remembers that a room was encrypted even if the server stops saying so.
     const encrypted = room.hasEncryptionStateEvent() || (await client.getCrypto()!.isEncryptionEnabledInRoom(room.roomId))
     if (!encrypted) return {url: (await client.uploadContent(file, {type: file.type})).content_uri}
     const {data, file: secrets} = await encryptAttachment(await file.arrayBuffer())
@@ -182,10 +205,12 @@ export const createMatrixChat = (client: MatrixClient): ChatApi & {dispose(): vo
       reuseMessages.set(roomId, reuse)
       return reuse(visibleMessages(room))
     },
+    hasOlder: roomId => !!client.getRoom(roomId)?.getLiveTimeline().getPaginationToken(Direction.Backward),
     loadOlder: async roomId => {
-      const room = requireRoom(roomId)
-      await client.scrollback(room, 40)
-      return room.getLiveTimeline().getPaginationToken(Direction.Backward) !== null
+      // Not `scrollback`, which adds its page to whatever timeline is live when it arrives. If
+      // the room restarted after a gap meanwhile, that would skip the messages in the gap.
+      await client.paginateEventTimeline(requireRoom(roomId).getLiveTimeline(), {backwards: true, limit: 40})
+      changed()
     },
     sendText: async (roomId, body) => {
       await client.sendTextMessage(roomId, body)
@@ -206,6 +231,7 @@ export const createMatrixChat = (client: MatrixClient): ChatApi & {dispose(): vo
     media: message => downloadMedia(client, message.content),
     dispose: () => {
       clientEvents.forEach(event => client.off(event, changed))
+      trustEvents.forEach(event => client.off(event, trustChanged))
       clearTimeout(scheduled)
       listeners.clear()
     },
