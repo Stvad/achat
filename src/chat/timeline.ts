@@ -51,6 +51,8 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   const items: TimelineItemView[] = []
   let reachedStart = false
   let diffs = 0
+  /** How many times the list has started over. */
+  let starts = 0
   let isOpen = true
   /** How many requests take long. */
   let heldUp = 0
@@ -72,7 +74,10 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       sending = event.diffs.some(diff => diff.op === 'push_back' && diff.value.send_state?.status === 'sending')
       // The list starts over, and there may be older messages again. The engine says so only later.
       const isNew = startsOver(event.diffs)
-      if (isNew) reachedStart = false
+      if (isNew) {
+        reachedStart = false
+        starts++
+      }
       applyDiffs(items, event.diffs)
       if (isNew) {
         catchUp()
@@ -129,14 +134,14 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   }
   const load = async (count: number) => {
     const subscription = await followed.started
-    let before = diffs
+    let [before, start] = [diffs, starts]
     const {reached_end, added} = await request(() => {
-      before = diffs
+      [before, start] = [diffs, starts]
       return timeline.paginate({subscription, direction: 'backward', count})
     })
     // The messages can come after the answer. Whoever asks for more by looking at what's shown would ask again.
     if (added && diffs === before) await changesWithin(PAGE_ARRIVES_MS)
-    reachedStart = reached_end
+    if (start === starts) reachedStart = reached_end // or it's about a list that's gone
     await changed()
   }
   const loadOlder = (count = PAGE) => loading ??= load(count).finally(() => { loading = null })

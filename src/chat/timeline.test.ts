@@ -55,6 +55,21 @@ it('knows when a gap in syncing makes older messages exist again', async () => {
   expect(timeline.reachedStart, 'before the engine says so').toBe(false)
 })
 
+it.each(['before its answer', 'after its answer, before its messages'])('goes by the list as it is when that starts over while a page is on its way: %s', async when => {
+  const answer = Promise.withResolvers<object>()
+  const {engine, emit} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: [item('b')]}), paginate: () => answer.promise}})
+  const timeline = openTimeline(engine, '!r:x', async () => {})
+  const loading = timeline.loadOlder()
+  await timeline.opened
+  const startOver = () => emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'clear'}, {op: 'append', values: [item('z')]}]})
+  if (when === 'before its answer') startOver()
+  answer.resolve({reached_end: true, added: when !== 'before its answer'})
+  await new Promise(resolve => setTimeout(resolve))
+  if (when !== 'before its answer') startOver()
+  await loading
+  expect(timeline.reachedStart, 'there’s more before the newest ones').toBe(false)
+})
+
 it('stops listening and lets go of the subscription when closed', async () => {
   const unsubscribe = vi.fn(async () => null)
   const {engine, listeners} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: []}), unsubscribe}})
