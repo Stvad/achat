@@ -1,0 +1,31 @@
+name: Shots
+on:
+  push:
+    branches: [claude/reminders-shots]
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: astral-sh/setup-uv@v7.6.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm engine:fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: pnpm exec playwright install --with-deps chromium webkit
+      - run: pnpm build && mkdir shots && node scripts/browser-test.mjs --only reminders --shots shots
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shots
+          path: shots
+          retention-days: 1
