@@ -42,7 +42,7 @@ const startPushService = async () => {
  *  The gateway here is the Worker's own code, with a push service that keeps what it's sent:
  *  the deployed one rightly refuses to call anything on this machine. */
 const pushFromHomeserver = async phone => {
-  const expectAnyNumber = 0
+  const ignored = 0
   const [port, vapid, calls, sent] = [await freePort(), await createVapidKey(), [], []]
   const gateway = createServer(async (request, response) => {
     const chunks = []
@@ -70,7 +70,7 @@ const pushFromHomeserver = async phone => {
   const [alice, bob, carol] = await Promise.all(['alice', 'bob', 'carol'].map(register))
   const {room_id: roomId} = await matrix('POST', 'createRoom', {preset: 'trusted_private_chat', is_direct: true, invite: ['@alice:localhost']}, bob)
   await matrix('POST', `join/${encodeURIComponent(roomId)}`, {}, alice)
-  // As `notifications.register` in src/chat/matrixChat.ts does.
+  // As `notifications.register` in src/chat/notifications.ts does.
   const endpoint = 'https://web.push.apple.com/alice'
   const setPusher = format => matrix('POST', 'pushers/set', {
     kind: 'http', app_id: 'dev.achat.web', pushkey: phone.keys.p256dh, app_display_name: 'achat', device_display_name: 'achat', lang: 'en',
@@ -103,13 +103,13 @@ const pushFromHomeserver = async phone => {
     const pushes = await Promise.all(sent.map(async ({body}) => decrypt(body, phone)))
     return pushes.find(push => JSON.parse(push).eventId === id)
   }
-  const named = {type: 'message', roomId: group, unread: expectAnyNumber, sender: {id: '@bob:localhost', name: 'bob'}, room: 'Bob’s birthday'}
+  const named = {type: 'message', roomId: group, unread: ignored, sender: {id: '@bob:localhost', name: 'bob'}, room: 'Bob’s birthday'}
   const text = await read(toGroup)
-  assert.deepEqual({...JSON.parse(text), unread: expectAnyNumber}, {...named, eventId: toGroup, event: {type: 'm.room.message', content: {msgtype: 'm.text', body: 'to all of you'}}})
+  assert.deepEqual({...JSON.parse(text), unread: ignored}, {...named, eventId: toGroup, event: {type: 'm.room.message', content: {msgtype: 'm.text', body: 'to all of you'}}})
   const sealed = {algorithm: 'm.megolm.v1.aes-sha2', session_id: 'session', ciphertext: 'AwgAEn'}
   const {event_id: toRead} = await matrix('PUT', `rooms/${encodeURIComponent(group)}/send/m.room.encrypted/3`, {...sealed, device_id: 'BOBSPHONE'}, bob)
   const encrypted = await until('the encrypted message', () => read(toRead))
-  assert.deepEqual({...JSON.parse(encrypted), unread: expectAnyNumber}, {...named, eventId: toRead, event: {type: 'm.room.encrypted', content: sealed}})
+  assert.deepEqual({...JSON.parse(encrypted), unread: ignored}, {...named, eventId: toRead, event: {type: 'm.room.encrypted', content: sealed}})
   step('with who, where and the message, encrypted if it is')
   return {payload, roomId, group, text, encrypted}
 }
@@ -218,6 +218,7 @@ const run = async () => {
   await page.evaluate(async ({roomId, group}) => {
     const kept = await caches.open('achat-room-names-v1')
     await kept.put('/rooms', new Response(JSON.stringify({[roomId]: {name: 'Dinner plans', direct: false, encrypted: false}, [group]: {name: 'Birthday', direct: false, encrypted: false}})))
+    await kept.put('/show', new Response(JSON.stringify({show: 'message'})))
   }, fromHomeserver)
   // With the app closed, because the service worker takes the notification down again when it's open.
   await page.goto('about:blank')

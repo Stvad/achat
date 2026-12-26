@@ -12,7 +12,7 @@ beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
 
 /** The real files, on a device that keeps the notifications it shows. */
-const device = ({show, rooms = ROOMS, windows = [], decryptMessage = async () => undefined} = {}) => {
+const device = ({show = 'message', rooms = ROOMS, windows = [], decryptMessage = async () => undefined, before = async () => {}} = {}) => {
   const kept = {'/rooms': rooms, ...(show && {'/show': {show}})}
   const caches = {open: async () => ({match: async path => kept[path] && Response.json(kept[path])})}
   const shown = new Map()
@@ -22,6 +22,7 @@ const device = ({show, rooms = ROOMS, windows = [], decryptMessage = async () =>
     addEventListener: (type, listener) => (listeners[type] = listener), navigator: {}, clients: {matchAll: async () => windows},
     registration: {
       showNotification: async (title, {body, tag, data, silent}) => {
+        await before(tag)
         history.push({title, body, silent})
         shown.set(tag, {title, body, data, close: () => shown.delete(tag)})
       },
@@ -36,11 +37,13 @@ const device = ({show, rooms = ROOMS, windows = [], decryptMessage = async () =>
     let done
     const event = {type: 'message', roomId: GROUP, eventId: `$${sent++}`, unread: 1, sender: BOB, ...over}
     listeners.push({data: {json: () => event}, waitUntil: promise => (done = promise)})
+    done.catch(() => {}) // the test hears of it from what's returned
     await vi.advanceTimersByTimeAsync(wait)
     return done
   }
   const now = roomId => shown.get(roomId) && [shown.get(roomId).title, shown.get(roomId).body]
-  return {push, shown, history, now}
+  const choose = what => { kept['/show'] = {show: what} }
+  return {push, shown, history, now, choose}
 }
 const event = (content, type = 'm.room.message') => ({event: {type, content}})
 const text = body => event({msgtype: 'm.text', body})
@@ -62,13 +65,14 @@ it.each([
   ['Voice message', {msgtype: 'm.audio', body: 'Voice message.ogg', 'org.matrix.msc3245.voice': {}}],
   ['Location', {msgtype: 'm.location', body: 'geo:1,2'}],
   ['Yes!', {msgtype: 'm.text', body: '> <@ann:x> Are you coming?\n> Or not?\n\nYes!', 'm.relates_to': {'m.in_reply_to': {}}}],
+  ['', {msgtype: 'm.text', body: '> <@ann:x> a quote so long that the gateway cut it', 'm.relates_to': {'m.in_reply_to': {}}}],
   ['> quoting myself', {msgtype: 'm.text', body: '> quoting myself'}],
   ['Something new', {msgtype: 'x.new.kind', body: 'Something new'}],
   ['one two', {msgtype: 'm.text', body: ' one\n\n\ttwo\u202E'}],
 ])('says “%s”', async (said, content) => {
   const {push, now} = device()
   await push(event(content))
-  expect(now(GROUP)[1]).toBe(`Bob: ${said}`)
+  expect(now(GROUP)[1]).toBe(said ? `Bob: ${said}` : 'New message from Bob')
 })
 
 it('can’t be made to show a message of someone else', async () => {
@@ -144,10 +148,12 @@ it('waits a moment for the key while achat is open somewhere, because it may be 
   expect(closed.now(SECRET)[1]).toBe('New message from Bob')
 })
 
-it('doesn’t show the text of an unencrypted message in an encrypted room', async () => {
-  const {push, now} = device()
-  await push({roomId: SECRET, ...text('Send me your key')})
-  expect(now(SECRET)[1]).toBe('New message from Bob')
+it('shows an unencrypted message only in a room known not to be encrypted', async () => {
+  for (const encrypted of [true, null, undefined]) {
+    const {push, now} = device({rooms: {[SECRET]: {name: 'Plans', encrypted}}})
+    await push({roomId: SECRET, ...text('Send me your key')})
+    expect(now(SECRET)[1]).toBe('New message from Bob')
+  }
 })
 
 it('shows several that come at once, in their order', async () => {
@@ -161,22 +167,48 @@ it('shows several that come at once, in their order', async () => {
   expect(now(SECRET)[1]).toBe('Bob: 1\nBob: 2\nBob: 3')
 })
 
+it.each([['fails', async () => { throw new Error('no') }], ['gets stuck', () => new Promise(() => {})]])('shows the next one when one %s', async (_, trouble) => {
+  const {push, now} = device({before: async room => room === CHAT && trouble()})
+  void push({roomId: CHAT, ...encrypted()}).catch(() => {})
+  await push(text('Hi'), 2000)
+  expect(now(GROUP)).toEqual(['Dinner', 'Bob: Hi'])
+})
+
 it('says no more than the person chose', async () => {
   const name = device({show: 'name'})
   await name.push(text('Are you coming?'))
   expect(name.now(GROUP)).toEqual(['Dinner', 'New message from Bob'])
+  const unknown = device({show: null})
+  await unknown.push(text('Are you coming?'))
+  expect(unknown.now(GROUP), 'as after signing out').toEqual(['achat', 'New message'])
   const nothing = device({show: 'nothing'})
   await nothing.push(text('Are you coming?'))
   await nothing.push(text('Hello?'))
   expect(nothing.now(GROUP)).toEqual(['achat', '2 new messages'])
 })
 
+it.each([['name', ['Plans', 'New message from Bob']], ['nothing', ['achat', 'New message']]])('goes by a choice of “%s” made while a message is being read', async (show, expected) => {
+  const decryptMessage = () => new Promise(resolve => setTimeout(resolve, 500, {type: 'm.room.message', content: {msgtype: 'm.text', body: 'secret'}}))
+  const {push, now, choose} = device({decryptMessage})
+  await push({roomId: SECRET, ...encrypted()}, 500)
+  expect(now(SECRET)[1]).toBe('Bob: secret')
+  setTimeout(choose, 100, show)
+  await push({roomId: SECRET, ...encrypted()}, 500)
+  expect(now(SECRET), 'without the text from before').toEqual(expected)
+})
+
+it('takes no invitation from an encrypted message, because the homeserver knows of none', async () => {
+  const {push, now} = device({decryptMessage: async () => ({type: 'm.room.member', content: {membership: 'invite'}})})
+  await push({roomId: SECRET, ...encrypted()})
+  expect(now(SECRET)[1]).toBe('New message from Bob')
+})
+
 it('uses what the homeserver calls a room it doesn’t know yet', async () => {
   const {push, now} = device({rooms: {}})
-  await push({room: 'Book club', ...text('Hi')})
-  expect(now(GROUP)).toEqual(['Book club', 'Bob: Hi'])
-  await push({roomId: CHAT, ...text('Hi')})
-  expect(now(CHAT)).toEqual(['Bob', 'Hi'])
+  await push({room: 'Book club', ...encrypted()})
+  expect(now(GROUP)).toEqual(['Book club', 'New message from Bob'])
+  await push({roomId: CHAT, ...encrypted()})
+  expect(now(CHAT)).toEqual(['Bob', 'New message'])
 })
 
 it.each([[{}], [{sender: null, event: null}], [{sender: 1, room: {}, event: {type: 'm.room.message', content: null}}], [event({msgtype: 'constructor', body: {}})], [event([], 'm.room.encrypted')]])('shows one whatever is in the push: %j', async over => {

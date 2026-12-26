@@ -53,7 +53,7 @@ const setState = (next: MessagePushState) => {
   state = next
   listeners.forEach(listener => listener())
 }
-const save = (change: Partial<Saved> & {wanted: boolean}) => {
+const save = (change: Saved) => {
   localStorage.setItem(STORAGE_KEY, JSON.stringify({show: load()?.show, ...change} satisfies Saved))
   setState(readState())
 }
@@ -79,6 +79,8 @@ const connect = async (registrar: Registrar): Promise<void> => {
   }
   const {endpoint, keys} = (subscription ?? await newSubscription(manager)).toJSON()
   const key = keys!.p256dh
+  // First, because without it the service worker shows only that something came.
+  await rememberShown().catch(error => console.warn('What notifications show couldn’t be saved', error))
   await registrar.register({endpoint: endpoint!, key, auth: keys!.auth, contents: shownInNotifications() !== 'nothing'})
   holdSubscription('messages')
   save({wanted: true, registered: {key, session: registrar.session}})
@@ -103,7 +105,9 @@ export const showInNotifications = async (registrar: Registrar, show: Shown): Pr
   save({...load(), wanted: true, show})
   await rememberShown()
   await closeNotifications(isAboutMessages) // they may say more than is wanted now
-  await exclusively(() => connect(registrar))
+  await exclusively(async () => {
+    if (load()?.wanted) await connect(registrar) // not after signing out meanwhile
+  })
 }
 
 export const declineMessagePush = (): void => save({wanted: false})
@@ -129,10 +133,10 @@ export const keepMessagePushWorking = (registrar: Registrar): (() => void) => {
   })
 }
 
-/** For the service worker (public/sw.js), which has no other way to know these. */
+/** For the service worker (public/sw.js). Named for what it first held: under a new name, signing out
+ *  would miss the old one. */
 const KEPT = 'achat-room-names-v1'
-const keep = async (path: string, value: object) => (await caches.open(KEPT)).put(path, new Response(JSON.stringify(value)))
-const rememberShown = () => keep('/show', {show: shownInNotifications()})
+const rememberShown = async (cache?: Cache) => (cache ?? await caches.open(KEPT)).put('/show', Response.json({show: shownInNotifications()}))
 
 /** What a notification needs to know about a room. */
 export interface KnownRoom {
@@ -144,8 +148,10 @@ export interface KnownRoom {
 }
 
 export const rememberRooms = async (rooms: readonly KnownRoom[]): Promise<void> => {
-  await rememberShown()
-  await keep('/rooms', Object.fromEntries(rooms.map(({id, name, personId, encrypted}) => [id, {name, direct: !!personId, encrypted: !!encrypted}])))
+  // Opened once: if signing out deletes it meanwhile, nothing of this comes back.
+  const cache = await caches.open(KEPT)
+  await rememberShown(cache)
+  await cache.put('/rooms', Response.json(Object.fromEntries(rooms.map(({id, name, personId, encrypted}) => [id, {name, direct: !!personId, encrypted}]))))
 }
 
 /** Those for messages carry a room's id. Reminders (reminderPush.ts) stay until they're dealt with. */
@@ -173,6 +179,7 @@ export const forgetNotifications = async (): Promise<void> => {
     // Only this waits its turn: a change still running could otherwise save its result afterwards.
     exclusively(async () => {
       forget()
+      await caches.delete(KEPT)
       if (await navigator.serviceWorker?.getRegistration()) await releaseSubscription('messages')
     }),
   ])

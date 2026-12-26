@@ -91,6 +91,10 @@ it.each([
   await expect(read({change: message => change(new Uint8Array(message))})).rejects.toThrow()
 })
 
+it('refuses a message whose number is too high, instead of counting up to it for hours', async () => {
+  await expect(reader(session(seed, 0))(wrapped(await encrypt(seed, 2 ** 48, event)))).rejects.toThrow('Not a Megolm')
+})
+
 it('refuses a message from before its key', async () => {
   await expect(read({counter: 1})).rejects.toThrow('later message')
 })

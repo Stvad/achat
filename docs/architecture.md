@@ -92,7 +92,7 @@ The engine's list for a room does have the messages of its threads. achat takes 
 
 **What's new in threads** (`src/chat/threadNews.ts`) is counted here, because the engine's count for a room leaves threads out, and it counts in a thread only once the server knows how far you've read there. That's so after you've opened it or written in it. In any other thread, everything counts as new that came after what you'd last read in the room, by the time this device began to show threads apart, or signed in. It hears of replies from the engine's list of notifications, from what a room has loaded, and from the server's list of threads, which it asks for when a room opens and after a gap in syncing. The cost: in a room you don't open, a reply that doesn't notify you isn't marked. Replies you'd be notified about add to the number in the room list. In the room, a chip in the header leads to a list of its threads, because the message a thread is about can be far back.
 
-`useJump` and `messageHref` find out which thread a message is in, so quotes, search results, reminders and links to messages lead into it. A notification leads there too (`arrivedHref`). The app finds out whether a message is in a thread, because the service worker doesn't always hear it.
+`useJump` and `messageHref` find out which thread a message is in, so quotes, search results, reminders and links to messages lead into it. A notification leads there too (`arrivedHref`). The app finds out whether a message is in a thread, because the gateway passes on only whether it's a reply.
 
 Reading a room tells the server that you've read everything up to there, threads included, because the engine has no way to say "only the room". achat doesn't go by that for threads. Other apps, such as Element, may then show replies as read that you haven't seen.
 
@@ -102,7 +102,7 @@ Reading a room tells the server that you've read everything up to there, threads
 
 1. The app subscribes to Web Push and registers a pusher on the homeserver (`src/features/messagePush.ts`). The subscription travels in the pusher's own `data`.
 2. For each new message, the homeserver calls the gateway (`worker/matrixPush.ts`) with who wrote, in which room, and the message as the homeserver has it: readable in an unencrypted room, encrypted in others. The gateway takes the parts that a notification needs, encrypts them for the device and hands them to its push service.
-3. The service worker (`public/sw.js`) reads an encrypted message with a key already on the device (`public/sw/decrypt.js`), and shows who wrote what (`public/sw/words.js`) under the room's name, with up to three messages before it. The app stored the rooms' names on the device for this. Signing out deletes them.
+3. The service worker (`public/sw.js`) reads an encrypted message with a key already on the device (`public/sw/decrypt.js`), and shows who wrote what (`public/sw/words.js`) under the room's name, with up to three messages before it. For this, the app keeps on the device each room's name, whether it's a chat of two and whether it's encrypted, and what the person chose to show. Signing out deletes it.
 
 People choose in Settings what notifications show. With "Only that something came", the homeserver leaves everything out but the ids and the count (`event_id_only`). "Only who and where" is up to the service worker.
 

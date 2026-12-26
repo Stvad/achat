@@ -317,7 +317,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   }
 
   await page.getByRole('link', {name: 'Back to rooms'}).click()
-  await page.evaluate(async () => (await caches.open('achat-room-names-v1')).put('/room-names', new Response('{}')))
+  await page.evaluate(async () => (await caches.open('achat-room-names-v1')).put('/rooms', new Response('{}')))
   await page.evaluate(() => localStorage.setItem('achat.quick-reactions', '[]'))
   await signOut(page)
   const databases = () => page.evaluate(async () => (await indexedDB.databases()).map(d => d.name))

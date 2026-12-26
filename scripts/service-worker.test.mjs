@@ -7,7 +7,7 @@ import {readShared} from '../src/features/shareTarget/shared.ts'
 const ping = {pingId: 'p', deviceId: 'd', sentAt: 0}
 
 /** Runs the real file. `fire` resolves when everything passed to waitUntil has settled. */
-const start = ({windows = [], shown = [], rooms, show, reminders, decryptMessage, status = 204, showNotification = vi.fn(async () => {})} = {}) => {
+const start = ({windows = [], shown = [], reminders, status = 204, showNotification = vi.fn(async () => {})} = {}) => {
   const [listeners, stored] = [{}, new Map()]
   const cache = {
     keys: async () => [...stored.keys()], match: async key => stored.get(key)?.clone(),
@@ -15,8 +15,6 @@ const start = ({windows = [], shown = [], rooms, show, reminders, decryptMessage
   }
   const server = {status, fetch: vi.fn(async () => new Response(null, {status: server.status}))}
   const [openWindow, setAppBadge] = [vi.fn(), vi.fn()]
-  if (rooms) stored.set('/rooms', new Response(JSON.stringify(rooms)))
-  if (show) stored.set('/show', new Response(JSON.stringify({show})))
   if (reminders) stored.set('/reminders', new Response(JSON.stringify(reminders)))
   const self = {
     addEventListener: (type, listener) => (listeners[type] = listener), location: {origin: 'https://achat.example'},
@@ -25,7 +23,6 @@ const start = ({windows = [], shown = [], rooms, show, reminders, decryptMessage
   const load = path => new Function('self', 'caches', 'fetch', 'importScripts', readFileSync(`public${path}`, 'utf8'))(
     self, {open: async () => cache, delete: async () => stored.clear()}, server.fetch, (...paths) => paths.forEach(load))
   load('/sw.js')
-  if (decryptMessage) self.decryptMessage = decryptMessage
   const fire = async (type, event) => {
     const waits = []
     listeners[type]({...event, waitUntil: promise => waits.push(promise)})
@@ -59,6 +56,12 @@ it.each([['text/javascript', 1], ['text/html; charset=utf-8', 0]])('keeps a file
   await fire('fetch', {request, respondWith: promise => (answer = promise)})
   expect(await (await answer).text()).toBe('x')
   expect(stored.size).toBe(kept)
+})
+
+it('sets the number on the app’s icon with achat closed', async () => {
+  const {fire, setAppBadge} = start()
+  await fire('push', message)
+  expect(setAppBadge).toHaveBeenCalledWith(3)
 })
 
 it('shows a notification for a push with no content', async () => {

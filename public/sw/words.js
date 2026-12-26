@@ -9,14 +9,14 @@
   const oneLine = text => {
     if (typeof text !== 'string') return ''
     // eslint-disable-next-line no-control-regex
-    const line = text.replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029\s]+/g, ' ').replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '').trim()
+    const line = text.replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029\s]+/g, ' ').replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '').trim()
     const chars = [...line]
     return chars.length > LONGEST ? `${chars.slice(0, LONGEST).join('')}…` : line
   }
 
   /** Older apps put the message that a reply answers before it, as quoted lines. */
   const withoutQuote = ({body, 'm.relates_to': relation}) =>
-    typeof body === 'string' && relation?.['m.in_reply_to'] ? body.replace(/^(> .*\n)+\n?/, '') : body
+    typeof body === 'string' && relation?.['m.in_reply_to'] ? body.replace(/^(> .*(\n|$))+\n?/, '') : body
 
   /** Empty if there's nothing to say but that a message came. */
   const describe = (type, content) => {
@@ -32,7 +32,7 @@
     return content.body === filename || !text ? kind : `${kind}: ${text}`
   }
 
-  /** With one more line. Messages of one person that only say that they came are counted on one. */
+  /** With one more line. Messages in a row from one person that have no text share a line, which counts them. */
   const addLine = (lines, {who, text}) => {
     const last = lines.at(-1)
     if (!text && last && !last.text && last.who === who) return [...lines.slice(0, -1), {who, count: last.count + 1}]

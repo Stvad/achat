@@ -30,7 +30,7 @@
         const row = await answer(database.transaction(SESSIONS, 'readonly').objectStore(SESSIONS).get(`${roomId}\u001D${sessionId}`))
         if (row) return asJson(bytes(row.pickled_session))
       } finally {
-        database.close() // signing out can't delete it before
+        database.close() // until then, signing out can't delete it
       }
     }
   }
@@ -40,6 +40,7 @@
 
   /** The ratchet at a message's `index`. Its four parts turn like the digits of a counter in base 256. */
   const turnTo = async ({inner, counter}, index) => {
+    if (!(index < 2 ** 32)) throw new Error('Not a Megolm message') // it would take forever
     if (index < counter) throw new Error('This device has the key only from a later message on')
     const parts = [0, 1, 2, 3].map(part => Uint8Array.from(inner).slice(part * 32, part * 32 + 32))
     for (let part = 0; part < 4; part++) {
@@ -79,7 +80,7 @@
   const open = async (session, message) => {
     if (message[0] !== 3) throw new Error('Not a Megolm message')
     const {initial_ratchet: ratchet, signing_key: signer} = session.pickle
-    // It covers all of the message, so the MAC in there would show nothing more.
+    // The signature covers the MAC too, so checking that as well would show nothing more.
     const signed = message.slice(0, -SIGNATURE)
     const key = await crypto.subtle.importKey('raw', typeof signer === 'string' ? bytes(signer) : Uint8Array.from(signer), 'Ed25519', false, ['verify'])
     if (!await crypto.subtle.verify('Ed25519', key, message.slice(-SIGNATURE), signed)) throw new Error('Wrong signature')

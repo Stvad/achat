@@ -114,6 +114,28 @@ describe('message notifications', () => {
     expect(messages.shownInNotifications(), 'for the next person').toBe('message')
   })
 
+  it('takes down what says more than is wanted now, and leaves reminders', async () => {
+    const closed: string[] = []
+    const shown = ['!room:x', 'reminder:1'].map(tag => ({tag, close: () => closed.push(tag)}))
+    vi.stubGlobal('navigator', {...navigator, serviceWorker: {...navigator.serviceWorker, getRegistration: async () => ({getNotifications: async () => shown})}})
+    await messages.turnOnMessagePush(registrar)
+    await messages.showInNotifications(registrar, 'name')
+    expect(closed).toEqual(['!room:x'])
+  })
+
+  it('isn’t brought back by a choice made just before signing out', async () => {
+    await messages.turnOnMessagePush(registrar)
+    let finish = () => {}
+    const cache = {put: async () => {}}
+    const open = vi.fn(async () => cache).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(cache) }))
+    vi.stubGlobal('caches', {open, delete: async () => true})
+    const choosing = messages.showInNotifications(registrar, 'name')
+    await messages.forgetNotifications()
+    finish()
+    await choosing
+    expect([subscription, messages.messagePushState()]).toEqual([null, {kind: 'off', asked: false}])
+  })
+
   it('shows less at once, even if the homeserver can’t be told', async () => {
     const kept = new Map<string, unknown>()
     vi.stubGlobal('caches', {open: async () => ({put: async (path: string, response: Response) => void kept.set(path, await response.json())})})
@@ -133,7 +155,7 @@ describe('message notifications', () => {
     await messages.forgetNotifications()
     expect(subscription).toBeNull()
     expect(server.size, 'the server was not told').toBe(1)
-    expect(deleted).toEqual(['achat-room-names-v1'])
+    expect(new Set(deleted)).toEqual(new Set(['achat-room-names-v1']))
     expect(messages.messagePushState(), 'the next account is asked again').toEqual({kind: 'off', asked: false})
     await startAndSettle()
     expect(made, 'and nothing comes back by itself').toBe(1)
@@ -150,6 +172,7 @@ describe('message notifications', () => {
     await vi.waitFor(() => expect(deleted).toEqual(['achat-room-names-v1']))
     finish()
     await Promise.all([turningOn, forgetting])
+    expect(deleted, 'again, because that change may have saved something').toEqual(['achat-room-names-v1', 'achat-room-names-v1'])
     expect(subscription).toBeNull()
     expect(messages.messagePushState()).toEqual({kind: 'off', asked: false})
   })
