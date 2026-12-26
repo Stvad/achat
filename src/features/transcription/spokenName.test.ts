@@ -2,7 +2,7 @@ import {expect, it, vi} from 'vitest'
 import type {ChatApi, RoomPerson} from '@/chat/api'
 import {createCaption, withName} from './spokenName'
 
-// What the model wrote when 2 to 9 computer voices said it, some of them with a strong accent (2026-12-26).
+// What the model wrote when 3 to 6 computer voices said it, some of them with a strong accent (2026-12-26).
 it.each([
   ['Hey Claude, can you make the dates bold?', '@Claude, can you make the dates bold?'],
   ['Hey Claude can you make the dates bold?', '@Claude can you make the dates bold?'],
