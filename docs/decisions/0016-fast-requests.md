@@ -1,0 +1,58 @@
+# 16. How a request gets live quickly
+
+2026-12-26. **Accepted** by the owner, who asked for about five minutes, as on Just Write. Still nothing goes live before all checks have passed on it.
+
+## Why Just Write was fast
+
+[Just Write](../vision.md) is a writing club's website that its members change in the same way. From its repository and GitHub, 152 changes from its chat, from 1 November to 2 December 2026:
+
+- From merge to live: 38 seconds (median). It has no tests, only types and lint, and waits for no checks on GitHub.
+- More than half (85) merged within a minute of the pull request, without a person. Another model had read the change against a fixed list of questions.
+- A program around Claude opens the pull request and merges it.
+- From the request to the pull request isn't on GitHub. The next change in the same thread often followed within five minutes, the person's typing included. Its own notes say about a minute from request to live, for a typical small one.
+
+No change was taken back. But some needed two or three requests, because Claude couldn't see what it had made.
+
+## Why achat was slow
+
+Claude itself was quick. In a request about forwarding pictures, the change worked in two browsers after 2.4 minutes, and the pull request came after 23.7. In between, the full check ran twice on the session's slow machine, for 17 minutes. GitHub then ran it for the pull request, and once more before going live.
+
+The machine was ready after 13 seconds, and thinking took two to five minutes. So neither a better prepared machine nor less effort would have helped much.
+
+## What we took over, and what not
+
+| | |
+|---|---|
+| **One full check** | The session runs `pnpm quick` and the browser scenarios its change concerns. GitHub runs everything, on seven machines at once |
+| **Review meanwhile** | Other agents review the change as soon as it's written, while it's tried in a browser and GitHub checks it. They have three minutes each, but no limit for anything delicate, such as keys, messages, sign-in, the server part or the engine. It stays a draft until both are done, so nobody is asked for a ✅ before |
+| **Not the same code twice** | A deploy leaves the checks out if exactly this code has passed them ([decision 8](0008-deploying.md)) |
+| **A faster upload** | The release is built during the checks, and large files are fetched eight at a time |
+
+- **Going live before the browser test** was the owner's to decide, and they chose to keep waiting. It would save about a minute, and a broken page here can cost keys, not only a reload.
+- **The review by several agents stays**, for small changes too. In #70 it found that a forwarded photo could give away where it was taken, which no test had noticed.
+- **Leaving small flaws for later**, if they were there before the change, was proposed and turned down by the owner. They're fixed in place, as `AGENTS.md` says, even though a second round takes about five minutes.
+- **A ✅ while the checks still run** was planned and dropped. When the review asks for nothing, it should be done soon after the checks: in #117 it took 1.5 minutes longer. So there's little to gain, for more rules in the one place that decides what may merge.
+- **A second try for a browser test that failed** was built and dropped (#163). It would have saved 3.5 minutes in #156. But of the failures that came and went until then, those of #73, #115, #124 and #148 were real faults in the app, one of which could leave messages and keys on a device after erasing it. A second try would have hidden them all. Repeating only the failed part would hide nothing, but save nothing either: the three WebKit parts are the slowest and about equally long.
+
+## Before and after
+
+Each from one request, so these are examples and not averages.
+
+| | Before (#82) | After (#117) | After (#156) |
+|---|---|---|---|
+| Message to pull request | 39.5 min | 2.6 min | 3.2 min |
+| Message to asking for a ✅ | not recorded | 11.8 min | 16 min |
+| Merge to live | 4.4 min | 4.3 min | 1.5 min |
+| Message to live | 62.7 min | it waited for hours to be approved | 18.4 min |
+
+#82 was the largest change of the three: a new behaviour of the quick reactions, against a few lines of layout and other words around a session's messages.
+
+- **#117** was merged by hand and not by a ✅, so all checks ran again before it went live.
+- **#156** is the first that went the new way from start to end. Exactly its code had passed, so nothing was checked again.
+
+It isn't five minutes. Nearly all of the time is now between the pull request and asking for a ✅, because each round of GitHub's checks takes about three minutes and Claude's fixes come on top:
+
+- Both needed a second round for what the review had found.
+- #156 needed a third, about 3.5 minutes, because a browser test failed that had nothing to do with the change (#159).
+
+Since then the review starts earlier and has a time limit (#165), which would have saved a minute or a little more in each of the two. A request whose review finds nothing should be live after about eight minutes. No request has shown either yet.
