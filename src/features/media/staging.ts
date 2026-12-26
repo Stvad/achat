@@ -5,6 +5,8 @@ export interface Staged {
   file: File
   /** For a picture or video, to show it. */
   url: string | null
+  /** It says where it was taken. Found out a moment after it's added. */
+  hasPlace: boolean
 }
 
 export interface Stage {
@@ -54,8 +56,12 @@ export const createStaging = (chat: Pick<ChatApi, 'attachments'>): Staging => {
     },
     of,
     add: (roomId, files) => {
-      const added = files.map(file => ({id: ++count, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null}))
+      const added = files.map(file => ({id: ++count, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, hasPlace: false}))
       change(roomId, {items: [...of(roomId).items, ...added]})
+      added.forEach(async ({id, file}) => {
+        if (!await chat.attachments.location.has(file).catch(() => false)) return
+        change(roomId, {items: of(roomId).items.map(item => (item.id === id ? {...item, hasPlace: true} : item))})
+      })
     },
     remove: (roomId, id) => remove(roomId, [id]),
     setCaption: (roomId, caption) => change(roomId, {caption}),

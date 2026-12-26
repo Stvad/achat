@@ -1,6 +1,13 @@
 // Pictures and videos: choosing, pasting and dropping them, captions, the space they take, looking at them.
 import assert from 'node:assert/strict'
 import {hold, openRoom, until} from './fixture.mjs'
+import {jpeg as fromParis} from '../../src/chat/photos.testing.ts'
+
+const decrypted = async (client, {url, key, iv}) => {
+  const bytes = await (await fetch(client.mxcUrlToHttp(url, undefined, undefined, undefined, false, true, true), {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})).arrayBuffer()
+  const secret = await crypto.subtle.importKey('jwk', key, {name: 'AES-CTR'}, false, ['decrypt'])
+  return Buffer.from(await crypto.subtle.decrypt({name: 'AES-CTR', counter: Buffer.from(iv, 'base64'), length: 64}, secret, bytes))
+}
 
 /** A noisy picture, so that its file is as large as a real photo's. */
 const photo = (page, width, height, hue) => page.evaluate(async ([width, height, hue]) => {
@@ -33,6 +40,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   const pictures = page.locator('.message .photo')
 
   await input.setInputFiles([jpeg('lake.jpg', wide), jpeg('tower.jpg', tall), {name: 'unwanted.zip', mimeType: 'application/zip', buffer: Buffer.alloc(2_000_000)}])
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Send 3', 'Enter must send, not remove')
   await staging.getByRole('button', {name: 'Remove unwanted.zip'}).click()
   await staging.getByLabel('Caption').fill('by the lake, see https://example.com')
   await shot('staging')
@@ -123,6 +131,26 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await staging.waitFor({state: 'hidden'})
   assert.equal(received('m.image').length, 4)
   step('pictures can be pasted and dropped, and nothing goes out without asking')
+
+  const place = staging.getByRole('checkbox', {name: /Include where it was taken/})
+  const sendFromParis = async tick => {
+    const name = `paris-${tick}.jpg`
+    await input.setInputFiles([jpeg(name, Buffer.from(fromParis))])
+    await place.waitFor()
+    if (tick) await place.click()
+    await shot(`place-${tick}`)
+    await staging.getByRole('button', {name: 'Send', exact: true}).click()
+    const {file} = await until(`Bob to get ${name}`, () => received('m.image').find(({body}) => body === name))
+    return decrypted(bob, file)
+  }
+  const without = await sendFromParis(false)
+  assert.ok(without.includes('2026:12:25 10:11:12') && !without.equals(Buffer.from(fromParis)), 'only the place goes')
+  assert.ok((await sendFromParis(true)).equals(Buffer.from(fromParis)), 'the photo must go as it is when someone wants that')
+  await page.reload()
+  await page.getByLabel('Attach a file').setInputFiles([jpeg('later.jpg', Buffer.from(fromParis))])
+  await until('the choice to be remembered', () => place.isChecked())
+  await staging.getByRole('button', {name: 'Cancel'}).click()
+  step('a photo goes without the place it was taken, unless this chat keeps it')
 
   const letUpload = hold(gate, 'uploadsHeld')
   await input.setInputFiles([jpeg('regret.jpg', wide)])

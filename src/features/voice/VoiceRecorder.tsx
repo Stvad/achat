@@ -4,6 +4,7 @@ import type {ChatApi} from '@/chat/api'
 import {formatDuration} from '../format'
 import {PlayButton} from './PlayButton'
 import {createRecorder, LEVEL_MS, type Recorded, type Recorder} from './recorder'
+import {SpeedControl} from './SpeedControl'
 import {usePlayback, usePlayer} from './usePlayer'
 import {Waveform} from './Waveform'
 
@@ -45,6 +46,7 @@ const Review = ({recorded: {id, file, durationMs, waveform}, roomId}: {recorded:
       }} />
       <Waveform levels={waveform} position={position} duration={duration} onSeek={seconds => player.seek(id, seconds)} />
       <span className="recorder-time">{formatDuration(position || duration)}</span>
+      <SpeedControl />
     </>
   )
 }

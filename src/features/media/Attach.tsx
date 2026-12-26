@@ -19,6 +19,27 @@ const Preview = ({staged: {file, url}}: {staged: Staged}) => {
   return <span className="staged-file"><b>{file.name}</b><small className="quiet">{formatSize(file.size)}</small></span>
 }
 
+const KeepPlace = ({roomId, disabled}: {roomId: string; disabled: boolean}) => {
+  const {location} = useChat().attachments
+  /** Null until it's known. */
+  const [kept, setKept] = useState<boolean | null>(null)
+  const [unsaved, setUnsaved] = useState(false)
+  useEffect(() => {
+    let left = false
+    void location.isKept(roomId).then(keep => !left && setKept(keep))
+    return () => { left = true }
+  }, [location, roomId])
+  return (
+    <label className="keep-place">
+      <input type="checkbox" checked={kept ?? false} disabled={disabled || kept === null} onChange={({target: {checked}}) => {
+        setKept(checked)
+        location.keep(roomId, checked).then(() => setUnsaved(false), () => setUnsaved(true))
+      }} />
+      <span>Include where it was taken{kept !== null && <small className="quiet">{unsaved ? 'This couldn’t be saved, so it holds only until you close achat.' : kept ? 'achat does this in this chat until you untick it.' : 'achat takes this out. Tick to keep it in this chat.'}</small>}</span>
+    </label>
+  )
+}
+
 const filesIn = (data: DataTransfer | null) => [...(data?.files ?? [])]
 const holdsFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files')
 const touch = matchMedia('(pointer: coarse)')
@@ -29,11 +50,15 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const {items, caption, sending, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
   const [dropping, setDropping] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
+  const sendButton = useRef<HTMLButtonElement>(null)
   const open = items.length > 0
   useEffect(() => {
     if (!open) dialog.current?.close()
     // Escape pressed twice closes it whatever the app says, so after sending, what's left has to show again.
-    else if (!dialog.current?.open) dialog.current?.showModal()
+    else if (!dialog.current?.open) {
+      dialog.current?.showModal()
+      sendButton.current?.focus() // or it would be on the button that removes the first file
+    }
   }, [open, sending])
 
   useEffect(() => {
@@ -101,9 +126,10 @@ export const Attach = ({roomId}: {roomId: string}) => {
         </ul>
         {error && <p className="error" role="alert">{error}</p>}
         <textarea rows={1} value={caption} readOnly={sending} placeholder="Caption" aria-label="Caption" onChange={event => staging.setCaption(roomId, event.target.value)} onKeyDown={onKeyDown} />
+        {items.some(({hasPlace}) => hasPlace) && <KeepPlace roomId={roomId} disabled={sending} />}
         <div className="staging-actions">
           <button className="chip" disabled={sending} onClick={() => staging.clear(roomId)}>Cancel</button>
-          <button className="primary" autoFocus disabled={sending} onClick={send}>{sending ? 'Sending…' : items.length > 1 ? `Send ${items.length}` : 'Send'}</button>
+          <button className="primary" ref={sendButton} disabled={sending} onClick={send}>{sending ? 'Sending…' : items.length > 1 ? `Send ${items.length}` : 'Send'}</button>
         </div>
       </dialog>
     </>

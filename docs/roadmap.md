@@ -44,11 +44,11 @@ Afterwards, delete the test: `worker/deliveryTest.ts`, its tables and routes, `s
 
 ## 2. A client good enough to switch to
 
-The engine already does nearly all of this, so it's mostly interface. Done on `rust-engine`: editing and deleting, who is in a room, messages that keep trying when the server is busy or the phone is offline, replies, reactions, mentions, formatted text, opening at the first unread message, read receipts and typing notices.
+The engine already does nearly all of this, so it's mostly interface. Done: editing and deleting, who is in a room, messages that keep trying when the server is busy or the phone is offline, replies, reactions, mentions, formatted text, opening at the first unread message, read receipts and typing notices.
 
 - **Talking:** done, but not tried on real phones. Left out: mentioning everyone, skin tones for emoji, and a view for threads, whose messages show in the room, marked.
 - **Voice and media:** done, but not tried on real phones ([decision 6](decisions/0006-voice-and-media.md) says what to check). Left out: several photos as one message, and playing a video before all of it has arrived.
-- **Rooms and people:** done on `rust-engine`, except searching messages, changing roles, banning, managing spaces, and choosing a picture for yourself.
+- **Rooms and people:** done, except searching messages, changing roles, banning, managing spaces, and choosing a picture for yourself.
 - **Trust:** verifying a person or a device by comparing emoji, seeing your devices, setting up recovery.
 - **Voice transcription:** designed in decision 5.
 

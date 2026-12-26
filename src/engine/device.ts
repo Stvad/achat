@@ -5,16 +5,52 @@ import {eraseOldVersion} from './oldVersion'
 
 /** Every database of the engine starts with this (see STORE_ID in worker.ts). */
 const PREFIX = 'achat'
+/** Saved from the moment the person chose to erase this device until nothing is left. */
+const ERASING_KEY = 'achat.erasing'
 
-/** Ends the engine and deletes every login, message and key on this device. Rejects if some may be left. */
-export const wipe = async (engine: Engine): Promise<void> => {
-  await engine.stop()
+const ANSWER_MS = 10_000
+
+const inTime = <T>(work: Promise<T>): Promise<T> =>
+  Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('It took too long.')), ANSWER_MS))])
+
+/** What else to forget, kept outside the engine. It gets a chance, but can't hold up the rest. */
+type AlsoForget = () => Promise<void>
+
+export const isErasing = (): boolean => localStorage.getItem(ERASING_KEY) !== null
+
+/** False if the note can't be saved. Then nothing goes on with it after this page. */
+const noteErasing = (): boolean => {
+  try {
+    localStorage.setItem(ERASING_KEY, 'true')
+    return true
+  } catch (error) {
+    console.warn('It can’t be saved that this device is being erased', error)
+    return false
+  }
+}
+
+/** Only while `wanted`: after a tab was frozen, the data may be a new login's. */
+const erase = async (alsoForget: AlsoForget, wanted: () => boolean): Promise<void> => {
+  if (!wanted()) return
   forgetPendingOAuth()
   // Each on its own, so that none can keep another from being deleted.
-  const results = await Promise.allSettled([deleteDatabases(name => name.startsWith(PREFIX)), eraseOldVersion()])
+  const results = await Promise.allSettled([deleteDatabases(name => name.startsWith(PREFIX) && wanted()), eraseOldVersion(),
+    inTime(alsoForget()).catch(error => console.warn('Not everything else was forgotten', error))])
   const failure = results.find(result => result.status === 'rejected')
   if (failure) throw failure.reason
+  localStorage.removeItem(ERASING_KEY)
 }
+
+/** Ends the engine and deletes every login, message and key on this device. Rejects if some may be
+ *  left: a new page, where nothing has them open, must then call `finishErasing`. */
+export const wipe = async (engine: Engine, alsoForget: AlsoForget): Promise<void> => {
+  const noted = noteErasing()
+  await engine.stop()
+  await erase(alsoForget, () => !noted || isErasing())
+}
+
+/** Must come before the engine starts: a login made while this is unfinished would be erased too. */
+export const finishErasing = (alsoForget: AlsoForget): Promise<void> => erase(alsoForget, isErasing)
 
 /** Whether signing out may delete the only copy of some keys. */
 export const losesKeys = async ({rpc}: Engine): Promise<boolean> => {
@@ -27,11 +63,13 @@ export const losesKeys = async ({rpc}: Engine): Promise<boolean> => {
 }
 
 /** Ends every session on the server where possible, then wipes this device's local data. */
-export const signOut = async (engine: Engine): Promise<void> => {
+export const signOut = async (engine: Engine, alsoForget: AlsoForget): Promise<void> => {
+  const noted = noteErasing() // already here, in case the page closes before the server answers
   const {session} = engine.rpc
   const failed = (error: unknown) => console.warn('Signing out on the server failed', error)
-  await session.logout().catch(failed)
+  await inTime(session.logout()).catch(failed)
   // Signing in again as someone else leaves the earlier account behind.
-  for (const {account_id} of await session.listAccounts().catch(() => [])) await session.removeAccount({account_id}).catch(failed)
-  await wipe(engine)
+  for (const {account_id} of await inTime(session.listAccounts()).catch(() => [])) await inTime(session.removeAccount({account_id})).catch(failed)
+  await engine.stop()
+  await erase(alsoForget, () => !noted || isErasing())
 }
