@@ -4,11 +4,15 @@ import {chromium} from 'playwright'
 
 const svg = readFileSync('public/icon.svg', 'utf8')
 const square = svg.replace('rx="112"', '') // iOS and Android cut their own corners
+// Android uses only the transparency of a notification's badge: the bubble, with the plus cut out of it.
+const shapes = svg.match(/<path[^>]*>/g).join('').replace('#f6f4ef', '#fff').replace('#1f5c4d', '#000')
+const badge = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="88 112 336 336"><mask id="bubble">${shapes}</mask><rect x="88" y="112" width="336" height="336" fill="#fff" mask="url(#bubble)"/></svg>`
 const icons = [
   ['icon-180.png', 180, square],
   ['icon-192.png', 192, svg],
   ['icon-512.png', 512, svg],
   ['icon-maskable-512.png', 512, square],
+  ['badge-96.png', 96, badge],
 ]
 const browser = await chromium.launch()
 for (const [name, size, source] of icons) {
