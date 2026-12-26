@@ -50,6 +50,8 @@ const startGitHub = async () => {
     }
     if (request.headers.authorization !== 'Bearer installation-token') github.odd.push(`${path} without the token`)
     if (path.startsWith('compare/merge-commit...')) return [200, {status: 'ahead'}]
+    if (path.startsWith('pulls?')) return [200, []]
+    if (path === 'commits/main') return [200, {sha: 'main'}]
     if (path === 'commits/prepared') return [200, {parents: [{sha: 'main'}, {sha: github.pull.head.sha}]}]
     if (path.startsWith('actions/workflows/deploy.yml/runs?')) return [200, {workflow_runs: [{status: 'completed', conclusion: 'success'}]}]
     if (path === `pulls/${github.number}`) return [200, {...github.pull, number: github.number}]
@@ -181,6 +183,11 @@ const run = async () => {
   }
   await webhook('pull_request', {pull_request: {number: 7}})
   await hears('when its checks are done', asked)
+  github.pull.mergeable = false
+  await webhook('pull_request', {pull_request: {number: 7}})
+  await until('the session to hear of the conflict', async () => /from\\?":\\?"achat[^]*newest origin\/main/.test(await inSession([], {hook_event_name: 'PostToolUse'})))
+  github.pull.mergeable = true
+  step('a conflict goes to the session, marked as not from a person')
   github.checks = 'completed'
   await webhook('workflow_run', {workflow_run: {pull_requests: [{number: 7}]}})
   const result = await hears('Dates show the weekday.', asked)
