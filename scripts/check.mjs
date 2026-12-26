@@ -1,8 +1,12 @@
 #!/usr/bin/env node
-// The full gate, for before a commit and in CI. Runs everything independent at once.
+// The full gate, for before a commit. Runs everything independent at once. On GitHub other machines
+// do the browser test, so there it's `--without test:browser`.
 // The last line is always `check: PASS` or `check: FAIL (<tasks>)`: read that line, because
 // a pipe reports the exit code of its last stage, not of this script.
 import {spawn} from 'node:child_process'
+import {parseArgs} from 'node:util'
+
+const {without = []} = parseArgs({options: {without: {type: 'string', multiple: true}}}).values
 
 const run = name =>
   new Promise(resolve => {
@@ -19,9 +23,10 @@ const run = name =>
   })
 
 // These serve the built app, so they wait for the build and nothing else.
+const DRIVEN = ['test:browser', 'test:push', 'test:claude'].filter(name => !without.includes(name))
 const builtAndDriven = async () => {
   const build = await run('build')
-  return build.ok ? [build, ...(await Promise.all([run('test:browser'), run('test:push'), run('test:claude')]))] : [build]
+  return build.ok ? [build, ...(await Promise.all(DRIVEN.map(run)))] : [build]
 }
 
 const results = (await Promise.all([run('typecheck'), run('lint'), run('test'), builtAndDriven()])).flat()
