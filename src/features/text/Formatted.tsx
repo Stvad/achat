@@ -125,12 +125,17 @@ interface Line {
   open: string
   /** Where each piece of text begins in `open` and in `seen`. */
   nodes: {node: Node; at: number; seenAt: number}[]
-  links: {node: Node; start: number; end: number}[]
+}
+/** A link that the sender made, on each line it goes over. */
+interface Sent {
+  node: Node
+  on: {line: Line; start: number; end: number}[]
 }
 
 const linesOf = (body: Node) => {
   const lines: Line[] = []
-  const begin = () => lines.push({seen: '', open: '', nodes: [], links: []})
+  const links: Sent[] = []
+  const begin = () => lines.push({seen: '', open: '', nodes: []})
   /** `closed` inside code and links. */
   const add = (node: Node, depth: number, closed: boolean) => {
     const line = lines.at(-1)!
@@ -148,23 +153,23 @@ const linesOf = (body: Node) => {
     const closes = isLink || node.localName === 'code' || node.localName === 'pre'
     const isLine = LINE.has(node.localName)
     if (isLine) begin()
-    const inside = lines.at(-1)!
+    const [first, inside] = [lines.length - 1, lines.at(-1)!]
     const start = inside.seen.length
     if (closes && !closed) inside.open += SOMETHING
     node.childNodes.forEach(child => add(child, depth + 1, closed || closes))
-    if (isLink) inside.links.push({node, start, end: inside.seen.length})
+    if (isLink) links.push({node, on: lines.slice(first).map((on, i) => ({line: on, start: i ? 0 : start, end: on.seen.length}))})
     if (isLine) begin()
   }
   begin()
   body.childNodes.forEach(node => add(node, 1, false))
-  return lines
+  return {lines, links}
 }
 
 const lookAt = (body: Node, find: FindLinks): Pick<Look, 'parts' | 'words'> => {
-  const [parts, words] = [new Map<Node, Part[]>(), new Map<Node, string>()]
-  for (const {seen, open, nodes, links} of linesOf(body)) {
-    // Its own words as well, because a link can go on over several lines.
-    for (const {node, start, end} of links) words.set(node, `${wordsAround(seen, start, end)} ${node.textContent}`)
+  const {lines, links} = linesOf(body)
+  const words = new Map(links.map(({node, on}) => [node, on.map(({line, start, end}) => wordsAround(line.seen, start, end)).join('\n')]))
+  const parts = new Map<Node, Part[]>()
+  for (const {seen, open, nodes} of lines) {
     if (!nodes.length) continue
     // What a link over code or another link says couldn't be told.
     const found = find(open).filter(({start, end}) => !open.slice(start, end).includes(SOMETHING))
@@ -209,7 +214,7 @@ const draw = (node: Node, look: Look, depth: number): ReactNode => {
       if (user) return <span className={user === look.me ? 'mention me' : 'mention'} title={user}>{node.textContent || user}</span>
       const url = safeLink(href)
       if (!url) return children()
-      return <Link url={url} words={look.words.get(node) ?? node.textContent}>{children()}</Link>
+      return <Link url={url} words={look.words.get(node)!}>{children()}</Link>
     }
     default: return children()
   }
