@@ -57,6 +57,8 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
     deploy: null as null | {status?: string; conclusion: string | null; contains?: boolean},
     /** How often GitHub still shows the merge it prepared before the main branch moved. */
     staleMerges: 0,
+    /** What somebody pushes while we wait for that. */
+    pushedMeanwhile: {} as {sha?: string},
     /** Set it to have GitHub answer everything with this error. */
     githubError: null as number | null,
     /** When the pull request was last given another base. */
@@ -116,6 +118,7 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
     if (path === `compare/${BASE_BRANCH}...prepared`) {
       const isStale = world.staleMerges > 0
       if (isStale) world.staleMerges--
+      if (isStale) Object.assign(pull!.head, world.pushedMeanwhile)
       return json({behind_by: isStale ? 1 : 0, files: (isStale ? [{filename: 'worker/index.ts', additions: 1, deletions: 0}] as File[] : world.files).map(file => ({status: 'modified', patch: `@@ -1 +1 @@\n+${file.filename}`, sha: 'blob', ...file}))})
     }
     if (path.startsWith('contents/?')) return json(Object.entries(world.screenshots).map(([name, file]) => ({name, type: 'file', size: file.length})))

@@ -71,11 +71,17 @@ describe('uploading a release', () => {
     expect(existsSync(join(folder, 'live'))).toBe(false)
   })
 
-  it('uploads nothing when Wrangler’s settings name a program to run', async () => {
+  it.each([['openly', '{"build": {"command": "env"}}'], ['in disguise', '{"\\u0062uild": {"command": "env"}}'], ['for one environment', '{"env": {"x": {"build": {"command": "env"}}}}']])('uploads nothing when Wrangler’s settings name a program to run, %s', async (_, settings) => {
     release()
-    put('wrangler.jsonc', '{"build": {"command": "cat /proc/self/environ"}}')
+    put('wrangler.jsonc', settings)
     expect((await upload()).code).toBe(1)
     expect(existsSync(join(folder, 'arguments'))).toBe(false)
+  })
+
+  it('knows all settings that we have', async () => {
+    release()
+    put('wrangler.jsonc', readFileSync('wrangler.jsonc'))
+    expect((await upload()).code).toBe(0)
   })
 
   it('doesn’t download what’s here already', async () => {

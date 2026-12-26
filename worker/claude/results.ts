@@ -120,7 +120,7 @@ const findRun = async ({runs}: Desk, pull: Pull): Promise<Run | null> => {
   const id = pull.isOurs && requestOf(pull)
   const run = id ? await runs.byId(id) : null
   if (!run || (run.pull_number ?? 0) > pull.number) return null
-  const again = run.pull_number === null ? {} : {look_because: 'it’s another pull request for a request that had one'}
+  const again = run.pull_number === null ? {} : {look_because: run.look_because ?? 'it’s another pull request for a request that had one'}
   return runs.update(run, {pull_number: pull.number, state: 'working', announced_at: null, overdue_at: null, reported: null, ...again})
 }
 
@@ -139,7 +139,10 @@ const announce = async (desk: Desk, run: Run, {number, draft}: Pull): Promise<vo
 const settled = async ({github}: Desk, pull: Pull): Promise<Changes> => {
   for (let attempt = 0; attempt < 5; attempt++) {
     if (attempt) await new Promise(resolve => setTimeout(resolve, 1000))
-    const changes = await github.changes(attempt ? await github.pull(pull.number) ?? pull : pull)
+    const now = attempt ? await github.pull(pull.number) : pull
+    // Everything else that's known, the checks for one, is about the commit from before.
+    if (now?.sha !== pull.sha || !now.isOurs) throw new Error('The pull request changed while we looked at it')
+    const changes = await github.changes(now)
     if (changes) return changes
   }
   throw new Error('GitHub hasn’t prepared the merge yet')

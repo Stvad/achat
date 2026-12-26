@@ -1,7 +1,7 @@
 // From a message to a running session.
 import {say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
-import {showsItsText, textOf, type Request} from './request'
+import {readable, showsItsText, type Request} from './request'
 import {OTHERS_WORDS, type Run, type Runs} from './runs'
 
 const MINUTE = 60 * 1000
@@ -14,7 +14,7 @@ const writeBrief = async (runs: Runs, run: Run, referred: MatrixEvent[]): Promis
   return JSON.stringify({
     request_id: run.id,
     request: run.request,
-    refers_to: referred.map(({content}) => textOf(content)).filter(Boolean),
+    refers_to: referred.map(({content}) => readable(content)).filter(Boolean),
     earlier_requests_in_this_thread: earlier.map(({request, state, pull_number: pull}) => ({request, state, pull_request: pull})),
   }, null, 2).replaceAll('<', '\\u003c')
 }

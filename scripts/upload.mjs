@@ -42,9 +42,16 @@ export const findMissing = async (app, version, downloads) => {
   return null
 }
 
+// Wrangler can be told in there to run programs, which would be beside the key.
+const KNOWN_SETTINGS = ['$schema', 'name', 'main', 'compatibility_date', 'assets', 'd1_databases', 'triggers', 'workers_dev', 'preview_urls']
+const checkSettings = () => {
+  const withoutComments = readFileSync('wrangler.jsonc', 'utf8').replace(/("(?:\\.|[^"\\])*")|\/\/.*|\/\*[^]*?\*\//g, '$1')
+  const unknown = Object.keys(JSON.parse(withoutComments)).filter(name => !KNOWN_SETTINGS.includes(name))
+  if (unknown.length) throw new Error(`Not deploying: wrangler.jsonc has settings that scripts/upload.mjs doesn’t know (${unknown.join(', ')}).`)
+}
+
 export const upload = async (wrangler = 'node_modules/.bin/wrangler', app = APP) => {
-  // Wrangler would run it, beside the key.
-  if (/"build"\s*:/.test(readFileSync('wrangler.jsonc', 'utf8'))) throw new Error('wrangler.jsonc names a program to run when building. Not deploying with that.')
+  checkSettings()
   const downloads = JSON.parse(readFileSync('out/downloads.json', 'utf8'))
   // The live app usually has them already, from the last deploy.
   for (const download of downloads) cpSync(await obtain(download, [`${app}/${download.path}`, download.url]), join('dist', download.path))

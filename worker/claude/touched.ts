@@ -18,8 +18,9 @@ const AREAS: [RegExp, string][] = [
 ]
 const TEST = /\.test\.(tsx?|mjs)$|^scripts\/browser\/.*\.scenario\.mjs$/
 const PLAIN = /^(src\/(app|chat|features)\/.*\.(tsx?|css)$|src\/styles\.css$|scripts\/browser\/.*\.(scenario\.mjs|webm|ogg|png)$|docs\/roadmap\.md$)/
-/** What a line has to do with when it isn't only about looks, wherever it is. */
-const DELICATE = /trust|crypt|recover|sign.?out|erase|verif|indexedDB|(local|session)Storage|cookie|fetch\(|XMLHttp|WebSocket|importScripts|import\(|eval\(|innerHTML|new Function/i
+/** What a line has to do with when it isn't only about looks, wherever it is. Test files are in here
+ *  because their own lines aren't looked at, so nothing in the app may use them. */
+const DELICATE = /trust|crypt|recover|sign.?out|erase|verif|indexedDB|(local|session)Storage|cookie|fetch\(|XMLHttp|WebSocket|importScripts|import\(|eval\(|innerHTML|new Function|\.(test|testing|scenario)(\.\w+)?['"`]/i
 
 const WEAKER_TEST = 'a test that was there, which may check less now'
 const DELICATE_LINE = 'a line about trust, keys, stored data or other addresses'

@@ -10,14 +10,13 @@ const INVISIBLE = /[^\P{C}\n\t]|[\u{FE00}-\u{FE0E}\u{E0100}-\u{E01EF}\u{115F}\u{
 /** The new words of a message, without the copy of an answered message that older clients put before them. */
 export const textOf = ({body, ...content}: Fields): string => {
   const text = typeof body === 'string' ? body.replace(INVISIBLE, '') : ''
-  const isReply = 'm.in_reply_to' in fields(content['m.relates_to'])
-  return (isReply ? text.replace(/^(> .*\n)+\n?/, '') : text).trim().slice(0, MAX_TEXT)
+  return (isAnswer(content) ? text.replace(/^(> .*\n)+\n?/, '') : text).trim().slice(0, MAX_TEXT)
 }
 
-const ownHtml = (html: unknown): string => (typeof html === 'string' ? html.replace(/<mx-reply>[^]*?(<\/mx-reply>|$)/gi, '') : '') // without the answered message
+const isAnswer = (content: Fields) => 'm.in_reply_to' in fields(content['m.relates_to'])
 
 const linksTo = (html: unknown, userId: string) => {
-  const own = ownHtml(html)
+  const own = typeof html === 'string' ? html.replace(/<mx-reply>[^]*?(<\/mx-reply>|$)/gi, '') : '' // without the answered message
   return [userId, encodeURIComponent(userId)].some(id => own.includes(`https://matrix.to/#/${id}"`))
 }
 
@@ -32,18 +31,41 @@ const decode = (html: string) => html.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|
 })
 const letters = (text: string) => text.normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, '')
 
+const TAG = /<(\/?)([a-z][a-z0-9]*)((?:\s+[a-z-]+="[^"<>]*")*)\s*\/?>/gi
+const PLAIN_TAGS = new Set('p br hr strong b em i u s del sup sub code pre ul ol li blockquote a h1 h2 h3 h4 h5 h6 span'.split(' '))
+const WEB_ADDRESS = /^https?:\/\/[^\s"<>]{1,500}$/
+const isPlainAttribute = (tag: string, name: string, value: string) =>
+  (tag === 'a' && name === 'href' && WEB_ADDRESS.test(value)) || (tag === 'code' && name === 'class' && /^language-[\w+-]{1,20}$/.test(value)) || (tag === 'ol' && name === 'start' && /^\d{1,6}$/.test(value))
+
 /** Whether every app shows the text that we pass on. A message can carry a second, formatted version,
  *  which most apps show instead, and that one can say something else or hide a part. Only marks for
- *  formatting may differ. */
+ *  formatting may differ, and only formatting that we know hides nothing is allowed. */
 export const showsItsText = (content: Fields): boolean => {
-  const html = ownHtml(content.formatted_body)
-  if (!html) return true
-  if (/<[^>]*\s(data-mx-|style|color|bgcolor|hidden)|<(details|img|font|script|style|template|!--)/i.test(html)) return false
-  const links = [...html.matchAll(/<a\s[^>]*href="([^"]*)"/gi)].map(([, address]) => decode(address))
+  if (!('formatted_body' in content)) return true
+  if (typeof content.formatted_body !== 'string') return false
+  const html = isAnswer(content) ? content.formatted_body.replace(/^\s*<mx-reply>[^]*?<\/mx-reply>/i, '') : content.formatted_body
+  const links: string[] = []
+  let isPlain = true
+  const shown = html.replace(TAG, (_, _end, name: string, attributes: string) => {
+    const tag = name.toLowerCase()
+    isPlain &&= PLAIN_TAGS.has(tag)
+    for (const [, attribute, raw] of attributes.matchAll(/([a-z-]+)="([^"]*)"/gi)) {
+      const value = decode(raw)
+      isPlain &&= isPlainAttribute(tag, attribute.toLowerCase(), value)
+      if (tag === 'a') links.push(value)
+    }
+    return ''
+  })
+  // What's left of a tag wasn't a tag we understand.
+  if (!isPlain || /[<>]/.test(shown)) return false
   const text = links.reduce((rest, address) => rest.replace(`](${address})`, ']'), textOf(content))
     .replace(/^\s*\d+[.)]\s/gm, '').replace(/^\s*```\w+$/gm, '')
-  return letters(text) === letters(decode(html.replace(/<[^>]*>/g, '')))
+  return letters(text) === letters(decode(shown))
 }
+
+/** What the session gets to read. An address behind a word loses all but its site: people don't see
+ *  the rest, and whole sentences fit in there. */
+export const readable = (content: Fields): string => textOf(content).replace(/\]\((https?:\/\/[^\s/)]+)[^)\n]*\)/gi, ']($1/…)')
 
 export interface Request {
   text: string
@@ -63,7 +85,7 @@ export const parseRequest = ({id, type, content}: MatrixEvent, claude: string): 
   const {event_id: answeredId} = fields(answered)
   const reply = typeof answeredId === 'string' && !(root && isFallback === true) ? answeredId : null
   return {
-    text: textOf(content),
+    text: readable(content),
     thread: root ?? id,
     refersTo: [...new Set([root, reply].filter(other => other !== null))],
   }
