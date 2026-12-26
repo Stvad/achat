@@ -13,7 +13,7 @@ Before it went public, the whole history, all pull requests and some check logs 
 The owner's approval gates the merge, and everything on `main` goes live. GitHub refuses anyone who isn't on a short list, the owner's account included, because cloud sessions act with that account. On the list:
 
 - a deploy key on the owner's Mac, for what's approved there
-- once it's set up, an app whose key only the Worker holds, for requests in the group chat ([decision 8](0008-deploying.md))
+- an app whose key only the Worker holds, for requests in the group chat ([decision 8](0008-deploying.md))
 
 Tried on 2026-12-26 with the owner's account, admin rights included, and from a cloud session: GitHub refused every push and merge.
 
