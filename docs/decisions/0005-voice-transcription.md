@@ -7,6 +7,7 @@
 - Under a voice message without text there's a button. On someone else's it's **Transcribe**, and the text stays on your device. On your own it's **Add transcript**, and the text is added to the message for everyone.
 - It can also happen by itself, for each device: other people's as they come near the screen, and your own if you send them while achat is open there with this on. Your older messages always wait for a tap, because adding text changes them for everyone. achat offers this under the first voice message you send on a device, and doesn't ask again after an answer. Turning it on covers that message too.
 - Text you wrote yourself is never replaced: a transcript is added only if the message still has none (`addCaption`).
+- If you call Claude at the start of your own, and it's in the room, its name becomes a mention, which can start a session ([asking Claude](../asking-claude.md#voice-messages)). Only the mention changes: the rest stays as it was heard.
 - The first time asks before downloading the model, 405 MB. It can be removed again.
 
 **Why the sender adds the text:** it's their own voice, so nobody else's consent is needed, it's done once, and everyone gets it, on Element too.
@@ -43,6 +44,17 @@ A company's service was the other option. The accurate ones cost $0.20 to $0.27 
 They aren't in git or in the build. `pnpm speech:fetch` puts them in `.local/speech/`, checked against the hashes in the manifest. The dev server serves them from there, and every deploy uploads them beside the app (`scripts/release.mjs` lists them, `scripts/upload.mjs` adds them). The browser checks the hashes again. They come from our own address, so the Content-Security-Policy didn't change.
 
 Only the smaller of the package's two versions is hosted. Graphics chips without 16-bit numbers need the other one, and get no button.
+
+## Hearing a name
+
+When does “Claude …” call Claude, and when is it about Claude? `spokenName.ts` decides from the text alone. It rests on what the model wrote when computer voices read 38 sentences on 2026-12-26: 28 of them by three English voices, and ten by an Irish, an Indian and four made for other languages, which are far worse than any person.
+
+- The five English ones nearly always got the name right (once each it was “Cord” and “Clod”), and “cloud” always.
+- The model writes a comma after a name that's called (“Claude, make …”, “Hey Claude, stop”), and none in “Claude said …”. In “Hey, Claude said …” the comma is before it. So after a greeting a pause decides, or else words that can't follow the name when it's talked about, such as “can you” or “make”. Without a greeting a pause isn't enough (“Claude, by the way, has finished”): it also takes words that begin a request.
+- “At Claude” came out as “Add Claude” or “But Claude” with two of the three.
+- The others made clot, clod, cloud and more of the name. Those count only after a greeting, and with words that begin a request.
+
+In doubt it does nothing, because answering with `@Claude` still works. It can still be wrong: “Hey Claude, thanks” would start a session, which `stop` ends. No person's voice was tried.
 
 ## Later
 

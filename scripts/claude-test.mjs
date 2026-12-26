@@ -11,7 +11,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createVapidKey} from '../worker/webpush.ts'
 import {fetchRoom, report, savePictures} from './chat-read.mjs'
-import {client, connect, signIn} from './claude-setup.mjs'
+import {client, connect, renewRules, signIn} from './claude-setup.mjs'
 import {installApp, registerApp} from './github-app.mjs'
 import {freePort, startHomeserver} from './homeserver.mjs'
 import {chromium} from 'playwright'
@@ -260,6 +260,27 @@ const run = async () => {
   await hears('https://claude.ai/code/session_1', await write(friend, '@Claude make it pink'))
   assert.equal(fires[3].brief.request, '@Claude make it pink')
   step('the owner’s invite lets an unlisted member start the same scheduled task')
+
+  // The edit looks as achat sends it: scripts/browser/spoken-name.scenario.mjs.
+  const speak = more => send(owner, {msgtype: 'm.audio', body: 'Voice message.ogg', url: uploaded.content_uri, 'org.matrix.msc3245.voice': {}, ...more})
+  const transcribe = (voice, body) => {
+    const content = {msgtype: 'm.audio', filename: 'Voice message.ogg', url: uploaded.content_uri, 'org.matrix.msc3245.voice': {}}
+    return send(owner, {...content, body: `* ${body}`, 'm.new_content': {...content, body}, 'm.relates_to': {rel_type: 'm.replace', event_id: voice}})
+  }
+  const spoken = await speak()
+  await transcribe(spoken, '@Claude, make it blue.')
+  await hears('https://claude.ai/code/session_1', spoken)
+  assert.equal(fires[4].brief.request, '(transcript) @Claude, make it blue.')
+  step('the transcript of a voice message starts a session, which answers in the thread of that message')
+
+  await matrix(token, 'DELETE', 'pushrules/global/override/dev.achat.transcript') // as with a setup from before there was that rule
+  await renewRules(homeserver.url, 'claude', PASSWORD)
+  rmSync(join(state, 'key'))
+  await inSession([], {hook_event_name: 'UserPromptSubmit', prompt: JSON.stringify(fires[4].brief, null, 2)})
+  await transcribe(await speak({'m.relates_to': {...inThread['m.relates_to'], event_id: spoken}}), 'Light blue, please.')
+  await until('the session to hear of it', async () => (await inSession([], {hook_event_name: 'PostToolUse'})).includes('(transcript) Light blue, please.'))
+  assert.equal(fires.length, 5)
+  step('one in the thread reaches the session without the name, once the rules are up to date')
 
   const deleted = await write(friend, 'never mind')
   await matrix(friend, 'PUT', `${inRoom}/redact/${encodeURIComponent(deleted)}/${count++}`, {})

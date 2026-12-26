@@ -1,4 +1,5 @@
 import type {ChatApi, Message} from '@/chat/api'
+import {createCaption} from './spokenName'
 import type {RunOptions, Transcriber} from './transcriber'
 import type {Transcripts} from './transcripts'
 
@@ -16,7 +17,7 @@ const UNKNOWN: Transcription = {text: undefined, notAdded: null}
 /** What was said in each voice message. Lives outside the page, because work goes on when
  *  someone leaves the room. */
 export const createTranscriptions = ({chat, transcriber, transcripts}: {
-  chat: Pick<ChatApi, 'media' | 'changes'>
+  chat: Pick<ChatApi, 'media' | 'changes' | 'room' | 'people'>
   transcriber: Transcriber
   transcripts: Transcripts
 }) => {
@@ -34,7 +35,8 @@ export const createTranscriptions = ({chat, transcriber, transcripts}: {
   const add = async (message: SentMessage) => {
     const {text} = of(message.eventId)
     if (!text) return
-    const why = await chat.changes.addCaption(message, {body: text}).then(
+    // Without knowing who is in the room it isn't added at all: only its first text can ask Claude for something.
+    const why = await createCaption(chat, message.roomId, text).then(caption => chat.changes.addCaption(message, caption)).then(
       added => (added ? null : 'The message has changed meanwhile.'), (error: Error) => error.message)
     set(message.eventId, {notAdded: why})
   }
