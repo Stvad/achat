@@ -266,14 +266,14 @@ export interface ExtensionCode {
   trustIssue: TrustIssue | null
 }
 
-/** A message from someone else that has just been sent. */
+/** Something from someone else that has just been sent: nearly always a message. Nothing here is confirmed, as a
+ *  `trustIssue` would say, so it's no ground for deciding anything that matters. */
 export interface Arrival {
   roomId: string
   /** The server's id for it. */
   eventId: string
   senderId: string
-  senderName: string
-  /** What a notification would say. */
+  /** What a notification would say. Only that something came, if the key to it wasn't there yet. */
   text: string
   /** It's meant for this person in particular. */
   mention: boolean
@@ -593,8 +593,8 @@ export interface ChatApi {
   }
   /** Messages as they come in, in every room (src/chat/arrivals.ts). */
   arrivals: {
-    /** Tells of each once while achat is open. Not of what this person's settings keep quiet, nor of one that was sent more
-     *  than a minute ago, such as while there was no connection. Returns how to stop. */
+    /** Tells of each once while achat is open. Not of what this person's settings keep quiet, of what they've read
+     *  elsewhere, or of what was sent more than a minute ago, such as while there was no connection. Returns how to stop. */
     watch(listener: (arrival: Arrival) => void): () => void
   }
   /** Looks through messages on this device, encrypted ones too (src/chat/search.ts). */

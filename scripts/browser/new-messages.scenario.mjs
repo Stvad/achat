@@ -46,5 +46,11 @@ export const run = async ({page, app, alice, bob, roomId: secret, signIn, unlock
   await until('the third', async () => (await heard()).includes('three'))
   assert.equal(await heard(), 'Heard: one, two, three')
   await shot('heard')
+  await page.reload()
+  await openRoom(page, /Secret plans/)
+  await page.locator('.message', {hasText: 'three'}).waitFor()
+  await bob.sendTextMessage(secret, 'four')
+  await until('the next one after starting again', async () => (await heard()).includes('four'))
+  assert.equal(await heard(), 'Heard: four', 'nothing that was there before')
   step('it hears of each new message in its conversation once, open or not, also where it’s encrypted, and of no old one')
 }

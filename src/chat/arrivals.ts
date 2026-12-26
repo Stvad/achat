@@ -6,8 +6,12 @@ import type {ChatCore} from './core'
 export const createArrivals = ({engine}: ChatCore): ChatApi['arrivals'] => ({
   watch: listener => engine.onEvent(event => {
     if (event.type !== 'notification') return
-    const {room_id: roomId, event_id: eventId, sender, sender_name, body, mention} = event.notification
+    const {room_id: roomId, event_id: eventId, sender, body, mention} = event.notification
     if (eventId === null) return // an invitation
-    listener({roomId, eventId, senderId: sender, senderName: sender_name ?? sender, text: body, mention})
+    try {
+      listener({roomId, eventId, senderId: sender, text: body, mention})
+    } catch (error) {
+      console.warn('Something couldn’t take in a new message', error) // the engine has more to tell
+    }
   }),
 })

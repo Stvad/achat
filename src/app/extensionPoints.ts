@@ -263,11 +263,11 @@ export interface UnlockWay {
 }
 export const unlockWaysFacet = listFacet<UnlockWay>('unlock-ways', 'none', {label: text, href: text, applies: asks(yes, false)})
 
-/** Hears of messages as they come in. What it hears and what it doesn't: `ChatApi.arrivals`. It can't send anything because
- *  of one: nobody asked for that. One of a room hears of that room, from when the room was first opened. */
+/** Hears of messages as they come in. What it hears and what it doesn't: `ChatApi.arrivals`. It gets no chat, because
+ *  nobody asked for anything to be sent. One of a room hears of that room, from when the room was first opened. */
 export interface NewMessages {
   id: string
-  hear(arrival: Arrival, app: {chat: ChatApi}): void
+  hear(arrival: Arrival): void
 }
 export const newMessagesFacet = listFacet<NewMessages>('new-messages', 'room', {hear: asks(ignored, undefined)})
 
