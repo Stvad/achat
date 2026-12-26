@@ -4,6 +4,7 @@ import {backgroundFacet, messageActionsFacet, messageExtrasFacet, noticesFacet, 
 import {messageHref, panelHref, screenHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
+import {useToday} from '@/app/When'
 import type {Message, Reminder} from '@/chat/api'
 import {QuoteWarning} from '../replies'
 import {useAttempt} from '../useAttempt'
@@ -101,7 +102,8 @@ const Remind = ({roomId, argument: eventId, onClose}: {roomId: string; argument:
 /** On a message that has one. */
 const Mark = ({message: {roomId, eventId, threadId}}: {message: Message}) => {
   const reminder = useReminderOf(roomId, eventId)
-  return reminder && eventId ? <a className="reminder-mark" href={panelHref(roomId, PANEL, eventId, threadId)}>⏰ {formatDue(reminder.at, Date.now())}</a> : null
+  const today = useToday()
+  return reminder && eventId ? <a className="reminder-mark" href={panelHref(roomId, PANEL, eventId, threadId)}>⏰ {formatDue(reminder.at, today)}</a> : null
 }
 
 export const remindersFeature = [

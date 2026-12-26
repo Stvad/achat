@@ -1,9 +1,9 @@
 import {useEffect, useRef, useState} from 'react'
 import {useChat, useChatData, useStill} from '@/app/context'
-import {formatWhen} from '@/app/dates'
 import {recoveryHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
+import {When} from '@/app/When'
 import type {Device, DeviceList} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
 import {Comparing} from './Comparing'
@@ -52,7 +52,7 @@ const Row = ({device, onVerify}: {device: Device; onVerify: () => void}) => {
       <div className="device">
         <span className="device-about">
           <b>{name}</b>
-          <small className="quiet">{current ? 'This device' : lastSeen ? `Last used ${formatWhen(lastSeen)}` : 'Not known when it was last used'}</small>
+          <small className="quiet">{current ? 'This device' : lastSeen ? <>Last used: <When at={lastSeen} /></> : 'Not known when it was last used'}</small>
           {verified === false && <small className="error">Not verified</small>}
         </span>
         <span className="choices">
