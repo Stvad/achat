@@ -172,7 +172,15 @@ describe('the key that deploys', () => {
     expect(steps.filter(step => step.includes('secrets.'))).toEqual([steps.at(-1)])
   })
 
-  it('goes live with what has everything that is live, also when there is something newer still', () => {
+  it('uploads one at a time, and finishes checking one although there is a newer one', () => {
+    expect(workflow).not.toContain('cancel-in-progress')
+    expect(jobs.upload).toContain('    concurrency:\n      group: deploy-upload\n')
+    // Inside it, that's for pull requests only.
+    expect(readFileSync('.github/workflows/check.yml', 'utf8')).toContain("group: check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}\n")
+  })
+
+  it('goes live with what has everything that is live, also when there is something newer still', async () => {
+    expect(jobs.upload).toContain('          fetch-depth: 0')
     // The step itself, in a repository with three commits, of which `main` has all.
     const git = (...args) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x', ...args], {cwd: folder, encoding: 'utf8', stdio: 'pipe'}).trim()
     git('init', '--quiet', '--initial-branch=main')
@@ -181,7 +189,8 @@ describe('the key that deploys', () => {
       return git('rev-parse', 'HEAD')
     })
     git('remote', 'add', 'origin', '.')
-    put('bin/curl', '#!/bin/sh\n[ -n "$LIVE" ] && echo "$LIVE"')
+    const {APP} = await import('./upload.mjs')
+    put('bin/curl', `#!/bin/sh\ncase "$*" in *" ${APP}/version.txt?"*) [ -n "$LIVE" ] && echo "$LIVE";; esac`)
     chmodSync(join(folder, 'bin/curl'), 0o755)
     const step = commandsOf('upload').find(command => command.includes('version.txt'))
     const goesLive = (sha, live) => {
@@ -192,8 +201,10 @@ describe('the key that deploys', () => {
     expect(goesLive(second, first)).toBe(true)
     expect(goesLive(first, second)).toBe(false)
     expect(goesLive(second, 'f'.repeat(40))).toBe(false) // put there by hand and not on main yet
-    expect(goesLive(second, '<html>')).toBe(false)
+    for (const live of ['<html>', '--help', '']) expect(goesLive(second, live)).toBe(false)
     for (const live of [second, 'f'.repeat(40), '<html>', '']) expect(goesLive(third, live)).toBe(true) // or a broken app could never be repaired
+    git('remote', 'set-url', 'origin', './nowhere')
+    expect(() => goesLive(third, second)).toThrow() // and not a run that looks as if all was well
   })
 
   it('has a log in which nobody else’s text counts as a command', () => {

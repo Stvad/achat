@@ -28,6 +28,7 @@ A message that can be approved is never made out of one that can't, by editing i
 - **The key** belongs to an environment that GitHub opens only for `main`. A pull request, a stranger's included, runs without any key, and so does a workflow on another branch.
 - **Never backwards.** A session may start workflows, and repeating an old run would bring an old version back. So a repeated run does nothing, and a run uploads only if its commit is the newest or contains the one that's live. Being the newest isn't asked of all: while merges come one after another, no run would be it by the time it's done.
 - **One at a time.** A run that checks isn't cancelled for a newer one, which waits. Of several that wait, GitHub keeps the newest.
+- **To stop a bad merge, cancel its deploy, then merge the revert.** The revert alone waits until the bad one has been checked, and that one goes live in between.
 - **By hand is the same three steps**: `pnpm check`, `pnpm release` and `scripts/upload.mjs`. A test fails if one way gets a step the other lacks. It refuses when `main` has something that would be taken away.
 - **A migration must not break the version before it**, because it's applied first, and that version runs for another moment.
 

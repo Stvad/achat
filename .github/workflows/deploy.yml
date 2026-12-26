@@ -72,7 +72,9 @@ jobs:
       - id: newer
         run: |
           newest=$(git ls-remote origin refs/heads/main | cut -f1)
+          [ -n "$newest" ]
           live=$(curl --silent --max-time 60 "https://achat.vlad-ccc.workers.dev/version.txt?$GITHUB_RUN_ID" || true)
+          [[ "$live" =~ ^[0-9a-f]{40}$ ]] || live=unknown
           if [ "$newest" = "$GITHUB_SHA" ] || git merge-base --is-ancestor "$live" "$GITHUB_SHA"
           then echo yes=true >> "$GITHUB_OUTPUT"
           else echo "What's live isn't part of this one, so it would take something away."; fi
