@@ -61,6 +61,19 @@ it.each([['text/javascript', 1, []], ['text/html; charset=utf-8', 0, ['part-miss
   expect(postMessage.mock.calls.flat()).toEqual(told)
 })
 
+// The owner merges with a passkey there, so nothing kept on the device may stand in for it.
+it('leaves the page for merging to the server', async () => {
+  const {fire, stored, server} = start()
+  stored.set('/', new Response('the app'))
+  for (const [path, mode] of [['/merge/7', 'navigate'], ['/merge/page.js', 'no-cors'], ['/merge/', 'navigate']]) {
+    const respondWith = vi.fn()
+    await fire('fetch', {request: {method: 'GET', url: `https://achat.example${path}`, mode}, respondWith})
+    expect(respondWith).not.toHaveBeenCalled()
+  }
+  expect(server.fetch).not.toHaveBeenCalled()
+  expect(stored.size).toBe(1)
+})
+
 describe('an extension', () => {
   const [code, hash] = ['export default 1', createHash('sha256').update('export default 1').digest('hex')]
   const ask = async (kept, path, mode = 'cors') => {

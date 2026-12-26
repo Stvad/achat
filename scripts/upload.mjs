@@ -58,7 +58,7 @@ export const findMissing = async (app, version, downloads) => {
 }
 
 // Wrangler can be told in there to run programs, which would be beside the key.
-const KNOWN_SETTINGS = ['$schema', 'name', 'main', 'compatibility_date', 'assets', 'd1_databases', 'triggers', 'workers_dev', 'preview_urls']
+const KNOWN_SETTINGS = ['$schema', 'name', 'main', 'compatibility_date', 'assets', 'vars', 'd1_databases', 'triggers', 'workers_dev', 'preview_urls']
 const checkSettings = () => {
   const withoutComments = readFileSync('wrangler.jsonc', 'utf8').replace(/("(?:\\.|[^"\\])*")|\/\/.*|\/\*[^]*?\*\//g, '$1')
   const unknown = Object.keys(JSON.parse(withoutComments)).filter(name => !KNOWN_SETTINGS.includes(name))

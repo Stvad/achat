@@ -52,13 +52,15 @@ export const sensitiveParts = ({files, isOnPage}: Changes): string[] => {
   return [...isOnPage ? [] : [UNSEEN], ...[...AREAS.map(([, words]) => words), WEAKER_TEST, DELICATE_LINE, TOO_LONG, UNKNOWN].filter(words => found.has(words))]
 }
 
-/** What no ✅ merges, whoever's it is. Not the tests: new features add theirs. Wrangler's settings are here
- *  because they can name a program to run, next to the key that deploys. */
-const NEEDS_READING = /^(\.github\/|merge\/|wrangler\.jsonc$|scripts\/[^/]+$|eslint-rules\/|package\.json$|pnpm-[^/]*\.yaml$|\.npmrc$|\.pnpmfile|tsconfig[^/]*$|[^/]*\.config\.[a-z]+$)/
+/** What no ✅ merges, whoever's it is: the room isn't encrypted, so its homeserver could forge one. That's
+ *  what runs beside a key, on the server or when deploying, and what could take the place of the page on
+ *  which the owner merges with a passkey: the service worker, its headers, or another file at its address.
+ *  Not the tests of the app: new features add theirs. */
+const NEEDS_THE_OWNER = /^(\.github\/|(merge|worker|shared)\/|public\/(?![^/]+\.(png|svg|webmanifest)$)|wrangler\.jsonc$|scripts\/[^/]+$|eslint-rules\/|package\.json$|pnpm-[^/]*\.yaml$|\.npmrc$|\.pnpmfile|tsconfig[^/]*$|[^/]*\.config\.[a-z]+$)/
 /** Programs obey such files just because they're there. A `.env`, for one, can redirect a deploy. */
 const HIDDEN = /(^|\/)\./
 const approverOfFile = (file: ChangedFile) =>
-  CHECKS.test(file.path) ? 'owner' : NEEDS_READING.test(file.path) || HIDDEN.test(file.path) || areasOf(file).includes(UNKNOWN) ? null : 'admin'
+  CHECKS.test(file.path) ? 'owner' : NEEDS_THE_OWNER.test(file.path) || HIDDEN.test(file.path) || areasOf(file).includes(UNKNOWN) ? null : 'admin'
 
 /** Whose ✅ is enough. A change to the checks can make them pass, so for that only the owner's. Nobody's
  *  for what runs beside a key, nor for what we know nothing about: it could be the next file that some

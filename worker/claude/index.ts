@@ -1,9 +1,11 @@
 // @Claude in the friends' group chat: docs/asking-claude.md. This file is the way in: a push from
 // the homeserver, a webhook from GitHub, and an hourly check.
+import type {Door} from '../../merge/door'
 import type {Database} from '../database'
 import {appToken, parseApp} from './app'
 import {answer, ask} from './asking'
 import {cloudSessions} from './builder'
+import {connectButton} from './button'
 import type {Desk} from './desk'
 import {connectGitHub, isDeploy, isPushToMain, isSigned, pullsIn} from './github'
 import {connectMatrix, fields, type MatrixEvent} from './matrix'
@@ -28,7 +30,7 @@ export interface ClaudeEnv {
   GITHUB_WEBHOOK_SECRET?: string
   /** Lets who has it read the room. Without it nobody can. */
   CLAUDE_READ_KEY?: string
-  /** The address of the page for merging with a passkey. */
+  /** The address of the page for merging with a passkey, with a slash at the end. */
   MERGE_PAGE?: string
   /** Another address for GitHub, for tests. */
   GITHUB_API?: string
@@ -61,6 +63,12 @@ export const openDesk = (env: ClaudeEnv): Desk | null => {
     proposals: connectProposals(env.DB),
     now: Date.now(),
   }
+}
+
+/** What the page for merging needs. Null where there is none. */
+export const openDoor = (env: ClaudeEnv): Door | null => {
+  const desk = openDesk(env)
+  return desk?.mergePage ? {page: desk.mergePage, db: env.DB, main: connectButton(desk), now: desk.now} : null
 }
 
 export const isForClaude = (body: Record<string, unknown>): boolean => {

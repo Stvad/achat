@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Which devices may merge with a passkey, from the owner's Mac:
-//   pnpm merge:device            prints a link that lets one device in
+//   pnpm merge:device            shows a link that lets one device in, and a QR code of it for a phone
 //   pnpm merge:device --remove   takes one out, also when none is left that could
 // It writes to the Worker's database with the Mac's own login at Cloudflare. No key lets others do this.
 import {execFileSync} from 'node:child_process'
@@ -8,6 +8,7 @@ import {createHash, randomBytes} from 'node:crypto'
 import {parseArgs} from 'node:util'
 import {unstable_readConfig as readConfig} from 'wrangler'
 import {openPrompts} from './prompts.mjs'
+import {qrCode} from './qr.mjs'
 
 const MINUTE = 60_000
 const text = value => `'${value.replaceAll("'", "''")}'`
@@ -22,7 +23,10 @@ export const list = run => run('SELECT id, name, added_at FROM merge_passkeys OR
 /** And all invitations: it may have made one. */
 export const remove = (run, id) => void run(`DELETE FROM merge_passkeys WHERE id = ${text(id)}; DELETE FROM merge_invitations`)
 
-const atCloudflare = sql => JSON.parse(execFileSync('node_modules/.bin/wrangler', ['d1', 'execute', 'DB', '--remote', '--json', '--command', sql], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit']}))[0].results
+/** `where`: which database, as Wrangler is told. */
+export const runIn = (...where) => sql => JSON.parse(execFileSync('node_modules/.bin/wrangler', ['d1', 'execute', 'DB', ...where, '--json', '--command', sql],
+  {encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], env: {...process.env, CI: '1'}}))[0].results
+const atCloudflare = runIn('--remote')
 
 const removeOne = async () => {
   const devices = list(atCloudflare)
@@ -40,7 +44,14 @@ const main = async () => {
   if (parseArgs({options: {remove: {type: 'boolean'}}}).values.remove) return removeOne()
   const page = readConfig({config: 'wrangler.jsonc'}).vars.MERGE_PAGE
   if (!page) throw new Error('There’s no page for merging yet: MERGE_PAGE isn’t set in wrangler.jsonc.')
-  console.log(`Open this within ten minutes, on the device that should merge. It works once.\n\n  ${invite(atCloudflare, page, Date.now())}\n\nA passkey in iCloud’s Passwords works on all your Apple devices, so once is enough for those.`)
+  const link = invite(atCloudflare, page, Date.now())
+  const code = qrCode(link)
+  console.log([
+    code && `For a phone, point its camera at this:\n\n${code}`,
+    `${code ? 'For this Mac, open this' : 'Open this on the device that should merge'}:\n\n  ${link}`,
+    'It works once, within ten minutes. Whoever has it can let themselves in, so don’t send it through a chat.\n'
+      + 'A passkey kept in Google’s Password Manager works on an Android phone and in Chrome on this Mac, so once is enough for both. The same goes for iCloud’s Passwords on Apple’s devices.',
+  ].filter(Boolean).join('\n\n'))
 }
 
 if (import.meta.main) await main().catch(error => {

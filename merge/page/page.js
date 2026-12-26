@@ -36,7 +36,7 @@ const cancelled = what => error => {
 /** Has the owner sign with a passkey, and has done what they signed. */
 const sign = async challenge => {
   const {id, response} = await navigator.credentials.get({publicKey: {challenge: fromBase64Url(challenge), rpId: location.hostname, userVerification: 'required'}})
-    .catch(cancelled('this device has no passkey for this page yet'))
+    .catch(cancelled('this device has no passkey for this page yet. The owner lets one in with pnpm merge:device on their Mac'))
   return call('act', {id, clientData: toBase64Url(response.clientDataJSON), authenticatorData: toBase64Url(response.authenticatorData), signature: toBase64Url(response.signature)})
 }
 
@@ -150,7 +150,7 @@ const showAdd = async code => {
       challenge = (await call('open', {code})).challenge
       throw error
     }
-    show(make('h1', {}, 'This device can merge now'), make('p', {}, 'So can your others, if they share its passkeys, as with iCloud. The chat says that it was added.'))
+    show(make('h1', {}, 'This device can merge now'), make('p', {}, 'So can your others that share its passkeys, as Google’s Password Manager and iCloud do. The chat says that it was added.'))
   }
   show(make('h1', {}, 'Let this device merge'), make('p', {}, 'It makes a passkey. From then on, your fingerprint, face or code here can merge changes into achat.'), button('Make a passkey', add))
 }
@@ -159,6 +159,11 @@ const place = location.pathname.split('/').at(-1)
 const code = location.hash.slice(1)
 // So that it's neither in the history nor in a screenshot.
 if (code) history.replaceState(null, '', location.pathname)
-document.querySelector('footer').hidden = place === 'devices'
+document.querySelector('#devices').hidden = place === 'devices'
+document.querySelector('#back').addEventListener('click', event => {
+  if (history.length < 2) return // opened in a window of its own
+  event.preventDefault()
+  history.back()
+})
 const open = /^\d+$/.test(place) ? () => showPull(Number(place)) : place === 'add' ? () => showAdd(code) : showDevices
 Promise.resolve().then(open).catch(error => say(error.message))
