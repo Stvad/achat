@@ -150,8 +150,9 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   step('a matrix.to link shows the room here, and joins it')
 
   const {room_id: space} = await alice.createRoom({name: 'Village', creation_content: {type: 'm.space'}})
+  await page.getByRole('link', {name: 'Back to rooms'}).filter({visible: true}).click()
+  await page.getByRole('button', {name: 'Village', exact: true}).waitFor() // until then achat rightly offers to join it
   await page.goto(`${app}/#/screen/join/${encodeURIComponent(`https://matrix.to/#/${space}`)}`)
-  await page.getByRole('button', {name: 'Village', exact: true}).waitFor()
   await until('the list', () => page.url().endsWith('#/'))
   step('a link to a space leads to the list, not to an empty conversation')
 }
