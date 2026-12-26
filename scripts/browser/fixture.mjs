@@ -43,8 +43,7 @@ export const serveApp = async homeserver => {
 // where the test can't reach them.
 export const startGate = async homeserver => {
   const port = await freePort()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, stop: () => server.close(),
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, sendsToRefuse: 0, held: null, uploadsHeld: null, downloadsHeld: null, stop: () => server.close(),
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, uploadsHeld: null, downloadsHeld: null, stop: () => server.close(),
     /** Lets one page of history through, then keeps the next ones until the returned function is called. */
     holdSecondPage: () => {
       let release

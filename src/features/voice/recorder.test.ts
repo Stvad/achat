@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {OutgoingAttachment} from '@/chat/api'
-import {createRecorder, type Capture} from './recorder'
+import {captureMicrophone, createRecorder, type Capture} from './recorder'
 import {chrome} from './recordings.testing'
 
 const setUp = ({send = async () => {}, capture}: {send?: (roomId: string, sent: OutgoingAttachment) => Promise<void>; capture?: () => Promise<Capture>} = {}) => {
@@ -79,4 +79,49 @@ it('says why it can’t record', async () => {
   const {recorder} = setUp({capture: () => Promise.reject(new DOMException('x', 'NotAllowedError'))})
   await recorder.start('!a')
   expect(recorder.of('!a')).toMatchObject({phase: 'none', error: expect.stringContaining('may not use the microphone')})
+})
+
+it('doesn’t bring back what was thrown away while it was being finished', async () => {
+  const {recorder, microphone} = setUp()
+  let deliver: (webm: Blob) => void = () => {}
+  microphone.stop.mockImplementation(() => new Promise(resolve => (deliver = resolve)))
+  await recorder.start('!a')
+  const finishing = recorder.finish('!a')
+  recorder.discard('!a')
+  deliver(new Blob([chrome]))
+  await finishing
+  expect(recorder.of('!a').phase).toBe('none')
+})
+
+it('keeps a recording it can’t repackage as it is, but not one with nothing in it', async () => {
+  const {recorder, microphone} = setUp()
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  microphone.stop.mockResolvedValue(new Blob(['something unheard of']))
+  await recorder.start('!a')
+  vi.advanceTimersByTime(500)
+  await recorder.finish('!a')
+  expect(recorder.of('!a')).toMatchObject({phase: 'review', recorded: {durationMs: 500}})
+  expect((recorder.of('!a') as {recorded: {file: File}}).recorded.file.type).toBe('audio/webm')
+  microphone.stop.mockResolvedValue(new Blob([]))
+  await recorder.start('!b')
+  await recorder.finish('!b')
+  expect(recorder.of('!b')).toEqual({phase: 'none', error: 'Nothing was recorded.'})
+})
+
+it('turns the microphone off when recording fails to start', async () => {
+  const track = {stop: vi.fn()}
+  vi.stubGlobal('navigator', {mediaDevices: {getUserMedia: async () => ({getTracks: () => [track]})}})
+  vi.stubGlobal('AudioContext', class {
+    resume() {}
+    close() {}
+    createAnalyser() { return {fftSize: 8} }
+    createMediaStreamSource() { return {connect() {}} }
+  })
+  vi.stubGlobal('MediaRecorder', class {
+    static isTypeSupported = () => true
+    constructor() { throw new Error('busy') }
+  })
+  await expect(captureMicrophone()).rejects.toThrow('busy')
+  expect(track.stop).toHaveBeenCalled()
+  vi.unstubAllGlobals()
 })

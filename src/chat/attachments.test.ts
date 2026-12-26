@@ -31,12 +31,12 @@ it('says how far an upload is', () => {
 })
 
 const file = (size: number, type = 'application/zip') => Object.defineProperty(new File(['x'], 'big.zip', {type}), 'size', {value: size})
-const setUp = (over: {upload_size?: number | null; transaction_id?: string | null; cancelled?: boolean} = {}) => {
+const setUp = (over: {upload_size?: number | null} = {}) => {
   const engine = {
     media: vi.fn(async () => new Uint8Array(1)), sendAttachment: vi.fn(async () => {}),
-    rpc: {messages: {mediaConfig: async () => ({upload_size: over.upload_size ?? null}), cancelSend: vi.fn(async () => over.cancelled ?? true)}},
+    rpc: {messages: {mediaConfig: async () => ({upload_size: over.upload_size ?? null})}},
   }
-  const core = {engine: engine as unknown as Engine, userId: '@me:x', changed: () => {}, item: () => ({transaction_id: over.transaction_id ?? null})} as unknown as ChatCore
+  const core = {engine: engine as unknown as Engine, userId: '@me:x', changed: () => {}} as unknown as ChatCore
   return {engine, attachments: createAttachments(core)}
 }
 
@@ -54,13 +54,6 @@ it('marks a recording as a voice message', async () => {
   expect(engine.sendAttachment).toHaveBeenCalledWith(expect.objectContaining({
     mime: 'audio/ogg', info: expect.objectContaining({voice: true, waveform: [0, 1], duration_ms: 1235}),
   }), expect.anything(), null)
-})
-
-it('says so when it’s too late to cancel', async () => {
-  const message = {id: 'x', roomId: '!r:x'} as Message
-  await setUp({transaction_id: 't'}).attachments.cancel(message)
-  await expect(setUp({transaction_id: 't', cancelled: false}).attachments.cancel(message)).rejects.toThrow('already sent')
-  await expect(setUp().attachments.cancel(message)).rejects.toThrow('already sent')
 })
 
 it('previews with the sender’s thumbnail, and falls back to the file for pictures only', async () => {

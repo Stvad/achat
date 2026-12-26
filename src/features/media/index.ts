@@ -14,7 +14,7 @@ export const mediaFeature = [
   messageRenderersFacet.of({id: 'file', matches: kind('m.file'), Component: FileMessage}),
   messageExtrasFacet.of({id: 'upload', place: 'bottom', Component: Upload}),
   messageActionsFacet.of({
-    id: 'save-file', label: 'Save', applies: ({attachment, status}) => !!attachment && status === 'sent',
+    id: 'save-file', label: 'Save', applies: ({attachment}) => !!attachment,
     run: async (message, {chat}) => save(await chat.media(message), message.attachment!.filename),
   }),
   panelsFacet.of({id: 'photo', title: 'Photo', Component: Viewer}),

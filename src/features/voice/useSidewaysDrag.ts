@@ -20,7 +20,7 @@ export const useSidewaysDrag = (drag: Drag, {ownsLongPress = false} = {}) => {
   const settled = useRef(false)
   return {
     onPointerDown: (event: PointerEvent) => {
-      if (ownsLongPress) event.stopPropagation()
+      event.stopPropagation() // or the message would take a drag to the right for its own swipe
       if (event.button !== 0 || !event.isPrimary) return
       settled.current = false
       press.current = {x: event.clientX, at: event.timeStamp, dragging: false}

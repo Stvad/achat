@@ -6,6 +6,7 @@ import {usePlayer} from '../voice/usePlayer'
 import {formatDuration} from '../voice/bars'
 import {frameOf, formatSize} from './frame'
 import {SaveFile} from './SaveFile'
+import {pictureId} from './Viewer'
 import {useBlobUrl, useNearView} from './useBlobUrl'
 
 const Blur = ({message}: {message: Message}) => {
@@ -55,7 +56,7 @@ export const Picture = ({message}: {message: Message}) => {
   if (broken || preview.failed) return <><p className="quiet">This picture can’t be shown here.</p><SaveFile message={message} label={`Save ${message.body}`} /></>
   if (message.kind === 'm.sticker') return <Frame message={message} preview={preview} sticker onError={() => setBroken(true)} />
   return (
-    <button className="picture" data-hold aria-label={`Open ${message.body}`} onClick={() => { location.hash = panelHref(message.roomId, 'photo', message.id) }}>
+    <button className="picture" data-hold aria-label={`Open ${message.body}`} onClick={() => { location.hash = panelHref(message.roomId, 'photo', pictureId(message)) }}>
       <Frame message={message} preview={preview} onError={() => setBroken(true)} />
     </button>
   )
@@ -105,7 +106,7 @@ export const Upload = ({message}: {message: Message}) => {
   return (
     <span className="upload">
       <progress max={1} value={share} aria-label="Uploading" />
-      <button className="chip" onClick={() => void chat.attachments.cancel(message).catch((e: Error) => setError(e.message))}>Cancel</button>
+      <button className="chip" onClick={() => void chat.outbox.drop(message).catch((e: Error) => setError(e.message))}>Cancel</button>
       {error && <span className="error" role="alert">{error}</span>}
     </span>
   )

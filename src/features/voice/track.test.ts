@@ -1,8 +1,8 @@
 import {expect, it} from 'vitest'
 import type {Message} from '@/chat/api'
-import {nextVoice} from './track'
+import {nextVoice, trackId} from './track'
 
-const message = (id: string, over: object = {}) => ({id, senderId: '@bea', mine: false, status: 'sent', trustIssue: null, attachment: {voice: true}, ...over}) as unknown as Message
+const message = (id: string, over: object = {}) => ({id, eventId: `$${id}`, roomId: '!r', senderId: '@bea', mine: false, status: 'sent', trustIssue: null, attachment: {voice: true}, ...over}) as unknown as Message
 const text = (id: string) => message(id, {attachment: null})
 const next = (list: Message[], after = list[0]) => nextVoice(list, after)?.id ?? null
 
@@ -30,4 +30,13 @@ it('goes on past a warning that was already there on the one just played', () =>
   expect(next([flagged('a', 'unverified'), flagged('b', 'unverified')])).toBe('b')
   expect(next([flagged('a', 'unverified'), flagged('b', 'not encrypted')])).toBeNull()
   expect(next([flagged('a', 'unverified'), flagged('b', 'unverified', '@cal')])).toBeNull()
+})
+
+it('tells messages in different rooms apart, though their ids count from zero in each', () => {
+  expect(trackId(message('12', {eventId: null}))).not.toBe(trackId(message('12', {eventId: null, roomId: '!other'})))
+})
+
+it('finds its place again after the room was opened anew and the ids start over', () => {
+  const [played, anew] = [message('12', {eventId: '$played'}), message('3', {eventId: '$played'})]
+  expect(next([anew, message('4'), message('12')], played)).toBe('4')
 })

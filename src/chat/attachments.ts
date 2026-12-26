@@ -33,8 +33,6 @@ export interface OutgoingAttachment {
 export interface Attachments {
   /** Resolves once it's in line to be sent. From then on the message itself says how it's going. */
   send(roomId: string, attachment: OutgoingAttachment): Promise<void>
-  /** Drops a message of yours that hasn't been sent. */
-  cancel(message: Message): Promise<void>
   /** A picture of a photo or video that's quick to load. Null if a video came without one. */
   preview(message: Message): Promise<Blob | null>
   /** A few coloured smudges to show until the picture is there. */
@@ -99,11 +97,6 @@ export const createAttachments = (core: ChatCore): Attachments => {
         room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream', caption: caption || null,
         info: {...measured, voice: !!voice, waveform: voice ? [...voice.waveform] : null, animated: null, audio_metadata: null, gif: false},
       }, file, thumbnail)
-    },
-    cancel: async message => {
-      const transaction = core.item(message)?.transaction_id
-      const stopped = transaction && await engine.rpc.messages.cancelSend({room_id: message.roomId, transaction_id: transaction})
-      if (!stopped) throw new Error('It’s already sent.')
     },
     preview: async message => {
       const {source, thumbnail} = message.content as {source?: unknown; thumbnail?: unknown}

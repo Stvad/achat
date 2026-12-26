@@ -1,15 +1,16 @@
-import {useCallback, useEffect, useRef, useState, type KeyboardEvent} from 'react'
+import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
 import {useChat} from '@/app/context'
+import type {ChatApi} from '@/chat/api'
 import {formatSize} from './frame'
+import {createStaging, type Staged, type Staging} from './staging'
 
-interface Staged {
-  id: number
-  file: File
-  url: string | null
+/** One for each sign-in, so nothing of one account is left for the next. */
+const stagings = new WeakMap<ChatApi, Staging>()
+const useStaging = () => {
+  const chat = useChat()
+  if (!stagings.has(chat)) stagings.set(chat, createStaging(chat))
+  return stagings.get(chat)!
 }
-let count = 0
-const stage = (file: File): Staged => ({id: ++count, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null})
-const release = (items: readonly Staged[]) => items.forEach(({url}) => url && URL.revokeObjectURL(url))
 
 const Preview = ({staged: {file, url}}: {staged: Staged}) => {
   const [broken, setBroken] = useState(false)
@@ -24,18 +25,11 @@ const touch = matchMedia('(pointer: coarse)')
 
 /** Files chosen, pasted or dropped are shown first, with room for a caption. */
 export const Attach = ({roomId}: {roomId: string}) => {
-  const chat = useChat()
-  const [staged, setStaged] = useState<readonly Staged[]>([])
-  const [caption, setCaption] = useState('')
-  const [sending, setSending] = useState(false)
-  const [error, setError] = useState('')
+  const staging = useStaging()
+  const {items, caption, sending, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
   const [dropping, setDropping] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
-
-  const add = useCallback((files: readonly File[]) => {
-    if (files.length) setStaged(before => [...before, ...files.map(stage)])
-  }, [])
-  const open = staged.length > 0
+  const open = items.length > 0
   useEffect(() => {
     if (!open) dialog.current?.close()
     // Escape pressed twice closes it whatever the app says, so after sending, what's left has to show again.
@@ -49,7 +43,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       const files = filesIn(event.clipboardData)
       if (!files.length) return
       event.preventDefault()
-      add(files)
+      staging.add(roomId, files)
     }
     const onDragOver = (event: DragEvent) => {
       if (!holdsFiles(event)) return
@@ -61,7 +55,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       if (!holdsFiles(event)) return
       event.preventDefault()
       setDropping(false)
-      add(filesIn(event.dataTransfer))
+      staging.add(roomId, filesIn(event.dataTransfer))
     }
     document.addEventListener('paste', onPaste)
     document.addEventListener('dragover', onDragOver)
@@ -73,44 +67,20 @@ export const Attach = ({roomId}: {roomId: string}) => {
       document.removeEventListener('dragleave', onDragLeave)
       document.removeEventListener('drop', onDrop)
     }
-  }, [add])
+  }, [staging, roomId])
 
-  const reset = () => {
-    release(staged)
-    setStaged([])
-    setCaption('')
-    setError('')
-  }
-  const send = async () => {
-    if (sending) return
-    setSending(true)
-    setError('')
-    let left = staged
-    try {
-      while (left.length) {
-        // One after the other keeps their order. The caption goes under the last.
-        await chat.attachments.send(roomId, {file: left[0].file, caption: left.length === 1 ? caption.trim() : undefined})
-        release(left.slice(0, 1))
-        left = left.slice(1)
-      }
-      setCaption('')
-    } catch (e) {
-      setError((e as Error).message)
-    }
-    setStaged(left)
-    setSending(false)
-  }
+  const send = () => void staging.send(roomId)
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || touch.matches) return
     event.preventDefault()
-    void send()
+    send()
   }
   return (
     <>
       <label className="icon-button" title="Send photos or files">
         +
         <input type="file" multiple aria-label="Attach a file" onChange={event => {
-          add([...(event.target.files ?? [])])
+          staging.add(roomId, [...(event.target.files ?? [])])
           event.target.value = ''
         }} />
       </label>
@@ -118,24 +88,21 @@ export const Attach = ({roomId}: {roomId: string}) => {
       <dialog className="sheet staging" ref={dialog} aria-label="Send files" onCancel={event => {
         // Closing follows from having no files. The dialog's own `close` event comes late, when others may have been chosen.
         event.preventDefault()
-        if (!sending) reset()
+        if (!sending) staging.clear(roomId)
       }}>
         <ul>
-          {staged.map(item => (
+          {items.map(item => (
             <li key={item.id}>
               <Preview staged={item} />
-              <button className="staged-remove" aria-label={`Remove ${item.file.name}`} disabled={sending} onClick={() => {
-                release([item])
-                setStaged(staged.filter(({id}) => id !== item.id))
-              }}>×</button>
+              <button className="staged-remove" aria-label={`Remove ${item.file.name}`} disabled={sending} onClick={() => staging.remove(roomId, item.id)}>×</button>
             </li>
           ))}
         </ul>
         {error && <p className="error" role="alert">{error}</p>}
-        <textarea rows={1} value={caption} placeholder="Caption" aria-label="Caption" onChange={event => setCaption(event.target.value)} onKeyDown={onKeyDown} />
+        <textarea rows={1} value={caption} placeholder="Caption" aria-label="Caption" onChange={event => staging.setCaption(roomId, event.target.value)} onKeyDown={onKeyDown} />
         <div className="staging-actions">
-          <button className="chip" disabled={sending} onClick={reset}>Cancel</button>
-          <button className="primary" autoFocus disabled={sending} onClick={() => void send()}>{sending ? 'Sending…' : staged.length > 1 ? `Send ${staged.length}` : 'Send'}</button>
+          <button className="chip" disabled={sending} onClick={() => staging.clear(roomId)}>Cancel</button>
+          <button className="primary" autoFocus disabled={sending} onClick={send}>{sending ? 'Sending…' : items.length > 1 ? `Send ${items.length}` : 'Send'}</button>
         </div>
       </dialog>
     </>

@@ -92,13 +92,15 @@ const Zoomable = ({url, alt, onSwipe, onClose}: {url: string; alt: string; onSwi
   )
 }
 
+/** Lasts longer than `Message.id`, which starts over when the room is opened anew. */
+export const pictureId = ({eventId, id}: Message) => eventId ?? id
 const isPicture = (message: Message) => message.kind === 'm.image'
 
 /** A panel, so the phone's back button closes it. */
 export const Viewer = ({roomId, argument}: {roomId: string; argument: string | null}) => {
   const chat = useChat()
   const pictures = useChatData(c => c.messages(roomId).filter(isPicture), [roomId])
-  const at = pictures.findIndex(({id}) => id === argument)
+  const at = pictures.findIndex(({eventId, id}) => argument !== null && [eventId, id].includes(argument))
   const message = pictures[at] as Message | undefined
   const preview = useBlobUrl(message ? message.id : null, () => chat.attachments.preview(message!))
   const full = useBlobUrl(message ? message.id : null, () => chat.media(message!))
@@ -106,7 +108,7 @@ export const Viewer = ({roomId, argument}: {roomId: string; argument: string | n
   const go = (by: number) => {
     const next = pictures[at + by]
     // In place of this one, so that going back closes the viewer whatever was looked at.
-    if (next) location.replace(panelHref(roomId, 'photo', next.id))
+    if (next) location.replace(panelHref(roomId, 'photo', pictureId(next)))
   }
   const keys = useRef<(event: KeyboardEvent) => void>(() => {})
   useEffect(() => {

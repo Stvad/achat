@@ -3,7 +3,7 @@ import {useChat} from '@/app/context'
 import type {ChatApi} from '@/chat/api'
 import {formatDuration} from './bars'
 import {PlayButton} from './PlayButton'
-import {createRecorder, type Recorded, type Recorder} from './recorder'
+import {createRecorder, LEVEL_MS, type Recorded, type Recorder} from './recorder'
 import {usePlayback, usePlayer} from './usePlayer'
 import {Waveform} from './Waveform'
 
@@ -11,6 +11,8 @@ import {Waveform} from './Waveform'
 const TAP_MS = 400
 const CANCEL_PX = 90
 const LIVE_BARS = 40
+/** Letting go before then must not leave the microphone on, nor look as if something was sent. */
+const TOO_SOON = 'Nothing was recorded yet. Keep holding until the red dot shows, or just tap.'
 
 const recorders = new WeakMap<ChatApi, Recorder>()
 const useRecorder = () => {
@@ -53,7 +55,7 @@ export const VoiceRecorder = ({roomId}: {roomId: string}) => {
   const player = usePlayer()
   const recording = useSyncExternalStore(recorder.subscribe, () => recorder.of(roomId))
   const {phase} = recording
-  const press = useRef<{at: number; x: number} | null>(null)
+  const press = useRef<{finger: number; at: number; x: number} | null>(null)
   const [held, setHeld] = useState<{by: number} | null>(null)
   /** When a finger last did something here, to tell the click it causes from a keyboard's. */
   const touchedAt = useRef(-Infinity)
@@ -71,15 +73,15 @@ export const VoiceRecorder = ({roomId}: {roomId: string}) => {
   }
   const microphone = {
     onPointerDown: (event: PointerEvent) => {
-      if (event.button !== 0 || phase !== 'none') return
+      if (event.button !== 0 || phase !== 'none' || press.current) return
       touchedAt.current = event.timeStamp
-      press.current = {at: event.timeStamp, x: event.clientX}
+      press.current = {finger: event.pointerId, at: event.timeStamp, x: event.clientX}
       event.currentTarget.setPointerCapture(event.pointerId)
       setHeld({by: 0})
       start()
     },
     onPointerMove: (event: PointerEvent) => {
-      if (!press.current) return
+      if (press.current?.finger !== event.pointerId) return
       const by = Math.min(0, event.clientX - press.current.x)
       if (by > -CANCEL_PX) return setHeld({by})
       release()
@@ -87,13 +89,20 @@ export const VoiceRecorder = ({roomId}: {roomId: string}) => {
     },
     onPointerUp: (event: PointerEvent) => {
       touchedAt.current = event.timeStamp
-      if (!press.current) return
+      if (press.current?.finger !== event.pointerId) return
       const wasHeld = event.timeStamp - press.current.at >= TAP_MS
       release()
-      // If the browser was still asking for the microphone, nothing was said yet, so go on hands-free.
-      if (wasHeld && recorder.of(roomId).phase === 'recording') void recorder.send(roomId)
+      if (!wasHeld) return
+      if (recorder.of(roomId).phase === 'asking') recorder.discard(roomId, TOO_SOON)
+      else void recorder.send(roomId)
     },
-    onPointerCancel: release,
+    // The phone took the finger away, for example for a call or its own question about the microphone.
+    onPointerCancel: (event: PointerEvent) => {
+      if (press.current?.finger !== event.pointerId) return
+      release()
+      if (recorder.of(roomId).phase === 'asking') recorder.discard(roomId, TOO_SOON)
+      else void recorder.finish(roomId)
+    },
     onClick: (event: MouseEvent) => {
       if (event.detail === 0 || event.timeStamp - touchedAt.current > TAP_MS) start()
     },
@@ -111,7 +120,7 @@ export const VoiceRecorder = ({roomId}: {roomId: string}) => {
           {phase === 'recording' && (
             <>
               <span className="recorder-dot" />
-              <span className="recorder-time" role="timer">{formatDuration((recording.levels.length) / 10)}</span>
+              <span className="recorder-time" role="timer">{formatDuration((recording.levels.length * LEVEL_MS) / 1000)}</span>
               {held ? <span className="recorder-hint">‹ Slide to cancel</span> : <LiveLevels levels={recording.levels} />}
             </>
           )}
