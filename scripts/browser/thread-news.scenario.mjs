@@ -45,8 +45,10 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await openRoom(page, /Secret plans/)
   const {event_id: rootId} = await bob.sendTextMessage(roomId, 'who brings what?')
   await rowIn(room, 'who brings what?').waitFor()
+  // Just after starting, achat first makes sure that nothing is missing above it.
+  await until('it to count as read', async () => alice.getUserId() in ((await receiptsIn(alice, roomId))[rootId]?.['m.read'] ?? {}))
   await toList()
-  await until('it to count as read', async () => !(await badge(/Secret plans/).count()))
+  await until('the count to go', async () => !(await badge(/Secret plans/).count()))
   const {event_id: firstId} = await sendInThread(bob, roomId, rootId, 'I bring the salad')
   await badge(/Secret plans/).getByText('1', {exact: true}).waitFor()
   await openRoom(page, /Secret plans/)

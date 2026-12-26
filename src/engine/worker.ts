@@ -12,7 +12,7 @@ const SESSION_DB = 'achat-session'
 
 const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMessage(reply, {transfer})
 
-self.fetch = brakeSyncs(self.fetch.bind(self), sync => send({sync})) // the engine looks it up each time
+self.fetch = brakeSyncs(self.fetch.bind(self), sync => send({sync}), roomsAnswered => send({roomsAnswered})) // the engine looks it up each time
 
 /** The latest change to the saved session, so that shutting down can wait for it. */
 let saving: Promise<unknown> = Promise.resolve()

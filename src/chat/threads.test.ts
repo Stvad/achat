@@ -304,6 +304,12 @@ it('begins at the first unread message, in the room and in the thread, each by i
   expect(await first({...both, receipts: {main: '$aside'}}, false), 'what’s in the thread is no news in the room').toBeNull()
 })
 
+it('goes by what was read here when nothing is known of the message read last', async () => {
+  const {chat} = await setUp({...both, receipts: {main: '$gone'}, source: {toJSON: () => { throw new Error('not found') }}})
+  await chat.reading.markRead(ROOM)
+  expect(await chat.reading.firstUnread(ROOM)).toBeNull()
+})
+
 it('opens a thread that is all new at its first reply, without waiting for more', async () => {
   const [start, reply] = [item('0', {...root, timestamp: 5}), item('1', {...one, timestamp: 6})]
   const {only} = await setUp({room: [start, reply], thread: [start, reply]})
