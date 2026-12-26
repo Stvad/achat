@@ -40,9 +40,11 @@ const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
 
 /** For a question whether to erase this device, which has only one place for everybody's keys. */
-const alsoOthers = (others: readonly string[] | null): string =>
-  others === null ? ' Messages and keys of someone else who was signed in here may go too.'
-    : others.length ? ` This also deletes the messages and keys of ${others.join(' and ')}. Any that aren’t in their backup are lost for good.` : ''
+const alsoOthers = (others: readonly string[] | null): string => {
+  if (others === null) return ' If someone else was signed in here before, their messages and keys are deleted too.'
+  if (!others.length) return ''
+  return ` ${others.join(' and ')} ${others.length > 1 ? 'were' : 'was'} signed in here before, and their messages and keys are deleted too. A recovery key brings those messages back, except any whose keys are only on this device.`
+}
 
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
   const {screen, roomId: selected, threadId, panel, argument} = useRoute()
