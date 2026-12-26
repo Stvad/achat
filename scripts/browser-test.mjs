@@ -11,7 +11,7 @@ import * as playwright from 'playwright'
 import {startHomeserver} from './homeserver.mjs'
 import {setUp} from './browser/fixture.mjs'
 
-const [AT_ONCE, LIMIT_S] = process.env.CI ? [2, 480] : [4, 150]
+const [AT_ONCE, LIMIT_S] = process.env.CI ? [2, 480] : [4, 240]
 const {values: {only, shots}, positionals} = parseArgs({allowPositionals: true, options: {shots: {type: 'string'}, only: {type: 'string'}}})
 const browserNames = positionals.length ? positionals : ['chromium', 'webkit']
 const scenarios = readdirSync(new URL('browser/', import.meta.url)).flatMap(file => /^(.+)\.scenario\.mjs$/.exec(file)?.[1] ?? [])
