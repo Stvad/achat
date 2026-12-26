@@ -333,9 +333,10 @@ describe('reporting', () => {
     expect(world.last().body).not.toContain('✅')
   })
 
-  it.each([['none', null], ['only the one from before', 'prepared']])('says once that it doesn’t fit, though GitHub prepares no merge then (%s)', async (_, merge_commit_sha) => {
-    world.staleMerges = 100
-    await world.openPull({mergeable: false, merge_commit_sha})
+  it.each([['GitHub says so', {mergeable: false}, false], ['GitHub hasn’t noticed', {mergeable: true}, true]])('says once that it doesn’t fit, when %s', async (_, over, hasConflict) => {
+    world.hasConflict = hasConflict
+    await world.openPull(over)
+    await world.finishChecks('success')
     const said = world.sent.length
     expect(world.last().body).toMatch(/^This can’t go in: it doesn’t fit[^\n]*\n\nhttps:/)
     await world.checkUp()
@@ -695,18 +696,64 @@ describe('merging without a ✅', () => {
     expect(world.last().body).toContain(words)
   })
 
-  it('judges what a merge brings now, and waits while GitHub prepares it', async () => {
+  // This is how a ✅ once did nothing: GitHub goes on showing the merge that it prepared before.
+  it('merges what was pushed before the main branch moved', async () => {
+    enter()
     await world.write(OWNER, '@Claude show the weekday')
-    world.staleMerges = 1
-    await goThrough(PLAIN)
+    await world.openPull({mergeable: true})
+    world.main = 'main-1'
+    await world.finishChecks('success')
+    world.main = 'main-2'
+    await world.react(OWNER, world.last().id)
     expect(world.merges).toHaveLength(1)
+    expect(world.previews.size).toBe(0)
   })
 
-  it('doesn’t merge what was pushed while GitHub prepared the merge', async () => {
+  it('doesn’t merge what has got a conflict since, though GitHub hasn’t noticed', async () => {
+    enter()
     await world.write(OWNER, '@Claude show the weekday')
-    Object.assign(world, {staleMerges: 1, pushedMeanwhile: {sha: 'unchecked'}})
+    await world.openPull({mergeable: true})
+    await world.finishChecks('success')
+    const {id} = world.last()
+    world.hasConflict = true
+    await world.react(OWNER, id)
+    expect(world.merges).toEqual([])
+    expect(world.bodies().join()).toContain('It doesn’t fit with other changes made since')
+  })
+
+  it('believes no merge that somebody else got something into', async () => {
+    await world.write(OWNER, '@Claude show the weekday')
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      for (const branch of world.previews.keys()) world.previews.set(branch, 'pushed by a session')
+      return world.fakeFetch(url, init)
+    })
     await goThrough(PLAIN)
     expect(world.merges).toEqual([])
+  })
+
+  it('says that nothing would change only if the main branch has all of it', async () => {
+    await world.write(OWNER, '@Claude show the weekday')
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (url.endsWith('/merges') ? new Response(null, {status: 204}) : world.fakeFetch(url, init)))
+    await goThrough(PLAIN)
+    expect(world.bodies().join()).not.toContain('files')
+    expect(world.merges).toEqual([])
+  })
+
+  it('looks at one pull request several times at once without a mix-up, and tidies up', async () => {
+    await world.write(OWNER, '@Claude show the weekday')
+    world.files = PLAIN
+    await world.openPull()
+    world.keepsPreviews = true
+    world.checks = 'success'
+    await Promise.all(Array.from({length: 3}, () => world.webhook('pull_request', {pull_request: {number: 12}})))
+    expect(world.merges).toHaveLength(1)
+    expect(world.previews.size).toBeGreaterThan(0)
+    world.keepsPreviews = false
+    await world.checkUp()
+    expect(world.previews.size).toBeGreaterThan(0)
+    pass(1)
+    await world.checkUp()
+    expect(world.previews.size).toBe(0)
   })
 
   it('brings no word into the main branch that GitHub would obey', async () => {

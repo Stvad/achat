@@ -17,8 +17,8 @@ import {canMergeFromChat, sensitiveParts} from './touched'
 
 const HOUR = 60 * 60 * 1000
 const PATIENCE = 3 * HOUR
-/** How many pull requests the hourly check looks at, each once and without waiting for GitHub:
- *  Cloudflare's free plan allows 50 requests to others each time. */
+/** How many pull requests the hourly check looks at. Each takes about ten requests to others, and
+ *  Cloudflare's free plan allows 50 each time. */
 const LOOKS = 3
 const CLOSED = 'The pull request was closed without merging, so this won’t go in.'
 
@@ -141,19 +141,6 @@ const announce = async (desk: Desk, found: Case, {number, draft}: Pull): Promise
   }
 }
 
-/** GitHub needs a moment to prepare the merge, again each time that the main branch moves. */
-const settled = async ({github}: Desk, pull: Pull, attempts = 5): Promise<Changes> => {
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    if (attempt) await new Promise(resolve => setTimeout(resolve, 1000))
-    const now = attempt ? await github.pull(pull.number) : pull
-    // Everything else that's known, the checks for one, is about the commit from before.
-    if (now?.sha !== pull.sha || !now.isOurs) throw new Error('The pull request changed while we looked at it')
-    const changes = await github.changes(now)
-    if (changes) return changes
-  }
-  throw new Error('GitHub hasn’t prepared the merge yet')
-}
-
 const isAsking = ({reported}: Proposal) => /-(passed|look)$/.test(reported ?? '')
 
 /** The message about a pull request without a request no longer counts if it has changed since. */
@@ -195,8 +182,8 @@ const answer = async (desk: Desk, found: Case & {run: Run}, pull: Pull, changes:
 }
 
 /** Does what's next about a pull request: says that it's there, what it changes, and merges what needs
- *  nobody's ✅. Safe to repeat. `attempts`: how often to ask GitHub for the merge it prepares. */
-export const lookAt = async (desk: Desk, number: number, {attempts = 5, isLastTry = false} = {}): Promise<void> => {
+ *  nobody's ✅. Safe to repeat. */
+export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {}): Promise<void> => {
   const {github, proposals} = desk
   const pull = await github.pull(number)
   const found = pull && await find(desk, pull)
@@ -208,9 +195,11 @@ export const lookAt = async (desk: Desk, number: number, {attempts = 5, isLastTr
   if (found.proposal.state === 'closed') found.proposal = await proposals.update(found.proposal, {state: 'open', look_because: found.proposal.look_because ?? 'it was closed before'})
 
   // Somebody who asked wants to hear of drafts and conflicts early. About other drafts nobody hears anything.
-  const state = !run && (pull.draft || !pull.isOurs) ? null : outcomeOf(pull, await github.checks(pull))
-  if (!state) return run ? announce(desk, found, pull) : seeIfOutdated(desk, found.proposal, pull)
-  const changes = state === 'conflict' ? null : await settled(desk, pull, attempts) // GitHub prepares no merge with conflicts
+  const soFar = !run && (pull.draft || !pull.isOurs) ? null : outcomeOf(pull, await github.checks(pull))
+  if (!soFar) return run ? announce(desk, found, pull) : seeIfOutdated(desk, found.proposal, pull)
+  if (!pull.isOurs) throw new Error('A request’s pull request goes somewhere else')
+  const merged = soFar === 'passed' ? await github.changes(pull) : null
+  const [state, changes] = merged === 'conflict' ? ['conflict' as const, null] : [soFar, merged]
   const outcome = state === 'passed' && changes && !canMergeFromChat(changes) ? 'look' : state
   const result: Result = {pull: number, sha: pull.sha, changes: changes?.fingerprint ?? '', words: await sha256(wordsOf(pull)), outcome}
   // The words only matter to somebody who may approve them.
@@ -287,7 +276,8 @@ const mergeIfApproved = async (desk: Desk, message: MatrixEvent, result: Result,
     await reply(`${why}, so I didn’t merge it. Please look at the new result.`)
     return lookAt(desk, pull.number)
   }
-  const changes = await settled(desk, pull)
+  const changes = await github.changes(pull)
+  if (changes === 'conflict') return lookAgain('It doesn’t fit with other changes made since')
   if (changes.fingerprint !== result.changes) return lookAgain('The main branch has changed in a way that makes this change something else than that message says')
   if (result.words !== await sha256(wordsOf(pull))) return lookAgain('Its title or description has changed since that message')
   // The rules for this may be stricter than when the message was written.
