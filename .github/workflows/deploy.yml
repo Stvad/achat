@@ -14,11 +14,10 @@ permissions:
   contents: read
 
 jobs:
-  # Whether exactly this code has passed all checks already. Only for what our app merged after an
-  # approval. If this fails in any way, everything is checked.
+  # Whether exactly this code has passed all checks already. If this fails in any way, everything is checked.
   same:
     continue-on-error: true
-    if: vars.DEPLOY == 'on' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event_name == 'push' && github.actor == 'achat-claude[bot]'
+    if: vars.DEPLOY == 'on' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:

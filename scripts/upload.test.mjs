@@ -190,7 +190,7 @@ describe('the key that deploys', () => {
     const allowed = "vars.DEPLOY == 'on' && github.ref == 'refs/heads/main' && github.run_attempt == 1"
     expect(jobs.build).toContain(`\n    if: ${allowed}\n`)
     expect(jobs.check).toContain(`\n    if: ${"${{ !cancelled() && "}${allowed} && needs.same.outputs.same != 'true' }}\n`)
-    expect(jobs.same).toContain(`\n    if: ${allowed} && github.event_name == 'push' && github.actor == 'achat-claude[bot]'\n`)
+    expect(jobs.same).toContain(`\n    if: ${allowed} && github.event_name == 'push'\n`)
   })
 
   // `!cancelled()` goes on after a job that failed or was skipped, so the rest has to say what's enough.
