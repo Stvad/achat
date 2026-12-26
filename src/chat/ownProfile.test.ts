@@ -70,3 +70,15 @@ it('saves one change at a time, and doesn’t go back to what it was before', as
   expect(userProfile).toHaveBeenCalledTimes(2)
   expect([profile.current()!.name, profile.saving().now]).toEqual(['Bea', false])
 })
+
+it('doesn’t go back to a name that the server said before a change', async () => {
+  const {profile, userProfile} = setUp()
+  await profile.load()
+  let answer!: () => void
+  userProfile.mockReturnValueOnce(new Promise(resolve => { answer = () => resolve({user_id: '@me:x', display_name: 'Me', avatar_url: null}) }))
+  const loaded = profile.load()
+  await profile.rename('Bea')
+  answer()
+  await loaded
+  expect(profile.current()!.name).toBe('Bea')
+})

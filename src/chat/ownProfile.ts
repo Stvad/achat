@@ -26,8 +26,9 @@ export const createOwnProfile = ({engine, engine: {rpc: {account}}, userId, chan
     current: () => current,
     saving: () => saving,
     load: async () => {
+      const before = saving
       const found = toPerson(await account.userProfile({user_id: userId}), userId)
-      if (saving.now) return // it can be from before
+      if (current && saving !== before) return // the server may have said it before that change
       current = found
       void changed()
     },

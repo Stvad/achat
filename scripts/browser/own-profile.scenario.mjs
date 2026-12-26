@@ -31,7 +31,7 @@ export const run = async ({page, app, gate, alice, bob, signIn, step, shot}) => 
   await you.getByLabel('Your name').fill('Alice again')
   await you.getByLabel('Your name').press('Enter')
   await until('the change to be on its way', () => answer)
-  assert.equal(await you.getByLabel('Your name').isEditable(), false)
+  await until('the field to wait', async () => !(await you.getByLabel('Your name').isEditable()))
   await page.getByRole('link', {name: /^Back/}).click()
   answer()
   gate.meddle = null
