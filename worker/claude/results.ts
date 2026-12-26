@@ -488,8 +488,10 @@ export const seeIfLive = async (desk: Desk, number: number): Promise<void> => {
   if (!proposal?.merged_sha || proposal.merged_at === null || proposal.live_at !== null) return
   const found = {proposal, run: proposal.run_id === null ? null : await runs.byId(proposal.run_id)}
   const sha = proposal.merged_sha
-  const [live, failed] = [await desk.liveVersion(), await github.failedDeploy()]
-  const failure = failed && await github.contains(failed.sha, sha) ? failed.url : null
+  const [live, deploy] = [await desk.liveVersion(), await github.unfinishedDeploy()]
+  // It's there before its deploy is over, which still looks whether nothing is missing.
+  if (deploy && !deploy.failed && deploy.sha === live) return
+  const failure = deploy?.failed && await github.contains(deploy.sha, sha) ? deploy.url : null
   if (live && await github.contains(live, sha)) {
     await tell(desk, found, `${sha}-live`, `It’s live. Your app takes it the next time you open it.${failure ? `\nBut the last deploy reported a problem: ${failure}` : ''}`)
     return void await proposals.update(proposal, {live_at: now})

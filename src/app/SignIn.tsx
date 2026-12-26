@@ -1,5 +1,5 @@
 import {useState, type FormEvent} from 'react'
-import {discoverSignIn, type SignInMethod} from '@/engine/homeserver'
+import {discoverSignIn} from '@/engine/homeserver'
 import {beginOAuth} from '@/engine/oauth'
 
 export interface PasswordSignIn {
@@ -10,7 +10,9 @@ export interface PasswordSignIn {
 
 export const SignIn = ({initialError, onPassword}: {initialError?: string; onPassword: (details: PasswordSignIn) => Promise<void>}) => {
   const [server, setServer] = useState('matrix.org')
-  const [method, setMethod] = useState<Extract<SignInMethod, {kind: 'password'}> | null>(null)
+  const [found, setFound] = useState<{typed: string; homeserver: string} | null>(null)
+  /** Only for the name on the screen: the password goes there. */
+  const homeserver = found?.typed === server ? found.homeserver : null
   const [user, setUser] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -21,10 +23,10 @@ export const SignIn = ({initialError, onPassword}: {initialError?: string; onPas
     setBusy(true)
     setError('')
     try {
-      if (method) return await onPassword({homeserver: method.homeserver, user, password})
-      const found = await discoverSignIn(server)
-      if (found.kind === 'password') setMethod(found)
-      else location.assign(await beginOAuth(found.homeserver, found.server))
+      if (homeserver) return await onPassword({homeserver, user, password})
+      const method = await discoverSignIn(server)
+      if (method.kind === 'password') setFound({typed: server, homeserver: method.homeserver})
+      else location.assign(await beginOAuth(method.homeserver, method.server))
     } catch (e) {
       setError((e as Error).message)
     }
@@ -36,9 +38,9 @@ export const SignIn = ({initialError, onPassword}: {initialError?: string; onPas
       <form onSubmit={submit}>
         <h1>achat</h1>
         <label>Server
-          <input value={server} onChange={e => { setServer(e.target.value); setMethod(null) }} autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
+          <input value={server} onChange={e => { setServer(e.target.value); setPassword('') }} readOnly={busy} autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
         </label>
-        {method && <>
+        {homeserver && <>
           <label>Username
             <input value={user} onChange={e => setUser(e.target.value)} autoComplete="username" autoCapitalize="none" required autoFocus />
           </label>
@@ -47,7 +49,7 @@ export const SignIn = ({initialError, onPassword}: {initialError?: string; onPas
           </label>
         </>}
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="primary" disabled={busy}>{busy ? 'One moment…' : method ? 'Sign in' : 'Continue'}</button>
+        <button className="primary" disabled={busy}>{busy ? 'One moment…' : homeserver ? 'Sign in' : 'Continue'}</button>
       </form>
     </main>
   )
