@@ -1,5 +1,5 @@
 import type {ComponentType} from 'react'
-import type {ChatApi, Mention, Message, RoomSummary} from '@/chat/api'
+import type {ChatApi, Mention, Message, OutgoingText, RoomSummary} from '@/chat/api'
 import {dedupById, defineFacet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
 
@@ -38,6 +38,14 @@ export interface MessageAction {
   run(message: Message, app: {chat: ChatApi; compose(mode: ComposerMode): void}): void | Promise<void>
 }
 export const messageActionsFacet = listFacet<MessageAction>('message-actions')
+
+/** How a `ComposerMode` with this id sends. Apart from the mode itself, because that's kept when achat closes.
+ *  All that's sure about the message by then is who sent it and its `eventId`. */
+export interface ComposerModeSender {
+  id: string
+  send(text: OutgoingText, message: Message, chat: ChatApi): Promise<void>
+}
+export const composerModesFacet = listFacet<ComposerModeSender>('composer-modes')
 
 /** Something above the actions in the menu a message opens. */
 export interface MessageMenuTop {

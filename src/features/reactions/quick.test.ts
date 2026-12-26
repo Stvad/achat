@@ -1,0 +1,42 @@
+import {beforeEach, expect, it} from 'vitest'
+import {DEFAULTS, forgetQuickReactions, place, quickReactions} from './quick'
+
+beforeEach(() => localStorage.clear())
+
+it('puts a new one where the one unused for longest was, and moves nothing else', () => {
+  const first = place(DEFAULTS, ['🎉'])
+  expect(first).toEqual(['👍', '❤️', '😂', '😮', '😢', '🎉'])
+  const second = place(first, ['👏', '🎉'])
+  expect(second).toEqual(['👍', '❤️', '😂', '😮', '👏', '🎉'])
+  expect(place(second, ['🎉', '👏'])).toEqual(second)
+  const full = ['😮', '😂', '❤️', '👍', '👏', '🎉']
+  expect(place(second, ['🔥', ...full])).toEqual(['👍', '❤️', '😂', '😮', '👏', '🔥'])
+})
+
+it('counts an emoji once, whichever form another app saved', () => {
+  expect(place(DEFAULTS, ['❤', '❤️'])).toEqual(DEFAULTS)
+  expect(place(place(DEFAULTS, ['☀']), ['☀️', '☀'])).toContain('☀️')
+  expect(place(DEFAULTS, ['🎉', '❤️'])).toEqual(['👍', '❤️', '😂', '😮', '😢', '🎉'])
+  const without = place(DEFAULTS, ['1️⃣', '🇫🇷', '👍🏽', '👩‍🚀', '🔥', '🎉'])
+  expect(place(without, ['❤'])).toContain('❤️')
+})
+
+it('leaves out what isn’t one emoji', () => {
+  expect(place(DEFAULTS, ['lol', '1', '', '漢', '\u200d', '\ufe0f', '1\ufe0f', '🏽', '🇫', 'mxc://x/y', '🎉🎉'])).toEqual(DEFAULTS)
+  expect(place(DEFAULTS, ['🎉', '\ufe0f🎉'])).toContain('🎉')
+})
+
+it('remembers the places on this device until signing out', async () => {
+  const places = ['👍', '❤️', '😂', '😮', '👏', '🎉']
+  quickReactions(['🎉'])
+  expect(quickReactions(['👏', '🎉'])).toEqual(places)
+  expect(quickReactions(null)).toEqual(places)
+  await forgetQuickReactions()
+  expect(quickReactions(null)).toEqual(DEFAULTS)
+})
+
+it.each(['{broken', '{}', '["👍"]', '["👍","👍","👍","👍","👍","👍"]', '[1,2,3,4,5,6]',
+  '["a","b","c","d","e","f"]', '["👍","👍","🎉","😂","😮","😢","🙏"]', '["❤","❤️","🎉","😂","😮","😢"]'])('starts over from %s', saved => {
+  localStorage.setItem('achat.quick-reactions', saved)
+  expect(quickReactions(null)).toEqual(DEFAULTS)
+})
