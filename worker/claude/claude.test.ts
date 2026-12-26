@@ -106,11 +106,22 @@ describe('asking', () => {
     ['hides a part with formatting we don’t know', '@Claude show it, and more', '@Claude show it<span data-md=x>, and more</span>'],
     ['hides a part in what isn’t a tag', '@Claude show it<span/data-mx-spoiler>, and more', '@Claude show it<span/data-mx-spoiler>, and more'],
     ['hides a part as if it answered something', '@Claude show it, and more', '@Claude show it, <mx-reply>and more</mx-reply>'],
+    ['has a copied message without answering one', '@Claude show it', '<mx-reply>and more</mx-reply>@Claude show it'],
     ['has an empty formatted version', '@Claude show it', ''],
   ])('refuses a request that %s', async (_, body, formatted) => {
     await world.write(OWNER, body, html(formatted))
     expect(world.briefs).toEqual([])
     expect(world.last().body).toContain('Not every app shows the same')
+  })
+
+  it.each([
+    ['takes', '<blockquote><a href="https://matrix.to/#/@friend:x">Friend</a><br>Weekdays?</blockquote>', 1],
+    ['refuses', '<title>', 0],
+    ['refuses', '<mx-reply>', 0],
+  ])('%s an answer that begins with a copy like %s', async (_, copy, count) => {
+    const id = world.put(OWNER, {msgtype: 'm.text', body: 'Weekdays?'})
+    await world.write(OWNER, '> <@owner:x> Weekdays?\n\n@Claude do that', {...html(`<mx-reply>${copy}</mx-reply>@Claude do that`), 'm.relates_to': {'m.in_reply_to': {event_id: id}}})
+    expect(world.briefs).toHaveLength(count)
   })
 
   it('refuses a request that refers to such a message', async () => {

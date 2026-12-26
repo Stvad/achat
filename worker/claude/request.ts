@@ -10,8 +10,10 @@ const INVISIBLE = /[^\P{C}\n\t]|[\u{FE00}-\u{FE0E}\u{E0100}-\u{E01EF}\u{115F}\u{
 /** The new words of a message, without the copy of an answered message that older clients put before them. */
 export const textOf = ({body, ...content}: Fields): string => {
   const text = typeof body === 'string' ? body.replace(INVISIBLE, '') : ''
-  return ('m.in_reply_to' in fields(content['m.relates_to']) ? text.replace(/^(> .*\n)+\n?/, '') : text).trim().slice(0, MAX_TEXT)
+  return (isAnswer(content) ? text.replace(/^(> .*\n)+\n?/, '') : text).trim().slice(0, MAX_TEXT)
 }
+
+const isAnswer = (content: Fields) => 'm.in_reply_to' in fields(content['m.relates_to'])
 
 const linksTo = (html: unknown, userId: string) => {
   const own = typeof html === 'string' ? html.replace(/<mx-reply>[^]*?(<\/mx-reply>|$)/gi, '') : '' // without the answered message
@@ -35,13 +37,8 @@ const WEB_ADDRESS = /^https?:\/\/[^\s"<>]{1,500}$/
 const isPlainAttribute = (tag: string, name: string, value: string) =>
   (tag === 'a' && name === 'href' && WEB_ADDRESS.test(value)) || (tag === 'code' && name === 'class' && /^language-[\w+-]{1,20}$/.test(value)) || (tag === 'ol' && name === 'start' && /^\d{1,6}$/.test(value))
 
-/** Whether every app shows the text that we pass on. A message can carry a second, formatted version,
- *  which most apps show instead, and that one can say something else or hide a part. Only marks for
- *  formatting may differ, and only formatting that we know hides nothing is allowed. */
-export const showsItsText = (content: Fields): boolean => {
-  if (!('formatted_body' in content)) return true
-  if (typeof content.formatted_body !== 'string') return false
-  const html = content.formatted_body.replace(/^\s*<mx-reply>[^]*?<\/mx-reply>/i, '') // no app shows that
+/** The text and links of formatting that hides nothing, or null if there's anything we don't know. */
+const plainFormatting = (html: string): {shown: string; links: string[]} | null => {
   const links: string[] = []
   let isPlain = true
   const shown = html.replace(TAG, (_, _end, name: string, attributes: string) => {
@@ -55,10 +52,23 @@ export const showsItsText = (content: Fields): boolean => {
     return ''
   })
   // What's left of a tag wasn't a tag we understand.
-  if (!isPlain || /[<>]/.test(shown)) return false
-  const text = links.reduce((rest, address) => rest.replace(`](${address})`, ']'), textOf(content))
+  return isPlain && !/[<>]/.test(shown) ? {shown: decode(shown), links} : null
+}
+
+/** Whether every app shows the text that we pass on. A message can carry a second, formatted version,
+ *  which most apps show instead, and that one can say something else or hide a part. Only marks for
+ *  formatting may differ. */
+export const showsItsText = (content: Fields): boolean => {
+  if (!('formatted_body' in content)) return true
+  if (typeof content.formatted_body !== 'string') return false
+  // An answer may begin with a copy of the answered message, which apps leave out. It's checked as
+  // well, because an odd tag in there could make them leave out more.
+  const [copy, answered] = (isAnswer(content) && /^\s*<mx-reply>([^]*?)<\/mx-reply>/i.exec(content.formatted_body)) || ['', '']
+  const own = plainFormatting(content.formatted_body.slice(copy.length))
+  if (!own || !plainFormatting(answered)) return false
+  const text = own.links.reduce((rest, address) => rest.replace(`](${address})`, ']'), textOf(content))
     .replace(/^\s*\d+[.)]\s/gm, '').replace(/^\s*```\w+$/gm, '')
-  return letters(text) === letters(decode(shown))
+  return letters(text) === letters(own.shown)
 }
 
 /** What the session gets to read. An address behind a word loses all but its site: people don't see
