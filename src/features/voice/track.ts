@@ -1,5 +1,5 @@
 import type {ChatApi, Message} from '@/chat/api'
-import type {Track} from './player'
+import type {Player, Track} from './player'
 
 /** A message with a warning, such as one the server could have forged, may be out of sight when its
  *  turn comes, so it waits for a tap. Unless the one just played had the same warning about the same
@@ -16,6 +16,18 @@ export const nextVoice = (messages: readonly Message[], after: Message): Message
   if (from < 0 || after.mine || !after.attachment?.voice) return null
   const next = messages.slice(from + 1).find(message => message.attachment?.voice && !message.mine && message.status === 'sent')
   return next && !needsLooking(next, after) ? next : null
+}
+
+/** Your own message has another id once the server has it. */
+export const renameOnceSent = (chat: ChatApi, message: Message, player: Pick<Player, 'rename'>) => {
+  const look = () => {
+    const now = chat.messages(message.roomId).find(({id}) => id === message.id)
+    if (now?.eventId === null) return
+    leave()
+    if (now) player.rename(trackId(message), trackId(now))
+  }
+  const leave = chat.subscribe(look)
+  look()
 }
 
 const MOVED_MS = 3000

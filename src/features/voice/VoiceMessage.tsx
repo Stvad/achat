@@ -1,11 +1,11 @@
-import {useEffect, useLayoutEffect, useRef} from 'react'
+import {useEffect} from 'react'
 import {useChat, useIsCovered} from '@/app/context'
 import type {Message} from '@/chat/api'
 import {formatDuration} from '../format'
 import {useNearView} from '../useNearView'
 import {PlayButton} from './PlayButton'
 import {SpeedControl} from './SpeedControl'
-import {trackId, trackOf} from './track'
+import {renameOnceSent, trackId, trackOf} from './track'
 import {usePlayback, usePlayer} from './usePlayer'
 import {Waveform} from './Waveform'
 
@@ -17,12 +17,12 @@ const useAround = (message: Message) => {
   const covered = useIsCovered()
   const [ref, near] = useNearView<HTMLDivElement>()
   const id = trackId(message)
-  const known = useRef(id)
-  // Before anything is drawn, or the button would say for a moment that it isn't playing.
-  useLayoutEffect(() => {
-    if (known.current !== id) player.rename(known.current, id)
-    known.current = id
-  }, [player, id])
+  useEffect(() => {
+    // Goes on when this row goes, because the recording does too.
+    if (message.eventId === null) renameOnceSent(chat, message, player)
+    // Its Message object changes all the time while it's sent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat, player, id])
   // A sound file can be of any size, so that waits for a tap.
   const wanted = near && message.status === 'sent' && message.attachment!.voice
   useEffect(() => {

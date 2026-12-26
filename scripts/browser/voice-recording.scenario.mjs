@@ -94,12 +94,18 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await page.mouse.up()
   step('holding sends on letting go, and sliding away cancels')
 
-  const letGo = hold(gate, 'sendsHeld')
-  await microphone.click()
-  await recordedFor(4)
-  await send.click()
   const own = page.locator('.message.mine', {has: page.locator('.voice')}).last()
-  await until('it to be on its way', async () => (await own.getAttribute('data-status')) === 'sending')
+  /** Sends one that stays on its way until the answer is called. */
+  const recordHeld = async () => {
+    const letGo = hold(gate, 'sendsHeld')
+    await microphone.click()
+    await recordedFor(4)
+    await send.click()
+    await until('it to be on its way', async () => (await own.getAttribute('data-status')) === 'sending')
+    return letGo
+  }
+  const leaveRoom = () => page.getByRole('link', {name: 'Back to rooms'}).or(page.getByRole('link', {name: '‹'})).first().click()
+  const letGo = await recordHeld()
   await own.getByRole('button', {name: 'Play'}).click()
   await own.getByRole('button', {name: 'Pause'}).waitFor()
   // Every change of the button from here on, however short.
@@ -114,6 +120,17 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await until('it to pause', () => page.evaluate(() => window.testAudio.paused))
   await own.getByRole('button', {name: 'Play'}).waitFor()
   step('a message that is sent while it plays goes on playing, and its button knows')
+
+  const letAnotherGo = await recordHeld()
+  await own.getByRole('button', {name: 'Play'}).click()
+  await own.getByRole('button', {name: 'Pause'}).click()
+  await leaveRoom()
+  letAnotherGo()
+  await until('Bob to get the fourth', () => received().length === 4)
+  await openRoom(page, /Secret plans/)
+  await page.locator('.message.mine[data-status=sent] .voice').nth(3).waitFor()
+  await until('its button to know that it was paused', async () => (await own.locator('.play').getAttribute('data-state')) === 'paused')
+  step('so it does when the room was closed meanwhile')
 
   // Held, but let go before the microphone was there.
   await page.evaluate(() => { window.testSlow = true })
@@ -130,7 +147,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await microphone.press('Enter')
   await recordedFor(1)
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Stop and listen', 'the focus goes along')
-  await page.getByRole('link', {name: 'Back to rooms'}).or(page.getByRole('link', {name: '‹'})).first().click()
+  await leaveRoom()
   await openRoom(page, /Secret plans/)
   await bar.getByRole('button', {name: 'Play'}).waitFor()
   await (await menuOf(page, 'an old message')).getByRole('button', {name: 'Edit'}).click()
@@ -139,7 +156,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await page.getByRole('button', {name: 'Cancel'}).click()
   await page.getByRole('button', {name: 'Delete recording'}).click()
   await microphone.waitFor()
-  assert.equal(received().length, 3)
+  assert.equal(received().length, 4)
   step('leaving the room keeps the recording, unsent')
 
   await page.evaluate(() => { window.testRefuse = true })

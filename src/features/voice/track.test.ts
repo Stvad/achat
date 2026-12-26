@@ -1,6 +1,6 @@
 import {expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from '@/chat/api'
-import {nextVoice, trackId, trackOf} from './track'
+import {nextVoice, renameOnceSent, trackId, trackOf} from './track'
 
 const message = (id: string, over: object = {}) => ({id, eventId: `$${id}`, roomId: '!r', senderId: '@bea', mine: false, status: 'sent', trustIssue: null, attachment: {voice: true}, ...over}) as unknown as Message
 const text = (id: string) => message(id, {attachment: null})
@@ -70,6 +70,23 @@ it('finds the sound of a message that was sent just when it was to play', async 
   expect((await loading).size).toBe(5)
   expect(late.listeners.size).toBe(0)
   expect((await trackOf(chatWith(sent, 'server').chat, sending).load()).size).toBe(5)
+})
+
+it('gives a message its new name once it was sent, and then stops looking', () => {
+  const [{chat, listeners, show}, rename] = [chatWith(sending, 'here'), vi.fn()]
+  renameOnceSent(chat, sending, {rename})
+  show(sending)
+  expect(rename).not.toHaveBeenCalled()
+  show(sent)
+  show(sent)
+  expect(rename.mock.calls).toEqual([['!r 12', '!r $12']])
+  expect(listeners.size).toBe(0)
+  // Thrown away before it was sent.
+  const gone = chatWith(sending, 'here')
+  renameOnceSent(gone.chat, sending, {rename})
+  gone.show(message('13'))
+  expect(gone.listeners.size).toBe(0)
+  expect(rename).toHaveBeenCalledTimes(1)
 })
 
 it('says what’s wrong with a sound that isn’t there, at once if it was sent and soon if not', async () => {
