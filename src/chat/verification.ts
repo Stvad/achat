@@ -4,13 +4,18 @@ import type {ChatApi, Comparison} from './api'
 import type {ChatCore} from './core'
 
 interface Flow {
-  /** The engine's id for the request, null until there is one. */
+  /** The engine's id for the request, null until there is one, and again after it was called off. */
   id: string | null
-  /** Whether this device asked for it. */
-  asked: boolean
+  /** The request on its way to the engine. */
+  sending?: Promise<string>
+  /** Only the side that asked begins the comparison: if both do at the same moment, the engine calls off both. */
+  begins: boolean
   now: Comparison
 }
 const isOver = ({now: {step}}: Flow) => step === 'done' || step === 'ended'
+
+/** The engine has fixed words for why. The other device can choose only among them. */
+const DIFFERENT = ['The SAS did not match.', 'The expected key did not match the verified one', 'The hash commitment did not match.']
 
 export const createVerification = ({engine, userId, changed, onDispose}: ChatCore): ChatApi['verification'] => {
   const {encryption} = engine.rpc
@@ -23,8 +28,9 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
   /** The engine calls off both of two requests that are open at once, so the next one waits for this. */
   let calledOff: Promise<unknown> = Promise.resolve()
 
-  const callOff = (id: string, mismatch = false) => {
-    calledOff = encryption.cancelVerification({user_id: userId, flow_id: id, mismatch}).catch(error => console.warn('A comparison wasn’t called off', error))
+  const callOff = (id: string | Promise<string>, mismatch = false) => {
+    calledOff = Promise.resolve(id).then(flow_id => encryption.cancelVerification({user_id: userId, flow_id, mismatch}))
+      .catch(error => console.warn('A comparison wasn’t called off', error))
     return calledOff
   }
   const show = (of: Flow, now: Comparison) => {
@@ -33,11 +39,13 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
     void changed()
   }
   const leave = () => {
-    if (flow?.id && !isOver(flow)) void callOff(flow.id)
+    const open = flow && !isOver(flow) && (flow.id ?? flow.sending)
+    if (open) void callOff(open)
     flow = null
   }
   const begin = (accepted: string | null = null): Flow => {
-    flow = {id: accepted, asked: !accepted, now: {step: 'waiting', asked: true}}
+    leave()
+    flow = {id: accepted, begins: !accepted, now: {step: 'waiting', asked: true}}
     void changed()
     return flow
   }
@@ -52,15 +60,15 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
   }
 
   const ask = async (deviceId?: string) => {
-    leave()
     declineAsker()
     const mine = begin()
     try {
+      // Whatever is called off by now, and not what may follow because this one is left.
       await calledOff
       if (mine !== flow) return
-      const id = await encryption.requestVerification({user_id: userId, device_id: deviceId})
-      if (mine !== flow) return void callOff(id) // left, or taken over by the other's request
-      mine.id ??= id
+      mine.sending = encryption.requestVerification({user_id: userId, device_id: deviceId})
+      const id = await mine.sending
+      if (mine === flow) mine.id ??= id
     } catch (error) {
       if (mine !== flow) return
       flow = null
@@ -90,8 +98,7 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
     switch (state.phase) {
       case 'choose':
         if (!state.can_compare) return failed(mine)(new Error('The other device can’t compare emoji'))
-        // Only the side that asked begins: if both do at the same moment, the engine calls off both.
-        if (mine.asked) encryption.startSasVerification({user_id: userId, flow_id: mine.id!}).catch(failed(mine))
+        if (mine.begins) encryption.startSasVerification({user_id: userId, flow_id: mine.id!}).catch(failed(mine))
         return
       case 'compare':
         if (mine.now.step !== 'waiting') return
@@ -100,26 +107,29 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
         joining = false
         return show(mine, {step: 'done'})
       case 'accepted_elsewhere':
-        flow = null
-        return void changed()
       case 'cancelled': {
         const {step} = mine.now
         if (step === 'waiting' && joining) {
           // Taken back by a device that starts its own instead, or declined. Nothing tells the two apart.
           mine.id = null
+          mine.sending = undefined
           return show(mine, {step, asked: false})
         }
-        return show(mine, {step: 'ended', why: step === 'waiting' ? 'declined' : step === 'compare' ? 'stopped' : 'failed'})
+        const differs = state.phase === 'cancelled' && DIFFERENT.includes(state.reason)
+        return show(mine, {step: 'ended', why: differs ? 'different' : step === 'waiting' ? 'declined' : step === 'compare' ? 'stopped' : 'failed'})
       }
     }
   }
 
   onDispose(watchEncryption(engine, status => {
+    const needed = hasKeys === false
     hasKeys = holdsKeys(status) ? true : status.verification === 'unverified' && !status.cross_signing_ready ? false : null
-    // It has the keys now, from the recovery key for example. From here on it must not take up requests.
-    if (joining && hasKeys !== false && flow?.now.step === 'waiting') {
+    if (needed && hasKeys !== false) {
+      // Perhaps from the recovery key. From here on it must not take up requests.
       joining = false
-      leave()
+      const step = flow?.now.step
+      if (hasKeys && flow?.now.step === 'ended' && flow.now.why === 'failed') flow.now = {step: 'done'} // the other device was only slow to sign
+      else if (step === 'waiting' || step === 'ended') leave()
     }
     void changed()
   }))
@@ -136,7 +146,8 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
 
   return {
     current: () => flow?.now ?? null,
-    asked: () => (asker && !flow && hasKeys !== null ? {id: asker, hasKeys} : null),
+    asked: () => (asker && !flow && hasKeys !== null ? {id: asker, canVerify: hasKeys} : null),
+    canJoin: () => hasKeys === false,
     start: async deviceId => {
       if (!hasKeys) throw new Error('This device doesn’t have your account’s keys yet, so it can’t verify others.')
       joining = false

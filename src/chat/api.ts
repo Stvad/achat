@@ -474,7 +474,9 @@ export interface ChatApi {
     /** The one this device takes part in. */
     current(): Comparison | null
     /** Another of your devices wants to compare. Only one at a time, by the id of its request. */
-    asked(): {id: string; hasKeys: boolean} | null
+    asked(): {id: string; canVerify: boolean} | null
+    /** Whether this device lacks the keys, and so can `join`. */
+    canJoin(): boolean
     /** From a device that has the keys, with exactly that one. */
     start(deviceId: string): Promise<void>
     /** From a device without them: asks the others, and until `stop` takes up what one of them starts. */

@@ -61,6 +61,11 @@ it('can verify another device only while this one holds the keys', async () => {
   expect(await canVerify(NEW_HERE)).toEqual([false, false, false, false])
 })
 
+it('shows names without what could make them read as something else', async () => {
+  const names = async (...given: (string | null)[]) => (await list({devices: given.map(display_name => ({...PHONE, display_name}))})).devices.map(({name}) => name)
+  expect(await names('\u202Eenohp\n', ' \u200B ', '', null, 'Ana’s phone')).toEqual(['enohp', null, null, null, 'Ana’s phone'])
+})
+
 it('says when to look again', () => {
   const {engine, emit} = fakeEngine({})
   const changed = vi.fn()

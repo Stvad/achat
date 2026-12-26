@@ -55,7 +55,7 @@ it('compares with exactly the device that was picked, and confirms only when tol
 it('never accepts a request on a device with the keys, and takes it back to ask for a comparison itself', async () => {
   const {verification, calls, hearRequest} = await device(HOLDS)
   await hearRequest('theirs')
-  expect(verification.asked()).toEqual({id: 'theirs', hasKeys: true})
+  expect(verification.asked()).toEqual({id: 'theirs', canVerify: true})
   await expect(verification.join()).rejects.toThrow('already has')
   expect(calls).toEqual([])
   await verification.start('PHONE')
@@ -79,7 +79,7 @@ it('waits until the other’s request is called off, because the engine drops tw
 it('takes up a request by itself only while the person waits for one', async () => {
   const {verification, calls, hear, hearRequest} = await device(NEEDS)
   await hearRequest('early')
-  expect(verification.asked()).toEqual({id: 'early', hasKeys: false})
+  expect(verification.asked()).toEqual({id: 'early', canVerify: false})
   expect(calls).toEqual([])
   await hear('early', {phase: 'cancelled', reason: ''})
   expect(verification.asked()).toBeNull()
@@ -92,7 +92,7 @@ it('takes up a request by itself only while the person waits for one', async () 
   verification.stop()
   await hearRequest('late')
   expect(calls).toEqual(['request', 'accept theirs', 'cancel theirs'])
-  expect(verification.asked()).toEqual({id: 'late', hasKeys: false})
+  expect(verification.asked()).toEqual({id: 'late', canVerify: false})
 })
 
 it('stops waiting for another device once it got the keys in another way', async () => {
@@ -153,7 +153,7 @@ it.each([
   const {verification, hear} = await device(HOLDS)
   await verification.start('PHONE')
   for (const step of after) await (typeof step === 'string' ? verification.match() : hear('mine1', step))
-  await hear('mine1', {phase: 'cancelled', reason: 'whatever the other device wrote'})
+  await hear('mine1', {phase: 'cancelled', reason: 'The user cancelled the verification.'})
   expect(verification.current()).toEqual({step: 'ended', why})
 })
 
@@ -192,6 +192,86 @@ it('declines', async () => {
   const {verification, calls, hearRequest} = await device(HOLDS)
   await hearRequest('theirs')
   verification.decline()
+  await settle()
   expect(calls).toEqual(['cancel theirs'])
   expect(verification.asked()).toBeNull()
+})
+
+it('says that the emoji differ when the other side saw it', async () => {
+  const {verification, hear} = await device(HOLDS)
+  await verification.start('PHONE')
+  await hear('mine1', EMOJI)
+  await verification.match()
+  await hear('mine1', {phase: 'cancelled', reason: 'The SAS did not match.'})
+  expect(verification.current()).toEqual({step: 'ended', why: 'different'})
+})
+
+it('asks again only after a request that was still on its way is called off', async () => {
+  const {verification, calls, encryption} = await device(HOLDS)
+  let answer: (id: string) => void = () => {}
+  encryption.requestVerification.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+  void verification.start('PHONE')
+  await settle()
+  verification.stop()
+  const again = verification.start('PHONE')
+  await settle()
+  expect(calls).toEqual([])
+  answer('slow')
+  await again
+  expect(calls).toEqual(['cancel slow', 'request PHONE'])
+})
+
+it('lets nothing take the place of emoji that are on the screen', async () => {
+  const {verification, calls, hear, hearRequest} = await device(NEEDS)
+  await hearRequest('theirs')
+  await verification.join()
+  await hear('theirs', EMOJI)
+  const shown = verification.current()
+  await hear('theirs', {...EMOJI, decimals: [9, 9, 9]})
+  await hearRequest('another')
+  expect(verification.current()).toEqual(shown)
+  expect(verification.asked()).toBeNull()
+  expect(calls).toEqual(['accept theirs'])
+})
+
+it('accepts nothing on a device that has the keys but isn’t verified', async () => {
+  const {verification, calls, hearRequest} = await device({verification: 'unverified', cross_signing_ready: true})
+  await hearRequest('theirs')
+  expect([verification.asked(), verification.canJoin()]).toEqual([null, false])
+  await expect(verification.join()).rejects.toThrow('already has')
+  expect(calls).toEqual([])
+})
+
+it('calls it off when it can’t go on', async () => {
+  const {verification, calls, encryption, hear} = await device(HOLDS)
+  await verification.start('PHONE')
+  await hear('mine1', {phase: 'choose', can_compare: false})
+  expect(calls).toEqual(['request PHONE', 'cancel mine1'])
+  expect(verification.current()).toEqual({step: 'ended', why: 'failed'})
+
+  await verification.start('PHONE')
+  await hear('mine2', EMOJI)
+  encryption.confirmVerification.mockRejectedValueOnce(new Error('offline'))
+  await verification.match()
+  expect(calls.at(-1)).toBe('cancel mine2')
+  expect(verification.current()).toEqual({step: 'ended', why: 'failed'})
+})
+
+it('is done after all when the other device was only slow to sign', async () => {
+  const {verification, hear, hearRequest, emit} = await device(NEEDS)
+  await hearRequest('theirs')
+  await verification.join()
+  await hear('theirs', EMOJI)
+  await verification.match()
+  await hear('theirs', {phase: 'cancelled', reason: 'The other device did not sign this session'})
+  expect(verification.current()).toEqual({step: 'ended', why: 'failed'})
+  emit({type: 'encryption_status', status: HOLDS})
+  expect(verification.current()).toEqual({step: 'done'})
+})
+
+it('goes on waiting when another device took the request first', async () => {
+  const {verification, hear} = await device(NEEDS)
+  await verification.join()
+  await hear('mine1', {phase: 'accepted_elsewhere'})
+  expect(verification.current()).toEqual({step: 'waiting', asked: false})
 })

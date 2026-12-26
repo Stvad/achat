@@ -75,7 +75,7 @@ export const run = async world => {
   await compare()
   await sheet.getByRole('button', {name: 'They don’t match'}).click()
   await sheet.getByText('Someone may be in between').waitFor()
-  await other.getByText('It was stopped on the other device').waitFor()
+  await other.getByText('The emoji weren’t the same').waitFor()
   await shot('different')
   await sheet.getByRole('button', {name: 'Close'}).click()
   await gotNothing('mismatched')

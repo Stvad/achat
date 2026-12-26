@@ -4,8 +4,8 @@ import type {Comparison} from '@/chat/api'
 
 const WHY: Record<Extract<Comparison, {step: 'ended'}>['why'], string> = {
   declined: 'The other device said no, or it took too long. Nothing was verified.',
-  stopped: 'It was stopped on the other device. Nothing was verified.',
-  different: 'Nothing was verified. Someone may be in between, or it’s not the device you think. In Settings, under “Your devices”, sign out any that you don’t know.',
+  stopped: 'It was stopped on the other device, or took longer than a minute. Nothing was verified.',
+  different: 'The emoji weren’t the same on both, so nothing was verified. Someone may be in between, or it’s not the device you think. In Settings, under “Your devices”, sign out any that you don’t know.',
   failed: 'That didn’t finish. Try again, or use your recovery key.',
 }
 
@@ -29,7 +29,7 @@ export const Comparing = ({now, waiting, done, again, close}: {now: Comparison; 
         </div>
       )
     case 'matched':
-      return <div className="comparing"><h3>Almost done</h3><p role="status">Now say on the other device that they match.</p><button className="secondary" onClick={close}>Cancel</button></div>
+      return <div className="comparing"><h3>Almost done</h3><p role="status">The other device has to say so too.</p><button className="secondary" onClick={close}>Cancel</button></div>
     case 'done':
       return <div className="comparing"><h3>Verified</h3><p role="status">{done}</p><button className="primary" onClick={close}>Done</button></div>
     case 'ended':

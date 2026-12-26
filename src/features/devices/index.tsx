@@ -8,6 +8,6 @@ import {YourDevices} from './YourDevices'
 export const devicesFeature = [
   settingsFacet.of({id: 'devices', Component: YourDevices}, {precedence: -1}), // right after recovery, which it leads to
   screensFacet.of({id: ANOTHER_DEVICE, title: 'Use another device', Component: AnotherDevice}),
-  unlockWaysFacet.of({id: ANOTHER_DEVICE, label: 'Use another device', href: screenHref(ANOTHER_DEVICE)}),
+  unlockWaysFacet.of({id: ANOTHER_DEVICE, label: 'Use another device', href: screenHref(ANOTHER_DEVICE), applies: chat => chat.verification.canJoin()}),
   noticesFacet.of({id: 'asked-to-verify', Component: Asked}, {precedence: -1}), // it may be a warning
 ]

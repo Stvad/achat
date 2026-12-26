@@ -33,7 +33,7 @@ export const run = async world => {
   assert.deepEqual(await emojiOn(page), sas.sas.emoji.map(([symbol]) => symbol))
   await shot('emoji')
   await page.getByRole('button', {name: 'They match', exact: true}).click()
-  await page.getByText('Now say on the other device').waitFor()
+  await page.getByText('The other device has to say so too').waitFor()
   assert.ok(!(await seesAsVerified(alice, id, first)), 'one side alone verifies nothing')
   await sas.confirm()
   await page.getByRole('heading', {name: 'Verified', exact: true}).waitFor()

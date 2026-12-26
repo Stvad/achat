@@ -203,6 +203,7 @@ export interface UnlockWay {
   id: string
   label: string
   href: string
+  applies(chat: ChatApi): boolean
 }
 export const unlockWaysFacet = listFacet<UnlockWay>('unlock-ways')
 

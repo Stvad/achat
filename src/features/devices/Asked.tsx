@@ -18,19 +18,21 @@ export const Asked = () => {
       </aside>
     )
   }
-  if (!asked || asked.id === seen) return null
-  if (!asked.hasKeys) {
+  if (!asked || asked.id === seen || isQuiet()) return null
+  const decline = () => {
+    verification.decline()
+    beQuiet()
+  }
+  if (!asked.canVerify) {
     return (
       <aside className="banner">
-        <span>Your other device wants to verify this one, by comparing emoji.</span>
-        <span className="choices"><button className="chip" onClick={verification.decline}>Not now</button><a className="chip" href={screenHref(ANOTHER_DEVICE)}>Go on</a></span>
+        <span>Another device wants to compare emoji with this one. Did you start that?</span>
+        <span className="choices"><button className="chip" onClick={decline}>No</button><a className="chip" href={screenHref(ANOTHER_DEVICE)}>Yes, go on</a></span>
       </aside>
     )
   }
-  if (isQuiet()) return null
   const no = () => {
-    verification.decline()
-    beQuiet()
+    decline()
     setWarning(true)
   }
   return (
