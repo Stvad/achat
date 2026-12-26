@@ -138,9 +138,9 @@ fuzz('the server wakes the devices that want it, for what is still to come', 60,
       register()
       await sync()
     }
+    if (!willTell) return // the limit in docs/decisions/0011-reminders.md
     const wanted = signedIn.filter(({on}) => on).flatMap(({endpoint}) => [...list].filter(([, at]) => at > NOW).map(([id, at]) => [endpoint, id, at]))
     const rows = database.rows('SELECT * FROM reminders').map(({endpoint, id, due_at}) => [endpoint, id, due_at])
-    if (!willTell) return // the limit in docs/decisions/0011-reminders.md
     expect(rows.filter(([, , at]) => (at as number) > NOW).sort()).toEqual(wanted.sort())
     const known = new Set(list.keys())
     expect(rows.filter(([, id]) => !known.has(id as string)), 'nothing is left of those that were removed').toEqual([])

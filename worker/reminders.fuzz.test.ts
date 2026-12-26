@@ -17,7 +17,7 @@ const endpoint = (device: number) => `https://web.push.apple.com/${device}`
 
 /** Which of three reminders are in the list, and when they're due, by the list's revision. */
 const versions = fc.array(fc.dictionary(fc.constantFrom('0', '1', '2'), fc.integer({min: NOW + 1, max: NOW + 9})), {minLength: 8, maxLength: 8})
-const sent = fc.record({device: fc.nat(2), revision: fc.nat(7), wait: fc.nat(12)})
+const sent = fc.record({device: fc.nat(2), isOff: fc.boolean(), revision: fc.nat(7), wait: fc.nat(12)})
 const step = fc.oneof({weight: 4, arbitrary: fc.array(sent, {minLength: 1, maxLength: 4})}, {weight: 1, arbitrary: fc.nat(2)})
 
 fuzz('the newest list decides, in whichever order they arrive', 300, fc.asyncProperty(versions, fc.array(step, {maxLength: 8}), async (lists, steps) => {
@@ -32,12 +32,14 @@ fuzz('the newest list decides, in whichever order they arrive', 300, fc.asyncPro
       if (!devices.size) newest = -1 // nobody is left to remember it
       continue
     }
-    await Promise.all(now.map(async ({device, revision, wait}) => {
+    // A list from a device with notifications off counts only if there's one to wake.
+    const from = now.map(one => ({...one, isOff: one.isOff && devices.size > 0}))
+    await Promise.all(from.map(async ({device, isOff, revision, wait}) => {
       while (wait--) await null
-      expect(await syncReminders(db, {list: LIST, revision, reminders: timesOf(revision), subscription: {endpoint: endpoint(device), keys}}, APP, NOW)).toHaveProperty('status', 200)
+      expect(await syncReminders(db, {list: LIST, revision, reminders: timesOf(revision), subscription: isOff ? undefined : {endpoint: endpoint(device), keys}}, APP, NOW)).toHaveProperty('status', 200)
     }))
-    for (const {device, revision} of now) {
-      devices.add(device)
+    for (const {device, isOff, revision} of from) {
+      if (!isOff) devices.add(device)
       newest = Math.max(newest, revision)
     }
     const times = new Map(timesOf(newest).map(({id, at}) => [id, at]))

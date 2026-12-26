@@ -1,4 +1,4 @@
-// Has our server wake this device when a reminder is due, even with achat closed. No UI framework, so
+// Has our server wake this person's devices when a reminder is due, even with achat closed. No UI framework, so
 // it works under any interface. The server hears random ids and times (worker/reminders.ts); what a
 // reminder is about stays in the browser's storage on this device, for the service worker.
 import {messagePushState, registeredKey} from './messagePush'
@@ -30,13 +30,14 @@ const DAY = 24 * 60 * 60 * 1000
 /** As many as the server takes. The others get their turn at a later start. */
 const MOST = 100
 
-/** What the server was told. */
+/** Where the server was told to send them. */
 interface Told {
   list: string
-  /** Where to send them. Missing if this device isn't to be woken, only others. */
-  endpoint?: string
+  endpoint: string
 }
 const STORAGE_KEY = 'achat.reminder-push'
+/** The id of the list that it was told about, from this device, as long as there may be a device to wake. */
+const LIST_KEY = 'achat.reminder-push-list'
 const load = (): Told | null => {
   try {
     return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Told | null
@@ -53,6 +54,12 @@ const post = async (path: string, body: object): Promise<Response> => {
   if (!response.ok) throw new Error(`The server answered ${response.status}`)
   return response
 }
+
+/** The engine waits for the homeserver without end, and what comes after waits in `exclusively`. */
+const inTime = <T>(answer: Promise<T>): Promise<T> => new Promise((resolve, reject) => {
+  const limit = setTimeout(() => reject(new Error('The homeserver didn’t answer in time')), 15_000)
+  answer.then(resolve, reject).finally(() => clearTimeout(limit))
+})
 
 const NOTES = 'achat-reminders-v1'
 /** Before the name of a notification, which for messages is the room's id. Also in public/sw.js. */
@@ -78,38 +85,39 @@ export const syncReminderPushes = (planned: PlannedReminders | null, homeserver:
     const due = new Set(reminders.filter(({at}) => at <= now()).map(({id}) => TAG + id))
     await closeNotifications(tag => tag.startsWith(TAG) && !due.has(tag))
     const subscription = messagePushState().kind === 'on' ? (await (await pushManager()).getSubscription())?.toJSON() : undefined
-    let told = load()
-    if (told?.endpoint && (told.endpoint !== subscription?.endpoint || told.list !== planned?.id)) {
+    const told = load()
+    if (told && (told.endpoint !== subscription?.endpoint || told.list !== planned?.id)) {
       await post('forget', told)
       localStorage.removeItem(STORAGE_KEY)
-      told = null
     }
     if (!planned) return
+    const {id: list, revision} = planned
+    const ownKey = registeredKey(homeserver.session)
     // Only once the homeserver has its key: another device would take it for one that was signed out.
-    const own = subscription?.keys?.p256dh === registeredKey(homeserver.session) ? subscription : undefined
-    if (!own && told?.list !== planned.id && !(await homeserver.registeredKeys()).length) return
+    const own = ownKey && subscription?.keys?.p256dh === ownKey ? subscription : undefined
+    const others = async () => {
+      const keys = await inTime(homeserver.registeredKeys())
+      if (own && !keys.includes(ownKey!)) throw new Error('The homeserver doesn’t list this device, so its list isn’t one to go by')
+      return keys.filter(key => key !== ownKey)
+    }
+    if (!own && localStorage.getItem(LIST_KEY) !== list && !(await others()).length) return
     // First, because the server may hear it even if its answer gets lost.
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({list: planned.id, endpoint: own?.endpoint ?? told?.endpoint} satisfies Told))
+    if (own) localStorage.setItem(STORAGE_KEY, JSON.stringify({list, endpoint: own.endpoint!} satisfies Told))
+    localStorage.setItem(LIST_KEY, list)
     // The server may still be about to send one that has just become due.
     const wanted = reminders.filter(({at}) => at > now() - DAY).slice(0, MOST).map(({id, at}) => ({id, at}))
-    const answer = await post('sync', {list: planned.id, revision: planned.revision, reminders: wanted, subscription: own})
+    const answer = await post('sync', {list, revision, reminders: wanted, subscription: own})
     const {devices} = await answer.json() as {devices: string[]}
-    const left = await forgetSignedOut(planned.id, devices, own?.keys?.p256dh, homeserver)
-    if (!own && !left) localStorage.removeItem(STORAGE_KEY)
-  })
+    if (own && devices.every(key => key === ownKey)) return
 
-/** Nothing tells our server when a device is signed out from elsewhere, so the others do. `known` are
- *  the keys of those it wakes. Returns how many of them are left. */
-const forgetSignedOut = async (list: string, known: string[], ownKey: string | undefined, homeserver: Homeserver): Promise<number> => {
-  if (known.every(key => key === ownKey)) return known.length
-  // Asked only after our server has answered: it hears of a key after the homeserver does, so one that's
-  // missing now is gone, not new.
-  const registered = await homeserver.registeredKeys()
-  if (ownKey && !registered.includes(ownKey)) return known.length // then it isn't one to go by
-  const gone = known.filter(key => !registered.includes(key))
-  await Promise.all(gone.map(key => post('forget', {list, key})))
-  return known.length - gone.length
-}
+    // Nothing tells our server when a device is signed out from elsewhere, so the others do. They ask the
+    // homeserver only now: our server hears of a key after the homeserver does, so one that's missing is
+    // gone, not new.
+    const left = await others()
+    const gone = devices.filter(key => !left.includes(key) && !(own && key === ownKey))
+    await Promise.all(gone.map(key => post('forget', {list, key})))
+    if (!own && !left.length) localStorage.removeItem(LIST_KEY)
+  })
 
 /** For signing out. Only the end of the subscription keeps the server's reminders from arriving if it
  *  can't be told now. */
@@ -117,13 +125,14 @@ export const forgetReminderPushes = async (): Promise<void> => {
   const forget = async () => {
     const told = load()
     localStorage.removeItem(STORAGE_KEY)
+    localStorage.removeItem(LIST_KEY)
     await Promise.all([caches.delete(NOTES), closeNotifications(tag => tag.startsWith(TAG))])
     return told
   }
   const before = await forget()
   // Again, because a change still running may only now have told the server, and saved its result.
   await exclusively(async () => {
-    const devices = [before, await forget()].filter(told => told !== null).filter(told => told.endpoint)
+    const devices = [before, await forget()].filter(told => told !== null)
     await Promise.all(devices.map(told => post('forget', told).catch(error => console.warn('The server still has this device’s reminders', error))))
   })
 }

@@ -30,6 +30,21 @@ let clearReadNotifications: typeof MessagePush.clearReadNotifications
 let sync: (planned: ReminderPush.PlannedReminders | null, now?: () => number) => Promise<void>
 let forgetReminderPushes: typeof ReminderPush.forgetReminderPushes
 
+/** As after closing and reopening the app: what's stored survives. */
+const openApp = async () => {
+  vi.resetModules()
+  ;({clearReadNotifications} = await import('@/features/messagePush'))
+  const {engine} = fakeEngine({push: {webPushers: async () => {
+    if (pushers === 'never' as never) return new Promise(() => {})
+    if (!pushers) throw new Error('The homeserver didn’t answer')
+    return pushers
+  }}})
+  const homeserver = createNotifications({engine, deviceId: SESSION} as ChatCore)
+  const reminderPush = await import('@/features/reminderPush')
+  forgetReminderPushes = reminderPush.forgetReminderPushes
+  sync = (planned, now = () => NOW) => reminderPush.syncReminderPushes(planned, homeserver, now)
+}
+
 beforeEach(async () => {
   told = []
   online = true
@@ -56,16 +71,7 @@ beforeEach(async () => {
     told.push({path, body: JSON.parse(body)})
     return path.endsWith('/sync') ? Response.json({devices: woken}) : new Response(null, {status: 204})
   })
-  vi.resetModules()
-  ;({clearReadNotifications} = await import('@/features/messagePush'))
-  const {engine} = fakeEngine({push: {webPushers: async () => {
-    if (!pushers) throw new Error('The homeserver didn’t answer')
-    return pushers
-  }}})
-  const homeserver = createNotifications({engine, deviceId: SESSION} as ChatCore)
-  const reminderPush = await import('@/features/reminderPush')
-  forgetReminderPushes = reminderPush.forgetReminderPushes
-  sync = (planned, now = () => NOW) => reminderPush.syncReminderPushes(planned, homeserver, now)
+  await openApp()
 })
 
 it('tells the server when, and keeps what it’s about on this device', async () => {
@@ -114,7 +120,7 @@ it('leaves nothing behind when signing out, even offline', async () => {
   shown = ['reminder:one']
   online = false
   await forgetReminderPushes()
-  expect([stored.has('achat.reminder-push'), cached.size, shown]).toEqual([false, 0, []])
+  expect([[...stored.keys()], cached.size, shown]).toEqual([['achat.notifications'], 0, []])
   online = true
   await sync(planned(reminder('one')))
   await forgetReminderPushes()
@@ -184,8 +190,34 @@ it('ends nobody’s reminders when the homeserver doesn’t answer, or leaves ou
   pushers = null
   await expect(sync(planned(reminder('one')))).rejects.toThrow('didn’t answer')
   pushers = []
-  await sync(planned(reminder('one')))
+  await expect(sync(planned(reminder('one')))).rejects.toThrow('doesn’t list this device')
   expect(paths(), 'the times it still tells').toEqual([['sync', SUBSCRIPTION], ['sync', SUBSCRIPTION]])
+})
+
+it('doesn’t need the homeserver while this is the only device to wake', async () => {
+  woken = ['own-key']
+  pushers = null
+  await sync(planned(reminder('one')))
+  expect(paths()).toEqual([['sync', SUBSCRIPTION]])
+})
+
+it('goes on with the next change when the homeserver never answers', async () => {
+  vi.useFakeTimers()
+  try {
+    woken = ['own-key', 'phone-key']
+    const answers = pushers
+    pushers = 'never' as never
+    const first = sync(planned(reminder('one'))).catch((error: Error) => error.message)
+    const second = sync(planned())
+    await vi.waitFor(() => expect(told).toHaveLength(1))
+    pushers = answers
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(await first).toMatch('in time')
+    await second
+    expect(paths().map(([path]) => path)).toEqual(['sync', 'sync', 'forget'])
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('goes by a homeserver’s list that is newer than what the server knows, so a phone that has just registered stays', async () => {
@@ -214,9 +246,52 @@ it('has the server wake this device only once the homeserver has its key, so nob
 })
 
 it('tells the server what changed even where the browser has no notifications at all', async () => {
-  vi.stubGlobal('navigator', {userAgent: 'Desktop', platform: 'Linux', maxTouchPoints: 0})
   pushers = [achat('phone-key')]
   woken = ['phone-key']
+  // The second is Safari on an iPhone, where achat isn't on the home screen.
+  for (const serviceWorker of [undefined, {getRegistration: async () => ({})}]) {
+    vi.stubGlobal('navigator', {userAgent: 'iPhone', platform: 'iPhone', maxTouchPoints: 5, serviceWorker})
+    await sync(planned(reminder('one')))
+  }
+  expect(paths()).toEqual([['sync', null], ['sync', null]])
+})
+
+it('knows of the other devices even if it was one of them until now', async () => {
+  woken = ['own-key', 'phone-key']
+  pushers = [achat('own-key'), achat('phone-key')]
   await sync(planned(reminder('one')))
-  expect(paths()).toEqual([['sync', null]])
+  // Its own notifications are turned off, and the phone is signed out, before it says anything again.
+  stored.set('achat.notifications', OFF)
+  await openApp()
+  told = []
+  woken = ['phone-key']
+  pushers = []
+  await sync(planned(reminder('one')))
+  expect(told.map(({body}) => body.endpoint ?? body.key ?? null)).toEqual([SUBSCRIPTION.endpoint, null, 'phone-key'])
+})
+
+it('goes on telling the server about a phone that the server hears of only later', async () => {
+  stored.set('achat.notifications', OFF)
+  pushers = [achat('phone-key')]
+  await sync(planned(reminder('one')))
+  woken = ['phone-key']
+  pushers = []
+  await sync(planned(reminder('one')))
+  expect(paths()).toEqual([['sync', null], ['sync', null], ['forget', 'phone-key']])
+})
+
+it('doesn’t take itself for another device where notifications are blocked by now', async () => {
+  vi.stubGlobal('Notification', {permission: 'denied'})
+  await sync(planned(reminder('one')))
+  expect(told).toEqual([])
+})
+
+it('asks again who is to be woken when the list is another', async () => {
+  stored.set('achat.notifications', OFF)
+  pushers = [achat('phone-key')]
+  await sync(planned(reminder('one')))
+  told = []
+  pushers = []
+  await sync({...planned(reminder('one')), id: 'other list'})
+  expect(told).toEqual([])
 })

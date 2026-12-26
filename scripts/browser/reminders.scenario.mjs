@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {menuOf, openRoom, openSettings, PASSWORD, signOut, until} from './fixture.mjs'
 
-export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, unlock, step, shot, answerPush}) => {
+export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, unlock, step, shot, answerPush, gate}) => {
   // What the server has for Alice's account.
   const onServer = async () => {
     const response = await fetch(`${homeserver}/_matrix/client/v3/user/${encodeURIComponent(alice.getUserId())}/account_data/dev.achat.reminders`,
@@ -96,12 +96,17 @@ export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, un
     told.push({path, ...body})
     return {devices: ['phone-key']}
   })
+  // It looks before it tells our server anything, and again after that.
+  let looked = 0
+  gate.meddle = ({method, path}) => (method === 'GET' && /\/pushers$/.test(path) ? {before: () => { looked++ }} : null)
   await page.reload()
-  const {list} = await until('the page to tell our server', () => told[0])
+  await until('the page to look twice who is to be woken', () => looked === 2)
+  gate.meddle = null
+  const {list} = told[0]
   assert.deepEqual([told[0].path, told[0].reminders, 'subscription' in told[0]], ['reminders/sync', [], false])
+  assert.ok(told.every(({path}) => path === 'reminders/sync'), 'the phone is still signed in')
   const {session} = await matrix('DELETE', `devices/${phone.device_id}`, {})
   await matrix('DELETE', `devices/${phone.device_id}`, {auth: {...password, session}})
-  assert.ok(told.every(({path}) => path === 'reminders/sync'), 'the phone was still signed in')
   await page.reload()
   assert.deepEqual(await until('the phone to be forgotten', () => told.find(({path}) => path === 'reminders/forget')), {path: 'reminders/forget', list, key: 'phone-key'})
   assert.ok(!JSON.stringify(told).includes('element-key'))

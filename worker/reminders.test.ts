@@ -37,13 +37,14 @@ beforeEach(() => {
 const env = () => ({ASSETS: {fetch}, DB: database.db, VAPID_PRIVATE_KEY: JSON.stringify(vapid)})
 const address = (device: string) => `https://web.push.apple.com/${device}`
 const subscription = (device: string) => ({endpoint: address(device), keys: phone.keys})
-const post = async (path: string, body: object, origin = APP) =>
-  (await worker.fetch(new Request(`${APP}/push/reminders/${path}`, {method: 'POST', headers: {origin}, body: JSON.stringify(body)}), env())).status
+const send = (path: string, body: object, origin = APP) =>
+  worker.fetch(new Request(`${APP}/push/reminders/${path}`, {method: 'POST', headers: {origin}, body: JSON.stringify(body)}), env())
+const post = async (...args: Parameters<typeof send>) => (await send(...args)).status
 type Times = Record<string, number>
 const toList = (times: Times) => Object.entries(times).map(([id, at]) => ({id, at}))
 const sync = (device: string, revision: number, times: Times, list = LIST) => post('sync', {list, revision, reminders: toList(times), subscription: subscription(device)})
 /** From a device with notifications off. */
-const tell = (revision: number, times: Times, list = LIST) => post('sync', {list, revision, reminders: toList(times)})
+const tell = (revision: number, times: Times) => post('sync', {list: LIST, revision, reminders: toList(times)})
 const minute = async () => {
   pushes = []
   await worker.scheduled({cron: EVERY_MINUTE}, env())
@@ -120,8 +121,7 @@ it('lets two devices tell it in any order, whether they are to be woken or not',
 })
 
 it('says whom it wakes, and changes anything, only for someone who knows the list', async () => {
-  const wakes = async (list: string) => (await worker.fetch(new Request(`${APP}/push/reminders/sync`,
-    {method: 'POST', headers: {origin: APP}, body: JSON.stringify({list, revision: 9, reminders: []})}), env())).json()
+  const wakes = async (list: string) => (await send('sync', {list, revision: 9, reminders: []})).json()
   await sync('phone', 1, {[ONE]: START + HOUR})
   expect(await wakes(OTHER_LIST)).toEqual({devices: []})
   expect(await post('forget', {list: OTHER_LIST, key: phone.keys.p256dh})).toBe(204)

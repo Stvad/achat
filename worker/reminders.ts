@@ -82,8 +82,8 @@ const removeDevice = (db: Database, list: string, endpointOrKey: string) => {
     .map(statement => db.prepare(statement).bind(list, endpointOrKey)))
 }
 
-/** This device is no longer to be woken. Others know it only by its push key, which also tells it from
- *  the same device with a new one. */
+/** This device is no longer to be woken. Others know it only by its push key. If it has a new
+ *  one by now, the old one matches nothing. */
 export const forgetDevice = async (db: Database, {list, endpoint, key}: Body): Promise<Answer> => {
   const device = endpoint ?? key
   if (!isId(list) || typeof device !== 'string') return refuse(400, 'That isn’t a device.')
