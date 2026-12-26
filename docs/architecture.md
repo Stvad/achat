@@ -53,6 +53,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `messageActionsFacet` | An entry in the menu a message opens on a long press or right-click. With a `swipeIcon`, swiping the message does it too |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
 | `composerActionsFacet` | A control beside the text box |
+| `composerModesFacet` | How the text box sends in a mode such as replying |
 | `composerSuggestersFacet` | What to offer while writing, such as names after an @ |
 | `roomStatusFacet` | A line above the text box, such as who is typing |
 | `roomActionsFacet` | A control in the room's header |
@@ -67,7 +68,11 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `settingsFacet` | A section of the Settings screen. The shell adds the account, signing out and the source code after them |
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
 
-An action can put the text box in a mode (`ComposerMode`), such as editing: it brings its own text and its own way to send, and the person's draft comes back afterwards.
+An action can put the text box in a mode (`ComposerMode`), such as editing: it can bring its own text, `composerModesFacet` says how it's sent, and the person's draft comes back afterwards.
+
+## What isn't sent yet
+
+`chat.drafts` keeps it on the device ([decision 12](decisions/0012-keeping-what-isnt-sent.md) says what and why), and `useKept` does that for a form. Text is in `localStorage`, files and recordings in the database `achat-drafts`, both by account. Only the tab that signed in or started last may write there.
 
 ## Reading a conversation
 
@@ -81,7 +86,7 @@ The engine reads each room's whole history in the background, for its search ind
 
 As in Slack ([decision 13](decisions/0013-threads.md)): what's said in a thread shows only there. In the room, the message it's about says how many replies there are, when the last one came, and how many are new. A thread is a level of the address between the room and a panel (`threadHref`). It opens beside its room where there's space for both (`beside.ts`), and over it otherwise. The ways in are a feature (`src/features/threads`).
 
-Inside a thread, `useChat` gives a chat object that is limited to it (`chat.threads.in`, `src/chat/threads.ts`): for that room, `messages`, `history` and `reading` are about the thread, and what's sent goes into it. So the timeline, the text box, panels and whatever features put beside them are the ones from the room. A new way to send something has to be added to that object, or it would go to the room. A panel about a message needs the message's `threadId` in its address (`panelHref`). `useWholeChat` always gives the usual one, for what exists once for each sign-in, such as the voice player.
+Inside a thread, `useChat` gives a chat object that is limited to it (`chat.threads.in`, `src/chat/threads.ts`): for that room, `messages`, `history` and `reading` are about the thread, what's sent goes into it, and what isn't sent yet is kept apart from the room's (`drafts`). So the timeline, the text box, panels and whatever features put beside them are the ones from the room. A new way to send something has to be added to that object, or it would go to the room. A panel about a message needs the message's `threadId` in its address (`panelHref`). `useWholeChat` always gives the usual one, for what exists once for each sign-in, such as the voice player.
 
 The engine's list for a room does have the messages of its threads. achat takes them out (`messagesIn`), and counts replies from them.
 
@@ -127,7 +132,7 @@ On Android, an installed achat is in the share sheet of other apps (`share_targe
 
 Picking doesn't send, for two reasons: the wrong conversation is one slip away, and any website can post to `/share`.
 
-A share opens achat anew, so a message that was half written is lost, as after any reload. Only the newest share waits.
+A share opens achat anew. What was half written is still there afterwards ([decision 12](decisions/0012-keeping-what-isnt-sent.md)). Only the newest share waits.
 
 ## Searching messages
 
@@ -159,7 +164,7 @@ The engine keeps an index of message text on the device, because no server can s
 - **Formatted text** arrives as HTML that the sender wrote. `src/features/text/Formatted.tsx` reads it as data and rebuilds it from a list of known elements. A link whose words name another address says where it goes.
 - **A name that two people in a room share** is shown with the Matrix id, because anyone can take any name.
 
-The session token, the encryption keys, decrypted messages and recently opened files sit in browser storage unencrypted, as in other web clients. Whoever has the unlocked device has the messages.
+The session token, the encryption keys, decrypted messages, recently opened files and what isn't sent yet sit in browser storage unencrypted, as in other web clients. Whoever has the unlocked device has the messages.
 
 ## What the engine does unasked
 

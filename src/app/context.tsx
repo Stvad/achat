@@ -1,4 +1,4 @@
-import {createContext, useCallback, useContext, useMemo, useSyncExternalStore, type ReactNode} from 'react'
+import {createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore, type ReactNode} from 'react'
 import type {ChatApi, Message} from '@/chat/api'
 import type {Facet, FacetRuntime} from '@/facets/facet.js'
 import {hasRoomBeside} from './beside'
@@ -18,11 +18,13 @@ const Context = createContext<App | null>(null)
 
 /** One of each for a chat, so a thread has its own, and what's half written in it is still there on coming back. */
 const views = new WeakMap<ChatApi, Pick<App, 'chat' | 'composers' | 'jumps'>>()
-const viewOf = (chat: ChatApi) => {
-  const view = views.get(chat) ?? {chat, composers: createComposers(), jumps: createJumps()}
+const viewOf = (chat: ChatApi, makeComposers = () => createComposers(chat.drafts)) => {
+  const view = views.get(chat) ?? {chat, composers: makeComposers(), jumps: createJumps()}
   views.set(chat, view)
   return view
 }
+const viewIn = (whole: ChatApi, roomId: string, threadId: string | null) =>
+  threadId === null ? viewOf(whole) : viewOf(whole.threads.in(roomId, threadId), () => viewOf(whole).composers.in(threadId))
 
 export const AppProvider = ({chat, runtime, children}: {chat: ChatApi; runtime: FacetRuntime; children: ReactNode}) => {
   const value = useMemo(() => ({...viewOf(chat), wholeChat: chat, runtime}), [chat, runtime])
@@ -38,7 +40,7 @@ const useApp = () => {
 /** Inside, the room is only this thread: `useChat` gives `ChatApi.threads.in`, and the text box and jumps are its own. */
 export const ThreadProvider = ({roomId, threadId, children}: {roomId: string; threadId: string; children: ReactNode}) => {
   const {wholeChat, runtime} = useApp()
-  const value = useMemo(() => ({...viewOf(wholeChat.threads.in(roomId, threadId)), wholeChat, runtime}), [wholeChat, runtime, roomId, threadId])
+  const value = useMemo(() => ({...viewIn(wholeChat, roomId, threadId), wholeChat, runtime}), [wholeChat, runtime, roomId, threadId])
   return <Context value={value}>{children}</Context>
 }
 
@@ -51,6 +53,11 @@ export const useDraft = (roomId: string): Draft => {
   return useSyncExternalStore(composers.subscribe, () => composers.read(roomId))
 }
 let newestJump = 0
+/** What's half written in a room's threads, by thread. */
+export const useThreadDrafts = (roomId: string): ReadonlyMap<string, string> => {
+  const {composers} = viewOf(useWholeChat())
+  return useSyncExternalStore(composers.subscribe, () => composers.inThreads(roomId))
+}
 /** Returns a function that shows a message, given the server's id, in its room or in the thread it's in.
  *  `messageHref` is the link for it. */
 export const useJump = () => {
@@ -62,7 +69,7 @@ export const useJump = () => {
     // The room shows what a thread is about too, but someone who's in the thread stays there.
     const threadId = eventId === here ? here : await wholeChat.threads.of(roomId, eventId)
     if (mine !== newestJump || location.hash !== from) return // gone elsewhere meanwhile
-    viewOf(threadId === null ? wholeChat : wholeChat.threads.in(roomId, threadId)).jumps.ask({roomId, eventId})
+    viewIn(wholeChat, roomId, threadId).jumps.ask({roomId, eventId})
     const to = threadHref(roomId, threadId)
     const isBeside = threadId === null && here !== null && hasRoomBeside()
     if (from === to || isBeside) return
@@ -94,4 +101,19 @@ export const useChatData = <T,>(select: (chat: ChatApi) => T, deps: readonly unk
   const version = useSyncExternalStore(chat.subscribe, chat.version)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   return useMemo(() => select(chat), [chat, version, ...deps])
+}
+
+/** Like `useState`, for what someone fills in: it's still there after achat was closed. Null when there's
+ *  nothing, which is also how to forget it. `isWorth` says whether to keep it, and whether what was kept
+ *  still fits. */
+export const useKept = <T,>(part: string, place: string, isWorth: (value: Partial<T>) => boolean): [T | null, (value: T | null) => void] => {
+  const {drafts} = useChat()
+  const [value, setValue] = useState(() => {
+    const kept = drafts.saved(part).get(place) as Partial<T> | undefined
+    return kept && isWorth(kept) ? kept as T : null
+  })
+  return [value, useCallback((next: T | null) => {
+    setValue(next)
+    drafts.save(part, place, next && isWorth(next) ? next : null)
+  }, [drafts, part, place, isWorth])]
 }

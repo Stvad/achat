@@ -6,6 +6,7 @@ import {createAttachments, fetchFile} from './attachments'
 import {createChanges} from './changes'
 import type {ChatCore} from './core'
 import {applyDiffs} from './diffs'
+import {createDrafts} from './drafts'
 import {follow} from './follow'
 import {createHistory} from './history'
 import {createJoining} from './joining'
@@ -120,8 +121,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
 
   const core: ChatCore = {
     engine, changed, ...session, rooms: () => rooms, onDispose: act => endings.push(act),
-    item: ({roomId, threadId, id}) => {
-      const [room, thread] = [null, threadId].map(shownIn => open.get(placeOf(roomId, shownIn))?.items.find(item => messageId(item, shownIn) === id))
+    item: ({roomId, threadId, id, eventId}) => {
+      // One that a draft kept is from an earlier page, where the engine counted from the start too.
+      const [room, thread] = [null, threadId].map(shownIn => open.get(placeOf(roomId, shownIn))?.items.find(item => (eventId === null ? messageId(item, shownIn) === id : item.event_id === eventId)))
       return room ?? thread ?? null
     },
   }
@@ -208,6 +210,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     media: message => fetchFile(engine, message),
     attachments: createAttachments(core),
     places: createPlaces(core),
+    drafts: createDrafts(session.userId),
     replies: replies.api,
     outbox: createOutbox(core),
     reactions: createReactions(core),

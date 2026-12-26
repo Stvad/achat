@@ -49,6 +49,7 @@ export const run = async ({page, app, browserName, bob, roomId, signIn, unlock, 
   await until('Bob to get the link', () => received().some(({body}) => body === 'Lake house\nhttps://maps.example/lake'))
   step('a shared link goes to the conversation picked, once you press send')
 
+  await box.fill('half a thought')
   await share(page, {title: 'paris', text: 'look where I am'}, [{name: 'paris.jpg', type: 'image/jpeg', base64: Buffer.from(fromParis).toString('base64')}])
   await screen.getByText('paris.jpg').waitFor()
   await screen.getByRole('button', {name: /Secret plans/}).click()
@@ -59,7 +60,8 @@ export const run = async ({page, app, browserName, bob, roomId, signIn, unlock, 
   await staging.getByRole('button', {name: 'Send', exact: true}).click()
   const photo = await until('Bob to get the photo', () => received().find(({msgtype}) => msgtype === 'm.image'))
   assert.deepEqual([photo.filename, photo.body], ['paris.jpg', 'look where I am'])
-  step('a shared photo gets the same questions as one chosen in achat')
+  assert.equal(await box.inputValue(), 'half a thought')
+  step('a shared photo gets the same questions as one chosen in achat, and what was half written stays')
 
   const {event_id: threadId} = await bob.sendTextMessage(roomId, 'which lake?')
   await page.evaluate(ids => { location.hash = `#/room/${ids.map(encodeURIComponent).join('/thread/')}` }, [roomId, threadId])

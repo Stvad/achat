@@ -1,6 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {createDevice} from '@/chat/drafts.testing'
 
 // The signed-in app with its real features, but without an engine: what goes on while nobody opens
 // Settings, and what Settings shows.
@@ -13,6 +14,7 @@ vi.mock('@/chat/engineChat', () => ({
     subscribe: (listener: () => void) => (chat.listeners.add(listener), () => chat.listeners.delete(listener)),
     version: () => chat.count, ready: () => chat.rooms.length > 0, rooms: () => chat.rooms, dispose: () => {},
     threads: {settled: () => chat.settled},
+    drafts: createDevice().reopen(),
     reading: {sharing: () => ({reading: true, typing: true})},
     notifications: {
       session: 'D1', unregister: async (key: string) => void registered.delete(key), isRegistered: async (key: string) => registered.has(key),

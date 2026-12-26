@@ -144,7 +144,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await openRoom(page, /Long thread/)
   const long = inRoom('what a thread is about').getByRole('link', {name: `${LONG} replies`})
   await long.waitFor()
-  assert.equal(await long.getByText(/new/).count(), 0, 'what was there before achat was isn’t news')
+  await long.getByText(`${LONG} new`).waitFor() // it came after what Alice had last read in the room
   await inRoom('meanwhile 29.').waitFor()
   const whereItIs = () => inRoom('meanwhile 2.').evaluate(element => Math.round(element.getBoundingClientRect().top))
   await inRoom('meanwhile 2.').evaluate(element => element.scrollIntoView({block: 'start'}))

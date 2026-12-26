@@ -9,7 +9,10 @@ const inThread = {thread_root: ROOT}
 
 /** When this device began to show threads by themselves. */
 const SINCE = 2
-beforeEach(() => localStorage.setItem('achat.threads', JSON.stringify({deviceId: 'D', at: SINCE})))
+beforeEach(() => {
+  localStorage.clear()
+  localStorage.setItem('achat.threads', JSON.stringify({deviceId: 'D', at: SINCE}))
+})
 
 interface Given {
   room?: TimelineItemView[]
@@ -392,3 +395,13 @@ it('shows in the thread what was looked up for a quote there', async () => {
   expect(quote()).toMatchObject({state: 'known', text: 'long ago'})
 })
 
+
+it('keeps what isn’t sent in a thread apart from what isn’t sent in its room', async () => {
+  const {chat, only} = await setUp(both)
+  chat.drafts.save('caption', ROOM, 'room')
+  only.drafts.save('caption', ROOM, 'thread')
+  expect(only.drafts.saved('caption')).toEqual(new Map([[ROOM, 'thread']]))
+  expect(chat.threads.in(ROOM, '$other').drafts.saved('caption')).toEqual(new Map())
+  only.drafts.save('caption', ROOM, null)
+  expect(chat.drafts.saved('caption')).toEqual(new Map([[ROOM, 'room']]))
+})

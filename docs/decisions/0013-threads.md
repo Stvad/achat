@@ -13,6 +13,7 @@ What's said in a thread shows only in the thread. That tidies the room, and make
 | The message a thread is about is far back | The list of threads leads to it | "Threads" in the sidebar, for all rooms |
 | It was deleted | "This message was deleted" stays, with its replies | The same |
 | A reply that didn't send | "Not sent" on the message it's about, in the header and in the list | In the thread |
+| Something half written in a thread | Stays in that thread. "Draft" on the message it's about, in the header, in the list and in the room list | "Drafts" in the sidebar |
 | The room list's preview and order | Go by the newest message, in a thread or not | Doesn't have them |
 | "Mark as read" in the room list | Threads too. Only reading a room doesn't | The same |
 | @Claude's answers in the group chat | In the thread of the request, as before, so they're counted like any reply | |

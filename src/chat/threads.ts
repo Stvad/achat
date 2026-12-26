@@ -1,5 +1,5 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
-import type {ChatApi, Message, ThreadPage} from './api'
+import type {ChatApi, Drafts, Message, ThreadPage} from './api'
 import type {ChatCore} from './core'
 import {didFail, repliesTo, toDeleted, toMessage} from './message'
 import type {ThreadNews} from './threadNews'
@@ -14,6 +14,24 @@ export const NO_THREAD: ThreadIn = () => null
 type View = Pick<ChatApi, 'messages' | 'history' | 'reading'>
 type Limited = Pick<ChatApi['threads'], 'here' | 'in'>
 
+/** The same, where each place is that place in a thread. */
+const within = (drafts: Drafts, threadId: string): Drafts => {
+  const at = (place: string) => placeOf(place, threadId)
+  const end = at('')
+  const isHere = (place: string) => place.endsWith(end)
+  const roomOf = (place: string) => place.slice(0, -end.length)
+  return {
+    saved: part => new Map([...drafts.saved(part)].flatMap(([place, value]) => (isHere(place) ? [[roomOf(place), value]] : []))),
+    save: (part, place, value) => drafts.save(part, at(place), value),
+    files: {
+      all: async part => (await drafts.files.all(part)).flatMap(file => (isHere(file.place) ? [{...file, place: roomOf(file.place)}] : [])),
+      newId: drafts.files.newId,
+      keep: (part, place, ...rest) => drafts.files.keep(part, at(place), ...rest),
+      drop: (part, place, id) => drafts.files.drop(part, at(place), id),
+    },
+  }
+}
+
 /** Makes the chat objects that are limited to one thread. */
 export const createThreads = (chat: Omit<ChatApi, 'threads'>, viewOf: (threadIn: ThreadIn) => View, all: Omit<ChatApi['threads'], keyof Limited>): ChatApi['threads'] => {
   const known = new Map<string, ChatApi>()
@@ -24,6 +42,7 @@ export const createThreads = (chat: Omit<ChatApi, 'threads'>, viewOf: (threadIn:
       ...chat,
       ...viewOf(threadIn),
       threads: {...threads, here: threadId},
+      drafts: within(chat.drafts, threadId),
       sendText: (roomId, text) => chat.sendText(roomId, into(roomId, text)),
       places: {...chat.places, send: (roomId, place) => chat.places.send(roomId, into(roomId, place))},
       attachments: {...chat.attachments, send: (roomId, attachment) => chat.attachments.send(roomId, into(roomId, attachment))},

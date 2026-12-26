@@ -1,6 +1,7 @@
-import {expect, it} from 'vitest'
+import {expect, it, vi} from 'vitest'
 import type {MessageShieldView, SendStateView} from '@/engine/generated/protocol'
-import {item} from './engine.testing'
+import {fakeEngine, item} from './engine.testing'
+import {createEngineChat} from './engineChat'
 import {toMessage} from './message'
 import {toTrustIssue} from './trust'
 
@@ -50,4 +51,19 @@ it('warns about what one message is, and not about what nearly every message is'
   expect(issue('authenticity_not_guaranteed')?.level).toBe('sign')
   expect(issue('sent_in_clear', true)).toEqual({text: 'Not encrypted', level: 'warning'})
   expect(issue('unknown_device')?.level).toBe('note')
+})
+
+it('keeps an answer in its thread when the message it answers was kept from an earlier start', async () => {
+  const send = vi.fn(async () => null)
+  const {engine} = fakeEngine({
+    account: {setReadReceipts: async () => null}, messages: {send},
+    timeline: {subscribeRoomList: async () => ({subscription: 1}), subscribe: async () => ({subscription: 2, items: [item('1'), item('2', {thread_root: '$root'})]}), unsubscribe: async () => null},
+  })
+  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+  const thread = chat.threads.in('!r:x', '$root')
+  await vi.waitFor(() => expect(thread.messages('!r:x')).toHaveLength(2))
+  // The engine counts from the start each time, so by now another message has its number.
+  await thread.sendText('!r:x', {body: 'yes', replyTo: {...thread.messages('!r:x')[1], id: thread.messages('!r:x')[0].id}})
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({in_reply_to: '$2', thread_root: '$root'}))
+  chat.dispose()
 })

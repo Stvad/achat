@@ -2,7 +2,7 @@ import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent} from '
 import {hasRoomBeside} from './beside'
 import {Contributions} from './Boundary'
 import {useChat, useComposers, useDraft, useFacet} from './context'
-import {composerActionsFacet} from './extensionPoints'
+import {composerActionsFacet, composerModesFacet} from './extensionPoints'
 import {useSuggestions} from './useSuggestions'
 
 const touch = matchMedia('(pointer: coarse)')
@@ -11,8 +11,9 @@ const touch = matchMedia('(pointer: coarse)')
 export const Composer = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const actions = useFacet(composerActionsFacet)
+  const modes = useFacet(composerModesFacet)
   const composers = useComposers()
-  const {text, mode, mentions} = useDraft(roomId)
+  const {text, mode} = useDraft(roomId)
   const [error, setError] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
   const inThread = chat.threads.here !== null
@@ -37,16 +38,10 @@ export const Composer = ({roomId}: {roomId: string}) => {
   }, [moveTo])
   const suggestions = useSuggestions(roomId, cursor, setMoveTo)
   const send = () => {
-    const body = text.trim()
-    if (!body) return
-    composers.finish(roomId, {sent: true})
     setError('')
-    const outgoing = {body, mentions}
-    const sent = mode ? mode.send(outgoing) : chat.sendText(roomId, outgoing)
-    sent.catch(() => {
-      setError('That didn’t send. Your text is back in the box.')
-      composers.restore(roomId, outgoing, mode)
-    })
+    composers.send(roomId, async (outgoing, about) => (about
+      ? modes.find(({id}) => id === about.id)!.send(outgoing, about.message, chat)
+      : chat.sendText(roomId, outgoing))).catch(() => setError('That didn’t send. Your text is back in the box.'))
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing || suggestions.onKey(event)) return

@@ -4,6 +4,8 @@ import {webmToOgg} from './oggOpus'
 
 export interface Recorded {
   id: string
+  /** What it's kept as on this device. */
+  kept: number
   file: File
   durationMs: number
   waveform: readonly number[]
@@ -35,12 +37,17 @@ export interface Capture {
   /** Resolves with the WebM once everything is in it. */
   stop(): Promise<Blob>
   cancel(): void
+  /** Now and then, with what was recorded since the last time. The WebM is all of these after each other. */
+  onPiece(listener: (piece: Blob) => void): void
   /** It ended by itself, for example because of a phone call. */
   onEnded(listener: () => void): void
 }
 
 const TYPE = 'audio/webm;codecs=opus'
 export const LEVEL_MS = 100
+/** If achat closes, no more than this is missing from the end. */
+const PIECE_MS = 1000
+const PART = 'recording'
 const STOP_MS = 3000
 /** As many as other apps send. */
 const MAX_LEVELS = 100
@@ -74,7 +81,7 @@ export const captureMicrophone = async (): Promise<Capture> => {
     const chunks: Blob[] = []
     recorder.ondataavailable = ({data}) => chunks.push(data)
     const stopped = new Promise<void>(resolve => recorder.addEventListener('stop', () => resolve(), {once: true}))
-    recorder.start()
+    recorder.start(PIECE_MS)
     return {
       level: () => {
         analyser.getFloatTimeDomainData(samples)
@@ -90,6 +97,7 @@ export const captureMicrophone = async (): Promise<Capture> => {
         if (recorder.state !== 'inactive') recorder.stop()
         releaseAll()
       },
+      onPiece: listener => recorder.addEventListener('dataavailable', ({data}) => listener(data)),
       onEnded: listener => {
         recorder.addEventListener('stop', listener)
         stream.getTracks().forEach(track => track.addEventListener('ended', listener))
@@ -113,19 +121,27 @@ const toFile = (webm: ArrayBuffer, roughlyMs: number): Pick<Recorded, 'file' | '
   }
 }
 
-/** Counts for all recorders, because they share one player. */
-let recordings = 0
 /** Who has the microphone, for recorders that share it. */
 export interface Microphone {
   /** Makes whoever asked for it last stop with it. */
   free(): Promise<void> | null
 }
 
-/** Keeps recordings outside the page, one for each room, so going elsewhere in the app loses nothing. */
-export const createRecorder = (chat: Pick<ChatApi, 'attachments'>, capture: () => Promise<Capture> = captureMicrophone, microphone: Microphone = {free: () => null}): Recorder => {
+interface Piece {
+  sound: ArrayBuffer
+  /** Measured since the piece before. */
+  levels: readonly number[]
+}
+const isPiece = (value: unknown): value is Piece => (value as Partial<Piece> | null)?.sound instanceof ArrayBuffer && Array.isArray((value as Piece).levels)
+
+/** Keeps recordings outside the page, one for each room, so going elsewhere in the app loses nothing.
+ *  They're on the device too, from the first second on, for when achat closes. */
+export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments' | 'drafts'>, capture: () => Promise<Capture> = captureMicrophone, microphone: Microphone = {free: () => null}): Recorder => {
   const listeners = new Set<() => void>()
   const states = new Map<string, Recording>()
-  let active: {roomId: string; capture: Capture; levels: number[]; timer: ReturnType<typeof setInterval>} | null = null
+  let active: {roomId: string; capture: Capture; kept: number; levels: number[]; timer: ReturnType<typeof setInterval>} | null = null
+  /** Recorded here, and neither sent nor thrown away. Their pieces are still to be kept. */
+  const wanted = new Set<number>()
 
   const of = (roomId: string) => states.get(roomId) ?? NONE
   const set = (roomId: string, state: Recording) => {
@@ -140,6 +156,36 @@ export const createRecorder = (chat: Pick<ChatApi, 'attachments'>, capture: () =
     return taken
   }
 
+  const keepPieces = (roomId: string, kept: number, capture: Capture, levels: readonly number[]) => {
+    let [count, measured] = [0, 0]
+    wanted.add(kept)
+    capture.onPiece(async piece => {
+      const [index, since] = [count++, levels.slice(measured)]
+      measured = levels.length
+      const sound = await piece.arrayBuffer()
+      if (wanted.has(kept)) await drafts.files.keep(PART, roomId, kept, {sound, levels: since} satisfies Piece, index)
+    })
+  }
+  const forget = (roomId: string, kept: number) => {
+    wanted.delete(kept)
+    void drafts.files.drop(PART, roomId, kept)
+  }
+
+  const review = (webm: ArrayBuffer, levels: readonly number[], kept: number): Recording => ({phase: 'review', recorded: {
+    id: `recording-${kept}`, kept, ...toFile(webm, levels.length * LEVEL_MS), waveform: toBars(levels, Math.min(MAX_LEVELS, Math.max(1, levels.length))),
+  }})
+
+  drafts.files.all(PART).then(async all => {
+    for (const {place: roomId, id: kept, pieces} of all) {
+      const whole = pieces.filter(isPiece)
+      const levels = whole.flatMap(piece => piece.levels)
+      const webm = await new Blob(whole.map(({sound}) => sound)).arrayBuffer()
+      if (!webm.byteLength) forget(roomId, kept)
+      // Someone who has just pressed the button must not send this one instead. It waits until achat opens again.
+      else if (of(roomId).phase === 'none') set(roomId, review(webm, levels, kept))
+    }
+  }).catch(error => console.warn('A recording that wasn’t sent couldn’t be brought back', error))
+
   const finish = async (roomId: string) => {
     const {phase} = of(roomId)
     if (phase === 'asking') return set(roomId, NONE)
@@ -149,13 +195,14 @@ export const createRecorder = (chat: Pick<ChatApi, 'attachments'>, capture: () =
     set(roomId, finishing)
     let state: Recording
     try {
-      const sound = toFile(await (await taken.capture.stop()).arrayBuffer(), taken.levels.length * LEVEL_MS)
-      const waveform = toBars(taken.levels, Math.min(MAX_LEVELS, Math.max(1, taken.levels.length)))
-      state = {phase: 'review', recorded: {id: `recording-${++recordings}`, ...sound, waveform}}
+      const webm = await (await taken.capture.stop()).arrayBuffer()
+      if (!webm.byteLength) forget(roomId, taken.kept)
+      state = review(webm, taken.levels, taken.kept)
     } catch (error) {
       state = {phase: 'none', error: explain(error)}
     }
-    if (of(roomId) === finishing) set(roomId, state) // or it was thrown away meanwhile
+    if (of(roomId) === finishing) set(roomId, state)
+    else forget(roomId, taken.kept) // it was thrown away meanwhile
   }
 
   const stop = () => {
@@ -187,7 +234,9 @@ export const createRecorder = (chat: Pick<ChatApi, 'attachments'>, capture: () =
           levels.push(started.level())
           set(roomId, {phase: 'recording', levels: levels.slice()})
         }, LEVEL_MS)
-        active = {roomId, capture: started, levels, timer}
+        const kept = drafts.files.newId()
+        active = {roomId, capture: started, kept, levels, timer}
+        keepPieces(roomId, kept, started, levels)
         started.onEnded(() => active?.capture === started && void finish(roomId))
         set(roomId, {phase: 'recording', levels: []})
       } catch (error) {
@@ -199,18 +248,22 @@ export const createRecorder = (chat: Pick<ChatApi, 'attachments'>, capture: () =
       await finish(roomId)
       const state = of(roomId)
       if (state.phase !== 'review') return
-      const {file, durationMs, waveform} = state.recorded
+      const {file, durationMs, waveform, kept} = state.recorded
       set(roomId, {phase: 'sending'})
       try {
-        await chat.attachments.send(roomId, {file, voice: {durationMs, waveform}, replyTo})
+        await attachments.send(roomId, {file, voice: {durationMs, waveform}, replyTo})
         answered?.()
+        forget(roomId, kept)
         set(roomId, NONE)
       } catch (error) {
         set(roomId, {...state, error: `That didn’t send: ${(error as Error).message}`})
       }
     },
     discard: (roomId, because) => {
-      takeActive(roomId)?.capture.cancel()
+      const [taken, state] = [takeActive(roomId), of(roomId)]
+      taken?.capture.cancel()
+      const kept = taken?.kept ?? (state.phase === 'review' ? state.recorded.kept : null)
+      if (kept !== null) forget(roomId, kept)
       set(roomId, because ? {phase: 'none', error: because} : NONE)
     },
   }

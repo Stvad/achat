@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useState} from 'react'
-import {useChat, useChatData} from '@/app/context'
+import {useChat, useChatData, useThreadDrafts} from '@/app/context'
 import {formatWhen} from '@/app/dates'
 import {threadHref} from '@/app/route'
 import type {Message, ThreadPage, ThreadSummary} from '@/chat/api'
@@ -12,13 +12,14 @@ const WORDS: Partial<Record<string, string>> = {deleted: 'A message that was del
 
 const ThreadRow = ({start: {roomId, eventId, senderName, kind, body, caption, trustIssue, thread}}: {start: Start}) => {
   const isNew = useChatData(chat => chat.threads.unread(roomId, eventId!) > 0, [roomId, eventId])
+  const hasDraft = useThreadDrafts(roomId).has(eventId!)
   return (
     <li>
       <a href={threadHref(roomId, eventId!)}>
         <span className="thread-sender">{senderName}{trustIssue && <QuoteWarning issue={trustIssue} />}</span>
         <time className="quiet">{formatWhen(thread.lastAt)}</time>
         <span className="thread-about">{WORDS[kind] ?? (caption || body)}</span>
-        <span className="quiet">{thread.replies === 1 ? '1 reply' : `${thread.replies} replies`}</span>
+        <span className="quiet">{thread.replies === 1 ? '1 reply' : `${thread.replies} replies`}{hasDraft && <b> · Draft</b>}</span>
         {thread.failed ? <span className="error">Not sent</span> : isNew && <span className="badge">New</span>}
       </a>
     </li>
@@ -54,15 +55,24 @@ export const ThreadList = ({roomId}: {roomId: string}) => {
   const news = useChatData(c => c.threads.news(roomId), [roomId])
   const threads = useMemo(() => [...new Map([...byId(listed?.threads ?? []), ...byId(loaded)]).values()].filter(isStart)
     .toSorted((a, b) => b.thread.lastAt - a.thread.lastAt), [listed, loaded])
-  /** So that what the room says is new can always be found here. */
-  const unlisted = listed ? news.filter(({threadId}) => !threads.some(({eventId}) => eventId === threadId)) : []
+  const drafts = useThreadDrafts(roomId)
+  /** So that what the room says is new or half written can always be found here. */
+  const unlisted = listed ? [...new Set([...news.map(({threadId}) => threadId), ...drafts.keys()])].filter(threadId => !threads.some(({eventId}) => eventId === threadId)) : []
   return (
     <div className="thread-list">
       {failed && <p className="error pad" role="alert">Couldn’t load older threads. These are the ones already here.</p>}
       {error && <p className="error pad" role="alert">{error}</p>}
       {!threads.length && !unlisted.length && !failed && <p className="quiet pad">{listed ? 'No threads yet. “Reply in a thread” in a message’s menu starts one.' : 'Loading threads…'}</p>}
       <ul>
-        {unlisted.map(({threadId, at}) => <li key={threadId}><a href={threadHref(roomId, threadId)}><span className="thread-sender">An older thread</span><time className="quiet">{formatWhen(at)}</time><span className="badge">New</span></a></li>)}
+        {unlisted.map(threadId => (
+          <li key={threadId}>
+            <a href={threadHref(roomId, threadId)}>
+              <span className="thread-sender">Another thread</span>
+              {news.some(one => one.threadId === threadId) && <span className="badge">New</span>}
+              {drafts.has(threadId) && <span className="thread-about"><b>Draft:</b> {drafts.get(threadId)}</span>}
+            </a>
+          </li>
+        ))}
         {threads.map(start => <ThreadRow key={start.eventId} start={start} />)}
       </ul>
       {listed?.more && <button className="chip" disabled={busy} onClick={() => void showMore()}>{busy ? 'Loading…' : 'Older threads'}</button>}

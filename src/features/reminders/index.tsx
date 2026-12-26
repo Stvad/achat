@@ -39,7 +39,7 @@ const Actions = ({reminder, done}: {reminder: Reminder; done: string}) => {
         <button className="chip" disabled={busy} onClick={() => void attempt(() => chat.reminders.remove(reminder.id))}>{done}</button>
       </span>
       {error && <p className="error" role="alert">{error}</p>}
-      {choosing && <Sheet label="Remind me" onClose={() => setChoosing(false)}>{close => <TimeChoices current={reminder} onPick={at => chat.reminders.move(reminder.id, at)} onDone={close} />}</Sheet>}
+      {choosing && <Sheet label="Remind me" onClose={() => setChoosing(false)}>{close => <TimeChoices eventId={reminder.eventId} current={reminder} onPick={at => chat.reminders.move(reminder.id, at)} onDone={close} />}</Sheet>}
     </>
   )
 }
@@ -94,8 +94,8 @@ const Remind = ({roomId, argument: eventId, onClose}: {roomId: string; argument:
   const current = useReminderOf(roomId, eventId)
   const message = useChatData(chat => chat.messages(roomId).find(one => one.eventId === eventId), [roomId, eventId])
   const chat = useChat()
-  if (!current && !message) return <p className="quiet pad">That message hasn’t loaded. Go back to it and try again.</p>
-  return <TimeChoices current={current} onDone={onClose} onPick={at => (current ? chat.reminders.move(current.id, at) : chat.reminders.set(message!, at))} />
+  if (!eventId || (!current && !message)) return <p className="quiet pad">That message hasn’t loaded. Go back to it and try again.</p>
+  return <TimeChoices eventId={eventId} current={current} onDone={onClose} onPick={at => (current ? chat.reminders.move(current.id, at) : chat.reminders.set(message!, at))} />
 }
 
 /** On a message that has one. */

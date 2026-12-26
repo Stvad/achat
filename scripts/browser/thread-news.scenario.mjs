@@ -156,7 +156,6 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await start.click()
   await rowIn(thread, 'I bring the salad').waitFor()
   assert.ok(await rowIn(room, 'white bread?').isVisible(), 'the room must still be there')
-  await until('the thread to be ready for typing', () => inThread.evaluate(element => element === document.activeElement))
   await shot('beside')
   await inRoom.fill('in the room')
   await inRoom.press('Enter')

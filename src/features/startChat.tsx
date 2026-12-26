@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useState} from 'react'
-import {useChat} from '@/app/context'
+import {useChat, useKept} from '@/app/context'
 import {roomListButtonsFacet, screensFacet} from '@/app/extensionPoints'
 import {Picture} from '@/app/Picture'
 import {goInstead, messageHref, roomHref, roomListHref, screenHref} from '@/app/route'
@@ -40,19 +40,32 @@ const NewChat = () => {
   )
 }
 
+interface Group {
+  name: string
+  people: readonly Person[]
+  encrypted: boolean
+}
+const NO_GROUP: Group = {name: '', people: [], encrypted: true}
+const isBegun = ({name, people, encrypted}: Partial<Group>) => typeof name === 'string' && Array.isArray(people) && typeof encrypted === 'boolean' && (name.trim() !== '' || people.length > 0)
+
 const NewGroup = () => {
   const chat = useChat()
   const {busy, open, error} = useOpening()
-  const [name, setName] = useState('')
-  const [people, setPeople] = useState<readonly Person[]>([])
-  const [encrypted, setEncrypted] = useState(true)
+  const [begun, keep] = useKept('new-group', '', isBegun)
+  const group = begun ?? NO_GROUP
+  const {name, people, encrypted} = group
+  const setPeople = (now: readonly Person[]) => keep({...group, people: now})
   return (
     <form className="new-group" onSubmit={event => {
       event.preventDefault()
-      void open(() => chat.joining.group({name: name.trim(), people: people.map(({id}) => id), encrypted}))
+      void open(async () => {
+        const roomId = await chat.joining.group({name: name.trim(), people: people.map(({id}) => id), encrypted})
+        keep(null)
+        return roomId
+      })
     }}>
       {/* Enter would create the group before anyone is chosen. */}
-      <label className="pad">Name<input required value={name} onChange={e => setName(e.target.value)}
+      <label className="pad">Name<input required value={name} onChange={e => keep({...group, name: e.target.value})}
         onKeyDown={e => e.key === 'Enter' && e.preventDefault()} /></label>
       {people.length > 0 && (
         <div className="picked">
@@ -63,7 +76,7 @@ const NewGroup = () => {
       )}
       <PersonSearch exclude={people.map(({id}) => id)} onPick={person => setPeople([...people, person])} />
       <div className="finish">
-        <label className="switch"><input type="checkbox" checked={encrypted} onChange={e => setEncrypted(e.target.checked)} />
+        <label className="switch"><input type="checkbox" checked={encrypted} onChange={e => keep({...group, encrypted: e.target.checked})} />
           <span>Encrypted{!encrypted && <small className="error"> The servers can read what’s written here.</small>}</span></label>
         <Problem text={error} />
         <button className="primary" disabled={busy || !name.trim()}>{busy ? 'Creating…' : 'Create group'}</button>

@@ -1,7 +1,9 @@
 import type {Attachment, Attachments} from './attachments'
+import type {Drafts} from './drafts'
 import type {Places} from './places'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
+export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
 
 /**
@@ -304,6 +306,8 @@ export interface ChatApi {
     /** Counts everything in the room's threads as read. */
     markAllRead(roomId: string): Promise<void>
   }
+  /** src/chat/drafts.ts */
+  drafts: Drafts
   /** src/chat/replies.ts */
   replies: {
     canReply(message: Message): boolean
@@ -324,6 +328,8 @@ export interface ChatApi {
     canReact(message: Message): boolean
     /** Adds your reaction, or takes it back. */
     toggle(message: Message, key: string): Promise<void>
+    /** The ones you used last on any device, the newest first. Null until that's known. May hold more than emoji. */
+    recent(): readonly string[] | null
     /** The ones you use most, first. */
     frequent(): Promise<readonly string[]>
   }
