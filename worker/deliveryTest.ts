@@ -1,5 +1,5 @@
 // The two-week test of whether Web Push is dependable enough for a messenger
-// (docs/roadmap.md, Notifications). Remove it, with its tables, once that's answered.
+// (docs/notification-test.md). Remove it, with its tables, once that's answered.
 import {DONE, isId, refuse, type Answer, type Body} from './answer'
 import type {Database} from './database'
 import {isGone, parseTarget, sendPush} from './webpush'
