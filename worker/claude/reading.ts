@@ -1,7 +1,7 @@
 // The room for the owner's own Claude sessions to read. They get what people see there, and can do nothing.
 import {threadOf, type Desk} from './desk'
 import {fields, type MatrixEvent} from './matrix'
-import {MAX_TEXT, seenText, textOf, withoutInvisible} from './request'
+import {MAX_TEXT, pictureOf, seenText, textOf, withoutInvisible} from './request'
 import {RESULT} from './results'
 import type {Role, Settings} from './settings'
 
@@ -39,6 +39,8 @@ export interface Page {
   older: string | null
 }
 
+/** As much as `scripts/cloud-hook.mjs` takes. */
+const MAX_PICTURE = 50 * 1024 * 1024
 const FILES = ['m.image', 'm.video', 'm.audio', 'm.file']
 
 const writerOf = ({sender}: MatrixEvent, {claude, people}: Settings): Writer => ({sender, role: sender === claude ? 'claude' : people.get(sender) ?? 'member'})
@@ -77,4 +79,12 @@ export const readRoom = async ({matrix, settings, proposals}: Desk, from: string
     newest: times.length ? Math.max(...times) : null,
     older,
   }
+}
+
+/** The picture in a message, or null if there's none that we can get. */
+export const readPicture = async ({matrix}: Desk, id: string): Promise<ReadableStream | null> => {
+  const event = id.startsWith('$') ? await matrix.event(id) : null
+  const url = event?.type === 'm.room.message' ? pictureOf(event.content) : null
+  // Its bytes aren't counted here: for that, the free plan gives us too little time. `chat-read.mjs` does it.
+  return url ? matrix.download(url, MAX_PICTURE) : null
 }

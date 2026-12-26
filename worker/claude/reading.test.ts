@@ -133,6 +133,57 @@ describe('reading the room', () => {
   })
 })
 
+describe('a picture', () => {
+  const picture = (id: string, options?: Parameters<typeof ask>[1]) => ask(`/claude/room/picture?message=${encodeURIComponent(id)}`, options)
+  const downloads = () => world.requested.filter(request => request.includes('/media/'))
+  const post = (more: object = {}) => world.put(OWNER, {msgtype: 'm.image', body: 'a.png', url: 'mxc://x/one', ...more})
+  beforeEach(() => {
+    world.media = {'x/one': new TextEncoder().encode('the first'), 'x/two': new TextEncoder().encode('the second')}
+  })
+
+  it('is given for the message it’s in, and never as something that a browser would show', async () => {
+    const response = await picture(post())
+    expect([response.status, await response.text()]).toEqual([200, 'the first'])
+    expect(Object.fromEntries(response.headers)).toMatchObject({'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff'})
+  })
+
+  it('is the one that people see after an edit', async () => {
+    const id = post()
+    world.events.get(id)!.unsigned = {'m.relations': {'m.replace': {content: {'m.new_content': {msgtype: 'm.image', body: 'b.png', url: 'mxc://x/two'}}, origin_server_ts: 5}}}
+    expect(await (await picture(id)).text()).toBe('the second')
+  })
+
+  it('isn’t there for anything but a message with a picture that we can get', async () => {
+    const ids = [
+      '', '$nowhere', 'mxc://x/one', '..', '../messages', world.put(OWNER, {}), world.put(OWNER, {msgtype: 'm.text', body: 'hi', url: 'mxc://x/one'}), post({msgtype: 'm.file'}),
+      world.put(OWNER, {msgtype: 'm.image', url: 'mxc://x/one'}, 'm.sticker'),
+      ...[undefined, 5, 'https://x/one', 'mxc://x/../one', 'mxc://x/one?allow_redirect=true', 'mxc://x/one/two'].map(url => post({url})),
+    ]
+    for (const id of ids) expect([id, (await picture(id)).status]).toEqual([id, 404])
+    expect((await ask('/claude/room/picture')).status).toBe(404)
+    expect(downloads()).toEqual([])
+    expect((await picture(post({url: 'mxc://x/gone'}))).status).toBe(404)
+  })
+
+  it('is looked for in this room only', async () => {
+    await picture('$a/../../../!other:x/event/$b?x=')
+    expect(world.requested).toEqual([`GET https://hs.x/_matrix/client/v3/rooms/${encodeURIComponent(ROOM)}/event/${encodeURIComponent('$a/../../../!other:x/event/$b?x=')}`])
+  })
+
+  it('isn’t given if its server says that it’s too large', async () => {
+    const [most, id] = [50 * 1024 * 1024, post()]
+    let length = most
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const response = await world.fakeFetch(url, init)
+      return url.includes('/media/') ? new Response(response.body, {headers: {'content-length': String(length)}}) : response
+    })
+    expect(await (await picture(id)).text()).toBe('the first')
+    length++
+    const response = await picture(id)
+    expect([response.status, await response.text()]).toEqual([502, ''])
+  })
+})
+
 describe('who may read it', () => {
   const nothing = async (path: string, options?: Parameters<typeof ask>[1]) => {
     const response = await ask(path, options)
@@ -140,11 +191,12 @@ describe('who may read it', () => {
   }
 
   it('answers without the right key as if there were nothing', async () => {
-    world.put(OWNER, {msgtype: 'm.text', body: 'hi'})
+    const id = world.put(OWNER, {msgtype: 'm.image', body: 'a.png', url: 'mxc://x/one'})
     const missing = await nothing('/claude/nowhere')
     expect(missing[0]).toBe(404)
     for (const key of [null, '', 'wrong', KEY.slice(0, -1), `${KEY}x`, KEY.toUpperCase(), 'undefined']) expect(await nothing('/claude/room', {key})).toEqual(missing)
     expect(await nothing(`/claude/room?key=${KEY}`, {key: null})).toEqual(missing)
+    for (const key of [null, 'wrong']) expect(await nothing(`/claude/room/picture?message=${encodeURIComponent(id)}`, {key})).toEqual(missing)
     expect(world.requested).toEqual([])
   })
 
@@ -157,7 +209,7 @@ describe('who may read it', () => {
   })
 
   it('only reads, and only this room', async () => {
-    for (const method of ['POST', 'PUT', 'DELETE']) expect((await ask('/claude/room', {method})).ok).toBe(false)
+    for (const method of ['POST', 'PUT', 'DELETE']) for (const path of ['/claude/room', '/claude/room/picture?message=$x']) expect((await ask(path, {method})).ok).toBe(false)
     expect(world.requested).toEqual([])
     await ask(`/claude/room?from=${encodeURIComponent('t1&room=!other:x/../../!other:x/messages?')}&room=!other:x`)
     expect(world.requested).toEqual([expect.stringMatching(/^GET /)])
