@@ -121,6 +121,17 @@ it('brings an answer back as that answer, when a message was changed in between'
   expect(composers.read('a')).toMatchObject({text: 'yes', mode: reply})
 })
 
+it('shows what was written for an answer when someone goes back to it from a change', () => {
+  const composers = createComposers()
+  composers.start('a', reply)
+  composers.setText('a', 'yes')
+  composers.start('a', edit)
+  composers.start('a', reply)
+  expect(composers.read('a')).toMatchObject({text: 'yes', mode: reply})
+  composers.finish('a')
+  expect(composers.read('a'), 'once').toMatchObject({text: 'yes', mode: null})
+})
+
 it('doesn’t send an answer that failed to somebody else, who is being answered by then', async () => {
   const composers = createComposers()
   const other = mode('reply', {message: {...message, eventId: '$2'}, label: 'someone else'})

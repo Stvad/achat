@@ -46,7 +46,7 @@ export interface Composers {
   /** Remembers whom these words in the text stand for. */
   mention(roomId: string, mention: Mention): void
   /** A mode with its own text replaces what's in the box, and any mode replaces a changed text of another one's.
-   *  Those come back afterwards. Otherwise what's in the box is for this message from now on. */
+   *  Those come back afterwards. Otherwise what's in the box is for this message from now on, with what was waiting for it. */
   start(roomId: string, mode: ComposerMode): void
   /** Ends the mode. Its own text is thrown away, and words typed for a reply are kept, for no message. */
   finish(roomId: string): void
@@ -153,11 +153,17 @@ export const createComposers = (drafts?: Drafts): Composers => {
     mention: (roomId, mention) => set(roomId, {mentions: both(get(roomId).mentions, [mention])}),
     start: (roomId, mode) => {
       const {text, mentions, mode: before, aside, waiting} = get(roomId)
-      if (!hasOwnText(mode) && !hasOwnText(before)) return set(roomId, {mode})
-      const written = before && text.trim() && text !== before.text ? [{text, mentions, mode: before}] : []
-      const draft = before ? aside : {text, mentions}
-      const box = hasOwnText(mode) ? {text: mode.text!, mentions: mode.mentions ?? [], aside: draft} : {...draft, aside: NOTHING}
-      set(roomId, {...box, mode, waiting: [...written, ...waiting]})
+      const isForThis = (one: Draft) => isSameReply(one.mode!, mode)
+      const others = waiting.filter(one => !isForThis(one))
+      if (!hasOwnText(mode) && !hasOwnText(before)) set(roomId, {mode, waiting: others})
+      else {
+        const written = before && text.trim() && text !== before.text ? [{text, mentions, mode: before}] : []
+        const draft = before ? aside : {text, mentions}
+        const box = hasOwnText(mode) ? {text: mode.text!, mentions: mode.mentions ?? [], aside: draft} : {...draft, aside: NOTHING}
+        set(roomId, {...box, mode, waiting: [...written, ...others]})
+      }
+      // The last first, because each goes above what's there.
+      waiting.filter(isForThis).toReversed().forEach(one => restore(roomId, {body: one.text, mentions: one.mentions}, mode))
     },
     finish: roomId => {
       const now = get(roomId)
