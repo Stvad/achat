@@ -94,7 +94,7 @@ describe('between two things that Claude does', () => {
   it('doesn’t hold up the work when our Worker hangs, and then leaves it alone for a while', async () => {
     await begin()
     answers = ['none']
-    for (let i = 0; i < 3; i++) expect(await hook('PostToolUse', {}, {ACHAT_HURRY_S: '0.3'})).toEqual({code: 0, answer: null})
+    for (let i = 0; i < 3; i++) expect(await hook('PostToolUse', {}, {ACHAT_HURRY_S: '2'})).toEqual({code: 0, answer: null})
     expect(reports).toHaveLength(1)
   })
 

@@ -18,7 +18,7 @@ const usePushTest = () => useSyncExternalStore(listener => {
   return () => listeners.delete(listener)
 }, read)
 
-/** The test counts on this at every start (docs/roadmap.md). */
+/** The test counts on this at every start (docs/notification-test.md). */
 const check = () => {
   // Nothing to say if this fails, usually because the phone is offline: the next start repeats it.
   checkOnStart().then(adopt, () => {})

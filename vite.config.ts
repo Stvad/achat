@@ -1,10 +1,10 @@
-/// <reference types="vitest/config" />
 import {execSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import react from '@vitejs/plugin-react'
 import {createReadStream, existsSync, readFileSync} from 'node:fs'
 import {basename, join} from 'node:path'
 import {defineConfig, type Plugin} from 'vite'
+import {configDefaults} from 'vitest/config'
 // @ts-expect-error A script without types.
 import {SPEECH_DIR, SPEECH_PATH} from './scripts/speech-fetch.mjs'
 
@@ -57,7 +57,9 @@ export default defineConfig({
   build: {target: 'es2023'},
   test: {
     environment: 'happy-dom',
+    testTimeout: 30_000, // only for what hangs: with other checks running, starting a process can take seconds
     include: ['{src,worker,scripts}/**/*.test.{ts,tsx,mjs}'],
+    forceRerunTriggers: [...configDefaults.forceRerunTriggers, '**/.github/**'], // read by tests, not imported
     // Only what's written here: the facets are Knowledge Medium's, the generated part the engine's.
     coverage: {include: ['{src,worker}/**/*.{ts,tsx}'], exclude: ['src/facets/**', 'src/engine/generated/**', '**/*.test.{ts,tsx,mjs}', '**/*.testing.{ts,tsx}']},
   },

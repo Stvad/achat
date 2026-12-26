@@ -77,7 +77,7 @@ describe('asking', () => {
     expect(world.briefs[0]).toMatchObject({request: '@Claude do that', refers_to: ['Weekdays would be nice']})
     expect(world.briefs[1]).toMatchObject({
       request: '@Claude in bold', refers_to: ['@Claude do that'],
-      earlier_requests_in_this_thread: [{request: '@Claude do that', state: 'working', pull_request: null, written_later: []}],
+      earlier_requests_in_this_thread: [{request: '@Claude do that', state: 'working', pull_request: null, said_since: []}],
     })
   })
 

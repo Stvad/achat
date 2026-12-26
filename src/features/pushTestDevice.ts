@@ -1,4 +1,4 @@
-// This device's side of the notification delivery test (docs/roadmap.md, Notifications).
+// This device's side of the notification delivery test (docs/notification-test.md).
 // No UI framework, so it works under any interface.
 import {
   askPermission, exclusively, holdSubscription, newSubscription, pushManager, pushSupport, releaseSubscription,

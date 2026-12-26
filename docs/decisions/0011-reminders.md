@@ -48,6 +48,6 @@ It never hears of the room, the sender or the message. The service worker finds 
 
 ## To check on real phones
 
-- That it arrives with achat closed, and how late. An iPhone that loses its subscription silently (see the roadmap) also misses reminders. They still show when achat is opened.
+- That it arrives with achat closed, and how late. An iPhone that loses its subscription silently ([the notification test](../notification-test.md) looks for that) also misses reminders. They still show when achat is opened.
 - That tapping the notification leads to the message.
 - How an iPhone shows the empty date and time field.

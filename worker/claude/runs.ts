@@ -62,6 +62,11 @@ export const connectRuns = (db: Database) => {
     byId: (id: string) => first('SELECT * FROM claude_requests WHERE id = ?', id),
     byKey: (hash: string) => first('SELECT * FROM claude_requests WHERE key_hash = ?', hash),
     inThread: (thread: string) => all('SELECT * FROM claude_requests WHERE thread_id = ? ORDER BY created_at', thread),
+    /** The thread of the request that a message made, or added something to, though it was written elsewhere. */
+    threadBy: async (eventId: string) => (await first<{thread_id: string}>(
+      'SELECT thread_id FROM claude_runs WHERE event_id = ?1 OR id = (SELECT run_id FROM claude_follow_ups WHERE event_id = ?1)', eventId))?.thread_id ?? null,
+    /** Those that there are among these. */
+    among: (ids: string[]) => all('SELECT * FROM claude_requests WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)),
     /** Those that may still need something: an answer, or a pull request. */
     open: (now: number) => all(
       "SELECT * FROM claude_requests WHERE answered_at IS NULL OR (state = 'working' AND pull_number IS NULL AND created_at > ?)", now - 7 * DAY),
@@ -111,7 +116,15 @@ export const connectRuns = (db: Database) => {
       SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM claude_runs WHERE id = ?1 AND ended_at IS NULL AND stop_at IS NULL)
       ON CONFLICT (event_id) DO UPDATE SET run_id = run_id RETURNING id
     `, id, event, sender, text, others, at) !== null,
-    followUps: ({id}: Run) => all<FollowUp>('SELECT * FROM claude_follow_ups WHERE run_id = ? ORDER BY id', id),
+    keepWords: ({id}: Run, saidId: string, text: string, now: number) => run(
+      'INSERT INTO claude_said (run_id, said_id, text, said_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', id, saidId, text, now),
+    /** What was said between a session and whoever wrote to it, also what it no longer got. */
+    conversation: async ({id}: Run) => (await all<{who: 'they' | 'session'; text: string; refers_to: string; pictures: string}>(`
+      SELECT who, text, refers_to, pictures FROM (SELECT 'they' AS who, text, refers_to, written_at AS at,
+          (SELECT json_group_array(id) FROM claude_pictures WHERE event_id = f.event_id) AS pictures FROM claude_follow_ups f WHERE run_id = ?1
+        UNION ALL SELECT 'session', text, '[]', said_at, '[]' FROM claude_said WHERE run_id = ?1) ORDER BY at
+    `, id)).map(({who, text, refers_to: others, pictures}) =>
+      ({who, text, ...(others !== '[]' && {refers_to: JSON.parse(others) as string[]}), ...(pictures !== '[]' && {pictures: JSON.parse(pictures) as number[]})})),
     waiting: ({id}: Run) => all<FollowUp>('SELECT * FROM claude_follow_ups WHERE run_id = ? AND settled_at IS NULL ORDER BY id', id),
     /** The session has all up to `seen`. Returns those that are news. */
     taken: ({id}: Run, seen: number, now: number) => all<FollowUp>(
