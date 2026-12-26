@@ -23,7 +23,8 @@ beforeEach(async () => {
     reports.push(JSON.parse(body))
     const answer = answers.shift() ?? NOTHING
     if (answer === 'none') return // it hangs
-    response.writeHead(typeof answer === 'number' ? answer : 200).end(JSON.stringify(answer))
+    if (answer === 'late') await new Promise(done => setTimeout(done, 300))
+    response.writeHead(typeof answer === 'number' ? answer : 200).end(JSON.stringify(answer === 'late' ? NOTHING : answer))
   })
   await new Promise(done => server.listen(0, '127.0.0.1', done))
   url = `http://127.0.0.1:${server.address().port}`
@@ -35,7 +36,7 @@ afterEach(() => {
 })
 
 const run = (args, input, env = {}) => new Promise(done => {
-  const child = spawn('node', [resolve('scripts/cloud-hook.mjs'), ...args], {env: {...process.env, ACHAT_URL: url, ACHAT_STATE: join(folder, 'state'), ACHAT_PAUSE_MS: '10', ACHAT_WAIT_MS: '200', ...env}})
+  const child = spawn('node', [resolve('scripts/cloud-hook.mjs'), ...args], {env: {...process.env, ACHAT_URL: url, ACHAT_STATE: join(folder, 'state'), ACHAT_PAUSE_MS: '10', ACHAT_WAIT_MS: '60000', ...env}})
   let said = ''
   child.stdout.on('data', text => (said += text))
   child.on('close', code => done({code, answer: said ? JSON.parse(said) : null}))
@@ -141,8 +142,8 @@ describe('when Claude is done', () => {
 
   it('says them again until they get through, as the same ones', async () => {
     await begin()
-    answers = Array(7).fill(502)
-    await stop({}, {ACHAT_WAIT_MS: '2000'})
+    answers = [...Array(7).fill(502), {follow_ups: [followUp(1, 'the short one')], stop: false}]
+    await stop()
     const ids = reports.filter(({said}) => said).map(({said}) => said.id)
     expect(ids).toHaveLength(8)
     expect(new Set(ids).size).toBe(1)
@@ -150,11 +151,13 @@ describe('when Claude is done', () => {
 
   it('leaves after a while, unless something came in the last moment', async () => {
     await begin()
-    expect((await stop()).answer).toBeNull()
-    expect(reports.at(-1).state).toBe('leaving')
-    expect(reports.length).toBeGreaterThan(3)
-    answers = [NOTHING, {follow_ups: [followUp(1, 'wait!')], stop: false}]
-    expect((await stop({}, {})).answer).toMatchObject({decision: 'block'})
+    expect((await stop({}, {ACHAT_WAIT_MS: '200'})).answer).toBeNull()
+    // How many fit in there depends on how busy the machine is.
+    expect(reports.map(({state}) => state).join(' ')).toMatch(/^(listening )+leaving$/)
+    reports = []
+    answers = ['late', {follow_ups: [followUp(1, 'wait!')], stop: false}]
+    expect((await stop({}, {ACHAT_WAIT_MS: '200'})).answer).toMatchObject({decision: 'block'})
+    expect(reports[1].state).toBe('leaving')
   })
 
   it('goes on waiting when our Worker is away for a moment', async () => {
@@ -172,7 +175,7 @@ describe('when Claude is done', () => {
   it('gives up at once when its key is no longer good', async () => {
     await begin()
     answers = [NOTHING, 401]
-    expect((await stop({}, {ACHAT_WAIT_MS: '60000'})).answer).toBeNull()
+    expect((await stop({})).answer).toBeNull()
     expect(reports).toHaveLength(2)
   })
 
@@ -181,19 +184,20 @@ describe('when Claude is done', () => {
     const background_tasks = [{id: 'x', type: 'shell', command: 'pnpm dev'}]
     expect((await stop({background_tasks})).answer).toMatchObject({decision: 'block', reason: expect.stringContaining('weren’t posted')})
     expect(reports).toEqual([])
-    expect((await stop({background_tasks, stop_hook_active: true}, {ACHAT_WAIT_MS: '60000'})).answer).toBeNull()
+    expect((await stop({background_tasks, stop_hook_active: true})).answer).toBeNull()
     expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening', doing: 'Which one?'}])
   })
 
   it('posts no more than our Worker takes', async () => {
     await begin()
+    answers = [{follow_ups: [], stop: true}]
     await stop({last_assistant_message: 'x'.repeat(50_000)})
     expect(reports[0].said.text).toHaveLength(6000)
   })
 
   it('doesn’t wait while something in the background will wake it, nor call that an answer', async () => {
     await begin()
-    expect((await stop({background_tasks: [{id: 'x', type: 'subagent'}]}, {ACHAT_WAIT_MS: '60000'})).answer).toBeNull()
+    expect((await stop({background_tasks: [{id: 'x', type: 'subagent'}]})).answer).toBeNull()
     expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening', doing: 'Which one?'}])
   })
 })
