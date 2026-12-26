@@ -10,10 +10,8 @@ const INVISIBLE = /[^\P{C}\n\t]|[\u{FE00}-\u{FE0E}\u{E0100}-\u{E01EF}\u{115F}\u{
 /** The new words of a message, without the copy of an answered message that older clients put before them. */
 export const textOf = ({body, ...content}: Fields): string => {
   const text = typeof body === 'string' ? body.replace(INVISIBLE, '') : ''
-  return (isAnswer(content) ? text.replace(/^(> .*\n)+\n?/, '') : text).trim().slice(0, MAX_TEXT)
+  return ('m.in_reply_to' in fields(content['m.relates_to']) ? text.replace(/^(> .*\n)+\n?/, '') : text).trim().slice(0, MAX_TEXT)
 }
-
-const isAnswer = (content: Fields) => 'm.in_reply_to' in fields(content['m.relates_to'])
 
 const linksTo = (html: unknown, userId: string) => {
   const own = typeof html === 'string' ? html.replace(/<mx-reply>[^]*?(<\/mx-reply>|$)/gi, '') : '' // without the answered message
@@ -43,7 +41,7 @@ const isPlainAttribute = (tag: string, name: string, value: string) =>
 export const showsItsText = (content: Fields): boolean => {
   if (!('formatted_body' in content)) return true
   if (typeof content.formatted_body !== 'string') return false
-  const html = isAnswer(content) ? content.formatted_body.replace(/^\s*<mx-reply>[^]*?<\/mx-reply>/i, '') : content.formatted_body
+  const html = content.formatted_body.replace(/^\s*<mx-reply>[^]*?<\/mx-reply>/i, '') // no app shows that
   const links: string[] = []
   let isPlain = true
   const shown = html.replace(TAG, (_, _end, name: string, attributes: string) => {
