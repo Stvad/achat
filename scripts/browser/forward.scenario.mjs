@@ -25,6 +25,7 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
     const {content_uri: url} = await bob.uploadContent(bytes, {type: 'image/jpeg', name})
     await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.image', body: 'words of a friend', filename: name, url, info: {w: 800, h: 600, size: bytes.length, mimetype}, ...more})
   }
+  await bob.sendTextMessage(otherId, `a long message ${'that goes on '.repeat(10)}`)
   await send('lake.jpg', await drawn(page), 'image/jpeg')
   const panel = page.getByRole('region', {name: 'Forward to'})
   const staging = page.getByRole('dialog', {name: 'Send files'})
@@ -37,6 +38,7 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await menu.getByRole('button', {name: 'Forward', exact: true}).click()
   await panel.getByLabel('Find a conversation').waitFor()
   await shot('forward-to')
+  assert.deepEqual(await panel.locator('.room-name').evaluateAll(names => names.filter(name => name.scrollWidth > name.clientWidth).map(name => name.textContent)), [], 'a long preview may not push out the name')
   await panel.getByRole('button', {name: /Family/}).click()
   await staging.getByRole('img', {name: 'lake.jpg'}).waitFor()
   await shot('ready')
