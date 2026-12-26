@@ -7,8 +7,8 @@ export class ExtensionError extends Error {}
 export interface Guard {
   /** Its answer, or `otherwise` if it throws, or answers with something that `check` refuses. */
   ask<Answer>(act: () => unknown, check: (answer: unknown) => Answer, otherwise: () => Answer): Answer
-  /** Rejects with an `ExtensionError` if it doesn't work. */
-  act(act: () => unknown): Promise<unknown>
+  /** Rejects with an `ExtensionError` if it doesn't work. `byPerson` where they asked for it, so that it may send. */
+  act(act: () => unknown, byPerson: boolean): Promise<unknown>
   component<Props extends object>(Component: ComponentType<Props>): ComponentType<Props>
   /** What it's called with: only what it may have. */
   limit(given: readonly unknown[]): unknown[]
@@ -69,7 +69,7 @@ export const asks = <Given extends unknown[], Answer>(answer: Check<Answer>, oth
 /** A function that does something because the person wants it. They see it when it fails. */
 export const acts: Check<(...given: never[]) => Promise<void>> = (value, guard) => {
   const act = code(value, guard)
-  return async (...given) => void await guard.act(() => act(...guard.limit(given)))
+  return async (...given) => void await guard.act(() => act(...guard.limit(given)), true)
 }
 const LONGEST_FIND_MS = 5000
 /** A function that finds something out and may take a moment. */
@@ -79,7 +79,7 @@ export const finds = <Given extends unknown[], Answer>(answer: Check<Answer>): C
     let timer: ReturnType<typeof setTimeout> | undefined
     const tooLate = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new ExtensionError('That took too long.')), LONGEST_FIND_MS) })
     try {
-      return answer(await Promise.race([guard.act(() => find(...guard.limit(given))), tooLate]), guard)
+      return answer(await Promise.race([guard.act(() => find(...guard.limit(given)), false), tooLate]), guard)
     } finally {
       clearTimeout(timer)
     }

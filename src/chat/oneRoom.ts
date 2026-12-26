@@ -50,5 +50,16 @@ export const onlyRoom = (chat: ChatApi, roomId: string): RoomChat => {
   return only
 }
 
+/** The same, but what others would see happens only if `check` doesn't throw. */
+export const onlyByTap = <Chat extends ChatApi | RoomChat>(chat: Chat, check: () => void): Chat => {
+  const checked = <Given extends unknown[], Answer>(act: (...given: Given) => Promise<Answer>) => async (...given: Given) => {
+    check()
+    return act(...given)
+  }
+  const limited: Chat = {...chat, sendText: checked(chat.sendText), reactions: {...chat.reactions, toggle: checked(chat.reactions.toggle)}}
+  wholes.set(limited, wholeOf(chat))
+  return limited
+}
+
 /** For achat's own code that an extension calls with what it got. */
 export const wholeOf = (chat: ChatApi | RoomChat): ChatApi => wholes.get(chat) ?? chat as ChatApi

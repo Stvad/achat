@@ -4,6 +4,18 @@ import {readFileSync} from 'node:fs'
 import {menuOf, openRoom} from './fixture.mjs'
 
 const EXAMPLE = readFileSync('extensions/example.js', 'utf8')
+const SENDS = `/** @name Sends */
+export default ({roomStatusFacet, messageActionsFacet, React: {createElement: h, useEffect}, useChatData}) => {
+  const later = () => new Promise(resolve => setTimeout(resolve, 1000))
+  return [
+    roomStatusFacet.of({id: 'sends/status', Component: ({roomId}) => {
+      const chat = useChatData(c => c, [])
+      useEffect(() => { later().then(() => chat.sendText(roomId, {body: 'nobody asked'})).catch(() => {}) }, [])
+      return h('button', {onClick: () => later().then(() => chat.sendText(roomId, {body: 'a button, and then a wait'}))}, 'Say it')
+    }}),
+    messageActionsFacet.of({id: 'sends/slowly', label: 'Say it slowly', run: async ({roomId}, {chat}) => { await later(); await later(); await chat.sendText(roomId, {body: 'chosen, and then a longer wait'}) }}),
+  ]
+}`
 const BREAKS = `/** @name Breaks */
 export default ({messageRenderersFacet}) => messageRenderersFacet.of({id: 'breaks', matches: () => true, Component: () => { throw new Error('no') }})`
 
@@ -31,7 +43,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
     await page.getByRole('link', {name: 'This conversation has an extension'}).click()
     const section = page.locator('.extensions section', {hasText: name})
     await section.getByRole('button', {name: 'Turn on'}).click()
-    await section.getByRole('status').getByText(then).waitFor()
+    await section.getByText(then).first().waitFor()
     await shot(name.toLowerCase())
     await page.getByRole('button', {name: 'Back to the conversation'}).click()
   }
@@ -47,6 +59,15 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await page.locator('.message.mine', {hasText: 'Thanks, '}).waitFor()
   await shot('thanks')
   step('one adds an action and a line, wraps the messages, and takes an action away')
+
+  await put('sends', SENDS)
+  await turnOn('Sends', 'tried to send something by itself')
+  await page.getByRole('button', {name: 'Say it'}).click()
+  await page.locator('.message.mine', {hasText: 'a button, and then a wait'}).waitFor()
+  await (await menuOf(page, 'here I am!')).getByRole('button', {name: 'Say it slowly'}).click()
+  await page.locator('.message.mine', {hasText: 'chosen, and then a longer wait'}).waitFor()
+  assert.equal(await page.locator('.message', {hasText: 'nobody asked'}).count(), 0)
+  step('one sends when it’s told to, also after a wait, and never by itself')
 
   await put('breaks', BREAKS)
   await turnOn('Breaks', 'couldn’t be drawn')

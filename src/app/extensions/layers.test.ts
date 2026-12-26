@@ -5,7 +5,7 @@ import {createGuard} from './guard'
 import {createLayers, type Change, type Reach} from './layers'
 
 const [ROOM, OTHER] = ['!a:x', '!b:x']
-const plain = createGuard({onlyIn: null, watched: act => act(), onSlow: () => {}, onBroken: () => {}})
+const plain = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
 const action = (id: string, label = id): MessageAction => ({id, label, run: () => {}})
 const own = [
   messageActionsFacet.of(action('copy')),
@@ -91,7 +91,7 @@ it('changes one only once, so that what’s on the screen stays there when anoth
 it('guards what a change brings, but not what it leaves as it was', async () => {
   const run = vi.fn()
   const watched = vi.fn(act => act() as never)
-  const guard = createGuard({onlyIn: null, watched, onSlow: () => {}, onBroken: () => {}})
+  const guard = createGuard({onlyIn: null, watched, tell: () => {}, onSlow: () => {}, onBroken: () => {}})
   const layers = createLayers(resolveFacetRuntimeSync([messageActionsFacet.of({...action('copy'), run})]))
   layers.set('one', theirs, {contributions: [], changes: [change('copy', relabel('Copy it'), guard)]})
   expect(layers.read(messageActionsFacet, ROOM)[0].run).toBe(run)
@@ -105,7 +105,7 @@ it('guards what a change brings, but not what it leaves as it was', async () => 
 
 it('notes an extension once when its code gets to its own through achat’s', () => {
   const watched = vi.fn(act => act() as never)
-  const guard = createGuard({onlyIn: null, watched, onSlow: () => {}, onBroken: () => {}})
+  const guard = createGuard({onlyIn: null, watched, tell: () => {}, onSlow: () => {}, onBroken: () => {}})
   const inner = () => guard.ask(() => 'inner', String, () => 'none')
   expect(guard.ask(inner, String, () => 'none')).toBe('inner')
   expect(watched).toHaveBeenCalledOnce()
