@@ -255,17 +255,55 @@ export const look = async (desk: Desk, number: number, options?: Parameters<type
   await desk.proposals.looked(number)
 }
 
-/** Someone put a ✅ on `target`. It counts only on a result that asked for one, and for that commit. */
+/** What to tell somebody who put a ✅ on a message that can't be approved. Null if there's nothing to say,
+ *  because it has just been merged, by the same ✅ perhaps, and Claude has said so. */
+const whatInstead = async ({settings, runs, proposals}: Desk, message: MatrixEvent, sentAt: number): Promise<string | null> => {
+  const thread = threadOf(message)
+  // Outside of threads, all that Claude writes is about one pull request, and has its link.
+  const [, linked] = thread === message.id ? /\/pull\/(\d+)\b/.exec(String(message.content.body)) ?? [] : []
+  const number = linked ? Number(linked) : (await runs.inThread(thread)).findLast(run => run.pull_number !== null)?.pull_number
+  const proposal = number ? await proposals.byNumber(number) : await proposals.byMessage(thread)
+  if (!proposal) return 'There’s nothing to merge here yet. When there is, I’ll post a message that asks for a ✅.'
+  const {state, reported, merged_at: mergedAt, message_id: latest} = proposal
+  if (state === 'merged') return (mergedAt ?? 0) < sentAt ? 'It’s merged already.' : null
+  if (state === 'closed') return 'Its pull request was closed without merging, so there’s nothing to merge.'
+  if (reported?.endsWith('-passed'))
+    return latest ? `Please put it on the latest message about this one: https://matrix.to/#/${settings.room}/${latest}` : 'Please put it on the latest message in this thread that begins with “Ready, and the checks passed”.'
+  if (reported?.endsWith('-look')) return `A ✅ can’t merge it. Somebody has to read it and merge it from the owner’s computer: ${linkTo(proposal.number)}`
+  if (reported?.endsWith(GAVE_UP)) return 'It can’t go in as it is, and sessions couldn’t put that right. Write “@Claude …” here with what to do.'
+  return 'Its result isn’t there yet. I’ll post a message that asks for a ✅ when its checks have passed.'
+}
+
+/** Someone put a ✅ on `target`. It counts only on a result that asked for one, and for that commit.
+ *  Whoever may approve gets an answer, whatever comes of it. */
 export const approve = async (desk: Desk, reaction: MatrixEvent, target: string): Promise<void> => {
-  const {settings, github, matrix, runs, proposals} = desk
+  const {settings, matrix, proposals} = desk
   const message = await matrix.event(target)
   if (message?.sender !== settings.claude) return
   const result = fields(message.content[RESULT]) as Partial<Result>
-  if (result.outcome !== 'passed' || !result.pull || !result.sha) return
-  const known = await proposals.byNumber(result.pull)
-  if (known?.state === 'merged') return
-  const reply = async (text: string): Promise<void> => void await say(desk, threadOf(message), `approval-${reaction.id}`, text, [reaction.sender])
-  if (!mayApprove(settings.people.get(reaction.sender))) return reply('Thanks! Only an admin’s ✅ merges it, though.')
+  const isResult = result.outcome === 'passed' && result.pull !== undefined && result.sha !== undefined
+  const known = result.pull === undefined ? null : await proposals.byNumber(result.pull)
+  const reply = async (text: string, occasion = 'approval'): Promise<void> => void await say(desk, threadOf(message), `${occasion}-${reaction.id}`, text, [reaction.sender])
+  if (!mayApprove(settings.people.get(reaction.sender))) return isResult && known?.state !== 'merged' ? reply('Thanks! Only an admin’s ✅ merges it, though.') : undefined
+  if (!isResult || known?.state === 'merged' || known?.state === 'closed') {
+    const instead = await whatInstead(desk, message, reaction.sentAt)
+    return instead === null ? undefined : reply(instead)
+  }
+
+  // At once, because the rest takes a while.
+  await matrix.react(`claude-approving-${reaction.id}`, target, '👀').catch(() => {})
+  try {
+    await mergeIfApproved(desk, message, result as Result, known, reply)
+  } catch (error) {
+    // The homeserver pushes it again, and at last `pushed` says that it didn't work.
+    await reply('I’ve seen your ✅, but something I need isn’t ready. I’ll keep trying for five minutes.', 'approval-later').catch(() => {})
+    throw error
+  }
+}
+
+/** `known`: what we had noted about the pull request. */
+const mergeIfApproved = async (desk: Desk, message: MatrixEvent, result: Result, known: Proposal | null, reply: (text: string) => Promise<void>): Promise<void> => {
+  const {github, runs, proposals} = desk
 
   const latest = known?.run_id ? (await runs.byId(known.run_id))?.pull_number ?? 0 : 0
   const replaced = 'There’s a newer pull request for this, so I didn’t merge that one.'

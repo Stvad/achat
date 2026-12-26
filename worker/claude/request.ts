@@ -118,9 +118,12 @@ export const parseRequest = ({id, type, content}: MatrixEvent, claude: string): 
   }
 }
 
-/** The message that a ✅ was put on. */
+// Pickers offer several, and nobody means to say something else with another one. Not 👍: that's also "seen".
+const CHECK_MARK = /^[✅✔☑][\uFE0E\uFE0F]?$/u
+
+/** The message that a ✅ was put on, or another check mark. */
 export const parseApproval = ({type, content}: MatrixEvent): string | null => {
   const {rel_type: relation, event_id: related, key} = fields(content['m.relates_to'])
-  const isCheckMark = typeof key === 'string' && key.replace('\uFE0F', '') === '✅'
+  const isCheckMark = typeof key === 'string' && CHECK_MARK.test(key)
   return type === 'm.reaction' && relation === 'm.annotation' && isCheckMark && typeof related === 'string' ? related : null
 }

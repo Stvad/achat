@@ -164,6 +164,12 @@ describe('giving up', () => {
     expect(since().filter(({body}) => body.includes('looked into.'))).toHaveLength(3)
   })
 
+  it('is what a ✅ hears about, too', async () => {
+    await fail(4)
+    await world.react(OWNER, world.last().id)
+    expect(world.last().body).toContain('can’t go in as it is')
+  })
+
   it('is taken back when a person says what to do', async () => {
     await fail(4)
     await write('just drop the test')
