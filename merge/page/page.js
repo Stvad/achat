@@ -59,21 +59,23 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 const showPull = async number => {
   let [seen, openedAt] = [null, 0]
-  /** False if there's something new to read. */
+  const isShown = view => JSON.stringify(view) === JSON.stringify(seen?.view)
   const load = async () => {
     const {challenge, ...view} = await call('open', {pull: number})
     openedAt = Date.now()
-    const isSame = JSON.stringify(view) === JSON.stringify(seen?.view)
+    const isNew = !isShown(view)
     seen = {view, challenge}
-    if (!isSame) draw(view)
-    return isSame
+    if (isNew) draw(view)
   }
   const merge = async () => {
+    // Compared with this after each wait, because the page can load anew by itself at the same time.
+    const {view: read} = seen
     // What there is to sign lasts five minutes. If the change is still the same, there's nothing new to read.
-    if (Date.now() - openedAt > 4 * MINUTE && !await load()) return say(CHANGED)
+    if (Date.now() - openedAt > 4 * MINUTE) await load()
+    if (!isShown(read)) return say(CHANGED)
     const problem = await sign(seen.challenge).then(() => null, error => error.message)
-    const isSame = await load().catch(() => true)
-    say(problem === null ? 'Merged. The chat says when it’s live.' : isSame ? problem : `${problem} ${CHANGED}`)
+    await load().catch(() => {})
+    say(problem === null ? 'Merged. The chat says when it’s live.' : isShown(read) ? problem : `${problem} ${CHANGED}`)
   }
   const draw = ({state, change}) => {
     // Up to the commit that gets merged, whatever is pushed meanwhile.
@@ -97,7 +99,8 @@ const showPull = async number => {
   await load()
   // It may have been in the background for a day.
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && Date.now() - openedAt > MINUTE) load().then(isSame => isSame || say(CHANGED), () => {})
+    const {view: read} = seen
+    if (document.visibilityState === 'visible' && Date.now() - openedAt > MINUTE) load().then(() => isShown(read) || say(CHANGED), () => {})
   })
 }
 

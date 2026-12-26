@@ -126,6 +126,18 @@ const run = async () => {
   await phone.tab.locator('#said').evaluate(element => { element.textContent = '' })
   await phone.tab.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   await phone.reads('It has changed since you opened this.')
+  // Coming back to the page and pressing at once: both load it anew, and the first hides the change from the second.
+  world.change = {...world.change, commit: 'ddd', version: 'four'}
+  world.late += 6 * 60_000
+  await phone.tab.clock.fastForward(6 * 60_000)
+  await phone.tab.locator('#said').evaluate(element => { element.textContent = '' })
+  await phone.tab.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    document.querySelector('button').click()
+  })
+  await phone.reads('It has changed since you opened this.')
+  await phone.tab.waitForLoadState('networkidle')
+  assert.deepEqual(world.merged, [])
   world.change = {...world.change, commit: 'bbb', version: 'two'}
   world.problem = 'So I didn’t.'
   await phone.press('Merge #7')
