@@ -1,6 +1,5 @@
 // Starts the work somewhere. The one implementation so far is a Claude Code cloud session on the
 // owner's subscription; Managed Agents will be the second (docs/decisions/0007-changing-achat-by-asking.md).
-import type {Role} from './settings'
 
 export type Start =
   | {started: true; sessionUrl: string}
@@ -10,7 +9,6 @@ export type Start =
   | {started: 'unknown'}
 
 export interface Builder {
-  worksFor(role: Role): boolean
   start(brief: string): Promise<Start>
 }
 
@@ -19,8 +17,6 @@ const TIMEOUT = 30_000
 /** `url` and `token` belong to the API trigger of one scheduled task (https://code.claude.com/docs/en/routines).
  *  It has no idempotency key: every call that gets through starts another session. */
 export const cloudSessions = (url: string, token: string): Builder => ({
-  // Anthropic doesn't allow running other people's requests on a personal plan.
-  worksFor: role => role === 'owner',
   start: async brief => {
     const response = await fetch(url, {
       method: 'POST',

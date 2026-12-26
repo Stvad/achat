@@ -2,13 +2,14 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
-import {createWorld, OWNER, type World} from './world.testing'
+import {createWorld, OWNER, PNG, type World} from './world.testing'
 
 // Messages, calls of the session, and failures of the network, in any order. What the owner writes
 // for a session reaches it, or they hear that it didn't.
 
 const MINUTE = 60 * 1000
-interface Reply {follow_ups: {id: number; text: string}[]; stop: boolean}
+interface Reply {follow_ups: {id: number; text: string; pictures?: number[]}[]; stop: boolean}
+const isPicture = (text: string) => /[02468]\.$/.test(text)
 const step = fc.record({
   act: fc.constantFrom('write', 'write', 'ask', 'call', 'call', 'call', 'answerLost', 'leave', 'stop', 'wait', 'hourly', 'homeserverFails'),
   minutes: fc.nat(25),
@@ -20,6 +21,7 @@ fuzz('loses nothing without a word, and does nothing twice', 150, fc.asyncProper
   const world: World = createWorld({dailyLimit: 100})
   vi.stubGlobal('fetch', world.fakeFetch)
   try {
+    world.media = new Proxy({}, {has: () => true, get: () => PNG})
     const {id: thread} = await world.write(OWNER, '@Claude show the weekday')
     const got: string[] = []
     let seen = 0
@@ -29,7 +31,9 @@ fuzz('loses nothing without a word, and does nothing twice', 150, fc.asyncProper
       const reply = await world.session({seen, ...report}) as Reply | number
       expect(world.briefs).toHaveLength(session)
       if (!arrives || typeof reply === 'number') return
-      for (const {id, text} of reply.follow_ups) {
+      for (const {id, text, pictures = []} of reply.follow_ups) {
+        expect(pictures).toHaveLength(isPicture(text) ? 1 : 0)
+        for (const picture of pictures) expect((await world.picture(picture)).status).toBe(200)
         expect(id).toBeGreaterThan(seen)
         seen = id
         got.push(text)
@@ -41,7 +45,7 @@ fuzz('loses nothing without a word, and does nothing twice', 150, fc.asyncProper
     let stoppedAt = -1
     const write = async (text: string) => {
       const briefs = world.briefs.length
-      const {id, status} = await world.write(OWNER, text, {'m.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}}})
+      const {id, status} = await world.write(OWNER, text, {...(isPicture(text) && {msgtype: 'm.image', filename: 'a.png', url: `mxc://x/${briefs}`}), 'm.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}}})
       // The homeserver tries until we take it.
       for (let last = status; last !== 200;) last = await world.push(id)
       if (world.briefs.length > briefs) [seen, isGone] = [0, false] // the new session counts anew
@@ -67,7 +71,7 @@ fuzz('loses nothing without a word, and does nothing twice', 150, fc.asyncProper
     expect(new Set(got).size).toBe(got.length)
     for (const [i, {text, wasThere}] of written.entries()) {
       const isAsked = world.briefs.some(({request}) => request === text)
-      const isTold = world.bodies().some(body => body.includes(`“${text}” didn’t reach`) || body.includes('has just ended'))
+      const isTold = world.bodies().some(body => body.includes(`“${text}” didn’t reach`) || body.includes('so nobody has read that'))
       if (!(got.includes(text) || isAsked || isTold || i < stoppedAt)) expect([text, wasThere]).toEqual([text, false])
       if (isAsked) expect(got).not.toContain(text)
       if (text.startsWith('@Claude') && !wasThere) expect(isAsked).toBe(true)

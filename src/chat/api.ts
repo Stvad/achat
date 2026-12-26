@@ -119,6 +119,13 @@ export interface ThreadSummary {
   unread: number
   /** Something you wrote there didn't send. */
   failed: boolean
+  /** Who wrote there, the latest first. Empty where only the server has told of the thread, which doesn't say. */
+  people: readonly Pick<Person, 'id' | 'name' | 'picture'>[]
+  /** The last message there, its words cut short. Null in the same case. */
+  last: ThreadEnd | null
+}
+export interface ThreadEnd extends Pick<Message, 'senderName' | 'mine' | 'kind' | 'body' | 'caption' | 'trustIssue'> {
+  voice: boolean
 }
 
 export interface Message {
@@ -348,6 +355,9 @@ export interface ChatApi {
     set(message: Message, at: number): Promise<void>
     move(id: string, at: number): Promise<void>
     remove(id: string): Promise<void>
+    /** Gives up a list that this device can't read, so that there can be a new one. Only once it's sure
+     *  that this device has the account's keys: then nobody can read it. */
+    dropUnreadable(): Promise<void>
   }
   /** Changes to messages already sent (src/chat/changes.ts). */
   changes: {

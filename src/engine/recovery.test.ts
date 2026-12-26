@@ -1,20 +1,286 @@
-import {expect, it} from 'vitest'
+import {afterEach, describe, expect, it, vi} from 'vitest'
+import {Account, type Turn} from './account.testing'
 import type {EncryptionStatusView} from './generated/protocol'
-import {toEncryptionStatus} from './recovery'
+import {confirmKeySaved, createRecoveryKey, finishStartingOver, replaceRecoveryKey, startOver, toEncryptionStatus, unlockWithRecoveryKey, WrongPassword} from './recovery'
+import {isKeyUnsaved, noteUnsavedKey} from './unsavedKey'
 
-const status = (over: Partial<EncryptionStatusView>) =>
-  toEncryptionStatus({verification: 'verified', recovery: 'enabled', backup_unlocked: true, ...over} as EncryptionStatusView)
-
-it('is ready only when the device is verified and can read the backup', () => {
-  expect(status({})).toBe('ready')
-  expect(status({backup_unlocked: false, recovery: 'incomplete'})).toBe('locked')
-  expect(status({verification: 'unverified'})).toBe('locked')
+const ME = '@me:x'
+afterEach(() => {
+  localStorage.clear()
+  vi.unstubAllGlobals()
 })
 
-it('tells an account without recovery from one it doesn’t know about yet', () => {
-  expect(status({verification: 'unverified', recovery: 'disabled'})).toBe('no-recovery')
-  // The engine makes a backup by itself then, whose key exists only on this device.
-  expect(status({recovery: 'disabled'})).toBe('no-recovery')
-  expect(status({verification: 'unknown'})).toBeNull()
-  expect(status({verification: 'unverified', recovery: 'unknown'})).toBeNull()
+const newAccount = () => {
+  const account = new Account()
+  vi.stubGlobal('fetch', account.fetch)
+  return account
+}
+/** One that another app set up, and this device unlocked. */
+const completeAccount = async () => {
+  const account = newAccount()
+  const key = await account.setUpElsewhere()
+  const device = account.device()
+  await unlockWithRecoveryKey(device.me.engine, key)
+  device.calls.length = 0
+  return {account, key, ...device}
+}
+
+const status = (over: Partial<EncryptionStatusView>) =>
+  toEncryptionStatus({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true, ...over} as EncryptionStatusView)
+
+describe('what the engine’s status means', () => {
+  it('is ready only when the device is verified and can read the backup', () => {
+    expect(status({})).toBe('ready')
+    expect(status({backup_unlocked: false, recovery: 'incomplete'})).toBe('locked')
+    expect(status({verification: 'unverified'})).toBe('locked')
+  })
+
+  it('tells an account without keys from one whose keys are elsewhere', () => {
+    expect(status({verification: 'unknown', recovery: 'disabled', cross_signing_ready: false})).toBe('new')
+    expect(status({recovery: 'disabled'})).toBe('unfinished')
+    expect(status({verification: 'unverified', recovery: 'disabled', cross_signing_ready: false})).toBe('stranded')
+    expect(status({recovery: 'disabled', cross_signing_ready: false})).toBe('stranded')
+  })
+
+  it('says nothing until the engine knows', () => {
+    expect(status({verification: 'unknown'})).toBeNull()
+    expect(status({verification: 'unverified', recovery: 'unknown'})).toBeNull()
+    expect(status({verification: 'unknown', recovery: 'unknown'})).toBeNull()
+  })
+})
+
+/** Fails at one call: before the server did it, or only its answer is lost. */
+const failingAt = (at: string): Turn => async call => {
+  if (call === at) throw new Error('no connection')
+}
+const everything = ({identity, backup, current}: Account) => ({identity, backup, current})
+const changes = (calls: string[]) => calls.filter(call => !call.startsWith('see'))
+
+describe('a new recovery key for a new account', () => {
+  it('opens the account, and counts as unsaved until they show that they have it', async () => {
+    const account = newAccount()
+    const {me} = account.device()
+    const key = await createRecoveryKey(me)
+    expect(account.opens(key)).toBe(true)
+    expect(isKeyUnsaved(ME)).toBe(true)
+    await confirmKeySaved(me, key)
+    expect(isKeyUnsaved(ME)).toBe(false)
+  })
+
+  it('is noted as unsaved before there is one, because the app can close at any moment', async () => {
+    const {me} = newAccount().device(async call => { if (call === 'upload the identity') expect(isKeyUnsaved(ME)).toBe(true) })
+    await createRecoveryKey(me)
+    expect.assertions(1)
+  })
+
+  it.each([['an identity', {identity: {}}], ['a backup', {backup: {}}], ['a recovery key', {current: 'id'}]])(
+    'is never made for an account that has %s, even where the server would allow it', async (_, has) => {
+      const account = Object.assign(newAccount(), {replaceable: true}, has)
+      const before = everything(account)
+      const {me, calls} = account.device()
+      await expect(createRecoveryKey(me)).rejects.toThrow('already has encryption keys')
+      expect(everything(account)).toEqual(before)
+      expect(changes(calls)).toEqual([])
+      expect(isKeyUnsaved(ME)).toBe(false)
+    })
+
+  it('is never made where there is one already, even on a device that has everything', async () => {
+    const {account, key, me, calls} = await completeAccount()
+    await expect(createRecoveryKey(me)).rejects.toThrow('already has encryption keys')
+    expect([account.opens(key), changes(calls)]).toEqual([true, []])
+  })
+
+  it.each(['see identity', 'see backup', 'see recovery key'])('is never made when the server can’t be asked (%s)', async call => {
+    const account = newAccount()
+    const {me, calls} = account.device(failingAt(call))
+    await expect(createRecoveryKey(me)).rejects.toThrow('no connection')
+    expect(changes(calls)).toEqual([])
+  })
+
+  it.each([
+    ['an error', new Response('{}', {status: 500})],
+    ['nothing', Response.json({})],
+    ['no word about this device', Response.json({device_keys: {'@me:x': {}}, failures: {}})],
+    ['something else', Response.json(null)],
+  ])('is never made when the server answers with %s', async (_, response) => {
+    const {me, calls} = newAccount().device()
+    vi.stubGlobal('fetch', async () => response)
+    await expect(createRecoveryKey(me)).rejects.toThrow('didn’t say what your account has')
+    expect(changes(calls)).toEqual([])
+  })
+
+  it('leaves the keys alone that another device made since we looked', async () => {
+    const account = newAccount()
+    const {me} = account.device(async call => { if (call === 'upload the identity') await account.setUpElsewhere() })
+    await expect(createRecoveryKey(me)).rejects.toThrow('already has encryption keys')
+    expect(account.current).toBe('id1')
+    await expect(finishStartingOver(me, 'right')).rejects.toThrow('unavailable') // nothing is left waiting
+  })
+
+  it.each(['delete the backups', 'look for a backup', 'create the backup', 'store', 'switch the recovery key'])('can be finished on this device when it stopped at: %s', async call => {
+    const account = newAccount()
+    let turn = failingAt(call)
+    const {me} = account.device(name => turn(name))
+    await expect(createRecoveryKey(me)).rejects.toThrow('no connection')
+    const {identity} = account
+    turn = async () => {}
+    expect(account.opens(await createRecoveryKey(me))).toBe(true)
+    expect(account.identity).toBe(identity)
+  })
+})
+
+describe('a key counts as saved only if it opens the account now', () => {
+  it('not when another device took over the account at the same moment', async () => {
+    const account = newAccount()
+    const {me} = account.device()
+    const key = await createRecoveryKey(me)
+    await account.setUpElsewhere()
+    await expect(confirmKeySaved(me, key)).rejects.toThrow('doesn’t open')
+    expect(isKeyUnsaved(ME)).toBe(true)
+  })
+
+  it('not when another device made a newer one meanwhile', async () => {
+    const {account, me} = await completeAccount()
+    const key = await replaceRecoveryKey(me)
+    const newer = await account.replaceKeyElsewhere()
+    await expect(confirmKeySaved(me, key)).rejects.toThrow('doesn’t open')
+    await confirmKeySaved(me, newer)
+  })
+
+  it.each(['identity', 'backup'] as const)('not when only the %s was replaced elsewhere, which this device hasn’t heard', async part => {
+    const {account, me} = await completeAccount()
+    const key = await replaceRecoveryKey(me)
+    account[part] = {}
+    await expect(confirmKeySaved(me, key)).rejects.toThrow('doesn’t open')
+  })
+
+  it.each(['identity', 'backup'] as const)('not when the account doesn’t keep the %s for it', async kind => {
+    const {account, me} = await completeAccount()
+    const key = await replaceRecoveryKey(me)
+    account.secrets[kind] = {} // as when two devices write it at once
+    await expect(confirmKeySaved(me, key)).rejects.toThrow('doesn’t open')
+  })
+
+  it('not when that can’t be told', async () => {
+    const account = newAccount()
+    let turn: Turn = async () => {}
+    const {me} = account.device(call => turn(call))
+    const key = await createRecoveryKey(me)
+    turn = failingAt('see secrets')
+    await expect(confirmKeySaved(me, key)).rejects.toThrow('no connection')
+    expect(isKeyUnsaved(ME)).toBe(true)
+  })
+})
+
+describe('replacing the recovery key', () => {
+  it('keeps the account’s keys', async () => {
+    const {account, key: old, me} = await completeAccount()
+    const {identity, backup} = account
+    const key = await replaceRecoveryKey(me)
+    expect([account.identity, account.backup]).toEqual([identity, backup])
+    expect([account.opens(key), account.opens(old)]).toEqual([true, false])
+    expect(isKeyUnsaved(ME)).toBe(true)
+  })
+
+  it('needs a device that has all of them', async () => {
+    const {account} = await completeAccount()
+    const {me, calls} = account.device()
+    await expect(replaceRecoveryKey(me)).rejects.toThrow('doesn’t have all')
+    expect(changes(calls)).toEqual([])
+  })
+
+  it.each(['identity', 'backup'] as const)('refuses on a device that hasn’t heard that another replaced the %s', async part => {
+    const {account, me, calls} = await completeAccount()
+    account[part] = {}
+    await expect(replaceRecoveryKey(me)).rejects.toThrow('doesn’t have all')
+    expect(changes(calls)).toEqual([])
+  })
+
+  it.each([{verification: 'unverified'}, {cross_signing_ready: false}])('refuses on a device that holds only part of the identity: %o', async part => {
+    const {me, calls} = await completeAccount()
+    const {encryption} = me.engine.rpc
+    const status = await encryption.status()
+    Object.assign(encryption, {status: async () => ({...status, ...part})})
+    await expect(replaceRecoveryKey(me)).rejects.toThrow('doesn’t have all')
+    expect(changes(calls)).toEqual([])
+  })
+
+  it('makes no key for a backup that another app deleted, but a new one after a restart', async () => {
+    const {account, me, calls, restart} = await completeAccount()
+    ;[account.backup, account.current] = [null, null]
+    await expect(createRecoveryKey(me)).rejects.toThrow('open it again')
+    expect(changes(calls)).toEqual(['set the mark'])
+    restart()
+    expect(account.opens(await createRecoveryKey(me))).toBe(true)
+    expect(account.backupOff).toBe(false)
+  })
+})
+
+it('forgets that a key wasn’t saved once they unlock with one, but not after a wrong one', async () => {
+  const {account, key, me} = await completeAccount()
+  noteUnsavedKey(ME)
+  await expect(unlockWithRecoveryKey(me.engine, 'wrong')).rejects.toThrow('doesn’t match')
+  expect(isKeyUnsaved(ME)).toBe(true)
+  await unlockWithRecoveryKey(account.device().me.engine, ` ${key} `)
+  expect(isKeyUnsaved(ME)).toBe(false)
+})
+
+it('keeps the note about an unsaved key to the person it’s about', () => {
+  noteUnsavedKey('@you:x')
+  expect(isKeyUnsaved(ME)).toBe(false)
+})
+
+describe('starting over', () => {
+  it('changes nothing until the server accepted the password', async () => {
+    const {account} = await completeAccount()
+    const before = everything(account)
+    const {me} = account.device()
+    expect(await startOver(me)).toEqual({step: 'password'})
+    expect(isKeyUnsaved(ME)).toBe(true)
+    await expect(finishStartingOver(me, 'wrong')).rejects.toBeInstanceOf(WrongPassword)
+    expect(everything(account)).toEqual(before)
+    expect(account.opens(await finishStartingOver(me, 'right'))).toBe(true)
+  })
+
+  it('deletes nothing where everything is still on this device', async () => {
+    const {account, me} = await completeAccount()
+    const {identity, backup} = account
+    account.replaceable = true
+    const outcome = await startOver(me)
+    expect(outcome.step === 'done' && account.opens(outcome.recovery_key)).toBe(true)
+    expect([account.identity, account.backup]).toEqual([identity, backup])
+  })
+
+  it('gets out of a set-up whose answer never arrived', async () => {
+    const account = newAccount()
+    let turn = failingAt('upload the identity answered')
+    const {me} = account.device(call => turn(call))
+    await expect(createRecoveryKey(me)).rejects.toThrow('no connection')
+    turn = async () => {}
+    await expect(createRecoveryKey(me)).rejects.toThrow('already has')
+    await startOver(me)
+    expect(account.opens(await finishStartingOver(me, 'right'))).toBe(true)
+  })
+
+  it.each(['delete the backups answered', 'create the backup', 'switch the recovery key'])('goes on when tried again after it stopped at: %s', async call => {
+    const {account} = await completeAccount()
+    let turn: Turn = async () => {}
+    const {me} = account.device(name => turn(name))
+    await startOver(me)
+    turn = failingAt(call)
+    await expect(finishStartingOver(me, 'right')).rejects.toThrow('no connection')
+    turn = async () => {}
+    const {identity} = account
+    const outcome = await startOver(me)
+    expect(outcome.step === 'done' && account.opens(outcome.recovery_key)).toBe(true)
+    expect(account.identity).toBe(identity)
+  })
+
+  it.each(['javascript:alert(1)', 'http://account.example/'])('opens only a secure page to approve it on, not %s', async url => {
+    const cancelIdentityReset = vi.fn(async () => null)
+    const {me} = newAccount().device()
+    Object.assign(me.engine.rpc.encryption, {resetIdentity: async () => ({step: 'approve', url}), cancelIdentityReset})
+    await expect(startOver(me)).rejects.toThrow('where to approve')
+    expect(cancelIdentityReset).toHaveBeenCalledOnce()
+  })
 })

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {createWorld, FRIEND, OWNER, SESSION, type World} from './world.testing'
+import {createWorld, FRIEND, OWNER, PNG, SESSION, type World} from './world.testing'
 
 // A request's pull request that can't go in: its session deals with that, and nobody else has to know.
 
@@ -94,6 +94,17 @@ describe('when the session has ended', () => {
     await world.session({state: 'leaving'})
     await world.openPull({number: 13, mergeable: false})
     expect(world.briefs.at(-1)).toMatchObject({request: '@Claude do that', refers_to: ['years would be nice'], go_on: {said_since: [{who: 'session', text: 'Short names it is.'}]}})
+  })
+
+  it('that one can see the pictures, those sent later too', async () => {
+    world.media = {'x/one': PNG, 'x/two': PNG}
+    const {id} = await world.write(OWNER, '@Claude move this button', {msgtype: 'm.image', filename: 'a.png', url: 'mxc://x/one'})
+    await world.write(OWNER, 'b.png', {msgtype: 'm.image', url: 'mxc://x/two', 'm.relates_to': {rel_type: 'm.thread', event_id: id, is_falling_back: true, 'm.in_reply_to': {event_id: id}}})
+    await world.session({seen: 1, state: 'leaving'})
+    pass(5 * 24 * 60)
+    await world.openPull({number: 13, mergeable: false})
+    expect(world.briefs.at(-1)).toMatchObject({pictures: [1], go_on: {said_since: [{who: 'they', text: '(a picture)', pictures: [2]}]}})
+    expect([(await world.picture(1)).status, (await world.picture(2)).status]).toEqual([200, 200])
   })
 
   it('its change waits for a ✅ if what the request referred to was edited and has a link now', async () => {
@@ -417,4 +428,15 @@ it('starts on a ✅ that comes too late, too', async () => {
   await world.react(OWNER, id)
   expect(world.merges).toEqual([])
   expect(await news()).toHaveLength(1)
+})
+
+it.each([true, false])('checks the invitation again before a repair (still joined: %s)', async joined => {
+  world = createWorld()
+  vi.stubGlobal('fetch', world.fakeFetch)
+  world.invited.set(FRIEND, OWNER)
+  await world.write(FRIEND, '@Claude show the weekday')
+  await world.openPull()
+  if (!joined) world.invited.delete(FRIEND)
+  await conflict()
+  expect(await news()).toHaveLength(joined ? 1 : 0)
 })

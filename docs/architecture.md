@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `dates`, `extensionPoints`, `gestures`, `route`, `Picture`, `RoomPicker`, `SettingsSection`, `Sheet` and `ActionSheet` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `Picture`, `RoomPicker`, `SettingsSection`, `Sheet` and `ActionSheet` in `src/app` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -53,11 +53,12 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `messageActionsFacet` | An entry in the menu a message opens on a long press or right-click. With a `swipeIcon`, swiping the message does it too |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
 | `composerActionsFacet` | A control beside the text box |
+| `plusMenuFacet` | Something to send that isn't text, in the menu of the plus beside the text box, in rooms and threads. It takes files the person picks, or opens something of its own |
 | `composerModesFacet` | How the text box sends in a mode such as replying |
 | `composerSuggestersFacet` | What to offer while writing, such as names after an @ |
 | `roomStatusFacet` | A line above the text box, such as who is typing |
 | `roomActionsFacet` | A control in the room's header |
-| `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing |
+| `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing. A thread that covers its room shows it too |
 | `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`) |
 | `screensFacet` | The same over the room list, such as starting a chat |
 | `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space |
@@ -84,7 +85,7 @@ The engine reads each room's whole history in the background, for its search ind
 
 ### Threads
 
-As in Slack ([decision 13](decisions/0013-threads.md)): what's said in a thread shows only there. In the room, the message it's about says how many replies there are, when the last one came, and how many are new. A thread is a level of the address between the room and a panel (`threadHref`). It opens beside its room where there's space for both (`beside.ts`), and over it otherwise. The ways in are a feature (`src/features/threads`).
+As in Slack ([decision 13](decisions/0013-threads.md)): what's said in a thread shows only there. In the room, the message it's about says who wrote in it, how many replies there are, how many are new, and when the last one came, with its first words. A thread is a level of the address between the room and a panel (`threadHref`). It opens beside its room where there's space for both (`beside.ts`), and over it otherwise. The ways in are a feature (`src/features/threads`).
 
 Inside a thread, `useChat` gives a chat object that is limited to it (`chat.threads.in`, `src/chat/threads.ts`): for that room, `messages`, `history` and `reading` are about the thread, what's sent goes into it, and what isn't sent yet is kept apart from the room's (`drafts`). So the timeline, the text box, panels and whatever features put beside them are the ones from the room. A new way to send something has to be added to that object, or it would go to the room. A panel about a message needs the message's `threadId` in its address (`panelHref`). `useWholeChat` always gives the usual one, for what exists once for each sign-in, such as the voice player.
 
@@ -109,6 +110,10 @@ Reading a room tells the server that you've read everything up to there, threads
 | Homeserver | The device's push address, on top of what it already knew |
 | Our gateway | The push address, your Matrix user id, room id, event id and unread count, while passing them on. It stores nothing and doesn't use the user id; Sable's core includes it |
 | Google, Apple or Mozilla | That this device got something from achat, when, and how big. The content is encrypted |
+
+Every push is sent as urgent, whatever priority the homeserver gives it: Synapse gives ordinary messages in unencrypted groups a low one, and Android may keep anything less than urgent until the phone wakes up.
+
+On Android that isn't enough. Chrome (read in the source of version 160) passes each push to its service worker through a scheduled job. While the phone lies unused (Doze), Android runs those only now and then, except for apps free of battery optimization. So a notification can wait for an hour or more, or until someone picks up the phone, unless Chrome's battery use is set to "Unrestricted" in Android's settings. As far as we know, a web app can't change that or find out.
 
 A browser gives an app one subscription, so everything that sends notifications shares it through `src/features/pushSubscription.ts`. When the push service reports a subscription dead, the gateway tells the homeserver to forget it, and the app notices at its next start and gets a new one.
 
@@ -153,11 +158,12 @@ The engine keeps an index of message text on the device, because no server can s
 - **Its own origin.** Browsers isolate storage by origin, so anything served from the same one could read the keys. Nothing else may be hosted beside achat, previews included.
 - **Content-Security-Policy** (`public/_headers`). Scripts only from this origin; network access only to matrix.org. Supporting another homeserver means adding it there.
 - **Files** are never shown with a sender-chosen type that can run script (`safeMimeType`).
-- **The recovery key** is held in memory only while an unlock runs.
+- **The recovery key** is held in memory only while an unlock runs, or while a new one is on the screen. It goes to the clipboard, a file or the password manager only on a tap. `localStorage` notes that one was made and nobody has shown yet that they saved it, never the key.
+- **An account's keys are never replaced by setting up** ([decision 14](decisions/0014-recovery-keys.md)). `src/engine/recovery.ts` is the only place that makes any. For this it asks the server directly, with the engine's token.
 - **One tab at a time** (`src/engine/soleTab.ts`). Refresh tokens work once, so two running clients would sign the device out, and both would write to one encryption store. A tab asks the one that has the engine to hand over, and takes its place unasked only if it's silent for 7 seconds, or still hasn't handed over after 30. A frozen tab is silent, and so is one with an open `confirm`, whose worker goes on. So the workers have a lock of their own: a new engine ends the one before, whatever its page is doing.
 - **The push Worker** sends only to the push services of Google, Apple and Mozilla (`parseTarget`), so it can't be used to make requests elsewhere. Another site can't make changes to the delivery test or reminders through someone's browser. Anyone may call the Matrix gateway, as the protocol requires, but without a device's subscription that does nothing.
 - **Trust labels** sit in the shell's message row, outside the replaceable renderer, so a customization can't hide that a message wasn't encrypted or its sender can't be confirmed. Messages whose keys came from the server backup get only a small shield that explains itself when tapped, because that's true of all history on a new device. It matters because a dishonest homeserver could add keys to the backup and forge old messages.
-- **Erasing goes on until it's done** (`src/engine/device.ts`). A database can't be deleted while something has it open, such as an engine that is slow to end. achat then reloads itself and erases the rest before it starts an engine. A note in `localStorage` says so, from the moment someone signs out until all of it is gone. Only the tab that has the engine writes one, and each is different. A tab erases only while its own note is there, because one that was frozen meanwhile could otherwise erase a new login, or take away the note of a later erasing.
+- **Erasing goes on until it's done** (`src/engine/device.ts`). A database can't be deleted while something has it open, such as an engine that is slow to end. achat then reloads itself and erases the rest before it starts an engine. A note in `localStorage` says so, from the moment someone signs out until all of it is gone. Only the tab that has the engine writes one, and each is different. A tab erases only while its own note is there, because one that was frozen meanwhile could otherwise erase a new login, or take away the note of a later erasing. In Safari the process that keeps the databases also keeps the note, and passes on the messages by which React draws. If it ends over the erasing, the note can be lost and the page never changes again. So a tab that still has its place writes the note anew, and a page that can't draw any more is loaded again.
 - **A forced sign-out erases nothing by itself.** The device may hold the only copy of some keys, so the person chooses. Signing in again as the same person keeps them. The engine does throw away the login itself, so even a server's mistake means signing in again. The cost: signing a lost phone out remotely doesn't wipe it, and reminders go on ringing there.
 
 - **Locations** are links to Google Maps, never pictures of a map, so Google learns of one only when someone opens it ([decision 10](decisions/0010-locations.md)). Only achat's own page may ask the browser where the device is (`Permissions-Policy`), and it does so only while the sheet for sending a location is open.
@@ -165,6 +171,15 @@ The engine keeps an index of message text on the device, because no server can s
 - **A name that two people in a room share** is shown with the Matrix id, because anyone can take any name.
 
 The session token, the encryption keys, decrypted messages, recently opened files and what isn't sent yet sit in browser storage unencrypted, as in other web clients. Whoever has the unlocked device has the messages.
+
+## When syncing fails again and again
+
+While the server can be reached, the engine repeats a failed sync at once, about 100 times a second, even if the server said to wait. So its worker's requests go through `src/engine/syncBrake.ts`. Asking again from the same position, right after an answer, means that the last answer didn't help. Each time it has to wait longer, up to 15 seconds.
+
+- **The server answered, and the engine still doesn't get on:** it lost track of something it has stored. The app starts a fresh engine, as reloading the page would. That happens at most every ten minutes, and never while someone records, sends or uploads something, is signing out, or has a new recovery key on the screen.
+- **Whatever the reason,** a line over the app says that new messages aren't arriving, until they do.
+
+The known cause is [an opened thread whose first record is thrown away](https://github.com/Stvad/achat/issues/108) when a key arrives late. Nothing stored is wrong for good, and sending goes on working, so without this it only looks as if nobody writes.
 
 ## What the engine does unasked
 
@@ -177,4 +192,4 @@ It does more than matrix-js-sdk did. What a person or server might notice:
 - Unlocking with the recovery key adds an encrypted `dev.zirco.msc4483.account_data.key` to the account, which protects Sable's own settings.
 - It knows the addresses of some services, for link previews, GIFs and widgets. achat uses none of them, and the Content-Security-Policy blocks them.
 
-Our patches turn two things off: creating encryption keys and a backup for an account that has none (nobody would know the only key was on this device), and adding a "dehydrated" device to the account that receives keys while you're offline.
+Our patches turn two things off: creating encryption keys and a backup for an account that has none (nobody would know the only key was on this device; achat does it when the person asks), and adding a "dehydrated" device to the account that receives keys while you're offline.

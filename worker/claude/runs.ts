@@ -19,7 +19,8 @@ export interface Run {
   created_at: number
   answered_at: number | null
   overdue_at: number | null
-  /** Why it waits for a ✅ whatever it changes. Finishes the sentence "because …". */
+  /** Why it waits for a ✅ whatever it changes. Finishes the sentence "because …". Each such reason
+   *  spreads to other requests. */
   look_because: string | null
   key_hash: string | null
   asked_at: number | null
@@ -51,6 +52,7 @@ const newId = () => crypto.randomUUID().replace('-', '').slice(0, 12)
  *  reach every branch. */
 export const OTHERS_WORDS = 'the request brings in somebody else’s words'
 export const A_LINK = 'the request has a link or a mention in it, which can say more than apps show'
+export const A_PICTURE = 'a picture came with the request, and somebody else’s words may be in it'
 
 export const connectRuns = (db: Database) => {
   type Value = string | number | null
@@ -72,10 +74,10 @@ export const connectRuns = (db: Database) => {
     open: (now: number) => all(
       "SELECT * FROM claude_requests WHERE answered_at IS NULL OR (state = 'working' AND pull_number IS NULL AND created_at > ?)", now - 7 * DAY),
 
-    /** Whether another request with somebody else's words or a link is being worked on, or something happened with it today:
+    /** Whether another request with somebody else's words, a link or a picture is being worked on, or something happened with it today:
      *  its session can write to every branch as long as it's there. */
     othersWordsAbout: async (id: string | null, now: number) => await first(
-      "SELECT 1 AS found FROM claude_requests WHERE look_because IN (?, ?) AND id IS NOT ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", OTHERS_WORDS, A_LINK, id, now - DAY) !== null,
+      "SELECT 1 AS found FROM claude_requests WHERE look_because IS NOT NULL AND id IS NOT ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", id, now - DAY) !== null,
 
     /** Null if that message already has a run, or its author has no requests left today. One statement,
      *  so two pushes for one message can't both get a run, nor two messages the last place. */
@@ -132,10 +134,12 @@ export const connectRuns = (db: Database) => {
     keepWords: ({id}: Run, saidId: string, text: string, now: number) => run(
       'INSERT INTO claude_said (run_id, said_id, text, said_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', id, saidId, text, now),
     /** What was said between a session and whoever wrote to it, also what it no longer got. */
-    conversation: async ({id}: Run) => (await all<{who: 'they' | 'session' | 'achat'; text: string; refers_to: string}>(`
-      SELECT who, text, refers_to FROM (SELECT CASE WHEN from_achat THEN 'achat' ELSE 'they' END AS who, text, refers_to, written_at AS at FROM claude_follow_ups WHERE run_id = ?1
-        UNION ALL SELECT 'session', text, '[]', said_at FROM claude_said WHERE run_id = ?1) ORDER BY at
-    `, id)).map(({who, text, refers_to: others}) => ({who, text, ...(others !== '[]' && {refers_to: JSON.parse(others) as string[]})})),
+    conversation: async ({id}: Run) => (await all<{who: 'they' | 'session' | 'achat'; text: string; refers_to: string; pictures: string}>(`
+      SELECT who, text, refers_to, pictures FROM (SELECT CASE WHEN from_achat THEN 'achat' ELSE 'they' END AS who, text, refers_to, written_at AS at,
+          (SELECT json_group_array(id) FROM claude_pictures WHERE event_id = f.event_id) AS pictures FROM claude_follow_ups f WHERE run_id = ?1
+        UNION ALL SELECT 'session', text, '[]', said_at, '[]' FROM claude_said WHERE run_id = ?1) ORDER BY at
+    `, id)).map(({who, text, refers_to: others, pictures}) =>
+      ({who, text, ...(others !== '[]' && {refers_to: JSON.parse(others) as string[]}), ...(pictures !== '[]' && {pictures: JSON.parse(pictures) as number[]})})),
     waiting: ({id}: Run) => all<FollowUp>('SELECT * FROM claude_follow_ups WHERE run_id = ? AND settled_at IS NULL ORDER BY id', id),
     /** The session has all up to `seen`. Returns those that are news. */
     taken: ({id}: Run, seen: number, now: number) => all<FollowUp>(
@@ -155,6 +159,14 @@ export const connectRuns = (db: Database) => {
       SELECT f.*, r.thread_id FROM claude_follow_ups f JOIN claude_runs r ON r.id = f.run_id
       WHERE f.settled_at IS NULL AND f.written_at < ?1 AND max(r.created_at, coalesce(r.heard_at, 0), coalesce(r.restarted_at, 0)) < ?1 ORDER BY f.id
     `, since),
+    /** Before the session can hear of them. */
+    addPictures: async (thread: string, eventId: string, urls: string[]): Promise<void> => {
+      for (const url of urls) await run('INSERT INTO claude_pictures (thread_id, event_id, url) VALUES (?, ?, ?) ON CONFLICT (event_id, url) DO NOTHING', thread, eventId, url)
+    },
+    /** All of a thread, in one query: there's a limit on how many a call may make. */
+    pictures: (thread: string) => all<{id: number; event_id: string}>('SELECT id, event_id FROM claude_pictures WHERE thread_id = ? ORDER BY id', thread),
+    /** Null unless it was meant for a session in the same thread. */
+    pictureUrl: async ({thread_id: thread}: Run, id: number) => (await first<{url: string}>('SELECT url FROM claude_pictures WHERE id = ? AND thread_id = ?', id, thread))?.url ?? null,
     giveUp: (id: number, now: number) => run('UPDATE claude_follow_ups SET settled_at = ?, was_lost = 1 WHERE id = ?', now, id),
   }
 }

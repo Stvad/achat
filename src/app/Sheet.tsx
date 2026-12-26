@@ -1,8 +1,8 @@
-import {useEffect, useRef, type ReactNode} from 'react'
+import {useEffect, useRef, type CSSProperties, type ReactNode} from 'react'
 
-/** Comes up from the bottom on a phone, and sits in the middle of a big screen. Tapping outside it
- *  or going back closes it. `children` gets a function that closes it. */
-export const Sheet = ({label, onClose, children}: {label: string; onClose: () => void; children: (close: () => void) => ReactNode}) => {
+/** Comes up from the bottom on a phone, and sits in the middle of a big screen, or `above` something
+ *  there. Tapping outside it or going back closes it. `children` gets a function that closes it. */
+export const Sheet = ({label, above, onClose, children}: {label: string; above?: DOMRect; onClose: () => void; children: (close: () => void) => ReactNode}) => {
   const dialog = useRef<HTMLDialogElement>(null)
   /** Where the last press in the sheet began. Null at first: lifting the finger that opened the
    *  sheet can end on the backdrop, or on a button that has just appeared under it. */
@@ -10,7 +10,8 @@ export const Sheet = ({label, onClose, children}: {label: string; onClose: () =>
   useEffect(() => dialog.current?.showModal(), [])
   const close = () => dialog.current?.close()
   return (
-    <dialog className="sheet" ref={dialog} onClose={onClose} aria-label={label}
+    <dialog className="sheet" ref={dialog} onClose={onClose} aria-label={label} data-above={above && ''}
+      style={above && {'--sheet-left': `${above.left}px`, '--sheet-bottom': `${innerHeight - above.top}px`} as CSSProperties}
       onPointerDownCapture={e => { pressed.current = e.target }}
       onClickCapture={e => {
         const byKeyboard = e.detail === 0

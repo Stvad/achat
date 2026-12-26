@@ -1,6 +1,6 @@
 // Pictures and videos: choosing, pasting and dropping them, captions, the space they take, looking at them.
 import assert from 'node:assert/strict'
-import {hold, openRoom, until} from './fixture.mjs'
+import {chooseFiles, hold, openRoom, until} from './fixture.mjs'
 import {jpeg as fromParis} from '../../src/chat/photos.testing.ts'
 
 const decrypted = async (client, {url, key, iv}) => {
@@ -34,12 +34,11 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   const jpeg = (name, buffer) => ({name, mimeType: 'image/jpeg', buffer})
   const [wide, tall] = [await photo(page, 1600, 1200, 200), await photo(page, 900, 1600, 20)]
   assert.ok(wide.length > 200_000)
-  const input = page.getByLabel('Attach a file')
   const staging = page.getByRole('dialog', {name: 'Send files'})
   const received = type => bob.getRoom(roomId).getLiveTimeline().getEvents().map(e => e.getContent()).filter(content => content.msgtype === type)
   const pictures = page.locator('.message .photo')
 
-  await input.setInputFiles([jpeg('lake.jpg', wide), jpeg('tower.jpg', tall), {name: 'unwanted.zip', mimeType: 'application/zip', buffer: Buffer.alloc(2_000_000)}])
+  await chooseFiles(page, [jpeg('lake.jpg', wide), jpeg('tower.jpg', tall), {name: 'unwanted.zip', mimeType: 'application/zip', buffer: Buffer.alloc(2_000_000)}])
   assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Send 3', 'Enter must send, not remove')
   await staging.getByRole('button', {name: 'Remove unwanted.zip'}).click()
   await staging.getByLabel('Caption').fill('by the lake, see https://example.com')
@@ -135,7 +134,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   const place = staging.getByRole('checkbox', {name: /Include where it was taken/})
   const sendFromParis = async tick => {
     const name = `paris-${tick}.jpg`
-    await input.setInputFiles([jpeg(name, Buffer.from(fromParis))])
+    await chooseFiles(page, [jpeg(name, Buffer.from(fromParis))])
     await place.waitFor()
     if (tick) await place.click()
     await shot(`place-${tick}`)
@@ -147,13 +146,13 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   assert.ok(without.includes('2026:12:25 10:11:12') && !without.equals(Buffer.from(fromParis)), 'only the place goes')
   assert.ok((await sendFromParis(true)).equals(Buffer.from(fromParis)), 'the photo must go as it is when someone wants that')
   await page.reload()
-  await page.getByLabel('Attach a file').setInputFiles([jpeg('later.jpg', Buffer.from(fromParis))])
+  await chooseFiles(page, [jpeg('later.jpg', Buffer.from(fromParis))])
   await until('the choice to be remembered', () => place.isChecked())
   await staging.getByRole('button', {name: 'Cancel'}).click()
   step('a photo goes without the place it was taken, unless this chat keeps it')
 
   const letUpload = hold(gate, 'uploadsHeld')
-  await input.setInputFiles([jpeg('regret.jpg', wide)])
+  await chooseFiles(page, [jpeg('regret.jpg', wide)])
   await staging.getByRole('button', {name: 'Send', exact: true}).click()
   const pending = page.locator('.message', {has: page.getByRole('progressbar', {name: 'Uploading'})})
   await pending.waitFor()
@@ -166,7 +165,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await pending.getByRole('button', {name: 'Cancel'}).click()
   await pending.waitFor({state: 'detached'})
   letUpload()
-  await input.setInputFiles('scripts/browser/clip.webm')
+  await chooseFiles(page, 'scripts/browser/clip.webm')
   await staging.getByRole('button', {name: 'Send', exact: true}).click()
   const [clip] = await until('the video', () => received('m.video').length === 1 && received('m.video'))
   assert.ok(!received('m.image').some(({body}) => body === 'regret.jpg'), 'a cancelled upload must not arrive')

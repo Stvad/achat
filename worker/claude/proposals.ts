@@ -84,6 +84,15 @@ export const connectProposals = (db: Database) => {
     movedTo: async (number: number, message: string): Promise<string> => (await first('UPDATE claude_proposals SET message_id = ? WHERE number = ? RETURNING *', message, number))!.message_id!,
     /** Those that we know of among these. */
     among: (numbers: number[]) => all<Proposal>('SELECT * FROM claude_proposals WHERE number IN (SELECT value FROM json_each(?))', JSON.stringify(numbers)),
+    /** Which pull requests each thread, or message outside of one, is about. */
+    byThread: async (): Promise<Map<string, number[]>> => {
+      const threads = new Map<string, number[]>()
+      for (const {thread, number} of await all<{thread: string; number: number}>(`
+        SELECT r.thread_id AS thread, p.number FROM claude_proposals p JOIN claude_runs r ON r.id = p.run_id
+        UNION SELECT message_id, number FROM claude_proposals WHERE message_id IS NOT NULL ORDER BY number
+      `)) threads.set(thread, [...threads.get(thread) ?? [], number])
+      return threads
+    },
     /** Merged lately, and not known to be live. */
     onTheirWay: async (now: number) => (await all<{number: number}>('SELECT number FROM claude_proposals WHERE merged_at > ? AND live_at IS NULL ORDER BY merged_at LIMIT 3', now - 7 * DAY)).map(({number}) => number),
   }

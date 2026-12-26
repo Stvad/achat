@@ -189,9 +189,50 @@ describe('asking', () => {
     expect(world.briefs[0].request).toBe('@Claude show the weekday\nplease')
   })
 
-  it('says that pictures aren’t passed on', async () => {
-    await world.write(OWNER, '@Claude move this button', {msgtype: 'm.image', filename: 'screen.png'})
-    expect(world.last().body).toContain('pictures')
+  it('passes on the pictures of a request and of what it answers, and only to its own session', async () => {
+    world.media = {'x/one': PNG, 'x/two': PNG.slice(0, 9)}
+    const {id} = await world.write(FRIEND, 'like.png', {msgtype: 'm.image', url: 'mxc://x/two'})
+    await world.write(OWNER, '@Claude move this button', {msgtype: 'm.image', filename: 'screen.png', url: 'mxc://x/one', 'm.relates_to': {'m.in_reply_to': {event_id: id}}})
+    expect(world.briefs[0]).toMatchObject({request: '@Claude move this button', refers_to: [], pictures: [1, 2]})
+    expect(world.last().body).not.toContain('picture')
+    const response = await world.picture(1)
+    expect([response.status, response.headers.get('content-type'), response.headers.get('x-content-type-options')]).toEqual([200, 'application/octet-stream', 'nosniff'])
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(PNG)
+    expect(new Uint8Array(await (await world.picture(2)).arrayBuffer())).toEqual(PNG.slice(0, 9))
+    for (const [picture, key] of [[3], ['1'], [null], [1, 'f'.repeat(64)], [1, 7]] as [unknown, unknown?][]) expect((await world.picture(picture, key)).status).toBe(404)
+    await world.write(OWNER, '@Claude something else')
+    expect(world.briefs[1]).not.toHaveProperty('pictures')
+    expect((await world.picture(1)).status).toBe(404)
+    vi.setSystemTime(Date.now() + 4 * 24 * 60 * 60 * 1000)
+    expect((await world.picture(1, world.briefs[0].chat_key)).status).toBe(404)
+  })
+
+  it('starts a session after all if the database was away when the picture was noted', async () => {
+    const {prepare} = world.env.DB
+    const away = vi.spyOn(world.env.DB, 'prepare').mockImplementation(sql => {
+      if (sql.includes('INTO claude_pictures')) throw new Error('The database is away')
+      return prepare(sql)
+    })
+    const {id, status} = await world.write(OWNER, '@Claude move this button', {msgtype: 'm.image', filename: 'screen.png', url: 'mxc://x/one'})
+    away.mockRestore()
+    expect([status, await world.push(id)]).toEqual([502, 200])
+    expect(world.briefs).toMatchObject([{pictures: [1]}])
+  })
+
+  it('tells a session when the picture is gone, and when the homeserver only fails', async () => {
+    await world.write(OWNER, '@Claude move this button', {msgtype: 'm.image', filename: 'screen.png', url: 'mxc://x/gone'})
+    expect((await world.picture(1)).status).toBe(404)
+    vi.stubGlobal('fetch', async () => new Response(null, {status: 500}))
+    expect((await world.picture(1)).status).toBe(502)
+  })
+
+  it.each([
+    ['is encrypted', {file: {url: 'mxc://x/one'}}], ['has no address', {}], ['leads elsewhere', {url: 'https://evil.x/one'}],
+    ['leads to another call', {url: 'mxc://../../client/v3/account'}], ['leads up', {url: 'mxc://../one'}], ['has more after it', {url: 'mxc://x/one?a=b'}], ['isn’t text', {url: ['mxc://x/one']}],
+  ])('says so if the picture %s', async (_, more) => {
+    await world.write(OWNER, '@Claude move this button', {msgtype: 'm.image', filename: 'screen.png', ...more})
+    expect(world.briefs[0]).not.toHaveProperty('pictures')
+    expect(world.last().body).toContain('can’t open the picture')
   })
 
   it.each([
@@ -214,12 +255,25 @@ describe('asking', () => {
     expect(world.briefs).toHaveLength(1)
   })
 
-  it.each([[FRIEND, 'owner'], [ADMIN, 'owner'], [STRANGER, 'my list']])('politely refuses %s and starts nothing', async (sender, why) => {
+  it.each([FRIEND, ADMIN, STRANGER])('refuses %s invited by someone else', async sender => {
+    world.invited.set(sender, FRIEND)
     const {id} = await world.write(sender, '@Claude show the weekday')
     await world.push(id)
     expect(world.briefs).toEqual([])
     expect(world.sent).toHaveLength(1)
-    expect(world.last().body).toContain(why)
+    expect(world.last().body).toContain('invited by the owner')
+  })
+
+  it('does not accept a refused request replayed after an owner invitation', async () => {
+    world.invited.set(STRANGER, ADMIN)
+    const {id} = await world.write(STRANGER, '@Claude show the weekday')
+    pass(1)
+    world.joinedAt = Date.now()
+    world.invited.set(STRANGER, OWNER)
+    await world.push(id)
+    expect(world.briefs).toEqual([])
+    await world.write(STRANGER, '@Claude show dates')
+    expect(world.briefs).toHaveLength(1)
   })
 
   it('believes the homeserver, not the push, about the message and its room', async () => {
@@ -445,14 +499,14 @@ describe('approving', () => {
     const {id} = await world.react(person, result, '✅\uFE0F')
     await world.push(id)
     expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
-    expect(world.last().body).toContain('Merged. Next, all checks run once more')
+    expect(world.last().body).toContain('Merged. It goes live in a few minutes')
     expect(world.sent).toHaveLength(4)
   })
 
   it.each([FRIEND, STRANGER])('doesn’t merge for %s', async person => {
     await world.react(person, result)
     expect(world.merges).toEqual([])
-    expect(world.last().body).toContain('Only an admin’s')
+    expect(world.last().body).toContain('Yours can’t merge it')
   })
 
   it('takes only a ✅, and only on a result', async () => {
@@ -491,8 +545,8 @@ describe('approving', () => {
     expect(world.merges).toEqual([])
   })
 
-  it('doesn’t count checks from before it got its base', async () => {
-    Object.assign(world, {checksStartedAt: '2026-12-25T01:00:00Z', retargetedAt: '2026-12-25T02:00:00Z'})
+  it.each(['base_ref_changed', 'automatic_base_change_succeeded'])('doesn’t count checks from before it got its base (%s)', async retargetedBy => {
+    Object.assign(world, {checksStartedAt: '2026-12-25T01:00:00Z', retargetedAt: '2026-12-25T02:00:00Z', retargetedBy})
     await world.react(OWNER, result)
     expect(world.merges).toEqual([])
     world.checksStartedAt = '2026-12-25T03:00:00Z'
@@ -547,7 +601,8 @@ describe('approving', () => {
   })
 
   it.each([
-    ...['.github/workflows/check.yml', 'scripts/check.mjs', 'package.json', 'pnpm-lock.yaml', 'vite.config.ts', 'eslint-rules/x.js', '.npmrc']
+    ...['.github/workflows/check.yml', 'package.json', 'pnpm-lock.yaml', '.npmrc', 'wrangler.jsonc', 'postcss.config.js', 'vite.config.ts', 'tsconfig.app.json', 'eslint-rules/.hidden.js',
+      'scripts/upload.mjs', 'scripts/already-checked.mjs', 'scripts/already-checked.test.mjs', 'scripts/release.mjs', 'scripts/deploy.mjs', 'scripts/engine-fetch.mjs', 'scripts/cloud-hook.mjs', 'scripts/chat-read.mjs', 'scripts/new.mjs', 'scripts/check.mjs.sh']
       .map((filename): [string, World['files']] => [filename, [{filename, additions: 1, deletions: 1}]]),
     ['more files than GitHub lists', Array.from({length: 300}, (_, i) => ({filename: `src/${i}.ts`, additions: 1, deletions: 0}))],
   ])('leaves a change to %s to GitHub', async (_, files) => {
@@ -603,6 +658,27 @@ describe('merging without a ✅', () => {
     await world.finishChecks('success')
   }
 
+  it('accepts an unlisted invitee but still requires an admin to merge', async () => {
+    world.invited.set(STRANGER, OWNER)
+    await world.write(STRANGER, '@Claude show the weekday')
+    expect(world.briefs).toHaveLength(1)
+    await goThrough(PLAIN)
+    const result = world.last().id
+    await world.react(STRANGER, result)
+    expect(world.merges).toEqual([])
+    await world.react(ADMIN, result)
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('keeps a concurrent owner branch under review while an invited session can write to it', async () => {
+    world.invited.set(FRIEND, OWNER)
+    await world.write(FRIEND, '@Claude show the month')
+    await world.write(OWNER, '@Claude show the weekday')
+    await goThrough(PLAIN)
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain('can reach this one’s branch')
+  })
+
   it('merges the owner’s request by itself when it changes nothing sensitive', async () => {
     await world.write(OWNER, '@Claude show the weekday')
     await goThrough(PLAIN)
@@ -641,13 +717,13 @@ describe('merging without a ✅', () => {
     ['the service worker', 'public/sw.js'], ['the service worker', 'src/app/updates.ts'],
     ['the documents', 'AGENTS.md'], ['the documents', '.claude/settings.json'], ['the documents', 'src/features/CLAUDE.md'], ['the documents', 'src/app/agents.md'],
     ['the documents', 'src/chat/CLAUDE.local.md'], ['the documents', 'docs/.claude/skills/x/SKILL.md'], ['the documents', 'docs/asking-claude.md'], ['the documents', 'docs/architecture.md'],
-    ['the tools', 'scripts/check.mjs'], ['the tools', 'scripts/browser/fixture.mjs'], ['the tools', 'vite.config.ts'], ['the tools', 'src/chat/engine.testing.ts'],
+    ['the checks themselves', 'scripts/check.mjs'], ['the checks themselves', 'scripts/browser/fixture.mjs'], ['the checks themselves', 'vitest.config.ts'], ['the tools', 'src/chat/engine.testing.ts'],
     ['how features plug in', 'src/facets/facet.ts'], ['the app’s icons', 'public/icon.svg'],
   ])('waits for someone when it changes %s: %s', async (words, filename) => {
     await world.write(OWNER, '@Claude show the weekday')
     await goThrough([...PLAIN, {filename, additions: 1, deletions: 0}])
     expect(world.merges).toEqual([])
-    expect(world.last().body).toMatch(new RegExp(`because it changes ${words}|can’t merge it: it changes the checks themselves`))
+    expect(world.last().body).toMatch(new RegExp(`because it changes ${words}|can’t merge it: it changes how it’s deployed`))
   })
 
   // Programs obey files that they find, so the next such file has to be kept out before we know of it.

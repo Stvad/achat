@@ -3,6 +3,7 @@ import {quote} from './words'
 import type {Changes, Pull} from './github'
 import type {Run} from './runs'
 import {REPOSITORY} from './settings'
+import {approverOf} from './touched'
 
 const MAX_SECTION = 1200
 
@@ -46,8 +47,8 @@ export const describe = (pull: Pull, run: Run | null, changes: Changes | null, o
   return [
     outcome === 'failed' ? `This can’t go in: its checks failed. ${ask('for a fix', 'fix it')}`
       : outcome === 'conflict' ? `This can’t go in: it doesn’t fit with other changes made since. ${ask('to bring it up to date', 'bring it up to date')}`
-      : outcome === 'look' ? 'The checks passed, but a ✅ here can’t merge it: it changes the checks themselves, files I have no rule for, or too many to list. Somebody has to read it and merge it from the owner’s computer.'
-      : reasons.length ? `Ready, and the checks passed. It waits for an admin to put a ✅ on this message, because ${reasons.join(', and because ')}.`
+      : outcome === 'look' ? 'The checks passed, but a ✅ here can’t merge it: it changes how it’s deployed or what others’ code it runs, files I have no rule for, or too many to list. Somebody has to read it and merge it from the owner’s computer.'
+      : reasons.length ? `Ready, and the checks passed. It waits for ${changes && approverOf(changes) === 'owner' ? 'the owner' : 'an admin'} to put a ✅ on this message, because ${reasons.join(', and because ')}.`
       : 'The checks passed. It merges by itself, because the owner asked for it and it changes nothing that needs a second look.',
     `${size}${linkTo(pull.number)}`,
     `What the pull request says:\n${shownWordsOf(pull)}`,

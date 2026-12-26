@@ -1,7 +1,7 @@
 // Reading what people write in the group chat. All of it is untrusted.
 import {fields, type Fields, type MatrixEvent} from './matrix'
 
-const MAX_TEXT = 8000
+export const MAX_TEXT = 8000
 const TYPED = /(?<![\w.+-])@claude(?!\w|[.-]\w)/i
 
 // Characters that nothing shows. Whole sentences can be written in some of them.
@@ -95,6 +95,13 @@ export const seenText = (content: Fields, claude: string): string | null => {
   if (format !== 'org.matrix.custom.html' || typeof html !== 'string') return null
   return display(html, claude)?.replace(INVISIBLE, '').trim().slice(0, MAX_TEXT) || null
 }
+
+const MXC = /^mxc:\/\/[a-z0-9][a-z0-9.:-]*\/[\w-]+$/i // nothing that could lead to another address
+/** Stands for the words of a message that has none. */
+export const WORDLESS = '(a picture)'
+/** Where a message's picture is, or null if it has none that we can get. */
+export const pictureOf = ({msgtype, url}: Fields): string | null =>
+  msgtype === 'm.image' && typeof url === 'string' && MXC.test(url) ? url : null
 
 export interface Request {
   /** Null if we can't be sure that people see the same. */

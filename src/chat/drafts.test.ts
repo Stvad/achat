@@ -54,3 +54,51 @@ it('takes it that something would be lost when the browser can’t tell', async 
   expect(await asked).toBe(true)
   vi.useRealTimers()
 })
+
+it('tells where files wait, until the last one there has gone', () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {}) // there's no database here
+  const {files} = createDrafts('@me:x')
+  const heard = vi.fn()
+  files.subscribe(heard)
+  void files.keep('files', '!a $thread', 1, 'photo')
+  void files.keep('recording', '!a $thread', 2, 'first second')
+  void files.keep('recording', '!a $thread', 2, 'and the next', 1)
+  expect([...files.places()]).toEqual(['!a $thread'])
+  expect(files.places()).toBe(files.places())
+  void files.drop('files', '!a $thread', 1)
+  expect([...files.places()]).toEqual(['!a $thread'])
+  void files.drop('recording', '!a $thread', 2)
+  expect([...files.places()]).toEqual([])
+  expect(heard).toHaveBeenCalledTimes(2)
+  vi.restoreAllMocks()
+})
+
+it('knows after a restart where files wait, but not of one that was dropped meanwhile', async () => {
+  let answer: (keys: unknown[][]) => void = () => {}
+  const later = (result: unknown) => {
+    const request = {result, onsuccess: () => {}}
+    queueMicrotask(() => request.onsuccess())
+    return request
+  }
+  const store = {
+    getAllKeys: () => {
+      const request = {result: [] as unknown[][], onsuccess: () => {}}
+      answer = keys => { request.result = keys; request.onsuccess() }
+      return request
+    },
+    delete: () => {},
+  }
+  const transaction = () => {
+    const made = {objectStore: () => store, oncomplete: () => {}}
+    queueMicrotask(() => made.oncomplete())
+    return made
+  }
+  vi.stubGlobal('indexedDB', {open: () => later({transaction})})
+  vi.stubGlobal('IDBKeyRange', {bound: () => null})
+  vi.resetModules() // the database of the test before is still open
+  const {files} = (await import('./drafts')).createDrafts('@me:x')
+  await new Promise(resolve => setTimeout(resolve))
+  await files.drop('files', '!a', 1)
+  answer([['@me:x', 'files', '!a', 1, 0], ['@me:x', 'files', '!b', 2, 0]])
+  await vi.waitFor(() => expect([...files.places()]).toEqual(['!b']))
+})
