@@ -26,6 +26,8 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 
 None of these import React, `src/engine` or `src/chat`, so any of those can be replaced without touching push. ESLint enforces it.
 
+`shared/` is for what the app and the Worker both need, such as reading Markdown. It uses nothing from either, nor any package, and a change to it needs the same approval as one to the Worker.
+
 ## Why features can't touch the engine
 
 `src/chat/api.ts` is the vocabulary that extensions, and agents writing them, will build with. Our own features go through it too, so gaps show up now rather than when the first extension needs something. It's also the one place to put a per-room permission check later: an object that offers only one room's messages can be handed to code that shouldn't see the others.
@@ -98,6 +100,8 @@ The engine's list for a room does have the messages of its threads. achat takes 
 Reading a room tells the server that you've read everything up to there, threads included, because the engine has no way to say "only the room". achat doesn't go by that for threads. Other apps, such as Element, may then show replies as read that you haven't seen.
 
 **Going back** from a thread or a panel has to close it, also when someone came in through a link. The browser doesn't say where back leads, so each entry in its history remembers that (`routeBefore`). To replace an address, use `goInstead`, which keeps it.
+
+**What moves by itself holds still during a tap** (`useStill`). A browser gives a tap to what's under the finger when it lifts: if the rows of a list change places in between, it opens the wrong one, or nothing. It covers the room list, the one for choosing where something goes, and the shell's notices about syncing, recovery and new versions. Other notices still move the room list when they appear.
 
 ## Notifications
 

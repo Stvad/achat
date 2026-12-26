@@ -1,6 +1,6 @@
 // Being reminded of a message: setting it, what the server can see, and dealing with it when it's due.
 import assert from 'node:assert/strict'
-import {menuOf, openRoom, openSettings, PASSWORD, signOut, until} from './fixture.mjs'
+import {inConversation, menuOf, openRoom, openSettings, PASSWORD, signOut, until} from './fixture.mjs'
 
 export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, unlock, step, shot, answerPush, gate}) => {
   // What the server has for Alice's account.
@@ -18,7 +18,7 @@ export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, un
   await signIn()
   await openRoom(page, /Secret plans/)
   const {event_id: eventId} = await bob.sendTextMessage(roomId, 'can you bring the tickets?')
-  await page.getByRole('listitem').getByText('can you bring the tickets?').waitFor()
+  await inConversation(page, 'can you bring the tickets?').waitFor()
 
   const panel = page.getByRole('region', {name: 'Remind me'})
   const askToBeReminded = async () => (await menuOf(page, 'can you bring the tickets?')).getByRole('button', {name: 'Remind me'}).click()
@@ -59,7 +59,7 @@ export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, un
   await due.getByText('can you bring the tickets?').waitFor()
   await shot('due')
   await due.getByRole('link', {name: /can you bring/}).click()
-  await page.getByRole('main').getByRole('listitem').getByText('can you bring the tickets?').waitFor()
+  await inConversation(page, 'can you bring the tickets?').waitFor()
   const dueInRoom = page.getByRole('main').getByRole('complementary', {name: 'Reminder'})
   await dueInRoom.waitFor()
   await shot('due-in-room')

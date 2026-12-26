@@ -34,10 +34,21 @@ describe('a pull request that didn’t start in the chat', () => {
     await world.checkUp()
     expect(world.sent).toHaveLength(1)
     const {body, content} = world.last()
-    expect(body).toMatch(/^Ready, and the checks passed\. It waits for an admin to put a ✅ on this message, because it didn’t start with a request here/)
-    expect(body).toMatch(/1 file, \+3 −1 lines\.\nhttps:\/\/github\.com\/Stvad\/achat\/pull\/12\n[^]*│ Show the weekday[^]*│ Dates show the weekday\.[^]*│ Not tested: A real iPhone/)
+    expect(body).toMatch(/^The pull request is ready for review\. It says:\n│ Show the weekday\n[^]*│ Dates show the weekday\.\n[^]*│ Not tested: A real iPhone/)
+    expect(body).toMatch(/\n\n1 file, \+3 −1 lines\.\nhttps:\/\/github\.com\/Stvad\/achat\/pull\/12\n\nThe checks passed\. It waits for an admin to put a ✅ on this message, because it didn’t start with a request here[^\n]*$/)
     expect(content).not.toHaveProperty('m.relates_to')
     expect(content['m.mentions']).toEqual({user_ids: [ADMIN, OWNER]})
+  })
+
+  it('formats what the pull request says, and passes its own words on as they were when somebody answers', async () => {
+    await open({body: '## What changed\nTwo things:\n- **dates**\n- [times](https://a.example/x)\n\n## Not tested\n- A real iPhone\n- The rest\n'})
+    await world.finishChecks('success')
+    const {id, body, content} = world.last()
+    expect(content.formatted_body).toMatch(/^<p>The pull request is ready for review\. It says:<\/p><blockquote><p>Show the weekday<\/p>[^]*<\/blockquote><p>1 file[^]*pull\/12<\/a><\/p><p>The checks passed\./)
+    expect(content.formatted_body).toContain('<ul><li><strong>dates</strong></li><li>times (<a href="https://a.example/x">https://a.example/x</a>)</li></ul>')
+    expect(content.formatted_body).toContain('Not tested:<ul><li>A real iPhone</li><li>The rest</li></ul></blockquote>')
+    await world.write(OWNER, '@Claude only the first', {'m.relates_to': {'m.in_reply_to': {event_id: id}}})
+    expect(world.briefs.at(-1)!.refers_to).toContain(body)
   })
 
   it.each([OWNER, ADMIN])('merges on the ✅ of %s, and says so and when it’s live in a thread there', async person => {
@@ -167,7 +178,7 @@ describe('after a new push', () => {
       await world.finishChecks('failure')
     }
     expect(world.sent).toHaveLength(1)
-    expect(world.shown(id)).toMatch(/^This can’t go in: its checks failed\. Whoever made it/)
+    expect(world.shown(id)).toMatch(/^The pull request can’t go in: its checks failed\.\n│ Show the weekday\n\nWhoever made it has to fix it\.\n\nhttps/)
     await push('ddd')
     await world.finishChecks('success')
     expect(inRoom()).toHaveLength(2)
@@ -258,7 +269,7 @@ it.each([['doesn’t fit', {mergeable: false}, 'running'], ['has failed checks',
   await push('bbb')
   world.pull!.mergeable = true
   await world.finishChecks('success')
-  expect(world.last().body).toContain('Ready')
+  expect(world.last().body).toContain('is ready for review')
 })
 
 it('has a request in its thread wait for a ✅, because the pull request’s words aren’t the asker’s', async () => {
@@ -283,7 +294,7 @@ describe('when GitHub isn’t ready', () => {
     await world.nextMinute()
     expect(world.sent).toEqual([])
     for (let minute = 0; minute < 2; minute++) await world.nextMinute()
-    expect(world.last().body).toContain('Ready')
+    expect(world.last().body).toContain('is ready for review')
     expect(world.rows('SELECT look_at, look_tries FROM claude_proposals')).toEqual([{look_at: null, look_tries: 0}])
     const looks = vi.spyOn(world, 'fakeFetch')
     vi.stubGlobal('fetch', world.fakeFetch)
