@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status:** current for the branch `rust-engine`, last checked against the code 2026-12-26. `main` still runs on matrix-js-sdk.
+> **Status:** current for the branch `rust-engine`, last checked against the code 2026-12-26. The live app is deployed from this branch since 2026-12-26; `main` still has the matrix-js-sdk version, to go back to.
 
 Each layer may use only those above it in this list. ESLint enforces it (`eslint.config.js`).
 
