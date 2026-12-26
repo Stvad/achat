@@ -8,7 +8,7 @@ Files named `*.fuzz.test.ts` check rules against made-up cases, with [fast-check
 |---|---|---|
 | `pnpm test`, and so `pnpm check` | The same few each time, so it can't fail at random | A second or two in all |
 | `pnpm fuzz [files]` | New ones | 15 seconds a rule, or `FUZZ_TIME_MS`. Two files at a time |
-| Every night on GitHub (`fuzz-nightly.yml`) | New ones | About 7 minutes. Opens an issue when something fails |
+| Every night on GitHub (`fuzz-nightly.yml`) | New ones | 20 seconds a rule, and two minutes for the ones about tabs, on five machines at once. Opens an issue when something fails |
 
 ## When one fails
 
