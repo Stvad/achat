@@ -61,6 +61,10 @@ it.each([
   ['<a href="https://evil.example/">y.</a><b><a href="https://evil.example/">org</a></b>', `${evil('y.')}<b>${evil('org')}</b>`],
   ['y.<a href="https://evil.example/">org</a>', `y.${evil('org')}`],
   ['<code>y.<a href="https://evil.example/">org</a></code>', `<code>y.${evil('org')}</code>`],
+  ['<a href="https://evil.example/">a<br>y.org</a>', evil('a<br/>y.org')],
+  ['<a href="https://evil.example/"><div>y.org</div></a>', evil('<div>y.org</div>')],
+  ['y.\uFEFF<a href="https://evil.example/">org</a>', `y.\uFEFF${evil('org')}`],
+  [`y.${'\u200B'.repeat(300)}<a href="https://evil.example/">org</a>`, `y.${'\u200B'.repeat(300)}${evil('org')}`],
   ['<p>y.</p><a href="https://evil.example/">org</a>', `<p>y.</p>${link(EVIL, 'org')}`],
   ['<a href="https://evil.example/">docs</a>, y.org', `${link(EVIL, 'docs')}, y.org`],
 ])('nor by a sender who writes %s', (html, drawn) => {

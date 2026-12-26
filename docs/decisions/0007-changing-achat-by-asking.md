@@ -66,17 +66,18 @@ Sources, read 2026-12-26: [scheduled tasks](https://code.claude.com/docs/en/rout
 
 ## Personal and room changes
 
-The first is built: an extension that a room carries, which makes #123 a link ([how it works](../architecture.md#extensions-that-a-room-carries)). Personal ones aren't.
+They are extensions: small modules contributing to the same extension points as our own features. One for a room is built, and makes #123 a link. [How it works](../architecture.md#extensions-that-a-room-carries) is in the architecture. Personal ones aren't built.
 
-- They are extensions: small modules contributing to the same extension points as our own features. One is a plain JavaScript file. Compiling on the device, as Knowledge Medium does it, can come when one needs JSX.
-- Each has a name and a description, both written by its author, and the hash of its code. Who added it comes from Matrix.
-- Each person turns it on for themselves, on each device, after seeing the code. That is less to build than a list for all of an account's devices, and works without the recovery key. A new version has to be accepted again.
-- While a new version waits, the old one doesn't run: it may have been replaced for a reason. Knowledge Medium does the opposite.
-- Yours will be stored encrypted in your account data. A room's goes into the room as a message, encrypted where the room is. Room state would be the natural place, but it's never encrypted, so it holds only a pointer.
-- If they conflict, yours beats the room's, and the room's beats the app's. None can hide a trust warning.
-- An extension running in the page can read what the page can, keys included. For now that's accepted for code by the owner or their own sessions, which each person turns on knowingly. Code from others waits for a sandbox that sees only that room.
-- `?safe` starts the app without any of them. One that achat got stuck with is off at the next start.
-- The Content-Security-Policy didn't have to change. A blob address, Knowledge Medium's way, would have needed that. Our service worker serves the approved copy instead (tried in Chromium and WebKit).
+What was decided for a room's:
+
+- **Each person turns it on for themselves, on each device, after seeing the code.** A list for all of an account's devices would be more to build, and need the recovery key.
+- **While a new version waits for that, the old one doesn't run.** It may have been replaced for a reason. Knowledge Medium does the opposite.
+- **It goes into the room as a message**, encrypted where the room is. Room state would be the natural place, but it's never encrypted, so it holds only a pointer.
+- **Plain JavaScript, not compiled.** Compiling on the device, as Knowledge Medium does it, can come when one needs JSX.
+- **Our service worker serves the approved copy.** A blob address, Knowledge Medium's way, would have needed a looser Content-Security-Policy.
+- **It runs in the page and can read what the page can, keys included.** For now that's accepted for code by the owner or their own sessions, which each person turns on knowingly. Code from others waits for a sandbox that sees only that room.
+
+Still open for personal ones: they'd be stored encrypted in your account data. Yours beats the room's, and the room's beats the app's. None can hide a trust warning, and `?safe` starts without any.
 
 ## Order
 

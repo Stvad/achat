@@ -19,6 +19,6 @@ What has to be there before friends join is in [one issue](https://github.com/St
 The reason for the rest ([vision](vision.md)). Two loops, because they have different costs:
 
 - **Changes to the app itself** go through a pull request, an approval and a deploy. Asked for in the group chat ([how](asking-claude.md)).
-- **Extensions** change your app or one room. Claude writes a small module, you approve it, and it runs. No deploy. The first one works, for one room. Knowledge Medium already works this way, and its facet runtime is what achat is built on.
+- **Extensions** change your app or one room. Claude writes a small module against the chat API, your device compiles it, you approve it, and it runs. No deploy. Knowledge Medium already works this way, and its facet runtime is what achat is built on.
 
 What Claude gets to see, who may approve what, how far an extension is trusted and how it travels: [decision 7](decisions/0007-changing-achat-by-asking.md).

@@ -101,12 +101,17 @@ const Link = ({url, words, isLast = true, children}: {url: URL; words: string; i
 
 /** No name of a computer is longer. A sender can write a word as long as a message. */
 const FAR = 255
-/** With everything up to the next spaces, because an address can be put together from links that touch, and words between them. */
+/** One of `REORDERING`. */
+const SUSPICIOUS = '\u202E'
+/** JavaScript counts U+FEFF as a space, but nobody sees it. */
+const isSpace = (character: string) => character !== '\uFEFF' && /\s/.test(character)
+/** With everything up to the next spaces, because an address can be put together from links that touch, and words
+ *  between them. If that's too long to look at, the link has to say where it goes. */
 const wordsAround = (text: string, start: number, end: number) => {
   let [from, to] = [start, end]
-  while (from > 0 && from > start - FAR && !/\s/.test(text[from - 1])) from--
-  while (to < text.length && to < end + FAR && !/\s/.test(text[to])) to++
-  return text.slice(from, to)
+  while (from > 0 && from > start - FAR && !isSpace(text[from - 1])) from--
+  while (to < text.length && to < end + FAR && !isSpace(text[to])) to++
+  return text.slice(from, to) + (from === start - FAR || to === end + FAR ? SUSPICIOUS : '')
 }
 
 const LINE = new Set(['blockquote', 'br', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'li', 'ol', 'p', 'pre', 'table', 'td', 'th', 'tr', 'ul'])
@@ -158,7 +163,8 @@ const linesOf = (body: Node) => {
 const lookAt = (body: Node, find: FindLinks): Pick<Look, 'parts' | 'words'> => {
   const [parts, words] = [new Map<Node, Part[]>(), new Map<Node, string>()]
   for (const {seen, open, nodes, links} of linesOf(body)) {
-    for (const {node, start, end} of links) words.set(node, wordsAround(seen, start, end))
+    // Its own words as well, because a link can go on over several lines.
+    for (const {node, start, end} of links) words.set(node, `${wordsAround(seen, start, end)} ${node.textContent}`)
     if (!nodes.length) continue
     // What a link over code or another link says couldn't be told.
     const found = find(open).filter(({start, end}) => !open.slice(start, end).includes(SOMETHING))

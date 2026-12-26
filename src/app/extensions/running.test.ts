@@ -171,6 +171,10 @@ it('keeps decisions apart by account, and signing out forgets them all', async (
   await forgetExtensions()
   expect(start().state()).toBe('new')
   expect(kept.size).toBe(0)
+  await running()
+  vi.stubGlobal('caches', {delete: async () => { throw new Error('broken') }})
+  await expect(forgetExtensions()).rejects.toThrow('broken')
+  expect(start().state(), 'whatever fails').toBe('new')
 })
 
 it('says when one can’t be started', async () => {
@@ -268,14 +272,19 @@ it('writes the note before any of its code runs, and not at all means not runnin
 
 it('leaves no note when achat is put away or ends while one loads, nor starts it then', async () => {
   await running()
-  for (const ends of [() => void dispatchEvent(new Event('pagehide')), () => pages.at(-1)!.dispose()]) {
+  const dispose = () => pages.at(-1)!.dispose()
+  for (const ends of [() => void dispatchEvent(new Event('pagehide')), dispose]) {
     const page = start()
+    const runs = vi.fn(linking())
+    programs.good = runs
     page.extensions.follow(ROOM, [one()])
     expect(localStorage.getItem(NOTE)).not.toBeNull()
     ends()
     expect(localStorage.getItem(NOTE)).toBeNull()
     await settle()
     expect(localStorage.getItem(NOTE)).toBeNull()
+    // Put away, it may go on. Another tab or engine may have the place of one that ended.
+    if (ends === dispose) expect(runs).not.toHaveBeenCalled()
   }
 })
 

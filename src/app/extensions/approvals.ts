@@ -39,12 +39,13 @@ const drop = (address: string | null | undefined) => {
 
 /** For signing out. */
 export const forgetExtensions = async (): Promise<void> => {
-  const keys = Object.keys(localStorage).filter(key => key.startsWith(PREFIX))
-  keys.forEach(key => localStorage.removeItem(key))
-  forgetNote()
-  await caches.delete(CACHE)
-  // Extensions could have written there too, and the next person would get that as achat.
-  if (keys.length) await caches.delete(SHELL)
+  try {
+    // Extensions could have written into achat's own files too, and the next person would get that as achat.
+    await Promise.all([CACHE, SHELL].map(name => caches.delete(name)))
+  } finally {
+    Object.keys(localStorage).filter(key => key.startsWith(PREFIX)).forEach(key => localStorage.removeItem(key))
+    forgetNote()
+  }
 }
 
 export const createApprovals = (userId: string) => {
