@@ -102,8 +102,8 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
 
   const thread = () => page.getByRole('region', {name: 'Thread', exact: true})
   const inThread = () => page.getByLabel('Reply in the thread', {exact: true})
-  await (await menuOf(page, 'are you coming?')).getByRole('button', {name: 'Reply in a thread'}).click()
-  await thread().getByText('are you coming?').waitFor()
+  await (await menuOf(page, 'bring cake')).getByRole('button', {name: 'Reply in a thread'}).click()
+  await thread().getByText('bring cake').waitFor()
   await inThread().fill('I can bring')
   await page.goto(`${app}/#/`)
   await page.reload()
