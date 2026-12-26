@@ -3,11 +3,11 @@ import {threadOf, type Desk} from './desk'
 import {fields, type MatrixEvent} from './matrix'
 import {answeredBy, pictureOf, textOf, type Request} from './request'
 
-/** Between two that were sent together. A large one takes a while on a slow phone. */
+/** From the first of several to the words. A large one takes a while on a slow phone. */
 const APART = 5 * 60 * 1000
 const FILES: Record<string, string> = {'m.image': 'picture', 'm.file': 'file', 'm.video': 'video'}
 
-const kindOf = ({type, content}: MatrixEvent): string | undefined => (type === 'm.room.message' ? FILES[String(content.msgtype)] : undefined)
+const kindOf = ({type, content}: MatrixEvent): string | undefined => (type === 'm.room.message' && typeof content.msgtype === 'string' && Object.hasOwn(FILES, content.msgtype) ? FILES[content.msgtype] : undefined)
 export const hasFile = (event: MatrixEvent): boolean => kindOf(event) !== undefined
 
 /** The thread's first message, or null outside of threads. */
@@ -17,17 +17,15 @@ const placeOf = (event: MatrixEvent) => (threadOf(event) === event.id ? null : t
  *  carries what they answer, and the last the words. */
 const sentWith = async ({matrix, runs}: Desk, event: MatrixEvent): Promise<MatrixEvent[]> => {
   const others: MatrixEvent[] = []
-  let next = event
   for (const other of answeredBy(event.content) === null ? await matrix.before(event.id) : []) {
     const isEditOrDeleted = fields(other.content['m.relates_to']).rel_type === 'm.replace' || other.content.msgtype === undefined
     if (other.sender !== event.sender || isEditOrDeleted || placeOf(other) !== placeOf(event)) continue
-    if (!hasFile(other) || textOf(other.content) || next.sentAt - other.sentAt > APART) break
+    if (!hasFile(other) || textOf(other.content) || event.sentAt - other.sentAt > APART) break
     others.unshift(other)
-    next = other
     if (answeredBy(other.content) !== null) break
   }
-  const isNew = await Promise.all(others.map(async ({id}) => !await runs.hasFollowUp(id))) // or a session in the thread has had it
-  return others.filter((_, i) => isNew[i])
+  const passedOn = others.length ? await runs.followUpsAmong(others.map(({id}) => id)) : []
+  return others.filter(({id}) => !passedOn.includes(id)) // a session in the thread has had those
 }
 
 /** A request with the files that were sent together with it, and with what the first of them answers. */
@@ -40,8 +38,9 @@ export const withOthers = async (desk: Desk, event: MatrixEvent, request: Reques
 /** Where the pictures among these files are, and what whoever sent them has to know. `others`: how many of
  *  the files came without the words, so that nobody can see that they belong to them. */
 export const readFiles = (files: MatrixEvent[], others: number): {pictures: string[]; note: string} => {
-  const pictures = files.map(({content}) => pictureOf(content)).filter(url => url !== null)
-  const left = files.length - pictures.length
+  const found = files.map(({content}) => pictureOf(content))
+  const pictures = [...new Set(found.filter(url => url !== null))]
+  const left = found.filter(url => url === null).length
   return {pictures, note: [
     others && pictures.length ? `${pictures.length === 1 ? 'One picture goes' : `${pictures.length} pictures go`} along, counting those that you sent right before this. If one is missing, send it in this thread.` : '',
     !left ? '' : files.length === 1 ? `I can’t open the ${kindOf(files[0])}, so whoever builds this only sees your words.`

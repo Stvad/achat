@@ -13,8 +13,8 @@ export const withoutInvisible = (text: string) => text.replace(INVISIBLE, '')
  *  one, `body` is only the file's name, which many don't show. Nothing for kinds we don't know. */
 const shownBody = ({msgtype, body, filename}: Fields): string => {
   if (typeof body !== 'string') return ''
-  if (['m.text', 'm.notice', 'm.emote'].includes(String(msgtype))) return body
-  return ['m.image', 'm.file', 'm.audio', 'm.video'].includes(String(msgtype)) && typeof filename === 'string' && filename !== body ? body : ''
+  if (['m.text', 'm.notice', 'm.emote'].includes(msgtype as string)) return body
+  return ['m.image', 'm.file', 'm.audio', 'm.video'].includes(msgtype as string) && typeof filename === 'string' && filename !== body ? body : ''
 }
 
 /** Whether it was sent as a voice message, whatever an edit has made of it. */
@@ -110,7 +110,7 @@ export const WORDLESS = '(a picture)'
 const VIEWABLE = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** Where a message's picture is, or null if it has none that we can get. */
 export const pictureOf = ({msgtype, url, info}: Fields): string | null =>
-  (msgtype === 'm.image' || (msgtype === 'm.file' && VIEWABLE.includes(String(fields(info).mimetype)))) && typeof url === 'string' && MXC.test(url) ? url : null
+  (msgtype === 'm.image' || (msgtype === 'm.file' && VIEWABLE.includes(fields(info).mimetype as string))) && typeof url === 'string' && MXC.test(url) ? url : null
 
 export interface Request {
   /** Null if we can't be sure that people see the same. */

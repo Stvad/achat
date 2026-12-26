@@ -65,6 +65,48 @@ describe('several pictures with one caption', () => {
     expect(world.last().body).not.toContain('pictures')
   })
 
+  it('leave out what was sent more than five minutes before the words, whatever came in between', async () => {
+    show('old')
+    pass(3)
+    show('one')
+    pass(3)
+    await ask('two')
+    expect(passedOn()).toEqual(['one', 'two'])
+  })
+
+  it('take no more questions to the database than one', async () => {
+    const asked = async (pictures: number) => {
+      world = createWorld()
+      vi.stubGlobal('fetch', world.fakeFetch)
+      for (let i = 1; i < pictures; i++) show(`p${i}`)
+      const before = world.queries()
+      await ask('last')
+      expect(passedOn()).toHaveLength(pictures)
+      return world.queries() - before
+    }
+    expect(await asked(30)).toBe(await asked(2)) // Cloudflare allows 50 for one message
+  })
+
+  it('are counted once if they’re the same', async () => {
+    show('one')
+    show('one')
+    await ask('two')
+    expect(passedOn()).toEqual(['one', 'two'])
+    expect(world.last().body).toContain('2 pictures')
+    expect(world.last().body).not.toContain('can’t open')
+  })
+
+  it('are counted in the first answer when it has to be sent again', async () => {
+    show('one', {msgtype: 'm.video'})
+    show('two')
+    world.refusesMessages = 1
+    const {id, status} = await ask('three')
+    expect([status, world.sent]).toEqual([502, []])
+    await world.push(id)
+    expect(world.briefs).toHaveLength(1)
+    expect(world.last().body).toMatch(/On it.*2 pictures.*can’t open 1 of the 3/s)
+  })
+
   it('answer what the first one answers, and begin with that one', async () => {
     const idea = world.put(FRIEND, {msgtype: 'm.text', body: 'These are in the way'})
     show('old')
@@ -168,6 +210,16 @@ describe('files', () => {
     show('one', {msgtype: 'm.video'})
     await ask('two', {msgtype: 'm.video'})
     expect(world.last().body).toMatch(/\nI can’t open 2 of the 2 files/)
+  })
+
+  it('of no kind that there is break nothing', async () => {
+    const odd = {toString: 1, valueOf: 1}
+    for (const [i, more] of [{msgtype: 'constructor'}, {msgtype: odd}, {msgtype: 'm.file', info: {mimetype: odd}}].entries()) {
+      const answered = world.put(OWNER, {...file({}), ...more})
+      expect(await world.write(OWNER, '@Claude move this', {'m.relates_to': {'m.in_reply_to': {event_id: answered}}})).toMatchObject({status: 200})
+      expect(world.briefs).toHaveLength(i + 1)
+      expect(world.last().body).not.toContain('function')
+    }
   })
 
   it('without a word to Claude are left alone in the room', async () => {

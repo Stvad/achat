@@ -166,7 +166,10 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   // First of all, whatever becomes of it: it may be an objection to a change that would go in by itself.
   await runs.written(thread, event.id, event.sentAt)
   const known = await runs.byEvent(event.id)
-  if (known) return void await answer(desk, known)
+  if (known) {
+    const note = known.answered_at === null ? (await read(desk, event, thread, request.refersTo, others)).note : ''
+    return void await answer(desk, known, note && `\n${note}`)
+  }
   if (await runs.hasFollowUp(event.id)) return
   if (text !== null && isStop(text, addressed || isVoice(event))) { // a transcript may lack the @
     const stopping = await stop(desk, earlier)

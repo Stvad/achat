@@ -23,12 +23,16 @@ export const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0
 
 export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as boolean | undefined} = {}) => {
   const {db, rows} = createTestDatabase()
+  let queries = 0
+  const counted: typeof db = {...db, prepare: sql => { queries++; return db.prepare(sql) }}
   const events = new Map<string, {sender: string; type: string; content: Content; origin_server_ts: number; unsigned?: object}>()
   const byTxn = new Map<string, {id: string; at: number}>()
   const world = {
     joinedAt: 0,
     invited: new Map<string, string>(),
     rows,
+    /** How many the Worker has made. Cloudflare allows 50 a call. */
+    queries: () => queries,
     events,
     sent: [] as Sent[],
     briefs: [] as Record<string, unknown>[],
@@ -264,7 +268,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
 
   const env: Parameters<typeof worker.fetch>[1] & {CLAUDE_SETTINGS: string} = {
     // As Cloudflare does, the app's page for what isn't there.
-    ASSETS: {fetch: async () => new Response(world.live || '<!doctype html>')}, DB: db,
+    ASSETS: {fetch: async () => new Response(world.live || '<!doctype html>')}, DB: counted,
     CLAUDE_SETTINGS: JSON.stringify({homeserver: 'https://hs.x', room: ROOM, claude: CLAUDE, owner: OWNER, admins: [ADMIN], friends: [FRIEND], dailyLimit, ownerSkipsApproval}),
     CLAUDE_MATRIX_TOKEN: 'matrix', CLAUDE_TASK_URL: 'https://task.x/fire', CLAUDE_TASK_TOKEN: 'task', GITHUB_APP: JSON.stringify({id: 5, installation: 7, key: APP_KEY.privateKey}), GITHUB_WEBHOOK_SECRET: SECRET,
   }
