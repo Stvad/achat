@@ -13,10 +13,9 @@
   "d1_databases": [
     {"binding": "DB", "database_name": "achat", "database_id": "7325f47c-5beb-4ad7-9353-cd08fd4c1340", "migrations_dir": "worker/migrations"}
   ],
-  // UTC. The first is the notification test; in California: 9:23, 13:23, 18:23 and 21:23, or an hour
-  // later in summer. The second, `CHECK_UP` in worker/claude/index.ts, looks after Claude's requests.
-  // The third, `EVERY_MINUTE` in worker/reminders.ts, sends reminders. The free plan allows five.
-  "triggers": {"crons": ["23 2,5,17,21 * * *", "7 * * * *", "* * * * *"]},
+  // The first, `CHECK_UP` in worker/claude/index.ts, looks after Claude's requests. The second,
+  // `EVERY_MINUTE` in worker/reminders.ts, sends reminders. The free plan allows five.
+  "triggers": {"crons": ["7 * * * *", "* * * * *"]},
   "workers_dev": true,
   "preview_urls": false
 }

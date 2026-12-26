@@ -1,6 +1,5 @@
 import type {Answer} from './answer'
 import {CHECK_UP, checkUp, isForClaude, lookSoon, pictureWanted, pushed, roomPicture, roomRead, sessionCalled, webhook, type ClaudeEnv} from './claude/index'
-import {lost, received, sendPings, subscribe, unsubscribe} from './deliveryTest'
 import {notify} from './matrixPush'
 import {EVERY_MINUTE, forgetDevice, sendDueReminders, syncReminders} from './reminders'
 import {vapidPublicKey} from './webpush'
@@ -56,10 +55,6 @@ const answer = async (request: Request, env: Env, context: Context, {origin, pat
   const body = await readBody(request, pathname === REMINDERS ? MAX_REMINDERS : MAX_BODY)
   if (!body) return {status: 400}
   switch (pathname) {
-    case '/push/test/subscribe': return subscribe(env.DB, body, origin, Date.now())
-    case '/push/test/lost': return lost(env.DB, body, Date.now())
-    case '/push/test/received': return received(env.DB, body, Date.now())
-    case '/push/test/unsubscribe': return unsubscribe(env.DB, body, Date.now())
     case REMINDERS: return syncReminders(env.DB, body, origin, Date.now())
     case '/push/reminders/forget': return forgetDevice(env.DB, body)
     default: return {status: 404}
@@ -88,7 +83,6 @@ export default {
         } finally {
           await lookSoon(env) // whatever becomes of the reminders
         }
-      default: return sendPings(env.DB, vapidKey(env))
     }
   },
 }

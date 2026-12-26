@@ -33,41 +33,15 @@ export const pushManager = async (): Promise<PushManager> => {
   return (await navigator.serviceWorker.ready).pushManager
 }
 
-const listeners = new Set<() => void>()
-/** Calls back after the subscription was replaced, so its other users can pass on the new one. */
-export const onSubscriptionReplaced = (listener: () => void): (() => void) => {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
-
 export const newSubscription = async (manager: PushManager): Promise<PushSubscription> => {
   const response = await fetch('/push/key', {signal: AbortSignal.timeout(15_000)}) // others are waiting in `exclusively`
   if (!response.ok) throw new Error(`The server answered ${response.status}. Try again later.`)
   const {publicKey} = await response.json() as {publicKey: string}
-  const subscription = await manager.subscribe({userVisibleOnly: true, applicationServerKey: publicKey})
-  listeners.forEach(listener => listener())
-  return subscription
+  return manager.subscribe({userVisibleOnly: true, applicationServerKey: publicKey})
 }
 
-type User = 'messages' | 'test'
-const USERS_KEY = 'achat.push-users'
-const users = (): User[] => {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(USERS_KEY) ?? '[]')
-    return Array.isArray(saved) ? saved : []
-  } catch {
-    return []
-  }
-}
-const others = (user: User) => users().filter(other => other !== user)
-
-export const holdSubscription = (user: User): void => localStorage.setItem(USERS_KEY, JSON.stringify([...others(user), user]))
-
-/** Ends the subscription only when nothing else needs it. */
-export const releaseSubscription = async (user: User): Promise<void> => {
-  const left = others(user)
-  localStorage.setItem(USERS_KEY, JSON.stringify(left))
-  if (!left.length && pushSupport() === 'ok') await (await (await pushManager()).getSubscription())?.unsubscribe()
+export const endSubscription = async (): Promise<void> => {
+  if (pushSupport() === 'ok') await (await (await pushManager()).getSubscription())?.unsubscribe()
 }
 
 /** Takes down the notifications on screen whose tag this says yes to. */

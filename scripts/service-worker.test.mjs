@@ -4,8 +4,6 @@ import {readFileSync} from 'node:fs'
 import {expect, it, vi} from 'vitest'
 import {readShared} from '../src/features/shareTarget/shared.ts'
 
-const ping = {pingId: 'p', deviceId: 'd', sentAt: 0}
-
 /** Runs the real file. `fire` resolves when everything passed to waitUntil has settled. */
 const start = ({windows = [], shown = [], names, reminders, status = 204, showNotification = vi.fn(async () => {})} = {}) => {
   const [listeners, stored] = [{}, new Map()]
@@ -29,23 +27,6 @@ const start = ({windows = [], shown = [], names, reminders, status = 204, showNo
   }
   return {fire, stored, server, openWindow, showNotification, setAppBadge}
 }
-
-it('keeps a report while the server is failing', async () => {
-  const {fire, stored, server} = start({status: 503})
-  await fire('push', {data: {json: () => ping}})
-  expect(stored.size).toBe(1)
-  server.status = 204
-  await fire('message', {data: 'send-push-reports'})
-  expect(server.fetch).toHaveBeenCalledTimes(2)
-  expect(stored.size).toBe(0)
-})
-
-it('does not claim arrival when the notification could not be shown', async () => {
-  const {fire, stored, server} = start({showNotification: () => Promise.reject(new Error('blocked'))})
-  await expect(fire('push', {data: {json: () => ping}})).rejects.toThrow('blocked')
-  expect(stored.size).toBe(0)
-  expect(server.fetch).not.toHaveBeenCalled()
-})
 
 it.each([['text/javascript', 1], ['text/html; charset=utf-8', 0]])('keeps a file of the app, but not the page it gets instead of a missing one: %s', async (type, kept) => {
   const {fire, stored, server} = start()

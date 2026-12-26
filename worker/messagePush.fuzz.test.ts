@@ -49,7 +49,6 @@ fuzz('what achat says about notifications is true', 30, fc.asyncProperty(fc.arra
   const settle = async () => { for (let i = 0; i < 40; i++) await new Promise(resolve => setImmediate(resolve)) }
 
   let app: typeof MessagePush
-  let stop = () => {}
   const registrar = (mine: number) => {
     // Signing out ends the engine first, and with it every call that is still open.
     const call = <T>(act: () => T) => ask(() => {
@@ -65,11 +64,10 @@ fuzz('what achat says about notifications is true', 30, fc.asyncProperty(fc.arra
   }
   /** Storage survives, everything in memory doesn't. */
   const start = async () => {
-    stop()
     await settle()
     vi.resetModules()
     app = await import('@/features/messagePush')
-    stop = app.keepMessagePushWorking(registrar(session))
+    void app.renewMessagePush(registrar(session))
   }
   const works = () => subscription !== null && !dead.has(subscription) && server.get(subscription) === session
   try {
@@ -84,8 +82,6 @@ fuzz('what achat says about notifications is true', 30, fc.asyncProperty(fc.arra
       else if (act === 'rejected') { if (subscription && server.delete(subscription)) dead.add(subscription) }
       else {
         // The server forgets the device if it hears about it. This one must be quiet either way.
-        stop()
-        stop = () => {}
         if (online) server.forEach((of, key) => of === session && server.delete(key))
         session++
         await app!.forgetNotifications()
@@ -101,7 +97,6 @@ fuzz('what achat says about notifications is true', 30, fc.asyncProperty(fc.arra
     expect(['on', 'off']).toContain(kind)
     expect(works()).toBe(kind === 'on')
   } finally {
-    stop()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   }

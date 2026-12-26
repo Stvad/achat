@@ -17,7 +17,6 @@ Everything in achat that lives in memory was looked through. This is what holds 
 | A voice recording, finished or not | Yes, every second | Opening the room, to listen to and send. The last second may be missing |
 | A new group's name and people, a room's name and topic | Yes | Opening the same screen |
 | A time for a reminder, from choosing it until it's saved | Yes, once the date and the time are both filled in | Choosing "Remind me" or "Change time" for the same message |
-| The device's name for the notification test | Yes | The same place in Settings |
 | Messages, files, changes and reactions the engine has | By the engine | They go out by themselves once achat is open. Refused ones stay, to try again |
 | Something shared from another app | Until it's in a chat, then like text and files | A notice above the room list |
 | The switches in Settings | What others see: at once. Notifications and automatic transcription: when it has worked, because it takes the browser's permission or a download | Until then the switch says that it's off |

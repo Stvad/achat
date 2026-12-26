@@ -1,6 +1,6 @@
 // Notifications about new messages, on this device. No UI framework, so it works under any interface.
 import {
-  askPermission, closeNotifications, exclusively, holdSubscription, newSubscription, onSubscriptionReplaced, pushManager, pushSupport, releaseSubscription,
+  askPermission, closeNotifications, endSubscription, exclusively, newSubscription, pushManager, pushSupport,
 } from './pushSubscription'
 
 /** The part of the chat API this needs. */
@@ -72,7 +72,6 @@ const connect = async (registrar: Registrar): Promise<void> => {
   const {endpoint, keys} = (subscription ?? await newSubscription(manager)).toJSON()
   const key = keys!.p256dh
   await registrar.register({endpoint: endpoint!, key, auth: keys!.auth})
-  holdSubscription('messages')
   save({wanted: true, registered: {key, session: registrar.session}})
   if (before && before.key !== key && before.session === registrar.session) await registrar.unregister(before.key)
 }
@@ -87,30 +86,22 @@ export const turnOffMessagePush = (registrar: Registrar): Promise<void> =>
     const key = load()?.registered?.key
     if (key) await registrar.unregister(key)
     save({wanted: false})
-    await releaseSubscription('messages')
+    await endSubscription()
   })
 
 export const declineMessagePush = (): void => save({wanted: false})
 
-/** Keeps it working from app start on: registers again each time, since subscriptions vanish,
- *  and whenever the shared subscription is replaced. Returns a function that stops this. */
-export const keepMessagePushWorking = (registrar: Registrar): (() => void) => {
-  const check = () => {
-    if (readState().kind !== 'on') return
-    exclusively(() => connect(registrar)).catch(async error => {
-      console.warn('Notifications could not be renewed', error)
-      // Offline is not broken: the subscription is still there and the next start tries again.
-      const subscription = await pushManager().then(manager => manager.getSubscription()).catch(() => null)
-      if (!subscription && navigator.onLine) setState({kind: 'broken'})
-    })
+/** For every app start. Registers again each time, since subscriptions vanish. */
+export const renewMessagePush = async (registrar: Registrar): Promise<void> => {
+  if (readState().kind !== 'on') return
+  try {
+    await exclusively(() => connect(registrar))
+  } catch (error) {
+    console.warn('Notifications could not be renewed', error)
+    // Offline is not broken: the subscription is still there and the next start tries again.
+    const subscription = await pushManager().then(manager => manager.getSubscription()).catch(() => null)
+    if (!subscription && navigator.onLine) setState({kind: 'broken'})
   }
-  check()
-  return onSubscriptionReplaced(() => {
-    const known = load()?.registered?.key
-    void pushManager().then(manager => manager.getSubscription()).then(subscription => {
-      if (subscription?.toJSON().keys?.p256dh !== known) check()
-    }, () => {})
-  })
 }
 
 const NAMES = 'achat-room-names-v1'
@@ -130,8 +121,7 @@ export const clearReadNotifications = async (rooms: readonly {id: string; unread
 }
 
 /** For signing out: nothing about this account may keep reaching the device. The server may not
- *  have heard about it, for example offline, so this ends the subscription from this side. The
- *  one case left is a device in the delivery test, which keeps the subscription until that ends. */
+ *  have heard about it, for example offline, so this ends the subscription from this side. */
 export const forgetNotifications = async (): Promise<void> => {
   const forget = () => {
     localStorage.removeItem(STORAGE_KEY)
@@ -144,7 +134,7 @@ export const forgetNotifications = async (): Promise<void> => {
     // Only this waits its turn: a change still running could otherwise save its result afterwards.
     exclusively(async () => {
       forget()
-      if (await navigator.serviceWorker?.getRegistration()) await releaseSubscription('messages')
+      if (await navigator.serviceWorker?.getRegistration()) await endSubscription()
     }),
   ])
   const failure = results.find(result => result.status === 'rejected')

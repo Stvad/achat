@@ -69,8 +69,8 @@ fuzz('the gateway answers any call, and passes on only the room and a count', 20
   }))
 
 fuzz('the Worker answers any request to it', 150, fc.asyncProperty(
-  fc.constantFrom('GET', 'POST', 'PUT'), fc.constantFrom('/push/key', '/_matrix/push/v1/notify', '/push/test/subscribe', '/push/test/lost', '/push/test/received', '/push/test/unsubscribe', '/push/x'),
-  fc.oneof(fc.json(), word, fc.record({id: anything, deviceId: anything, pingId: anything, label: anything, subscription: anything, notification: anything}, {requiredKeys: []}).map(value => {
+  fc.constantFrom('GET', 'POST', 'PUT'), fc.constantFrom('/push/key', '/_matrix/push/v1/notify', '/push/reminders/sync', '/push/reminders/forget', '/push/x'),
+  fc.oneof(fc.json(), word, fc.record({id: anything, list: anything, revision: anything, reminders: anything, endpoint: anything, subscription: anything, notification: anything}, {requiredKeys: []}).map(value => {
     try {
       return JSON.stringify(value) ?? ''
     } catch {

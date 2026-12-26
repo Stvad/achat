@@ -6,7 +6,7 @@
 
 A web app on matrix.org that a few friends put on their phones: sign in, encrypted rooms with their history, messages, media, notifications. Built. Real use on real phones decides whether it holds.
 
-Notifications are the open risk. iPhones are reported to stop delivering them to web apps without a word, so [a test](notification-test.md) measures that. If it fails, the same app goes into a native wrapper.
+Notifications are the open risk. iPhones are reported to stop delivering them to web apps without a word, and nothing measures that: friends have to notice. If it happens, the same app goes into a native wrapper.
 
 ## 2. A client good enough to switch to
 
