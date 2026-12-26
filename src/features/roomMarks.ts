@@ -1,8 +1,11 @@
 import {roomFiltersFacet, roomMenuFacet} from '@/app/extensionPoints'
-import type {RoomSummary} from '@/chat/api'
+import type {ChatApi, RoomSummary} from '@/chat/api'
 
 const isUnread = (room: RoomSummary) => room.unread > 0 || room.markedUnread
 const hasNews = (room: RoomSummary) => isUnread(room) || room.quietNews
+const markAllRead = async (roomId: string, {reading, threads}: ChatApi) => {
+  await Promise.all([reading.markRead(roomId), threads.markAllRead(roomId)])
+}
 const isJoined = (room: RoomSummary) => !room.invited
 
 export const roomMarksFeature = [
@@ -16,7 +19,7 @@ export const roomMarksFeature = [
   }),
   roomMenuFacet.of({
     id: 'unread', label: room => (hasNews(room) ? 'Mark as read' : 'Mark as unread'), applies: isJoined,
-    run: (room, {chat}) => (hasNews(room) ? chat.reading.markRead(room.id) : chat.marks.unread(room.id)),
+    run: (room, {chat}) => (hasNews(room) ? markAllRead(room.id, chat) : chat.marks.unread(room.id)),
   }),
   roomMenuFacet.of({
     id: 'favourite', label: room => (room.favourite ? 'Remove from favourites' : 'Add to favourites'), applies: isJoined,

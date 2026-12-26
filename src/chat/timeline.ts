@@ -6,7 +6,7 @@ import {follow} from './follow'
 const PAGE = 40
 const PAGE_ARRIVES_MS = 2000
 
-/** A room's messages from some point up to the newest, kept up to date by the engine. */
+/** The messages of a room or a thread from some point up to the newest, kept up to date by the engine. */
 export interface Timeline {
   readonly items: readonly TimelineItemView[]
   /** Resolves once the first messages are in. */
@@ -21,7 +21,10 @@ export interface Timeline {
   close(): void
 }
 
-export const openTimeline = (engine: Engine, roomId: string, changed: () => Promise<void>): Timeline => {
+/** Names a room, or a thread in it. No Matrix id has a space in it. */
+export const placeOf = (roomId: string, threadId: string | null) => (threadId === null ? roomId : `${roomId} ${threadId}`)
+
+export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: boolean) => Promise<void>, threadId: string | null = null): Timeline => {
   const {timeline} = engine.rpc
   const items: TimelineItemView[] = []
   let reachedStart = false
@@ -29,11 +32,14 @@ export const openTimeline = (engine: Engine, roomId: string, changed: () => Prom
   const waiting = new Set<() => void>()
   let loading: Promise<void> | null = null
 
-  const followed = follow(engine, () => timeline.subscribe({room_id: roomId, hidden_events: false}), answer => {
+  const followed = follow(engine, () => timeline.subscribe({room_id: roomId, hidden_events: false, ...(threadId !== null && {focus: {kind: 'thread', root_event_id: threadId}})}), answer => {
     items.push(...answer.items)
     void changed()
   }, event => {
+    /** Something sent from here appears. */
+    let sending = false
     if (event.type === 'timeline_diff') {
+      sending = event.diffs.some(diff => diff.op === 'push_back' && diff.value.send_state?.status === 'sending')
       // The list starts over, and there may be older messages again. The engine says so only later.
       if (event.diffs.some(({op}) => op === 'clear' || op === 'reset')) reachedStart = false
       applyDiffs(items, event.diffs)
@@ -41,7 +47,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: () => Prom
       waiting.forEach(resolve => resolve())
     } else if (event.type === 'timeline_pagination') reachedStart = event.reached_start
     else return
-    void changed()
+    void changed(sending)
   })
 
   const changesWithin = (ms: number) => new Promise<boolean>(resolve => {

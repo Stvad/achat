@@ -1,0 +1,420 @@
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import type {TimelineItemView} from '@/engine/generated/protocol'
+import type {ChatApi, ThreadSummary} from './api'
+import {fakeEngine, item} from './engine.testing'
+import {createEngineChat} from './engineChat'
+
+const [ROOM, ROOT] = ['!r:x', '$root']
+const inThread = {thread_root: ROOT}
+
+/** When this device began to show threads by themselves. */
+const SINCE = 2
+beforeEach(() => {
+  localStorage.clear()
+  localStorage.setItem('achat.threads', JSON.stringify({deviceId: 'D', at: SINCE}))
+})
+
+interface Given {
+  room?: TimelineItemView[]
+  thread?: TimelineItemView[]
+  /** What the server says was read last. */
+  receipts?: {main?: string; thread?: string}
+  /** What the engine counts in the thread, once it was read there. */
+  counted?: {unread: number; notifying: number; highlight: number}
+  /** What it would notify about. */
+  inbox?: object[]
+  source?: object
+  roots?: TimelineItemView[]
+  /** What the engine can't do yet. */
+  counting?: () => void
+}
+
+const summary = {
+  room_id: ROOM, display_name: 'R', display_avatar_url: null, state: 'joined', room_kind: 'room', is_direct: false, direct_targets: [], tags: [], encrypted: true, unread: 0,
+  counts: {unread: 1, notifying: 1, highlight: 0, marked: false}, notification: {room: null, default: 'all'}, latest_event: null,
+}
+const notified = (id: string, ts: number, over: object = {}) => ({room_id: ROOM, event_id: id, thread_root: ROOT, sender: '@b:x', ts, highlight: false, read: false, ...over})
+
+/** A room and one thread in it, whose lists the engine numbers alike. */
+const setUp = async ({receipts = {}, room = [], thread = [], counted = {unread: 0, notifying: 0, highlight: 0}, inbox = [], roots = [], counting = () => {}, source = {sender: '@b:x', content: {body: 'long ago'}}}: Given = {}, look = true) => {
+  const send = vi.fn(async () => null)
+  const markRead = vi.fn(async () => null)
+  const edit = vi.fn(async () => null)
+  const sendLocation = vi.fn(async () => null)
+  const subscribe = vi.fn(async ({focus}: {focus?: {kind: string; root_event_id: string}}) => (focus ? {subscription: 2, items: thread} : {subscription: 1, items: room}))
+  const notifications = {inbox: vi.fn(async () => ({items: inbox, has_more: false}))}
+  const listThreads = vi.fn(async ({from}: {from: string | null}) => ({roots, next_batch: from === null ? 'more' : null}))
+  const {engine, emit} = fakeEngine({
+    account: {setReadReceipts: async () => null}, notifications,
+    messages: {send, edit, sendLocation},
+    members: {list: async () => []},
+    timeline: {
+      subscribeRoomList: async () => ({subscription: 0}), subscribe, markRead, unsubscribe: async () => null, listThreads,
+      paginate: async () => ({reached_end: true, added: false}),
+      unreadDiagnostics: async () => {
+        counting()
+        return {main: {receipt_event_id: receipts.main ?? null}, threads: [{root_event_id: ROOT, receipt_event_id: receipts.thread ?? null, ...counted}]}
+      },
+      eventSource: async () => ({source: JSON.stringify(source), encrypted: true, encryption: null}),
+    },
+  })
+  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+  emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: [summary]}]})
+  const only = chat.threads.in(ROOM, ROOT)
+  if (look) {
+    only.messages(ROOM)
+    chat.messages(ROOM)
+    await vi.waitFor(() => expect([only.messages(ROOM).length, chat.messages(ROOM).length > 0]).toEqual([thread.length, room.length > 0]))
+  }
+  return {chat, only, send, sendLocation, edit, markRead, subscribe, listThreads, emit}
+}
+
+const root = item('0', {event_id: ROOT, timestamp: 1})
+const [one, two] = [item('1', {event_id: '$one', timestamp: 2, ...inThread}), item('2', {event_id: '$two', timestamp: 4, ...inThread})]
+const aside = item('9', {event_id: '$aside', timestamp: 3})
+const both = {room: [root, one, aside, two], thread: [root, one, two]}
+const [mine, waiting, refused] = [{is_own: true, sender: '@me:x'}, {status: 'failed', recoverable: true}, {status: 'failed', recoverable: false}]
+
+const inRoom = (chat: ChatApi) => chat.messages(ROOM).map(({eventId, thread}) => [eventId, thread])
+const thread = (over: Partial<ThreadSummary> = {}): ThreadSummary => ({replies: 2, lastAt: 4, unread: 1, failed: false, ...over})
+
+it('shows a thread by itself, and in the room only the message it’s about', async () => {
+  const {chat, only, subscribe} = await setUp(both)
+  expect(subscribe).toHaveBeenCalledWith({room_id: ROOM, hidden_events: false, focus: {kind: 'thread', root_event_id: ROOT}})
+  expect(only.messages(ROOM).map(({eventId, threadId}) => [eventId, threadId])).toEqual([[ROOT, ROOT], ['$one', ROOT], ['$two', ROOT]])
+  await vi.waitFor(() => expect(inRoom(chat)).toEqual([[ROOT, thread()], ['$aside', null]]))
+  expect(chat.messages(ROOM).every(({threadId}) => threadId === null)).toBe(true)
+  expect([chat.threads.here, only.threads.here]).toEqual([null, ROOT])
+  expect(chat.threads.in(ROOM, ROOT)).toBe(only)
+})
+
+it('goes on showing where a thread is after the message it’s about was deleted', async () => {
+  const gone = {content: {kind: 'redacted'}}
+  const deleted = item('0', {...root, ...gone})
+  const {chat, only} = await setUp({room: [deleted, one, item('8', {event_id: '$other', ...gone})], thread: [deleted, one]})
+  expect(chat.messages(ROOM).map(({eventId, kind}) => [eventId, kind])).toEqual([[ROOT, 'deleted']])
+  const [start] = only.messages(ROOM)
+  expect(start.kind).toBe('deleted')
+  expect([only.replies.canReply(start), only.reactions.canReact(start), only.changes.canDelete(start)]).toEqual([false, false, false])
+})
+
+it('shows that the message a thread is about was deleted when the engine told only the room', async () => {
+  const quoting = item('1', {event_id: '$one', timestamp: 2, ...inThread, in_reply_to: {event_id: ROOT}})
+  const {chat, only, emit} = await setUp({room: [root, quoting], thread: [root, quoting]})
+  expect(only.messages(ROOM)[0]).toMatchObject({kind: 'm.text', body: '0'})
+  const [{id}] = only.messages(ROOM)
+  emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'set', index: 0, value: item('0', {...root, content: {kind: 'redacted'}})}]})
+  expect(chat.messages(ROOM)[0].kind).toBe('deleted')
+  const [start, reply] = only.messages(ROOM)
+  expect(start).toMatchObject({id, eventId: ROOT, kind: 'deleted', body: ''})
+  expect(start.content).toMatchObject({kind: 'redacted'})
+  expect(reply.replyTo).toMatchObject({state: 'gone', text: ''})
+})
+
+it('says in the room that something written in a thread didn’t send', async () => {
+  const echo = (id: string, send_state: object) => item(id, {event_id: null, ...inThread, ...mine, send_state})
+  const {chat} = await setUp({room: [root, echo('1', waiting), echo('2', refused)], thread: [root]})
+  expect(inRoom(chat)).toEqual([[ROOT, expect.objectContaining({replies: 1, failed: true})]])
+  expect(chat.threads.failed(ROOM)).toBe(true)
+  expect((await setUp({room: [root, echo('1', waiting)], thread: [root]})).chat.threads.failed(ROOM)).toBe(false)
+})
+
+it('leaves out who has seen a message in the room only for what they wrote there', async () => {
+  const {chat} = await setUp({room: [item('1', {event_id: '$mine', ...mine}), item('2', {...inThread, read_by: ['@b:x']})], thread: []})
+  expect(chat.messages(ROOM)[0].seenBy).toEqual(['@b:x'])
+})
+
+it('counts what others wrote in a thread since this device shows them apart, until the thread was read', async () => {
+  const unread = async (given: Given) => {
+    const {chat, only} = await setUp(given)
+    await only.reading.firstUnread(ROOM) // by then it has counted
+    return chat.threads.unread(ROOM, ROOT)
+  }
+  expect(await unread(both), 'the first reply is from before').toBe(1)
+  expect(await unread({...both, receipts: {main: '$two'}}), 'reading the room shows nobody what’s in the thread').toBe(1)
+  expect(await unread({...both, room: [root, one, item('2', {...two, ...mine})]})).toBe(0)
+  expect(await unread({...both, receipts: {thread: '$two'}})).toBe(0)
+  const counted = {unread: 2, notifying: 2, highlight: 1}
+  expect(await unread({...both, receipts: {thread: '$earlier'}, counted}), 'once it was read, the engine counts right').toBe(2)
+  expect(await unread({...both, counted}), 'before that, it doesn’t').toBe(1)
+})
+
+it('adds what’s new in threads to the room’s own count, also in a room that wasn’t opened', async () => {
+  const {chat} = await setUp({inbox: [notified('$one', 2), notified('$two', 4), notified('$three', 5, {highlight: true}), notified('$mine', 6, {sender: '@me:x'}), notified('$aside', 7, {thread_root: null})]}, false)
+  await vi.waitFor(() => expect(chat.rooms()[0]).toMatchObject({unread: 1 + 2, mentions: 1, quietNews: true}))
+  expect(chat.room(ROOM)).toBe(chat.rooms()[0])
+})
+
+it('doesn’t count in the room list what a room keeps quiet', async () => {
+  const {chat} = await setUp(both)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+  expect(chat.room(ROOM)).toMatchObject({unread: 1, quietNews: true})
+})
+
+it('begins to count anew when someone signs in', async () => {
+  localStorage.setItem('achat.threads', JSON.stringify({deviceId: 'another', at: SINCE}))
+  const {chat, only} = await setUp(both)
+  expect(await only.reading.firstUnread(ROOM)).toBeNull()
+  expect(chat.threads.unread(ROOM)).toBe(0)
+})
+
+it('counts nothing any more as soon as a thread is read here', async () => {
+  const {chat, only, markRead} = await setUp(both)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+  await only.reading.markRead(ROOM)
+  expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$two', thread_root: ROOT}]])
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(0))
+  expect(inRoom(chat)[0]).toEqual([ROOT, thread({unread: 0})])
+})
+
+it('marks a room read up to the last message in the room, not the one in a thread after it', async () => {
+  const {chat, markRead} = await setUp(both)
+  await chat.reading.markRead(ROOM)
+  expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$aside', fully_read: true}]])
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+})
+
+describe('after a while', () => {
+  beforeEach(() => void vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']}))
+  afterEach(() => void vi.useRealTimers())
+  const later = () => vi.advanceTimersByTime(10_000)
+
+  it('notices that another device has read a thread', async () => {
+    const given: Given = {...both, receipts: {}}
+    const {chat} = await setUp(given)
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+    given.receipts!.thread = '$two'
+    later()
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(0))
+    chat.dispose()
+  })
+
+  it('counts again when the engine couldn’t, or didn’t know of a reply yet', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let broken = true
+    const counted = {unread: 0, notifying: 0, highlight: 0}
+    const {chat} = await setUp({...both, receipts: {thread: '$one'}, counted, counting: () => { if (broken) throw new Error('busy') }})
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled())
+    broken = false
+    counted.unread = 1
+    later()
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+    chat.dispose()
+    warn.mockRestore()
+  })
+})
+
+it('goes on counting a reply that the list no longer has, until it’s deleted', async () => {
+  const {chat, listThreads, emit} = await setUp(both)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+  expect(listThreads).toHaveBeenCalledTimes(1)
+  const show = (...values: TimelineItemView[]) => {
+    emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'reset', values}]})
+    chat.messages(ROOM)
+  }
+  const newest = item('20', {event_id: '$newest', timestamp: 9})
+  show(newest)
+  await vi.waitFor(() => expect(chat.messages(ROOM)).toHaveLength(1))
+  expect(listThreads, 'after a gap there can be replies in between that nothing shows').toHaveBeenCalledTimes(2)
+  await chat.threads.markAllRead('!elsewhere:x') // by then it has counted
+  expect(chat.threads.unread(ROOM)).toBe(1)
+  show(root, item('2', {event_id: '$two', content: {kind: 'redacted'}}), newest)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(0))
+})
+
+it('finds new replies further back than what a room loads when it opens', async () => {
+  const about = {num_replies: 3, latest_event_id: '$last', latest_timestamp: 8, latest_sender: '@b:x'}
+  const far = item('0', {event_id: ROOT, thread_summary: about})
+  const roots = [far]
+  const {chat} = await setUp({room: [aside], roots})
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+  expect(chat.threads.news(ROOM)).toMatchObject([{threadId: ROOT, at: 8}])
+  roots[0] = item('0', {event_id: ROOT, thread_summary: {...about, num_replies: 0, latest_event_id: null}})
+  await chat.threads.list(ROOM)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM), 'the only reply was deleted').toBe(0))
+})
+
+it('believes the engine about what came after reading here, whatever the time says', async () => {
+  const given: Given = {...both, receipts: {thread: '$one'}, counted: {unread: 1, notifying: 1, highlight: 0}}
+  const {chat, only, emit} = await setUp(given)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+  await only.reading.markRead(ROOM)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(0))
+  given.receipts!.thread = '$two'
+  emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'push_back', value: item('3', {event_id: '$early', timestamp: 3, ...inThread})}]})
+  chat.messages(ROOM)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+})
+
+it('begins in a room’s threads where the room was read last, if that was before', async () => {
+  const {chat} = await setUp({...both, receipts: {main: '$seen'}, source: {origin_server_ts: 1}})
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(2))
+  const again = await setUp({...both, receipts: {main: '$two'}, source: {origin_server_ts: 4}})
+  await vi.waitFor(() => expect(again.chat.threads.unread(ROOM), 'reading the room later says nothing about its threads').toBe(2))
+})
+
+it('says when everything new is counted', async () => {
+  const {chat} = await setUp({inbox: [notified('$two', 4)]}, false)
+  expect(chat.threads.settled()).toBe(false)
+  const heard = vi.fn()
+  chat.subscribe(() => chat.threads.settled() && heard(chat.rooms()[0].unread))
+  await vi.waitFor(() => expect(heard).toHaveBeenCalled())
+  expect(heard.mock.calls[0]).toEqual([2])
+})
+
+it('doesn’t mark a room read of which only threads have been seen', async () => {
+  const {chat, markRead} = await setUp({room: [one, two], thread: []}, false)
+  chat.messages(ROOM)
+  await new Promise(resolve => setTimeout(resolve))
+  await chat.reading.markRead(ROOM)
+  expect(markRead).not.toHaveBeenCalled()
+})
+
+it('marks all threads read when asked to', async () => {
+  const {chat, markRead} = await setUp({...both, inbox: [notified('$three', 9)]})
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(2))
+  await chat.threads.markAllRead(ROOM)
+  expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$three', thread_root: ROOT}]])
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(0))
+})
+
+it('begins at the first unread message, in the room and in the thread, each by itself', async () => {
+  const first = async (given: Given, threadToo = true) => {
+    const {chat, only} = await setUp(given)
+    return (threadToo ? only : chat).reading.firstUnread(ROOM)
+  }
+  expect(await first({...both, receipts: {main: '$aside', thread: '$one'}})).toBe('$two')
+  expect(await first({...both, receipts: {thread: '$two'}})).toBeNull()
+  expect(await first({...both, receipts: {main: '$two'}}), 'a thread never opened begins at what came since').toBe('$two')
+  expect(await first({...both, receipts: {main: ROOT}}, false)).toBe('$aside')
+  expect(await first({...both, receipts: {main: '$aside'}}, false), 'what’s in the thread is no news in the room').toBeNull()
+})
+
+it('opens a thread that is all new at its first reply, without waiting for more', async () => {
+  const [start, reply] = [item('0', {...root, timestamp: 5}), item('1', {...one, timestamp: 6})]
+  const {only} = await setUp({room: [start, reply], thread: [start, reply]})
+  const began = performance.now()
+  expect(await only.reading.firstUnread(ROOM), 'what it’s about shows in the room').toBe('$one')
+  expect(performance.now() - began, 'a slow start shows the end instead').toBeLessThan(900)
+})
+
+it('tells which thread a message is in, loaded or not', async () => {
+  const where = async (id: string, content: object) => (await setUp({...both, source: {content}})).chat.threads.of(ROOM, id)
+  const relation = {rel_type: 'm.thread', event_id: '$other'}
+  expect(await where('$one', {})).toBe(ROOT)
+  expect(await where(ROOT, {'m.relates_to': relation})).toBeNull()
+  expect(await where('$far', {'m.relates_to': relation})).toBe('$other')
+  expect(await where('$far', {'m.relates_to': {...relation, rel_type: 'm.replace'}})).toBeNull()
+  expect(await where('$far', {'m.relates_to': {...relation, event_id: 7}})).toBeNull()
+  expect(await where('$far', {'m.relates_to': null})).toBeNull()
+})
+
+it('lists a room’s threads, those too that only the server knows', async () => {
+  const about = (over: object) => ({num_replies: 3, latest_event_id: '$last', latest_timestamp: 8, latest_sender: '@b:x', ...over})
+  const [far, own, empty] = [item('0', {event_id: '$far', thread_summary: about({})}), item('0', {event_id: '$own', thread_summary: about({latest_sender: '@me:x'})}), item('0', {event_id: '$empty', thread_summary: about({num_replies: 0, latest_event_id: null})})]
+  const {chat} = await setUp({...both, roots: [far, own, empty]})
+  const page = await chat.threads.list(ROOM)
+  expect(page.threads.map(({eventId, thread}) => [eventId, thread?.replies, thread?.lastAt])).toEqual([['$far', 3, 8], ['$own', 3, 8]])
+  expect((await page.more!()).more).toBeNull()
+  await vi.waitFor(() => expect([chat.threads.unread(ROOM, '$far'), chat.threads.unread(ROOM, '$own')]).toEqual([1, 0]))
+})
+
+it('doesn’t find a message that’s in a thread in the room, nor the other way round', async () => {
+  const {chat, only} = await setUp(both)
+  expect(await only.history.loadBackTo(ROOM, '$one')).toBe(only.messages(ROOM)[1].id)
+  await expect(only.history.loadBackTo(ROOM, '$aside')).rejects.toThrow('isn’t there')
+  await expect(chat.history.loadBackTo(ROOM, '$one')).rejects.toThrow('isn’t there')
+})
+
+it('answers a message where it is', async () => {
+  const {chat, only, send} = await setUp(both)
+  const answer = async (from: ChatApi, index: number) => {
+    await from.sendText(ROOM, {body: 'x', replyTo: from.messages(ROOM)[index]})
+    return send.mock.lastCall as unknown
+  }
+  expect(await answer(only, 1)).toMatchObject([{in_reply_to: '$one', thread_root: ROOT}])
+  expect(await answer(chat, 0), 'in the room the first message isn’t in its thread').toMatchObject([{in_reply_to: ROOT, thread_root: null}])
+  expect(await answer(only, 0)).toMatchObject([{in_reply_to: ROOT, thread_root: ROOT}])
+})
+
+it('keeps a thread up to date apart from its room', async () => {
+  const {chat, only, emit} = await setUp(both)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+  const before = chat.messages(ROOM)
+  emit({type: 'timeline_diff', subscription: 2, diffs: [{op: 'push_back', value: item('3', {event_id: '$three', ...inThread})}]})
+  await vi.waitFor(() => expect(only.messages(ROOM)).toHaveLength(4))
+  expect(chat.messages(ROOM)).toBe(before)
+})
+
+it('shows what someone sends at once, though the room has just told of it', async () => {
+  const {chat, only, emit} = await setUp(both)
+  await new Promise(resolve => setTimeout(resolve, 250)) // so that nothing before this is still being told
+  const seen: (string | undefined)[] = []
+  chat.subscribe(() => seen.push(only.messages(ROOM).at(-1)?.status))
+  const echo = item('4', {event_id: null, ...mine, ...inThread, send_state: {status: 'sending', progress: null}})
+  emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'push_back', value: echo}]})
+  await vi.waitFor(() => expect(seen).toHaveLength(1))
+  emit({type: 'timeline_diff', subscription: 2, diffs: [{op: 'push_back', value: echo}]})
+  await new Promise(resolve => setTimeout(resolve, 20))
+  expect(seen).toEqual(['sent', 'sending'])
+})
+
+it('tells apart messages that have the same number in the room and in the thread', async () => {
+  const {chat, only, edit} = await setUp({room: [item('1', {event_id: '$other', content: {kind: 'image', filename: 'other', caption: 'has one'}})], thread: [item('1', {event_id: '$one', ...inThread, content: {kind: 'image', filename: 'one', caption: null}})]})
+  const [[other], [message]] = [chat.messages(ROOM), only.messages(ROOM)]
+  expect(message.id).not.toBe(other.id)
+  expect(await only.changes.addCaption(message, {body: 'x'})).toBe(true)
+  expect(edit).toHaveBeenCalledWith(expect.objectContaining({event_id: '$one'}))
+  expect(await chat.changes.addCaption(other, {body: 'x'})).toBe(false)
+})
+
+it('sends into the thread from there, and into the room from the room', async () => {
+  const {chat, only, send} = await setUp(both)
+  await only.sendText(ROOM, {body: 'a'})
+  expect(send).toHaveBeenLastCalledWith(expect.objectContaining({body: 'a', thread_root: ROOT}))
+  await chat.sendText(ROOM, {body: 'b'})
+  expect(send).toHaveBeenLastCalledWith(expect.objectContaining({body: 'b', thread_root: null}))
+  await only.sendText('!elsewhere:x', {body: 'c'})
+  expect(send).toHaveBeenLastCalledWith(expect.objectContaining({body: 'c', thread_root: null}))
+})
+
+it('sends a place into the thread too', async () => {
+  const {chat, only, sendLocation} = await setUp(both)
+  const place = {latitude: 1, longitude: 2, accuracy: null}
+  await only.places.send(ROOM, {place})
+  expect(sendLocation).toHaveBeenLastCalledWith(expect.objectContaining({geo_uri: 'geo:1.00000,2.00000', thread_root: ROOT}))
+  await chat.places.send(ROOM, {place})
+  expect(sendLocation).toHaveBeenLastCalledWith(expect.objectContaining({thread_root: null}))
+  await only.places.send(ROOM, {place, replyTo: only.messages(ROOM)[1]})
+  expect(sendLocation).toHaveBeenLastCalledWith(expect.objectContaining({in_reply_to: '$one', thread_root: ROOT}))
+})
+
+it('doesn’t tell the server that a message was read in a thread nobody has begun', async () => {
+  const {only, markRead} = await setUp({room: [aside], thread: [root]})
+  await only.reading.markRead(ROOM)
+  expect(markRead).not.toHaveBeenCalled()
+})
+
+it('quotes in the thread what only the room has loaded', async () => {
+  const {only} = await setUp({room: [item('9', {event_id: '$old'})], thread: [item('1', {event_id: '$one', ...inThread, in_reply_to: {event_id: '$old'}})]})
+  expect(only.messages(ROOM)[0].replyTo).toMatchObject({state: 'known', text: '9'})
+})
+
+it('shows in the thread what was looked up for a quote there', async () => {
+  const {only} = await setUp({thread: [item('1', {event_id: '$one', ...inThread, in_reply_to: {event_id: '$far'}})]})
+  const quote = () => only.messages(ROOM)[0].replyTo
+  expect(quote()).toMatchObject({id: '$far', state: 'unknown'})
+  await only.replies.load(only.messages(ROOM)[0])
+  expect(quote()).toMatchObject({state: 'known', text: 'long ago'})
+})
+
+
+it('keeps what isn’t sent in a thread apart from what isn’t sent in its room', async () => {
+  const {chat, only} = await setUp(both)
+  chat.drafts.save('caption', ROOM, 'room')
+  only.drafts.save('caption', ROOM, 'thread')
+  expect(only.drafts.saved('caption')).toEqual(new Map([[ROOM, 'thread']]))
+  expect(chat.threads.in(ROOM, '$other').drafts.saved('caption')).toEqual(new Map())
+  only.drafts.save('caption', ROOM, null)
+  expect(chat.drafts.saved('caption')).toEqual(new Map([[ROOM, 'room']]))
+})

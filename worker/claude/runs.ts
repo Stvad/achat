@@ -47,8 +47,10 @@ interface FollowUp {
 // The first 12 digits of a UUID are random.
 const newId = () => crypto.randomUUID().replace('-', '').slice(0, 12)
 
-/** The reason to wait that spreads: a session that got somebody else's words can reach every branch. */
+/** The reasons to wait that spread: a session that got words the asker didn't write, or may not have seen, can
+ *  reach every branch. */
 export const OTHERS_WORDS = 'the request brings in somebody else’s words'
+export const A_LINK = 'the request has a link or a mention in it, which can say more than apps show'
 
 export const connectRuns = (db: Database) => {
   type Value = string | number | null
@@ -70,10 +72,10 @@ export const connectRuns = (db: Database) => {
     open: (now: number) => all(
       "SELECT * FROM claude_requests WHERE answered_at IS NULL OR (state = 'working' AND pull_number IS NULL AND created_at > ?)", now - 7 * DAY),
 
-    /** Whether another request with somebody else's words is being worked on, or something happened with it today:
+    /** Whether another request with somebody else's words or a link is being worked on, or something happened with it today:
      *  its session can write to every branch as long as it's there. */
     othersWordsAbout: async (id: string | null, now: number) => await first(
-      "SELECT 1 AS found FROM claude_requests WHERE look_because = ? AND id IS NOT ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", OTHERS_WORDS, id, now - DAY) !== null,
+      "SELECT 1 AS found FROM claude_requests WHERE look_because IN (?, ?) AND id IS NOT ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", OTHERS_WORDS, A_LINK, id, now - DAY) !== null,
 
     /** Null if that message already has a run, or its author has no requests left today. One statement,
      *  so two pushes for one message can't both get a run, nor two messages the last place. */

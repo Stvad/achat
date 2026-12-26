@@ -40,7 +40,7 @@ describe('the Matrix push gateway', () => {
     const told = notification({sender: '@bob:x', sender_display_name: 'Bob', room_name: 'Dinner', content: {body: 'secret'}})
     expect(await call({notification: told})).toEqual({status: 200, body: {rejected: []}})
     expect(pushes.map(push => push.url)).toEqual([ENDPOINT])
-    expect(JSON.parse(await decrypt(pushes[0].init.body as Uint8Array<ArrayBuffer>, phone))).toEqual({type: 'message', roomId: '!room:x', unread: 2})
+    expect(JSON.parse(await decrypt(pushes[0].init.body as Uint8Array<ArrayBuffer>, phone))).toEqual({type: 'message', roomId: '!room:x', eventId: '$event', unread: 2})
   })
 
   it('sends nothing when only the unread count changed', async () => {
