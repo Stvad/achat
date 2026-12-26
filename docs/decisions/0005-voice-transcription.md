@@ -21,7 +21,9 @@
 |---|---|
 | Owner's iPad (M1), the package's demo | 17 minutes of sound in 24 seconds |
 | M2 Max, Chromium, inside achat, one spoken sentence of 7 seconds | every word right; 11 seconds the first time with loading, then under 1 |
-| Any phone | not tried |
+| A friend's iPhone (model not known yet), the package's demo | the same 17 minutes in 43 seconds, so about 2.5 for a one-minute message |
+| Any phone, inside achat beside our engine | not tried |
+| Android | not tried |
 
 On published English tests it makes 4.5 to 6.4 errors per 100 words (v3, its successor), against 1.9 to 5.4 for the best paid service, ElevenLabs Scribe v3.
 
