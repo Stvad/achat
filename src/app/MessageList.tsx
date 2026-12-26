@@ -1,4 +1,4 @@
-import {memo, useState} from 'react'
+import {memo, useState, type CSSProperties} from 'react'
 import type {Message} from '@/chat/api'
 import {Boundary, Contributions} from './Boundary'
 import {useChat, useComposers, useFacet} from './context'
@@ -12,6 +12,7 @@ const Extras = ({message, place}: {message: Message; place: MessageExtra['place'
   <Contributions items={useFacet(messageExtrasFacet).filter(extra => extra.place === place)} props={{message}} />
 
 const STATUS: Partial<Record<Message['status'], string>> = {sending: 'Sending…', waiting: 'Not sent yet. Trying again…'}
+const whenOf = ({status, edited, sentAt}: Message) => `${edited ? 'edited · ' : ''}${STATUS[status] ?? formatTime(sentAt)}`
 
 const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup: boolean}) => {
   const chat = useChat()
@@ -27,7 +28,7 @@ const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup:
   return (
     <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}`} data-id={message.id} data-event={message.eventId ?? undefined} data-status={message.status} data-swipe-icon={swiped?.swipeIcon} {...swipe}>
       {startsGroup && !message.mine && <span className="sender">{message.senderName}</span>}
-      <div className="bubble" data-menu={hasMenu || undefined} {...hold}>
+      <div className="bubble" data-menu={hasMenu || undefined} style={{'--when': JSON.stringify(whenOf(message))} as CSSProperties} {...hold}>
         <Extras message={message} place="top" />
         <Boundary key={renderer?.id} fallback={<p className="text">{message.body}</p>}>
           {renderer && <renderer.Component message={message} />}
@@ -35,10 +36,9 @@ const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup:
         <Extras message={message} place="bottom" />
         {message.trustIssue && <TrustNote issue={message.trustIssue} />}
         <span className="meta">
-          {message.edited && 'edited · '}
           {message.status === 'failed'
             ? <button className="not-sent" onClick={() => setMenu(true)}><b>Not sent</b>{message.notSentBecause && `: ${message.notSentBecause}`} ›</button>
-            : STATUS[message.status] ?? formatTime(message.sentAt)}
+            : whenOf(message)}
         </span>
         {hasMenu && <button className="more" aria-label="Message options" onClick={() => setMenu(true)}>⋯</button>}
       </div>

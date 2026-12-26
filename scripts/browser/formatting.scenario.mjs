@@ -77,6 +77,24 @@ export const run = async ({page, app, answers, bob, roomId, signIn, unlock, step
   assert.equal(warned, false)
   step('other apps get it as HTML, and it can be edited without losing anything')
 
+  const said = Array.from({length: 24}, (_, i) => `n${i} ${'and more '.repeat(i)}`.trim())
+  for (const body of said) await bob.sendMessage(roomId, {msgtype: 'm.text', body})
+  await bob.sendMessage(roomId, {msgtype: 'm.text', body: `${'and more '.repeat(5)}https://example.org/map`})
+  await page.getByRole('main').getByRole('link', {name: 'https://example.org/map'}).waitFor()
+  const looks = await page.evaluate(() => [...document.querySelectorAll('.bubble:has(> .text)')].map(bubble => {
+    const [words, time] = [bubble.querySelector(':scope > .text'), bubble.querySelector(':scope > .meta').getBoundingClientRect()]
+    const range = document.createRange()
+    range.selectNodeContents(words)
+    const covers = ({left, right, top, bottom}) => left < time.right && right > time.left && top < time.bottom - 2 && bottom > time.top + 2
+    return {said: words.textContent, covered: [...range.getClientRects()].some(covers), isOneLine: time.bottom - words.getBoundingClientRect().top < 30}
+  }))
+  assert.deepEqual(looks.filter(({covered}) => covered), [], 'the time may not lie over the words')
+  assert.deepEqual(looks.filter(({said}) => ['n0', 'n1 and more'].includes(said)).map(({isOneLine}) => isOneLine), [true, true], 'it stands beside a short message, not under it')
+  const link = page.getByRole('main').getByRole('link', {name: 'https://example.org/map'})
+  await link.click({trial: true}) // fails if the time is over it
+  await shot('times')
+  step('the time stands in the last line of the words, never over them')
+
   // Our Worker, which has that page, isn't here (scripts/claude-test.mjs has both).
   answers.set('/merge/7', '<!doctype html><title>Merge into achat</title>')
   await page.reload() // with the service worker
