@@ -54,7 +54,7 @@ let shown: {tag: string; close(): void}[]
 const useBrowser = (over: object = {}) => vi.stubGlobal('navigator', {
   userAgent: 'Android', platform: 'Linux', maxTouchPoints: 5, onLine: true, setAppBadge: async () => {}, storage: {},
   serviceWorker: {
-    ready: Promise.resolve({pushManager, active: {postMessage: () => {}}}),
+    ready: Promise.resolve({pushManager}),
     getRegistration: async () => ({getNotifications: async () => shown}),
   }, ...over,
 })

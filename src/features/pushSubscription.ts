@@ -20,7 +20,7 @@ export const askPermission = async (): Promise<void> => {
 }
 
 let queue: Promise<unknown> = Promise.resolve()
-/** Runs one change to the subscription at a time, so two users of it can't both replace it. */
+/** Runs one change at a time, so that turning on, renewing and signing out can't overlap. */
 export const exclusively = <T>(change: () => Promise<T>): Promise<T> => {
   const result = queue.then(change, change)
   queue = result.catch(() => {})

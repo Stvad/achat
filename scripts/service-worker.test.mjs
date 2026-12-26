@@ -5,14 +5,14 @@ import {expect, it, vi} from 'vitest'
 import {readShared} from '../src/features/shareTarget/shared.ts'
 
 /** Runs the real file. `fire` resolves when everything passed to waitUntil has settled. */
-const start = ({windows = [], shown = [], names, reminders, status = 204, showNotification = vi.fn(async () => {})} = {}) => {
+const start = ({windows = [], shown = [], names, reminders} = {}) => {
   const [listeners, stored] = [{}, new Map()]
   const cache = {
-    keys: async () => [...stored.keys()], match: async key => stored.get(key)?.clone(),
-    put: async (key, value) => void stored.set(key, value), delete: async key => stored.delete(key),
+    match: async key => stored.get(key)?.clone(),
+    put: async (key, value) => void stored.set(key, value),
   }
-  const server = {status, fetch: vi.fn(async () => new Response(null, {status: server.status}))}
-  const [openWindow, setAppBadge] = [vi.fn(), vi.fn()]
+  const server = {fetch: vi.fn(async () => new Response())}
+  const [openWindow, setAppBadge, showNotification] = [vi.fn(), vi.fn(), vi.fn(async () => {})]
   if (names) stored.set('/room-names', new Response(JSON.stringify(names)))
   if (reminders) stored.set('/reminders', new Response(JSON.stringify(reminders)))
   const self = {

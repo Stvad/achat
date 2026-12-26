@@ -27,7 +27,8 @@ const asSubscription = (key: string) => ({
 })
 const pushManager = {
   getSubscription: async () => subscription && asSubscription(subscription.key),
-  subscribe: async () => {
+  subscribe: async (options: PushSubscriptionOptionsInit) => {
+    expect(options).toEqual({userVisibleOnly: true, applicationServerKey: 'public'})
     subscription = {key: `key${++made}`}
     return asSubscription(subscription.key)
   },
@@ -138,6 +139,15 @@ describe('message notifications', () => {
     await messages.renewMessagePush(registrar)
     expect([...server.keys()]).toEqual(['key2'])
   })
+})
+
+it('tries again at start when a new subscription couldn’t be registered at once', async () => {
+  await messages.turnOnMessagePush(registrar)
+  subscription = null
+  await openApp()
+  const register = vi.fn(registrar.register).mockRejectedValueOnce(new Error('Too many requests'))
+  await messages.renewMessagePush({...registrar, register})
+  expect([...server.keys()]).toEqual(['key2'])
 })
 
 describe('what this browser can do', () => {

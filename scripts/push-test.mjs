@@ -17,10 +17,9 @@ import {startWorker, until} from './local-worker.mjs'
 const env = {...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false'}
 const dir = mkdtempSync(join(tmpdir(), 'achat-push-'))
 const cleanups = [() => rmSync(dir, {recursive: true, force: true})]
-const local = ['--local', '--persist-to', dir]
 const step = text => console.log(`push-test: ${text}`)
-const d1 = (...args) => execFileSync('pnpm', ['exec', 'wrangler', 'd1', ...args, ...local], {env, encoding: 'utf8', stdio: 'pipe'})
-const sql = command => JSON.parse(d1('execute', 'DB', '--json', '--command', command))[0].results
+const sql = command => JSON.parse(execFileSync('pnpm', ['exec', 'wrangler', 'd1', 'execute', 'DB', '--local', '--persist-to', dir, '--json', '--command', command],
+  {env, encoding: 'utf8', stdio: 'pipe'}))[0].results
 
 const LIMIT_S = 240
 
@@ -103,8 +102,8 @@ const run = async () => {
     startWorker(await freePort(), {VAPID_PRIVATE_KEY: JSON.stringify(vapid)}, dir).then(worker => { cleanups.push(worker.stop); return worker.url }),
     pushFromHomeserver(phone),
   ])
-  const post = (path, body, origin = url) =>
-    fetch(`${url}/push/reminders/${path}`, {method: 'POST', headers: {origin, 'content-type': 'application/json'}, body: JSON.stringify(body)})
+  const sync = (body, origin = url) =>
+    fetch(`${url}/push/reminders/sync`, {method: 'POST', headers: {origin, 'content-type': 'application/json'}, body: JSON.stringify(body)})
   const minute = async () => {
     const before = service.pushes.length
     assert.equal(await (await fetch(`${url}/cdn-cgi/handler/scheduled?cron=${encodeURIComponent('* * * * *')}`)).text(), 'ok')
@@ -127,9 +126,9 @@ const run = async () => {
 
   const reminder = {id: crypto.randomUUID(), at: Date.now() + 60_000}
   const list = {list: crypto.randomUUID(), revision: 1, reminders: [reminder], subscription: {endpoint: 'https://web.push.apple.com/abc', keys: phone.keys}}
-  assert.equal((await post('sync', list, 'https://example.com')).status, 403)
-  assert.equal((await post('sync', {...list, subscription: {...list.subscription, endpoint: `${service.url}/push`}})).status, 400)
-  assert.equal((await post('sync', list)).status, 204)
+  assert.equal((await sync(list, 'https://example.com')).status, 403)
+  assert.equal((await sync({...list, subscription: {...list.subscription, endpoint: `${service.url}/push`}})).status, 400)
+  assert.equal((await sync(list)).status, 204)
   step('only the app itself can ask to be woken, and only through a real push service')
 
   // Behind the Worker's back, because it rightly refuses this address.
@@ -147,7 +146,7 @@ const run = async () => {
 
   service.status = 410
   const other = {...list, list: crypto.randomUUID(), reminders: [{...reminder, id: crypto.randomUUID()}]}
-  assert.equal((await post('sync', other)).status, 204)
+  assert.equal((await sync(other)).status, 204)
   redirectAndMakeDue()
   assert.equal((await minute()).length, 1)
   assert.deepEqual(sql('SELECT list FROM reminder_devices'), [{list: list.list}])

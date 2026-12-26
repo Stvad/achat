@@ -91,11 +91,12 @@ export const turnOffMessagePush = (registrar: Registrar): Promise<void> =>
 
 export const declineMessagePush = (): void => save({wanted: false})
 
-/** For every app start. Registers again each time, since subscriptions vanish. */
+/** For every app start. Registers again each time, since subscriptions vanish. Tries twice, because
+ *  until a new one is registered the homeserver sends everything to the old one. */
 export const renewMessagePush = async (registrar: Registrar): Promise<void> => {
   if (readState().kind !== 'on') return
   try {
-    await exclusively(() => connect(registrar))
+    await exclusively(() => connect(registrar).catch(() => connect(registrar)))
   } catch (error) {
     console.warn('Notifications could not be renewed', error)
     // Offline is not broken: the subscription is still there and the next start tries again.
