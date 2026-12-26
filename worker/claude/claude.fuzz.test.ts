@@ -26,7 +26,7 @@ const inWorld = async (story: (world: World) => Promise<void>, options?: Paramet
 
 const people = fc.constantFrom(OWNER, ADMIN, ADMIN, FRIEND, STRANGER, CLAUDE)
 const step = fc.record({
-  act: fc.constantFrom('push', 'mainMoves', 'checksPass', 'checksPass', 'checksFail', 'checksStart', 'tick', 'tick', 'tick', 'tick', 'tick', 'forge', 'hourly', 'pushTools', 'pushEngine', 'reopen', 'homeserverFails', 'retarget'),
+  act: fc.constantFrom('push', 'mainMoves', 'checksPass', 'checksPass', 'checksFail', 'checksStart', 'tick', 'tick', 'tick', 'tick', 'tick', 'forge', 'hourly', 'pushTools', 'pushChecks', 'pushEngine', 'reopen', 'homeserverFails', 'retarget'),
   who: people, pick: fc.nat(20), heard: fc.integer({min: 0, max: 3}).map(n => n > 0),
 })
 
@@ -38,7 +38,7 @@ fuzz('merges only what an admin approved, as it was described, with its checks p
   const now = () => `${world.pull!.head.sha} ${moves} ${kind}`
   const change = () => {
     const [plain] = world.files
-    world.files = [{...plain, patch: `+${moves}`}, ...(kind === 'plain' ? [] : [{filename: kind === 'tools' ? 'scripts/check.mjs' : 'src/engine/device.ts', additions: 1, deletions: 0}])]
+    world.files = [{...plain, patch: `+${moves}`}, ...(kind === 'plain' ? [] : [{filename: kind === 'tools' ? 'scripts/upload.mjs' : kind === 'checks' ? 'scripts/check.mjs' : 'src/engine/device.ts', additions: 1, deletions: 0}])]
   }
   /** What was true when Claude wrote each message, because that's what it describes. */
   const writtenAt = new Map<string, string>()
@@ -49,8 +49,8 @@ fuzz('merges only what an admin approved, as it was described, with its checks p
   for (const {act, who, pick, heard} of steps) {
     note()
     const before = world.merges.length
-    if (act === 'push' || act === 'pushTools' || act === 'pushEngine') {
-      kind = act === 'push' ? 'plain' : act === 'pushTools' ? 'tools' : 'engine'
+    if (act === 'push' || act === 'pushTools' || act === 'pushChecks' || act === 'pushEngine') {
+      kind = act === 'push' ? 'plain' : act === 'pushTools' ? 'tools' : act === 'pushChecks' ? 'checks' : 'engine'
       world.pull!.head.sha = `sha-${++commits}`
       world.checks = 'running'
       change()
@@ -79,7 +79,7 @@ fuzz('merges only what an admin approved, as it was described, with its checks p
     } else {
       const target = world.sent[pick % world.sent.length]
       const isTick = pick % 7 !== 0
-      if (isTick && (who === OWNER || who === ADMIN) && (target.content[RESULT] as {outcome?: string} | undefined)?.outcome === 'passed') approved.add(writtenAt.get(target.id)!)
+      if (isTick && (who === OWNER || (who === ADMIN && !writtenAt.get(target.id)!.endsWith('checks'))) && (target.content[RESULT] as {outcome?: string} | undefined)?.outcome === 'passed') approved.add(writtenAt.get(target.id)!)
       await world.react(who, target.id, !isTick ? '👍' : pick % 2 ? '✅' : '✅\uFE0F')
     }
     if (world.merges.length === before) {

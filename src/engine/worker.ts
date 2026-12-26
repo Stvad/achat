@@ -5,11 +5,14 @@ import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable
 import type {EngineReply, EngineRequest} from './messages'
 import {attachSearchIndex} from './searchIndex'
 import {replaceWorker} from './soleTab'
+import {brakeSyncs} from './syncBrake'
 
 const STORE_ID = 'achat'
 const SESSION_DB = 'achat-session'
 
 const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMessage(reply, {transfer})
+
+self.fetch = brakeSyncs(self.fetch.bind(self), sync => send({sync})) // the engine looks it up each time
 
 /** The latest change to the saved session, so that shutting down can wait for it. */
 let saving: Promise<unknown> = Promise.resolve()

@@ -200,7 +200,7 @@ const run = async () => {
 
   const approve = from => send(from, {'m.relates_to': {rel_type: 'm.annotation', event_id: result.event_id, key: '✅'}}, 'm.reaction')
   await approve(friend)
-  await hears('Only an admin’s', asked)
+  await hears('Yours can’t merge it', asked)
   assert.deepEqual(github.merges, [])
   await approve(owner)
   await hears('Merged. It goes live in a few minutes', asked)

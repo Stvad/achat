@@ -14,7 +14,7 @@ curl -fsSL https://raw.githubusercontent.com/Stvad/achat/main/scripts/cloud-hook
 NODE=$(command -v node || echo /opt/node26/bin/node)
 printf '#!/bin/sh\nexec %s /opt/achat/hook.mjs step "$@"\n' "$NODE" > /usr/local/bin/tell-chat
 chmod +x /usr/local/bin/tell-chat
-# A session that's done waits 55 minutes for more, so its hook gets an hour. And it may do so more often
+# A session that's done waits 20 minutes for more, so its hook gets half an hour. And it may do so more often
 # than the 8 times in a row that Claude Code allows otherwise.
 cat > ~/.claude/settings.json <<JSON
 {
@@ -23,7 +23,7 @@ cat > ~/.claude/settings.json <<JSON
     "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "$NODE /opt/achat/hook.mjs", "timeout": 60}]}],
     "PostToolUse": [{"hooks": [{"type": "command", "command": "$NODE /opt/achat/hook.mjs", "timeout": 60}]}],
     "PostToolUseFailure": [{"hooks": [{"type": "command", "command": "$NODE /opt/achat/hook.mjs", "timeout": 60}]}],
-    "Stop": [{"hooks": [{"type": "command", "command": "$NODE /opt/achat/hook.mjs", "timeout": 3600}]}]
+    "Stop": [{"hooks": [{"type": "command", "command": "$NODE /opt/achat/hook.mjs", "timeout": 1800}]}]
   }
 }
 JSON

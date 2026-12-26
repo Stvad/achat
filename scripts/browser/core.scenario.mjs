@@ -1,6 +1,6 @@
 // Signing in, reading, sending, history, notifications and signing out.
 import assert from 'node:assert/strict'
-import {encryption, openSettings, PASSWORD, plainText, post, signOut, until} from './fixture.mjs'
+import {encryption, isBesideRooms, openSettings, PASSWORD, plainText, post, signOut, until} from './fixture.mjs'
 
 // Chromium alone, because the others offer no push here. No real push service is reachable from a test.
 export const prepare = async (context, {browserName}) => {
@@ -68,6 +68,17 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.emulateMedia({colorScheme: 'dark'})
   await shot('settings-dark')
   await page.emulateMedia({colorScheme: null})
+  await page.setViewportSize({width: 1280, height: 800})
+  await shot('settings-wide')
+  await isBesideRooms(page, 'Settings')
+  await page.getByRole('link', {name: /Secret plans/}).click()
+  await settings.waitFor({state: 'detached'})
+  await openSettings(page)
+  await page.getByRole('link', {name: 'Close settings'}).click()
+  await settings.waitFor({state: 'detached'})
+  for (let i = 0; i < 3; i++) await page.goBack()
+  await settings.waitFor()
+  await page.setViewportSize({width: 390, height: 844})
   await page.goBack()
   await settings.waitFor({state: 'detached'})
   step('Settings offers the source of this version, and going back closes it')

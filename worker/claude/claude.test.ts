@@ -506,7 +506,7 @@ describe('approving', () => {
   it.each([FRIEND, STRANGER])('doesn’t merge for %s', async person => {
     await world.react(person, result)
     expect(world.merges).toEqual([])
-    expect(world.last().body).toContain('Only an admin’s')
+    expect(world.last().body).toContain('Yours can’t merge it')
   })
 
   it('takes only a ✅, and only on a result', async () => {
@@ -601,7 +601,8 @@ describe('approving', () => {
   })
 
   it.each([
-    ...['.github/workflows/check.yml', 'scripts/check.mjs', 'package.json', 'pnpm-lock.yaml', 'vite.config.ts', 'eslint-rules/x.js', '.npmrc']
+    ...['.github/workflows/check.yml', 'package.json', 'pnpm-lock.yaml', '.npmrc', 'wrangler.jsonc', 'postcss.config.js', 'vite.config.ts', 'tsconfig.app.json', 'eslint-rules/.hidden.js',
+      'scripts/upload.mjs', 'scripts/already-checked.mjs', 'scripts/already-checked.test.mjs', 'scripts/release.mjs', 'scripts/deploy.mjs', 'scripts/engine-fetch.mjs', 'scripts/cloud-hook.mjs', 'scripts/chat-read.mjs', 'scripts/new.mjs', 'scripts/check.mjs.sh']
       .map((filename): [string, World['files']] => [filename, [{filename, additions: 1, deletions: 1}]]),
     ['more files than GitHub lists', Array.from({length: 300}, (_, i) => ({filename: `src/${i}.ts`, additions: 1, deletions: 0}))],
   ])('leaves a change to %s to GitHub', async (_, files) => {
@@ -716,13 +717,13 @@ describe('merging without a ✅', () => {
     ['the service worker', 'public/sw.js'], ['the service worker', 'src/app/updates.ts'],
     ['the documents', 'AGENTS.md'], ['the documents', '.claude/settings.json'], ['the documents', 'src/features/CLAUDE.md'], ['the documents', 'src/app/agents.md'],
     ['the documents', 'src/chat/CLAUDE.local.md'], ['the documents', 'docs/.claude/skills/x/SKILL.md'], ['the documents', 'docs/asking-claude.md'], ['the documents', 'docs/architecture.md'],
-    ['the tools', 'scripts/check.mjs'], ['the tools', 'scripts/browser/fixture.mjs'], ['the tools', 'vite.config.ts'], ['the tools', 'src/chat/engine.testing.ts'],
+    ['the checks themselves', 'scripts/check.mjs'], ['the checks themselves', 'scripts/browser/fixture.mjs'], ['the checks themselves', 'vitest.config.ts'], ['the tools', 'src/chat/engine.testing.ts'],
     ['how features plug in', 'src/facets/facet.ts'], ['the app’s icons', 'public/icon.svg'],
   ])('waits for someone when it changes %s: %s', async (words, filename) => {
     await world.write(OWNER, '@Claude show the weekday')
     await goThrough([...PLAIN, {filename, additions: 1, deletions: 0}])
     expect(world.merges).toEqual([])
-    expect(world.last().body).toMatch(new RegExp(`because it changes ${words}|can’t merge it: it changes the checks themselves`))
+    expect(world.last().body).toMatch(new RegExp(`because it changes ${words}|can’t merge it: it changes how it’s deployed`))
   })
 
   // Programs obey files that they find, so the next such file has to be kept out before we know of it.
