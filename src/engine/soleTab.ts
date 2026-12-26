@@ -8,6 +8,10 @@ const [PLEASE, ALIVE] = ['hand over', 'alive']
 const ASK_AGAIN_MS = 1000
 /** Asked this often without an answer, the tab with the claim must be frozen. */
 const UNANSWERED = 7
+/** Ending an engine or finishing an erasing takes less. After that the tab must be stuck. */
+const ENDS_WITHIN_MS = 30_000
+/** Much less than it takes to be thought frozen. */
+const FRESH_MS = 2000
 
 export interface Claim {
   release(): void
@@ -45,14 +49,22 @@ export const claimTab = (onTakenOver: (tooLate: boolean) => Promise<void>): Prom
           channel.close()
           resolve()
         }
-        let ending: Promise<void> | null = null
+        let endingSince: number | null = null
         channel.onmessage = ({data}) => {
-          if (data !== PLEASE) return
+          if (data !== PLEASE || (endingSince !== null && Date.now() - endingSince > ENDS_WITHIN_MS)) return
           channel.postMessage(ALIVE)
-          ending ??= onTakenOver(false).finally(release)
+          if (endingSince !== null) return
+          endingSince = Date.now()
+          void onTakenOver(false).finally(release)
         }
         const me = holder()
-        claimed({release, isHeld: async () => await holder() === await me})
+        const isHeld = async (): Promise<boolean> => {
+          const asked = Date.now()
+          const held = await holder() === await me
+          // This tab may have been frozen while the answer was on its way.
+          return Date.now() - asked < FRESH_MS ? held : isHeld()
+        }
+        claimed({release, isHeld})
       })
     ask()
     navigator.locks

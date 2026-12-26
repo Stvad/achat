@@ -85,10 +85,8 @@ export class Browser {
       reload(page: Page): void
       deleted(name: string, content: unknown): void
       confirm(page: Page): boolean
-      /** The page hears whether it has the lock. */
-      toldWhoHolds(page: Page, itself: boolean): void
       /** The lock was taken from a page that wasn't frozen since it has it. */
-      robbedAwake(): void
+      robbedAwake(page: Page): void
     },
   ) {}
 
@@ -237,7 +235,7 @@ export class Browser {
       if (options.steal) {
         for (const held of this.locks.filter(({mode}) => mode === 'held')) {
           this.drop(held)
-          if (!held.page.slept) this.on.robbedAwake()
+          if (!held.page.slept) this.on.robbedAwake(held.page)
           this.later(held.page, held.refuse, true)
         }
         this.locks.unshift(lock)
@@ -254,6 +252,7 @@ export class Browser {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const browser = this
     localStorage.clear()
+    vi.spyOn(Date, 'now').mockImplementation(() => browser.now)
     vi.stubGlobal('setTimeout', (run: () => void, ms = 0) => {
       const task: Task = {runner: browser.current, run, at: browser.now + ms}
       if (!browser.over) browser.tasks.push(task)
@@ -264,12 +263,9 @@ export class Browser {
     vi.stubGlobal('location', {hash: '', reload: () => browser.on.reload(browser.current!), toString: () => 'https://achat.example/'})
     vi.stubGlobal('navigator', {locks: {
       query: () => new Promise(resolve => {
-        const page = browser.current!
-        browser.later(page, () => {
-          const held = browser.locks.filter(({mode}) => mode === 'held')
-          browser.on.toldWhoHolds(page, held.some(lock => lock.page === page))
-          resolve({held: held.map(lock => ({name: 'achat-client', clientId: String(lock.page.id)}))})
-        }, true)
+        // True when it's asked. The page may hear it much later.
+        const held = browser.locks.filter(({mode}) => mode === 'held').map(({page}) => ({name: 'achat-client', clientId: String(page.id)}))
+        browser.later(browser.current, () => resolve({held}), true)
       }),
       request: (_name: string, options: {signal?: AbortSignal; steal?: boolean}, callback: () => Promise<void>) => browser.requestLock(options, callback),
     }})

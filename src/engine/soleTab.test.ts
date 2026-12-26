@@ -42,7 +42,7 @@ const claimTab: typeof claim = async onTakenOver => {
   claimed.push(mine)
   return mine
 }
-beforeEach(() => void vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']}))
+beforeEach(() => void vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']}))
 afterEach(() => {
   claimed.splice(0).forEach(({release}) => release()) // or the next test's tabs would hear it
   vi.useRealTimers()
@@ -117,4 +117,30 @@ it('takes the claim from a frozen tab, which hears that it’s too late and know
   await pass(500)
   expect(answers.mock.calls).toEqual([['alive']])
   other.close()
+})
+
+it('takes the claim from a tab that says it’s handing over, but never does', async () => {
+  const locks = setUp()
+  await claimTab(() => new Promise(() => {}))
+  const next = claimTab(async () => {})
+  await pass(30_000)
+  expect(locks.steals).toBe(0)
+  await pass(10_000)
+  expect(await next).toBeDefined()
+})
+
+it('doesn’t trust an old answer about who has the claim', async () => {
+  const locks = setUp()
+  const mine = await claimTab(async () => {})
+  const {query} = navigator.locks
+  // Asked while this tab had it, heard after it was frozen and another one took over.
+  navigator.locks.query = async () => {
+    const answer = await query()
+    navigator.locks.query = query
+    vi.setSystemTime(Date.now() + 10_000)
+    locks.page = 'b'
+    void navigator.locks.request('achat-client', {steal: true}, () => new Promise(() => {}))
+    return answer
+  }
+  expect(await mine.isHeld()).toBe(false)
 })

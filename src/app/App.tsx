@@ -159,11 +159,13 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   }, [wanted, round])
 
   const startOver = async (erase: typeof signOut, engine: Engine) => {
-    // While the question was open, another tab may have taken over, and may have another login by now.
-    if (!(await claim.current?.isHeld())) return
-    setPhase({kind: 'erasing'})
+    const isMine = () => claim.current?.isHeld()
     try {
+      // While the question was open, another tab may have taken over, and may have another login by now.
+      if (!(await isMine())) return
+      setPhase({kind: 'erasing'})
       await erase(engine, outsideEngine)
+      if (!(await isMine())) return // and must not lose its place to this one
     } catch (e) {
       console.warn('Not everything was erased', e)
       if (isErasing()) return location.reload() // which finishes it

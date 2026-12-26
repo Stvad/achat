@@ -46,6 +46,7 @@ class World {
   /** Logins somebody asked to erase. */
   readonly unwanted = new Set<number>()
   private readonly confirmed = new Set<Page>()
+  private note: string | null = null
   logins = 0
   /** Collected, because the app would catch what's thrown in the middle of its work. */
   private readonly wrongs: string[] = []
@@ -61,8 +62,22 @@ class World {
     if (this.wrongs.length) throw new Error(this.wrongs[0])
   }
 
+  /** From when the app has noted it, a login has to go. Said in a tab whose place another one has taken, it
+   *  doesn't count: that one may have a new login. */
+  private noticeErasing() {
+    const [note, page] = [localStorage.getItem('achat.erasing'), this.browser.current]
+    if (note === null || note === this.note) return
+    this.note = note
+    const login = this.engines.findLast(other => other.page === page)?.login
+    if (!page || !this.confirmed.delete(page)) this.wrong('The device is being erased, and nobody asked for that')
+    else if (login) this.unwanted.add(login)
+  }
+
   constructor() {
-    this.browser = new Browser(act as (work: () => Promise<void>) => Promise<void>, {
+    this.browser = new Browser(async work => {
+      await act(work)
+      this.noticeErasing()
+    }, {
       reload: page => {
         if (page.ended) return
         this.close(page)
@@ -77,11 +92,8 @@ class World {
         return true
       },
       // Its engine then ends in the middle of what it was writing, which may be the only copy of a new token.
-      robbedAwake: () => this.wrong('A tab that was awake was not asked for its place'),
-      // Said in a tab whose place another one has taken, it no longer counts: that one may have a new login.
-      toldWhoHolds: (page, itself) => {
-        const login = this.engines.findLast(other => other.page === page)?.login
-        if (this.confirmed.delete(page) && itself && login) this.unwanted.add(login)
+      robbedAwake: page => {
+        if (this.engines.some(engine => engine.page === page && !engine.ended)) this.wrong('A tab that was awake was not asked for its place')
       },
     })
     this.browser.install()
@@ -338,6 +350,32 @@ fuzz('keeps every login until someone asks to erase it, then erases all of it, w
   fc.array(happening, {maxLength: 40, size: 'max'}), happenings => inWorld(async world => {
     for (const each of happenings) await happen(world, each)
   })))
+
+it('erases a login when someone signs out', () => inWorld(async world => {
+  const {page, button} = (await visit(world, 0))!
+  await world.click(page, button)
+  for (let i = 0; i < 60; i++) await world.step(0)
+  expect([...world.unwanted]).toEqual([1])
+  expect([...world.browser.stores.values()].map(({content}) => content)).toEqual([undefined, undefined])
+  expect(world.buttons(page).map(({textContent}) => textContent)).toEqual(['Sign in'])
+}))
+
+it('leaves another tab its place when it took over a sign-out', () => inWorld(async world => {
+  const {page, button} = (await visit(world, 0))!
+  await world.click(page, button)
+  while (!world.engines[0].ended) await world.step(0) // until then it has open what must be erased
+  expect(isErasing()).toBe(true)
+  page.frozen = true
+  await world.open()
+  const other = world.browser.pages.at(-1)!
+  for (let i = 0; i < 8; i++) await world.step(0)
+  await world.click(other, world.buttons(other)[0])
+  for (let i = 0; i < 60; i++) await world.step(0)
+  expect(world.buttons(other).map(({textContent}) => textContent)).toEqual(['Sign in'])
+  page.frozen = false
+  for (let i = 0; i < 60; i++) await world.step(0)
+  expect(world.buttons(other).map(({textContent}) => textContent)).toEqual(['Sign in'])
+}))
 
 it('erases nothing any more once another tab took over while this one asked about signing out', () => inWorld(async world => {
   const {page, button} = (await visit(world, 0))!
