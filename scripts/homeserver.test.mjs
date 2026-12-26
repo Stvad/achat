@@ -8,6 +8,11 @@ import {join} from 'node:path'
 import {expect, it, vi} from 'vitest'
 import {freePort, runInFolder} from './homeserver.mjs'
 
+const aRun = () => {
+  vi.resetModules()
+  return import('./homeserver.mjs')
+}
+
 it('gives ports that nothing else takes before a slow server has started', async () => {
   const first = await freePort()
   const taken = createServer()
@@ -20,6 +25,19 @@ it('gives ports that nothing else takes before a slow server has started', async
   } finally {
     taken.close()
   }
+})
+
+it('gives none that another run was given, though nothing listens there yet', async () => {
+  // Both choose the same range, by the same process id.
+  const [one, other] = [await aRun(), await aRun()]
+  const given = [await one.freePort(), await other.freePort(), await one.freePort(), await other.freePort()]
+  expect(new Set(given).size).toBe(4)
+})
+
+it('goes on in another range when its own is used up', async () => {
+  const given = new Set()
+  for (let i = 0; i < 450; i++) given.add(await freePort())
+  expect(given.size).toBe(450)
 })
 
 it('leaves no server and no folder behind when the test is killed', async () => {

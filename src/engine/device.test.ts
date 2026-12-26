@@ -1,12 +1,12 @@
 import {afterEach, expect, it, vi} from 'vitest'
 import * as device from './device'
-import {isErasing, losesKeys} from './device'
+import {isErasing, losesKeys, otherLogins} from './device'
 import type {Engine} from './engine'
-import {eraseOldVersion} from './oldVersion'
+import {eraseOldVersion, ownersOfOldVersion} from './oldVersion'
 import {deleteSearchIndex} from './searchIndex'
 import {isKeyUnsaved, noteUnsavedKey} from './unsavedKey'
 
-vi.mock('./oldVersion', () => ({eraseOldVersion: vi.fn()}))
+vi.mock('./oldVersion', () => ({eraseOldVersion: vi.fn(), ownersOfOldVersion: vi.fn(async () => [])}))
 vi.mock('./searchIndex', () => ({deleteSearchIndex: vi.fn()}))
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -191,4 +191,28 @@ it('warns about keys that exist only here, and when it can’t tell', async () =
   noteUnsavedKey('@me:x')
   expect(await losesKeys(engine(safe), '@me:x')).toBe(true)
   expect(await losesKeys(engine(new Error('no answer')), '@me:x')).toBe(true)
+})
+
+it('names each person once whose keys are here from another login, and doesn’t take silence for nobody', async () => {
+  vi.useFakeTimers()
+  const own = {account_id: 'a1', user_id: '@me:x'} as never
+  const accounts = [own, {account_id: 'a2', user_id: '@ann:x'}, {account_id: 'a3', user_id: '@ann:x'}, {account_id: 'a4', user_id: '@me:x'}]
+  vi.mocked(ownersOfOldVersion).mockResolvedValueOnce(['@bob:x'])
+  expect(await otherLogins(signedIn({listAccounts: async () => accounts}), own)).toEqual(['@ann:x', '@me:x', '@bob:x'])
+  const asked = otherLogins(signedIn({listAccounts: never}), own)
+  const safety = losesKeys({rpc: {encryption: {signOutSafety: never}}} as unknown as Engine, '@me:x')
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect([await asked, await safety]).toEqual([null, true])
+})
+
+it('makes room for the note that it’s erasing with texts that aren’t sent, and leaves what is still needed to end things on servers', async () => {
+  databasesNamed()
+  const {localStorage: real} = globalThis
+  const long = 'achat.draft @me:x text !a'
+  real.setItem(long, 'long')
+  real.setItem('achat.reminder-push', '{}')
+  vi.stubGlobal('localStorage', new Proxy(real, {get: (_, name) => name === 'setItem' && real.getItem(long) ? () => { throw new Error('full') } : (...given: string[]) => (real[name as 'getItem'] as (...given: string[]) => unknown)(...given)}))
+  let then: unknown
+  await wipe(stopped, [async () => { then = [isErasing(), real.getItem(long), real.getItem('achat.reminder-push')] }])
+  expect(then).toEqual([true, null, '{}'])
 })

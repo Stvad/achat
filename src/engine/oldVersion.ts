@@ -56,6 +56,12 @@ const eraseLogin = (): void => {
     .forEach(key => localStorage.removeItem(key))
 }
 
+/** Whose messages and keys it may have here. */
+export const ownersOfOldVersion = async (): Promise<string[]> => [
+  ...(await indexedDB.databases()).flatMap(({name}) => /^(?:matrix-js-sdk:achat-sync|achat-crypto):(@.+?):[^:]*(?:::.*)?$/.exec(name ?? '')?.[1] ?? []),
+  ...[readSession()?.userId ?? []].flat(),
+]
+
 export const hasOldVersion = async (userId: string): Promise<boolean> =>
   readSession()?.userId === userId || (await indexedDB.databases()).some(({name}) => isOldDatabase(name ?? '', `${userId}:`))
 

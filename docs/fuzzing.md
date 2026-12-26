@@ -1,6 +1,6 @@
 # Random tests
 
-> **Status:** current, last checked against the code 2026-12-25.
+> **Status:** current, last checked against the code 2026-12-26.
 
 Files named `*.fuzz.test.ts` check rules against made-up cases, with [fast-check](https://fast-check.dev). When a case breaks a rule, fast-check looks for the smallest one that does. They cover what's intricate and what reads other people's data, where nobody thinks of every example.
 
@@ -39,7 +39,7 @@ fuzz('reads back every link it makes', 200, fc.property(fc.string(), id => {
 - For what has to be there after achat was closed, `src/chat/storage.testing.ts` has the browser's storage, slow and now and then failing. `recordings.fuzz.test.ts` and `staging.fuzz.test.ts` use it.
 - For things that happen at the same time, let the case choose the order in which it's answered (`createAnswers`). `recorder.fuzz.test.ts` is a small example.
 
-`src/app/browser.testing.ts` is a browser with several tabs, for `tabs.fuzz.test.tsx`. A tab can freeze, wake, close or crash between any two steps of the real app. It leaves out private mode, storage that is full, a page that is stuck while its worker goes on, and that other tabs see a change to `localStorage` a moment later.
+`src/app/browser.testing.ts` is a browser with several tabs, for `tabs.fuzz.test.tsx`. A tab can freeze, wake, close or crash between any two steps of the real app. Two people take turns on it, and its `localStorage` can be full. It leaves out private mode, a page that is stuck while its worker goes on, and that other tabs see a change to `localStorage` a moment later.
 
 ## Left out
 
