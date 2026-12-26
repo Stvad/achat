@@ -1,13 +1,18 @@
-import {useEffect, useState} from 'react'
-import {useChatData, useExtensions, useKept} from '@/app/context'
-import {screenHref} from '@/app/route'
+import {useEffect, useMemo, useState} from 'react'
+import {useChatData, useExtensions, useKept, useWholeChat} from '@/app/context'
+import {RoomPicker} from '@/app/RoomPicker'
+import {roomListHref, screenHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
-import type {OwnExtension, OwnExtensionList} from '@/chat/api'
+import {Sheet} from '@/app/Sheet'
+import type {ChatApi, Message, OwnExtension, OwnExtensionList} from '@/chat/api'
+import {pointing} from '../changeThis/pointing'
 import {useAttempt} from '../useAttempt'
-import {readClaims} from './code'
+import {findExtension, readClaims} from './code'
 import {Claim, Code, CodeField, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
 
 export const SCREEN = 'extensions'
+/** Where code waits that isn't added yet. */
+const [PART, PLACE] = ['extension', 'own']
 
 /** Again whenever the account's list changes, too. */
 const useOwn = () => {
@@ -53,8 +58,11 @@ const REACH = 'This code runs inside achat on all of your devices. It could read
 
 const One = ({extension: {id, name, rooms, hash}, onReplace}: {extension: OwnExtension; onReplace: () => void}) => {
   const {own} = useExtensions()
+  const chat = useWholeChat()
+  const [offering, setOffering] = useState(false)
   const {busy, error, attempt} = useAttempt()
   const [shown, setShown] = useState<{hash: string; source: string} | null>(null)
+  const {nameOf} = useRoomNames()
   const state = own.state(id)
   const isNew = state.kind === 'new'
   const isOn = !OFF.includes(state.kind)
@@ -80,8 +88,21 @@ const One = ({extension: {id, name, rooms, hash}, onReplace}: {extension: OwnExt
         <button className="chip" disabled={busy || (isNew && code === null)} onClick={() => void attempt(async () => (isOn ? own.turnOff(id) : own.turnOn(id, hash)))}>{isOn ? 'Turn off' : 'Turn on'}</button>
         <button className="chip" disabled={busy} onClick={() => (code === null ? void show() : setShown(null))}>{code === null ? 'Show its code' : 'Hide its code'}</button>
         <button className="chip" onClick={onReplace}>New version</button>
+        <button className="chip" disabled={busy} onClick={() => setOffering(true)}>Offer it to a conversation</button>
         <button className="chip" disabled={busy} onClick={() => confirm(`Remove “${name}” from all of your devices?`) && void attempt(async () => own.remove(id))}>Remove</button>
       </div>
+      {offering && <Sheet label="Offer it to a conversation" wide onClose={() => setOffering(false)}>{close => (
+        <RoomPicker onPick={roomId => {
+          if (!confirm(`Send the code of “${name}” to “${nameOf(roomId)}”? Everyone there can look at it and turn it on for themselves.`)) return
+          close()
+          void attempt(async () => {
+            const source = await own.code(hash)
+            if (source === null) throw new Error('Its code hasn’t arrived on this device yet.')
+            if (!(await chat.roomSettings.allowed(roomId)).change) throw new Error(`Only someone who may change “${nameOf(roomId)}” for everyone can offer it there.`)
+            await chat.roomExtensions.put(roomId, {name, source})
+          })
+        }} />
+      )}</Sheet>}
     </section>
   )
 }
@@ -119,6 +140,20 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
   )
 }
 
+/** Opens the page with this code filled in, as if the person had pasted it. */
+const look = ({drafts}: ChatApi, source: string) => {
+  const waiting = drafts.saved(PART).get(PLACE) as Partial<Unsent> | undefined
+  if (waiting && isWritten(waiting) && waiting.source !== source && !confirm('There’s other code that you haven’t added yet. Put this in its place?')) return
+  drafts.save(PART, PLACE, {source, replacing: null, rooms: null} satisfies Unsent)
+  location.hash = screenHref(SCREEN, String(Date.now())) // another address each time, for when the page is open already
+}
+/** In a message that has the code of an extension, such as Claude's answer to a request. */
+export const InMessage = ({message}: {message: Message}) => {
+  const chat = useWholeChat()
+  const source = useMemo(() => findExtension(message.body), [message.body])
+  return source && <p><button className="chip" onClick={() => look(chat, source)}>Look at this extension</button></p>
+}
+
 /** Code that wasn't added yet. `replacing` is the id of the extension that it's a new version of. */
 interface Unsent {
   source: string
@@ -134,6 +169,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   const {busy, error, attempt} = useAttempt()
   const [looking, setLooking] = useState(false)
   const {name, description} = readClaims(source)
+  const sameName = own.list().filter(each => each.name === name || each.id === replacing)
   const look = () => attempt(async () => {
     if (!name) throw new Error(NO_NAME)
     setLooking(true)
@@ -163,6 +199,12 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
     }}>
       <h3>{replacing ? 'A new version' : 'Add an extension'}</h3>
       <CodeField source={source} onChange={changed => onChange({...unsent, source: changed})} />
+      {sameName.length > 0 && <label>As
+        <select value={replacing ?? ''} onChange={e => onChange({...unsent, replacing: e.target.value || null, rooms: sameName.find(({id}) => id === e.target.value)?.rooms ?? rooms})}>
+          <option value="">Another one beside it</option>
+          {sameName.map(({id}) => <option key={id} value={id}>A new version of the one you have</option>)}
+        </select>
+      </label>}
       <ChooseWhere rooms={rooms} onChange={chosen => onChange({...unsent, rooms: chosen})} />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
@@ -176,7 +218,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
 export const OwnExtensions = () => {
   const {safe} = useExtensions()
   const {own, readable, asking, isUntold} = useOwn()
-  const [unsent, setUnsent] = useKept<Unsent>('extension', 'own', isWritten)
+  const [unsent, setUnsent] = useKept<Unsent>(PART, PLACE, isWritten)
   const list = own.list()
   return (
     <div className="extensions">
@@ -199,7 +241,13 @@ export const OwnSetting = () => {
   return (
     <SettingsSection title="Extensions">
       <p>Small programs that change achat for you, on all of your devices.{on > 0 && ` ${on} ${on === 1 ? 'is' : 'are'} on.`}</p>
-      <a className="chip" href={screenHref(SCREEN)}>{list.length ? 'Show' : 'Add one'}</a>
+      <div className="choices">
+        <a className="chip" href={screenHref(SCREEN)}>{list.length ? 'Show' : 'Add one'}</a>
+        <button className="chip" onClick={() => {
+          pointing.set('ready')
+          location.hash = roomListHref
+        }}>Ask Claude to change something</button>
+      </div>
     </SettingsSection>
   )
 }

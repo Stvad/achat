@@ -69,6 +69,16 @@ Give them no time limit if you change `worker/`, `engine/`, `src/engine/` or `pu
 
 Check what they say before you act on it. What they didn't get to, look at yourself if it could do harm. Otherwise name it under "Details".
 
+## Answering with an extension
+
+If the request, not what it refers to, says “Answer with an extension”, it's for one person or one conversation. Then nothing in achat changes: open no pull request and push nothing.
+
+1. Read `docs/writing-extensions.md`, and find what the person pointed at: the names in “I pointed at” are classes from the stylesheets in `src/`.
+2. Write the extension as one file in `extensions/`, and try it there: turn it on in a browser scenario of your own, as `scripts/browser/extension-points.scenario.mjs` does, and look at the screenshots. Leave all of that uncommitted.
+3. End your turn with one or two sentences on what it does and what you didn't try, and then all of its code in one block of code. achat shows a button there that leads to turning it on. Have it reviewed only if it's long or does more than change how something looks.
+
+It has to fit into one message: at most 5000 characters, comments included. If it can't be done with an extension, because there's no point for it or it would take more, say so in a sentence, and what would have to change in achat first. If they want something changed afterwards, answer with all of the code again.
+
 ## Handing it over
 
 If the pull request is there already, because of `go_on` or because you go on after it, don't open another: push to its branch, and bring its description up to date. Leave the screenshots alone unless they show something else now. Never force-push.

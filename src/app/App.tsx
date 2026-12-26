@@ -9,6 +9,7 @@ import {claimTab, isTabFree, type Claim} from '@/engine/soleTab'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
 import {forgetNotifications} from '@/features/messagePush'
+import {forgetClaudesRoom} from '@/features/changeThis/room'
 import {forgetDevicesQuiet} from '@/features/devices/quiet'
 import {forgetQuickReactions} from '@/features/reactions/quick'
 import {forgetReminderPushes} from '@/features/reminderPush'
@@ -17,7 +18,7 @@ import {forgetTranscriptions} from '@/features/transcription/useTranscription'
 import {followBackground} from './background'
 import {Boundary, Contributions} from './Boundary'
 import {AppProvider, RoomProvider, useChatData, useFacet} from './context'
-import {noticesFacet} from './extensionPoints'
+import {noticesFacet, overlaysFacet} from './extensionPoints'
 import {canStillDraw} from './drawing'
 import {forgetExtensions} from './extensions/approvals'
 import {createExtensions, hasRunExtensions} from './extensions/running'
@@ -41,6 +42,7 @@ import {useUpdateReady} from './updates'
 const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
 
+const Overlays = () => <Contributions items={useFacet(overlaysFacet)} props={{}} />
 const Notices = () => <Contributions items={useFacet(noticesFacet)} props={{}} />
 
 /** An installed achat has no address bar, so this may be the only way to start without extensions. */
@@ -99,6 +101,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
         </main>
       </div>
       <Boundary fallback={null}><Shortcuts /></Boundary>
+      <Overlays />
     </AppProvider>
   )
 }
@@ -123,7 +126,7 @@ const Waiting = ({what}: {what: string}) => {
 }
 
 /** Forgets what features keep outside the engine's databases. */
-const outsideEngine = [forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetExtensions, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetTranscriptions]
+const outsideEngine = [forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetClaudesRoom, forgetExtensions, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetTranscriptions]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 /** A page that can't draw asks before it's loaded again. By itself that could go on forever. */
 const sayErasingFailed = async (show: (phase: Phase) => void) => {

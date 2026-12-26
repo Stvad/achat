@@ -263,6 +263,13 @@ export interface UnlockWay {
 }
 export const unlockWaysFacet = listFacet<UnlockWay>('unlock-ways', 'none', {label: text, href: text, applies: asks(yes, false)})
 
+/** Something over everything else, whatever is on the screen. Render nothing when there's nothing. */
+export interface Overlay {
+  id: string
+  Component: ComponentType
+}
+export const overlaysFacet = listFacet<Overlay>('overlays', 'person', {Component: component})
+
 /** Work that goes on for as long as someone is signed in, whatever is on the screen. */
 export interface BackgroundWork {
   id: string

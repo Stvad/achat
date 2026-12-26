@@ -1,6 +1,7 @@
 import fc from 'fast-check'
-import {expect, it} from 'vitest'
-import {countLines, readClaims, seen} from './code'
+import {describe, expect, it} from 'vitest'
+import {findExtension, countLines, readClaims, seen} from './code'
+import {quote, readable} from '../../../worker/claude/words'
 
 it.each([
   ['a\u202eb', ['a', {unseen: 'U+202E'}, 'b']], ['\u200bx', [{unseen: 'U+200B'}, 'x']], ['a\u00a0b', ['a', {unseen: 'U+00A0'}, 'b']],
@@ -29,4 +30,19 @@ it('reads the name and description from the first comment only', () => {
 it('keeps claims short and plain', () => {
   expect(readClaims(`/** @name ${'a'.repeat(61)}\n@description \u202e\u2066evil\u200b */`)).toEqual({name: `${'a'.repeat(60)}…`, description: 'evil'})
   expect(readClaims('/** @name \u202e */').name).toBeNull()
+})
+
+describe('finding an extension in a message', () => {
+  const code = '/**\n * @name Big\n */\nexport default ({change}) =>\n  change(1)'
+  const block = (text: string, language = '') => `\`\`\`${language}\n${text}\n\`\`\``
+
+  it('finds it in a block of code, whatever is around it, also the way Claude quotes a session', () => {
+    expect(findExtension(`Here it is:\n${block(code, 'js')}\nI didn’t try it.`)).toBe(`${code}\n`)
+    expect(findExtension(`${block('const a = 1')}\nand\n${block(code)}`)).toBe(`${code}\n`)
+    expect(findExtension(quote(readable(`Here it is:\n\n${block(code, 'js')}`)))).toBe(`${code}\n`)
+  })
+
+  it('finds none in other code, in words, or where a block doesn’t end', () => {
+    for (const text of [block('const a = 1'), code, `\`\`\`\n${code}`, `\`${code}\``, block(code.replace('@name', '@nome')), '']) expect(findExtension(text)).toBeNull()
+  })
 })

@@ -17,6 +17,17 @@ export const seen = (text: string): (string | {unseen: string})[] => {
 }
 export const countLines = (text: string) => text.split(/\r\n|[\n\r\u2028\u2029]/).length
 
+/** The mark that Claude puts before each line of what isn't its own (worker/claude/words.ts), and Markdown's. */
+const QUOTED = /^(?:│|>) ?/gm
+const BLOCK = /^```[^\n`]*\n([^]*?)\n```[ \t]*$/gm
+
+/** The code of an extension in the text of a message, in a block that begins as extensions do. */
+export const findExtension = (text: string): string | null => {
+  if (!text.includes('```')) return null
+  for (const [, code] of text.replace(QUOTED, '').matchAll(BLOCK)) if (readClaims(code).name !== null) return `${code}\n`
+  return null
+}
+
 const LONGEST = {name: 60, description: 300}
 
 /** What an extension says about itself in the comment it begins with, as in extensions/github-issues.js. Written by its author, who can claim anything. */
