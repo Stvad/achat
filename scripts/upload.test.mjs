@@ -9,6 +9,8 @@ import {afterEach, beforeEach, describe, expect, it} from 'vitest'
 
 const sha256 = text => createHash('sha256').update(text).digest('hex')
 let folder, server, url, pages, asked
+/** Addresses that get no answer until all of them have been asked for. */
+let together, waiting
 const put = (path, text) => {
   mkdirSync(dirname(join(folder, path)), {recursive: true})
   writeFileSync(join(folder, path), text)
@@ -21,14 +23,21 @@ beforeEach(async () => {
   folder = mkdtempSync(join(tmpdir(), 'achat-upload-'))
   pages = {}
   asked = []
+  together = new Set()
+  waiting = []
   server = createServer((request, response) => {
     const path = request.url.split('?')[0]
     asked.push(`${request.method} ${path}`)
+    if (together.delete(path) && together.size) return void waiting.push(() => answer(request, response, path))
+    answer(request, response, path)
+    for (const next of waiting.splice(0)) next()
+  })
+  const answer = (request, response, path) => {
     const deployed = join(folder, 'live', path)
     const found = pages[path] ?? (path.startsWith('/source/') || !existsSync(deployed) ? null : readFileSync(deployed))
     response.writeHead(found === null && path.startsWith('/source/') ? 404 : 200, {'content-type': found === null ? 'text/html' : 'application/octet-stream'})
     response.end(request.method === 'HEAD' ? undefined : found ?? '<html>')
-  })
+  }
   await new Promise(done => server.listen(0, '127.0.0.1', done))
   url = `http://127.0.0.1:${server.address().port}`
   put('dist/version.txt', 'new\n')
@@ -60,6 +69,14 @@ describe('uploading a release', () => {
     expect([live('speech/x/a.bin'), live('speech/x/b.bin'), live('version.txt')]).toEqual(['aaa', 'bbb', 'new\n'])
     expect(asked).not.toContain('GET /source/speech/x/a.bin')
     expect(readFileSync(join(folder, 'arguments'), 'utf8')).toBe('d1 migrations apply DB --remote --config wrangler.jsonc\ndeploy out/index.js --no-bundle --config wrangler.jsonc\n')
+  })
+
+  it('gets the large files at the same time', async () => {
+    release(file('speech/a.bin', 'aaa'), file('speech/b.bin', 'bbb'))
+    Object.assign(pages, {'/speech/a.bin': 'aaa', '/speech/b.bin': 'bbb'})
+    together = new Set(['/speech/a.bin', '/speech/b.bin'])
+    expect(await upload()).toMatchObject({code: 0})
+    expect([live('speech/a.bin'), live('speech/b.bin')]).toEqual(['aaa', 'bbb'])
   })
 
   // It obeys files that it finds: a .env can have it send the key that deploys to another address.

@@ -33,6 +33,15 @@ export const obtain = async ({path, sha256: hash}, urls) => {
   throw new Error(`Nobody has the right ${path}: ${urls.join(', ')}`)
 }
 
+const AT_ONCE = 8
+/** `obtain` for many files. `use` gets each with where it is. */
+export const obtainAll = async (files, urlsOf, use = () => {}) => {
+  const waiting = [...files]
+  await Promise.all(Array.from({length: AT_ONCE}, async () => {
+    for (let file = waiting.shift(); file; file = waiting.shift()) use(file, await obtain(file, urlsOf(file)))
+  }))
+}
+
 /** What's missing from the live app, or null. An unknown address gets the app's page, not an error. */
 export const findMissing = async (app, version, downloads) => {
   if ((await get(`${app}/version.txt?${Date.now()}`)).toString().trim() !== version) return 'the new version'
@@ -66,7 +75,7 @@ export const upload = async (wrangler = 'node_modules/.bin/wrangler', app = APP)
   checkSettings()
   const downloads = JSON.parse(readFileSync('out/downloads.json', 'utf8'))
   // The live app usually has them already, from the last deploy.
-  for (const download of downloads) cpSync(await obtain(download, [`${app}/${download.path}`, download.url]), join('dist', download.path))
+  await obtainAll(downloads, ({path, url}) => [`${app}/${path}`, url], ({path}, file) => cpSync(file, join('dist', path)))
   const folder = setApart()
   const run = (...args) => execFileSync(resolve(wrangler), [...args, '--config', 'wrangler.jsonc'],
     {cwd: folder, stdio: 'inherit', env: {...process.env, CI: '1'}}) // or it asks, and goes on after a no as if it had been a yes
