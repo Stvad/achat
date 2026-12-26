@@ -525,3 +525,29 @@ it('ends with the last of several quick choices', async () => {
   await Promise.all(choices)
   expect(server.content).toEqual({keep: false})
 })
+
+it('isn’t slowed down by lists that lead back to each other', async () => {
+  const [entries, values] = [512, 32]
+  const gps = 8 + 2 + entries * 12 + 4
+  const value = gps + 2 + values * 12
+  const bytes = new Uint8Array(value + 24)
+  const view = new DataView(bytes.buffer)
+  const entry = (at: number, tag: number, type: number, count: number, to: number) => {
+    view.setUint16(at, tag)
+    view.setUint16(at + 2, type)
+    view.setUint32(at + 4, count)
+    view.setUint32(at + 8, to)
+  }
+  bytes.set(new TextEncoder().encode('MM\0*'))
+  view.setUint32(4, 8)
+  view.setUint16(8, entries)
+  for (let i = 0; i < entries; i++) entry(10 + i * 12, 0x8825, 4, 1, gps)
+  view.setUint32(gps - 4, 8) // the next list is this one
+  view.setUint16(gps, values)
+  for (let i = 0; i < values; i++) entry(gps + 2 + i * 12, i, 5, 3, value)
+  bytes.fill(0x81, value)
+  const started = performance.now()
+  const after = new Uint8Array(await (await withoutLocation(photo(bytes, 'image/tiff'))).arrayBuffer())
+  expect(after.slice(gps).every(byte => byte === 0)).toBe(true)
+  expect(performance.now() - started).toBeLessThan(1000)
+})

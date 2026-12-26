@@ -80,12 +80,14 @@ const MAX_ENTRIES = 512
 const allEntries = (view: DataView, little: boolean): number[] => {
   const first = view.getUint32(4, little)
   const all = entriesOf(view, first, little)
+  const seen = new Set([first])
   let end = first + 2 + all.length * ENTRY
-  for (let lists = 1; lists < MAX_LISTS; lists++) {
+  while (seen.size < MAX_LISTS) {
     const next = end + 4 <= view.byteLength ? view.getUint32(end, little) : 0
     const count = next > 0 && next + 2 <= view.byteLength ? view.getUint16(next, little) : 0
     end = next + 2 + count * ENTRY
-    if (count === 0 || count > MAX_ENTRIES || end > view.byteLength) break
+    if (seen.has(next) || count === 0 || count > MAX_ENTRIES || end > view.byteLength) break
+    seen.add(next)
     all.push(...entriesOf(view, next, little))
   }
   return all
@@ -97,9 +99,8 @@ const blankGps = (exif: Uint8Array): boolean => {
   const view = new DataView(exif.buffer, exif.byteOffset, exif.length)
   const little = view.getUint8(0) === 0x49
   const places: [from: number, to: number][] = []
-  for (const entry of allEntries(view, little)) {
-    if (view.getUint16(entry, little) !== GPS_TAG) continue
-    const list = view.getUint32(entry + 8, little)
+  const lists = allEntries(view, little).filter(entry => view.getUint16(entry, little) === GPS_TAG).map(entry => view.getUint32(entry + 8, little))
+  for (const list of new Set(lists)) {
     if (list === 0) continue
     const values = entriesOf(view, list, little)
     if (values.length > MAX_VALUES) throw new Error('That is no list of GPS values.')
