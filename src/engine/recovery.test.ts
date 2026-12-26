@@ -286,6 +286,44 @@ describe('unlocking where the key doesn’t open the backup', () => {
     await expect(turnOnBackup(me, key)).rejects.toThrow('isn’t on yet')
   })
 
+  it('gets to a key that opens the backup, although two devices turned it on at once', async () => {
+    vi.useFakeTimers({toFake: ['setTimeout']})
+    const {account, key} = await withBackupFromElsewhere()
+    let letGo = () => {}
+    const second = account.device()
+    // The first is about to store the key of its backup, when the second makes a newer one and stores that one's.
+    const first = account.device(call => (call === 'store' ? new Promise(resolve => (letGo = resolve)) : Promise.resolve()))
+    const both = [turnOnBackup(first.me, key)]
+    await vi.waitFor(() => expect(first.calls).toContain('store'))
+    const {recoverIdentity} = second.me.engine.rpc.encryption
+    second.me.engine.rpc.encryption.recoverIdentity = async how => {
+      await recoverIdentity(how)
+      letGo()
+      return new Promise(resolve => setImmediate(() => resolve(null)))
+    }
+    both.push(turnOnBackup(second.me, key))
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0))
+    await vi.runAllTimersAsync()
+    await Promise.all(both)
+    vi.useRealTimers()
+    expect(account.opens(key)).toBe(true)
+  })
+
+  it('makes another backup when the device whose backup replaced this one’s never finished', async () => {
+    vi.useFakeTimers({toFake: ['setTimeout']})
+    const {account, key} = await withBackupFromElsewhere()
+    let theirs: object | undefined
+    const {me} = account.device(async call => { if (call === 'create the backup answered') theirs ??= account.backup = {} })
+    const done = turnOnBackup(me, key)
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0))
+    await vi.runAllTimersAsync()
+    await done
+    vi.useRealTimers()
+    expect(account.backup).not.toBe(theirs)
+    expect(account.opens(key)).toBe(true)
+    expect(isKeyUnsaved(ME)).toBe(false)
+  })
+
   it('leaves no note behind when it failed before it changed anything', async () => {
     const {account, key} = await withBackupFromElsewhere()
     await expect(turnOnBackup(account.device(failingAt('create the backup')).me, key)).rejects.toThrow()
@@ -332,10 +370,11 @@ describe('starting over', () => {
     const before = everything(account)
     const {me} = account.device()
     expect(await startOver(me)).toEqual({step: 'password'})
-    expect(isKeyUnsaved(ME)).toBe(true)
     await expect(finishStartingOver(me, 'wrong')).rejects.toBeInstanceOf(WrongPassword)
     expect(everything(account)).toEqual(before)
+    expect(isKeyUnsaved(ME), 'the key they have still works').toBe(false)
     expect(account.opens(await finishStartingOver(me, 'right'))).toBe(true)
+    expect(isKeyUnsaved(ME)).toBe(true)
   })
 
   it('deletes nothing where everything is still on this device', async () => {

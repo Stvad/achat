@@ -35,6 +35,8 @@ So our engine only opens the backup (`engine/patches/0004`). A request that fail
 - **Make a new backup here.** The old one isn't deleted. Matrix keeps it next to the new one, though apps only use the newest.
 - **Not now.** Nothing changes. Sending and reading new messages works.
 
+Two devices can do that at the same moment. Then the recovery key may end up opening the backup that was just replaced, although each device can read its own. So a device looks a second time before it says that the backup is on, which also puts the key right. The one that lost waits 4 to 16 seconds, sees whether the other has finished, and only then makes another.
+
 The recovery key may still open an older backup, and a device may hold the key to one. Before another key takes its place, it's put into the account's secret storage as `dev.achat.old_backup.<public key>`. Nothing reads that yet, but the recovery key of that time still opens it.
 
 If another app turned the backup off for the whole account, achat asks whether to turn it on again.

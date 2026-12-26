@@ -75,7 +75,6 @@ const recover = async ({rpc}: Engine, key: string, isWanted: boolean): Promise<B
   }
   const {cloud_keys: inBackup, can_restore: opens} = await rpc.encryption.keyBackupStatus()
   if (!opens) return inBackup === null ? 'none' : 'closed'
-  forgetUnsavedKey() // they have one that works
   return await isTurnedOff(rpc) ? 'off' : 'opened'
 }
 
@@ -88,17 +87,35 @@ const isTurnedOff = async ({account}: Engine['rpc']): Promise<boolean> => {
 
 /** Verifies this device and connects the key backup, given a recovery key or passphrase. Changes nothing
  *  about the backup: if that isn't `opened`, only the person can decide on a new one. */
-export const unlockWithRecoveryKey = ({engine}: Me, key: string): Promise<Backup> => recover(engine, key, false)
+export const unlockWithRecoveryKey = async ({engine}: Me, key: string): Promise<Backup> => {
+  const backup = await recover(engine, key, false)
+  if (backup === 'opened' || backup === 'off') forgetUnsavedKey() // they have one that works
+  return backup
+}
+
+/** Longer than it takes to make a backup, so that devices that got into each other's way go on one after the other. */
+const PAUSE_MS = 4000
 
 /** Turns the backup on. If this recovery key doesn't open it, that takes a new one. The server keeps
  *  the old one, but nothing uses it any more. */
 export const turnOnBackup = async ({engine, session}: Me, key: string): Promise<void> => {
   const wasUnsaved = isKeyUnsaved(session.user_id)
-  noteUnsavedKey(session.user_id) // if it stops half-way, this key may not open the new backup
+  const status = () => engine.rpc.encryption.keyBackupStatus()
+  // If it stops half-way, this key may not open the new backup. If this one is open, there won't be a new one.
+  if (!(await status()).can_restore) noteUnsavedKey(session.user_id)
   try {
-    if (await recover(engine, key, true) !== 'opened') throw new Error('The backup isn’t on yet. Try again in a moment.')
+    const isOn = async (mayMakeOne: boolean) => await recover(engine, key, mayMakeOne) === 'opened'
+    // Of two devices at the same moment, the one whose backup is replaced can still store its key for it. The other
+    // then has a backup that the recovery key doesn't open. So each looks again, which also puts that right.
+    const turnOn = async () => await isOn(true) && await isOn(false)
+    if (!(await turnOn())) {
+      noteUnsavedKey(session.user_id)
+      await new Promise(resolve => setTimeout(resolve, PAUSE_MS * (1 + 3 * Math.random())))
+      if (!(await isOn(false)) && !(await turnOn())) throw new Error('The backup isn’t on yet. Try again in a moment.')
+    }
+    forgetUnsavedKey()
   } catch (error) {
-    const isAsBefore = await engine.rpc.encryption.keyBackupStatus().then(({can_restore: opens}) => !opens, () => false)
+    const isAsBefore = await status().then(({can_restore: opens}) => !opens, () => false)
     if (isAsBefore && !wasUnsaved) forgetUnsavedKey()
     throw error
   }
@@ -207,8 +224,10 @@ export const startOver = async (me: Me): Promise<IdentityResetStep> => {
   const {encryption} = me.engine.rpc
   const account = await readAccount(me)
   if (account.isAllHere) return {step: 'done', recovery_key: await makeKeyForWhatIsHere(me)}
+  const wasUnsaved = isKeyUnsaved(me.session.user_id)
   noteUnsavedKey(me.session.user_id)
   const outcome = await encryption.resetIdentity()
+  if (outcome.step !== 'done' && !wasUnsaved) forgetUnsavedKey() // nothing happened yet
   if (outcome.step === 'approve' && !outcome.url.startsWith('https://')) {
     await encryption.cancelIdentityReset()
     throw new Error('The server didn’t say where to approve this.')
@@ -221,10 +240,13 @@ export class WrongPassword extends Error {}
 /** With the password, or while the person approves it on the server's page, for up to two minutes.
  *  After any failure but `WrongPassword`, call `startOver` again: it may have stopped half-way. */
 export const finishStartingOver = async (me: Me, password?: string): Promise<string> => {
+  const wasUnsaved = isKeyUnsaved(me.session.user_id)
   try {
     return await makeKey(me, () => me.engine.rpc.encryption.continueIdentityReset({password}))
   } catch (error) {
-    throw error instanceof EngineError && error.code === 'denied' ? new WrongPassword('That password isn’t right.', {cause: error}) : error
+    if (!(error instanceof EngineError) || error.code !== 'denied') throw error
+    if (!wasUnsaved) forgetUnsavedKey() // nothing happened yet
+    throw new WrongPassword('That password isn’t right.', {cause: error})
   }
 }
 
