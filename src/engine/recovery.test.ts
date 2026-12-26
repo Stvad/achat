@@ -147,6 +147,13 @@ describe('a key counts as saved only if it opens the account now', () => {
     await confirmKeySaved(me, newer)
   })
 
+  it.each(['identity', 'backup'] as const)('not when only the %s was replaced elsewhere, which this device hasn’t heard', async part => {
+    const {account, me} = await completeAccount()
+    const key = await replaceRecoveryKey(me)
+    account[part] = {}
+    await expect(confirmKeySaved(me, key)).rejects.toThrow('doesn’t open')
+  })
+
   it.each(['identity', 'backup'] as const)('not when the account doesn’t keep the %s for it', async kind => {
     const {account, me} = await completeAccount()
     const key = await replaceRecoveryKey(me)
