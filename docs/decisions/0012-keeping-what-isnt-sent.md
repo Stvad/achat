@@ -18,12 +18,13 @@ Everything in achat that lives in memory was looked through. This is what holds 
 | A new group's name and people, a new space's name, a room's or space's name and topic | Yes | Opening the same screen |
 | The code of an extension that isn't added yet | Yes | Opening the page "Extensions" of the same room |
 | A time for a reminder, from choosing it until it's saved | Yes, once the date and the time are both filled in | Choosing "Remind me" or "Change time" for the same message |
+| Your own name, from changing it until it's saved | Yes | The same place in Settings |
 | The device's name for the notification test | Yes | The same place in Settings |
 | Messages, files, changes and reactions the engine has | By the engine | They go out by themselves once achat is open. Refused ones stay, to try again |
 | Something shared from another app | Until it's in a chat, then like text and files | A notice above the room list |
 | The switches in Settings | What others see: at once. Notifications and automatic transcription: when it has worked, because it takes the browser's permission or a download | Until then the switch says that it's off |
 | Where you are, before sending it | No, on purpose: by then it may be wrong | It's looked up again |
-| A new picture for a room | No | Choosing it again |
+| A new picture for a room | No | Choosing it again. Your own is saved as soon as you choose it |
 | Words in a search box, an address to join | No | Typing them again |
 | Password, recovery key | Never. They aren't written down anywhere | |
 
