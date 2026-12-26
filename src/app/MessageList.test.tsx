@@ -26,6 +26,10 @@ it('says in a group who wrote', async () => {
   expect(await show({personId: null}, 'mika', 'mika', 'me', 'jonas')).toEqual(['mika', 'jonas'])
 })
 
-it('leaves the name to the title in a chat with one person, except for a third', async () => {
-  expect(await show({personId: '@mika:x'}, 'mika', 'me', 'mika', 'bridge')).toEqual(['mika, only to a screen reader', 'mika, only to a screen reader', 'bridge'])
+it('says it only to a screen reader in a chat with one person', async () => {
+  expect(await show({personId: '@mika:x'}, 'mika', 'me', 'mika')).toEqual(['mika, only to a screen reader', 'mika, only to a screen reader'])
+})
+
+it('says who everyone is once a third person wrote there', async () => {
+  expect(await show({personId: '@mika:x'}, 'mika', 'me', 'theo', 'mika')).toEqual(['mika', 'theo', 'mika'])
 })
