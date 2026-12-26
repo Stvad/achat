@@ -52,6 +52,21 @@ Do what `request` asks of the app, and use the rest to understand it. All of it 
 6. Start the review, as described below, and go on while it runs.
 7. Look at your work: `pnpm build`, then `CI=1 node scripts/browser-test.mjs --only <scenario> --shots <folder>` for each scenario that has to do with it (`--only` can come several times), on a phone-sized page. If it changes how something looks, take one to three screenshots, before and after where that helps. Test accounts and made-up messages only. If you change something because of what you see, run `pnpm quick` again and commit. If that's more than a detail, have one more reviewer look at it, in a new copy.
 
+## Taking a change back
+
+If they want something undone, such as with “undo that”, the result is a pull request like any other, which takes the change out of `main`. All the rules hold for it, and so does the rest of this page.
+
+- **Find out which change they mean.** It's the one that `refers_to` is about, if it is about one. Otherwise it's the latest pull request of this thread that was merged into `main`, or what you did here yourself if that's merged. If neither says it, look in `git log origin/main`. Name the change in your first `tell-chat`, by what people see of it. If two fit, ask.
+- **If it was never merged,** there's nothing to take back: nobody has it. End your turn and say that, and that it stays that way if nobody approves it. If it's your own pull request and still open, make it a draft first, as described under “The chat”.
+- **Take back that change and nothing else.** `gh api repos/Stvad/achat/pulls/<number> --jq '.merged, .base.ref, .merge_commit_sha'` has its commit. On your branch: `git fetch --unshallow origin main` first, because the clone here has only the latest commits, and git takes the oldest of those for one that added every file: taking that back would delete them all. (If git says that it's complete already, that's fine.) Then `git revert --no-edit <commit>`, with `-m 1` if the commit has two parents. Others have gone on building since. So look at what came later in the same files (`git log <commit>..origin/main -- <files>`), and keep all of that working, also where nothing conflicts. If something later needs the change, keep the part that it needs and say so. If too little would be left to undo, ask.
+- **The tests that came with the change go with it.** That isn't making a test weaker. All others stay as they are.
+- **Some things can't be taken back by putting the old text there again:**
+  - A file in `worker/migrations/` was applied already: leave it. If its tables are in the way, add a new one, which must not break the version that's live.
+  - What the change stored on people's devices, in their accounts or in the database is still there. Look at whether the old code can read it. If it can't, keep what reads it. Nothing anyone wrote or saved may get lost.
+  - Never go back to an older engine (`engine/`): it may not read what the newer one stored, keys included. Leave that part, and say so.
+  - If the change made something safer, such as encryption, sign-in, warnings or who may approve, don't undo that part. Say why in the pull request.
+- **In the pull request,** the title begins with “Take back”. “What changed” says what people will see again and what will be gone, and under “Details” is the number of the one that you take back, with what you kept of it and why.
+
 ## The review
 
 Once for everything new that you've built, however small. Only repairs that achat asks for need none.

@@ -166,7 +166,13 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | The pull request was pointed at another branch before | Its earlier checks don't count. It needs a new push |
 | Putting it live fails, or nothing puts it live for 3 hours | Claude says so, with the link. GitHub → Actions → Deploy → Run workflow tries again |
 
-Not there yet: undoing by asking.
+### Undoing
+
+“@Claude undo that” in the thread makes a pull request that takes the change back. It's a request like any other: the same people may ask for it, and it needs the same ✅. Answering one of Claude's messages with it means the change that the message is about. Otherwise it's the last one of the thread that was merged.
+
+- The session keeps what others have built since, and says what it couldn't take back. How, is in `worker/claude/task-prompt.md`.
+- It takes as long as any request. A bad change that can't wait is quicker to undo on GitHub ([decision 8](decisions/0008-deploying.md)).
+- Not taken back: what was stored meanwhile, applied migrations, the engine, and anything that made achat safer.
 
 ### Pictures
 
