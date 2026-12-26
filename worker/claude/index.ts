@@ -1,5 +1,5 @@
 // @Claude in the friends' group chat: docs/asking-claude.md. This file is the way in: a push from
-// the homeserver, a webhook from GitHub, and an hourly check.
+// the homeserver, a webhook from GitHub, and checks every minute and every hour.
 import type {Door} from '../../merge/door'
 import type {Database} from '../database'
 import {appToken, parseApp} from './app'
@@ -198,13 +198,20 @@ export const checkUp = async (env: ClaudeEnv): Promise<void> => {
   }))
 }
 
-/** How many pull requests to look at in a minute. Reminders are sent by the same call, and share its limit. */
+/** How many pull requests to look at in a minute. Reminders are sent by the same call, and share its limit, and so does
+ *  what goes live. If that's ever too much, a look fails, and is tried again. */
 const SOON = 2
+/** How long after a merge to look every minute whether it's live. After that, the hourly check does. */
+const SOON_LIVE = 3 * HOUR
 
-/** Every minute: looks at pull requests that a push to the main branch may have changed, or that couldn't be looked at before. */
+/** Every minute: says what is live, because GitHub calls only once when a deploy is over, and that can reach
+ *  the version before. And looks at pull requests that a push to the main branch may have changed, or that
+ *  couldn't be looked at before. */
 export const lookSoon = async (env: ClaudeEnv): Promise<void> => {
   const desk = openDesk(env)
   if (!desk) return
+  for (const number of await desk.proposals.onTheirWay(desk.now, SOON_LIVE))
+    await seeIfLive(desk, number).catch(error => console.error('Claude couldn’t see yet whether something is live', error))
   for (const number of await desk.proposals.due(desk.now, SOON))
     await look(desk, number).catch(error => console.error('Claude couldn’t look at a pull request yet', error))
 }

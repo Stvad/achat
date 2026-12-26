@@ -1027,6 +1027,70 @@ describe('going live', () => {
     expect(world.sent).toHaveLength(5)
   })
 
+  it('says so a minute later when GitHub’s call still reached the version before', async () => {
+    await world.finishDeploy('success')
+    await world.nextMinute()
+    expect(world.last().body).toContain('Merged.')
+    goLive()
+    await world.nextMinute()
+    await world.nextMinute()
+    expect(world.bodies().filter(body => body.includes('It’s live.'))).toHaveLength(1)
+  })
+
+  it('says so a minute later when the homeserver wouldn’t take the message', async () => {
+    goLive()
+    world.refusesMessages = 1
+    await world.finishDeploy('success')
+    expect(world.last().body).toContain('Merged.')
+    await world.nextMinute()
+    expect(world.last().body).toContain('It’s live.')
+  })
+
+  it('waits for the deploy of the live version to be over, and mentions its problem', async () => {
+    goLive()
+    world.deploy = {status: 'in_progress', conclusion: null, sha: 'f'.repeat(40)}
+    await world.nextMinute()
+    expect(world.last().body).toContain('Merged.')
+    await world.finishDeploy('failure')
+    expect(world.last().body).toMatch(/It’s live\.[^]*reported a problem/)
+  })
+
+  it('doesn’t wait for the deploy of something newer', async () => {
+    goLive()
+    world.deploy = {status: 'in_progress', conclusion: null}
+    await world.nextMinute()
+    expect(world.last().body).toContain('It’s live.')
+  })
+
+  it('still says so a minute later in the third hour', async () => {
+    pass(2)
+    await world.nextMinute()
+    goLive()
+    await world.nextMinute()
+    expect(world.last().body).toContain('It’s live.')
+  })
+
+  it('looks every minute for three hours, and then every hour', async () => {
+    const {length: before} = world.sent
+    for (let minute = 0; minute < 180; minute++) await world.nextMinute()
+    const asked = vi.spyOn(world, 'fakeFetch')
+    vi.stubGlobal('fetch', world.fakeFetch)
+    await world.nextMinute()
+    expect(asked).not.toHaveBeenCalled()
+    expect(world.sent).toHaveLength(before)
+    goLive()
+    await world.checkUp()
+    expect(world.last().body).toContain('It’s live.')
+  })
+
+  it('still looks at pull requests when it can’t find out what’s live', async () => {
+    world.env.ASSETS = {fetch: async () => Promise.reject(new Error('Not now'))}
+    await world.openPull({number: 13})
+    await world.pushToMain('main-1')
+    await world.nextMinute()
+    expect(world.rows('SELECT look_at FROM claude_proposals WHERE number = 13')).toEqual([{look_at: null}])
+  })
+
   it('finds out by itself, when somebody deployed by hand', async () => {
     goLive()
     await world.checkUp()
