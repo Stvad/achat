@@ -48,6 +48,7 @@ export const run = async world => {
   await page.getByText('Recovery is off.').waitFor()
   assert.equal(await page.getByText('you lose your messages').count(), 0, '“Later” must last')
   await page.getByRole('link', {name: 'Set up'}).click()
+  await page.getByRole('button', {name: 'Make my recovery key'}).waitFor()
   await picture('offer')
   await page.getByRole('button', {name: 'Make my recovery key'}).click()
   await page.getByText('Save your recovery key').waitFor()

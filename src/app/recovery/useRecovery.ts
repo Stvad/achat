@@ -1,5 +1,5 @@
 import {useEffect, useState, useSyncExternalStore} from 'react'
-import type {Engine} from '@/engine/engine'
+import {EngineError, type Engine} from '@/engine/engine'
 import {watchEncryptionStatus, type EncryptionStatus} from '@/engine/recovery'
 import {isKeyUnsaved, watchUnsavedKey} from '@/engine/unsavedKey'
 
@@ -20,7 +20,7 @@ export const useRecovery = ({engine, userId}: Me): RecoveryState | null => {
   return status === 'ready' && unsaved ? 'unsaved' : status
 }
 
-/** Runs something that can fail, and keeps the reason. */
+/** Runs something that can fail, and keeps the reason, in words for the person. The engine's own are for the log. */
 export const useAttempt = () => {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -30,7 +30,8 @@ export const useAttempt = () => {
     try {
       await act()
     } catch (e) {
-      setError((e as Error).message)
+      console.warn('Recovery', e)
+      setError(e instanceof EngineError ? 'That didn’t work. Check your connection and try again.' : (e as Error).message)
     }
     setBusy(false)
   }

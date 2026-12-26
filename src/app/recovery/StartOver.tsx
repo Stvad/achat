@@ -65,7 +65,7 @@ export const StartOver = ({me, onKey, onBack}: {me: Me; onKey: (key: string) => 
         onClick={() => { if (!asked) { setAsked(true); void finish() } }}>Open {new URL(needs.approvalAt).host}</a>
       {busy && <p className="quiet" role="status">Waiting for your approval…</p>}
       {error && <>
-        <p className="error" role="alert">The approval hasn’t arrived. ({error})</p>
+        <p className="error" role="alert">The approval hasn’t arrived. Approve it there, then try again.</p>
         <button className="primary" onClick={() => void finish()}>I approved it</button>
       </>}
       <button className="secondary" onClick={onBack}>Go back</button>

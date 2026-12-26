@@ -45,7 +45,7 @@ export const run = async world => {
   }
   await last.page.context().route('https://account.example/**', route => route.fulfill({contentType: 'text/html', body: 'Approve'}))
   const startOver = async () => {
-    await last.page.getByRole('button', {name: 'I’ve lost everything else'}).click()
+    await last.page.getByRole('button', {name: 'I can’t get my keys back'}).click()
     await last.page.getByRole('button', {name: 'Start over'}).click()
     const opening = last.page.context().waitForEvent('page')
     await last.page.getByRole('link', {name: 'Open account.example'}).click()

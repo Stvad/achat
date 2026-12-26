@@ -6,6 +6,9 @@
 
 - [x] Sign in with OAuth (matrix.org) or a password (servers without OAuth)
 - [x] Encrypted rooms, with history unlocked by the recovery key
+- [x] Set up recovery, get a new recovery key, or start over ([decision 13](decisions/0013-recovery-keys.md))
+- [ ] Starting over tried with a test account on matrix.org, whose approval page our test server doesn't have
+- [ ] Saving the recovery key tried on real phones: the password manager on Android, and the file on an iPhone
 - [x] Text, links, images, video, voice messages with speed control, files
 - [x] Shows edits and reactions
 - [x] Installs as an app, opens offline, notices new versions
@@ -49,12 +52,12 @@ The engine already does nearly all of this, so it's mostly interface. Done: edit
 - **Talking:** done, but not tried on real phones. Left out: mentioning everyone, skin tones for emoji, and a view for threads, whose messages show in the room, marked.
 - **Voice and media:** done, but not tried on real phones ([decision 6](decisions/0006-voice-and-media.md) says what to check). Left out: several photos as one message, and playing a video before all of it has arrived.
 - **Rooms and people:** done, except changing roles, banning, managing spaces, and choosing a picture for yourself.
-- **Trust:** verifying a person or a device by comparing emoji, seeing your devices, setting up recovery.
+- **Trust:** verifying a person or a device by comparing emoji, seeing your devices.
 - **Voice transcription:** version 1 works on the device, in English ([decision 5](decisions/0005-voice-transcription.md)). The model's own demo runs on an iPhone; achat with it hasn't been tried on a phone.
 
 Calls only if someone misses them.
 
-Before inviting friends: offer the source code in the app, which the engine's license requires (`engine/README.md`), and set up recovery inside achat, because today that takes Element.
+Before inviting friends: offer the source code in the app, which the engine's license requires (`engine/README.md`).
 
 Own homeserver: staying on matrix.org for now (decided 2026-12-26). Decide again before inviting friends, because accounts can't move between servers and a server's name can never change.
 

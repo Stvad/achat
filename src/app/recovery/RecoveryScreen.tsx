@@ -26,7 +26,7 @@ const Steps = ({me}: {me: Me}) => {
     <button className="primary" disabled={busy} onClick={() => void attempt(async () => show(await how(engine, userId)))}>{busy ? 'One moment…' : label}</button>
   )
   const problem = error && <p className="error" role="alert">{error}</p>
-  const startOver = <button className="chip" onClick={() => setStartingOver(true)}>I’ve lost everything else</button>
+  const startOver = <button className="chip" onClick={() => setStartingOver(true)}>I can’t get my keys back</button>
 
   if (key) return <SaveKey me={me} recoveryKey={key} onSaved={() => { setKey(null); setSaved(true) }} />
   if (startingOver) return <StartOver me={me} onKey={show} onBack={() => setStartingOver(false)} />
@@ -80,7 +80,7 @@ const Steps = ({me}: {me: Me}) => {
         <div className="recovery">
           <h3>Your keys aren’t here</h3>
           {problem}
-          <p>Your account has encryption keys, but not on this device, and there’s no recovery key for them. If you’re signed in with another app, such as Element, set up recovery there. Then achat asks for that key.</p>
+          <p>Your account has encryption keys, but not on this device, and there’s no recovery key for them. If you’re signed in with another app, such as Element, set up recovery there. Then achat asks for that key. If not, start over with new ones.</p>
           {startOver}
         </div>
       )

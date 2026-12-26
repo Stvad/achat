@@ -62,7 +62,7 @@ export const SaveKey = ({me, recoveryKey, onSaved}: {me: Me; recoveryKey: string
         <button className="secondary" disabled={busy} onClick={() => void keep(() => save(new Blob([fileText(me.userId, recoveryKey)], {type: 'text/plain'}), 'achat recovery key.txt'), '')}>Save as a file</button>
       </div>
       <p role="status">{done}</p>
-      {error && <p className="error" role="alert">That didn’t work. Try another way. ({error})</p>}
+      {error && <p className="error" role="alert">That didn’t work. Try another way.</p>}
       <button className="primary" onClick={() => setChecking(true)}>I saved it</button>
     </div>
   )
