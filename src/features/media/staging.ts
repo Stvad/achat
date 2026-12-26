@@ -87,13 +87,14 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     })
   }
 
+  /** Resolves once it wouldn't be lost if achat closed. */
   const keep = async (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>): Promise<void> => {
-    const isStaged = () => of(roomId).items.some(item => item.id === id)
+    const letClose = stayOpen({unsent: true})
     const unkept: Unkept | null = file.size > MOST_KEPT ? 'size' : await keepFile(drafts.files, FILES, roomId, id, file) ? null : 'device'
-    if (!unkept || !isStaged()) return
-    update(roomId, id, {unkept})
-    const letClose = stayOpen()
-    await new Promise<void>(resolve => onlyHere.set(id, resolve))
+    if (unkept && of(roomId).items.some(item => item.id === id)) {
+      update(roomId, id, {unkept})
+      await new Promise<void>(resolve => onlyHere.set(id, resolve))
+    }
     letClose()
   }
 

@@ -133,6 +133,8 @@ interface Piece {
   sound: ArrayBuffer
   /** Measured since the piece before. */
   levels: readonly number[]
+  /** Which one it is. Older ones don't say. */
+  index?: number
 }
 const isPiece = (value: unknown): value is Piece => (value as Partial<Piece> | null)?.sound instanceof ArrayBuffer && Array.isArray((value as Piece).levels)
 
@@ -166,22 +168,26 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     capture.onPiece(async piece => {
       const [index, since] = [count++, levels.slice(measured)]
       measured = levels.length
-      const sound = await piece.arrayBuffer()
-      if (!wanted.has(kept) || await drafts.files.keep(PART, roomId, kept, {sound, levels: since} satisfies Piece, index)) return
-      if (!wanted.has(kept) || onlyHere.has(kept)) return
-      onlyHere.set(kept, stayOpen())
+      const isKept = await piece.arrayBuffer()
+        .then(sound => !wanted.has(kept) || drafts.files.keep(PART, roomId, kept, {sound, levels: since, index} satisfies Piece, index))
+        .catch(() => false)
+      if (isKept || !wanted.has(kept) || onlyHere.has(kept)) return
+      onlyHere.set(kept, stayOpen({unsent: true}))
       const state = of(roomId)
       if (state.phase === 'review' && state.recorded.kept === kept) set(roomId, {...state, unkept: true})
     })
   }
-  const forget = (roomId: string, kept: number) => {
+  const letGo = (kept: number) => {
     wanted.delete(kept)
     onlyHere.get(kept)?.()
     onlyHere.delete(kept)
+  }
+  const forget = (roomId: string, kept: number) => {
+    letGo(kept)
     void drafts.files.drop(PART, roomId, kept)
   }
 
-  const review = (webm: ArrayBuffer, levels: readonly number[], kept: number): Recording => ({phase: 'review', unkept: onlyHere.has(kept), recorded: {
+  const review = (webm: ArrayBuffer, levels: readonly number[], kept: number): Recording & {phase: 'review'} => ({phase: 'review', unkept: onlyHere.has(kept), recorded: {
     id: `recording-${kept}`, kept, ...toFile(webm, levels.length * LEVEL_MS), waveform: toBars(levels, Math.min(MAX_LEVELS, Math.max(1, levels.length))),
   }})
 
@@ -192,7 +198,7 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
       const webm = await new Blob(whole.map(({sound}) => sound)).arrayBuffer()
       if (!webm.byteLength) forget(roomId, kept)
       // Someone who has just pressed the button must not send this one instead. It waits until achat opens again.
-      else if (of(roomId).phase === 'none') set(roomId, review(webm, levels, kept))
+      else if (of(roomId).phase === 'none') set(roomId, {...review(webm, levels, kept), ...whole.some(({index = 0}, i) => index > i) && {error: 'A part of this recording is missing.'}})
     }
   }).catch(error => console.warn('A recording that wasn’t sent couldn’t be brought back', error))
 
@@ -209,6 +215,7 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
       if (!webm.byteLength) forget(roomId, taken.kept)
       state = review(webm, taken.levels, taken.kept)
     } catch (error) {
+      letGo(taken.kept)
       state = {phase: 'none', error: explain(error)}
     }
     if (of(roomId) === finishing) set(roomId, state)
@@ -266,7 +273,7 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
         forget(roomId, kept)
         set(roomId, NONE)
       } catch (error) {
-        set(roomId, {...state, error: `That didn’t send: ${(error as Error).message}`})
+        set(roomId, {...state, unkept: onlyHere.has(kept), error: `That didn’t send: ${(error as Error).message}`})
       }
     },
     discard: (roomId, because) => {

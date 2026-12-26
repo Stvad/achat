@@ -72,6 +72,15 @@ export const forgetOne = async (one: Shared): Promise<void> => {
   await (await caches.open(CACHE)).delete(one.key)
 }
 
+/** Whether anything waits on the device. Yes if the browser can't tell. */
+export const hasShared = async (): Promise<boolean> => {
+  try {
+    return (await (await caches.open(CACHE)).keys()).length > 0
+  } catch {
+    return true
+  }
+}
+
 /** For signing out. */
 export const forgetShared = async (): Promise<void> => {
   setState([])

@@ -165,6 +165,10 @@ it.each(['sent', 'taken out', 'cleared'])('says so when a file isn’t on the de
   else staging.of('!a').items.forEach(({id}) => staging.remove('!a', id))
   await vi.waitFor(() => expect(safe).toHaveBeenCalled())
   expect(mayInterrupt()).toBe(true)
+  void staging.add('!a', [file('taken out while that fails')])
+  expect(mayInterrupt(), 'it’s still being written').toBe(false)
+  staging.clear('!a')
+  await vi.waitFor(() => expect(mayInterrupt()).toBe(true))
   expect(sent.length).toBe(how === 'sent' ? 3 : 0)
 })
 

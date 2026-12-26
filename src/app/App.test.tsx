@@ -1,3 +1,4 @@
+import {IDBFactory} from 'fake-indexeddb'
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
@@ -177,6 +178,25 @@ describe('when syncing gets into trouble', () => {
     await press('Sign out')
     await settle()
     expect(engines.length).toBe(before)
+  })
+
+  it.each(['only in this page', 'shared from another app'])('says that signing out deletes what isn’t sent: %s', async where => {
+    const waiting = where === 'shared from another app' ? [{url: '/share/1'}] : []
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    vi.stubGlobal('caches', {open: async () => ({keys: async () => waiting})})
+    await open('#/screen/settings')
+    const asked = vi.fn<(question: string) => boolean>(() => false)
+    vi.stubGlobal('confirm', asked)
+    const {stayOpen} = await import('./stayOpen')
+    const sent = waiting.length ? () => {} : stayOpen({unsent: true})
+    await press('Sign out')
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledOnce())
+    expect(asked.mock.calls[0][0]).toContain('haven’t sent is deleted too')
+    sent()
+    waiting.length = 0
+    await press('Sign out')
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(2))
+    expect(asked.mock.calls[1][0]).not.toContain('haven’t sent')
   })
 
   it('waits with that until someone has finished recording', async () => {

@@ -29,8 +29,8 @@ Everything in achat that lives in memory was looked through. This is what holds 
 ## What still loses something
 
 - Throwing it away: cancelling a change to a message, deleting a recording, taking files out. Going back from the files, which on a phone is easily done by mistake, asks first if there's a caption. A change to a message isn't lost by starting a reply: it moves to the draft.
-- A file over 100 MB isn't kept, and on a device with no room left nothing may be. **achat says so where the file or the recording is**, because `drafts.files.keep` answers whether it's on the device. It can still be sent as long as achat stays open, and achat doesn't start its engine again meanwhile. If achat closes, the caption is in the text box afterwards.
-- What another app shares goes the same way. Its first copy, in the browser's cache, is deleted only when the file is on the device, sent or taken out. If even that copy can't be made, the screen says that it didn't arrive.
+- A file over 100 MB isn't kept, and on a device with no room left nothing may be. **achat says so where the file or the recording is**, because `drafts.files.keep` answers whether it's on the device. It can still be sent as long as achat stays open, and achat doesn't start its engine again meanwhile. If achat closes, the caption is in the text box afterwards. A recording that lost a piece this way says so when it comes back. Signing out asks about these too; a server that signs the device out doesn't, and they're gone.
+- What another app shares goes the same way. Its first copy, in the browser's cache, is deleted only when the file is on the device, sent or taken out. If even that copy can't be made, the screen says that it didn't arrive. A copy that can't be read any more isn't offered, and only the log says so.
 - Text on a device with no room left. `localStorage` has its own 5 MB, so that takes a lot of text, and achat says nothing then.
 - Signing out deletes it, with everything else, and says so first. A forced sign-out doesn't.
 - A private window forgets everything when it's closed.

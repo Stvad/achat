@@ -63,6 +63,9 @@ interface Channel {
   onmessage: ((event: {data: unknown}) => void) | null
 }
 
+/** Such as a very long text that isn't sent yet. */
+const FILLER = 'achat.draft @ann:x text !a'
+
 const abortError = () => new DOMException('The request was aborted.', 'AbortError')
 
 export class Browser {
@@ -70,6 +73,10 @@ export class Browser {
   current: Page | null = null
   /** Deletions that will fail, as Safari's do now and then. */
   failures = 0
+  /** Leaves no room in localStorage for anything else, as long as this is there. */
+  fill(): void {
+    if (localStorage.getItem(FILLER) === null) localStorage.setItem(FILLER, 'long')
+  }
   readonly pages: Page[] = []
   readonly stores = new Map<string, Store>()
   private tasks: Task[] = []
@@ -84,7 +91,7 @@ export class Browser {
     private readonly on: {
       reload(page: Page): void
       deleted(name: string, content: unknown): void
-      confirm(page: Page): boolean
+      confirm(page: Page, question: string): boolean
       /** The lock was taken from a page that wasn't frozen since it has it. */
       robbedAwake(page: Page): void
     },
@@ -252,6 +259,11 @@ export class Browser {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const browser = this
     localStorage.clear()
+    const {setItem} = Storage.prototype
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, ...given) {
+      if (localStorage.getItem(FILLER) !== null) throw new DOMException('It is full.', 'QuotaExceededError')
+      setItem.apply(this, given)
+    })
     vi.spyOn(Date, 'now').mockImplementation(() => browser.now)
     vi.stubGlobal('setTimeout', (run: () => void, ms = 0) => {
       const task: Task = {runner: browser.current, run, at: browser.now + ms}
@@ -259,7 +271,7 @@ export class Browser {
       return task
     })
     vi.stubGlobal('clearTimeout', (task: Task) => { browser.tasks = browser.tasks.filter(other => other !== task) })
-    vi.stubGlobal('confirm', () => browser.on.confirm(browser.current!))
+    vi.stubGlobal('confirm', (question: string) => browser.on.confirm(browser.current!, question))
     vi.stubGlobal('location', {hash: '', replace: () => {}, reload: () => browser.on.reload(browser.current!), toString: () => 'https://achat.example/'})
     vi.stubGlobal('navigator', {locks: {
       query: () => new Promise(resolve => {

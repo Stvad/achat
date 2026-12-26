@@ -48,5 +48,5 @@ export const createDevice = () => {
       },
     },
   })
-  return {reopen, fill: () => { isFull = true }, isEmpty: () => texts.size === 0 && files.size === 0}
+  return {reopen, fill: (full = true) => { isFull = full }, isEmpty: () => texts.size === 0 && files.size === 0}
 }

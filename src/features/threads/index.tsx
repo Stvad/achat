@@ -1,7 +1,7 @@
 import {useChat, useChatData, useThreadDrafts} from '@/app/context'
-import {formatWhen} from '@/app/dates'
 import {messageActionsFacet, messageExtrasFacet, panelsFacet, roomActionsFacet} from '@/app/extensionPoints'
 import {panelHref, threadHref} from '@/app/route'
+import {When} from '@/app/When'
 import type {Message, ThreadSummary} from '@/chat/api'
 import {LastReply, Participants} from './Preview'
 import {ThreadList} from './ThreadList'
@@ -19,7 +19,7 @@ const Replies = ({message: {roomId, eventId, thread}}: {message: Message}) => {
     <a className="thread-replies" href={threadHref(roomId, eventId)}>
       <span className="thread-count">
         <Participants people={people} />
-        {replies > 0 && <><b>{replies === 1 ? '1 reply' : `${replies} replies`}</b> <span className="quiet">{formatWhen(lastAt)}</span></>}
+        {replies > 0 && <><b>{replies === 1 ? '1 reply' : `${replies} replies`}</b> <When at={lastAt} className="quiet" /></>}
         {unread > 0 && <span className="badge">{unread} new</span>}
         {hasDraft && <b>Draft</b>}
         {failed && <span className="error">Not sent</span>}
