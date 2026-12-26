@@ -1,7 +1,7 @@
 // What every part of this needs at hand, and how Claude talks in the room.
 import type {Builder} from './builder'
 import type {GitHub} from './github'
-import type {Matrix} from './matrix'
+import type {Fields, Matrix} from './matrix'
 import type {Run, Runs} from './runs'
 import type {Settings} from './settings'
 
@@ -20,9 +20,9 @@ export const inThread = (thread: string) => ({
 
 /** Says something in a thread. `txn` names the occasion, so doing it again after a failure or a
  *  repeated call doesn't say it twice. */
-export const say = ({matrix}: Desk, thread: string, txn: string, body: string, notify: string[] = []): Promise<string> =>
+export const say = ({matrix}: Desk, thread: string, txn: string, body: string, notify: string[] = [], more: Fields = {}): Promise<string> =>
   // Not m.notice, the usual type for programs: it doesn't notify anyone.
-  matrix.send(`claude-${txn}`, {msgtype: 'm.text', body, 'm.mentions': notify.length ? {user_ids: notify} : {}, ...inThread(thread)})
+  matrix.send(`claude-${txn}`, {msgtype: 'm.text', body, 'm.mentions': notify.length ? {user_ids: notify} : {}, ...inThread(thread), ...more})
 
-export const tellAsker = (desk: Desk, run: Run, occasion: string, body: string, alsoNotify: string[] = []): Promise<string> =>
-  say(desk, run.thread_id, `${run.id}-${occasion}`, body, [...new Set([run.asker, ...alsoNotify])])
+export const tellAsker = (desk: Desk, run: Run, occasion: string, body: string, alsoNotify: string[] = [], more?: Fields): Promise<string> =>
+  say(desk, run.thread_id, `${run.id}-${occasion}`, body, [...new Set([run.asker, ...alsoNotify])], more)

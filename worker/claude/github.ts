@@ -4,7 +4,6 @@ import {BASE_BRANCH, REPOSITORY} from './settings'
 
 export interface Pull {
   number: number
-  url: string
   title: string
   body: string
   branch: string
@@ -14,6 +13,7 @@ export interface Pull {
   draft: boolean
   state: 'open' | 'closed' | 'merged'
   conflicts: boolean
+  createdAt: string
 }
 export type Checks = 'passed' | 'failed' | 'running'
 export interface Changes {
@@ -32,7 +32,7 @@ export interface GitHub {
   recentPulls(): Promise<Pull[]>
   checks(pull: Pull): Promise<Checks>
   changes(sha: string): Promise<Changes>
-  merge(pull: Pull, sha: string): Promise<Merge>
+  merge(number: number, sha: string): Promise<Merge>
   screenshots(branch: string): Promise<{name: string; file: Uint8Array<ArrayBuffer>}[]>
 }
 
@@ -48,12 +48,13 @@ const text = (value: unknown) => (typeof value === 'string' ? value : '')
 const toPull = (pull: Fields): Pull => {
   const [head, base] = [fields(pull.head), fields(pull.base)]
   return {
-    number: Number(pull.number), url: text(pull.html_url), title: text(pull.title), body: text(pull.body),
+    number: Number(pull.number), title: text(pull.title), body: text(pull.body),
     branch: text(head.ref), sha: text(head.sha),
     isOurs: base.ref === BASE_BRANCH && fields(head.repo).full_name === REPOSITORY,
     draft: pull.draft === true,
     state: pull.merged_at ? 'merged' : pull.state === 'open' ? 'open' : 'closed',
     conflicts: pull.mergeable === false,
+    createdAt: text(pull.created_at),
   }
 }
 
@@ -64,28 +65,33 @@ export const connectGitHub = (token: string, api = 'https://api.github.com'): Gi
       headers: {Authorization: `Bearer ${token}`, Accept: accept, 'User-Agent': 'achat', 'X-GitHub-Api-Version': '2022-11-28'},
     })
   const failure = (path: string, status: number) => new Error(`GitHub answered ${status} to ${path}`)
-  const read = async (path: string): Promise<unknown> => {
+  /** Null when there's no such thing. Or when the token may not see it: GitHub doesn't tell the difference. */
+  const find = async (path: string): Promise<unknown> => {
     const response = await call(path)
+    if (response.status === 404) return null
     if (!response.ok) throw failure(path, response.status)
     return response.json()
   }
+  const read = async (path: string): Promise<unknown> => await find(path) ?? Promise.reject(failure(path, 404))
 
   return {
     pull: async number => {
-      const response = await call(`pulls/${number}`)
-      if (response.status === 404) return null
-      if (!response.ok) throw failure('pulls', response.status)
-      return toPull(fields(await response.json()))
+      const found = await find(`pulls/${number}`)
+      return found === null ? null : toPull(fields(found))
     },
     recentPulls: async () => list(await read(`pulls?state=all&base=${BASE_BRANCH}&sort=created&direction=desc&per_page=50`)).map(toPull),
-    // The workflow's own runs, not commit statuses: anyone who can push can set those.
-    // And only runs for this pull request: they test the commit merged into a base, so another one with
-    // the same commit and a base of its own could pass with different checks.
-    checks: async ({number, sha}) => {
-      const {workflow_runs: runs} = fields(await read(`actions/workflows/${CHECKS}/runs?event=pull_request&head_sha=${sha}&per_page=20`))
+    // The workflow's own runs, not commit statuses: anyone who can push can set those. They test the
+    // commit merged into the base of that moment, which a run doesn't record: `pull_requests` says how
+    // things are now. So only runs since this pull request last got a base count.
+    checks: async ({number, sha, createdAt}) => {
+      const [{workflow_runs: runs}, events] = await Promise.all([
+        read(`actions/workflows/${CHECKS}/runs?event=pull_request&head_sha=${sha}&per_page=20`).then(fields),
+        read(`issues/${number}/events?per_page=100`).then(list),
+      ])
+      const since = events.filter(({event}) => event === 'base_ref_changed').map(event => text(event.created_at)).reduce((a, b) => (a > b ? a : b), createdAt)
       const latest = list(runs).find(run => {
         const pulls = list(run.pull_requests)
-        return pulls.some(pull => pull.number === number) && pulls.every(pull => fields(pull.base).ref === BASE_BRANCH)
+        return text(run.created_at) >= since && pulls.some(pull => pull.number === number) && pulls.every(pull => fields(pull.base).ref === BASE_BRANCH)
       })
       if (latest?.status !== 'completed') return 'running'
       return latest.conclusion === 'success' ? 'passed' : 'failed'
@@ -99,21 +105,16 @@ export const connectGitHub = (token: string, api = 'https://api.github.com'): Gi
         added: sum('additions'), removed: sum('deletions'), complete: files.length < LISTED_FILES,
       }
     },
-    merge: async ({number, title}, sha) => {
+    merge: async (number, sha) => {
       // `sha` makes GitHub refuse if anything was pushed since.
-      const response = await call(`pulls/${number}/merge`, {
-        method: 'PUT', body: JSON.stringify({sha, merge_method: 'merge', commit_title: `${title} (#${number})`}),
-      })
+      const response = await call(`pulls/${number}/merge`, {method: 'PUT', body: JSON.stringify({sha, merge_method: 'merge'})})
       if (response.ok) return 'merged'
       if (response.status === 409) return 'changed'
-      if (response.status < 500 && response.status !== 429) return 'refused'
+      if (response.status === 405 || response.status === 422) return 'refused'
       throw failure('merge', response.status)
     },
     screenshots: async branch => {
-      const response = await call(`contents/?ref=${encodeURIComponent(branch)}`)
-      if (response.status === 404) return []
-      if (!response.ok) throw failure('contents', response.status)
-      const names = list(await response.json())
+      const names = list(await find(`contents/?ref=${encodeURIComponent(branch)}`))
         .filter(file => file.type === 'file' && /^[\w.-]+\.png$/.test(text(file.name)) && Number(file.size) <= MAX_SCREENSHOT)
         .map(file => text(file.name)).slice(0, MAX_SCREENSHOTS)
       return Promise.all(names.map(async name => {

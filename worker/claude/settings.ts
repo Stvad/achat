@@ -26,7 +26,7 @@ const strings = (value: unknown): string[] => {
 export const parseSettings = (json: string): Settings => {
   const {homeserver, room, claude, owner, admins, friends, dailyLimit = 10} = JSON.parse(json) as Record<string, unknown>
   const person = (value: unknown): value is string => typeof value === 'string' && /^@[^:]+:.+$/.test(value)
-  if (typeof homeserver !== 'string' || !/^https?:\/\/[^/]+$/.test(homeserver)) throw new Error('CLAUDE_SETTINGS: homeserver must be an address without a path')
+  if (typeof homeserver !== 'string' || !/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1):)[^/]+$/.test(homeserver)) throw new Error('CLAUDE_SETTINGS: homeserver must be an https address without anything after the name')
   if (typeof room !== 'string' || !room.startsWith('!')) throw new Error('CLAUDE_SETTINGS: room must be a room id, which starts with !')
   if (!person(claude) || !person(owner)) throw new Error('CLAUDE_SETTINGS: claude and owner must be Matrix ids')
   if (typeof dailyLimit !== 'number' || !Number.isSafeInteger(dailyLimit) || dailyLimit < 0) throw new Error('CLAUDE_SETTINGS: dailyLimit must be a whole number')

@@ -5,7 +5,7 @@ import {answer, ask} from './asking'
 import {cloudSessions} from './builder'
 import type {Desk} from './desk'
 import {connectGitHub, isSigned, pullsIn} from './github'
-import {connectMatrix, fields} from './matrix'
+import {connectMatrix, fields, type MatrixEvent} from './matrix'
 import {parseApproval, parseRequest} from './request'
 import {approve, catchUp, lookAt} from './results'
 import {connectRuns} from './runs'
@@ -24,6 +24,8 @@ export interface ClaudeEnv {
 }
 
 export const CHECK_UP = '7 * * * *'
+const MINUTE = 60 * 1000
+const HOUR = 60 * MINUTE
 const MAX_WEBHOOK = 1_000_000
 
 /** Null until all secrets are set: without them the feature is off. */
@@ -46,24 +48,36 @@ export const isForClaude = (body: Record<string, unknown>): boolean => {
   return Array.isArray(devices) && devices.some(device => fields(device).app_id === APP_ID)
 }
 
+const handle = async (desk: Desk, event: MatrixEvent): Promise<void> => {
+  const approved = parseApproval(event)
+  if (approved) return approve(desk, event, approved)
+  const request = parseRequest(event, desk.settings.claude)
+  if (request) await ask(desk, event, request)
+}
+
 /** The homeserver pushed something. Anyone can call this, so it only says where to look: who wrote
- *  what is asked from the homeserver. The status tells it whether to try again, which it does for a day. */
+ *  what, and when, is asked from the homeserver. The status tells it whether to try again. */
 export const pushed = async (env: ClaudeEnv, body: Record<string, unknown>): Promise<number> => {
   const {event_id: eventId, room_id: room} = fields(body.notification)
+  const desk = openDesk(env)
+  if (!desk) return 503
+  if (typeof eventId !== 'string' || room !== desk.settings.room) return 200
+  let event: MatrixEvent | null = null
   try {
-    const desk = openDesk(env)
-    if (!desk) return 503
-    if (typeof eventId !== 'string' || room !== desk.settings.room) return 200
-    const event = await desk.matrix.event(eventId)
-    if (!event || event.sender === desk.settings.claude) return 200
-    const approved = parseApproval(event)
-    if (approved) await approve(desk, event, approved)
-    const request = parseRequest(event, desk.settings.claude)
-    if (request) await ask(desk, event, request)
+    event = await desk.matrix.event(eventId)
+    // Too old for a push that's only late, so somebody dug it up.
+    if (!event || event.sender === desk.settings.claude || desk.now - event.sentAt > 25 * HOUR) return 200
+    await handle(desk, event)
     return 200
   } catch (error) {
     console.error('Claude couldn’t handle a message', error)
-    return 502
+    if (!event || desk.now - event.sentAt < 5 * MINUTE) return 502
+    // The homeserver would try for a day, and keep everything said later waiting behind this.
+    await desk.matrix.send(`claude-trouble-${event.id}`, {
+      msgtype: 'm.text', 'm.mentions': {user_ids: [event.sender]},
+      body: `Sorry, I couldn’t handle your last ${event.type === 'm.reaction' ? '✅' : 'message'}: something I need isn’t answering. Please try again later. If it goes on, one of my tokens may have run out.`,
+    }).catch(() => {})
+    return 200
   }
 }
 
@@ -83,13 +97,13 @@ export const webhook = async (env: ClaudeEnv, request: Request, later: (work: Pr
 
 export const checkUp = async (env: ClaudeEnv): Promise<void> => {
   const desk = openDesk(env)
-  const open = await desk?.runs.open(desk.now)
-  if (!desk || !open?.length) return
-  const recent = await desk.github.recentPulls()
-  const outcomes = await Promise.allSettled(open.map(async run => {
-    await answer(desk, run)
-    if (run.state !== 'failed') await catchUp(desk, await desk.runs.byId(run.id) ?? run, recent)
+  if (!desk) return
+  const open = await desk.runs.open(desk.now)
+  if (!open.length) return
+  // One that can't be answered must not keep the others waiting, nor its own result.
+  const attempt = <T>(work: Promise<T>) => work.catch(error => void console.error('Claude couldn’t check on a request', error))
+  const recent = await attempt(desk.github.recentPulls()) ?? null
+  await Promise.all(open.map(async run => {
+    await attempt(catchUp(desk, await attempt(answer(desk, run)) ?? run, recent))
   }))
-  const failures = outcomes.filter(outcome => outcome.status === 'rejected')
-  if (failures.length) throw new AggregateError(failures.map(failure => failure.reason), 'Some requests couldn’t be checked on')
 }

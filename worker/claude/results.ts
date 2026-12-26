@@ -3,12 +3,23 @@
 // comes twice does no harm, and one that never comes is made up for by the hourly check.
 import {inThread, say, tellAsker, type Desk} from './desk'
 import type {Changes, Checks, Pull} from './github'
-import type {MatrixEvent} from './matrix'
-import type {Outcome, Run} from './runs'
-import {mayApprove} from './settings'
+import {fields, type MatrixEvent} from './matrix'
+import type {Run} from './runs'
+import {mayApprove, REPOSITORY} from './settings'
 
 const HOUR = 60 * 60 * 1000
+const PATIENCE = 3 * HOUR
 const MAX_SECTION = 1200
+
+type Outcome = 'passed' | 'failed' | 'conflict'
+/** Goes along in a result, so that a ✅ on it covers one commit and nothing pushed later. */
+interface Result {
+  run: string
+  pull: number
+  sha: string
+  outcome: Outcome
+}
+const RESULT = 'dev.achat.result'
 
 const branchOf = (run: Run) => `claude/ask-${run.id}`
 const requestOf = ({branch}: Pull) => /^claude\/ask-([0-9a-f]{12})$/.exec(branch)?.[1]
@@ -26,37 +37,47 @@ const AREAS: [RegExp, string][] = [
   [/^(AGENTS|CLAUDE)\.md$|^\.claude\//, 'the instructions Claude works by'],
   [/^(scripts|eslint-rules)\/|^tsconfig[^/]*$|^[^/]*\.config\.[a-z]+$|\.test\.tsx?$|\.testing\.ts$/, 'the tests or the tools that run them'],
 ]
-export const areasOf = (paths: string[]): string[] => {
+const areasOf = (paths: string[]): string[] => {
   const touched = new Set(paths.map(path => AREAS.find(([pattern]) => pattern.test(path))))
   return AREAS.filter(area => touched.has(area)).map(([, words]) => words)
 }
 
 // Not scripts/browser/, where new features add their tests.
-const DECIDES_CHECKS = /^(\.github\/|scripts\/[^/]+$|eslint-rules\/|package\.json$|pnpm-workspace\.yaml$|\.npmrc$|\.pnpmfile|tsconfig[^/]*$|[^/]*\.config\.[a-z]+$)/
+const DECIDES_CHECKS = /^(\.github\/|scripts\/[^/]+$|eslint-rules\/|package\.json$|pnpm-[^/]*\.yaml$|\.npmrc$|\.pnpmfile|tsconfig[^/]*$|[^/]*\.config\.[a-z]+$)/
 /** A change to the checks can make them pass, so "checks passed" says nothing about it. */
 const canMergeFromChat = ({paths, complete}: Changes) => complete && !paths.some(path => DECIDES_CHECKS.test(path))
 
-/** The text under a heading of the description, which the session wrote. Without pictures and hidden comments. */
-export const sectionOf = (body: string, heading: string): string => {
-  const [, ...sections] = body.replaceAll('\r', '').replace(/<!--[\s\S]*?(-->|$)/g, '').split(/^## +/m)
+const linkTo = (number: number) => `https://github.com/${REPOSITORY}/pull/${number}`
+
+/** The text under a heading of the description, without pictures and hidden comments. */
+const sectionOf = (body: string, heading: string): string => {
+  const [, ...sections] = body.replaceAll('\r', '').replace(/<!--[^]*?(-->|$)/g, '').split(/^## +/m)
   const section = sections.find(text => text.split('\n', 1)[0].trim().toLowerCase() === heading.toLowerCase())
   const text = section?.slice(section.indexOf('\n') + 1).replace(/!\[[^\]]*\]\([^)]*\)/g, '').trim() ?? ''
   return text.length > MAX_SECTION ? `${text.slice(0, MAX_SECTION)} …` : text
 }
 
-const result = (pull: Pull, run: Run, changes: Changes, outcome: Outcome): string => {
+/** Marks every line as somebody else's words. The session wrote them, and may have been talked into anything. */
+const quote = (text: string): string => text
+  .replace(/[\u2028\u2029]/g, '\n').replace(/[^\P{Cc}\n]|[\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '')
+  .replace(/\n\s*\n/g, '\n\n').trim().replace(/^/gm, '│ ')
+
+/** Our own findings come first, and only then what the pull request says about itself. */
+const describe = (pull: Pull, run: Run, changes: Changes, outcome: Outcome): string => {
   const session = run.session_url ? `the session (${run.session_url})` : 'the session'
   const areas = areasOf(changes.paths)
-  const size = changes.complete ? `${changes.files} ${changes.files === 1 ? 'file' : 'files'}, +${changes.added} −${changes.removed} lines.` : 'More than 300 files.'
+  const size = changes.complete ? `${changes.files} ${changes.files === 1 ? 'file' : 'files'}, +${changes.added} −${changes.removed} lines.` : '300 files or more.'
   return [
-    pull.title,
-    sectionOf(pull.body, 'What changed') || 'The pull request doesn’t say in plain words what changed.',
-    `Not tested: ${sectionOf(pull.body, 'Not tested') || 'it doesn’t say.'}`,
-    `${pull.url}\n${size}${areas.length ? ` Look closely: it changes ${areas.join('; ')}.` : ''}`,
-    outcome === 'failed' ? `The checks failed, so it can’t go in. Open ${session} and ask for a fix.`
-      : outcome === 'conflict' ? `It doesn’t fit with other changes made since, so it can’t go in. Open ${session} and ask to bring it up to date.`
-      : canMergeFromChat(changes) ? 'The checks passed. It waits for an admin, as every change does for now: put a ✅ on this message to merge it.'
+    outcome === 'failed' ? `This can’t go in: its checks failed. Open ${session} and ask for a fix.`
+      : outcome === 'conflict' ? `This can’t go in: it doesn’t fit with other changes made since. Open ${session} and ask to bring it up to date.`
+      : canMergeFromChat(changes) ? 'Ready, and the checks passed. It waits for an admin, as every change does for now: put a ✅ on this message to merge it.'
       : 'The checks passed, but a ✅ here can’t merge it: it changes the checks themselves, or too many files to list. An admin has to look at it on GitHub.',
+    `${size}${areas.length ? ` Look closely: it changes ${areas.join('; ')}.` : ''}\n${linkTo(pull.number)}`,
+    `What the pull request says:\n${quote([
+      pull.title,
+      sectionOf(pull.body, 'What changed') || '(nothing about what changed)',
+      `Not tested: ${sectionOf(pull.body, 'Not tested') || '(it doesn’t say)'}`,
+    ].join('\n\n'))}`,
   ].join('\n\n')
 }
 
@@ -82,71 +103,90 @@ const outcomeOf = ({conflicts, draft}: Pull, checks: Checks): Outcome | null =>
 
 const finish = async (desk: Desk, run: Run, state: 'merged' | 'closed'): Promise<void> => {
   if (run.state === state) return
-  await tellAsker(desk, run, state, state === 'merged'
+  await tellAsker(desk, run, `${run.pull_number}-${state}`, state === 'merged'
     ? 'Merged. It isn’t live yet: that takes a deploy, which the owner does by hand for now.'
     : 'The pull request was closed without merging, so this won’t go in.')
   await desk.runs.update(run, {state})
 }
 
+/** The request a pull request came from. If a session opens another one, that takes over. */
 const findRun = async ({runs}: Desk, pull: Pull): Promise<Run | null> => {
   const known = await runs.byPull(pull.number)
   if (known) return known
   const id = pull.isOurs && requestOf(pull)
   const run = id ? await runs.byId(id) : null
-  return run && run.pull_number === null ? runs.update(run, {pull_number: pull.number}) : null
+  if (!run || (run.pull_number ?? 0) > pull.number) return null
+  return runs.update(run, {pull_number: pull.number, state: 'working', announced_at: null, overdue_at: null, reported: null})
+}
+
+const announce = async (desk: Desk, run: Run, {number, draft}: Pull): Promise<void> => {
+  const waitingFor = draft ? 'It’s still a draft. I’ll say more when it’s marked as ready.' : 'I’ll say what changed when its checks are done.'
+  if (run.announced_at === null) {
+    await tellAsker(desk, run, `${number}-announcement`, `There’s a pull request: ${linkTo(number)}\n${waitingFor}`)
+    await desk.runs.update(run, {announced_at: desk.now})
+  } else if (run.overdue_at === null && desk.now - run.announced_at >= PATIENCE) {
+    await tellAsker(desk, run, `${number}-overdue`, `After three hours, ${draft ? 'the pull request is still a draft' : 'the checks still have no result'}, so something may be stuck: ${linkTo(number)}`)
+    await desk.runs.update(run, {overdue_at: desk.now})
+  }
 }
 
 /** Says what's new about a pull request, if it came from a request. Safe to repeat. */
 export const lookAt = async (desk: Desk, number: number): Promise<void> => {
-  const {github, runs, settings, now} = desk
+  const {github, runs, settings} = desk
   const pull = await github.pull(number)
-  const run = pull && await findRun(desk, pull)
+  if (!pull) return
+  let run = await findRun(desk, pull)
   if (!run || run.state === 'merged') return
   if (pull.state !== 'open') return finish(desk, run, pull.state)
-  if (run.state !== 'working') await runs.update(run, {state: 'working'}) // reopened, or it started after all
+  if (run.state !== 'working') run = await runs.update(run, {state: 'working'}) // reopened, or it started after all
 
+  const {sha} = pull
   const outcome = outcomeOf(pull, await github.checks(pull))
-  if (!outcome) {
-    if (run.announced_at !== null) return
-    await tellAsker(desk, run, 'announcement', `There’s a pull request: ${pull.url}\nThe checks are running. I’ll say what changed when they’re done.`)
-    return void await runs.update(run, {announced_at: now})
-  }
-  if (await runs.hasReport(run, pull.sha, outcome)) return
-  const changes = await github.changes(pull.sha)
-  await showScreenshots(desk, run, pull.sha).catch(error => console.error('Couldn’t show the screenshots', error))
+  if (!outcome) return announce(desk, run, pull)
+  const reported = `${sha}-${outcome}`
+  if (run.reported === reported) return
+  const changes = await github.changes(sha)
+  await showScreenshots(desk, run, sha).catch(error => console.error('Couldn’t show the screenshots', error))
   const admins = [...settings.people].filter(([, role]) => mayApprove(role)).map(([id]) => id)
-  const eventId = await tellAsker(desk, run, `${pull.sha}-${outcome}`, result(pull, run, changes, outcome), outcome === 'passed' ? admins : [])
-  await runs.addReport({event_id: eventId, run_id: run.id, sha: pull.sha, outcome})
+  const result: Result = {run: run.id, pull: number, sha, outcome}
+  await tellAsker(desk, run, `${number}-${reported}`, describe(pull, run, changes, outcome), outcome === 'passed' ? admins : [], {[RESULT]: result})
+  await runs.update(run, {reported})
 }
 
-/** Someone put a ✅ on `target`. It covers the one commit which that message described. */
+/** Someone put a ✅ on `target`. It counts only on a result that asked for one, and for that commit. */
 export const approve = async (desk: Desk, reaction: MatrixEvent, target: string): Promise<void> => {
-  const {settings, github, runs} = desk
-  const report = await runs.report(target)
-  const run = report && await runs.byId(report.run_id)
-  if (!run || run.state === 'merged' || run.pull_number === null) return
-  const reply = (text: string) => say(desk, run.thread_id, `approval-${reaction.id}`, text, [reaction.sender])
-  if (!mayApprove(settings.people.get(reaction.sender))) return void await reply('Thanks! Only an admin’s ✅ merges it, though.')
+  const {settings, github, matrix, runs} = desk
+  const message = await matrix.event(target)
+  const result = message?.sender === settings.claude ? fields(message.content[RESULT]) as Partial<Result> : {}
+  const run = result.run && result.outcome === 'passed' ? await runs.byId(result.run) : null
+  if (!run || !result.sha || run.state === 'merged') return
+  const reply = async (text: string): Promise<void> => void await say(desk, run.thread_id, `approval-${reaction.id}`, text, [reaction.sender])
+  if (!mayApprove(settings.people.get(reaction.sender))) return reply('Thanks! Only an admin’s ✅ merges it, though.')
+  if (run.pull_number !== result.pull) return reply('There’s a newer pull request for this, so I didn’t merge that one.')
 
-  const pull = await github.pull(run.pull_number)
-  if (!pull || pull.state !== 'open') return lookAt(desk, run.pull_number)
+  const pull = await github.pull(result.pull!)
+  if (!pull) throw new Error('GitHub no longer shows the pull request')
+  if (pull.state !== 'open') return lookAt(desk, pull.number)
   const changed = 'It has changed since that message, so I didn’t merge it. I’ll post the new result when its checks are done. Please look at that one.'
-  if (pull.sha !== report.sha) return void await reply(changed)
-  if (!pull.isOurs) return void await reply('The pull request no longer goes where it should, so I didn’t merge it. Please look at it on GitHub.')
-  if (outcomeOf(pull, await github.checks(pull)) !== 'passed') return void await reply('I can’t merge it: its checks haven’t passed, or it doesn’t fit with other changes made since.')
-  if (!canMergeFromChat(await github.changes(report.sha))) return void await reply('I can’t merge this one from here. Please look at it on GitHub.')
+  if (pull.sha !== result.sha) return reply(changed)
+  if (!pull.isOurs) return reply('The pull request no longer goes where it should, so I didn’t merge it. Please look at it on GitHub.')
+  if (outcomeOf(pull, await github.checks(pull)) !== 'passed') return reply('I can’t merge it: its checks haven’t passed, or it doesn’t fit with other changes made since.')
+  if (!canMergeFromChat(await github.changes(pull.sha))) return reply('I can’t merge this one from here. Please look at it on GitHub.')
 
-  const merge = await github.merge(pull, report.sha)
+  const merge = await github.merge(pull.number, pull.sha)
   if (merge === 'merged') return finish(desk, run, 'merged')
-  await reply(merge === 'changed' ? changed : 'GitHub refused to merge it. The pull request says why.')
+  return reply(merge === 'changed' ? changed : 'GitHub refused to merge it. The pull request says why.')
 }
 
-/** The hourly check: makes up for webhooks that never came, and says when a session came to nothing. */
-export const catchUp = async (desk: Desk, run: Run, recent: Pull[]): Promise<void> => {
-  const number = run.pull_number ?? recent.find(pull => requestOf(pull) === run.id)?.number
+/** The hourly check: makes up for webhooks that never came, and says when a session came to nothing.
+ *  `recent` is null when GitHub couldn't be asked. */
+export const catchUp = async (desk: Desk, run: Run, recent: Pull[] | null): Promise<void> => {
+  const number = recent?.find(pull => pull.isOurs && requestOf(pull) === run.id)?.number ?? run.pull_number
   if (number) return lookAt(desk, number)
-  if (run.state !== 'working' || run.overdue_at !== null || desk.now - run.created_at < 3 * HOUR) return
-  await tellAsker(desk, run, 'overdue', 'No pull request has come out of this after three hours. '
+  if (run.state !== 'working' || run.overdue_at !== null || desk.now - run.created_at < PATIENCE) return
+  await tellAsker(desk, run, 'overdue', (recent
+    ? 'No pull request has come out of this after three hours. '
+    : 'I can’t read GitHub, so I don’t know whether a pull request came out of this. My token may have run out. ')
     + (run.session_url ? `The session may have a question, or an answer: ${run.session_url}` : 'It probably never started. Please ask again.'))
   await desk.runs.update(run, {overdue_at: desk.now})
 }

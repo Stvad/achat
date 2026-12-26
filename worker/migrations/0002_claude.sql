@@ -12,14 +12,6 @@ CREATE TABLE claude_runs (
   created_at INTEGER NOT NULL,
   answered_at INTEGER,
   announced_at INTEGER,          -- said that the pull request is there and its checks are running
-  overdue_at INTEGER             -- said that no pull request has come
-) STRICT;
-
--- A result somebody can approve. It names the exact commit, so an approval can't cover later changes.
-CREATE TABLE claude_reports (
-  event_id TEXT PRIMARY KEY,
-  run_id TEXT NOT NULL REFERENCES claude_runs (id),
-  sha TEXT NOT NULL,
-  outcome TEXT NOT NULL CHECK (outcome IN ('passed', 'failed', 'conflict')),
-  UNIQUE (run_id, sha, outcome)
+  overdue_at INTEGER,            -- said that nothing has come of it for hours
+  reported TEXT                  -- the commit and outcome of the last result
 ) STRICT;

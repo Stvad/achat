@@ -24,7 +24,7 @@ Nor should the Worker hold that key: it takes calls from anyone, and it's part o
 3. It checks that everything on `rust-engine` since the last deploy came from approved changes. If not, it stops and says what else is there, and that takes a second ✅.
 4. It builds and tests in a job without the key. A second job, which runs no code from achat, uploads the result.
 
-A bug or a break-in in the Worker or in a session then can't deploy anything that no admin approved. What remains is matrix.org, which could forge a ✅ in an unencrypted room. If that's too much trust, the approval has to come from the app, signed with a key on the owner's phone.
+A bug or a break-in in the Worker or in a session then can't deploy anything that no admin approved. What remains is matrix.org, which could forge a ✅ in an unencrypted room. So for changes that say "Look closely", deploying by hand may be right for good. Otherwise the approval has to come from the app, signed with a key on the owner's phone.
 
 ## Also worth doing
 

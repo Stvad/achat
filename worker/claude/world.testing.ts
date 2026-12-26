@@ -18,7 +18,7 @@ export const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0
 
 export const createWorld = ({dailyLimit = 3} = {}) => {
   const {db, rows} = createTestDatabase()
-  const events = new Map<string, {sender: string; type: string; content: Content}>()
+  const events = new Map<string, {sender: string; type: string; content: Content; origin_server_ts: number; unsigned?: object}>()
   const byTxn = new Map<string, {id: string; at: number}>()
   const world = {
     rows,
@@ -37,6 +37,11 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
     files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}] as {filename: string; previous_filename?: string; additions: number; deletions: number}[],
     screenshots: {} as Record<string, Uint8Array<ArrayBuffer>>,
     mergeStatus: 200,
+    /** Set it to have GitHub answer everything with this error. */
+    githubError: null as number | null,
+    /** When the pull request was last given another base. */
+    retargetedAt: null as string | null,
+    checksStartedAt: null as string | null,
   }
 
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {status})
@@ -53,13 +58,15 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
         return json({errcode: 'M_LIMIT_EXCEEDED'}, 429)
       }
       const content = JSON.parse(String(init.body)) as Content
+      const root = (content['m.relates_to'] as {event_id?: string} | undefined)?.event_id
+      if (root && events.get(root)?.content['m.relates_to']) return json({errcode: 'M_UNKNOWN', error: 'Cannot start threads from an event with a relation'}, 400)
       const known = byTxn.get(txn)
       // Synapse forgets them after a day.
       if (known && Date.now() - known.at < 24 * 60 * 60 * 1000) return json({event_id: known.id})
       const id = `$claude-${world.sent.length}`
       world.sent.push({id, body: String(content.body), content})
       byTxn.set(txn, {id, at: Date.now()})
-      events.set(id, {sender: CLAUDE, type: 'm.room.message', content})
+      events.set(id, {sender: CLAUDE, type: 'm.room.message', content, origin_server_ts: Date.now()})
       return json({event_id: id})
     }
     if (path.endsWith('/upload')) return json({content_uri: 'mxc://x/picture'})
@@ -67,11 +74,13 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
   }
   const github = (method: string, path: string, init: RequestInit) => {
     const {pull} = world
+    if (world.githubError) return json({}, world.githubError)
+    if (/^issues\/\d+\/events\?/.test(path)) return json(world.retargetedAt ? [{event: 'base_ref_changed', created_at: world.retargetedAt}] : [])
     if (path.startsWith('pulls?')) return json(pull ? [pull] : [])
     if (path.startsWith('actions/workflows/check.yml/runs?')) {
       if (!path.includes(`head_sha=${pull!.head.sha}&`)) return json({workflow_runs: []})
       const run = world.checks === 'running' ? {status: 'in_progress', conclusion: null} : {status: 'completed', conclusion: world.checks}
-      return json({workflow_runs: [...world.otherRuns, {...run, pull_requests: [{number: pull!.number, base: {ref: BASE_BRANCH}}]}]})
+      return json({workflow_runs: [...world.otherRuns, {...run, created_at: world.checksStartedAt ?? pull!.created_at, pull_requests: [{number: pull!.number, base: {ref: BASE_BRANCH}}]}]})
     }
     if (path.startsWith(`compare/${BASE_BRANCH}...`)) return json({files: world.files})
     if (path.startsWith('contents/?')) return json(Object.entries(world.screenshots).map(([name, file]) => ({name, type: 'file', size: file.length})))
@@ -125,7 +134,7 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
   }
   const put = (sender: string, content: Content, type = 'm.room.message') => {
     const id = `$event-${count++}`
-    events.set(id, {sender, type, content})
+    events.set(id, {sender, type, content, origin_server_ts: Date.now()})
     return id
   }
   /** Someone writes something, and the homeserver pushes it. */
@@ -147,15 +156,15 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
   /** The session opens a pull request, and GitHub tells us. */
   const openPull = async (over: object = {}) => {
     world.pull = {
-      number: 12, html_url: 'https://github.com/x/12', title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: null,
+      number: 12, created_at: new Date().toISOString(), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: null,
       body: '## What changed\nDates show the weekday.\n\n## Not tested\nA real iPhone.\n',
       head: {ref: `claude/ask-${runId()}`, sha: 'aaa', repo: {full_name: REPOSITORY}}, base: {ref: BASE_BRANCH}, ...over,
     }
-    return webhook('pull_request', {pull_request: {number: 12}})
+    return webhook('pull_request', {pull_request: {number: world.pull.number}})
   }
   const finishChecks = (conclusion: 'success' | 'failure') => {
     world.checks = conclusion
-    return webhook('workflow_run', {workflow_run: {pull_requests: [{number: 12}]}})
+    return webhook('workflow_run', {workflow_run: {pull_requests: [{number: world.pull!.number}]}})
   }
 
   return Object.assign(world, {

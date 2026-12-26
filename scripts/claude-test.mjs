@@ -6,13 +6,14 @@ import assert from 'node:assert/strict'
 import {createHmac} from 'node:crypto'
 import {createServer} from 'node:http'
 import {createVapidKey} from '../worker/webpush.ts'
-import {connect, signIn} from './claude-setup.mjs'
+import {client, connect, signIn} from './claude-setup.mjs'
 import {freePort, startHomeserver} from './homeserver.mjs'
 import {startWorker, until} from './local-worker.mjs'
 
 const LIMIT_S = process.env.CI ? 240 : 60
 const PASSWORD = 'test-password'
 const SECRET = 'webhook-secret'
+const ago = minutes => new Date(Date.now() - minutes * 60_000).toISOString()
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 const cleanups = []
 const step = text => console.log(`claude-test: ${text}`)
@@ -36,7 +37,8 @@ const startGitHub = async () => {
     const path = request.url.startsWith(repository) ? request.url.slice(repository.length) : request.url
     if (request.headers.authorization !== 'Bearer github-token') github.odd.push(`${path} without the token`)
     if (path === 'pulls/7') return [200, github.pull]
-    if (path.startsWith('actions/workflows/check.yml/runs?')) return [200, {workflow_runs: [{status: github.checks, conclusion: 'success', pull_requests: [{number: 7, base: {ref: 'rust-engine'}}]}]}]
+    if (path.startsWith('actions/workflows/check.yml/runs?')) return [200, {workflow_runs: [{status: github.checks, conclusion: 'success', created_at: ago(1), pull_requests: [{number: 7, base: {ref: 'rust-engine'}}]}]}]
+    if (path.startsWith('issues/7/events?')) return [200, []]
     if (path.startsWith('compare/rust-engine...')) return [200, {files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}]}]
     if (path.startsWith('contents/?ref=')) return [200, [{name: 'after.png', type: 'file', size: PNG.length}]]
     if (path.startsWith('contents/after.png?ref=')) return [200, PNG]
@@ -60,13 +62,7 @@ const run = async () => {
     return [200, {type: 'routine_fire', claude_code_session_id: 'session_1', claude_code_session_url: 'https://claude.ai/code/session_1'}]
   })
 
-  const matrix = async (token, method, path, body) => {
-    const response = await fetch(`${homeserver.url}/_matrix/client/v3/${path}`, {
-      method, headers: {'content-type': 'application/json', ...(token && {authorization: `Bearer ${token}`})}, body: body && JSON.stringify(body),
-    })
-    assert.equal(response.status, 200, await response.clone().text())
-    return response.json()
-  }
+  const matrix = (token, ...request) => client(homeserver.url, token)(...request)
   const register = async username => (await matrix(null, 'POST', 'register', {username, password: PASSWORD, auth: {type: 'm.login.dummy'}})).access_token
   const [owner, friend] = await Promise.all([register('owner'), register('friend'), register('claude')])
   const {room_id: room} = await matrix(owner, 'POST', 'createRoom', {preset: 'private_chat', invite: ['@claude:localhost', '@friend:localhost']})
@@ -91,7 +87,9 @@ const run = async () => {
 
   // Before the Worker is there, so the homeserver has to keep it and try again.
   await write(owner, 'nobody is addressed here')
-  const asked = await write(owner, '@Claude show the weekday')
+  const idea = await write(friend, 'before the edit')
+  await send(friend, {msgtype: 'm.text', body: '* weekdays!', 'm.new_content': {msgtype: 'm.text', body: 'weekdays!'}, 'm.relates_to': {rel_type: 'm.replace', event_id: idea}})
+  const asked = await write(owner, '@Claude show them', {'m.relates_to': {'m.in_reply_to': {event_id: idea}}})
   const worker = await startWorker(port, {
     VAPID_PRIVATE_KEY: JSON.stringify(vapid), CLAUDE_MATRIX_TOKEN: token, CLAUDE_TASK_URL: `${task}/fire`, CLAUDE_TASK_TOKEN: 'task-token',
     CLAUDE_SETTINGS: JSON.stringify({homeserver: homeserver.url, room, claude, owner: '@owner:localhost', friends: ['@friend:localhost']}),
@@ -101,7 +99,7 @@ const run = async () => {
   await hears('https://claude.ai/code/session_1', asked)
   assert.equal(fires.length, 1)
   const [{authorization, version, brief}] = fires
-  assert.deepEqual([authorization, version, brief.request], ['Bearer task-token', '2026-10-21', '@Claude show the weekday'])
+  assert.deepEqual([authorization, version, brief.request, brief.refers_to], ['Bearer task-token', '2026-10-21', '@Claude show them', ['weekdays!']])
   step('a request made while the Worker was away starts one session, and Claude answers in its thread')
 
   await hears('For now I can only build', await write(friend, '@Claude make it pink'))
@@ -116,16 +114,16 @@ const run = async () => {
     assert.equal(response.status, 202)
   }
   github.pull = {
-    number: 7, html_url: 'https://github.com/Stvad/achat/pull/7', title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: true,
+    number: 7, created_at: ago(2), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: true,
     body: '## What changed\nDates show the weekday.\n\n## Not tested\nA real iPhone.\n',
     head: {ref: `claude/ask-${brief.request_id}`, sha: 'aaa', repo: {full_name: 'Stvad/achat'}}, base: {ref: 'rust-engine'},
   }
   await webhook('pull_request', {pull_request: {number: 7}})
-  await hears('The checks are running', asked)
+  await hears('when its checks are done', asked)
   github.checks = 'completed'
   await webhook('workflow_run', {workflow_run: {pull_requests: [{number: 7}]}})
   const result = await hears('Dates show the weekday.', asked)
-  assert.match(result.content.body, /Not tested: A real iPhone\.[^]*The checks passed\.[^]*✅/)
+  assert.match(result.content.body, /^Ready, and the checks passed[^]*✅[^]*│ Not tested: A real iPhone/)
   const picture = (await said()).find(({content}) => content.msgtype === 'm.image')
   const [server, media] = picture.content.url.slice('mxc://'.length).split('/')
   const shown = await fetch(`${homeserver.url}/_matrix/client/v1/media/download/${server}/${media}`, {headers: {authorization: `Bearer ${owner}`}})
@@ -138,7 +136,7 @@ const run = async () => {
   assert.deepEqual(github.merges, [])
   await approve(owner)
   await hears('Merged. It isn’t live yet', asked)
-  assert.deepEqual(github.merges, [{sha: 'aaa', merge_method: 'merge', commit_title: 'Show the weekday (#7)'}])
+  assert.deepEqual(github.merges, [{sha: 'aaa', merge_method: 'merge'}])
   step('only the owner’s ✅ merges it, and only that commit')
 
   assert.equal(fires.length, 1)

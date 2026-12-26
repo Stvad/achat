@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // Connects Claude's Matrix account to the Worker: `pnpm claude:setup`. docs/asking-claude.md says
 // what it needs. It asks for everything here and keeps it only in the file it writes.
+import {randomBytes} from 'node:crypto'
 import {writeFileSync} from 'node:fs'
 import {createInterface} from 'node:readline/promises'
 import {Writable} from 'node:stream'
+import {APP_ID, parseSettings} from '../worker/claude/settings.ts'
 
 const FILE = '.claude-secrets.json'
-const APP_ID = 'dev.achat.claude'
 
-const client = (homeserver, token) => async (method, path, body) => {
+export const client = (homeserver, token) => async (method, path, body) => {
   const response = await fetch(`${homeserver}/_matrix/client/v3/${path}`, {
     method, headers: {'content-type': 'application/json', ...(token && {authorization: `Bearer ${token}`})}, body: body && JSON.stringify(body),
   })
@@ -71,13 +72,15 @@ const main = async () => {
   const owner = await ask('Your own Matrix id')
   const admins = ids(await ask('Other people who may approve, if any'))
   const friends = ids(await ask('Friends who may ask later, if any'))
+  const settings = JSON.stringify({homeserver, room, claude, owner, admins, friends, dailyLimit: Number(await ask('Requests a day for each person', '10'))})
+  parseSettings(settings) // to hear about a mistake now, not from a silent Worker
   const secrets = {
-    CLAUDE_SETTINGS: JSON.stringify({homeserver, room, claude, owner, admins, friends, dailyLimit: Number(await ask('Requests a day for each person', '10'))}),
+    CLAUDE_SETTINGS: settings,
     CLAUDE_MATRIX_TOKEN: token,
     CLAUDE_TASK_URL: await ask('The scheduled task’s Fire URL'),
     CLAUDE_TASK_TOKEN: await askSecret('The scheduled task’s token'),
     GITHUB_TOKEN: await askSecret('GitHub token'),
-    GITHUB_WEBHOOK_SECRET: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex'),
+    GITHUB_WEBHOOK_SECRET: randomBytes(32).toString('hex'),
   }
   terminal.close()
   writeFileSync(FILE, JSON.stringify(secrets, null, 2), {mode: 0o600})

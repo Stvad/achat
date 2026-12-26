@@ -42,5 +42,5 @@ export const startWorker = async (port, secrets) => {
     stop()
     throw new Error(`${error.message}\n${log}`)
   })
-  return {url, stop, log: () => log}
+  return {url, stop}
 }

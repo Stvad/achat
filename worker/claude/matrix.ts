@@ -7,7 +7,9 @@ export interface MatrixEvent {
   id: string
   sender: string
   type: string
+  /** As it reads now, after any edits. */
   content: Fields
+  sentAt: number
 }
 
 export interface Matrix {
@@ -35,9 +37,13 @@ export const connectMatrix = (homeserver: string, room: string, token: string): 
       const {response, answer} = await call('GET', `${inRoom}/event/${encodeURIComponent(id)}`)
       if (response.status === 404 || response.status === 403) return null
       if (!response.ok) throw failure('show a message', response.status, answer)
-      const {event_id: eventId, sender, type} = answer
-      if (eventId !== id || typeof sender !== 'string' || typeof type !== 'string') return null
-      return {id, sender, type, content: fields(answer.content)}
+      const {event_id: eventId, sender, type, origin_server_ts: sentAt, unsigned} = answer
+      if (eventId !== id || typeof sender !== 'string' || typeof type !== 'string' || typeof sentAt !== 'number') return null
+      const original = fields(answer.content)
+      // The server sends the first version, with the last edit beside it. People see only the latter.
+      const edit = fields(fields(fields(unsigned)['m.relations'])['m.replace'])
+      const {'m.new_content': edited} = fields(edit.content)
+      return {id, sender, type, sentAt, content: edited ? {...fields(edited), 'm.relates_to': original['m.relates_to']} : original}
     },
     send: async (txn, content) => {
       const {response, answer} = await call('PUT', `${inRoom}/send/m.room.message/${encodeURIComponent(txn)}`, JSON.stringify(content))

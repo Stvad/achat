@@ -4,35 +4,6 @@
 
 In one group chat, the owner writes `@Claude …`. Claude answers in a thread with a link to a cloud session, says when there's a pull request, and then what it changes. A ✅ from an admin on that last message merges it. It isn't live until someone deploys.
 
-## How it works
-
-The code is in `worker/claude/`, and `index.ts` there is the way in.
-
-1. **Hearing.** Claude's Matrix account is in one unencrypted room. Two push rules of its own make its homeserver call our Worker for a message with `@Claude` in it and for reactions. Nothing has to run all the time.
-2. **Checking.** The call only says where to look. The Worker gets the message itself from the homeserver, so a made-up call does nothing. Then it checks the person, the daily limit, and that this message hasn't been dealt with.
-3. **Working.** It starts the scheduled task, whose saved prompt is `worker/claude/task-prompt.md`. How work is started is behind `Builder` (`builder.ts`).
-4. **Reporting.** The session puts the request's id in its branch name. GitHub calls the Worker about pull requests and checks, and the Worker looks up what's true. The text comes from the pull request. The size, the checks and "Look closely" are the Worker's own findings.
-5. **Merging.** A result names one commit. A ✅ merges only that commit, and only if its checks still pass.
-
-What was measured against Synapse 1.167.1 and is relied on:
-
-- Reactions are never pushed without a rule that says so.
-- A typed `@Claude` is caught by a rule on the text. `@claudette` isn't; `me@claude.ai` is, so the Worker looks again.
-- A push can carry the whole message. We ask for the id only, and look the message up.
-- When our Worker is away, Synapse tries again after 1, 2, 4 seconds and so on, in order. By its source, it goes on for 24 hours and then drops what's left.
-- Sending with the same transaction id twice gives one message. By its source, for 24 hours.
-
-| If | Then |
-|---|---|
-| A push comes twice | One session, one answer |
-| Anthropic gives no clear answer | It's not tried again, because that could start two. Claude says it doesn't know |
-| GitHub's call never comes | An hourly check looks |
-| No pull request after 3 hours | Claude says so, with the link: the session may have a question |
-| Something is pushed after the result | The ✅ is refused, and a new result comes |
-| It changes how the checks run (`.github/`, `package.json`, `scripts/*.mjs`, the tools' settings), or 300 files or more | A ✅ can't merge it. It has to be looked at on GitHub, because such a change can fake its own checks |
-
-Not there yet: pictures in a request (Claude says so), steering a running session from the chat, undoing by asking, requests by friends.
-
 ## Setting it up
 
 About half an hour, at a computer, after this is merged and deployed. Nothing works until all of it is there, and nothing breaks either.
@@ -64,7 +35,7 @@ It can: read achat, push to it and open pull requests **as you**. Its token can 
 
 - Repository access: only achat.
 - Permissions: Contents *read and write* (that's what merging needs), Pull requests *read*, Actions *read*.
-- It lasts a year at most. When it runs out, Claude goes quiet about results, so put the date in your calendar.
+- It lasts a year at most. When it runs out, Claude says it can't read GitHub. Put the date in your calendar.
 
 **5. Connect them**
 
@@ -88,6 +59,30 @@ pnpm exec wrangler secret bulk .claude-secrets.json
 
 To turn it off, pause the scheduled task, or delete the Worker's secret `CLAUDE_TASK_TOKEN`. To change who may ask or approve, set the secret `CLAUDE_SETTINGS` again.
 
+## How it works
+
+The code is in `worker/claude/`, and `index.ts` there is the way in.
+
+1. **Hearing.** Claude's Matrix account is in one unencrypted room. Two push rules of its own make its homeserver call our Worker for a message with `@Claude` in it, and for reactions, which are never pushed otherwise. Nothing has to run all the time.
+2. **Checking.** The call only says where to look. The Worker gets the message itself from the homeserver. Then it checks who wrote it and when, the daily limit, and that it hasn't been dealt with.
+3. **Working.** It starts the scheduled task, whose saved prompt is `worker/claude/task-prompt.md`. How work is started is behind `Builder` (`builder.ts`).
+4. **Reporting.** The session puts the request's id in its branch name. GitHub calls the Worker about pull requests and checks, and the Worker looks up what's true. Its own findings come first in the message; lines that begin with │ are quoted from the pull request.
+5. **Merging.** A result carries the commit it describes. A ✅ merges only that commit, and only if its checks still pass.
+
+| If | Then |
+|---|---|
+| A push comes twice | One session, one answer |
+| Our Worker is away | The homeserver tries again for 24 hours, in order (tried for some seconds, the 24 hours are from Synapse's source) |
+| Something we need fails | It's tried again for five minutes. Then Claude says it couldn't, so that later messages don't wait |
+| Anthropic gives no clear answer | It's not tried again, because that could start two sessions. Claude says it doesn't know |
+| GitHub's call never comes | An hourly check looks |
+| Nothing comes of it for 3 hours | Claude says so, with the link: the session may have a question |
+| Something is pushed after the result | The ✅ is refused, and a new result comes |
+| The pull request was pointed at another branch before | Its earlier checks don't count. It needs a new push |
+| It changes how the checks run (`.github/`, `package.json`, the lockfile, `scripts/*.mjs`, the tools' settings), or 300 files or more | A ✅ can't merge it. It has to be looked at on GitHub |
+
+Not there yet: pictures in a request (Claude says so), steering a running session from the chat, undoing by asking, requests by friends.
+
 ## Who can do what
 
 | | Can | Can't |
@@ -96,8 +91,10 @@ To turn it off, pause the scheduled task, or delete the Worker's secret `CLAUDE_
 | The cloud session | Push to **any** branch of achat and merge, as the owner. GitHub offers no branch rules for a private repository on the free plan, and Anthropic's proxy doesn't limit branches. Only the prompt forbids it | Deploy, read the chat, reach other repositories |
 | The Worker | Speak as Claude in its rooms, start sessions, merge | Deploy |
 | matrix.org | Forge a request or a ✅, since the room isn't encrypted | Deploy |
-| Anyone with the Worker's address | Make it look something up | Make it believe anything |
+| Anyone with the Worker's address | Have it look at a message again, if they know its id and it's less than a day old | Make up a message, or change one |
 
-So "it's merged" doesn't prove that somebody approved it. That's why deploying has to stay separate ([decision 8](decisions/0008-deploying-an-approved-change.md)).
+Passing checks show that a change works as its tests say. They don't show that it's harmless: they run what the change contains, so one that sets out to can fake them. What protects you is reading the result, and for "Look closely" the code.
+
+And "it's merged" doesn't prove that somebody approved it. That's why deploying has to stay separate ([decision 8](decisions/0008-deploying-an-approved-change.md)).
 
 The Worker's database keeps the text of each request and the Matrix id of who asked.

@@ -17,16 +17,10 @@ export interface Run {
   answered_at: number | null
   announced_at: number | null
   overdue_at: number | null
+  reported: string | null
 }
-export type Outcome = 'passed' | 'failed' | 'conflict'
-export interface Report {
-  event_id: string
-  run_id: string
-  sha: string
-  outcome: Outcome
-}
-
-const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), byte => byte.toString(16).padStart(2, '0')).join('')
+// The first 12 digits of a UUID are random.
+const newId = () => crypto.randomUUID().replace('-', '').slice(0, 12)
 
 export const connectRuns = (db: Database) => {
   const byEvent = (eventId: string) => db.prepare('SELECT * FROM claude_runs WHERE event_id = ?').bind(eventId).first<Run>()
@@ -57,14 +51,6 @@ export const connectRuns = (db: Database) => {
       await db.prepare(`UPDATE claude_runs SET ${names.map(name => `${name} = ?`).join(', ')} WHERE id = ?`)
         .bind(...names.map(name => change[name]!), run.id).run()
       return {...run, ...change}
-    },
-
-    report: (eventId: string) => db.prepare('SELECT * FROM claude_reports WHERE event_id = ?').bind(eventId).first<Report>(),
-    hasReport: async (run: Run, sha: string, outcome: Outcome) =>
-      await db.prepare('SELECT 1 AS found FROM claude_reports WHERE run_id = ? AND sha = ? AND outcome = ?').bind(run.id, sha, outcome).first() !== null,
-    addReport: async ({event_id: eventId, run_id: runId, sha, outcome}: Report) => {
-      await db.prepare('INSERT INTO claude_reports (event_id, run_id, sha, outcome) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING')
-        .bind(eventId, runId, sha, outcome).run()
     },
   }
 }
