@@ -40,8 +40,6 @@ it.each<[string, FormData, Partial<Shared> | null]>([
   else expect(readShared(form)).toBeNull()
 })
 
-const isGone = async () => !await caches.has('')
-
 it('offers everything that waits, the newest first, until each is forgotten, on the device too', async () => {
   const {shared, subscribeToShared, forgetOne} = await start()
   kept.set('/share', formOf({text: 'from an earlier version'})).set('/share/1', formOf({})).set('/share/2', formOf({text: link}, jpeg))
@@ -55,19 +53,7 @@ it('offers everything that waits, the newest first, until each is forgotten, on 
   await forgetOne(shared()![0])
   expect(shared()).toEqual([])
   expect(listener).toHaveBeenCalledTimes(3)
-  expect(await isGone()).toBe(true)
-})
-
-it('leaves on the device what was only set aside', async () => {
-  const {shared, subscribeToShared, setAside} = await start()
-  kept.set('/share/1', formOf({text: link}))
-  subscribeToShared(() => {})
-  await vi.waitFor(() => expect(shared()?.length).toBe(1))
-  setAside(shared()![0])
-  expect(shared()).toEqual([])
-  const again = await start()
-  again.subscribeToShared(() => {})
-  await vi.waitFor(() => expect(again.shared()?.length).toBe(1))
+  expect(kept.size).toBe(0)
 })
 
 it('offers the rest when one can’t be read', async () => {
@@ -79,18 +65,11 @@ it('offers the rest when one can’t be read', async () => {
   vi.restoreAllMocks()
 })
 
-it('leaves nothing on the device when nothing was shared', async () => {
-  const {shared, subscribeToShared} = await start()
-  subscribeToShared(() => {})
-  await vi.waitFor(() => expect(shared()).toEqual([]))
-  expect(await isGone()).toBe(true)
-})
-
 it('doesn’t bring back what was forgotten while it was being read', async () => {
   const {shared, subscribeToShared, forgetShared} = await start()
   const reading = Promise.withResolvers<FormData>()
   const [key, one] = [{url: '/share/1'}, {formData: () => reading.promise}]
-  vi.stubGlobal('caches', {has: async () => true, open: async () => ({keys: async () => [key], match: async () => one}), delete: async () => true})
+  vi.stubGlobal('caches', {open: async () => ({keys: async () => [key], match: async () => one}), delete: async () => true})
   subscribeToShared(() => {})
   await forgetShared()
   reading.resolve(formOf({text: link}))

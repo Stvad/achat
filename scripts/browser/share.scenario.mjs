@@ -20,7 +20,7 @@ export const run = async ({page, app, browserName, bob, roomId, signIn, unlock, 
   const screen = page.getByRole('region', {name: 'Send to'})
   const box = page.getByLabel('Message', {exact: true})
   const received = () => bob.getRoom(roomId).getLiveTimeline().getEvents().map(e => e.getContent())
-  const isKept = () => page.evaluate(() => caches.has('achat-shared-v1'))
+  const isKept = () => page.evaluate(async () => (await (await caches.open('achat-shared-v1')).keys()).length > 0)
 
   await page.goto(app)
   await page.getByLabel('Server').waitFor()

@@ -5,7 +5,7 @@ import {panelsFacet, roomMenuFacet} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref, roomListHref} from '@/app/route'
 import type {ChatApi, NotifyMode, Person, RoomPerson, RoomSummary} from '@/chat/api'
-import {toFile, toKept} from './keptFile'
+import {keepFile, toFile} from './keptFile'
 import {PersonRow, PersonSearch} from './PersonSearch'
 import {useAttempt} from './useAttempt'
 import './people.css'
@@ -76,7 +76,7 @@ const useKeptPicture = (roomId: string): [Chosen | null, (file: File | null) => 
     if (!file) return setChosen(null)
     const id = files.newId()
     setChosen({id, file})
-    toKept(file).then(kept => files.keep(PICTURE, roomId, id, kept)).catch(() => false)
+    void keepFile(files, PICTURE, roomId, id, file)
       .then(isKept => isKept || setChosen(now => (now?.id === id ? {...now, unkept: true} : now)))
   }]
 }

@@ -4,6 +4,7 @@ import type {Drafts, KeptFile} from './drafts'
 export const createDevice = () => {
   const texts = new Map<string, string>()
   const files = new Map<string, KeptFile & {part: string}>()
+  const dropped = new Set<string>()
   let [count, isFull] = [0, false]
   let places: ReadonlySet<string> = new Set()
   const listeners = new Set<() => void>()
@@ -25,8 +26,9 @@ export const createDevice = () => {
       all: async part => [...files.values()].filter(file => file.part === part && 0 in file.pieces),
       newId: () => ++count,
       keep: async (part, place, id, value, piece = 0) => {
-        if (isFull) return false
         const key = JSON.stringify([part, place, id])
+        if (dropped.has(key)) return true
+        if (isFull) return false
         const pieces = [...files.get(key)?.pieces ?? []]
         pieces[piece] = value
         files.set(key, {part, place, id, pieces})
@@ -34,7 +36,9 @@ export const createDevice = () => {
         return true
       },
       drop: async (part, place, id) => {
-        files.delete(JSON.stringify([part, place, id]))
+        const key = JSON.stringify([part, place, id])
+        dropped.add(key)
+        files.delete(key)
         changed()
       },
       places: () => places,

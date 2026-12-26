@@ -1,6 +1,6 @@
 import {stayOpen} from '@/app/stayOpen'
 import type {ChatApi, Message} from '@/chat/api'
-import {toFile, toKept} from '../keptFile'
+import {keepFile, toFile} from '../keptFile'
 
 export interface Staged {
   id: number
@@ -65,6 +65,8 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     drafts.save(CAPTION, roomId, of(roomId).caption || null)
     listeners.forEach(listener => listener())
   }
+  const update = (roomId: string, id: number, by: Partial<Staged>) =>
+    change(roomId, {items: of(roomId).items.map(item => (item.id === id ? {...item, ...by} : item))})
   const remove = (roomId: string, ids: readonly number[]) => {
     const {items} = of(roomId)
     items.forEach(({id, url}) => ids.includes(id) && url && URL.revokeObjectURL(url))
@@ -81,26 +83,17 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     change(roomId, {items: place === 'first' ? [...added, ...items] : [...items, ...added]})
     added.forEach(async ({id, file}) => {
       if (!await attachments.location.has(file).catch(() => false)) return
-      change(roomId, {items: of(roomId).items.map(item => (item.id === id ? {...item, hasPlace: true} : item))})
+      update(roomId, id, {hasPlace: true})
     })
   }
 
-  const isStaged = (roomId: string, id: number) => of(roomId).items.some(item => item.id === id)
-  /** Why it isn't on the device, or null if it is, or needn't be any more. */
-  const keep = async (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>): Promise<Unkept | null> => {
-    if (file.size > MOST_KEPT) return 'size'
-    const kept = await toKept(file)
-    return !isStaged(roomId, id) || await drafts.files.keep(FILES, roomId, id, kept) ? null : 'device'
-  }
-  const keepOrSay = async (roomId: string, one: Pick<Staged, 'id' | 'file'>): Promise<void> => {
-    const unkept = await keep(roomId, one).catch((error): Unkept => {
-      console.warn('A file couldn’t be kept', error)
-      return 'device'
-    })
-    if (!unkept || !isStaged(roomId, one.id)) return
-    change(roomId, {items: of(roomId).items.map(item => (item.id === one.id ? {...item, unkept} : item))})
+  const keep = async (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>): Promise<void> => {
+    const isStaged = () => of(roomId).items.some(item => item.id === id)
+    const unkept: Unkept | null = file.size > MOST_KEPT ? 'size' : await keepFile(drafts.files, FILES, roomId, id, file) ? null : 'device'
+    if (!unkept || !isStaged()) return
+    update(roomId, id, {unkept})
     const letClose = stayOpen()
-    await new Promise<void>(resolve => onlyHere.set(one.id, resolve))
+    await new Promise<void>(resolve => onlyHere.set(id, resolve))
     letClose()
   }
 
@@ -135,7 +128,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       added.forEach(({id}) => own.add(id))
       stage(roomId, added, 'last')
       if (caption) change(roomId, {caption: [of(roomId).caption, caption].filter(Boolean).join('\n')})
-      await Promise.all(added.map(one => keepOrSay(roomId, one)))
+      await Promise.all(added.map(one => keep(roomId, one)))
     },
     remove: (roomId, id) => remove(roomId, [id]),
     setCaption: (roomId, caption) => change(roomId, {caption}),

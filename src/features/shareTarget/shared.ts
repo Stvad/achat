@@ -28,7 +28,6 @@ export const readShared = (form: FormData): Omit<Shared, 'key'> | null => {
 
 /** The newest first. */
 const load = async (): Promise<readonly Shared[]> => {
-  if (!await caches.has(CACHE)) return []
   const cache = await caches.open(CACHE)
   const all = await Promise.all((await cache.keys()).map(async (key): Promise<Shared | null> => {
     try {
@@ -70,9 +69,7 @@ export const setAside = (one: Shared): void => setState((state ?? []).filter(({k
 
 export const forgetOne = async (one: Shared): Promise<void> => {
   setAside(one)
-  const cache = await caches.open(CACHE)
-  await cache.delete(one.key)
-  if (!(await cache.keys()).length) await caches.delete(CACHE)
+  await (await caches.open(CACHE)).delete(one.key)
 }
 
 /** For signing out. */
