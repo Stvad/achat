@@ -118,6 +118,12 @@ When a pull request from a branch of this repository, opened with the owner's ac
 
 Claude quotes `## What changed` and `## Not tested` from the description. Without the first, it takes what comes before the first heading. If there's a link to the session, Claude passes that on when something has to be fixed.
 
+### Each request starts afresh
+
+A new `@Claude …` in the room is always a task of its own, with a new session and thread, whatever else is going on. The session begins by saying what it understood.
+
+To go on with an earlier task, write `@Claude …` in its thread, or answer any message of it from the room that way. While its session is there, it gets that, and in the thread it needs no `@Claude`. After that, a new one starts, in the same thread. We can't wake a session that has ended: Anthropic refuses messages between cloud sessions (tried 2026-12-26).
+
 ### Writing in the thread
 
 | You write | Then |
@@ -126,7 +132,7 @@ Claude quotes `## What changed` and `## Not tested` from the description. Withou
 | `stop` | The session ends after what it's doing right now. A pull request that it has opened already then waits for a ✅ |
 | Something, when there's a pull request already | It waits for a ✅, because what you wrote may not be in it |
 | Something that answers another person's message, or somebody else writes | Claude leaves it alone. With `@Claude`, what you answer goes along, and the change waits for a ✅ |
-| `@Claude …`, after the session has ended | A new session, which knows what was asked and written in the thread before, but not what was answered |
+| `@Claude …`, after the session has ended | A new session, which knows what was asked in the thread before, and the latest of what both sides said |
 | Something the session didn't get before it went silent | Claude says so, within an hour and a half |
 
 While a session waits for you, answer in the chat and not on Anthropic's page: there, your message would wait until the session gives up on the chat.
@@ -145,4 +151,4 @@ While a session waits for you, answer in the chat and not on Anthropic's page: t
 
 Passing checks show that a change works as its tests say. They don't show that it's harmless: they run what the change contains, so one that sets out to can fake them.
 
-The Worker's database keeps, and never deletes, the text of each request, of what was written for its session and of the messages that answers, what the session said it was doing, and the Matrix id of who asked.
+The Worker's database keeps, and never deletes, the text of each request, of what was written for its session and of the messages that answers, what the session said and did step by step, and the Matrix id of who asked.

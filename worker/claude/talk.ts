@@ -67,9 +67,10 @@ const line = (value: unknown, max: number) => {
 const postWords = async (desk: Desk, run: Run, said: unknown): Promise<void> => {
   const {id, text} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return
-  const words = quote(withoutInvisible(text.slice(0, MAX_SAID)))
-  if (words === quote('')) return
-  await tellAsker(desk, run, `said-${id}`, `The session says:\n${words}`)
+  const words = withoutInvisible(text.slice(0, MAX_SAID)).trim()
+  if (!words) return
+  await tellAsker(desk, run, `said-${id}`, `The session says:\n${quote(words)}`)
+  await desk.runs.keepWords(run, id, words, desk.now)
   await desk.runs.update(run, {said_at: desk.now})
 }
 
@@ -108,7 +109,7 @@ export const hear = async (desk: Desk, {key, seen, doing, said, state}: Record<s
 /** Says so when a session went away without what was written for it. */
 export const reportLost = async (desk: Desk): Promise<void> => {
   for (const {id, thread_id: thread, event_id: event, sender, text} of await desk.runs.lost(desk.now - SILENCE)) {
-    await say(desk, thread, `lost-${event}`, `“${line(text, 60)}” didn’t reach the session, which has gone silent. To have it done, ask again with @Claude, which starts a new one.`, [sender])
+    await say(desk, thread, `lost-${event}`, `“${line(text, 60)}” didn’t reach the session, which has gone silent. To have it done, ask again here with @Claude, which starts a new one.`, [sender])
     await desk.runs.giveUp(id, desk.now)
   }
 }
