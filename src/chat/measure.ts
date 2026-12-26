@@ -20,7 +20,7 @@ const THUMBNAIL_PX = 800
 /** A smaller picture needs no thumbnail. */
 const SMALL_FILE = 150_000
 const BLUR_PX = 32
-const GIVE_UP_MS = 8000
+const GIVE_UP_MS = 10_000
 
 const draw = (source: CanvasImageSource, width: number, height: number) => {
   const canvas = Object.assign(document.createElement('canvas'), {width, height})
@@ -59,22 +59,43 @@ const image = async (file: Blob): Promise<Measured> => {
   }
 }
 
+/** What it comes to, or `otherwise` if it fails or takes too long. */
+const within = async <T>(ms: number, work: Promise<T>, otherwise: T): Promise<T> => {
+  let timer
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('It took too long.')), ms)))])
+  } catch (error) {
+    console.warn('Sending a file without everything about it', error)
+    return otherwise
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+const reached = (element: HTMLMediaElement, event: string) => new Promise((resolve, reject) => {
+  element.addEventListener(event, resolve, {once: true})
+  element.addEventListener('error', () => reject(new Error('This device can’t play it.')), {once: true})
+})
+
+const FRAME_MS = 4000
+
 const played = async (file: Blob, kind: 'video' | 'audio'): Promise<Measured> => {
   const element = document.createElement(kind)
   const url = URL.createObjectURL(file)
   try {
-    await new Promise((resolve, reject) => {
-      element.addEventListener(kind === 'video' ? 'loadeddata' : 'loadedmetadata', resolve, {once: true})
-      element.addEventListener('error', () => reject(new Error('This device can’t play it.')), {once: true})
-      element.preload = 'auto'
-      element.muted = true
-      element.setAttribute('playsinline', '')
-      element.src = url
-      element.load()
-    })
-    const duration_ms = Number.isFinite(element.duration) ? Math.round(element.duration * 1000) || null : null
-    if (!(element instanceof HTMLVideoElement) || !element.videoWidth) return {...UNMEASURED, duration_ms}
-    return {...await picture(element, element.videoWidth, element.videoHeight, true), duration_ms}
+    element.preload = 'auto'
+    element.muted = true
+    element.setAttribute('playsinline', '')
+    element.src = url
+    await reached(element, 'loadedmetadata')
+    const measured = {...UNMEASURED, duration_ms: Number.isFinite(element.duration) ? Math.round(element.duration * 1000) || null : null}
+    if (!(element instanceof HTMLVideoElement) || !element.videoWidth) return measured
+    const {videoWidth: width, videoHeight: height} = element
+    // An iPhone loads no frame until something asks for one, such as going to it.
+    const frame = reached(element, 'seeked').then(() => picture(element, width, height, true))
+    element.currentTime = 0.01
+    const size = {...measured, width, height}
+    return {...size, ...await within(FRAME_MS, frame, size), duration_ms: measured.duration_ms}
   } finally {
     element.removeAttribute('src')
     element.load()
@@ -102,17 +123,8 @@ export const showable = async (file: File): Promise<File> => {
 }
 
 /** Never fails: a file nobody here can open is still worth sending. */
-export const measure = async (file: Blob): Promise<Measured> => {
+export const measure = (file: Blob): Promise<Measured> => {
   const kind = file.type.split('/')[0]
   const measuring = kind === 'image' ? image(file) : kind === 'video' || kind === 'audio' ? played(file, kind) : Promise.resolve(UNMEASURED)
-  let timer
-  const tooLong = new Promise<Measured>(resolve => (timer = setTimeout(resolve, GIVE_UP_MS, UNMEASURED)))
-  try {
-    return await Promise.race([measuring, tooLong])
-  } catch (error) {
-    console.warn('Sending a file without its size or a thumbnail', error)
-    return UNMEASURED
-  } finally {
-    clearTimeout(timer)
-  }
+  return within(GIVE_UP_MS, measuring, UNMEASURED)
 }

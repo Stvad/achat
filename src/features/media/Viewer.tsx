@@ -102,7 +102,7 @@ export const Viewer = ({roomId, argument}: {roomId: string; argument: string | n
   const message = pictures[at] as Message | undefined
   const preview = useBlobUrl(message ? message.id : null, () => chat.attachments.preview(message!))
   const full = useBlobUrl(message ? message.id : null, () => chat.media(message!))
-  const close = () => { location.hash = roomHref(roomId) }
+  const close = () => location.replace(roomHref(roomId))
   const go = (by: number) => {
     const next = pictures[at + by]
     // In place of this one, so that going back closes the viewer whatever was looked at.
@@ -125,13 +125,13 @@ export const Viewer = ({roomId, argument}: {roomId: string; argument: string | n
   const url = full.url ?? preview.url
   return (
     <div className="viewer">
-      {url ? <Zoomable key={message.id} url={url} alt={message.attachment?.caption ?? message.body} onSwipe={go} onClose={close} />
+      {url ? <Zoomable key={message.id} url={url} alt={message.caption ?? message.body} onSwipe={go} onClose={close} />
         : <p className="quiet pad">{full.error ?? 'Loading…'}</p>}
       {at > 0 && <button className="viewer-step" data-side="left" aria-label="Previous picture" onClick={() => go(-1)}>‹</button>}
       {at < pictures.length - 1 && <button className="viewer-step" data-side="right" aria-label="Next picture" onClick={() => go(1)}>›</button>}
       <footer>
         <span className="viewer-about">
-          {message.attachment?.caption && <span>{message.attachment.caption}</span>}
+          {message.caption && <span>{message.caption}</span>}
           <small className="quiet">{message.senderName}, {new Date(message.sentAt).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}</small>
         </span>
         <button className="chip" disabled={!full.blob} onClick={() => void save(full.blob!, message.attachment?.filename ?? 'picture')}>Save</button>

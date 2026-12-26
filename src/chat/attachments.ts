@@ -9,7 +9,6 @@ import {safeMimeType} from './mimeType'
 /** What comes with a file, checked: the sender wrote it, so any of it may be missing or untrue. */
 export interface Attachment {
   filename: string
-  caption: string | null
   mime: string | null
   width: number | null
   height: number | null
@@ -62,7 +61,6 @@ export const toAttachment = (content: TimelineItemContentView, state: SendStateV
   const progress = state?.status === 'sending' ? state.progress : null
   return {
     filename: text(given.filename) ?? text(given.body) ?? 'file',
-    caption: text(given.caption),
     mime: text(given.mime),
     width: width && height && width, height: width && height && height,
     durationMs: positive(given.duration_ms),

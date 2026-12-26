@@ -44,7 +44,7 @@ export const VoiceMessage = ({message}: {message: Message}) => {
   const player = usePlayer()
   const {state, position, duration: measured, error} = usePlayback(message.id)
   const ref = useAround(message)
-  const {voice, waveform, durationMs, caption} = message.attachment!
+  const {voice, waveform, durationMs} = message.attachment!
   const duration = measured ?? (durationMs ?? 0) / 1000
   const begun = position > 0 || state !== 'idle'
   return (
@@ -56,7 +56,6 @@ export const VoiceMessage = ({message}: {message: Message}) => {
       <span className="voice-time">
         {begun ? <><span>{formatDuration(position)}</span>{duration > 0 && <span>−{formatDuration(duration - position)}</span>}</> : duration > 0 && <span>{formatDuration(duration)}</span>}
       </span>
-      {caption && <p className="text voice-wide">{caption}</p>}
       {error && <p className="error voice-wide" role="alert">{error}</p>}
     </div>
   )

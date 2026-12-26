@@ -1,0 +1,46 @@
+# 6. Voice messages and media
+
+2026-12-25. **Built** on `rust-engine`. Tried in Chromium, WebKit and Safari on a simulated iPhone (iOS 27.3), not on real phones.
+
+## Changing the speed
+
+What others do. "Source" means read in their code; the rest is from help pages and reviews, not from using the apps.
+
+| App | Speeds | How | Next one plays by itself |
+|---|---|---|---|
+| WhatsApp | 1, 1.5, 2 | tap steps through | not found |
+| Telegram | 0.5 to 2.5 | tap goes to the next step (source, iPhone), long press opens a slider | yes |
+| Signal | 0.5, 1, 1.5, 2 (source, iPhone) | tap | yes, after a sound (source) |
+| iMessage | 1, 1.25, 1.5, 2 | hold the play button, pick from a menu | not found |
+| Element X | 0.5, 1, 1.5, 2 (source, Android) | tap | not found |
+| Apple Podcasts, iOS 26 | 0.5 to 3 by 0.1 | tap a preset, or drag across them for a dial | |
+| Pocket Casts | 0.5 to 3 by 0.1 | slider | |
+
+Nothing reliable found about Beeper, or about the gestures in Overcast.
+
+**Chosen:** one button that shows the speed. A tap goes to the next of 1, 1.5, 2 and 3. Dragging it sideways changes it by 0.1, from 0.5 to 3, with the value in large type above the finger. No messenger we looked at combines the two on one button; Apple Podcasts comes closest.
+
+- Tenths, not quarters: that's what podcast players settled on, and it still takes only a short drag (8 px a step).
+- Telegram's long press needs a second step and hides the slider. Here, long presses are already the message menu.
+- The button sits left of the middle, so a thumb has room to go both ways in either person's messages.
+- Moving up or down from it still scrolls. For keyboards and screen readers it's a real slider: arrow keys change it by 0.1, Enter goes to the next step.
+
+One speed applies everywhere and is remembered.
+
+## Going on to the next
+
+After someone else's voice message, the next one from someone else plays, past text and past your own. It stops before a message with a trust warning, because the warning may be out of sight, unless the one just played had the same warning about the same person.
+
+## What recordings are sent as
+
+Ogg with Opus. Element X on the iPhone refuses any other type (`VoiceMessageMediaManager.swift`). Neither Chrome nor Safari can record that, but both record the same sound in WebM, so `src/features/voice/oggOpus.ts` moves it over without encoding again. An iPhone needs iOS 18.4 to record this way and, by most reports, to play Ogg at all.
+
+Not chosen: MP4, which both can record but Element X wouldn't play, and shipping an encoder, as Sable does, which is more code for a second encoding.
+
+## To check on real phones
+
+- Recording: the microphone question, the sound itself, and what a phone call or a locked screen does to it.
+- Playing on with the screen locked, the controls there, and going on to the next message.
+- That Element on both phones shows the waveform and plays it.
+- Videos from an iPhone on Android, and the other way round.
+- "Save", which opens the phone's share sheet.

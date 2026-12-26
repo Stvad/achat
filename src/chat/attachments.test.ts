@@ -10,7 +10,7 @@ const read = (content: object) => toAttachment(content as TimelineItemContentVie
 
 it('describes files and nothing else', () => {
   expect(read({kind: 'message', body: 'hi'})).toBeNull()
-  expect(read({kind: 'image', filename: 'a.png', width: 40, height: 30, caption: 'us'})).toMatchObject({filename: 'a.png', width: 40, height: 30, caption: 'us', voice: false, waveform: []})
+  expect(read({kind: 'image', filename: 'a.png', width: 40, height: 30})).toMatchObject({filename: 'a.png', width: 40, height: 30, voice: false, waveform: []})
   expect(read({kind: 'audio', filename: 'v.ogg', voice: true, duration_ms: 4200, waveform: [0, 0.5, 1]})).toMatchObject({voice: true, durationMs: 4200, waveform: [0, 0.5, 1]})
   expect(read({kind: 'sticker', body: 'wave'})?.filename).toBe('wave')
 })

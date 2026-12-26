@@ -3,7 +3,7 @@ import type {Message} from '@/chat/api'
 
 const URL_PATTERN = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/g
 
-export const Linked = ({text}: {text: string}) =>
+const Linked = ({text}: {text: string}) =>
   text.split(URL_PATTERN).map((part, i) =>
     i % 2 ? <a key={i} href={part} target="_blank" rel="noreferrer noopener">{part}</a> : part)
 
