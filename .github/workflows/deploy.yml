@@ -28,11 +28,16 @@ jobs:
     outputs:
       same: ${{ steps.same.outputs.same }}
     steps:
-      # As it was before the merge, or a change could say this of itself.
+      # The rule as it is live, or a change could say this of itself. The commit before may not have passed either.
+      - id: live
+        run: |
+          live=$(curl --silent --max-time 60 "https://achat.vlad-ccc.workers.dev/version.txt?$GITHUB_RUN_ID")
+          [[ "$live" =~ ^[0-9a-f]{40}$ ]]
+          echo "commit=$live" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: ${{ github.event.before }}
+          ref: ${{ steps.live.outputs.commit }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26

@@ -206,8 +206,9 @@ describe('the key that deploys', () => {
   })
 
   it('lets no change say by itself that it was checked', () => {
-    expect(jobs.same).toContain('          ref: ${{ github.event.before }}\n')
-    expect(commandsOf('same')).toEqual(['node scripts/already-checked.mjs "$BEFORE" "$GITHUB_SHA"'])
+    expect(jobs.same).toContain('          ref: ${{ steps.live.outputs.commit }}\n')
+    expect(jobs.same).toContain('[[ "$live" =~ ^[0-9a-f]{40}$ ]]\n')
+    expect(commandsOf('same').at(-1)).toBe('node scripts/already-checked.mjs "$BEFORE" "$GITHUB_SHA"')
     expect(jobs.same).toContain('\n      same: ${{ steps.same.outputs.same }}\n')
     expect(jobs.same).toContain('          BEFORE: ${{ github.event.before }}\n')
     expect(jobs.same).not.toMatch(/secrets\.|pnpm|write/)
