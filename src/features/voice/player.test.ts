@@ -144,6 +144,48 @@ it('can be paused while it’s still loading, which isn’t a failure', async ()
   expect(player.of('b')).toMatchObject({state: 'paused', error: ''})
 })
 
+it('knows your own message by its new id once it’s sent, and goes on playing it', async () => {
+  const {audio, player} = setUp()
+  const row = {}
+  player.setVisible('sending', true, row)
+  player.toggle(track('sending'))
+  await settle()
+  audio.reach(4)
+  player.rename('sending', '$sent')
+  expect(player.current()?.id).toBe('$sent')
+  expect(player.of('$sent')).toMatchObject({state: 'playing', position: 4, duration: 10})
+  expect(player.isVisible('$sent')).toBe(true)
+  audio.reach(5)
+  expect(player.of('$sent').position).toBe(5)
+  player.toggle(track('$sent'))
+  expect(audio.paused).toBe(true)
+  player.setVisible('$sent', false, row)
+  expect([player.isVisible('$sent'), player.isVisible('sending')]).toEqual([false, false])
+})
+
+it('starts a message that gets its new id while it’s loading, and says so if that fails', async () => {
+  const {audio, player} = setUp()
+  let arrive: (file: Blob) => void = () => {}
+  let fail: (error: Error) => void = () => {}
+  const slow = track('sending', {load: () => new Promise((resolve, reject) => ([arrive, fail] = [resolve, reject]))})
+  player.toggle(slow)
+  player.rename('sending', '$sent')
+  expect(player.of('$sent').state).toBe('loading')
+  arrive(new Blob(['x']))
+  await settle()
+  expect(player.of('$sent').state).toBe('playing')
+  expect(audio.paused).toBe(false)
+  player.stop()
+
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  player.toggle(slow)
+  player.rename('sending', '$second')
+  fail(new Error('gone'))
+  await settle()
+  expect(player.of('$second')).toMatchObject({state: 'idle', error: 'gone'})
+  expect(player.of('sending').error).toBe('')
+})
+
 it('says so when a recording breaks partway', async () => {
   const {audio, player} = setUp()
   player.toggle(track('a'))

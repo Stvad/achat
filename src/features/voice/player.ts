@@ -27,6 +27,8 @@ export interface Player {
   current(): Track | null
   of(id: string): Playback
   toggle(track: Track): void
+  /** Your own message gets another id once the server has it. What's known of it goes along. */
+  rename(from: string, to: string): void
   /** Works before it has been played, too: it then starts there. */
   seek(id: string, seconds: number): void
   speed(): number
@@ -106,7 +108,8 @@ export const createPlayer = (audio: HTMLAudioElement = new Audio()): Player => {
       url = URL.createObjectURL(file)
       audio.src = url
       applySpeed()
-      const {position} = views.get(next.id)!
+      const {id} = track // it may have been renamed meanwhile
+      const {position} = views.get(id)!
       if (position) audio.currentTime = position
       await audio.play()
       if (turn !== started) return
@@ -115,10 +118,11 @@ export const createPlayer = (audio: HTMLAudioElement = new Audio()): Player => {
       void next.next?.()?.load().catch(() => {}) // so there's no gap, and no need for the network in a pocket
     } catch (error) {
       if (turn !== started) return
-      if ((error as Error).name === 'AbortError') return show(next.id, {state: 'paused'}) // paused before it began
+      const {id} = track
+      if ((error as Error).name === 'AbortError') return show(id, {state: 'paused'}) // paused before it began
       console.warn('A recording didn’t play', error)
       leave()
-      show(next.id, {error: error instanceof DOMException ? UNPLAYABLE : (error as Error).message})
+      show(id, {error: error instanceof DOMException ? UNPLAYABLE : (error as Error).message})
       tellPhone()
     }
   }
@@ -196,6 +200,15 @@ export const createPlayer = (audio: HTMLAudioElement = new Audio()): Player => {
       }
       if (url && audio.paused) resume()
       else pause()
+    },
+    rename: (from, to) => {
+      const [view, rows] = [views.get(from), visible.get(from)]
+      if (view) views.set(to, view)
+      if (rows) visible.set(to, rows)
+      views.delete(from)
+      visible.delete(from)
+      if (track?.id === from) track = {...track, id: to}
+      if (view || rows) listeners.forEach(listener => listener())
     },
     seek,
     speed: () => speed,
