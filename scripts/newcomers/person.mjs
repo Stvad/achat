@@ -67,12 +67,20 @@ What you want: ${goal}
 
 Do one step at a time. Before each, say honestly what surprised you in what you see, and what you expect of the step. Don’t be polite about the app: you help its makers by saying where a sign means nothing to you, where words mislead you, where you had to guess, or where nothing seemed to happen. But don’t invent troubles either. If you’re stuck, try what you’d try in real life, and give up when you would in real life. Once you’re done, use “finish”.`
 
+/** Small models sometimes write everything into the first field. Doing half of that would confuse them more. */
+const missing = (tools, name, given) => tools.find(tool => tool.name === name)?.inputSchema.required.filter(key => given[key] === undefined) ?? []
+
 /** `take(name, args)` does a step and gives MCP content. Resolves to the address. */
 const serve = async (tools, take) => {
   const answer = async ({method, params}) => {
     if (method === 'initialize') return {protocolVersion: params.protocolVersion, capabilities: {tools: {}}, serverInfo: {name: 'device', version: '1'}}
     if (method === 'tools/list') return {tools}
-    if (method === 'tools/call') return {content: await take(params.name, params.arguments ?? {})}
+    if (method === 'tools/call') {
+      const {name, arguments: given = {}} = params
+      const lacks = missing(tools, name, given)
+      if (lacks.length) return {isError: true, content: [{type: 'text', text: `Nothing was done, because this was missing: ${lacks.join(', ')}. Give each by itself.`}]}
+      return {content: await take(name, given)}
+    }
     return {}
   }
   const server = createServer(async (request, response) => {

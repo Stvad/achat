@@ -10,6 +10,7 @@ const written = ({clients, rooms, startedAt}, room, reader = room) => eventsIn(c
   .filter(event => event.getSender() === clients.sam.getUserId() && event.getTs() >= startedAt && event.getType() === 'm.room.message' && !event.isRedacted())
 const words = messages => messages.map(event => event.getContent().body)
 const isInThread = event => event.getContent()['m.relates_to']?.rel_type === 'm.thread'
+/** True, or what was found instead. */
 const orShow = (fine, found) => fine || JSON.stringify(found)
 const accountData = ({askAsSam, clients: {sam}}, type) => askAsSam(`user/${encodeURIComponent(sam.getUserId())}/account_data/${type}`)
 const isSignedOut = ({phone}) => phone.page.getByLabel('Server').isVisible()
@@ -101,11 +102,14 @@ export const GOALS = {
   },
   'new-group': {
     says: () => 'It’s Leo’s birthday next month. Make a group for you, Ann and Bob to plan a surprise, give it a fitting name, and write a first message there. Leo mustn’t be in it!',
-    worked: world => {
+    worked: async world => {
       const {ann, bob, leo} = world.clients
-      const room = ann.getRooms().find(({roomId}) => !Object.values(world.rooms).includes(roomId))
-      const has = client => ['invite', 'join'].includes(room?.getMember(client.getUserId())?.membership)
-      return orShow(!!room && has(bob) && !has(leo), room ? 'the wrong people' : 'no group')
+      const {joined_rooms: joined} = await world.askAsSam('joined_rooms')
+      const roomId = joined.find(id => !Object.values(world.rooms).includes(id))
+      if (!roomId) return 'no group'
+      const {chunk} = await world.askAsSam(`rooms/${encodeURIComponent(roomId)}/members`)
+      const has = client => chunk.some(({state_key: id, content}) => id === client.getUserId() && ['invite', 'join'].includes(content.membership))
+      return orShow(has(ann) && has(bob) && !has(leo), 'the wrong people')
     },
   },
   'like-photo': {

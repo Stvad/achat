@@ -31,14 +31,14 @@ const search = async (query: string) => {
   const runtime = resolveFacetRuntimeSync([searchPeopleFeature])
   const [{Component}] = runtime.read(searchSectionsFacet)
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Component query={query} /></AppProvider>))
-  return [...page.querySelectorAll('li')].map(row => [row.querySelector('.name')!.textContent, ...[...row.querySelectorAll('.chip')].map(({textContent}) => textContent)])
+  return [...page.querySelectorAll('li')].map(row => [row.querySelector('.name')!.textContent, row.querySelector('small')!.textContent, ...[...row.querySelectorAll('.chip')].map(({textContent}) => textContent)])
 }
 
 it('says in which conversations somebody is, and leads to one with only them', async () => {
-  expect(await search('kim')).toEqual([['Kim @Kim:x', 'Dinner club', 'Private chat']])
+  expect(await search('kim')).toEqual([['Kim', '@Kim:x', 'Dinner club', 'Private chat']])
   await act(async () => page.querySelector('button')!.click())
   expect(direct).toHaveBeenCalledWith('@Kim:x')
   expect(location.hash).toContain('!new')
-  expect(await search('ann'), 'a chat with only them is named after them already').toEqual([['Ann @Ann:x', 'Dinner club', 'Private chat']])
+  expect(await search('ann'), 'a chat with only them is named after them already').toEqual([['Ann', '@Ann:x', 'Dinner club', 'Private chat']])
   expect(await search('nobody')).toEqual([])
 })

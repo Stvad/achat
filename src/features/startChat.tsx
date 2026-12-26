@@ -70,7 +70,7 @@ const NewGroup = () => {
       {people.length > 0 && (
         <div className="picked">
           {people.map(person => (
-            <button key={person.id} type="button" className="chip" aria-label={`Leave out ${person.name}`} onClick={() => setPeople(people.filter(({id}) => id !== person.id))}>✕ {person.name} <small className="quiet">{person.id}</small></button>
+            <button key={person.id} type="button" className="chip" aria-label={`${person.name} is in it. Leave out`} onClick={() => setPeople(people.filter(({id}) => id !== person.id))}>✕ {person.name} <small className="quiet">{person.id}</small></button>
           ))}
         </div>
       )}
