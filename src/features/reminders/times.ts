@@ -1,3 +1,5 @@
+import {isSameYear, nearDay, onDay} from '@/app/dates'
+
 export interface TimeChoice {
   label: string
   at: number
@@ -10,20 +12,17 @@ const EVENING = 18
 const NIGHT_ENDS = 5
 const MONDAY = 1
 
-/** By the calendar, so that nine o'clock stays nine o'clock when the clocks change. */
-const onDay = (now: Date, days: number, hour: number) =>
-  new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, hour).getTime()
-
 /** What to offer when someone wants a message back. */
-export const timeChoices = (now: Date): TimeChoice[] => {
-  const night = now.getHours() < NIGHT_ENDS
-  const toMonday = (MONDAY - now.getDay() + 7) % 7 || 7
+export const timeChoices = (date: Date): TimeChoice[] => {
+  const now = date.getTime()
+  const night = date.getHours() < NIGHT_ENDS
+  const toMonday = (MONDAY - date.getDay() + 7) % 7 || 7
   return [
-    {label: 'In an hour', at: now.getTime() + HOUR},
-    {label: 'In 3 hours', at: now.getTime() + 3 * HOUR},
+    {label: 'In an hour', at: now + HOUR},
+    {label: 'In 3 hours', at: now + 3 * HOUR},
     ...(night ? [{label: 'This morning', at: onDay(now, 0, MORNING)}] : []),
     // Any closer, and the ones above do.
-    ...(now.getHours() < EVENING - 3 ? [{label: 'This evening', at: onDay(now, 0, EVENING)}] : []),
+    ...(date.getHours() < EVENING - 3 ? [{label: 'This evening', at: onDay(now, 0, EVENING)}] : []),
     {label: 'Tomorrow morning', at: onDay(now, 1, MORNING)},
     ...(toMonday > 1 ? [{label: 'Next Monday', at: onDay(now, toMonday, MORNING)}] : []),
   ]
@@ -38,10 +37,8 @@ export const toField = (at: number): string => {
 
 export const formatDue = (at: number, now: number): string => {
   const due = new Date(at)
-  const isOn = (days: number) => due.toDateString() === new Date(onDay(new Date(now), days, 12)).toDateString()
-  const isThisYear = due.getFullYear() === new Date(now).getFullYear()
-  const date = isOn(0) ? 'Today' : isOn(1) ? 'Tomorrow' : isOn(-1) ? 'Yesterday'
-    : due.toLocaleDateString([], isThisYear ? {weekday: 'short', month: 'short', day: 'numeric'} : {year: 'numeric', month: 'short', day: 'numeric'})
+  const date = nearDay(at, now)
+    ?? due.toLocaleDateString([], isSameYear(at, now) ? {weekday: 'short', month: 'short', day: 'numeric'} : {year: 'numeric', month: 'short', day: 'numeric'})
   // Not a formatter that is made once: it would stay in the time zone where achat was opened.
   return `${date}, ${due.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}`
 }

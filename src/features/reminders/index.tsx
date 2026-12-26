@@ -4,6 +4,7 @@ import {backgroundFacet, messageActionsFacet, messageExtrasFacet, noticesFacet, 
 import {messageHref, panelHref, screenHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
+import {useToday} from '@/app/When'
 import type {Message, Reminder} from '@/chat/api'
 import {QuoteWarning} from '../replies'
 import {useAttempt} from '../useAttempt'
@@ -101,7 +102,8 @@ const Remind = ({roomId, argument: eventId, onClose}: {roomId: string; argument:
 /** On a message that has one. */
 const Mark = ({message: {roomId, eventId, threadId}}: {message: Message}) => {
   const reminder = useReminderOf(roomId, eventId)
-  return reminder && eventId ? <a className="reminder-mark" href={panelHref(roomId, PANEL, eventId, threadId)}>⏰ {formatDue(reminder.at, Date.now())}</a> : null
+  const today = useToday()
+  return reminder && eventId ? <a className="reminder-mark" href={panelHref(roomId, PANEL, eventId, threadId)}>⏰ {formatDue(reminder.at, today)}</a> : null
 }
 
 export const remindersFeature = [
@@ -111,9 +113,9 @@ export const remindersFeature = [
   }),
   panelsFacet.of({id: PANEL, title: 'Remind me', Component: Remind}),
   messageExtrasFacet.of({id: 'reminder', place: 'below', Component: Mark}),
-  noticesFacet.of({id: 'reminder-due', Component: Due}),
-  roomBannersFacet.of({id: 'reminder-due', Component: Due}),
-  screensFacet.of({id: SCREEN, title: 'Reminders', Component: AllReminders}),
+  noticesFacet.of({fixed: true, id: 'reminder-due', Component: Due}),
+  roomBannersFacet.of({fixed: true, id: 'reminder-due', Component: Due}),
+  screensFacet.of({fixed: true, id: SCREEN, title: 'Reminders', Component: AllReminders}),
   settingsFacet.of({id: 'reminders', Component: Status}),
   backgroundFacet.of({id: 'keep-reminders-ringing', start: keepServerInformed}),
 ]

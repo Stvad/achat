@@ -127,7 +127,7 @@ const relation = fc.record({
   is_falling_back: fc.oneof(fc.boolean(), anything), 'm.in_reply_to': fc.oneof(fc.record({event_id: fc.oneof(fc.constant('$answered'), anything)}), anything),
 }, {requiredKeys: []})
 const content = fc.record({
-  msgtype: fc.oneof(fc.constantFrom('m.text', 'm.image', 'm.audio', 'm.notice'), anything), body: fc.oneof(fc.constantFrom('@Claude hi', 'hi', 'mail@claude.example'), anything), formatted_body: anything, 'm.relates_to': fc.oneof(relation, anything),
+  msgtype: fc.oneof(fc.constantFrom('m.text', 'm.image', 'm.file', 'm.video', 'm.audio', 'm.notice'), anything), body: fc.oneof(fc.constantFrom('@Claude hi', 'hi', 'mail@claude.example'), anything), formatted_body: anything, 'm.relates_to': fc.oneof(relation, anything),
 }, {requiredKeys: []})
 
 fuzz('makes a request or an approval only of what is one, whatever a message contains', 400, fc.property(content, fc.constantFrom('m.room.message', 'm.reaction', 'other'), (given, type) => {

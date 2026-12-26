@@ -23,6 +23,8 @@ export const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0
 
 export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as boolean | undefined} = {}) => {
   const {db, rows} = createTestDatabase()
+  let queries = 0
+  const counted: typeof db = {...db, prepare: sql => { queries++; return db.prepare(sql) }}
   const events = new Map<string, {sender: string; type: string; content: Content; origin_server_ts: number; unsigned?: object}>()
   const byTxn = new Map<string, {id: string; at: number}>()
   /** The main branch before `pull` was merged, and what that changed. */
@@ -33,6 +35,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     ahead: {} as Record<string, number>,
     invited: new Map<string, string>(),
     rows,
+    /** How many the Worker has made. Cloudflare allows 50 a call. */
+    queries: () => queries,
     events,
     sent: [] as Sent[],
     /** The same with every change of a message, as people see it, in the order in which it happened. */
@@ -74,7 +78,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     live: '' as string,
     contained: [] as string[],
     /** The latest run of the deploy workflow. `contains`: whether it has the merged change. */
-    deploy: null as null | {status?: string; conclusion: string | null; contains?: boolean},
+    deploy: null as null | {status?: string; conclusion: string | null; contains?: boolean; sha?: string},
     /** The commit of the main branch. */
     main: 'main-0',
     /** Merging `pull` into it now has a conflict, whether or not GitHub has noticed. */
@@ -114,6 +118,12 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const end = start + Number(query.get('limit'))
       // Whatever `filter` says, so that nothing relies on it.
       return json({chunk: all.slice(start, end), ...(end < all.length && {end: `t${end}`})})
+    }
+    const [, around, limit] = /\/context\/([^?]+)\?.*limit=(\d+)/.exec(path) ?? []
+    if (around) {
+      const all = [...events].map(([id, event]) => ({...event, event_id: id})).reverse()
+      const at = all.findIndex(({event_id: id}) => id === around)
+      return json({events_before: all.slice(at + 1, at + 1 + Math.floor(Number(limit) / 2))}) // whatever `filter` says, as above
     }
     if (path === `client/v3/rooms/${ROOM}/members?membership=join`) return json({chunk: [...world.invited.keys()].map(person => ({
       type: 'm.room.member', state_key: person, sender: person, origin_server_ts: world.joinedAt, content: {membership: 'join'}, unsigned: {replaces_state: `$invite-${person}`},
@@ -181,8 +191,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (/^issues\/\d+\/events\?/.test(path)) return json([...Array.from({length: world.otherEvents}, () => ({event: 'labeled', created_at: '2026-12-25T00:00:00Z'})), ...world.retargetedAt ? [{event: world.retargetedBy, created_at: world.retargetedAt}] : []].slice(0, 100))
     if (path.startsWith('pulls?')) return json([...world.strangers, ...world.others, ...pull ? [{...pull, mergeable: undefined}] : []])
     if (path.startsWith('actions/workflows/deploy.yml/runs?')) {
-      const {contains = true, ...run} = world.deploy ?? {}
-      return json({workflow_runs: world.deploy ? [{status: 'completed', ...run, head_sha: contains ? 'deployed' : 'before', html_url: 'https://github.com/deploy/1'}] : []})
+      const {contains = true, sha = contains ? 'deployed' : 'before', ...run} = world.deploy ?? {}
+      return json({workflow_runs: world.deploy ? [{status: 'completed', ...run, head_sha: sha, html_url: 'https://github.com/deploy/1'}] : []})
     }
     if (path === 'compare/merge-commit...deployed') return json({status: 'ahead'})
     if (path === 'compare/merge-commit...before') return json({status: 'behind'})
@@ -272,7 +282,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
 
   const env: Parameters<typeof worker.fetch>[1] & {CLAUDE_SETTINGS: string} = {
     // As Cloudflare does, the app's page for what isn't there.
-    ASSETS: {fetch: async () => new Response(world.live || '<!doctype html>')}, DB: db,
+    ASSETS: {fetch: async () => new Response(world.live || '<!doctype html>')}, DB: counted,
     CLAUDE_SETTINGS: JSON.stringify({homeserver: 'https://hs.x', room: ROOM, claude: CLAUDE, owner: OWNER, admins: [ADMIN], friends: [FRIEND], dailyLimit, ownerSkipsApproval}),
     CLAUDE_MATRIX_TOKEN: 'matrix', CLAUDE_TASK_URL: 'https://task.x/fire', CLAUDE_TASK_TOKEN: 'task', GITHUB_APP: JSON.stringify({id: 5, installation: 7, key: APP_KEY.privateKey}), GITHUB_WEBHOOK_SECRET: SECRET,
   }
