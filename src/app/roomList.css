@@ -14,6 +14,8 @@
 .rooms a[aria-current] { background: var(--mine); }
 .rooms .picture { grid-row: span 2; }
 .room-name, .preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Nothing stands at the end of these, and the preview would take the name's place there. */
+.pick .room-name, .pick .preview { grid-column: 2 / -1; }
 .room-name { align-self: end; font-weight: 600; }
 .preview { align-self: start; }
 .room-when, .preview { color: var(--quiet); font-size: .85rem; }

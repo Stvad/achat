@@ -179,6 +179,11 @@ export interface Person {
   picture: string | null
 }
 
+export interface Acquaintance extends Person {
+  /** The latest first. */
+  roomIds: readonly string[]
+}
+
 export interface RoomPerson extends Person {
   role: 'admin' | 'moderator' | null
   /** What the role comes from: the higher, the more they may do. */
@@ -330,6 +335,8 @@ export interface ChatApi {
     /** Whether there may be messages before the ones loaded. Can turn true again: after a gap in
      *  syncing, the room starts over with its newest messages. */
     hasOlder(roomId: string): boolean
+    /** Whether the page being loaded has to wait, because the server refused for now. */
+    isHeldUp(roomId: string): boolean
     /** Loads one page, which may contain nothing visible. */
     loadOlder(roomId: string): Promise<void>
     /** Loads back to a message, given the server's id, and answers with the message's own id.
@@ -459,6 +466,8 @@ export interface ChatApi {
     watch(roomId: string, changed: () => void): () => void
     /** Everyone you have a direct chat with. */
     known(): Promise<Person[]>
+    /** Who is in your latest conversations, apart from very big ones, and in which. */
+    met(): Promise<Acquaintance[]>
     /** Asks the server. It knows people you share a room with, and those who are listed publicly. */
     find(text: string): Promise<Person[]>
     profile(personId: string): Promise<Person>

@@ -33,8 +33,8 @@ const Caption = ({message}: {message: Message}) => message.caption && (
 /** The fallback comes first, so any renderer for a specific kind beats it. */
 export const textFeature = [
   messageRenderersFacet.of({id: 'text', matches: () => true, Component: Text}),
-  messageRenderersFacet.of({id: 'undecryptable', matches: m => m.kind === 'undecryptable', Component: Undecryptable}),
-  messageRenderersFacet.of({id: 'deleted', matches: m => m.kind === 'deleted', Component: Deleted}),
+  messageRenderersFacet.of({fixed: true, id: 'undecryptable', matches: m => m.kind === 'undecryptable', Component: Undecryptable}),
+  messageRenderersFacet.of({fixed: true, id: 'deleted', matches: m => m.kind === 'deleted', Component: Deleted}),
   messageRenderersFacet.of({id: 'unsupported', matches: m => m.kind === 'unsupported', Component: Unsupported}),
   messageExtrasFacet.of({id: 'caption', place: 'bottom', Component: Caption}),
 ]
