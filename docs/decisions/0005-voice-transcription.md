@@ -20,7 +20,7 @@ Each chat can be set to do this on a tap or automatically. For received messages
 
 ## On the device
 
-Nothing leaves the encrypted chat: no company, no key, no bill. The open question is whether it runs on the iPhone.
+Nothing leaves the encrypted chat: no company, no key, no bill. It runs on the owner's iPad; the open question is the iPhone, which has less memory.
 
 Errors per 100 words of English, lower is better:
 
@@ -36,8 +36,9 @@ So probably good enough, though the best paid service may be clearly better. The
 | | [parakeet.wgsl](https://github.com/narcotic-sh/parakeet.wgsl) | [Earshot](https://github.com/rjwittams/earshot) (Cohere Nano) |
 |---|---|---|
 | **For** | An npm package without dependencies. Reads Ogg Opus | Smaller, works without WebGPU, one first-hand report from an iPhone |
-| **Against** | Needs WebGPU. Says nothing about phones or memory | An app, not a package: we'd copy its engine. Loads a runtime from another site, which our Content-Security-Policy blocks |
-| **Speed on a Mac** | An hour in 8 seconds (M5 Max) | 25 seconds in 0.3 (M4) |
+| **Against** | Needs WebGPU. Says nothing about phones or memory; not yet tried on an iPhone | An app, not a package: we'd copy its engine. Loads a runtime from another site, which our Content-Security-Policy blocks |
+| **Speed on a Mac**, by its author | An hour in 8 seconds (M5 Max) | 25 seconds in 0.3 (M4) |
+| **Speed on the owner's iPad** | 17 minutes in 24 seconds, so about 1.4 for a one-minute message | not tried |
 | **Licence** | MIT; model CC BY 4.0 | Apache 2.0, model too |
 
 If both work, use parakeet.wgsl. Its model comes in files small enough to deploy with the app. Nano's would need Cloudflare R2 and a route in the Worker, or splitting. Either way we host the files ourselves and the app checks their hashes.
@@ -94,11 +95,11 @@ A feature like the others. Text on a received message goes below it (`messageExt
 
 ## Trying it
 
-Open [parakeet.wgsl's demo](https://parakeet.narcotic.sh/) and [Earshot](https://huggingface.co/spaces/rjwittams/earshot) on the iPhone, with a recording made for the test, never a real message. Both say the audio stays on the device; we didn't check. If one survives, build it into a development version beside our engine and watch the memory. No keys are needed.
+parakeet.wgsl's demo worked on the owner's iPad on 2026-12-25, by itself, without our engine beside it. Next, open [it](https://parakeet.narcotic.sh/) and, if it fails, [Earshot](https://huggingface.co/spaces/rjwittams/earshot) on the iPhone, with a recording made for the test, never a real message. Both say the audio stays on the device; we didn't check. If one survives, build it into a development version beside our engine and watch the memory. No keys are needed.
 
 ## Sources
 
-Read on 2026-12-25. We ran no model and measured nothing; behaviour of the pieces together is reasoned.
+Read on 2026-12-25. The iPad's speed is the only measurement of ours; behaviour of the pieces together is reasoned.
 
 - **Models:** [Cohere's card](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), [its browser version](https://huggingface.co/rjwittams/cohere-transcribe-2-nano-onnx-q4), [Artificial Analysis](https://artificialanalysis.ai/speech-to-text/non-streaming), [the iPhone report](https://x.com/simonw/status/2130396474257309968).
 - **Browser and hosting:** [WebKit on storage](https://webkit.org/blog/14403/updates-to-storage-policy/), [Cloudflare's limits](https://developers.cloudflare.com/workers/platform/limits/).
