@@ -37,12 +37,21 @@ The machine was ready after 13 seconds, and thinking took two to five minutes. S
 
 Each from one request, so these are examples and not averages.
 
-| | Before (#82) | After (#117) |
-|---|---|---|
-| Message to pull request | 39.5 min | 2.6 min |
-| Message to asking for a ✅ | not recorded | 11.8 min |
-| Merge to live | 4.4 min | 4.3 min, with all checks run again |
+| | Before (#82) | After (#117) | After (#156) |
+|---|---|---|---|
+| Message to pull request | 39.5 min | 2.6 min | 3.2 min |
+| Message to asking for a ✅ | not recorded | 11.8 min | 16 min |
+| Merge to live | 4.4 min | 4.3 min | 1.5 min |
+| Message to live | 62.7 min | it waited for hours to be approved | 18.4 min |
 
-The second is the smaller change of the two: a few lines of layout, against a new behaviour of the quick reactions. The first round of checks and review was over after 6.5 minutes. The other five were for a second round, about very long names, most of which had been a flaw before.
+#82 was the largest change of the three: a new behaviour of the quick reactions, against a few lines of layout and other words around a session's messages.
 
-The way from merge to live isn't quicker yet in this example. #117 was merged by hand and not by a ✅, and a deploy leaves the checks out only after a ✅. They took 2.6 of the 4.3 minutes, and 0.7 more went by until GitHub had a machine for the upload. Without the checks it should be under two minutes, but no deploy has shown that yet.
+- **#117** was merged by hand and not by a ✅, so all checks ran again before it went live.
+- **#156** is the first that went the new way from start to end. Exactly its code had passed, so nothing was checked again.
+
+It isn't five minutes. Nearly all of the time is now between the pull request and asking for a ✅, because each round of GitHub's checks takes about three minutes and Claude's fixes come on top:
+
+- Both needed a second round for what the review had found.
+- #156 needed a third, about 3.5 minutes, because a browser test failed that had nothing to do with the change (#159).
+
+A request whose review finds nothing should be live after about eight minutes, but none has shown that yet.
