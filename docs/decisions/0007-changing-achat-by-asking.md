@@ -1,6 +1,6 @@
 # 7. Changing achat by asking in a chat
 
-2026-12-26. **Direction set by the owner; details proposed.** Second version, after the owner asked that Claude not sit in every chat. Nothing is built yet.
+2026-12-26. **Direction set by the owner; details proposed.** Second version, after the owner asked that Claude not sit in every chat. Step 1 is built, but not set up: [how it works and what it needs](../asking-claude.md).
 
 ## The idea
 
@@ -36,7 +36,7 @@ Claude is a member of one room only, the friends' group chat, because work there
 
 ## The friends' group chat
 
-- Claude has its own Matrix account there. The room isn't encrypted: it holds feature requests, and Claude's account then needs no keys and no program that is always running. The homeserver can push messages that mention Claude to our Worker, which already is a push gateway, and the Worker answers with plain requests. Reasoned from the protocol, not tried.
+- Claude has its own Matrix account there. The room isn't encrypted: it holds feature requests, and Claude's account then needs no keys and no program that is always running. The homeserver can push messages that mention Claude to our Worker, which already is a push gateway, and the Worker answers with plain requests. Tried against a local Synapse, and it works.
 - Requests can contain screenshots, so the app has to say that the room isn't encrypted, as it does today.
 
 ## Where the work is done

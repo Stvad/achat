@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:browser": "node scripts/browser-test.mjs",
     "test:push": "node scripts/push-test.mjs",
+    "test:claude": "node scripts/claude-test.mjs",
     "check": "node scripts/check.mjs",
     "engine:fetch": "node scripts/engine-fetch.mjs",
     "engine:build": "node scripts/engine-build.mjs",
@@ -19,6 +20,7 @@
     "speech:fetch": "node scripts/speech-fetch.mjs",
     "icons": "node scripts/icons.mjs",
     "vapid": "node scripts/vapid.mjs",
+    "claude:setup": "node scripts/claude-setup.mjs",
     "push:report": "node scripts/push-report.mjs",
     "deploy": "node scripts/deploy.mjs"
   },
