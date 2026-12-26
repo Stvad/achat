@@ -2,8 +2,8 @@
 # relies on it too, and anything that ran on the main branch could have changed what's in them.
 name: Set up
 inputs:
-  browsers:
-    description: The browsers to install, for Playwright
+  browser:
+    description: The browser to install, for Playwright
     required: true
 runs:
   using: composite
@@ -21,7 +21,8 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }} # reads this public repository, nothing else
-    - run: pnpm exec playwright install --with-deps $BROWSERS
+    # The machines have what Chromium needs. For WebKit it's 140 MB, and Ubuntu's servers can be slow.
+    - run: pnpm exec playwright install $WHAT
       shell: bash
       env:
-        BROWSERS: ${{ inputs.browsers }}
+        WHAT: ${{ inputs.browser }} ${{ inputs.browser == 'webkit' && '--with-deps' || '' }}
