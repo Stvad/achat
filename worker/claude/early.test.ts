@@ -66,6 +66,17 @@ describe('while the checks run', () => {
     expect(world.last().body).toContain('still running')
   })
 
+  it('takes a check that was skipped, as for a draft, for one that’s still to come', async () => {
+    world.checks = 'skipped'
+    await world.openPull()
+    expect(world.last().body).toContain('still running')
+    await world.react(OWNER, world.last().id)
+    await look()
+    expect(world.merges).toEqual([])
+    await world.finishChecks('success')
+    expect(world.merges).toHaveLength(1)
+  })
+
   it('merges on a ✅ once they pass, without a message in between', async () => {
     const id = await offered()
     expect(await since(() => world.react(ADMIN, id))).toEqual([])

@@ -149,6 +149,11 @@ describe('merging a pull request', () => {
     expect(await run({}, {wait: count => { if (count === 3) runs.pull = passed }})).toBeNull()
   })
 
+  it('waits for the next check if the last was skipped, as for a draft that has just become ready', async () => {
+    runs.pull = {...passed, conclusion: 'skipped'}
+    expect(await run({}, {wait: count => { if (count === 3) runs.pull = passed }})).toBeNull()
+  })
+
   it.each(['failure', 'cancelled'])('merges nothing if its check ended with %s', async conclusion => {
     runs.pull = {...passed, conclusion}
     const before = main()

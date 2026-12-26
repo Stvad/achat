@@ -97,10 +97,10 @@ Report only what you saw happen. If you didn't look at it in a browser, that bel
 Now wait for both:
 
 - **The review.** When the last reviewer has answered, fix what you can confirm, together with what the check has found by then. Don't wait for the check if it still runs: it starts again for the new commit. If only reviewers are left, wait with `timeout 240 bash -c 'while :; do sleep 5; done'`, as often as needed, and give the tool a timeout of 300000. An answer interrupts it, and in between you hear from the thread. If one hasn't answered after fifteen minutes, stop it, look at its side yourself, and say so under "Details".
-- **GitHub's check.** This waits for the result, `success` or something else. Give the tool a timeout of 600000, or it's cut off:
+- **GitHub's check.** For a draft it runs all that needs no browser, as `draft`. Once the pull request is ready, it runs everything, as `check`. This waits for the result, `success` or something else. Put the name that fits at its beginning, and give the tool a timeout of 600000, or it's cut off:
 
   ```
-  timeout 570 bash -c 'until r=$(gh api "repos/Stvad/achat/commits/$(git rev-parse HEAD)/check-runs" --jq ".check_runs[] | select(.name == \"check\") | .conclusion // empty") && [ -n "$r" ]; do sleep 5; done; echo "$r"'
+  NAME=draft timeout 570 bash -c 'until r=$(gh api "repos/Stvad/achat/commits/$(git rev-parse HEAD)/check-runs" --jq ".check_runs[] | select(.name == \"$NAME\" and .conclusion != \"skipped\") | .conclusion // empty") && [ -n "$r" ]; do sleep 5; done; echo "$r"'
   ```
 
   - Nothing after that time: ask for the pull request's `mergeable`. If it's false, GitHub checks nothing until you've merged `main` again. Otherwise wait once more.
@@ -109,9 +109,9 @@ Now wait for both:
 
 After fixing anything, test again as after merging `main`. Bring the description up to date, and the screenshots if it looks different now. Then push, and wait for the new check.
 
-As soon as nothing of the review is left to fix, and all of that is pushed and up to date, mark the pull request as ready, even if the check still runs: `gh api -X POST repos/Stvad/achat/pulls/<number>/ccr/ready_for_review`. Make sure that its `draft` is false afterwards. Then achat asks for a ✅ in the chat, and merges once the check has passed. A ✅ counts only for that commit and that description, so from now on change neither unless you have to. If you do have to, and it's for more than a failed check or a conflict, such as something that they write in the thread, make it a draft again first, as described under “The chat”. It needs a review like anything new, and nobody should approve it before that.
+As soon as nothing of the review is left to fix, and all of that is pushed and up to date, mark the pull request as ready, even if `draft` still runs, because only then all checks begin: `gh api -X POST repos/Stvad/achat/pulls/<number>/ccr/ready_for_review`. Make sure that its `draft` is false afterwards. Then achat asks for a ✅ in the chat, and merges once the check has passed. A ✅ counts only for that commit and that description, so from now on change neither unless you have to. If you do have to, and it's for more than a failed check or a conflict, such as something that they write in the thread, make it a draft again first, as described under “The chat”. It needs a review like anything new, and nobody should approve it before that.
 
-When the newest commit has passed too, end your turn with one sentence on what you did. The chat hears from us what the change does and how its checks went, so don't repeat that.
+Wait for `check` now. When the newest commit has passed it, end your turn with one sentence on what you did. The chat hears from us what the change does and how its checks went, so don't repeat that.
 
 A draft is something that nobody hears about or can approve. So don't end your turn with a draft, except in these cases:
 

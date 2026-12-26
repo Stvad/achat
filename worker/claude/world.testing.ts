@@ -41,7 +41,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     /** The next so many messages are refused by the homeserver. */
     refusesMessages: 0,
     pull: null as null | Record<string, unknown> & {head: {ref: string; sha: string; repo: {full_name: string}}; base: {ref: string}},
-    checks: 'running' as 'running' | 'success' | 'failure',
+    checks: 'running' as 'running' | 'success' | 'failure' | 'skipped',
     /** Of other pull requests with the same commit. */
     otherRuns: [] as object[],
     files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}] as File[],

@@ -14,7 +14,6 @@ beforeEach(() => {
   github = {
     [`compare/${LIVE}...merged`]: {status: 'ahead', files: [{filename: 'src/features/emoji.css', status: 'modified'}, {filename: 'scripts/browser/emoji.scenario.mjs', status: 'added'}]},
     'actions/workflows/check.yml/runs?head_sha=merged&per_page=100': list(),
-    'actions/runs/1/jobs?per_page=100': jobs('success', 'success'),
     'git/commits/merged': {message: 'Bigger emoji (#7)\n\nAsked for in the group chat.', tree: {sha: 'tree'}, parents: [{sha: 'before'}]},
     'pulls/7': {number: 7, merge_commit_sha: 'merged', head: {sha: 'head', ref: 'claude/emoji', repo: {full_name: 'Stvad/achat'}}, base: {ref: 'main'}},
     'git/commits/head': {tree: {sha: 'tree'}},
@@ -25,8 +24,7 @@ beforeEach(() => {
   }
 })
 const LIVE = 'c'.repeat(40)
-const jobs = (...conclusions) => ({total_count: conclusions.length, jobs: conclusions.map(conclusion => ({conclusion}))})
-const run = over => ({id: 1, run_attempt: 1, event: 'pull_request', conclusion: 'success', head_branch: 'claude/emoji', head_repository: {full_name: 'Stvad/achat'}, ...over})
+const run = over => ({run_attempt: 1, event: 'pull_request', conclusion: 'success', head_branch: 'claude/emoji', head_repository: {full_name: 'Stvad/achat'}, ...over})
 const list = (...runs) => ({total_count: runs.length, workflow_runs: runs})
 const RUNS = 'actions/workflows/check.yml/runs?event=pull_request&head_sha=head&per_page=100'
 const read = async path => {
@@ -36,15 +34,19 @@ const read = async path => {
 const why = () => whyCheckAgain({before: 'before', merged: 'merged', read, readLive: async () => live})
 const CHANGES = `compare/${LIVE}...merged`
 const OWN = 'actions/workflows/check.yml/runs?head_sha=merged&per_page=100'
-const JOBS = 'actions/runs/1/jobs?per_page=100'
 
 describe('a deploy checks again', () => {
   it('not when exactly this code has passed', async () => {
     expect(await why()).toBeNull()
   })
 
-  it('nor when it was a draft before, for which nothing is checked', async () => {
-    github[RUNS] = list(run({id: 2, conclusion: 'skipped'}), run())
+  it('nor when it was merged from the Mac, with a commit that keeps its history', async () => {
+    github['git/commits/merged'].parents.push({sha: 'head'})
+    expect(await why()).toBeNull()
+  })
+
+  it('nor when it was a draft before, for which nothing of this is run', async () => {
+    github[RUNS] = list(run({conclusion: 'skipped'}), run())
     expect(await why()).toBeNull()
   })
 
@@ -53,7 +55,6 @@ describe('a deploy checks again', () => {
     ['something else was merged since the branch took main in', () => (github['compare/before...head'].status = 'diverged')],
     ['merging gave other code than the branch had', () => (github['git/commits/merged'].tree = {sha: 'other'})],
     ['the commit doesn’t follow what was there before', () => (github['git/commits/merged'].parents = [{sha: 'older'}])],
-    ['it’s a merge with a history of its own', () => github['git/commits/merged'].parents.push({sha: 'head'})],
     ['the commit names no pull request', () => (github['git/commits/merged'].message = 'Bigger emoji')],
     ['the commit names one that it didn’t come from', () => (github['pulls/7'].merge_commit_sha = 'another')],
     ['the pull request went elsewhere', () => (github['pulls/7'].base = {ref: 'other'})],
@@ -72,7 +73,6 @@ describe('a deploy checks again', () => {
     ['its checks still run', () => (github[RUNS] = list(run({conclusion: null})))],
     ['it passed once and failed once', () => (github[RUNS] = list(run(), run({conclusion: 'failure'})))],
     ['they passed only when they were repeated', () => (github[RUNS] = list(run({run_attempt: 2})))],
-    ['some of its checks were left out', () => (github[JOBS] = jobs('success', 'skipped'))],
     ['GitHub doesn’t answer', () => delete github['pulls/7']],
     ['GitHub answers something unexpected', () => (github[RUNS] = {})],
   ])('when %s', async (_, change) => {
@@ -83,7 +83,7 @@ describe('a deploy checks again', () => {
 
 /** Somebody checked several changes together on a branch, and then put that very commit on main. */
 const checkedItself = (...runs) => {
-  github = {[CHANGES]: github[CHANGES], [JOBS]: github[JOBS], [OWN]: list(...runs.length ? runs : [run({event: 'workflow_dispatch', head_branch: 'claude/some-merges'})])}
+  github = {[CHANGES]: github[CHANGES], [OWN]: list(...runs.length ? runs : [run({event: 'workflow_dispatch', head_branch: 'claude/some-merges'})])}
 }
 
 describe('a commit that was checked itself', () => {
@@ -98,27 +98,19 @@ describe('a commit that was checked itself', () => {
   })
 
   it.each([
-    ['that failed', () => checkedItself(run({event: 'workflow_dispatch', conclusion: 'failure'}))],
-    ['that still runs', () => checkedItself(run({event: 'workflow_dispatch', conclusion: null}))],
-    ['it passed only when it was repeated', () => checkedItself(run({event: 'workflow_dispatch', run_attempt: 2}))],
-    ['it passed once and failed once', () => checkedItself(run({event: 'workflow_dispatch'}), run({event: 'workflow_dispatch', conclusion: 'failure'}))],
-    ['it was only checked together with something else', () => checkedItself(run())],
-    ['some of it was left out', () => (github[JOBS] = jobs('success', 'skipped'))],
-    ['nothing of it is known', () => (github[JOBS] = jobs())],
-    ['there are more jobs than GitHub shows at once', () => (github[JOBS].total_count = 101)],
-    ['there are more runs than GitHub shows at once', () => (github[OWN].total_count = 101)],
-  ])('is checked again if %s', async (_, change) => {
-    checkedItself()
-    change()
+    ['that failed', run({event: 'workflow_dispatch', conclusion: 'failure'})],
+    ['it was only checked together with something else', run()],
+  ])('is checked again if %s', async (_, only) => {
+    checkedItself(only)
     expect(await why()).toEqual(expect.any(String))
   })
 })
 
-describe.each([['merged by our app', () => {}], ['checked itself', () => checkedItself()]])('a commit that was %s', (_, prepare) => {
-  beforeEach(prepare)
+describe('a commit, however it was checked,', () => {
+  beforeEach(() => checkedItself())
 
   it.each(['.github/workflows/check.yml', '.github/actions/setup/action.yml', 'scripts/check.mjs', 'scripts/tasks.mjs', 'scripts/crowd.mjs', 'scripts/browser-test.mjs', 'scripts/already-checked.mjs',
-    'vitest.config.ts', 'eslint.config.js', 'eslint-rules/layers.js', 'tsconfig.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.pnpmfile.cjs'])('is checked again if %s isn’t as it is live', async filename => {
+    'vite.config.ts', 'vitest.config.ts', 'eslint.config.js', 'eslint-rules/layers.js', 'tsconfig.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.pnpmfile.cjs'])('is checked again if %s isn’t as it is live', async filename => {
     github[CHANGES].files.push({filename, status: 'modified'})
     expect(await why()).toContain(filename)
   })

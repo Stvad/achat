@@ -2,7 +2,7 @@
 // Whether a deploy may skip the checks, because exactly the same code has passed them already: this very
 // commit, or the pull request that it came from (docs/decisions/0008-deploying.md). In any doubt it may not.
 //   node scripts/already-checked.mjs <commit before the merge> <the merge>
-// deploy.yml runs this as it was before the merge, so that no change can speak for itself. And it imports
+// deploy.yml runs this as it is live, so that no change can speak for itself. And it imports
 // nothing of ours: a ✅ in the chat can merge changes to other files, but not to this one.
 import {appendFileSync} from 'node:fs'
 
@@ -10,8 +10,9 @@ const OWNER = 'Stvad'
 const REPOSITORY = `${OWNER}/achat`
 
 const APP = process.env.APP_URL ?? 'https://achat.vlad-ccc.workers.dev'
-/** What runs the checks and sets their rules. Not the tests, which come with every feature. */
-const DECIDES = /^(\.[^/]+(\/|$)|scripts\/(check|tasks|crowd|browser-test|already-checked)\.mjs$|(vitest|eslint)\.config\.\w+$|eslint-rules\/|tsconfig[^/]*$|package\.json$|pnpm-[^/]*$)/
+/** What starts the checks and sets their rules. Not the tests and what they use, which come with every feature.
+ *  A second run would use the same files, so this is a precaution, against what behaves differently there. */
+const DECIDES = /^(\.[^/]+(\/|$)|scripts\/(check|tasks|crowd|browser-test|already-checked)\.mjs$|(vite|vitest|eslint)\.config\.\w+$|eslint-rules\/|tsconfig[^/]*$|package\.json$|pnpm-[^/]*$)/
 
 const readVersion = async () => (await (await fetch(`${APP}/version.txt`, {signal: AbortSignal.timeout(20_000)})).text()).trim()
 const readGitHub = async path => {
@@ -32,28 +33,24 @@ const findChange = async ({merged, read, readLive}) => {
   return path ? `${path} may change what the checks say` : null
 }
 
-/** Whether all of these passed at the first try, and nothing was left out in one of those for `event`. */
-const havePassed = async ({workflow_runs: all, total_count: count}, event, read) => {
-  const runs = all.filter(({conclusion}) => conclusion !== 'skipped') // while it was a draft
-  if (count !== all.length || !runs.every(run => run.conclusion === 'success' && run.run_attempt === 1)) return false
-  for (const {id} of runs.filter(run => run.event === event)) {
-    const {jobs, total_count: number} = await read(`actions/runs/${id}/jobs?per_page=100`)
-    if (jobs.length && jobs.length === number && jobs.every(({conclusion}) => conclusion === 'success')) return true
-  }
-  return false
+/** Whether all of these passed at the first try, and one of them was for `event`. That none left anything out
+ *  is what the last job of check.yml sees to. */
+const havePassed = ({workflow_runs: all, total_count: count}, event) => {
+  const runs = all.filter(({conclusion}) => conclusion !== 'skipped') // as it is for a draft
+  return count === all.length && runs.some(run => run.event === event) && runs.every(run => run.conclusion === 'success' && run.run_attempt === 1)
 }
 
 /** Why the checks of the commit itself aren't enough, or null. */
 const findOwn = async ({merged, read}) => {
   const checks = await read(`actions/workflows/check.yml/runs?head_sha=${merged}&per_page=100`)
   // Not one for a pull request: that tests what merging the commit would make.
-  return await havePassed(checks, 'workflow_dispatch', read) ? null : 'it hasn’t itself passed all checks'
+  return havePassed(checks, 'workflow_dispatch') ? null : 'it hasn’t itself passed all checks'
 }
 
 /** Why those of the pull request that it came from aren't enough, or null. */
 const findByPull = async ({before, merged, read}) => {
   const commit = await read(`git/commits/${merged}`)
-  if (commit.parents.length !== 1 || commit.parents[0].sha !== before) return 'the commit isn’t one step after what was there before'
+  if (commit.parents[0]?.sha !== before) return 'the commit isn’t one step after what was there before'
   const number = /\(#(\d+)\)$/.exec(commit.message.split('\n', 1)[0])?.[1]
   if (!number) return 'the commit names no pull request'
   const pull = await read(`pulls/${number}`)
@@ -74,7 +71,7 @@ const findByPull = async ({before, merged, read}) => {
   if (tree.sha !== commit.tree.sha) return 'merging changed something'
   if (events.length >= 100 || events.some(({event}) => /^(base_ref_changed|automatic_base_change_succeeded)$/.test(event)) || pulls.length !== 1) return 'its checks may have been for another branch'
   if (!checks.workflow_runs.every(run => run.head_branch === branch && run.head_repository?.full_name === REPOSITORY)) return 'some checks weren’t for this pull request'
-  if (!await havePassed(checks, 'pull_request', read)) return 'not all of its checks passed'
+  if (!havePassed(checks, 'pull_request')) return 'not all of its checks passed'
   return null
 }
 
