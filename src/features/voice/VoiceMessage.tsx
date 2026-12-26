@@ -19,11 +19,12 @@ const useAround = (message: Message) => {
   // A sound file can be of any size, so that waits for a tap.
   const wanted = near && message.status === 'sent' && message.attachment!.voice
   useEffect(() => {
-    const seen = new IntersectionObserver(([entry]) => player.setVisible(id, entry.isIntersecting), {root: ref.current!.closest('.timeline')})
-    seen.observe(ref.current!)
+    const row = ref.current!
+    const seen = new IntersectionObserver(([entry]) => player.setVisible(id, entry.isIntersecting, row), {root: row.closest('.timeline')})
+    seen.observe(row)
     return () => {
       seen.disconnect()
-      player.setVisible(id, false)
+      player.setVisible(id, false, row)
     }
   }, [player, id, ref])
   useEffect(() => {

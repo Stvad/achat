@@ -21,9 +21,9 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await signIn()
   await unlock()
   await openRoom(page, /Secret plans/)
-  const send = async (name, bytes, mimetype) => {
+  const send = async (name, bytes, mimetype, more = {}) => {
     const {content_uri: url} = await bob.uploadContent(bytes, {type: 'image/jpeg', name})
-    await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.image', body: 'words of a friend', filename: name, url, info: {w: 800, h: 600, size: bytes.length, mimetype}})
+    await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.image', body: 'words of a friend', filename: name, url, info: {w: 800, h: 600, size: bytes.length, mimetype}, ...more})
   }
   await send('lake.jpg', await drawn(page), 'image/jpeg')
   const panel = page.getByRole('region', {name: 'Forward to'})
@@ -72,4 +72,22 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await panel.getByRole('button', {name: /Family/}).click()
   await staging.getByRole('checkbox', {name: /Include where it was taken/}).waitFor()
   step('a forwarded photo gets the same question about its place')
+  await staging.getByRole('button', {name: 'Cancel'}).click()
+  await staging.waitFor({state: 'hidden'})
+
+  const {event_id: threadId} = await bob.sendTextMessage(roomId, 'more pictures')
+  await send('hill.jpg', await drawn(page), 'image/jpeg', {'m.relates_to': {rel_type: 'm.thread', event_id: threadId, is_falling_back: true, 'm.in_reply_to': {event_id: threadId}}})
+  await page.evaluate(ids => { location.hash = `#/room/${ids.map(encodeURIComponent).join('/thread/')}` }, [roomId, threadId])
+  const thread = page.getByRole('region', {name: 'Thread', exact: true})
+  await (await pressLong(page, thread.locator('.photo'))).getByRole('button', {name: 'Forward', exact: true}).click()
+  await panel.getByRole('button', {name: /Family/}).click()
+  await staging.getByRole('img', {name: 'hill.jpg'}).waitFor()
+  await staging.getByRole('button', {name: 'Send', exact: true}).click()
+  await until('Bob to get it there', () => received().length === 2)
+  const wire = bob.getRoom(otherId).getLiveTimeline().getEvents().at(-1).getWireContent()
+  assert.equal(wire['m.relates_to'], undefined)
+  await page.goBack()
+  await thread.locator('.photo').waitFor()
+  await panel.waitFor({state: 'detached'})
+  step('one from a thread goes to the other conversation itself, and going back leads to the thread')
 }

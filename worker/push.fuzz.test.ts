@@ -64,7 +64,7 @@ fuzz('the gateway answers any call, and passes on only the room and a count', 20
     for (const {url, body} of calls) {
       expect(new URL(url).href).toMatch(SERVICES)
       const sent = JSON.parse(await decrypt(body, phone)) as Record<string, unknown>
-      expect(sent).toEqual({type: 'message', roomId: (given as {room_id: string}).room_id, unread: expect.any(Number)})
+      expect(sent).toEqual({type: 'message', roomId: (given as {room_id: string}).room_id, eventId: (given as {event_id: string}).event_id, unread: expect.any(Number)})
     }
   }))
 

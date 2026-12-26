@@ -1,0 +1,23 @@
+# 13. Threads work as in Slack
+
+> **Status:** decided 2026-12-26 by the owner, who wants them to feel like Slack. Nested threads: maybe later. What Slack does is from knowing it, not checked again.
+
+What's said in a thread shows only in the thread. That tidies the room, and makes it possible to miss a reply. So this is where each case goes:
+
+| Case | What achat does | Slack |
+|---|---|---|
+| A new reply | The message it's about says "1 new", the room's header shows "Threads 1", and the room list counts it | The same for threads you follow |
+| Threads you have no part in | Counted too. In a small group, a reply you missed is worse than one you didn't need | Not announced |
+| Opening a room | At its own first unread message. Replies don't move it | The same |
+| A notification, search result, quote, reminder or link to a reply | Opens the thread there | The same |
+| The message a thread is about is far back | The list of threads leads to it | "Threads" in the sidebar, for all rooms |
+| It was deleted | "This message was deleted" stays, with its replies | The same |
+| A reply that didn't send | "Not sent" on the message it's about, in the header and in the list | In the thread |
+| Something half written in a thread | Stays in that thread. "Draft" on the message it's about, in the header, in the list and in the room list | "Drafts" in the sidebar |
+| The room list's preview and order | Go by the newest message, in a thread or not | Doesn't have them |
+| "Mark as read" in the room list | Threads too. Only reading a room doesn't | The same |
+| @Claude's answers in the group chat | In the thread of the request, as before, so they're counted like any reply | |
+
+**Rejected:** showing replies in the room too, marked. That was the first version. Nobody could miss a reply, but every thread filled the room as if it weren't one.
+
+**Left out:** "also send to the room" (Matrix has no such thing, so it would be two messages), one list for the threads of all rooms, following or muting a single thread, and pictures of who answered.
