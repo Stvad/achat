@@ -111,8 +111,18 @@ describe('an approval of something that can’t be approved', () => {
   })
 
   it('of one that only the owner’s computer can merge is told that', async () => {
-    world.files = [{filename: 'scripts/check.mjs', additions: 1, deletions: 0}]
+    world.files = [{filename: 'scripts/upload.mjs', additions: 1, deletions: 0}]
     expect(await answerTo(OWNER, await ready())).toMatchObject({said: [expect.stringContaining('owner’s computer')]})
+  })
+
+  it('of one that changes the checks counts only if it’s the owner’s, and the message says so', async () => {
+    world.files = [{filename: 'scripts/check.mjs', additions: 1, deletions: 0}]
+    const id = await ready()
+    expect(world.last()).toMatchObject({body: expect.stringMatching(/waits for the owner to put a ✅.*it changes the checks themselves/), content: {'m.mentions': {user_ids: [OWNER]}}})
+    expect(await answerTo(ADMIN, id)).toMatchObject({said: [expect.stringContaining('only the owner’s')]})
+    expect(world.merges).toEqual([])
+    await world.react(OWNER, id)
+    expect(world.merges).toHaveLength(1)
   })
 
   it('of one that’s merged already is told that, but not when it was this ✅ that merged it', async () => {

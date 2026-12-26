@@ -223,8 +223,8 @@ describe('after a new push', () => {
   })
 })
 
-it('says that a ✅ can’t merge a change to the checks, and tells the owner, who can', async () => {
-  world.files = [{filename: 'eslint.config.js', additions: 1, deletions: 0}]
+it('says that a ✅ can’t merge a change to the lockfile, and tells the owner, who can', async () => {
+  world.files = [{filename: 'pnpm-lock.yaml', additions: 1, deletions: 0}]
   await open()
   await world.finishChecks('success')
   // From a version that had other rules.
