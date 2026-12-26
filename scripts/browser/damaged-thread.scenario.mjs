@@ -2,7 +2,7 @@
 // behind when a key arrived late, and opening the thread crashed it from then on. Here the test takes the
 // list away itself. See engine/patches/matrix-rust-sdk.
 import assert from 'node:assert/strict'
-import {eventsIn, hold, openRoom, plainText, sendInThread, until} from './fixture.mjs'
+import {eventsIn, hold, inConversation, openRoom, plainText, sendInThread, until} from './fixture.mjs'
 
 const takeListAway = threadId => (async () => {
   const done = request => new Promise((resolve, reject) => {
@@ -37,7 +37,7 @@ export const run = async ({page, app, gate, context, alice, bob, roomId, signIn,
   const {event_id: root} = await bob.sendTextMessage(roomId, 'what is this about?')
   await sendInThread(bob, roomId, root, 'the first answer')
   await sendInThread(bob, roomId, root, 'the second answer')
-  await page.getByRole('main').getByText('what is this about?').first().waitFor()
+  await inConversation(page, 'what is this about?').waitFor()
   const openThread = () => page.evaluate(ids => { location.hash = `#/room/${ids.map(encodeURIComponent).join('/thread/')}` }, [roomId, root])
   await openThread()
   const thread = page.getByRole('region', {name: 'Thread'})

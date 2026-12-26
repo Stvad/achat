@@ -189,8 +189,8 @@ describe('giving up', () => {
     await fail(3)
     expect(given()).toEqual([])
     await fail(3, 3)
-    expect(given()).toEqual([expect.stringMatching(/checks failed\. I had it looked into 3 times[^]*claude\.ai[^]*│ Show the weekday/)])
-    expect(since().filter(({body}) => body.includes('looked into.'))).toHaveLength(3)
+    expect(given()).toEqual([expect.stringMatching(/checks failed\.\n│ Show the weekday\n\nI had it looked into 3 times[^]*claude\.ai/)])
+    expect(since().filter(({body}) => body.includes('having this looked into'))).toHaveLength(3)
   })
 
   it('is what a ✅ hears about, too', async () => {
@@ -205,7 +205,7 @@ describe('giving up', () => {
     pass(5)
     await world.session({seen: 99})
     await push('sha-9', 'failure')
-    expect(world.last().body).toContain('looked into.')
+    expect(world.last().body).toContain('having this looked into')
     expect(given()).toHaveLength(1)
   })
 
@@ -222,7 +222,7 @@ describe('giving up', () => {
   it('is forgotten once it passes', async () => {
     await fail(4)
     await push('good', 'success')
-    expect(world.last().body).toContain('Ready')
+    expect(world.last().body).toContain('is ready for review')
     pass(5)
     await fail(4, 10)
     expect(given()).toHaveLength(2)

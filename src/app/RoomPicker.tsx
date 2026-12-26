@@ -3,11 +3,12 @@ import {arrangeRooms} from './arrangeRooms'
 import {useChatData} from './context'
 import {RoomPicture} from './Picture'
 import './roomList.css'
+import {useStill} from './still'
 
 /** For choosing where something goes, in the order of the room list. Invitations are left out, because
  *  nothing can be sent there yet. */
 export const RoomPicker = ({onPick}: {onPick: (roomId: string) => void}) => {
-  const rooms = useChatData(chat => (chat.ready() ? chat.rooms().filter(({invited}) => !invited) : null), [])
+  const rooms = useStill(useChatData(chat => (chat.ready() ? chat.rooms().filter(({invited}) => !invited) : null), []))
   const [query, setQuery] = useState('')
   const {main, low} = useMemo(() => arrangeRooms(rooms ?? [], query), [rooms, query])
   const offered = [...main, ...low]

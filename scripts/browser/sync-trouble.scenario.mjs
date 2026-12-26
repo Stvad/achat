@@ -1,7 +1,7 @@
 // New messages stop arriving: because the engine is stuck, or because the server refuses. The first
 // achat gets out of by itself. The second it can only wait out, gently.
 import assert from 'node:assert/strict'
-import {openRoom, PATIENCE, plainText, sendInThread} from './fixture.mjs'
+import {inConversation, openRoom, PATIENCE, plainText, sendInThread} from './fixture.mjs'
 
 const isSync = path => /\/sync\?/.test(path)
 
@@ -25,7 +25,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await unlock()
   await openRoom(page, /Secret plans/)
   const {event_id: root} = await bob.sendTextMessage(roomId, 'what is this about?')
-  await page.getByRole('listitem').getByText('what is this about?').waitFor()
+  await inConversation(page, 'what is this about?').waitFor()
 
   let restarts = 0
   page.on('console', message => /Syncing is stuck/.test(message.text()) && restarts++)

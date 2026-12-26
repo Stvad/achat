@@ -45,7 +45,7 @@ export const repair = async (desk: Desk, {id}: Run, {fresh_at: freshAt}: Proposa
 
   const claimed = await proposals.claimRepair({number, sha, key, at: now, is_start: isThere ? 0 : 1}, settings.dailyLimit)
   if (!claimed) return null // another look was faster, or that's all for today
-  const [text, remark] = [instructions(problem, checks), problem === 'conflict' ? 'Main has changed, so I’m having this brought up to date.' : 'The checks failed, so I’m having that looked into.']
+  const [text, remark] = [instructions(problem, checks), problem === 'conflict' ? 'I’m having this brought up to date, because the app has changed meanwhile.' : 'I’m having this looked into, because its checks failed.']
   if (isThere) {
     const isTold = await runs.addFollowUp(run, {event_id: `repair-${claimed}`, sender: settings.claude, text, refers_to: '[]', written_at: now, from_achat: 1})
     // If not, it has just ended or was told to stop, and the next look sees which.

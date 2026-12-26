@@ -275,6 +275,9 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   }
 }
 
+/** A message in the open conversation. Its room's row in the list can show the same words. */
+export const inConversation = (page, text) => page.getByRole('main').getByRole('listitem').getByText(text)
+
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
 
