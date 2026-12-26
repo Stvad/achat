@@ -11,9 +11,9 @@ const SHIELD_TEXT: Record<MessageShieldView['code'], string> = {
   sent_in_clear: 'Not encrypted',
 }
 
-/** What there's a sign for: that the key to a message came later, from the backup or from whoever invited you. The first is short, because a screen reader says
- *  it with every older message. */
-export const SIGN = {label: 'Unlocked later, author not checked', more: 'Most messages from before you signed in here say this. On a newer one, ask the person if it matters.'}
+/** What the sign for a key that came later says once it's tapped, after its text above. The key came from the backup, or
+ *  from whoever invited you. */
+export const ABOUT_SIGN = 'Most messages from before you signed in here say this. On a newer one, ask the person if it matters.'
 
 export const toTrustIssue = (shield: MessageShieldView | null): TrustIssue | null => {
   // Nearly everyone is unverified, so saying it on every message would hide what matters.
