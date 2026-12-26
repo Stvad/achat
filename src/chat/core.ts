@@ -17,6 +17,12 @@ export interface ChatCore {
   onDispose(act: () => void): void
 }
 
+/** When an event was sent, also one that isn't loaded. 0 if it doesn't say. */
+export const sentAt = async (engine: Engine, roomId: string, eventId: string): Promise<number> => {
+  const {source} = await engine.rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
+  return Number((JSON.parse(source) as {origin_server_ts?: unknown}).origin_server_ts) || 0
+}
+
 export const eventIdOf = ({eventId}: Message): string => {
   if (!eventId) throw new Error('This message hasn’t been sent yet.')
   return eventId

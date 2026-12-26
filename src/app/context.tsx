@@ -4,7 +4,7 @@ import type {Facet, FacetRuntime} from '@/facets/facet.js'
 import {hasRoomBeside} from './beside'
 import {createComposers, type Composers, type Draft} from './composers'
 import {createJumps, type Jumps} from './jumps'
-import {threadHref} from './route'
+import {goInstead, threadHref} from './route'
 
 interface App {
   chat: ChatApi
@@ -50,21 +50,23 @@ export const useDraft = (roomId: string): Draft => {
   const composers = useComposers()
   return useSyncExternalStore(composers.subscribe, () => composers.read(roomId))
 }
+let newestJump = 0
 /** Returns a function that shows a message, given the server's id, in its room or in the thread it's in.
  *  `messageHref` is the link for it. */
 export const useJump = () => {
   const {wholeChat, chat} = useApp()
   const {here} = chat.threads
   return useCallback(async (roomId: string, eventId: string, {replace = false} = {}) => {
+    const mine = ++newestJump
     const from = location.hash
     // The room shows what a thread is about too, but someone who's in the thread stays there.
     const threadId = eventId === here ? here : await wholeChat.threads.of(roomId, eventId)
-    if (location.hash !== from) return // gone elsewhere meanwhile
+    if (mine !== newestJump || location.hash !== from) return // gone elsewhere meanwhile
     viewOf(threadId === null ? wholeChat : wholeChat.threads.in(roomId, threadId)).jumps.ask({roomId, eventId})
     const to = threadHref(roomId, threadId)
     const isBeside = threadId === null && here !== null && hasRoomBeside()
     if (from === to || isBeside) return
-    if (replace) location.replace(to)
+    if (replace) goInstead(to)
     else location.hash = to
   }, [wholeChat, here])
 }

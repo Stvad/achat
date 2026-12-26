@@ -1,13 +1,13 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {OutgoingAttachment} from '@/chat/api'
-import {captureMicrophone, createRecorder, type Capture} from './recorder'
+import {captureMicrophone, createRecorder, type Capture, type Microphone} from './recorder'
 import {chrome} from './recordings.testing'
 
-const setUp = ({send = async () => {}, capture}: {send?: (roomId: string, sent: OutgoingAttachment) => Promise<void>; capture?: () => Promise<Capture>} = {}) => {
+const setUp = ({send = async () => {}, capture, shared}: {shared?: Microphone; send?: (roomId: string, sent: OutgoingAttachment) => Promise<void>; capture?: () => Promise<Capture>} = {}) => {
   let ended = () => {}
   const microphone = {level: () => 0.5, stop: vi.fn(async () => new Blob([chrome])), cancel: vi.fn(), onEnded: (listener: () => void) => void (ended = listener)}
   const sent = vi.fn(send)
-  const recorder = createRecorder({attachments: {send: sent} as never}, capture ?? (async () => microphone))
+  const recorder = createRecorder({attachments: {send: sent} as never}, capture ?? (async () => microphone), shared)
   return {recorder, microphone, sent, interrupt: () => ended()}
 }
 beforeEach(() => void vi.useFakeTimers())
@@ -162,4 +162,13 @@ it('tells apart recordings of a room and its thread, which have a recorder each 
     return (recorder.of('!a') as {recorded: {id: string}}).recorded.id
   }))
   expect(new Set(ids).size).toBe(2)
+})
+
+it('records in a room or in its thread, not in both at once', async () => {
+  const shared: Microphone = {free: () => null}
+  const [room, thread] = [setUp({shared}), setUp({shared})]
+  await room.recorder.start('!a')
+  await thread.recorder.start('!a')
+  expect([room, thread].map(({recorder}) => recorder.of('!a').phase)).toEqual(['review', 'recording'])
+  expect(room.microphone.stop).toHaveBeenCalled()
 })

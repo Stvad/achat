@@ -85,11 +85,13 @@ Inside a thread, `useChat` gives a chat object that is limited to it (`chat.thre
 
 The engine's list for a room does have the messages of its threads. achat takes them out (`messagesIn`), and counts replies from them.
 
-**What's new in threads** (`src/chat/threadNews.ts`) is counted here, because the engine's count for a room leaves threads out, and it counts in a thread only once the server knows how far you've read there. That's so after you've opened it or written in it. In any other thread, everything counts as new that came since this device began to show threads apart, or signed in. The cost: a new device doesn't mark what came before that in threads you never opened. Replies you'd be notified about add to the number in the room list. In the room, a chip in the header leads to a list of its threads, because the message a thread is about can be far back.
+**What's new in threads** (`src/chat/threadNews.ts`) is counted here, because the engine's count for a room leaves threads out, and it counts in a thread only once the server knows how far you've read there. That's so after you've opened it or written in it. In any other thread, everything counts as new that came after what you'd last read in the room, by the time this device began to show threads apart, or signed in. It hears of replies from the engine's list of notifications, from what a room has loaded, and from the server's list of threads, which it asks for when a room opens and after a gap in syncing. The cost: in a room you don't open, a reply that doesn't notify you isn't marked. Replies you'd be notified about add to the number in the room list. In the room, a chip in the header leads to a list of its threads, because the message a thread is about can be far back.
 
 `useJump` and `messageHref` find out which thread a message is in, so quotes, search results, reminders and links to messages lead into it. A notification leads there too (`arrivedHref`). Neither the push gateway nor the service worker can tell whether a message is in a thread, so the app finds out.
 
 Reading a room tells the server that you've read everything up to there, threads included, because the engine has no way to say "only the room". achat doesn't go by that for threads. Other apps, such as Element, may then show replies as read that you haven't seen.
+
+**Going back** from a thread or a panel has to close it, also when someone came in through a link. The browser doesn't say where back leads, so each entry in its history remembers that (`routeBefore`). To replace an address, use `goInstead`, which keeps it.
 
 ## Notifications
 

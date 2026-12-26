@@ -1,11 +1,11 @@
-import {useEffect, useRef, type ReactNode} from 'react'
+import {useEffect, type ReactNode} from 'react'
 import {useRoomBeside} from './beside'
 import {Boundary, Contributions} from './Boundary'
 import {ThreadProvider, useChat, useChatData, useFacet, useJump} from './context'
 import {Conversation} from './Conversation'
 import {panelsFacet, roomActionsFacet, roomBannersFacet} from './extensionPoints'
 import {Invitation} from './Invitation'
-import {arrivedIn, messageIn, panelHref, roomListHref, threadHref} from './route'
+import {arrivedIn, goInstead, messageIn, panelHref, roomListHref, routeBefore, threadHref} from './route'
 
 /** A page over the conversation, with a button that goes back. */
 const Over = ({title, className = '', leave = '‹', onBack, children}: {title: string | undefined; className?: string; leave?: string; onBack: () => void; children: ReactNode}) => (
@@ -23,23 +23,19 @@ const PanelView = ({roomId, panel, argument, onBack}: {roomId: string; panel: st
   return <Over key={`${panel}/${argument}`} title={found?.title} onBack={onBack}>{found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}</Over>
 }
 
-/** Goes back from a thread or a panel, or to where that would have led if this is where someone came in. */
-const useWayBack = (roomId: string, threadId: string | null, panel: string | null, argument: string | null) => {
-  const address = panel ? panelHref(roomId, panel, argument ?? undefined, threadId) : threadHref(roomId, threadId)
-  /** What was shown in this room, as far as going back leads through it. */
-  const trail = useRef<{address: string; threadId: string | null}[]>([])
-  useEffect(() => {
-    const before = trail.current.findIndex(place => place.address === address)
-    trail.current = before < 0 ? [...trail.current, {address, threadId}] : trail.current.slice(0, before + 1)
-  }, [address, threadId])
-  const leaveTo = (to: string, isBefore: boolean) => (isBefore ? history.back() : location.replace(to))
+/** Goes back from a panel or a thread, or to what's under it if this is where someone came in. */
+const wayBack = (roomId: string, threadId: string | null) => {
+  const leaveTo = (to: string, isBefore: boolean) => (isBefore ? history.back() : goInstead(to))
   return {
     fromPanel: () => {
-      const to = threadHref(roomId, threadId)
-      leaveTo(to, trail.current.some(place => place.address === to))
+      const before = routeBefore()
+      leaveTo(threadHref(roomId, threadId), before.roomId === roomId && before.threadId === threadId && before.panel === null)
     },
     /** To the room, or to a list of threads. Not to another thread that was open beside it. */
-    fromThread: () => leaveTo(threadHref(roomId, null), trail.current.findLast(place => place.threadId !== threadId)?.threadId === null),
+    fromThread: () => {
+      const before = routeBefore()
+      leaveTo(threadHref(roomId, null), before.roomId === roomId && before.threadId === null)
+    },
   }
 }
 
@@ -55,19 +51,18 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
     if (asked) return void jump(roomId, asked, {replace: true})
     if (!arrived) return
     let left = false
-    void chat.threads.of(roomId, arrived).then(thread => left || location.replace(threadHref(roomId, thread)))
+    void chat.threads.of(roomId, arrived).then(thread => left || goInstead(threadHref(roomId, thread)))
     return () => { left = true }
   }, [chat, jump, roomId, asked, arrived])
   const leadsOn = asked !== null || arrived !== null
-  const way = useWayBack(roomId, threadId, leadsOn ? null : panel, leadsOn ? null : argument)
+  const way = wayBack(roomId, threadId)
   const beside = useRoomBeside()
+  const isUnder = threadId !== null && !beside
   if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href={roomListHref}>All rooms</a></p>
-  // The conversation has to know where to open before it does.
-  if (leadsOn) return <p className="toast waiting" role="status">Loading messages…</p>
-  const panelView = panel && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={way.fromPanel} />
+  const panelView = panel && !leadsOn && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={way.fromPanel} />
   return (
     <div className="room" data-beside={(beside && threadId !== null) || undefined}>
-      <section className="conversation">
+      <section className="conversation" inert={isUnder}>
         <header className="bar">
           <a href={roomListHref} className="icon-button back" aria-label="Back to rooms">‹</a>
           <h2>{about && !room.invited ? <a href={panelHref(roomId, about.id)}>{room.name}</a> : room.name}</h2>
@@ -75,7 +70,9 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
           <Contributions items={roomActions} props={{roomId}} />
         </header>
         <div className="room-banners"><Contributions items={banners} props={{roomId}} /></div>
-        {room.invited ? <Invitation room={room} /> : <Conversation roomId={roomId} covered={!!panel || (threadId !== null && !beside)} textBox={threadId === null || beside} />}
+        {/* The conversation has to know where to open before it does. */}
+        {room.invited ? <Invitation room={room} /> : leadsOn ? <div className="timeline-frame"><p className="toast waiting" role="status">Loading messages…</p></div>
+          : <Conversation roomId={roomId} covered={!!panel || isUnder} textBox={!isUnder} />}
       </section>
       {threadId === null ? panelView : (
         <ThreadProvider key={threadId} roomId={roomId} threadId={threadId}>

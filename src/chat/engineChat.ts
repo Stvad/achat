@@ -24,7 +24,7 @@ import {createReminders} from './reminders'
 import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
 import {createSpaces} from './spaces'
-import {createThreadNews, threadsSince} from './threadNews'
+import {createThreadNews, createThreadsSince} from './threadNews'
 import {createThreadList, createThreads, NO_THREAD, type ThreadIn} from './threads'
 import {possibleTime} from './time'
 import {openTimeline, placeOf, type Timeline} from './timeline'
@@ -121,11 +121,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const core: ChatCore = {
     engine, changed, ...session, rooms: () => rooms, onDispose: act => endings.push(act),
     item: ({roomId, threadId, id}) => {
-      for (const shownIn of [null, threadId]) {
-        const item = open.get(placeOf(roomId, shownIn))?.items.find(item => messageId(item, shownIn) === id)
-        if (item) return item
-      }
-      return null
+      const [room, thread] = [null, threadId].map(shownIn => open.get(placeOf(roomId, shownIn))?.items.find(item => messageId(item, shownIn) === id))
+      return room ?? thread ?? null
     },
   }
   const readers = new Map<string, {own: (item: TimelineItemView) => OwnMessage | null; deleted: (item: TimelineItemView) => OwnMessage | null; assemble: ReturnType<typeof createAssembler>}>()
@@ -145,7 +142,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     read: (roomId, item) => readerOf(roomId).own(item),
     isEncrypted,
   })
-  const since = threadsSince(session.deviceId)
+  const since = createThreadsSince(core, session.deviceId)
   const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId)})
   const news = createThreadNews(core, {since, readHere: reading.readHere, changed: roomId => {
     shownRooms = null

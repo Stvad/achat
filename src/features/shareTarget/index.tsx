@@ -2,7 +2,7 @@ import {useState, useSyncExternalStore} from 'react'
 import {useChat, useComposers} from '@/app/context'
 import {noticesFacet, screensFacet} from '@/app/extensionPoints'
 import {RoomPicker} from '@/app/RoomPicker'
-import {roomHref, roomListHref, screenHref} from '@/app/route'
+import {goInstead, roomHref, roomListHref, screenHref} from '@/app/route'
 import {stagingOf} from '../media/staging'
 import {forgetShared, shared, subscribeToShared} from './shared'
 import './shareTarget.css'
@@ -29,13 +29,13 @@ const SendTo = () => {
     forget()
     // The list comes first in the history. What's before this screen is an earlier page, and going back
     // to that would lose what was just put into the wrong conversation.
-    history.replaceState(null, '', roomListHref)
+    history.replaceState({}, '', roomListHref)
     location.hash = roomHref(roomId)
   }
   const discard = () => {
     setDone(true)
     forget()
-    location.replace(roomListHref)
+    goInstead(roomListHref)
   }
   return (
     <div>

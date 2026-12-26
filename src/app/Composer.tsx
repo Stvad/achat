@@ -21,8 +21,11 @@ export const Composer = ({roomId}: {roomId: string}) => {
   useEffect(() => {
     if (inThread && hasRoomBeside() && !touch.matches) box.current?.focus({preventScroll: true})
   }, [inThread])
+  // Not for one from before, or making the window wider would move the cursor here from a thread.
+  const focusedFor = useRef(mode)
   useEffect(() => {
-    if (mode) box.current?.focus()
+    if (mode && mode !== focusedFor.current) box.current?.focus()
+    focusedFor.current = mode
   }, [mode])
   const [cursor, setCursor] = useState(text.length)
   const [moveTo, setMoveTo] = useState<number | null>(null)

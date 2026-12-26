@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import type {Message} from '@/chat/api'
-import {useChat, useChatData, useJumpTarget} from './context'
+import {useChat, useChatData, useJump, useJumpTarget} from './context'
 import type {Jump} from './jumps'
 import {MessageList} from './MessageList'
 import {rowsAt, useSteadyScroll, type Place} from './steadyScroll'
@@ -199,6 +199,7 @@ const flash = (row: Element) => row.animate({backgroundColor: ['var(--mine)', 't
 const useJumping = (roomId: string, scroller: Scroller, messages: readonly Message[], goTo: Steady['goTo']) => {
   const chat = useChat()
   const {jump, done} = useJumpTarget(roomId)
+  const goElsewhere = useJump()
   const [failed, setFailed] = useState<Jump | null>(null)
   const [target, setTarget] = useState<{jump: Jump; id: string} | null>(null)
   // Only once the failure is known here, or the view would count as read for a moment.
@@ -208,9 +209,16 @@ const useJumping = (roomId: string, scroller: Scroller, messages: readonly Messa
     if (!jump) return
     let stale = false
     setFailed(null)
-    chat.history.loadBackTo(roomId, jump.eventId).then(id => !stale && setTarget({jump, id}), () => !stale && setFailed(jump))
+    chat.history.loadBackTo(roomId, jump.eventId).then(id => !stale && setTarget({jump, id}), async () => {
+      // The server may have been too slow to say that it's in a thread. By now it's here.
+      const threadId = chat.threads.here === null ? await chat.threads.of(roomId, jump.eventId) : null
+      if (stale) return
+      if (threadId === null) return setFailed(jump)
+      done(jump)
+      void goElsewhere(roomId, jump.eventId, {replace: true})
+    })
     return () => { stale = true }
-  }, [chat, roomId, jump])
+  }, [chat, roomId, jump, done, goElsewhere])
   const landing = target?.jump === jump ? target : null
   useLayoutEffect(() => {
     const row = landing && rowOf(scroller, landing.id)

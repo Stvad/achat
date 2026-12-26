@@ -49,6 +49,9 @@ export const threadInSource = (source: string): string | null => {
   return relation?.rel_type === 'm.thread' && typeof relation.event_id === 'string' ? relation.event_id : null
 }
 
+/** Someone waits for it with nothing to look at. */
+const ANSWER_MS = 3000
+
 /** What there is to know about a room's threads from outside them. `itemsIn` gives what a room has loaded, threads included. */
 export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {itemsIn, markRead}: {
   itemsIn: (roomId: string) => readonly TimelineItemView[]
@@ -70,9 +73,12 @@ export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {
     of: async (roomId, eventId) => {
       const loaded = itemsIn(roomId).find(({event_id}) => event_id === eventId)
       if (loaded) return repliesTo(loaded)
-      return timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false}).then(({source}) => threadInSource(source)).catch(() => null)
+      const asked = timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false}).then(({source}) => threadInSource(source)).catch(() => null)
+      return Promise.race([asked, new Promise<null>(resolve => setTimeout(resolve, ANSWER_MS, null))])
     },
     unread: (roomId, threadId) => (threadId === undefined ? news.inRoom(roomId) : news.of(roomId, threadId)).unread,
+    settled: news.settled,
+    news: roomId => news.newest(roomId),
     failed: roomId => itemsIn(roomId).some(item => repliesTo(item) !== null && didFail(item)),
     list: roomId => pageFrom(roomId, null),
     markAllRead: async roomId => {

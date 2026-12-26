@@ -42,4 +42,4 @@
 .staging .staging-actions button { width: auto; }
 .staging .staging-actions .chip { padding: 0 1rem; border: 1px solid var(--line); }
 .staging .staging-actions .primary { padding: 0 1.25rem; background: var(--accent); text-align: center; }
-.drop-here { position: fixed; inset: .75rem; z-index: 4; display: grid; place-items: center; border: 3px dashed var(--accent); border-radius: 18px; background: color-mix(in srgb, var(--bg) 85%, transparent); font-size: 1.4rem; pointer-events: none; }
+.drop-here { position: fixed; z-index: 4; display: grid; place-items: center; border: 3px dashed var(--accent); border-radius: 18px; background: color-mix(in srgb, var(--bg) 85%, transparent); font-size: 1.4rem; pointer-events: none; }

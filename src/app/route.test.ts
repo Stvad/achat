@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest'
-import {arrivedHref, arrivedIn, messageHref, messageIn, panelHref, readRoute, roomHref, screenHref, threadHref} from './route'
+import {arrivedHref, arrivedIn, goInstead, messageHref, messageIn, panelHref, readRoute, roomHref, routeBefore, screenHref, threadHref} from './route'
 
 it('reads back every link it makes', () => {
   const nothing = {screen: null, roomId: null, threadId: null, panel: null, argument: null}
@@ -20,4 +20,25 @@ it('tells a link to a message from one to where a message arrived', () => {
   const [message, arrived] = [messageHref, arrivedHref].map(href => readRoute(href('!a:x.org', '$e/1')))
   expect([messageIn(message), arrivedIn(message)]).toEqual(['$e/1', null])
   expect([messageIn(arrived), arrivedIn(arrived)]).toEqual([null, '$e/1'])
+})
+
+it('knows where going back leads, also from a place that was visited before', () => {
+  const shown = (href: string, from: string, how: (href: string) => void) => {
+    how(href)
+    expect(location.hash).toBe(href)
+    expect(routeBefore()).toEqual(readRoute(from))
+  }
+  // As a browser does it for a link. The test's own keeps the state of the place before.
+  const open = (href: string) => {
+    history.pushState(null, '', href)
+    dispatchEvent(new HashChangeEvent('hashchange'))
+  }
+  const [room, first, second] = [roomHref('!a:x'), threadHref('!a:x', '$1'), threadHref('!a:x', '$2')]
+  open('#/')
+  shown(room, '#/', open)
+  shown(first, room, open)
+  shown(second, first, open)
+  shown(first, second, open)
+  shown(arrivedHref('!a:x', '$e'), first, open)
+  shown(second, first, goInstead)
 })

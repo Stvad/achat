@@ -59,6 +59,26 @@ export const readRoute = (hash: string): Route => {
   }
 }
 
+interface Place {
+  /** The address that going back leads to, if this one was opened from another. */
+  before?: string
+}
+let current = location.hash
+if (history.state === null) history.replaceState({} satisfies Place, '')
+/** Each entry in the browser's history remembers this, because nothing else says where going back leads. */
+const noteWhereFrom = () => {
+  if (history.state === null) history.replaceState({before: current} satisfies Place, '')
+  current = location.hash
+}
+addEventListener('hashchange', noteWhereFrom)
+/** Where the browser's back button leads from here. */
+export const routeBefore = (): Route => readRoute((history.state as Place | null)?.before ?? '')
+/** Goes somewhere in place of where someone is now, so going back leads to what was before that. */
+export const goInstead = (href: string) => {
+  history.replaceState(history.state, '', href)
+  dispatchEvent(new HashChangeEvent('hashchange'))
+}
+
 const subscribe = (listener: () => void) => {
   addEventListener('hashchange', listener)
   return () => removeEventListener('hashchange', listener)

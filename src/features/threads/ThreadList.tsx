@@ -51,14 +51,20 @@ export const ThreadList = ({roomId}: {roomId: string}) => {
     const next = await listed!.more!()
     setListed(now => ({threads: [...now!.threads, ...next.threads], more: next.more}))
   })
+  const news = useChatData(c => c.threads.news(roomId), [roomId])
   const threads = useMemo(() => [...new Map([...byId(listed?.threads ?? []), ...byId(loaded)]).values()].filter(isStart)
     .toSorted((a, b) => b.thread.lastAt - a.thread.lastAt), [listed, loaded])
+  /** So that what the room says is new can always be found here. */
+  const unlisted = listed ? news.filter(({threadId}) => !threads.some(({eventId}) => eventId === threadId)) : []
   return (
     <div className="thread-list">
       {failed && <p className="error pad" role="alert">Couldn’t load older threads. These are the ones already here.</p>}
       {error && <p className="error pad" role="alert">{error}</p>}
-      {!threads.length && !failed && <p className="quiet pad">{listed ? 'No threads yet. “Reply in a thread” in a message’s menu starts one.' : 'Loading threads…'}</p>}
-      <ul>{threads.map(start => <ThreadRow key={start.eventId} start={start} />)}</ul>
+      {!threads.length && !unlisted.length && !failed && <p className="quiet pad">{listed ? 'No threads yet. “Reply in a thread” in a message’s menu starts one.' : 'Loading threads…'}</p>}
+      <ul>
+        {unlisted.map(({threadId, at}) => <li key={threadId}><a href={threadHref(roomId, threadId)}><span className="thread-sender">An older thread</span><time className="quiet">{formatWhen(at)}</time><span className="badge">New</span></a></li>)}
+        {threads.map(start => <ThreadRow key={start.eventId} start={start} />)}
+      </ul>
       {listed?.more && <button className="chip" disabled={busy} onClick={() => void showMore()}>{busy ? 'Loading…' : 'Older threads'}</button>}
     </div>
   )

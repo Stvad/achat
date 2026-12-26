@@ -1,9 +1,10 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Message, Sharing} from './api'
-import {eventIdOf, type ChatCore} from './core'
+import {eventIdOf, sentAt, type ChatCore} from './core'
 import {loadBackTo} from './history'
 import {isMessage, repliesTo} from './message'
-import {NO_THREAD, type ThreadIn} from './threads'
+import type {ThreadsSince} from './threadNews'
+import type {ThreadIn} from './threads'
 import {placeOf, type Timeline} from './timeline'
 
 const SHARING_KEY = 'achat.sharing'
@@ -67,9 +68,9 @@ const isIn = (item: TimelineItemView, threadId: string | null) => repliesTo(item
 const countsIn = (threadId: string | null) => (item: TimelineItemView) => isIn(item, threadId) && isMessage(item)
 
 /** `ifOpen` gives a timeline without loading it, for marking rooms read that nobody looks at.
- *  `threadsSince` is where reading begins in a thread the server knows nothing about (src/chat/threadNews.ts). */
+ *  `threadsSince` says where reading begins in a thread the server knows nothing about. */
 export const createReading = (core: ChatCore, timelineOf: (roomId: string, threadId: string | null) => Timeline, ifOpen: (roomId: string, threadId: string | null) => Timeline | undefined,
-  {threadsSince, onThreadRead}: {threadsSince: number; onThreadRead: (roomId: string) => void}) => {
+  {threadsSince, onThreadRead}: {threadsSince: ThreadsSince; onThreadRead: (roomId: string) => void}) => {
   const {timeline, messages, account} = core.engine.rpc
   let sharing = readSharing()
   const typing = new Map<string, readonly string[]>()
@@ -86,16 +87,12 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
 
   /** What was read here, by room and thread. The server's answer to it takes a while to come back, or longer when offline. */
   const readHere = new Map<string, ReadUpTo>()
-  const timeOf = async (roomId: string, eventId: string): Promise<number> => {
-    const {source} = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
-    return Number((JSON.parse(source) as {origin_server_ts?: unknown}).origin_server_ts) || 0
-  }
 
   /** The server keeps how far you've read apart for each thread. */
   const lastRead = async (roomId: string, threadId: string | null): Promise<{receipt?: ReadUpTo; here?: ReadUpTo}> => {
     const {main, threads} = await timeline.unreadDiagnostics({room_id: roomId, thread_roots: threadId === null ? [] : [threadId]})
     const eventId = (threadId === null ? main : threads.find(({root_event_id}) => root_event_id === threadId))?.receipt_event_id ?? null
-    const receipt = eventId !== null ? {eventId, at: null} : threadId !== null ? {eventId: null, at: threadsSince} : undefined
+    const receipt = eventId !== null ? {eventId, at: null} : threadId !== null ? {eventId: null, at: await threadsSince(roomId, main.receipt_event_id)} : undefined
     return {receipt, here: readHere.get(placeOf(roomId, threadId))}
   }
 
@@ -135,7 +132,7 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       if (!from) return null
       const read = {...from, at: from.at ?? room.items.find(item => item.event_id === from.eventId)?.timestamp ?? null}
       // Not waited for at first: the messages may show it sooner.
-      const timed = read.at === null && read.eventId !== null ? timeOf(roomId, read.eventId).then(at => { read.at = at }, () => {}) : null
+      const timed = read.at === null && read.eventId !== null ? sentAt(core.engine, roomId, read.eventId).then(at => { read.at = at }, () => {}) : null
       const latest = () => (here?.at && read.at !== null && here.at > read.at ? here : read)
       const all = () => room.items.find(item => !item.is_own && counts(item))
       const search = () => {
@@ -154,13 +151,15 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
     markRead: async (roomId, upTo?: Message) => {
       const threadId = threadIn(roomId)
       // What the engine would take for the room by itself can be in a thread, which nobody has read there.
-      const item = upTo ? core.item(upTo) : ifOpen(roomId, threadId)?.items.findLast(item => item.event_id !== null && isIn(item, threadId))
+      const loaded = ifOpen(roomId, threadId)?.items ?? []
+      const item = upTo ? core.item(upTo) : loaded.findLast(item => item.event_id !== null && isIn(item, threadId))
       if (item?.event_id && isIn(item, threadId)) return markRead(roomId, threadId, {eventId: item.event_id, at: item.timestamp})
+      if (!upTo && loaded.length) return // and so far nobody has seen anything but threads
       await told
       if (threadId === null) await timeline.markRead({room_id: roomId, event_id: upTo && eventIdOf(upTo), fully_read: true})
     },
   })
-  return {inside, api: inside(NO_THREAD), markRead, readHere: (roomId: string, threadId: string) => readHere.get(placeOf(roomId, threadId)), stop: stopListening}
+  return {inside, markRead, readHere: (roomId: string, threadId: string) => readHere.get(placeOf(roomId, threadId)), stop: stopListening}
 }
 
 /** The same list each time, so nothing is drawn again for it. */

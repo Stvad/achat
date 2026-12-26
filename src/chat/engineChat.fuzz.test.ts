@@ -92,7 +92,7 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
             feed.answer = () => resolve({subscription: feed.subscription, items})
             timelines.set(room_id, feed)
           }),
-          unsubscribe: async () => null,
+          unsubscribe: async () => null, listThreads: async () => ({roots: [], next_batch: null}),
         },
       })
 

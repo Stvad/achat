@@ -6,12 +6,13 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 // Settings, and what Settings shows.
 
 const chat = vi.hoisted(() => ({
-  listeners: new Set<() => void>(), count: 0, rooms: [] as {id: string; name: string; unread: number}[],
+  listeners: new Set<() => void>(), count: 0, settled: true, rooms: [] as {id: string; name: string; unread: number}[],
 }))
 vi.mock('@/chat/engineChat', () => ({
   createEngineChat: () => ({
     subscribe: (listener: () => void) => (chat.listeners.add(listener), () => chat.listeners.delete(listener)),
     version: () => chat.count, ready: () => chat.rooms.length > 0, rooms: () => chat.rooms, dispose: () => {},
+    threads: {settled: () => chat.settled},
     reading: {sharing: () => ({reading: true, typing: true})},
     notifications: {
       session: 'D1', unregister: async (key: string) => void registered.delete(key), isRegistered: async (key: string) => registered.has(key),
@@ -84,6 +85,7 @@ beforeEach(() => {
   localStorage.clear()
   registered.clear()
   chat.listeners.clear()
+  chat.settled = true
   chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 1}, {id: '!b:x', name: 'Work', unread: 0}]
   ;[subscription, permission, needsTap, names, testReports, shown] = [null, 'granted', false, null, [], []]
   vi.stubGlobal('PushManager', class {})

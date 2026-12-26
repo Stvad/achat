@@ -115,9 +115,14 @@ const toFile = (webm: ArrayBuffer, roughlyMs: number): Pick<Recorded, 'file' | '
 
 /** Counts for all recorders, because they share one player. */
 let recordings = 0
+/** Who has the microphone, for recorders that share it. */
+export interface Microphone {
+  /** Makes whoever asked for it last stop with it. */
+  free(): Promise<void> | null
+}
 
 /** Keeps recordings outside the page, one for each room, so going elsewhere in the app loses nothing. */
-export const createRecorder = (chat: Pick<ChatApi, 'attachments'>, capture: () => Promise<Capture> = captureMicrophone): Recorder => {
+export const createRecorder = (chat: Pick<ChatApi, 'attachments'>, capture: () => Promise<Capture> = captureMicrophone, microphone: Microphone = {free: () => null}): Recorder => {
   const listeners = new Set<() => void>()
   const states = new Map<string, Recording>()
   let active: {roomId: string; capture: Capture; levels: number[]; timer: ReturnType<typeof setInterval>} | null = null
@@ -153,6 +158,11 @@ export const createRecorder = (chat: Pick<ChatApi, 'attachments'>, capture: () =
     if (of(roomId) === finishing) set(roomId, state) // or it was thrown away meanwhile
   }
 
+  const stop = () => {
+    states.forEach((state, roomId) => state.phase === 'asking' && set(roomId, NONE))
+    return active && finish(active.roomId)
+  }
+
   return {
     subscribe: listener => {
       listeners.add(listener)
@@ -161,11 +171,12 @@ export const createRecorder = (chat: Pick<ChatApi, 'attachments'>, capture: () =
     of,
     start: async roomId => {
       if (of(roomId).phase !== 'none') return
-      // One microphone at a time: a room that still waits for it doesn't get it any more.
-      states.forEach((state, other) => state.phase === 'asking' && set(other, NONE))
+      // One that still waits for it doesn't get it any more.
+      const freed = microphone.free()
+      microphone.free = stop
       const asking: Recording = {phase: 'asking'}
       set(roomId, asking)
-      if (active) await finish(active.roomId)
+      if (freed) await freed
       if (of(roomId) !== asking) return
       try {
         const started = await capture()

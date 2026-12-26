@@ -55,6 +55,22 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await until('the badge to go', async () => !(await badge(/Secret plans/).count()))
   step('a reply shows on the conversation, on the message it’s about and in the list of threads, until it’s read')
 
+  await sendInThread(bob, roomId, rootId, 'I bring the knives')
+  const {event_id: besidesId} = await bob.sendTextMessage(roomId, 'who else is coming?')
+  await badge(/Secret plans/).getByText('2', {exact: true}).waitFor()
+  await openRoom(page, /Secret plans/)
+  await rowIn(room, 'who else is coming?').waitFor()
+  await until('it to count as read in the room', async () => (await receiptsIn(alice, roomId))[besidesId]?.['m.read']?.[alice.getUserId()])
+  await toList()
+  await badge(/Secret plans/).getByText('1', {exact: true}).waitFor()
+  await openRoom(page, /Secret plans/)
+  await start.getByText('1 new').click()
+  await rowIn(thread, 'I bring the knives').waitFor()
+  await back(thread)
+  await toList()
+  await until('the badge to go', async () => !(await badge(/Secret plans/).count()))
+  step('reading the room leaves what’s in a thread marked as new')
+
   await openRoom(page, /Long read/)
   await rowIn(room, 'filler 119.').waitFor()
   await toList()
@@ -91,7 +107,11 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await page.getByRole('link', {name: /Secret plans/}).waitFor()
   await goTo(roomId, 'arrived', secondId) // as a tap on a notification does
   await rowIn(thread, 'and some bread').waitFor()
+  await goTo(roomId, 'arrived', secondId) // and once more while it's open
+  await until('it to lead there again', () => page.evaluate(() => !location.hash.includes('/arrived/')))
+  await rowIn(thread, 'and some bread').waitFor()
   await back(thread)
+  await thread.waitFor({state: 'detached'})
   await rowIn(room, 'who brings what?').waitFor()
   await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: 'white bread?', 'm.relates_to': {'m.in_reply_to': {event_id: secondId}}})
   await rowIn(room, 'white bread?').locator('.quote', {hasText: 'and some bread'}).click()
@@ -166,6 +186,12 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await back(thread)
   await thread.waitFor({state: 'detached'})
   assert.ok(await rowIn(room, 'white bread?').isVisible(), 'closing one must not lead to the one before')
+  for (const text of ['who brings what?', 'said in the room', 'who brings what?']) {
+    await (await pressLong(page, rowIn(room, text).locator('.bubble'))).getByRole('button', {name: 'Reply in a thread'}).click()
+    await rowIn(thread, text).waitFor()
+  }
+  await back(thread)
+  await thread.waitFor({state: 'detached'})
   step('on a wide screen the thread is beside the room, and each gets what’s meant for it')
 
   await bob.redactEvent(roomId, rootId)

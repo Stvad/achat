@@ -40,7 +40,8 @@ const CONVERSATIONS = '.conversation, .thread'
 export const Attach = ({roomId}: {roomId: string}) => {
   const staging = stagingOf(useChat())
   const {items, caption, sending, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
-  const [dropping, setDropping] = useState(false)
+  /** Where to say so, while files are held over it. */
+  const [dropping, setDropping] = useState<DOMRect | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const sendButton = useRef<HTMLButtonElement>(null)
   const control = useRef<HTMLLabelElement>(null)
@@ -72,13 +73,13 @@ export const Attach = ({roomId}: {roomId: string}) => {
     const onDragOver = (event: DragEvent) => {
       if (!holdsFiles(event)) return
       event.preventDefault() // or the browser opens the file in place of the app
-      setDropping(isHere(event))
+      setDropping(isHere(event) ? control.current!.closest(CONVERSATIONS)!.getBoundingClientRect() : null)
     }
-    const onDragLeave = (event: DragEvent) => !event.relatedTarget && setDropping(false)
+    const onDragLeave = (event: DragEvent) => !event.relatedTarget && setDropping(null)
     const onDrop = (event: DragEvent) => {
       if (!holdsFiles(event)) return
       event.preventDefault()
-      setDropping(false)
+      setDropping(null)
       if (isHere(event)) staging.add(roomId, filesIn(event.dataTransfer))
     }
     document.addEventListener('paste', onPaste)
@@ -109,7 +110,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
           event.target.value = ''
         }} />
       </label>
-      {dropping && <div className="drop-here" aria-hidden>Drop to send</div>}
+      {dropping && <div className="drop-here" style={{top: dropping.top, left: dropping.left, width: dropping.width, height: dropping.height}} aria-hidden>Drop to send</div>}
       <dialog className="sheet staging" ref={dialog} aria-label="Send files" onCancel={event => {
         // Closing follows from having no files. The dialog's own `close` event comes late, when others may have been chosen.
         event.preventDefault()
