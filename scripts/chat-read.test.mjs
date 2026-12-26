@@ -231,10 +231,10 @@ describe('saving the pictures', () => {
   })
 
   it('takes no folder in a repository, where they could be committed', () => {
-    mkdirSync(join(outside, 'repository/.git'), {recursive: true})
+    for (const name of ['.git', 'part']) mkdirSync(join(outside, 'repository', name), {recursive: true})
     mkdirSync(join(outside, 'worktree'))
     writeFileSync(join(outside, 'worktree/.git'), 'gitdir: elsewhere')
-    symlinkSync(join(outside, 'repository'), join(outside, 'link'))
+    symlinkSync(join(outside, 'repository/part'), join(outside, 'link'))
     for (const path of ['repository', 'repository/new/pictures', 'worktree/pictures', 'link/pictures']) expect(() => openFolder(join(outside, path))).toThrow(/repository/)
     expect(() => openFolder('scripts')).toThrow(/repository/)
     expect(existsSync(join(outside, 'repository/new'))).toBe(false)
