@@ -92,12 +92,6 @@ It asks for the room, the task and who may do what. The room's id is in Element,
 
 **Try it.** Write `@Claude` and something small.
 
-**After an update that brings new push rules,** run this once. It asks for the password of Claude's Matrix account, changes the rules, and signs out again. Voice messages in a thread need it if Claude was set up before they counted (2026-12-26):
-
-```bash
-pnpm claude:setup --rules
-```
-
 To turn it off, pause the scheduled task. To change who may approve, or to let your plain requests merge without a ✅: `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered.
 
 ## Merging with a fingerprint
@@ -143,7 +137,7 @@ After that, `pnpm chat:read` prints the last day. `--since 2h` prints less or mo
 
 The code is in `worker/claude/`, and `index.ts` there is the way in.
 
-1. **Hearing.** Claude's Matrix account is in one unencrypted room. Push rules of its own make its homeserver call our Worker for a message with `@Claude` in it, for what's written in threads, for the words that are added to a voice message, and for reactions, which are never pushed otherwise. Nothing has to run all the time.
+1. **Hearing.** Claude's Matrix account is in one unencrypted room. Push rules of its own make its homeserver call our Worker for a message with `@Claude` in it, for what's written in threads, for the words that are added to a voice message, and for reactions, which are never pushed otherwise. The Worker keeps these rules as it needs them: it looks when a deploy is over, and every hour. Nothing has to run all the time.
 2. **Checking.** The call only says where to look. The Worker gets the message itself from the homeserver. Then it checks who wrote it and when, the daily limit, and that it hasn't been dealt with.
 3. **Working.** It starts the scheduled task, whose instructions are `worker/claude/task-prompt.md`, read from `main` each time. How work is started is behind `Builder` (`builder.ts`).
 4. **Talking.** Nothing can call a cloud session, so the session calls us, with a key that opens only its own thread. A hook of Claude Code does that after each step (`scripts/cloud-hook.mjs`): it brings back what was written in the thread. What the session is doing comes as replies in the thread, one for each step. They are notices, so they notify nobody. When it's done, its last words are posted, and it waits 20 minutes for more. It can't wait longer, because Anthropic ends a session after 24 minutes of silence. What the session says is always a quotation, because it can claim anything. The room list in achat shows no quotation marks, so there it looks like Claude's own words. None of this depends on the `Builder`.
@@ -188,7 +182,7 @@ A picture reaches the session if `@Claude …` is its caption, if a message with
 - achat turns the name into `@Claude` if you call Claude at the very start: after “hey”, “hi”, “hello”, “okay” or “at”, or with a request right after the name (“Claude, make …”, “Claude, can you …”). So “Claude said that …” does nothing. If it didn't catch the name, answer the voice message with `@Claude`: the transcript goes along.
 - It knows Claude by the name of its account, in a room that isn't encrypted. If two people there look like Claude, it's nobody.
 - The first transcript counts like something typed, if it comes within 15 minutes of the voice message and from the same person. Correcting it later changes nothing, and neither does adding `@Claude` to it.
-- In the thread of a session at work, it needs no name. That takes the newest push rules (above).
+- In the thread of a session at work, it needs no name.
 - The session is told that it's a transcript, so that it's careful with odd words.
 - Transcripts for other people's voice messages stay on your device, so Claude never gets those.
 

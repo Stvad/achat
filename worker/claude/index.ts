@@ -129,6 +129,7 @@ export const webhook = async (env: ClaudeEnv, request: Request, later: (work: Pr
   for (const number of pullsIn(event, payload)) attempt(look(desk, number))
   // Nobody tells us which pull requests no longer fit then. A few at a time, `lookSoon` finds out.
   if (isPushToMain(event, payload)) await desk.proposals.lookAtAll(desk.now)
+  if (isDeploy(event, payload)) attempt(desk.matrix.keepRules()) // the new version may need others
   if (isDeploy(event, payload)) for (const number of await desk.proposals.onTheirWay(desk.now)) attempt(seeIfLive(desk, number))
   return 202
 }
@@ -187,6 +188,7 @@ export const checkUp = async (env: ClaudeEnv): Promise<void> => {
   await attempt(reportLost(desk))
   // First, because we may ask others only so much each time, and people wait for this.
   for (const number of await desk.proposals.onTheirWay(desk.now)) await attempt(seeIfLive(desk, number))
+  await attempt(desk.matrix.keepRules())
   await attempt(desk.github.tidy(desk.now))
   const recent = await attempt(worthALook(desk))
   for (const number of recent?.numbers ?? []) await attempt(look(desk, number))
