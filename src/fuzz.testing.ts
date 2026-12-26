@@ -3,6 +3,9 @@ import {it} from 'vitest'
 
 // How the random tests (`*.fuzz.test.ts`) run. See docs/fuzzing.md.
 
+// Otherwise a list with `maxLength: 40` stops at 10.
+fc.configureGlobal({defaultSizeToMaxWhenMaxSpecified: true})
+
 const number = (name: string): number | undefined => {
   const given = process.env[name]
   if (!given) return undefined
