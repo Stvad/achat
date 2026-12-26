@@ -45,6 +45,32 @@ export const run = async ({page, app, refuseOnce, refusing, alice, bob, roomId, 
   assert.deepEqual(reactions(), ['alice 🎉', 'alice 👏', 'bob 👏'].sort())
   step('tapping a reaction adds yours or takes it back')
 
+  // The menu shows what was known when it opened, so look again until the news is there.
+  const quick = async () => {
+    const buttons = (await menuOf(page, 'I passed the exam')).getByRole('button', {name: /^React with/})
+    const shown = await buttons.allInnerTexts()
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog').waitFor({state: 'detached'})
+    return shown.join(' ')
+  }
+  await until('the quick reactions to be those used last', async () => await quick() === '👍 ❤️ 😂 😮 👏 🎉')
+  await menuOf(page, 'I passed the exam')
+  await shot('menu-after')
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await row.waitFor()
+  assert.equal(await quick(), '👍 ❤️ 😂 😮 👏 🎉')
+  step('the quick reactions are those used last, and the others keep their places')
+
+  // Some apps send the heart without the mark that asks for its coloured form.
+  await bob.sendEvent(roomId, 'm.reaction', {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key: '\u2764'}})
+  await chip('\u2764').click()
+  await until('Bob to see the other heart', () => reactions().includes('alice \u2764'))
+  await row.getByRole('button', {name: /^\u2764 2/}).waitFor()
+  await (await menuOf(page, 'I passed the exam')).getByRole('button', {name: 'React with ❤️', pressed: true}).click()
+  await until('the other heart to go', () => !reactions().some(reaction => /^alice \u2764/.test(reaction)))
+  step('a quick reaction takes back the same emoji in another form')
+
   await pressLong(page, chip('👏'))
   const who = page.getByRole('dialog', {name: 'Who reacted'})
   await who.getByText(/👏\s*bob-\S+, You/).waitFor()
