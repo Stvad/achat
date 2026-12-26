@@ -146,18 +146,21 @@ const run = async () => {
     child.on('close', () => done(answer))
     child.stdin.end(JSON.stringify(input))
   })
-  const lookUp = id => matrix(owner, 'GET', `${inRoom}/event/${encodeURIComponent(id)}`)
   const inThread = {'m.relates_to': {rel_type: 'm.thread', event_id: asked, is_falling_back: true, 'm.in_reply_to': {event_id: asked}}}
   await inSession([], {hook_event_name: 'UserPromptSubmit', prompt: `<routine-fire-payload>\n${JSON.stringify(brief, null, 2)}\n</routine-fire-payload>`})
   await inSession(['step', 'Reading how dates are shown'])
-  const {event_id: first} = await hears('https://claude.ai/code/session_1', asked)
-  await until('the step to show', async () => (await lookUp(first)).unsigned['m.relations']?.['m.replace']?.content['m.new_content'].body.endsWith('▸ Reading how dates are shown'))
+  const {event_id: quiet} = await hears('The session says: Reading how dates are shown', asked)
   const addition = await write(owner, 'in bold, please', inThread)
   await until('the session to get it', async () => (await inSession([], {hook_event_name: 'PostToolUse'})).includes('in bold, please'))
   await until('a 👀 on it', async () => (await matrix(owner, 'GET', `${inRoom}/messages?dir=b&limit=100`)).chunk
     .some(({sender, type, content}) => sender === claude && type === 'm.reaction' && content['m.relates_to'].event_id === addition && content['m.relates_to'].key === '👀'))
   const waiting = inSession([], {hook_event_name: 'Stop', last_assistant_message: 'Short or long names?', background_tasks: []})
-  await hears('Short or long names?', asked)
+  const {event_id: question} = await hears('Short or long names?', asked)
+  const notified = await until('the question to notify who asked', async () => {
+    const events = (await matrix(owner, 'GET', 'notifications?limit=100')).notifications.map(({event}) => event.event_id)
+    return events.includes(question) && events
+  })
+  assert.ok(!notified.includes(quiet), 'a step must notify nobody')
   await write(owner, 'short', inThread)
   assert.match(await waiting, /"decision":"block".*short/)
   assert.equal(fires.length, 1)

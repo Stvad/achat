@@ -44,9 +44,8 @@ export const answer = async (desk: Desk, run: Run, note = ''): Promise<Run> => {
     if (desk.now - run.created_at < 5 * MINUTE) return run
     run = await desk.runs.update(run, {state: 'working'})
   }
-  const text = answerFor(run) + note
-  const id = await tellAsker(desk, run, 'answer', text)
-  return desk.runs.update(run, {answered_at: desk.now, answer_id: id, answer: text})
+  await tellAsker(desk, run, 'answer', answerFor(run) + note)
+  return desk.runs.update(run, {answered_at: desk.now})
 }
 
 /** What the asker answers or continues, as people see it. A text is null if that may differ between apps. */

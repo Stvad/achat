@@ -25,8 +25,6 @@ export interface Run {
   live_at: number | null
   deploy_failed_at: number | null
   key_hash: string | null
-  answer_id: string | null
-  answer: string | null
   /** JSON, a list of texts. */
   steps: string
   asked_at: number | null
@@ -95,7 +93,9 @@ export const connectRuns = (db: Database) => {
 
     /** The session called. If it had ended, it's back, unless it was told to stop. */
     heard: ({id}: Run, now: number) => run('UPDATE claude_runs SET heard_at = ?1, active_at = ?1, ended_at = CASE WHEN stop_at IS NULL THEN NULL ELSE ended_at END WHERE id = ?2', now, id),
-    addStep: async (old: Run, step: string): Promise<Run> => await first("UPDATE claude_runs SET steps = json_insert(steps, '$[#]', ?) WHERE id = ? RETURNING *", step, old.id) ?? old,
+    /** Returns how many there are now. */
+    addStep: async ({id}: Run, step: string): Promise<number> => (await first<{count: number}>(
+      "UPDATE claude_runs SET steps = json_insert(steps, '$[#]', ?) WHERE id = ? RETURNING json_array_length(steps) AS count", step, id))!.count,
     /** False if there's something the session hasn't got yet, so that it stays. */
     end: async ({id}: Run, now: number): Promise<boolean> => await first(`
       UPDATE claude_runs SET ended_at = ?1 WHERE id = ?2

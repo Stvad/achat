@@ -22,20 +22,24 @@ beforeEach(async () => {
 afterEach(() => vi.useRealTimers())
 
 describe('what a session is doing', () => {
-  it('shows in Claude’s first answer, without another message', async () => {
+  it('comes as replies in the thread that notify nobody, and Claude’s first answer stays as it is', async () => {
+    const answer = world.shown('$claude-0')
     await world.session({doing: 'Reading how dates are shown'})
     await world.session({doing: 'Running\nthe checks\u202E'})
-    expect(world.sent).toHaveLength(1)
-    expect(world.shown('$claude-0')).toBe(`${world.sent[0].body}\n\nThe session says:\n✓ Reading how dates are shown\n▸ Running the checks`)
-    expect(world.shown('$claude-0')).toContain(SESSION)
+    expect(world.bodies().slice(1)).toEqual(['The session says: Reading how dates are shown', 'The session says: Running the checks'])
+    for (const {content} of world.sent.slice(1)) expect(content).toMatchObject({msgtype: 'm.notice', 'm.mentions': {}, 'm.relates_to': {rel_type: 'm.thread', event_id: thread}})
+    expect(world.shown('$claude-0')).toBe(answer)
+    expect(answer).toContain(SESSION)
   })
 
   it('stays short', async () => {
-    for (let step = 1; step <= 12; step++) await world.session({doing: `Step ${step} ${'x'.repeat(500)}`})
-    const lines = world.shown('$claude-0').split('\n')
-    expect(lines).toContain('(4 earlier)')
-    expect(lines.filter(line => /^[✓▸]/.test(line))).toHaveLength(8)
-    expect(Math.max(...lines.map(line => line.length))).toBeLessThan(210)
+    await world.session({doing: 'x'.repeat(500)})
+    expect(world.last().body.length).toBeLessThan(230)
+  })
+
+  it('is said again when the session does the same again', async () => {
+    for (let time = 0; time < 2; time++) await world.session({doing: 'Running the checks'})
+    expect(world.sent).toHaveLength(3)
   })
 
   it('isn’t worth losing a follow-up for', async () => {
@@ -171,10 +175,14 @@ describe('a message in the thread', () => {
 describe('the end', () => {
   it('comes when nothing was written for a while, and the thread says how to go on', async () => {
     await world.session({doing: 'Reading'})
-    for (let attempt = 0; attempt < 2; attempt++) expect(await world.session({state: 'leaving'})).toEqual(NOTHING)
-    expect(world.shown('$claude-0')).toMatch(/✓ Reading\n\nThis session has ended\. [^\n]*@Claude/)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await world.session({state: 'leaving'})).toEqual(NOTHING)
+      pass(1)
+    }
+    expect(world.sent).toHaveLength(3)
+    expect(world.last()).toMatchObject({body: expect.stringMatching(/^This session has ended\. .*@Claude/), content: {msgtype: 'm.notice'}})
     await add(OWNER, 'nice!')
-    expect(world.sent).toHaveLength(1)
+    expect(world.sent).toHaveLength(3)
     await add(OWNER, '@Claude in bold')
     expect(world.briefs[1]).toMatchObject({request: '@Claude in bold', earlier_requests_in_this_thread: [{request: '@Claude show the weekday', written_later: []}]})
   })
@@ -189,10 +197,13 @@ describe('the end', () => {
 
   it('isn’t final: the session can be woken on Anthropic’s page', async () => {
     await world.session({state: 'leaving'})
-    await world.session()
-    expect(world.shown('$claude-0')).not.toContain('has ended')
+    for (let call = 0; call < 2; call++) await world.session()
+    expect(world.bodies().slice(1)).toEqual([expect.stringContaining('has ended'), expect.stringContaining('is back')])
     await add(OWNER, 'in bold')
     expect(texts(await world.session())).toEqual(['in bold'])
+    pass(60)
+    await world.session({seen: 1, state: 'leaving'})
+    expect(world.last().body).toContain('has ended')
   })
 
   it.each(['stop', '@Claude stop', 'Stop!', '@Claude: stop.'])('comes at once on “%s”', async words => {
@@ -202,7 +213,7 @@ describe('the end', () => {
     await world.session({state: 'busy', doing: 'One more thing'})
     // Until the session is gone: an answer can get lost.
     for (const state of ['listening', 'busy', 'listening', 'leaving']) expect(await world.session({state})).toEqual({follow_ups: [], stop: state !== 'busy'})
-    expect(world.shown('$claude-0')).toContain('Stopped')
+    expect(world.bodies().filter(body => body.startsWith('Stopped.'))).toHaveLength(1)
     await add(OWNER, '@Claude stop')
     expect(world.last().body).toContain('Nothing is running')
     expect(world.briefs).toHaveLength(1)
@@ -311,7 +322,7 @@ describe('the end', () => {
     await world.session({state: 'leaving'})
     pass(4 * 60)
     await world.checkUp()
-    expect(world.last().body).toContain('It already does that.')
+    expect(world.bodies().slice(1)).toEqual([expect.stringContaining('It already does that.'), expect.stringContaining('has ended')])
   })
 })
 

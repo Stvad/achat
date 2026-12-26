@@ -2,7 +2,7 @@
 // any two things it does (scripts/cloud-hook.mjs): it says what it's doing, and gets what was
 // written in the thread meanwhile. It works for any builder whose sessions can make a web request.
 import {hex, sha256} from './hash'
-import {quote, say, showInstead, tellAsker, type Desk} from './desk'
+import {quote, say, sayQuietly, tellAsker, type Desk} from './desk'
 import {LINK, withoutInvisible} from './request'
 import type {Run} from './runs'
 
@@ -10,7 +10,6 @@ const MINUTE = 60 * 1000
 /** Longer than any one thing that a session does without calling. */
 const SILENCE = 20 * MINUTE
 const KEY_LASTS = 3 * 24 * 60 * MINUTE
-const SHOWN_STEPS = 8
 const MAX_STEP = 200
 const MAX_SAID = 6000
 
@@ -54,15 +53,9 @@ export interface Reply {
   stop: boolean
 }
 
-/** Shows the steps in Claude's first answer, by editing it: that notifies nobody. */
-const showSteps = async (desk: Desk, run: Run, ending = ''): Promise<void> => {
-  if (!run.answer_id) return
-  const steps = JSON.parse(run.steps) as string[]
-  const earlier = steps.length - SHOWN_STEPS
-  const lines = steps.map((step, i) => `${ending || i < steps.length - 1 ? '✓' : '▸'} ${step}`).slice(-SHOWN_STEPS)
-  const list = lines.length ? ['The session says:', ...(earlier > 0 ? [`(${earlier} earlier)`] : []), ...lines].join('\n') : ''
-  await showInstead(desk, run.answer_id, `${run.id}-${steps.length}-${desk.now}`, [run.answer, list, ending].filter(Boolean).join('\n\n'))
-    .catch(error => console.error('Couldn’t show what a session is doing', error))
+/** Says how a session is getting on. Only what the call is really about may fail it, and this isn't. */
+const mention = async (desk: Desk, run: Run, occasion: string, body: string): Promise<void> => {
+  await sayQuietly(desk, run.thread_id, `${run.id}-${occasion}`, body).catch(error => console.error('Couldn’t say how a session is getting on', error))
 }
 
 const line = (value: unknown, max: number) => {
@@ -83,7 +76,7 @@ const postWords = async (desk: Desk, run: Run, said: unknown): Promise<void> => 
 /** A session called. `report` can be anything. Null if its key is wrong or too old. */
 export const hear = async (desk: Desk, {key, seen, doing, said, state}: Record<string, unknown>): Promise<Reply | null> => {
   const {runs, matrix, now} = desk
-  let run = typeof key === 'string' ? await runs.byKey(await sha256(key)) : null
+  const run = typeof key === 'string' ? await runs.byKey(await sha256(key)) : null
   if (!run || now - run.created_at > KEY_LASTS) return null
   await postWords(desk, run, said)
 
@@ -92,19 +85,20 @@ export const hear = async (desk: Desk, {key, seen, doing, said, state}: Record<s
   if (run.stop_at !== null) {
     await runs.heard(run, now)
     // Each time, because an answer can get lost.
-    if (canAct && run.ended_at === null && await runs.end(run, now)) await showSteps(desk, run, 'Stopped. To go on, write “@Claude …” here, which starts a new session.')
+    if (canAct && run.ended_at === null && await runs.end(run, now)) await mention(desk, run, 'stopped', 'Stopped. To go on, write “@Claude …” here, which starts a new session.')
     return {follow_ups: [], stop: canAct}
   }
   const step = line(doing, MAX_STEP)
-  if (step) run = await runs.addStep(run, step)
   // Somebody can wake it on Anthropic's page after it ended.
-  if (step || (run.ended_at !== null && state !== 'leaving')) await showSteps(desk, run)
+  if (run.ended_at !== null && state !== 'leaving') await mention(desk, run, `back-${run.ended_at}`, 'The session is back. What you write here reaches it again.')
+  if (step) await mention(desk, run, `step-${await runs.addStep(run, step)}`, `The session says: ${step}`)
   await runs.heard(run, now)
   if (!canAct) return nothing
 
   for (const {event_id: event} of await runs.taken(run, Number.isSafeInteger(seen) ? seen as number : 0, now)) await matrix.react(`claude-seen-${event}`, event, '👀').catch(() => {})
   if (state === 'leaving' && await runs.end(run, now)) {
-    await showSteps(desk, run, 'This session has ended. To go on, write “@Claude …” here, which starts a new one.')
+    // It may say more than once that it's leaving.
+    if (run.ended_at === null) await mention(desk, run, `ended-${now}`, 'This session has ended. To go on, write “@Claude …” here, which starts a new one.')
     return nothing
   }
   const waiting = await runs.waiting(run)

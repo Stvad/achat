@@ -37,6 +37,9 @@ export const say = ({matrix}: Desk, thread: string, txn: string, body: string, n
   // Not m.notice, the usual type for programs: it doesn't notify anyone.
   matrix.send(`claude-${txn}`, {msgtype: 'm.text', body, 'm.mentions': notify.length ? {user_ids: notify} : {}, ...inThread(thread), ...more})
 
+/** The same without notifying anyone: push rules leave out notices. */
+export const sayQuietly = (desk: Desk, thread: string, txn: string, body: string): Promise<string> => say(desk, thread, txn, body, [], {msgtype: 'm.notice'})
+
 /** Changes what one of Claude's messages says. Its reactions and place stay, and nobody is notified. */
 export const showInstead = ({matrix}: Desk, id: string, txn: string, body: string): Promise<string> =>
   matrix.send(`claude-${txn}`, {
