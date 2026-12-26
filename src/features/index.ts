@@ -5,12 +5,14 @@ import {mentionsFeature} from './mentions'
 import {messageActionsFeature} from './messageActions'
 import {messageNotificationsFeature} from './messageNotifications'
 import {peopleFeature} from './people'
+import {placesFeature} from './places'
 import {pushTestFeature} from './pushTest'
 import {reactionsFeature} from './reactions'
 import {readingFeature} from './reading'
 import {repliesFeature} from './replies'
 import {roomMarksFeature} from './roomMarks'
 import {searchMessagesFeature} from './searchMessages'
+import {shareTargetFeature} from './shareTarget'
 import {spacesFeature} from './spaces'
 import {startChatFeature} from './startChat'
 import {textFeature} from './text'
@@ -31,11 +33,13 @@ export const features: AppExtension[] = [
   messageActionsFeature,
   messageNotificationsFeature,
   peopleFeature,
+  placesFeature,
   pushTestFeature,
   reactionsFeature,
   readingFeature,
   roomMarksFeature,
   searchMessagesFeature,
+  shareTargetFeature,
   spacesFeature,
   startChatFeature,
   transcriptionFeature,

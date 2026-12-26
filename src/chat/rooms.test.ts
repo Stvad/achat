@@ -28,6 +28,8 @@ it('previews who wrote it in a group, and what it is when there are no words', (
   expect(latest({own: true})).toBe('You: hi')
   expect(latest({kind: 'image', body: ''})).toBe('Photo')
   expect(latest({kind: 'image', body: 'the lake'})).toBe('Photo: the lake')
+  expect(latest({kind: 'location', body: 'Location was shared at geo:1,2'})).toBe('Location')
+  expect(latest({kind: 'location', body: 'The lighthouse'})).toBe('Location: The lighthouse')
 })
 
 it('can show the time of a message that claims to be from after the end of time', () => {

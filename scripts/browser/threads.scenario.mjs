@@ -4,6 +4,11 @@ import {eventsIn, hold, menuOf, onScreen, openRoom, plainText, pressLong, receip
 
 const LONG = 70
 
+export const prepare = async context => {
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({latitude: 37.8199, longitude: -122.4783, accuracy: 12})
+}
+
 export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const {room_id: longRoom} = await alice.createRoom({name: 'Long thread', invite: [bob.getUserId()]})
   await bob.joinRoom(longRoom)
@@ -99,6 +104,13 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   assert.equal(await thread.count(), 1)
   step('pictures and files go into the thread, and closing one leads back there')
 
+  await page.getByRole('button', {name: 'Send your location'}).click()
+  await page.getByRole('dialog', {name: 'Send your location'}).getByRole('button', {name: 'Send location'}).click()
+  await thread.locator('.message.mine a.place').waitFor()
+  const place = await until('the location', () => eventsIn(bob, roomId).find(event => event.getContent().msgtype === 'm.location'))
+  assert.deepEqual([relation(place).rel_type, relation(place).event_id], ['m.thread', rootId])
+  step('a location goes into the thread')
+
   await box.fill('half a thought')
   await back()
   await thread.waitFor({state: 'detached'})
@@ -135,10 +147,10 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   step('a thread never opened before begins where you are in the room')
 
   await inRoom('meanwhile 29.').waitFor()
-  const place = () => inRoom('meanwhile 2.').evaluate(element => Math.round(element.getBoundingClientRect().top))
+  const whereItIs = () => inRoom('meanwhile 2.').evaluate(element => Math.round(element.getBoundingClientRect().top))
   await inRoom('meanwhile 2.').evaluate(element => element.scrollIntoView({block: 'start'}))
   await page.getByRole('button', {name: 'Go to the newest message'}).waitFor()
-  const before = await place()
+  const before = await whereItIs()
   await openThread(longRoom, longRoot)
   await rowIn(thread, `detail ${LONG - 1}.`).waitFor()
   await until('all of the thread, a page at a time', async () => {
@@ -156,11 +168,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   const {event_id: newsId} = await inThread(longRoom, longRoot, 'one more detail')
   await rowIn(thread, 'one more detail').waitFor()
   await page.locator('main > .timeline-frame').getByText(`${LONG + 2} replies in a thread`).waitFor({state: 'attached'})
-  let receipts
-  await until('it to count as read, in the thread', async () => {
-    receipts = await receiptsIn(bob, longRoom)
-    return receipts[newsId]?.['m.read']?.[alice.getUserId()]?.thread_id === longRoot
-  }).catch(error => { throw new Error(`${error.message}. Asked: ${JSON.stringify(gate.readings)}. The server has: ${JSON.stringify(receipts)}`) })
+  await until('it to count as read, in the thread', async () => (await receiptsIn(bob, longRoom))[newsId]?.['m.read']?.[alice.getUserId()]?.thread_id === longRoot)
   step('what’s read in a thread counts there')
 
   const letUploads = hold(gate, 'uploadsHeld')
@@ -170,7 +178,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await back()
   await thread.waitFor({state: 'detached'})
   await page.locator('main > .timeline-frame [data-status=sending]').waitFor({state: 'attached'})
-  assert.equal(await place(), before, 'the room must be where it was, also while something is still on its way')
+  assert.equal(await whereItIs(), before, 'the room must be where it was, also while something is still on its way')
   letUploads()
   await shot('long')
   step('a long thread loads as far back as it goes, and the room stays where it was')

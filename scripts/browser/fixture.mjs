@@ -25,7 +25,9 @@ export const until = async (what, check, ms = 10_000) => {
 // `refuseOnce` takes part of a file's name, and fails the next request for it.
 export const serveApp = async homeserver => {
   let refused = null
-  const csp = /Content-Security-Policy: (.*)/.exec(readFileSync('public/_headers', 'utf8'))[1]
+  const headers = readFileSync('public/_headers', 'utf8')
+  const permissions = /Permissions-Policy: (.*)/.exec(headers)[1]
+  const csp = /Content-Security-Policy: (.*)/.exec(headers)[1]
     .replace('connect-src', `connect-src ${homeserver}`)
   const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
     '.png': 'image/png', '.webmanifest': 'application/manifest+json'}
@@ -39,7 +41,7 @@ export const serveApp = async homeserver => {
     }
     const wanted = join('dist', pathname)
     const file = pathname !== '/' && existsSync(wanted) && statSync(wanted).isFile() ? wanted : 'dist/index.html'
-    response.writeHead(200, {'content-type': types[extname(file)] ?? 'application/octet-stream', 'content-security-policy': csp})
+    response.writeHead(200, {'content-type': types[extname(file)] ?? 'application/octet-stream', 'content-security-policy': csp, 'permissions-policy': permissions})
     createReadStream(file).pipe(response)
   }).listen(port, '127.0.0.1')
   return {url: `http://localhost:${port}`, stop: () => server.close(), refuseOnce: name => { refused = name }, refusing: () => refused !== null}
@@ -49,7 +51,7 @@ export const serveApp = async homeserver => {
 // where the test can't reach them.
 export const startGate = async homeserver => {
   const port = await freePort()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, readings: [], sendsToRefuse: 0, sendsToForbid: 0, held: null, uploadsHeld: null, downloadsHeld: null, stop: () => server.close(),
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, uploadsHeld: null, downloadsHeld: null, stop: () => server.close(),
     /** Lets one page of history through, then keeps the next ones until the returned function is called. */
     holdSecondPage: () => {
       gate.pagesAsked = 0
@@ -58,7 +60,6 @@ export const startGate = async homeserver => {
   const server = createServer(async (incoming, response) => {
     gate.token = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1] ?? gate.token
     if (/\/pushers\/set/.test(incoming.url)) gate.pushersSet++
-    if (incoming.method === 'POST' && /\/(receipt|read_markers)/.test(incoming.url)) gate.readings.push(decodeURIComponent(incoming.url.split('/rooms/')[1]))
     if (incoming.method === 'PUT' && /\/room_keys\/keys/.test(incoming.url)) gate.keyUploads++
     if (gate.sendsToRefuse > 0 && incoming.method === 'PUT' && /\/send\//.test(incoming.url)) {
       gate.sendsToRefuse--

@@ -10,7 +10,7 @@ GitHub lets only two in: the lead's key on the owner's Mac, and an app whose key
 - **Later, the owner's request can merge by itself** once its checks pass: `pnpm claude:setup --people` turns that on. It still waits if it changes the engine, sign-in or recovery, trust warnings, the service worker, the Worker, security settings, outside packages, documents that Claude or people work by, or the tools that check and build. Also if a test that was there lost lines, if a line anywhere is about trust, keys, stored data or other addresses, and for any part there's no rule for (`worker/claude/touched.ts`).
 - **It also waits** if the request brings in somebody else's words, such as "@Claude do that" under a friend's message, and so does everything else for a day after, because every session can write to every branch. Otherwise a text nobody checked could steer a change nobody looked at. A second pull request for one request waits too.
 - **A friend's request always waits** for an admin.
-- **A ✅ can't merge** a change to the checks themselves or to Wrangler's settings. The first can make them pass, the second can name a program to run beside the key. So somebody has to read it and merge it from the Mac.
+- **A ✅ can't merge** a change to the checks themselves or to Wrangler's settings. The first can make them pass, the second can name a program to run beside the key. Nor a hidden file, or one in a place that `worker/claude/touched.ts` doesn't know, because programs obey files that they find. So somebody has to read it and merge it from the Mac.
 
 What a change does is read from the merge that GitHub has prepared, not from comparing branches: a branch can have a history that makes a comparison leave something out. And it's merged as one commit, so that no session's own history becomes part of `main`.
 
@@ -20,7 +20,7 @@ What a change does is read from the merge that GitHub has prepared, not from com
 
 1. `check` runs all checks again, because two changes that pass alone can fail together.
 2. `build` makes the release, on another machine, because a test can change anything where it runs.
-3. `upload` has the Cloudflare key and runs nothing that comes with a change: it installs Wrangler without letting packages run anything, applies new database migrations, uploads, and looks whether the new version and the speech model are there.
+3. `upload` has the Cloudflare key and runs nothing that comes with a change: it installs Wrangler without letting packages run anything, and gives it a folder with only what it uploads, because a `.env` beside it could redirect the key. It applies new database migrations, uploads, and looks whether the new version and the speech model are there.
 
 - **The key** belongs to an environment that GitHub opens only for `main`. A pull request, a stranger's included, runs without any key, and so does a workflow on another branch.
 - **Never backwards.** A session may start workflows, and repeating an old run would bring an old version back. So a repeated run does nothing, and neither does one whose commit is no longer the newest.

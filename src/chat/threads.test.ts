@@ -12,10 +12,11 @@ const setUp = async ({receipts = {}, room = [], thread = [], eventSource = async
   const send = vi.fn(async () => null)
   const markRead = vi.fn(async () => null)
   const edit = vi.fn(async () => null)
+  const sendLocation = vi.fn(async () => null)
   const subscribe = vi.fn(async ({focus}: {focus?: {kind: string; root_event_id: string}}) => (focus ? {subscription: 2, items: thread} : {subscription: 1, items: room}))
   const {engine, emit} = fakeEngine({
     account: {setReadReceipts: async () => null},
-    messages: {send, edit},
+    messages: {send, edit, sendLocation},
     members: {list: async () => []},
     timeline: {
       subscribeRoomList: async () => ({subscription: 0, rooms: []}), subscribe, markRead, unsubscribe: async () => null,
@@ -29,7 +30,7 @@ const setUp = async ({receipts = {}, room = [], thread = [], eventSource = async
   only.messages(ROOM)
   chat.messages(ROOM)
   await vi.waitFor(() => expect([chat.messages(ROOM).length, only.messages(ROOM).length]).toEqual([room.length, thread.length]))
-  return {chat, only, send, edit, markRead, subscribe, emit}
+  return {chat, only, send, sendLocation, edit, markRead, subscribe, emit}
 }
 
 const root = item('0', {event_id: ROOT, timestamp: 1, thread_root: ROOT})
@@ -69,6 +70,17 @@ it('sends into the thread from there, and into the room from the room', async ()
   expect(send).toHaveBeenLastCalledWith(expect.objectContaining({body: 'b', thread_root: null}))
   await only.sendText('!elsewhere:x', {body: 'c'})
   expect(send).toHaveBeenLastCalledWith(expect.objectContaining({body: 'c', thread_root: null}))
+})
+
+it('sends a place into the thread too', async () => {
+  const {chat, only, sendLocation} = await setUp(both)
+  const place = {latitude: 1, longitude: 2, accuracy: null}
+  await only.places.send(ROOM, {place})
+  expect(sendLocation).toHaveBeenLastCalledWith(expect.objectContaining({geo_uri: 'geo:1.00000,2.00000', thread_root: ROOT}))
+  await chat.places.send(ROOM, {place})
+  expect(sendLocation).toHaveBeenLastCalledWith(expect.objectContaining({thread_root: null}))
+  await only.places.send(ROOM, {place, replyTo: only.messages(ROOM)[1]})
+  expect(sendLocation).toHaveBeenLastCalledWith(expect.objectContaining({in_reply_to: '$one', thread_root: ROOT}))
 })
 
 it('answers a message where it is', async () => {
