@@ -17,15 +17,16 @@ const sum = ({files}: Changes, key: 'added' | 'removed') => files.reduce((total,
 /** What begins a block of code, or could end it. */
 const FENCE = /^( {0,3})(`{3,}(?=[^`]*$)|~{3,})([^]*)$/
 
-/** The text under a heading of the description, wherever there is one. Without a heading, what comes before the
- *  first. Nothing is left out: it goes on where GitHub may not show the next heading as one, such as in code. */
-const sectionOf = (body: string, heading?: string): string => {
+const linesOf = (body: string) => body.replace(/\r\n?/g, '\n').split('\n')
+/** Which lines of the description are under this heading, wherever there is one, or without a heading before the
+ *  first. It goes on where GitHub may not show the next heading as one, such as in code. */
+const isUnder = (body: string, heading?: string): ('words' | 'heading' | false)[] => {
   let [isIn, code, isClear] = [!heading, '', true]
-  return body.replace(/\r\n?/g, '\n').split('\n').filter(line => {
+  return linesOf(body).map(line => {
     const [, indent, fence, more = ''] = FENCE.exec(line) ?? []
     if (code) {
       if (fence?.startsWith(code) && /^[ \t]*$/.test(more)) code = ''
-      return isIn
+      return isIn && 'words'
     }
     // In a list or not, and where HTML ends: only a whole reader of Markdown could tell what's a heading after that.
     if (indent || /^ {0,3}<[a-z!?/]/i.test(line)) isClear = false
@@ -34,17 +35,29 @@ const sectionOf = (body: string, heading?: string): string => {
     const isHeading = heading !== undefined && !!title?.includes(heading)
     if (isHeading) isIn = true
     else if (isClear && line.startsWith('## ')) isIn = false
-    return isIn && !(isHeading && title === heading)
-  }).join('\n').trim()
+    return isIn && (isHeading && title === heading ? 'heading' : 'words')
+  })
 }
 
-const wholePartsOf = ({title, body}: Pull) => ({
-  title, changed: sectionOf(body, 'what changed') || sectionOf(body) || '(nothing about what changed)', untested: sectionOf(body, 'not tested') || '(it doesn’t say)',
-})
-const short = (text: string) => (text.length > MAX_SECTION ? `${text.slice(0, MAX_SECTION)} …` : text)
-export const partsOf = (pull: Pull) => {
-  const {title, changed, untested} = wholePartsOf(pull)
-  return {title, changed: short(changed), untested: short(untested)}
+export interface Parts {
+  title: string
+  changed: string
+  untested: string
+  /** The description has something that isn't in these. */
+  hasMore: boolean
+}
+export const partsOf = ({title, body}: Pull): Parts => {
+  const lines = linesOf(body)
+  const textOf = (under: ReturnType<typeof isUnder>) => lines.filter((_, i) => under[i] === 'words').join('\n').trim()
+  const isLong = (text: string) => text.length > MAX_SECTION
+  const short = (text: string) => (isLong(text) ? `${text.slice(0, MAX_SECTION).replace(/[\uD800-\uDBFF]$/, '')} …` : text) // not half a character
+  const [named, not] = [isUnder(body, 'what changed'), isUnder(body, 'not tested')]
+  const what = textOf(named) ? named : isUnder(body)
+  const [changed, untested] = [textOf(what), textOf(not)]
+  return {
+    title, changed: short(changed) || '(nothing about what changed)', untested: short(untested) || '(it doesn’t say)',
+    hasMore: isLong(changed) || isLong(untested) || lines.some((line, i) => line.trim() && !what[i] && !not[i] && !named[i]),
+  }
 }
 /** Begins with something that needs a line of its own: a list, code, a quote, a table or a heading. */
 const BLOCK = /^([-*+]\s|\d+[.)]\s|`{3}|[>|#])/
@@ -55,11 +68,9 @@ const shownWordsOf = (pull: Pull): string => {
   const {changed, untested} = partsOf(pull)
   return quote([titleOf(pull), readable(changed), `Not tested:${BLOCK.test(untested) ? '\n' : ' '}${readable(untested)}`].join('\n\n'))
 }
-/** The same without any cut, to compare with what an earlier message was about. If this one changes, all of those are outdated. */
-export const wordsOf = (pull: Pull): string => {
-  const {title, changed, untested} = wholePartsOf(pull)
-  return quote([title, changed, `Not tested: ${untested}`].join('\n\n'))
-}
+/** All that it says about itself, shown or not, to compare with what an earlier message was about. If any of it
+ *  changes, all of those are outdated. */
+export const wordsOf = ({title, body}: Pull): string => `${title}\n${linesOf(body).join('\n').trim()}`
 
 /** For a pull request without a request, whoever made it may have said where. */
 const sessionOf = ({body}: Pull, run: Run | null): string | null =>
@@ -95,5 +106,5 @@ export const describe = (pull: Pull, run: Run | null, changes: Changes | null, o
       : outcome === 'look' ? ['The pull request is ready for review.', `The checks passed, but a ✅ can’t merge it, because it changes ${changes?.complete ? sensitiveParts(changes).join('; ') : 'too many files to list'}. ${readAndMerge(button)}`]
       : reasons.length ? ['The pull request is ready for review.', `The checks passed. It waits for ${who} to put a ✅ on this message, because ${because}.${button ? ` Or the owner merges it with their fingerprint: ${button}` : ''}`]
       : ['The pull request is ready. It merges by itself.', 'The checks passed. It needs no ✅, because the owner asked for it and it changes nothing that needs a second look.']
-  return [`${headline} It says:\n${shownWordsOf(pull)}`, `${size}${linkTo(pull.number)}`, whatNow].join('\n\n')
+  return [`${headline} It says:\n${shownWordsOf(pull)}`, `${size}${partsOf(pull).hasMore ? 'Its description says more than this:\n' : ''}${linkTo(pull.number)}`, whatNow].join('\n\n')
 }

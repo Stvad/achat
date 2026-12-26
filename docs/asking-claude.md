@@ -208,7 +208,7 @@ When a pull request from a branch of this repository, opened with the owner's ac
 | A ✅ can't merge it ([decision 8](decisions/0008-deploying.md)) | Claude gives the owner a link to [merge it with their fingerprint](#merging-with-a-fingerprint), or says that it needs their computer |
 | It's merged or closed | The message says so |
 
-Claude quotes `## What changed` and `## Not tested` from the description. Without the first, it takes what comes before the first heading. Both are there as they were written, also what GitHub hides, such as remarks in `<!-- -->`, and end in “…” after 1,200 characters. If there's a link to the session, Claude passes that on when something has to be fixed.
+Claude quotes `## What changed` and `## Not tested` from the description. Without the first, it takes what comes before the first heading. Both are there as they were written, also what GitHub hides, such as remarks in `<!-- -->`, and end in “…” after 1,200 characters. If the description says more than that, Claude says so beside the link. A ✅ is for all of it: whatever changes in the description, shown or not, ends it. If there's a link to the session, Claude passes that on when something has to be fixed.
 
 ### Each request starts afresh
 

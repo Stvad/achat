@@ -42,12 +42,14 @@ const write = (sections: {heading: string; blocks: string[]}[], lineEnd: string)
 }
 const lineEnds = fc.constantFrom('\n', '\n', '\r\n', '\r')
 
-fuzz('shows whoever approves every word that GitHub shows of what changed and what wasn’t tested', 300, fc.property(fc.array(section(fc.oneof(plain, plain, intricate)), {maxLength: 5}), lineEnds, fc.nat(), (sections, lineEnd, pick) => {
-  const {body, asked} = write(sections, lineEnd)
+fuzz('shows whoever approves every word that GitHub shows of what changed and what wasn’t tested, says when there’s more, and goes by all of it', 300, fc.property(fc.array(section(fc.oneof(plain, plain, intricate)), {maxLength: 5}), lineEnds, fc.nat(), (sections, lineEnd, pick) => {
+  const {body, asked, others} = write(sections, lineEnd)
   const message = shown(body)
   if (!message.includes(' …')) for (const version of versions(message)) expect(asked.filter(word => !version.includes(word)), `${body}\n\nwas shown as\n\n${version}`).toEqual([])
-  if (!asked.length) return
-  const word = asked[pick % asked.length]
+  if (others.some(word => !message.includes(word))) expect(message).toContain('says more than this')
+  const all = [...asked, ...others]
+  if (!all.length) return
+  const word = all[pick % all.length]
   expect(wordsOf(pull(body.replace(word, 'other'))), `${word} in ${body}`).not.toBe(wordsOf(pull(body)))
 }))
 

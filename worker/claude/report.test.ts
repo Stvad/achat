@@ -27,4 +27,24 @@ group('what whoever approves gets to read', () => {
     expect(shown(body)).toMatch(/word\s+…\n/)
     expect(wordsOf(pull(`${body}end`))).not.toBe(wordsOf(pull(body)))
   })
+
+  it.each([
+    ['another part', '## Details\nIt opens the door'], ['a heading that’s underlined', 'What changed\n---\nIt opens the door'], ['one in HTML', '<h2>What changed</h2>\nIt opens the door'],
+    ['one with a mark in it', '## Wh**at** changed\nIt opens the door'], ['one with a sign for a space', '## What&nbsp;changed\nIt opens the door'],
+  ])('is outdated by any change to the description, also in %s, and says when that isn’t all', (_, more) => {
+    const body = `## What changed\nOne.\n\n## Not tested\nA phone.\n\n${more}`
+    expect(wordsOf(pull(body.replace('opens', 'closes')))).not.toBe(wordsOf(pull(body)))
+    expect(shown(body).includes('opens the door') || shown(body).includes('Its description says more than this:\nhttps://')).toBe(true)
+  })
+
+  it('doesn’t say that there’s more when there isn’t, however its lines end', () => {
+    const body = '## What changed\r\nOne.\r\n\r\n## Not tested\r\nA phone.\r\n'
+    expect(shown(body)).not.toContain('more than this')
+    expect(wordsOf(pull(body))).toBe(wordsOf(pull(body.replaceAll('\r', '').trim())))
+    expect(shown(`${body}${'word '.repeat(400)}`), 'when it’s cut').toContain('more than this')
+  })
+
+  it('isn’t cut in the middle of a character', () => {
+    for (const before of [1198, 1199, 1200]) expect(shown(`## What changed\n${'a'.repeat(before)}👍👍👍`).isWellFormed()).toBe(true)
+  })
 })

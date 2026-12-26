@@ -67,7 +67,7 @@ it('goes without formatting rather than being refused for its size', () => {
 it('shows a pull request’s words in a better layout than the one that it compares', () => {
   const pull = {number: 1, title: 'Dates', body: '## What changed\n```js\nx\n```\n## Not tested\n- iPhone'} as Pull
   expect(describePull(pull, null, null, 'passed', [])).toContain('│ Dates\n│ \n│ ```\n│ js\n│ x\n│ ```\n│ \n│ Not tested:\n│ - iPhone')
-  expect(wordsOf(pull), 'or every result from before would be posted again').toBe('│ Dates\n│ \n│ ```js\n│ x\n│ ```\n│ \n│ Not tested: - iPhone')
+  expect(wordsOf(pull), 'or every result from before would be posted again').toBe('Dates\n## What changed\n```js\nx\n```\n## Not tested\n- iPhone')
 })
 
 it.each(['```hidden-words', '  ````x', '- a', '# a', '> a', '```\nx'])('shows all of a title like %j, and what comes after it', title => {
