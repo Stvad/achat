@@ -170,9 +170,10 @@ Not there yet: undoing by asking.
 
 ### Pictures
 
-A picture reaches the session if `@Claude …` is its caption, if a message with `@Claude` answers it, if it's the first message of the thread, or if it's sent in the thread while the session is there. It needs no words then. It has to be sent as a picture, not as a file. The database keeps only its Matrix address, under a number. The session asks the Worker for that number with its key (`scripts/cloud-hook.mjs`), and the Worker gets the picture from the homeserver and passes it through.
+A picture reaches the session if `@Claude …` is its caption, if a message with `@Claude` answers it, if it's the first message of the thread, or if it's sent in the thread while the session is there. It needs no words then. The database keeps only its Matrix address, under a number. The session asks the Worker for that number with its key (`scripts/cloud-hook.mjs`), and the Worker gets the picture from the homeserver and passes it through.
 
-- achat puts the caption under the last of several pictures, and each is a message of its own. So with `@Claude …` as the caption, only the last one goes along. Send the others in the thread.
+- **Several with one caption** all go along. achat sends each as a message of its own, with the caption under the last and what they answer in the first. So Claude also takes the pictures without a caption that the same person sent right before, with at most five minutes between two and nothing else of theirs in between, and says how many it has. One that's missing can be sent in the thread. Pictures sent in the room after the request, or before one without a picture, don't go along.
+- **A picture sent as a file** goes along too, if it says that it's one of the kinds below. For other files, and videos, Claude says that whoever builds the change won't see them.
 - What's written in a picture isn't checked by anything, so a change that a picture led to always waits for a ✅, like one with somebody else's words.
 - PNG, JPEG, GIF and WebP. If the session can't open one, it says so.
 - The session runs that script from the repository. Only pictures sent in the thread while it's at work need the machine's own copy, which can be two days old: with one from before pictures, the session hears just “(a picture)”.

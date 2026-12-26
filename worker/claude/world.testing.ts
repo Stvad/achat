@@ -109,6 +109,12 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       // Whatever `filter` says, so that nothing relies on it.
       return json({chunk: all.slice(start, end), ...(end < all.length && {end: `t${end}`})})
     }
+    const [, around, limit] = /\/context\/([^?]+)\?.*limit=(\d+)/.exec(path) ?? []
+    if (around) {
+      const all = [...events].map(([id, event]) => ({...event, event_id: id})).reverse()
+      const at = all.findIndex(({event_id: id}) => id === around)
+      return json({events_before: all.slice(at + 1, at + 1 + Math.floor(Number(limit) / 2))}) // whatever `filter` says, as above
+    }
     if (path === `client/v3/rooms/${ROOM}/members?membership=join`) return json({chunk: [...world.invited.keys()].map(person => ({
       type: 'm.room.member', state_key: person, sender: person, origin_server_ts: world.joinedAt, content: {membership: 'join'}, unsigned: {replaces_state: `$invite-${person}`},
     }))})

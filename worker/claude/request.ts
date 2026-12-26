@@ -106,9 +106,11 @@ export const seenText = (content: Fields, claude: string): string | null => {
 const MXC = /^mxc:\/\/[a-z0-9][a-z0-9.:-]*\/[\w-]+$/i // nothing that could lead to another address
 /** Stands for the words of a message that has none. */
 export const WORDLESS = '(a picture)'
+/** What a session can look at. */
+const VIEWABLE = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** Where a message's picture is, or null if it has none that we can get. */
-export const pictureOf = ({msgtype, url}: Fields): string | null =>
-  msgtype === 'm.image' && typeof url === 'string' && MXC.test(url) ? url : null
+export const pictureOf = ({msgtype, url, info}: Fields): string | null =>
+  (msgtype === 'm.image' || (msgtype === 'm.file' && VIEWABLE.includes(String(fields(info).mimetype)))) && typeof url === 'string' && MXC.test(url) ? url : null
 
 export interface Request {
   /** Null if we can't be sure that people see the same. */
@@ -123,18 +125,26 @@ export interface Request {
   refersTo: string[]
 }
 
+const REQUESTS = ['m.text', 'm.image', 'm.file', 'm.video', 'm.audio']
+
+/** The message that this one answers, if it was written as an answer. */
+export const answeredBy = (content: Fields): string | null => {
+  const {rel_type: relation, is_falling_back: isFallback, 'm.in_reply_to': answered} = fields(content['m.relates_to'])
+  const {event_id: id} = fields(answered)
+  return typeof id === 'string' && !(relation === 'm.thread' && isFallback === true) ? id : null
+}
+
 /** Of a voice message, only `withFirstWords` tells whether its words count. */
 export const parseRequest = ({id, type, content}: MatrixEvent, claude: string): Request | null => {
-  const {rel_type: relation, event_id: related, is_falling_back: isFallback, 'm.in_reply_to': answered} = fields(content['m.relates_to'])
-  if (type !== 'm.room.message' || !(content.msgtype === 'm.text' || content.msgtype === 'm.image' || content.msgtype === 'm.audio')) return null
+  const {rel_type: relation, event_id: related} = fields(content['m.relates_to'])
+  if (type !== 'm.room.message' || !REQUESTS.includes(content.msgtype as string)) return null
   // An edit is a message of its own, so a corrected typo would ask again. And a message that relates
   // to another in any way but a thread can't have a thread to answer in.
   if (relation !== undefined && relation !== 'm.thread') return null
   const root = relation === 'm.thread' && typeof related === 'string' ? related : null
   const addressed = addresses(content, claude)
   if (!addressed && !root) return null
-  const {event_id: answeredId} = fields(answered)
-  const reply = typeof answeredId === 'string' && !(root && isFallback === true) ? answeredId : null
+  const reply = answeredBy(content)
   return {
     text: seenText(content, claude),
     thread: root ?? id,
