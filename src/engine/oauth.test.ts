@@ -46,3 +46,14 @@ it('signs in with a code that only this browser can redeem', async () => {
 
   await expect(completeOAuth({state: asked.state, code: 'one-time'})).rejects.toThrow('expired')
 })
+
+it('fails in words when the server doesn’t say who signed in, instead of making someone up', async () => {
+  const signIn = async (who: object, token: object = {access_token: 'access'}) => {
+    localStorage.setItem('achat.oauth-pending', JSON.stringify({state: 's', homeserver: 'https://hs.example', tokenEndpoint: 'https://auth.example/token', clientId: 'c', deviceId: 'MINE', verifier: 'v'}))
+    vi.stubGlobal('fetch', async (url: string) => Response.json(url.endsWith('/token') ? token : who))
+    return completeOAuth({state: 's', code: 'c'})
+  }
+  await expect(signIn({})).rejects.toThrow('didn’t say who you are')
+  await expect(signIn({}, [])).rejects.toThrow('sent no token')
+  expect(await signIn({user_id: '@me:example.org', device_id: null})).toMatchObject({user_id: '@me:example.org', device_id: 'MINE'})
+})
