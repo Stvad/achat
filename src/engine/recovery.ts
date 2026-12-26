@@ -1,7 +1,7 @@
 import {EngineError, type Engine} from './engine'
 import type {EncryptionStatusView, IdentityResetStep, SessionInfo} from './generated/protocol'
 import {fitsDescription} from './recoveryKey'
-import {forgetUnsavedKey, noteUnsavedKey} from './unsavedKey'
+import {forgetUnsavedKey, isKeyUnsaved, noteUnsavedKey} from './unsavedKey'
 
 /** Whose keys these are, on this device. */
 export interface Me {
@@ -56,15 +56,52 @@ const REFUSALS: Partial<Record<string, string>> = {
   key_storage_out_of_sync: 'The key is right, but the account’s stored keys are incomplete. Element can repair them.',
 }
 
-/** Verifies this device and connects the key backup, given a recovery key or passphrase. */
-export const unlockWithRecoveryKey = async (engine: Engine, key: string): Promise<void> => {
+/** How the account's key backup stands to a recovery key that is right otherwise. */
+export type Backup =
+  | 'opened'
+  /** There is one, but this key doesn't open it. It may hold the only copy of some keys. */
+  | 'closed'
+  /** The account has none. */
+  | 'none'
+  /** The key opens it, but another app turned it off for the whole account. */
+  | 'off'
+
+const recover = async ({rpc}: Engine, key: string, isWanted: boolean): Promise<Backup> => {
   try {
-    await engine.rpc.encryption.recoverIdentity({recovery_key: key.trim()})
+    await rpc.encryption.recoverIdentity({recovery_key: key.trim(), turn_on_backup: isWanted})
   } catch (error) {
     const refusal = error instanceof EngineError && REFUSALS[error.code]
     throw refusal ? new Error(refusal, {cause: error}) : error
   }
+  const {cloud_keys: inBackup, can_restore: opens} = await rpc.encryption.keyBackupStatus()
+  if (!opens) return inBackup === null ? 'none' : 'closed'
   forgetUnsavedKey() // they have one that works
+  return await isTurnedOff(rpc) ? 'off' : 'opened'
+}
+
+/** The account's own wish, which the engine heeds a moment after it opened the backup. */
+const isTurnedOff = async ({account}: Engine['rpc']): Promise<boolean> => {
+  const wish = await account.data({event_type: 'm.key_backup'})
+  if (wish !== null) return dig(wish, 'enabled') === false
+  return dig(await account.data({event_type: 'm.org.matrix.custom.backup_disabled'}), 'disabled') === true
+}
+
+/** Verifies this device and connects the key backup, given a recovery key or passphrase. Changes nothing
+ *  about the backup: if that isn't `opened`, only the person can decide on a new one. */
+export const unlockWithRecoveryKey = ({engine}: Me, key: string): Promise<Backup> => recover(engine, key, false)
+
+/** Turns the backup on. If this recovery key doesn't open it, that takes a new one. The server keeps
+ *  the old one, but nothing uses it any more. */
+export const turnOnBackup = async ({engine, session}: Me, key: string): Promise<void> => {
+  const wasUnsaved = isKeyUnsaved(session.user_id)
+  noteUnsavedKey(session.user_id) // if it stops half-way, this key may not open the new backup
+  try {
+    if (await recover(engine, key, true) !== 'opened') throw new Error('The backup isn’t on yet. Try again in a moment.')
+  } catch (error) {
+    const isAsBefore = await engine.rpc.encryption.keyBackupStatus().then(({can_restore: opens}) => !opens, () => false)
+    if (isAsBefore && !wasUnsaved) forgetUnsavedKey()
+    throw error
+  }
 }
 
 const ANSWER_MS = 30_000
@@ -109,15 +146,11 @@ const readAccount = async (me: Me) => {
     /** Nothing the account has is missing on this device. */
     isAllHere: holdsIdentity && (!hasBackup || backup.can_restore),
     holdsEverything: holdsIdentity && backup.can_restore,
-    /** The engine still counts on a backup that another device deleted. */
-    missedBackupEnd: !hasBackup && status.backup_unlocked,
   }
 }
-type Account = Awaited<ReturnType<typeof readAccount>>
 
 const HAS_KEYS = 'Your account already has encryption keys, perhaps made on another device just now. Nothing was changed.'
 const NOT_ALL_HERE = 'This device doesn’t have all of your account’s keys, so it can’t make a new recovery key. Nothing was changed.'
-const REOPEN = 'Another app turned off your account’s backup. Close achat and open it again, then try once more.'
 const DOESNT_WORK = 'This key doesn’t open your account. Another of your devices may have made a newer one. Use that, or go back and make another here.'
 
 const makeKey = ({session}: Me, make: () => Promise<string>): Promise<string> => {
@@ -134,21 +167,15 @@ const createKeys = async ({rpc}: Engine): Promise<string> => {
 }
 
 /** Keeps the identity and the backup, or makes a backup if there's none. Only an earlier recovery key stops working. */
-const makeKeyForWhatIsHere = async (me: Me, {missedBackupEnd}: Account): Promise<string> => {
-  if (missedBackupEnd) {
-    // Then the engine lets go of it at its next start. Making a new one turns this back on.
-    await me.engine.rpc.account.setData({event_type: 'm.key_backup', content: {enabled: false}})
-    throw new Error(REOPEN)
-  }
-  return makeKey(me, () => me.engine.rpc.encryption.enableRecovery({resume_backup: true}))
-}
+const makeKeyForWhatIsHere = (me: Me): Promise<string> =>
+  makeKey(me, () => me.engine.rpc.encryption.enableRecovery({resume_backup: true}))
 
 /** For an account without keys, or to finish what was begun on this device. Resolves to the recovery
  *  key, which can't be had again. Never replaces anything. */
 export const createRecoveryKey = async (me: Me): Promise<string> => {
   const account = await readAccount(me)
   if (account.hasNothing) return makeKey(me, () => createKeys(me.engine))
-  if (account.isAllHere && !account.hasRecoveryKey) return makeKeyForWhatIsHere(me, account)
+  if (account.isAllHere && !account.hasRecoveryKey) return makeKeyForWhatIsHere(me)
   throw new Error(HAS_KEYS)
 }
 
@@ -157,7 +184,7 @@ export const replaceRecoveryKey = async (me: Me): Promise<string> => {
   const account = await readAccount(me)
   // The engine would also do it with keys missing or outdated, and the new key would open nothing.
   if (!account.isAllHere) throw new Error(NOT_ALL_HERE)
-  return makeKeyForWhatIsHere(me, account)
+  return makeKeyForWhatIsHere(me)
 }
 
 /** What a recovery key has to open. The last is the engine's own, and encrypts the reminders. */
@@ -179,7 +206,7 @@ export const confirmKeySaved = async (me: Me, key: string): Promise<void> => {
 export const startOver = async (me: Me): Promise<IdentityResetStep> => {
   const {encryption} = me.engine.rpc
   const account = await readAccount(me)
-  if (account.isAllHere) return {step: 'done', recovery_key: await makeKeyForWhatIsHere(me, account)}
+  if (account.isAllHere) return {step: 'done', recovery_key: await makeKeyForWhatIsHere(me)}
   noteUnsavedKey(me.session.user_id)
   const outcome = await encryption.resetIdentity()
   if (outcome.step === 'approve' && !outcome.url.startsWith('https://')) {

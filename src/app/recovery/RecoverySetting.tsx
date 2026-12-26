@@ -17,7 +17,7 @@ const SAYS: Record<RecoveryState, [text: string, action: string]> = {
 const ReminderKey = ({me}: {me: Me}) => {
   const [open, setOpen] = useState(false)
   if (!useLacksReminderKey(me)) return null
-  if (open) return <UnlockForm engine={me.engine} className="recovery-form" />
+  if (open) return <UnlockForm me={me} className="recovery-form" />
   return (
     <>
       <p>For reminders, this device needs your recovery key once.</p>

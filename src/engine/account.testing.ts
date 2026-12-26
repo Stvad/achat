@@ -32,16 +32,20 @@ export class Account {
   private readonly descriptions: Record<string, object> = {}
   private readonly ids: Record<string, string> = {}
   private readonly devices: {signedBy: Keys | null; ask: <T>(call: string, act: () => T) => Promise<T>}[] = []
-  /** The account's own mark that its backup is off. */
-  backupOff = false
   /** Someone approved a replacement a moment ago, so the server asks nothing. */
   replaceable = false
+  /** Another app turned the backup off, for the whole account. */
+  isBackupOff = false
+  /** Keys of backups that the account uses no more, which the recovery key still opens. */
+  readonly keptAside = new Set<Keys>()
   private made = 0
 
   opens(text: string) {
+    return this.opensIdentity(text) && !!this.backup && this.secrets.backup[this.ids[text]] === this.backup
+  }
+  private opensIdentity(text: string) {
     const id = this.ids[text]
     return id !== undefined && id === this.current && !!this.identity && this.secrets.identity[id] === this.identity
-      && !!this.backup && this.secrets.backup[id] === this.backup
   }
 
   /** Another app sets all of it up, or replaces it. Resolves to its recovery key. */
@@ -91,7 +95,7 @@ export class Account {
       if (!here.backup) {
         if (await ask('look for a backup', () => this.backup)) throw new EngineError('enable', '{"code":"backup_exists"}')
         const backup = {}
-        await ask('create the backup', () => { this.backup = backup; this.backupOff = false })
+        await ask('create the backup', () => { this.backup = backup })
         here.backup = backup
       }
       const {text, id, description} = recoveryKeys[++this.made]
@@ -115,7 +119,10 @@ export class Account {
       return true
     }
     const encryption = {
-      keyBackupStatus: () => ask('see backup', () => ({cloud_keys: this.backup ? 0 : null, can_restore: this.backup !== null && this.backup === here.backup})),
+      keyBackupStatus: () => ask('see backup', () => {
+        if (here.backup !== this.backup) here.backup = null
+        return {cloud_keys: this.backup ? 0 : null, can_restore: here.backup !== null}
+      }),
       status: async () => ({verification: here.identity ? 'verified' : 'unverified', cross_signing_ready: here.identity !== null, backup_unlocked: here.backup !== null}),
       resetIdentity: async () => {
         if (await replace(false)) return {step: 'done', recovery_key: await enable()}
@@ -134,25 +141,36 @@ export class Account {
         if (JSON.stringify(how) !== '{"resume_backup":true}') throw new Error('That could delete a backup, or leave one turned off')
         return enable()
       },
-      recoverIdentity: async ({recovery_key: key}: {recovery_key: string}) => {
-        if (!this.opens(key)) throw new EngineError('recover', '{"code":"denied"}')
-        ;[here.identity, here.backup, known.signedBy] = [this.identity, this.backup, this.identity]
+      recoverIdentity: async ({recovery_key: key, turn_on_backup: isWanted}: {recovery_key: string; turn_on_backup: boolean}) => {
+        if (!this.opensIdentity(key)) throw new EngineError('recover', '{"code":"denied"}')
+        here.identity = known.signedBy = this.identity
+        const id = this.ids[key]
+        const stored = await ask('see the backup key', () => this.secrets.backup[id])
+        if (stored && stored === this.backup) {
+          here.backup = stored
+          if (isWanted) this.isBackupOff = false
+          return
+        }
+        if (here.backup !== this.backup) here.backup = null
+        if (!here.backup && !isWanted) return
+        if (stored) await ask('keep the old backup key', () => { this.keptAside.add(stored) })
+        if (!here.backup) {
+          const backup = {}
+          await ask('create the backup', () => { this.backup = backup })
+          here.backup = backup
+        }
+        await storeSecret('backup', id)
       },
     }
     const secret = (kind: 'identity' | 'backup') => ({encrypted: Object.fromEntries(Object.keys(this.secrets[kind]).map(id => [id, {}]))})
     const data = ({event_type: type}: {event_type: string}) => ask(type === 'm.secret_storage.default_key' ? 'see recovery key' : 'see secrets', () => {
       if (type === 'm.secret_storage.default_key') return this.current ? {key: this.current} : this.made ? {} : null
+      if (type === 'm.key_backup') return {enabled: !this.isBackupOff}
       if (type.startsWith('m.secret_storage.key.')) return this.descriptions[type.slice('m.secret_storage.key.'.length)] ?? null
       return secret(type === 'm.megolm_backup.v1' ? 'backup' : 'identity')
     })
-    const setData = ({event_type: type, content}: {event_type: string; content: {enabled?: boolean}}) =>
-      ask('set the mark', () => { if (type === 'm.key_backup') this.backupOff = content.enabled === false })
-    const engine = {rpc: {encryption, account: {data, setData}, session: {accessToken: async () => String(n)}}} as unknown as Engine
+    const engine = {rpc: {encryption, account: {data}, session: {accessToken: async () => String(n)}}} as unknown as Engine
     const session = {account_id: 'a', user_id: '@me:x', device_id: `D${n}`, homeserver: 'https://x', needs_reauth: false}
-    return {
-      calls, me: {engine, session} satisfies Me,
-      /** The app starts again. Its engine asks for the mark, but not whether the backup is still there. */
-      restart: () => { if (this.backupOff) here.backup = null },
-    }
+    return {calls, me: {engine, session} satisfies Me}
   }
 }
