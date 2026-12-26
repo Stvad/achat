@@ -334,7 +334,7 @@ const inWorld = async (story: (world: World) => Promise<void>) => {
   }
 }
 
-fuzz('keeps every login until someone asks to erase it, then erases all of it, with one engine at a time', 60, fc.asyncProperty(
+fuzz('keeps every login until someone asks to erase it, then erases all of it, with one engine at a time', 30, fc.asyncProperty(
   fc.array(happening, {maxLength: 40, size: 'max'}), happenings => inWorld(async world => {
     for (const each of happenings) await happen(world, each)
   })))

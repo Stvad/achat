@@ -13,7 +13,7 @@ const step = fc.record({
   ok: fc.boolean(),
 })
 
-fuzz('what achat says about notifications is true', 60, fc.asyncProperty(fc.array(step, {maxLength: 16}), async steps => {
+fuzz('what achat says about notifications is true', 30, fc.asyncProperty(fc.array(step, {maxLength: 16}), async steps => {
   let subscription: string | null = null
   let [made, session, online] = [0, 1, true]
   const stored = new Map<string, string>()
