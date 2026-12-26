@@ -42,3 +42,13 @@ it('says in which conversations somebody is, and leads to one with only them', a
   expect(await search('ann'), 'a chat with only them is named after them already').toEqual([['Ann', '@Ann:x', 'Dinner club', 'Private chat']])
   expect(await search('nobody')).toEqual([])
 })
+
+it('leaves somebody alone who has gone elsewhere before the chat was there', async () => {
+  let answer: (roomId: string) => void
+  direct.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+  await search('kim')
+  await act(async () => page.querySelector('button')!.click())
+  location.hash = '#/elsewhere'
+  await act(async () => answer!('!late'))
+  expect(location.hash).toBe('#/elsewhere')
+})

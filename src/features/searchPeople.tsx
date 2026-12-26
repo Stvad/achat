@@ -1,10 +1,12 @@
-import {useEffect, useMemo, useState} from 'react'
+import {useEffect, useState} from 'react'
 import {useChat, useChatData} from '@/app/context'
 import {searchSectionsFacet} from '@/app/extensionPoints'
 import {Picture} from '@/app/Picture'
 import {roomHref} from '@/app/route'
 import type {Acquaintance} from '@/chat/api'
+import {openDirect} from './openDirect'
 import {useAttempt} from './useAttempt'
+import './PersonSearch.css'
 import './searchPeople.css'
 
 const SHOWN = 5
@@ -13,7 +15,6 @@ const Found = ({person}: {person: Acquaintance}) => {
   const chat = useChat()
   const {busy, error, attempt} = useAttempt()
   const rooms = useChatData(c => person.roomIds.flatMap(id => c.room(id) ?? []), [person])
-  const write = () => attempt(async () => { location.hash = roomHref(await chat.joining.direct(person.id)) })
   return (
     <li>
       <Picture id={person.id} name={person.name} picture={person.picture} shape="person" />
@@ -21,7 +22,7 @@ const Found = ({person}: {person: Acquaintance}) => {
       <small className="quiet">{person.id}</small>
       <span className="places">
         {rooms.map(({id, name, personId}) => personId !== person.id && <a key={id} className="chip" href={roomHref(id)}>{name}</a>)}
-        <button className="chip" disabled={busy} onClick={() => void write()}>{busy ? 'Opening…' : 'Private chat'}</button>
+        <button className="chip" disabled={busy} onClick={() => void attempt(() => openDirect(chat, person.id))}>{busy ? 'Opening…' : 'Private chat'}</button>
       </span>
       {error && <p className="error" role="alert">{error}</p>}
     </li>
@@ -38,12 +39,12 @@ const People = ({query}: {query: string}) => {
     chat.people.met().then(people => !gone && setMet(people), e => console.warn('The people in your groups aren’t known', e))
     return () => { gone = true }
   }, [chat])
-  const found = useMemo(() => met.filter(({name}) => name.toLowerCase().includes(query.toLowerCase())).slice(0, SHOWN), [met, query])
+  const found = met.filter(({name}) => name.toLowerCase().includes(query.toLowerCase())).slice(0, SHOWN)
   if (!found.length) return null
   return (
     <section className="found-people" aria-label="People">
       <h3>People</h3>
-      <ul>{found.map(person => <Found key={person.id} person={person} />)}</ul>
+      <ul className="people">{found.map(person => <Found key={person.id} person={person} />)}</ul>
     </section>
   )
 }

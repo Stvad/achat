@@ -39,8 +39,8 @@ export const SaveKey = ({me, recoveryKey, onSaved}: {me: Me; recoveryKey: string
     setNext('Copied. Now paste it somewhere safe.')
   })
   const download = keep(async () => {
-    const how = await save(new Blob([fileText(userId, recoveryKey)], {type: 'text/plain'}), FILE)
-    if (how === 'downloaded') setNext(`“${FILE}” is in your downloads. If this device gets lost, so does that, so keep a copy somewhere else.`)
+    if (await save(new Blob([fileText(userId, recoveryKey)], {type: 'text/plain'}), FILE))
+      setNext(`“${FILE}” is in your downloads. If this device gets lost, so does that, so keep a copy somewhere else.`)
   })
   const check = (event: FormEvent) => {
     event.preventDefault()

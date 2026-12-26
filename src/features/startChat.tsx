@@ -54,6 +54,7 @@ const NewGroup = () => {
   const [begun, keep] = useKept('new-group', '', isBegun)
   const group = begun ?? NO_GROUP
   const {name, people, encrypted} = group
+  const withWhom = !people.length ? '' : people.length === 1 ? ` with ${people[0].name}` : ` with ${people.length} people`
   const setPeople = (now: readonly Person[]) => keep({...group, people: now})
   return (
     <form className="new-group" onSubmit={event => {
@@ -80,7 +81,7 @@ const NewGroup = () => {
         <label className="switch"><input type="checkbox" checked={encrypted} onChange={e => keep({...group, encrypted: e.target.checked})} />
           <span>Encrypted{!encrypted && <small className="error"> The servers can read what’s written here.</small>}</span></label>
         <Problem text={error} />
-        <button className="primary" disabled={busy || !name.trim()}>{busy ? 'Creating…' : people.length ? `Create group with ${people.length === 1 ? people[0].name : `${people.length} people`}` : 'Create group'}</button>
+        <button className="primary" disabled={busy || !name.trim()}>{busy ? 'Creating…' : `Create group${withWhom}`}</button>
       </div>
     </form>
   )
