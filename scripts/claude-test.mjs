@@ -3,8 +3,12 @@
 // database under `wrangler dev`, and stand-ins for GitHub and Anthropic. The cases are in
 // worker/claude/claude.test.ts; this shows that the pieces fit the real servers.
 import assert from 'node:assert/strict'
+import {spawn} from 'node:child_process'
 import {createHmac, createVerify, generateKeyPairSync} from 'node:crypto'
+import {mkdtempSync, rmSync} from 'node:fs'
 import {createServer} from 'node:http'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {createVapidKey} from '../worker/webpush.ts'
 import {client, connect, signIn} from './claude-setup.mjs'
 import {installApp, registerApp} from './github-app.mjs'
@@ -131,6 +135,33 @@ const run = async () => {
   await hears('For now I can only build', await write(friend, '@Claude make it pink'))
   assert.equal(fires.length, 1)
   step('a friend gets a friendly no')
+
+  // The hook as it runs in the cloud session, which has the brief in its first prompt.
+  const state = mkdtempSync(join(tmpdir(), 'achat-session-'))
+  cleanups.push(() => rmSync(state, {recursive: true, force: true}))
+  const inSession = (args, input = {}) => new Promise(done => {
+    const child = spawn('node', ['scripts/cloud-hook.mjs', ...args], {env: {...process.env, ACHAT_URL: worker.url, ACHAT_STATE: state, ACHAT_PAUSE_MS: '100'}})
+    let answer = ''
+    child.stdout.on('data', chunk => (answer += chunk))
+    child.on('close', () => done(answer))
+    child.stdin.end(JSON.stringify(input))
+  })
+  const lookUp = id => matrix(owner, 'GET', `${inRoom}/event/${encodeURIComponent(id)}`)
+  const inThread = {'m.relates_to': {rel_type: 'm.thread', event_id: asked, is_falling_back: true, 'm.in_reply_to': {event_id: asked}}}
+  await inSession([], {hook_event_name: 'UserPromptSubmit', prompt: `<routine-fire-payload>\n${JSON.stringify(brief, null, 2)}\n</routine-fire-payload>`})
+  await inSession(['step', 'Reading how dates are shown'])
+  const {event_id: first} = await hears('https://claude.ai/code/session_1', asked)
+  await until('the step to show', async () => (await lookUp(first)).unsigned['m.relations']?.['m.replace']?.content['m.new_content'].body.endsWith('▸ Reading how dates are shown'))
+  const addition = await write(owner, 'in bold, please', inThread)
+  await until('the session to get it', async () => (await inSession([], {hook_event_name: 'PostToolUse'})).includes('in bold, please'))
+  await until('a 👀 on it', async () => (await matrix(owner, 'GET', `${inRoom}/messages?dir=b&limit=100`)).chunk
+    .some(({sender, type, content}) => sender === claude && type === 'm.reaction' && content['m.relates_to'].event_id === addition && content['m.relates_to'].key === '👀'))
+  const waiting = inSession([], {hook_event_name: 'Stop', last_assistant_message: 'Short or long names?', background_tasks: []})
+  await hears('Short or long names?', asked)
+  await write(owner, 'short', inThread)
+  assert.match(await waiting, /"decision":"block".*short/)
+  assert.equal(fires.length, 1)
+  step('what’s written in the thread reaches the session at work, and what it does and asks shows there')
 
   const webhook = async (event, payload) => {
     const body = JSON.stringify(payload)

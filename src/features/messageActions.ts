@@ -2,7 +2,7 @@ import {messageActionsFacet, type MessageAction} from '@/app/extensionPoints'
 import type {Message, OutgoingText} from '@/chat/api'
 import {mentionsOf} from './text/Formatted'
 
-const WRITTEN = ['m.text', 'm.notice', 'm.emote', 'm.location']
+const WRITTEN = ['m.text', 'm.notice', 'm.emote']
 const textOf = ({kind, body, caption}: Message) => caption ?? (WRITTEN.includes(kind) ? body : '')
 
 /** Puts what a message says in the text box, to change it. Asks first if that would lose something. */

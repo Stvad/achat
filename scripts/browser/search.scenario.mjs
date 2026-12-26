@@ -105,18 +105,10 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   const filesWith = word => page.evaluate(async wanted => {
     const root = await navigator.storage.getDirectory?.().catch(() => null)
     const texts = []
-    const textOf = async entry => {
-      for (let tries = 0; tries < 100; tries++) {
-        const file = await entry.getFile().catch(() => null) // deleted meanwhile
-        const text = file ? await file.text().catch(() => null) : '' // null if written to meanwhile
-        if (text !== null) return text
-      }
-      throw new Error(`${entry.name} can’t be read`)
-    }
     const read = async folder => {
       for await (const entry of folder.values()) {
         if (entry.kind === 'directory') await read(entry)
-        else texts.push(await textOf(entry))
+        else texts.push(await entry.getFile().then(file => file.text(), () => ''))
       }
     }
     if (root) await read(root)
@@ -145,7 +137,8 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   await page.goto(`${app}/#/`)
   await signIn()
   await unlock()
-  await until('a new index', () => filesWith('paddle'), 30_000)
+  // A file that is written to while it's being read can't be read.
+  await until('a new index', () => filesWith('paddle').catch(() => 0), 30_000)
   page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', {name: 'Sign out'}).click()
   await page.getByLabel('Server').waitFor()

@@ -44,6 +44,8 @@ jobs:
     if: github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      release: ${{ steps.release.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -57,7 +59,8 @@ jobs:
       - run: pnpm release
         env:
           GH_TOKEN: ${{ github.token }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - id: release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release
           path: |
@@ -93,7 +96,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: release
+          artifact-ids: ${{ needs.build.outputs.release }} # that very one, whatever else has its name
           path: release # and not over the files here, which run beside the key
       # The first line, because GitHub obeys commands in a log wherever they are in a line, and Wrangler
       # prints the names of files.

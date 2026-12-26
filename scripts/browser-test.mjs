@@ -12,7 +12,6 @@ import {runCrowd} from './crowd.mjs'
 import {startHomeserver} from './homeserver.mjs'
 import {setUp} from './browser/fixture.mjs'
 
-const LIMIT_S = process.env.CI ? 480 : 240
 const {values: {only, part, shots}, positionals} = parseArgs({allowPositionals: true, options: {
   only: {type: 'string', multiple: true}, part: {type: 'string', default: '1/1'}, shots: {type: 'string'},
 }})
@@ -56,10 +55,13 @@ const stop = async () => {
   await Promise.all([...browsers].map(browser => browser.close()))
   await Promise.allSettled(homeservers.map(async ({started}) => (await started).stop()))
 }
-setTimeout(() => {
-  console.log(`browser-test: FAIL (took over ${LIMIT_S}s)`)
-  void stop().finally(() => process.exit(1))
-}, LIMIT_S * 1000).unref()
+// For each scenario and not for all, or it would have to grow with every new one.
+const LIMIT_S = 240
+const inTime = async work => {
+  let timer
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`It took over ${LIMIT_S}s.`)), LIMIT_S * 1000) })
+  return Promise.race([work, late]).finally(() => clearTimeout(timer))
+}
 
 const attempt = async ({browserName, scenario}, homeserver) => {
   const started = performance.now()
@@ -69,7 +71,7 @@ const attempt = async ({browserName, scenario}, homeserver) => {
   const world = await setUp({browser, browserName, scenario, homeserver: homeserver.url, shots,
     prepare: context => prepare?.(context, {browserName})})
   try {
-    await run(world)
+    await inTime(run(world))
     assert.deepEqual(world.problems, [])
     console.log(`browser-test: ${browserName} ${scenario} passed (${((performance.now() - started) / 1000).toFixed(1)}s)`)
     return true

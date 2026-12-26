@@ -13,7 +13,7 @@ const Undecryptable = () => (
   <p className="text quiet">Can’t decrypt this yet. If it’s an old message, enter your recovery key.</p>
 )
 
-const NAMES: Partial<Record<string, string>> = {poll: 'A poll', live_location: 'A live location', call_invite: 'A call'}
+const NAMES: Partial<Record<string, string>> = {poll: 'A poll', call_invite: 'A call'}
 
 const Unsupported = ({message}: {message: Message}) =>
   <p className="text quiet">{NAMES[message.body] ?? 'Something'} achat can’t show yet.</p>
