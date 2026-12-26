@@ -105,7 +105,7 @@ fuzz('gives a session the words as they are, with nothing that could end the blo
   expect(world.rawBriefs[0]).not.toContain('<')
 })))
 
-const anything = fc.anything({withNullPrototype: false})
+const anything = fc.anything()
 const relation = fc.record({
   rel_type: fc.oneof(fc.constantFrom('m.thread', 'm.replace', 'm.annotation'), anything), event_id: fc.oneof(fc.constant('$other'), anything), key: fc.oneof(fc.constantFrom('✅', '✅\uFE0F', '❌'), anything),
   is_falling_back: fc.oneof(fc.boolean(), anything), 'm.in_reply_to': fc.oneof(fc.record({event_id: fc.oneof(fc.constant('$answered'), anything)}), anything),

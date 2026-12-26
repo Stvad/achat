@@ -124,10 +124,6 @@ export class Browser {
     this.current = null
   }
 
-  private canRun({runner}: Task) {
-    return !runner || (!runner.ended && !runner.page.ended && !runner.page.frozen)
-  }
-
   /** Whether `page` has heard everything that was said to it. */
   isUpToDate(page: Page): boolean {
     return !this.tasks.some(task => task.prompt && task.runner?.page === page)
@@ -136,7 +132,7 @@ export class Browser {
   /** Does one of the things that can happen next, letting time pass if that's all there is. False if nothing can. */
   async step(pick: number): Promise<boolean> {
     this.tasks = this.tasks.filter(({runner}) => !runner || (!runner.ended && !runner.page.ended))
-    const possible = this.tasks.filter(task => this.canRun(task))
+    const possible = this.tasks.filter(({runner}) => !runner?.page.frozen)
     // Each runner hears what was said to it in order.
     const prompt = possible.filter((task, i) => task.prompt && !possible.slice(0, i).some(earlier => earlier.prompt && earlier.runner === task.runner))
     const timers = possible.filter(({at}) => at !== undefined).sort((a, b) => a.at! - b.at!)

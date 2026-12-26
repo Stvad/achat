@@ -97,10 +97,9 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
       })
 
       const chat = createEngineChat(engine, {userId: ME, deviceId: 'D'})
-      let heard: {rooms: unknown; a: unknown} | null = null
       const look = () => ({rooms: chat.rooms(), a: chat.messages('a')})
       chat.messages('b')
-      heard = look()
+      let heard = look()
       chat.subscribe(() => { heard = look() })
 
       for (const each of steps) {
@@ -126,7 +125,7 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
       }
       expect(look()).toEqual(expected)
       expect(heard).toEqual(expected)
-      for (const {id} of expected.rooms) expect(chat.room(id)).toEqual(expected.rooms.find(one => one.id === id))
+      for (const one of expected.rooms) expect(chat.room(one.id)).toEqual(one)
       chat.dispose()
     } finally {
       vi.useRealTimers()

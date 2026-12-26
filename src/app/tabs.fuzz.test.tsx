@@ -249,12 +249,12 @@ class FakeEngine implements Runner {
   }
 }
 
-const KINDS = ['step', 'go', 'click', 'visit', 'freezeWhileSigningOut', 'open', 'close', 'freeze', 'wake', 'renew', 'signOutByServer', 'crash', 'failure'] as const
-const WEIGHTS: Record<typeof KINDS[number], number> = {
+const WEIGHTS = {
   step: 12, go: 6, click: 6, visit: 10, freezeWhileSigningOut: 6, open: 3, close: 1, freeze: 3, wake: 8, renew: 3, signOutByServer: 1, crash: 1, failure: 3,
 }
+type Kind = keyof typeof WEIGHTS
 const happening = fc.record({
-  kind: fc.oneof(...KINDS.map(kind => ({weight: WEIGHTS[kind], arbitrary: fc.constant(kind)}))),
+  kind: fc.oneof(...Object.entries(WEIGHTS).map(([kind, weight]) => ({weight, arbitrary: fc.constant(kind as Kind)}))),
   pick: fc.nat(20),
 })
 
@@ -274,7 +274,7 @@ const visit = async (world: World, pick: number, patience = 80) => {
   return null
 }
 
-const happen = async (world: World, {kind, pick}: {kind: typeof KINDS[number]; pick: number}) => {
+const happen = async (world: World, {kind, pick}: {kind: Kind; pick: number}) => {
   const {browser} = world
   const [awake, frozen] = [browser.pages.filter(page => !page.frozen), browser.pages.filter(page => page.frozen)]
   const page = awake.length ? awake[pick % awake.length] : null

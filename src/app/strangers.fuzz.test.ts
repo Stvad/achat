@@ -15,15 +15,16 @@ import {hueOf, initialsOf} from './pictureText'
 // screen it's shown on.
 
 const text = fc.string({unit: 'binary', maxLength: 30})
-const anything = fc.oneof(fc.anything(), fc.double(), text, fc.constant(null), fc.constant(undefined))
+const anything = fc.oneof(fc.anything(), text)
 /** Larger than any number that is exact, too, as JSON may have it. */
 const count = fc.oneof(fc.nat(5000), fc.double(), fc.maxSafeInteger(), fc.constantFrom(0, -1, NaN, Infinity, 1e308))
 
+const [aText, aNumber] = [fc.oneof(text, anything), fc.oneof(count, anything)]
 const attachment = fc.record({
   kind: fc.constantFrom('image', 'video', 'audio', 'file', 'sticker'),
-  filename: fc.oneof(text, anything), body: anything, mime: fc.oneof(text, anything), size: fc.oneof(count, anything),
-  width: fc.oneof(count, anything), height: fc.oneof(count, anything), duration_ms: fc.oneof(count, anything), voice: fc.oneof(fc.boolean(), anything),
-  waveform: fc.oneof(fc.array(fc.oneof(count, anything), {maxLength: 20}), anything), animated: anything,
+  filename: aText, body: anything, mime: aText, size: aNumber,
+  width: aNumber, height: aNumber, duration_ms: aNumber, voice: fc.oneof(fc.boolean(), anything),
+  waveform: fc.oneof(fc.array(aNumber, {maxLength: 20}), anything), animated: anything,
   blurhash: fc.oneof(fc.string({maxLength: 40}), fc.constant('LEHV6nWB2yk8pyo0adR*.7kCMdnj'), anything),
 }, {requiredKeys: ['kind']}) as unknown as fc.Arbitrary<TimelineItemContentView>
 const progress = fc.record({status: fc.constant('sending'), progress: fc.option(fc.record({current: count, total: count}))}) as unknown as fc.Arbitrary<SendStateView>

@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
-import {fuzz} from '@/fuzz.testing'
+import {createAnswers, fuzz, mostly} from '@/fuzz.testing'
 import {createTranscriber, IDLE_MS} from './transcriber'
 
 // The model takes hundreds of megabytes. Whatever is asked, fails or is given up, there is never more
@@ -9,15 +9,14 @@ import {createTranscriber, IDLE_MS} from './transcriber'
 
 const step = fc.record({
   act: fc.constantFrom('run', 'run', 'download', 'answer', 'answer', 'answer', 'answer', 'answer', 'wait', 'idle', 'rest', 'stop'),
-  id: fc.constantFrom('a', 'b', 'c'), pick: fc.nat(10), ok: fc.integer({min: 0, max: 5}).map(n => n > 0), mayDownload: fc.boolean(), automatic: fc.boolean(),
+  id: fc.constantFrom('a', 'b', 'c'), pick: fc.nat(10), ok: mostly, mayDownload: fc.boolean(), automatic: fc.boolean(),
 })
 
 fuzz('holds one model at most, frees it, and answers everyone', 250, fc.asyncProperty(fc.array(step, {maxLength: 40}), async steps => {
   vi.useFakeTimers()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
-    const open: ((ok: boolean) => void)[] = []
-    const later = <T>(value: () => T) => new Promise<T>((resolve, reject) => open.push(ok => (ok ? resolve(value()) : reject(new Error('it failed')))))
+    const {later, answer, answerAll} = createAnswers()
     let [models, working, downloaded, loaded, stopped] = [0, 0, false, false, false]
     const transcriber = createTranscriber({
       onLoaded: now => { loaded = now },
@@ -48,7 +47,7 @@ fuzz('holds one model at most, frees it, and answers everyone', 250, fc.asyncPro
     for (const {act, id, pick, ok, mayDownload, automatic} of steps) {
       if (act === 'run') answers.push(transcriber.run(id, () => later(() => new Blob(['x'])), {mayDownload, automatic}).then(text => { expect([null, 'text']).toContain(text); heard++ }))
       else if (act === 'download') answers.push(transcriber.download().then(() => heard++))
-      else if (act === 'answer') open.splice(pick % (open.length || 1), 1)[0]?.(ok)
+      else if (act === 'answer') answer(pick, ok)
       else if (act === 'wait') await vi.advanceTimersByTimeAsync(pick * 1000)
       else if (act === 'idle') await vi.advanceTimersByTimeAsync(IDLE_MS)
       else if (act === 'rest') transcriber.rest()
@@ -60,10 +59,7 @@ fuzz('holds one model at most, frees it, and answers everyone', 250, fc.asyncPro
       expect(models).toBeLessThanOrEqual(1)
       if (models) expect(loaded).toBe(true)
     }
-    for (let i = 0; i < 300 && open.length; i++) {
-      open.shift()!(true)
-      await settle()
-    }
+    await answerAll(settle)
     await vi.advanceTimersByTimeAsync(IDLE_MS)
     expect([models, loaded, heard]).toEqual([0, false, answers.length])
     for (const id of ['a', 'b', 'c', 'model']) expect([undefined, 'failed', 'needs-download']).toContain(transcriber.of(id)?.phase)

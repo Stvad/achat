@@ -8,7 +8,7 @@ import {readApprovals} from './deploy.mjs'
 // admin on a message of Claude's counts, and nothing that others write can stop it from being read.
 
 const [CLAUDE, ADMIN, FRIEND] = ['@claude:x', '@admin:x', '@friend:x']
-const anything = fc.anything({withNullPrototype: false})
+const anything = fc.anything()
 const id = fc.constantFrom('$0', '$1', '$2', '$3')
 const relation = fc.oneof({weight: 5, arbitrary: fc.record({
   rel_type: fc.oneof({weight: 6, arbitrary: fc.constantFrom('m.annotation', 'm.annotation', 'm.replace')}, anything), event_id: fc.oneof({weight: 6, arbitrary: id}, anything),

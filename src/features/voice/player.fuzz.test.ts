@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
-import {fuzz} from '@/fuzz.testing'
+import {createAnswers, fuzz, mostly} from '@/fuzz.testing'
 import {FakeAudio} from './audio.testing'
 import {createPlayer, type Track} from './player'
 
@@ -10,7 +10,7 @@ import {createPlayer, type Track} from './player'
 const TRACKS = ['a', 'b', 'c', 'd']
 const step = fc.record({
   act: fc.constantFrom('toggle', 'toggle', 'toggle', 'answer', 'answer', 'answer', 'pause', 'stop', 'seek', 'reach', 'end', 'error', 'phonePauses', 'breaks'),
-  id: fc.constantFrom(...TRACKS), pick: fc.nat(12), ok: fc.integer({min: 0, max: 5}).map(n => n > 0),
+  id: fc.constantFrom(...TRACKS), pick: fc.nat(12), ok: mostly,
 })
 
 fuzz('shows what is heard, one at a time, and lets go of every file', 300, fc.asyncProperty(fc.array(step, {maxLength: 40}), async steps => {
@@ -26,15 +26,15 @@ fuzz('shows what is heard, one at a time, and lets go of every file', 300, fc.as
   try {
     const audio = new FakeAudio()
     const player = createPlayer(audio as unknown as HTMLAudioElement)
-    const open: ((ok: boolean) => void)[] = []
+    const {later, answer} = createAnswers()
     const track = (id: string): Track => ({
-      id, title: id, roomId: '!r:x', load: () => new Promise((resolve, reject) => open.push(ok => (ok ? resolve(new Blob([id])) : reject(new Error('it failed'))))),
+      id, title: id, roomId: '!r:x', load: () => later(() => new Blob([id])),
       next: () => { const next = TRACKS[TRACKS.indexOf(id) + 1]; return next ? track(next) : null },
     })
     const settle = () => new Promise(resolve => setImmediate(resolve))
     for (const {act, id, pick, ok} of steps) {
       if (act === 'toggle') player.toggle(track(id))
-      else if (act === 'answer') open.splice(pick % (open.length || 1), 1)[0]?.(ok)
+      else if (act === 'answer') answer(pick, ok)
       else if (act === 'pause') player.pause()
       else if (act === 'stop') player.stop()
       else if (act === 'seek') player.seek(id, pick)

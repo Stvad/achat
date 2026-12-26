@@ -29,7 +29,7 @@ const endpoint = fc.oneof(
   fc.constantFrom('https://web.push.apple.com/abc', 'https://fcm.googleapis.com/fcm/send/abc'),
   fc.tuple(fc.constantFrom('https://', 'http://', 'HTTPS:\\\\', 'https:', '//', 'ftp://', ''), fc.array(fc.oneof(host, glue, host, word), {maxLength: 5})).map(([start, rest]) => start + rest.join('')),
 )
-const anything = fc.anything({withNullPrototype: false})
+const anything = fc.anything()
 const keyText = fc.oneof({weight: 5, arbitrary: fc.constant(phone.keys.p256dh)}, fc.constant(phone.keys.auth), word, anything)
 const authText = fc.oneof({weight: 5, arbitrary: fc.constant(phone.keys.auth)}, word, anything)
 

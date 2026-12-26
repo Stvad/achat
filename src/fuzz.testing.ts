@@ -32,3 +32,22 @@ export const fuzz = <T>(name: string, cases: number, property: fc.IProperty<T> |
     } while (performance.now() < end)
   }, (budget ?? 0) + SPARE_MS)
 }
+
+/** True, but now and then false: whether something works out. */
+export const mostly = fc.integer({min: 0, max: 5}).map(n => n > 0)
+
+/** What a browser or server still has to answer, for tests that choose in which order it does. */
+export const createAnswers = () => {
+  const open: ((ok: boolean) => void)[] = []
+  return {
+    later: <T>(value: () => T) => new Promise<T>((resolve, reject) => open.push(ok => (ok ? resolve(value()) : reject(new Error('it failed'))))),
+    answer: (pick: number, ok: boolean) => open.splice(pick % (open.length || 1), 1).forEach(act => act(ok)),
+    /** All of it, and what is asked because of that. */
+    answerAll: async (settle: () => Promise<unknown>) => {
+      for (let i = 0; i < 300 && open.length; i++) {
+        open.shift()!(true)
+        await settle()
+      }
+    },
+  }
+}

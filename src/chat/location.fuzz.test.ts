@@ -9,15 +9,7 @@ import {heic, jpeg} from './photos.testing'
 
 const latin1 = (text: string) => Uint8Array.from(text, letter => letter.charCodeAt(0))
 const textOf = (bytes: Uint8Array) => Array.from(bytes, byte => String.fromCharCode(byte)).join('')
-const joined = (...parts: Uint8Array[]) => {
-  const all = new Uint8Array(parts.reduce((sum, {length}) => sum + length, 0))
-  let at = 0
-  for (const part of parts) {
-    all.set(part, at)
-    at += part.length
-  }
-  return all
-}
+const joined = (...parts: Uint8Array[]) => Uint8Array.from(parts.flatMap(part => [...part]))
 const uint32 = (value: number, little = false) => {
   const bytes = new Uint8Array(4)
   new DataView(bytes.buffer).setUint32(0, value, little)
@@ -28,7 +20,7 @@ const bytesOf = async (file: Blob) => new Uint8Array(await file.arrayBuffer())
 const clean = async (bytes: Uint8Array<ArrayBuffer>, type: string) => {
   const file = new File([bytes], 'file', {type})
   const after = await withoutLocation(file)
-  return {after, bytes: await bytesOf(after), had: await hasLocation(file)}
+  return {file, after, bytes: await bytesOf(after)}
 }
 
 /** Bytes that no part of a file which says something about a place contains by chance. */
@@ -95,6 +87,9 @@ const tiff: fc.Arbitrary<Tiff> = fc.record({
   return {bytes, places, secrets}
 })
 
+/** What stands before EXIF of this length in a JPEG. */
+const jpegHead = (length: number) => joined(Uint8Array.of(0xff, 0xe1, (length + 8) >> 8, (length + 8) & 255), latin1('Exif\0\0'))
+
 const exifPart = (name: string, before: (length: number) => Uint8Array): fc.Arbitrary<Part> => tiff.map(({bytes, places, secrets}) => {
   const head = before(bytes.length)
   return {name, bytes: joined(head, bytes), secrets, place: at => places.some(([from, to]) => at - head.length >= from && at - head.length < to)}
@@ -108,7 +103,7 @@ const textPart = (name: string, text: fc.Arbitrary<string>): fc.Arbitrary<Part> 
   text.map(secret => ({name, bytes: latin1(secret), place: () => true, secrets: [secret]}))
 
 const place = fc.oneof(
-  exifPart('EXIF in JPEG', length => joined(Uint8Array.of(0xff, 0xe1, (length + 8) >> 8, (length + 8) & 255), latin1('Exif\0\0'))),
+  exifPart('EXIF in JPEG', jpegHead),
   exifPart('EXIF in PNG', length => joined(uint32(length), latin1('eXIf'))),
   exifPart('EXIF in WebP', length => joined(latin1('EXIF'), uint32(length, true))),
   textPart('coordinates', coordinates),
@@ -126,9 +121,9 @@ const parts = fc.array(fc.oneof(place, noise().map(bytes => plain('noise', bytes
 const checkParts = async (all: Part[], type: string, wrap: (bytes: Uint8Array) => Uint8Array<ArrayBuffer>) => {
   const inside = joined(...all.map(({bytes}) => bytes))
   const before = wrap(inside)
-  const {bytes: after, after: file, had} = await clean(before, type)
+  const {file: original, bytes: after, after: file} = await clean(before, type)
   const secrets = all.flatMap(part => part.secrets)
-  expect(had).toBe(secrets.length > 0 || all.some(({name}) => name.startsWith('EXIF')))
+  expect(await hasLocation(original)).toBe(secrets.length > 0 || all.some(({name}) => name.startsWith('EXIF')))
   expect(after.length).toBe(before.length)
   const text = textOf(after)
   for (const secret of secrets) expect(text).not.toContain(secret)
@@ -175,7 +170,6 @@ fuzz('never changes the picture after EXIF, whatever the EXIF says', 150, fc.asy
   tiff, damage, fc.uint8Array({minLength: 100, maxLength: 3000}).map(bytes => bytes.map(byte => byte | 0x80)), async ({bytes}, changes, picture) => {
     const exif = bytes.slice()
     changes.forEach(({at, byte}) => { exif[Math.floor(at * exif.length)] = byte })
-    const head = joined(Uint8Array.of(0xff, 0xe1, (exif.length + 8) >> 8, (exif.length + 8) & 255), latin1('Exif\0\0'))
-    const {bytes: after} = await clean(joined(head, exif, picture), 'image/jpeg')
+    const {bytes: after} = await clean(joined(jpegHead(exif.length), exif, picture), 'image/jpeg')
     expect(after.slice(-picture.length)).toEqual(picture)
   }))
