@@ -20,6 +20,16 @@ it('leaves nothing out on GitHub', () => {
   expect(workflow).toContain('\n  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]')
 })
 
+it('lets at most two pull requests at a time use browsers, and never has another one wait', () => {
+  const [, group] = /^    concurrency:\n      group: \$\{\{ (.*) \}\}\n      queue: max\n/m.exec(jobCalled('browser'))
+  const slot = (event_name, number, part = '1/3') => new Function('github', 'matrix', 'endsWith', 'format', `return ${group}`)(
+    {event_name, run_id: number * 1000, event: {number}}, {browser: 'webkit', part}, (text, end) => String(text).endsWith(end), (text, ...values) => text.replace(/\{(\d)\}/g, (_, i) => values[i]))
+  const numbers = Array.from({length: 40}, (_, i) => 200 + i)
+  expect(new Set(numbers.map(number => slot('pull_request', number))).size).toBe(2)
+  expect(slot('pull_request', 201)).not.toBe(slot('pull_request', 201, '2/3'))
+  for (const event of ['push', 'workflow_dispatch']) expect(new Set(numbers.map(number => slot(event, number))).size).toBe(40)
+})
+
 it('checks a draft with the same commands, only without browsers, and never as a check that counts', () => {
   const steps = job => job.slice(job.indexOf('    steps:\n')).trim()
   const [, draft] = readFileSync('.github/workflows/draft.yml', 'utf8').split('\n  draft:\n')

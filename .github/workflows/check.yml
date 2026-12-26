@@ -39,6 +39,12 @@ jobs:
         part: [1/3, 2/3, 3/3]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # GitHub gives this account twenty machines at a time, and no way to say what goes first. So the browsers of pull
+    # requests get twelve at most: two run at a time, one with an odd number and one with an even one, and the others wait
+    # in order. A deploy, and a merge that's checked before it goes to main, never wait here.
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && format('pulls-{0}-{1}-{2}', matrix.browser, matrix.part, endsWith(github.event.number, '1') || endsWith(github.event.number, '3') || endsWith(github.event.number, '5') || endsWith(github.event.number, '7') || endsWith(github.event.number, '9')) || format('{0}-{1}-{2}', github.run_id, matrix.browser, matrix.part) }}
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
