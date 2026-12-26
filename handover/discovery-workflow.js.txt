@@ -1,0 +1,135 @@
+export const meta = {
+  name: 'achat-slack-parity-discovery',
+  description: 'Compare achat with Slack by situation, in the running app, and check every finding',
+  phases: [
+    {title: 'Slack', detail: 'What Slack and one-on-one messengers do, from public pages', model: 'sonnet'},
+    {title: 'Look', detail: 'Go through achat by situation, at most three stages at once'},
+    {title: 'Check', detail: 'Try to refute each finding in a fresh stage'},
+  ],
+}
+
+const {repo, notes, up, snap} = args
+
+const RESEARCH = [
+  {key: 'reading', about: `finding a conversation (sidebar, sections, quick switcher), catching up after a day away (Unreads view, Catch up on the phone, "new messages" line, mark as read, jump to first unread), what is unread and waiting for me (Activity, badges, mentions, DMs tab), reading and answering in threads (thread preview under a message, the Threads view, also send to channel, following), presence, typing, status, empty and loading states, how messages are laid out and grouped (compact and clean themes, times shown on hover, day dividers with Today and Yesterday, avatars), the message hover toolbar`},
+  {key: 'doing', about: `writing and formatting (toolbar, markdown, lists, code, paste a link onto a selection, up arrow to edit, mentions, emoji by :name:, drafts), reacting (one-tap reactions, who reacted, handy reactions), editing and deleting (undo), sharing files and pictures (paste, drag, several at once, link previews, file browser), searching (filters like from: and in:, recent searches, jumping to a result), sending later (schedule send), keeping for later (Later, reminders, pins, bookmarks), the phone app's gestures (swipe on conversations, long press menus, haptics), notification settings per conversation`},
+]
+
+const LOOKS = [
+  {key: 'finding', about: `finding a conversation in a list of twenty, invitations, what is unread and what is waiting for me, catching up after a day away (coming back to several unread conversations, the "New messages" line, mentions, moving on to the next unread one, marking as read or unread), muting, favourites`},
+  {key: 'reading', about: `reading itself: a one-on-one chat and a group chat, how dense and calm the page is, names, faces, times, days, grouping, links, pictures, long and formatted messages, emoji-only messages; who has read it, who is typing, presence; what shows while things load, when a conversation is empty, when sending is slow or fails`},
+  {key: 'threads', about: `reading and answering in threads, replying with a quote, going to a quoted or linked message and back, the list of threads, new replies; how a thread sits beside its room on a computer and over it on a phone; the page about a room or person, and what a tap on a name or face does`},
+  {key: 'writing', about: `writing and formatting, several lines, mentions, emoji, drafts, pasting; reacting, seeing who reacted; editing, deleting, copying; the menu of a message on the phone and on a computer, and how many taps or clicks the common things take`},
+  {key: 'sharing', about: `sharing pictures, files, links, a location and voice messages, and looking at them later; searching for a message or a file; sending something later or keeping it for later (reminders are built in); Settings`},
+]
+
+const FINDINGS = {
+  type: 'object', required: ['findings', 'good'],
+  properties: {
+    good: {type: 'array', items: {type: 'string'}, description: 'What already works well or better than Slack. Short.'},
+    findings: {type: 'array', items: {
+      type: 'object',
+      required: ['id', 'title', 'who', 'often', 'size', 'slack', 'achat', 'worse', 'proposal', 'steps', 'pictures', 'effort', 'point', 'files', 'taste'],
+      properties: {
+        id: {type: 'string', description: 'kebab-case, unique'},
+        title: {type: 'string', description: 'What feels worse, in under 12 plain words'},
+        who: {type: 'string', enum: ['one-on-one', 'groups', 'both'], description: 'Where it is met'},
+        often: {type: 'string', enum: ['many times a day', 'daily', 'weekly', 'rarely']},
+        size: {type: 'string', enum: ['big', 'medium', 'small'], description: 'How much fixing it helps each time'},
+        slack: {type: 'string', description: 'What Slack does, with the address of the page that says so, or "from knowing it"'},
+        elsewhere: {type: 'string', description: 'Only if another messenger does this better for one-on-one chats: which, and what'},
+        achat: {type: 'string', description: 'What achat does, as seen in the app'},
+        worse: {type: 'string', description: 'Why that feels worse, in terms of what someone is trying to do'},
+        proposal: {type: 'string', description: 'The smallest change that fixes it'},
+        steps: {type: 'string', description: 'The JavaScript for the stage that shows it'},
+        pictures: {type: 'array', items: {type: 'string'}, description: 'Paths of screenshots that show it'},
+        effort: {type: 'string', enum: ['hours', 'a day', 'days']},
+        point: {type: 'string', description: 'The extension point it would use, or what new one is needed, or "shell" and why'},
+        files: {type: 'array', items: {type: 'string'}},
+        issue: {type: 'string', description: 'The number of an open issue about it, if any'},
+        taste: {type: 'boolean', description: 'True if a reasonable person could prefer it as it is'},
+      },
+    }},
+  },
+}
+
+const VERDICTS = {
+  type: 'object', required: ['verdicts'],
+  properties: {verdicts: {type: 'array', items: {
+    type: 'object', required: ['id', 'verdict', 'why', 'pictures'],
+    properties: {
+      id: {type: 'string'},
+      verdict: {type: 'string', enum: ['confirmed', 'corrected', 'refuted', 'not checked']},
+      why: {type: 'string', description: 'What was seen in the app. For corrected: what is true instead'},
+      often: {type: 'string', enum: ['many times a day', 'daily', 'weekly', 'rarely']},
+      size: {type: 'string', enum: ['big', 'medium', 'small']},
+      effort: {type: 'string', enum: ['hours', 'a day', 'days'], description: 'After reading the code it would touch'},
+      pictures: {type: 'array', items: {type: 'string'}},
+    },
+  }}},
+}
+
+const CONTEXT = `achat is a chat app (a web app on phones and computers) for one person and a few friends: mostly one-on-one chats and small groups, on a phone first and also on a computer. Its owner likes how Slack feels and wants achat to be as pleasant. It's about usability, not about having every feature. Leave out what only makes sense for a company: workspaces, managing channels, workflows, admin. The repository is ${repo}. Change nothing in it, commit nothing, and never sign in to any real account or service.`
+
+const STAGE = `The stage is the real app with an invented, lived-in account. Read ${repo}/scripts/stage/README.md first. Start yours with: ${up} <name> --at ${snap} (it prints its address after about 25 seconds; add --only phone or --only computer if you need just one). Use only your own stage, keep one at a time, and end it with "stop" when you're done, also after a failure: many sessions share this computer. If it had stopped by itself, start it again. Look at the screenshots with Read; a finding that nobody looked at doesn't count.`
+
+const scratch = name => `Keep notes in the file "${notes}/scratch/${name}.md". If it exists when you start, it's from an earlier attempt at this same task that was cut off: go on from there and don't redo it. Append each result the moment you have it, and also what you looked at and found fine.`
+
+phase('Slack')
+const research = await parallel(RESEARCH.map(({key, about}) => () => agent(`${CONTEXT}
+
+Find out how Slack does this, and write it down for people who will compare achat with it: ${about}.
+
+Use Slack's help centre (slack.com/help), its blog and design articles, and reputable write-ups. Where WhatsApp, Signal, Telegram or iMessage do something better for one-on-one chats, say what and why. Search with mode "standard". Don't copy text or pictures: describe in your own words what someone sees and does, how many taps or clicks, and on which device, with the address of each page. Mark what you only know from memory.
+
+${scratch(`slack-${key}`)}
+Write the result to "${notes}/slack-${key}.md", at most 1,500 words, and return only its path and five lines on what matters most for small groups of friends.`, {label: `slack:${key}`, phase: 'Slack', model: 'sonnet'})))
+log(`${research.filter(Boolean).length} of ${RESEARCH.length} write-ups on Slack are there`)
+
+const look = ({key, about}) => agent(`${CONTEXT}
+
+Your part: ${about}.
+
+Go through achat as somebody who uses it every day, on the phone (first) and on the computer, in light and dark, and find what feels worse than in Slack, and why. How Slack does it is in "${notes}/slack-reading.md" and "${notes}/slack-doing.md" (if a file is missing, go by what you know and say so). Where another messenger does one-on-one chats better than Slack, go by that one and say so.
+
+${STAGE} Call yours look-${key}.
+
+Think in situations, not screens: do the thing from start to end, count the taps, watch what moves, and what someone has to know or remember. Small frictions that are met fifty times a day matter more than missing features. Have friends write while Ada reads (send, react, edit). Also look at the code when you need to know why something is so, and at docs/decisions and the open issues (gh issue list --repo Stvad/achat, read only) for what was decided on purpose: a finding against a decision has to say so.
+
+Not findings: keyboard shortcuts as in Slack (pull request 189 builds them: a quick switcher, moving between conversations and messages, editing with the up arrow, formatting keys, a list of them), the "New messages" line that comes late (pull request 184), signing in and the first minute (another session), and the notification banner over the list.
+
+At most 9 findings, the ones that matter most, each seen in the app. In "point", name the extension point (src/app/extensionPoints.ts, docs/architecture.md) that the change would go through: everything new in achat is a contribution that could be replaced, so avoid special cases in the shell.
+
+${scratch(`look-${key}`)}`, {label: `look:${key}`, phase: 'Look', schema: FINDINGS})
+
+// Three lanes: more apps at once would slow the computer down for everybody.
+const lanes = await parallel([0, 1, 2].map(lane => async () => {
+  const done = []
+  for (const situation of LOOKS.filter((_, i) => i % 3 === lane)) done.push({key: situation.key, result: await look(situation).catch(() => null)})
+  return done
+}))
+const looked = lanes.filter(Boolean).flat()
+const missing = LOOKS.filter(({key}) => !looked.some(each => each.key === key && each.result)).map(({key}) => key)
+if (missing.length) log(`Nobody finished looking at: ${missing.join(', ')}`)
+const findings = looked.flatMap(({key, result}) => (result?.findings ?? []).map(finding => ({...finding, id: `${key}/${finding.id}`})))
+log(`${findings.length} findings to check`)
+
+const half = Math.ceil(findings.length / 2)
+const batches = [findings.slice(0, half), findings.slice(half)].filter(batch => batch.length)
+const checked = await parallel(batches.map((batch, i) => () => agent(`${CONTEXT}
+
+Others went through achat and say that the following feels worse than in Slack. Try to refute each one in the running app. For each: do the steps yourself in a fresh stage and look at it, on the size of screen it's about. Is it really so, or did the reader miss a way that exists? Is it so by a decision with a good reason (docs/decisions)? Does Slack, or the other messenger, really do what's claimed? Would the proposal make something else worse, for example on a small phone, in the dark, with long names, or for someone who relies on it as it is? Then read the code that it would touch and judge how often it's met, how much it helps, and the effort. "corrected" is for a finding with a true core and a wrong detail. "not checked" only if it can't be tried here, and say why.
+
+${STAGE} Call yours check-${i + 1}.
+
+${scratch(`check-${i + 1}`)}
+
+The findings:
+${JSON.stringify(batch, null, 1)}`, {label: `check:${i + 1}`, phase: 'Check', schema: VERDICTS})))
+
+const verdicts = new Map(checked.filter(Boolean).flatMap(({verdicts}) => verdicts).map(verdict => [verdict.id, verdict]))
+return {
+  findings: findings.map(finding => ({...finding, check: verdicts.get(finding.id) ?? {verdict: 'not checked', why: 'No verdict came back'}})),
+  good: looked.flatMap(({key, result}) => (result?.good ?? []).map(text => `${key}: ${text}`)),
+  missing,
+}
