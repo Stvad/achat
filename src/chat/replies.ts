@@ -1,5 +1,5 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
-import type {ChatApi, OutgoingText, Quote} from './api'
+import type {ChatApi, OutgoingText, Quote, TrustIssue} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import {tellApart} from './lookalike'
 import type {OwnMessage} from './message'
@@ -44,14 +44,16 @@ const parse = (source: string) => JSON.parse(source) as Source
 const wordsOf = ({type, content}: Source): string | null => {
   if (typeof type === 'string' && LIVE_LOCATION.test(type)) return LIVE_NAME
   if (typeof content?.body !== 'string') return null
-  if (content.msgtype === 'm.location') return placeName(content.body)
-  return (content['m.relates_to'] as Unknown<'m.in_reply_to'>)?.['m.in_reply_to'] ? withoutFallback(content.body) : content.body
+  return content.msgtype === 'm.location' ? placeName(content.body) : content.body
 }
+type Relation = Unknown<'rel_type' | 'event_id' | 'm.in_reply_to'>
+const relationOf = ({content}: Source) => content?.['m.relates_to'] as Relation
 
 export const readSource = (source: string): {sender: string; text: string} | null => {
   const event = parse(source)
   const text = wordsOf(event)
-  return typeof event.sender === 'string' && text !== null ? {sender: event.sender, text} : null
+  if (typeof event.sender !== 'string' || text === null) return null
+  return {sender: event.sender, text: relationOf(event)?.['m.in_reply_to'] ? withoutFallback(text) : text}
 }
 
 /** Its latest edit, as the server says. Null without one. */
@@ -63,15 +65,20 @@ const editOf = (original: Source): string | null => {
 
 type Found = Awaited<ReturnType<ChatCore['engine']['rpc']['timeline']['eventSource']>>
 
-/** The new words, if that is an edit of the original. The same rules as the engine has for loaded messages:
- *  the server says which event it is, so it could be any. */
+/** The new words, if that is an edit of the original. The same rules as the engine has for loaded messages
+ *  (`check_validity_of_replacement_events`): the server says which event it is, so it could be any. */
 const editedWords = (original: Found, edit: Found): string | null => {
   const [before, after] = [parse(original.source), parse(edit.source)]
-  const about = after.content?.['m.relates_to'] as Unknown<'rel_type' | 'event_id'>
-  const isEdit = about?.rel_type === 'm.replace' && about.event_id === before.event_id
-    && after.sender === before.sender && after.type === before.type && after.state_key === undefined && (edit.encrypted || !original.encrypted)
+  const about = relationOf(after)
+  const isEdit = about?.rel_type === 'm.replace' && about.event_id === before.event_id && relationOf(before)?.rel_type !== 'm.replace'
+    && after.sender === before.sender && after.type === before.type && after.state_key === undefined && before.state_key === undefined
+    && (edit.encrypted || !original.encrypted)
   return isEdit ? wordsOf({type: after.type, content: after.content?.['m.new_content'] as Content}) : null
 }
+
+const SEVEREST = ['warning', 'note', 'sign'] as const
+const severest = (issues: readonly (TrustIssue | null)[]): TrustIssue | null =>
+  SEVEREST.map(level => issues.find(issue => issue?.level === level)).find(Boolean) ?? null
 
 /**
  * What messages answer.
@@ -108,11 +115,11 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     const said = readSource(found.source)
     if (!said) return GONE
     const editId = editOf(parse(found.source))
-    const edit = editId === null ? null : await fetch(editId)
+    const [senderName, edit] = await Promise.all([nameIn(roomId, said.sender), editId === null ? null : fetch(editId)])
     const edited = edit && editedWords(found, edit)
     return {
-      state: 'known', senderName: await nameIn(roomId, said.sender), text: edited ?? said.text,
-      trustIssue: trustIssueOfSource(found) ?? (edited === null ? null : trustIssueOfSource(edit!)),
+      state: 'known', senderName, text: edited ?? said.text,
+      trustIssue: severest([trustIssueOfSource(found), edited === null ? null : trustIssueOfSource(edit!)]),
     }
   }
 

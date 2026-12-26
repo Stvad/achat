@@ -89,6 +89,7 @@ describe('an edited original that isn’t loaded', () => {
   const edit = (over: object = {}) => ({type: 'm.room.message', event_id: '$e', sender: '@b:x', content: {body: '* at 8', 'm.new_content': {body: 'at 8'}, 'm.relates_to': {rel_type: 'm.replace', event_id: '$q'}}, ...over})
   const verified = {encrypted: true, encryption: JSON.stringify({verification_state_now: 'Verified'})}
   const unsigned = {encrypted: true, encryption: JSON.stringify({verification_state_now: {Unverified: 'UnsignedDevice'}})}
+  const restored = {encrypted: true, encryption: JSON.stringify({verification_state_now: {Unverified: {None: 'InsecureSource'}}})}
   const clear = {encrypted: false, encryption: null}
   const look = async (first: object, second: object | null, {how = [verified, verified], encryptedRoom = true}: {how?: {encrypted: boolean; encryption: string | null}[]; encryptedRoom?: boolean} = {}) => {
     const eventSource = vi.fn(async ({event_id}: {event_id: string}) => {
@@ -109,6 +110,26 @@ describe('an edited original that isn’t loaded', () => {
   it('warns about whichever of the two there’s something to say about', async () => {
     expect((await look(original(), edit(), {how: [verified, unsigned]})).quote).toMatchObject({text: 'at 8', trustIssue: {level: 'warning'}})
     expect((await look(original(), edit(), {how: [unsigned, verified]})).quote).toMatchObject({text: 'at 8', trustIssue: {level: 'warning'}})
+  })
+
+  it('doesn’t let the small sign of an old message stand in for a warning about its edit', async () => {
+    expect((await look(original(), edit(), {how: [restored, verified]})).quote?.trustIssue?.level).toBe('sign')
+    expect((await look(original(), edit(), {how: [verified, restored]})).quote?.trustIssue?.level).toBe('sign')
+    expect((await look(original(), edit(), {how: [restored, unsigned]})).quote?.trustIssue?.level).toBe('warning')
+    expect((await look(original(), edit(), {how: [unsigned, restored]})).quote?.trustIssue?.level).toBe('warning')
+  })
+
+  it.each([
+    ['is an edit itself', {content: {body: 'at 7', 'm.relates_to': {rel_type: 'm.replace', event_id: '$z'}}}],
+    ['is about the room', {state_key: ''}],
+    ['names something odd as its edit', {unsigned: {'m.relations': {'m.replace': {event_id: 3}}}}],
+  ])('keeps the words of an original that %s', async (_, over) => {
+    expect((await look(original(over), edit())).quote).toMatchObject({state: 'known', text: 'at 7'})
+  })
+
+  it('leaves what looks like a quote in the new words', async () => {
+    const content = {'m.new_content': {body: '> really?\n\nyes', 'm.relates_to': {'m.in_reply_to': {}}}, 'm.relates_to': {rel_type: 'm.replace', event_id: '$q'}}
+    expect((await look(original(), edit({content}))).quote?.text).toBe('> really?\n\nyes')
   })
 
   it.each([
