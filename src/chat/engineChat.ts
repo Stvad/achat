@@ -45,7 +45,7 @@ const remembered = <From extends object, To>(convert: (from: From) => To) => {
   }
 }
 
-export const createEngineChat = (engine: Engine, session: {userId: string; deviceId: string}): ChatApi & {dispose(): void} => {
+export const createEngineChat = (engine: Engine, session: {userId: string; deviceId: string; homeserver: string}): ChatApi & {dispose(): void} => {
   const {rpc} = engine
   const listeners = new Set<() => void>()
   const endings: (() => void)[] = []

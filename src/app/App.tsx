@@ -42,7 +42,7 @@ const Rooms = ({selected}: {selected: string | null}) =>
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
   const {screen, roomId: selected, threadId, panel, argument} = useRoute()
   const updateReady = useStill(useUpdateReady())
-  const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
+  const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id, homeserver: session.homeserver}), [engine, session])
   const me = useMemo(() => ({engine, session}), [engine, session])
   const runtime = useMemo(() => resolveAppRuntimeSync(features, {overrides: new Map()}), [])
   const extensions = useMemo(() => createExtensions({runtime, userId: session.user_id}), [runtime, session])

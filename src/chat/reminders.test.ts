@@ -20,20 +20,26 @@ const setUp = ({content = null as unknown, state = 'plain', can_seal = true, syn
     Object.assign(server, {content, state: 'plain'})
     return null
   })
+  // What the homeserver says when it's asked itself, by default the same.
+  const there = {content: undefined as unknown}
+  vi.stubGlobal('fetch', async () => Response.json(there.content ?? server.content ?? {}))
   const {engine, emit} = fakeEngine({
-    account: {sealedData: async () => ({content: server.content, state: server.state, can_seal: server.can_seal}), setSealedData, setData},
-    session: {syncStatus: async () => ({state: server.sync})},
+    account: {data: async () => server.content ?? {}, sealedData: async () => ({content: server.content, state: server.state, can_seal: server.can_seal}), setSealedData, setData},
+    session: {syncStatus: async () => ({state: server.sync}), accessToken: async () => 'token'},
   })
   const changed = vi.fn(async () => {})
-  const reminders = createReminders({engine, changed, onDispose: () => {}} as unknown as ChatCore)
-  return {reminders, server, setSealedData, setData, emit, changed, engine}
+  const reminders = createReminders({engine, userId: '@me:x', homeserver: 'https://x', changed, onDispose: () => {}} as unknown as ChatCore)
+  return {reminders, server, there, setSealedData, setData, emit, changed, engine}
 }
 const read = (reminders: ReturnType<typeof setUp>['reminders']) => vi.waitFor(() => {
   const list = reminders.list()
   expect(list).not.toBeNull()
   return list!
 })
-afterEach(() => void vi.useRealTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 it('keeps one reminder for each message, soonest first', async () => {
   const {reminders, server} = setUp()
@@ -149,8 +155,11 @@ it('changes nothing when it couldn’t be saved', async () => {
 })
 
 it('keeps to its own newer list until the server has that or a later one', async () => {
-  const {reminders, server, emit, setSealedData} = setUp({state: 'sealed', content: saved(4, reminder())})
-  setSealedData.mockResolvedValue(null) // saved, but not back with a sync yet
+  const {reminders, server, there, emit, setSealedData} = setUp({state: 'sealed', content: saved(4, reminder())})
+  setSealedData.mockImplementation(async ({content}) => { // the server has it, but no sync brought it back yet
+    there.content = content
+    return null
+  })
   await reminders.set(message(), 7)
   await reminders.set(message(), 8)
   const synced = async (revision: number, at: number) => {
@@ -161,6 +170,28 @@ it('keeps to its own newer list until the server has that or a later one', async
   }
   expect(await synced(5, 7)).toBe(8)
   expect(await synced(7, 9), 'made after ours, on another device').toBe(9)
+})
+
+it('changes the list only once it has what another device changed, as after sleep', async () => {
+  vi.useFakeTimers()
+  const {reminders, server, there, emit, setSealedData} = setUp({state: 'sealed', content: saved(1, reminder())})
+  there.content = saved(2, reminder(), reminder({id: 'two', eventId: '$b'}))
+  const removing = reminders.remove('one')
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(setSealedData).not.toHaveBeenCalled()
+  Object.assign(server, {content: there.content})
+  there.content = undefined
+  emit({type: 'account_data_changed', event_type: 'dev.achat.reminders'})
+  await removing
+  expect(server.content).toEqual(saved(3, reminder({id: 'two', eventId: '$b'})))
+
+  there.content = saved(4)
+  const failing = expect(reminders.remove('two')).rejects.toThrow('another device')
+  await vi.advanceTimersByTimeAsync(10_000)
+  await failing
+  vi.stubGlobal('fetch', async () => { throw new TypeError('no network') })
+  await expect(reminders.remove('two')).rejects.toThrow('offline')
+  expect(reminders.list()!.map(({id}) => id)).toEqual(['two'])
 })
 
 it('goes by the latest look at the list, whichever answers first', async () => {

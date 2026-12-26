@@ -96,7 +96,7 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
         },
       })
 
-      const chat = createEngineChat(engine, {userId: ME, deviceId: 'D'})
+      const chat = createEngineChat(engine, {userId: ME, deviceId: 'D', homeserver: 'https://x'})
       const look = () => ({rooms: chat.rooms(), a: chat.messages('a')})
       chat.messages('b')
       let heard = look()

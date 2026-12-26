@@ -7,6 +7,8 @@ export interface ChatCore {
   engine: Engine
   userId: string
   deviceId: string
+  /** Its address. */
+  homeserver: string
   /** The engine's own view of a message, while its room or thread is open. */
   item(message: Message): TimelineItemView | null
   /** Every room the engine lists, spaces and replaced rooms included. */

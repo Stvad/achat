@@ -59,7 +59,7 @@ it('keeps an answer in its thread when the message it answers was kept from an e
     account: {setReadReceipts: async () => null}, messages: {send},
     timeline: {subscribeRoomList: async () => ({subscription: 1}), subscribe: async () => ({subscription: 2, items: [item('1'), item('2', {thread_root: '$root'})]}), unsubscribe: async () => null},
   })
-  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D', homeserver: 'https://x'})
   const thread = chat.threads.in('!r:x', '$root')
   await vi.waitFor(() => expect(thread.messages('!r:x')).toHaveLength(2))
   // The engine counts from the start each time, so by now another message has its number.

@@ -58,7 +58,7 @@ const setUp = async ({receipts = {}, room = [], thread = [], counted = {unread: 
       eventSource: async () => ({source: JSON.stringify(source), encrypted: true, encryption: null}),
     },
   })
-  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D', homeserver: 'https://x'})
   emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: [summary]}]})
   const only = chat.threads.in(ROOM, ROOT)
   if (look) {

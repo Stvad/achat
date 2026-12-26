@@ -1,8 +1,10 @@
+import {accountDataOnServer} from '@/engine/accountData'
+import type {CoreEvent} from '@/engine/generated/protocol'
 import type {ChatApi, Message, Reminder, TrustIssue} from './api'
 import {eventIdOf, type ChatCore} from './core'
 
 const TYPE = 'dev.achat.reminders'
-/** How long a change waits for the connection, for example when a notification has just opened achat. */
+/** How long a change waits for the connection and for what other devices changed, for example when a notification has just opened achat. */
 const CONNECT_MS = 10_000
 /** Enough to know it again. All of them have to fit into one 64 KB event. */
 const MOST_TEXT = 140
@@ -46,6 +48,10 @@ const beginningOf = ({kind, caption, body}: Message) => {
  *
  * The engine answers with what the last sync brought. So what was saved here counts until that has
  * caught up: a change made to the old list would undo the one before it.
+ *
+ * For the same reason a change made on another device has to be here first. A phone that has just woken
+ * up takes a while to notice that its connection is gone. So before each change the server is asked
+ * whether it has the same list, sealed as it is.
  */
 export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
   const {account, session} = core.engine.rpc
@@ -56,17 +62,28 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
   let reads = 0
   let last: Promise<unknown> = Promise.resolve()
 
-  const isLive = async () => (await session.syncStatus()).state === 'live'
-  const connected = () => new Promise<boolean>(resolve => {
-    const end = (live: boolean) => {
+  /** Looks at once and after each event that can have changed it. False if it takes too long. */
+  const waitFor = (isSo: () => Promise<boolean>, mayChangeIt: (event: CoreEvent) => boolean) => new Promise<boolean>((resolve, reject) => {
+    const end = (settle: () => void) => {
       clearTimeout(limit)
       stop()
-      resolve(live)
+      settle()
     }
-    const stop = core.engine.onEvent(event => event.type === 'sync_status' && event.state === 'live' && end(true))
-    const limit = setTimeout(() => end(false), CONNECT_MS)
-    void isLive().then(live => live && end(true), () => {})
+    const look = () => void isSo().then(so => so && end(() => resolve(true)), (error: Error) => end(() => reject(error)))
+    const stop = core.engine.onEvent(event => mayChangeIt(event) && look())
+    const limit = setTimeout(() => end(() => resolve(false)), CONNECT_MS)
+    look()
   })
+  const isLive = () => session.syncStatus().then(({state}) => state === 'live', () => false)
+  const isList = (event: CoreEvent) => event.type === 'account_data_changed' && event.event_type === TYPE
+
+  const onServer = async () => inOrder(await accountDataOnServer(core.engine, core, TYPE))
+  /** As the server has what this device saved last, which the engine hears of only later. */
+  let lastSaved: string | null = null
+  const hasNewest = async () => {
+    const newest = await onServer()
+    return newest === lastSaved || newest === inOrder(await account.data({event_type: TYPE}))
+  }
 
   const fromServer = async (): Promise<Saved | null | undefined> => {
     const {state, content, can_seal} = await account.sealedData({event_type: TYPE})
@@ -94,7 +111,7 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
 
   core.onDispose(core.engine.onEvent(event => {
     if (!asked) return
-    if (event.type === 'account_data_changed' && event.event_type === TYPE) void refresh()
+    if (isList(event)) void refresh()
     // Entering the recovery key makes them readable.
     if ((event.type === 'encryption_status' || (event.type === 'sync_status' && event.state === 'live')) && known === undefined) void refresh()
   }))
@@ -109,7 +126,10 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
   const save = (make: (now: Saved | null) => Reminder[] | null): Promise<void> =>
     inTurn(async () => {
       asked = true
-      if (!(await connected())) throw new Error('You’re offline. Try again when achat is connected.')
+      const offline = 'You’re offline. Try again when achat is connected.'
+      if (!(await waitFor(isLive, event => event.type === 'sync_status'))) throw new Error(offline)
+      if (await read() !== undefined && !(await waitFor(hasNewest, isList).catch(cause => { throw new Error(offline, {cause}) })))
+        throw new Error('achat hasn’t heard yet of what changed on another device. Try again in a moment.')
       const now = await read()
       if (now === undefined) throw new Error('Enter your recovery key first, in Settings under “Recovery”. Reminders are saved encrypted with it, so that all your devices have them and the server can’t read them.')
       const reminders = make(now)
@@ -118,6 +138,7 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
       const next: Saved = {id, revision: revision + 1, reminders: reminders.sort((a, b) => a.at - b.at)}
       await account.setSealedData({event_type: TYPE, content: next})
       own = next
+      lastSaved = await onServer().catch(() => null)
       await read()
     })
   const change = (make: (now: readonly Reminder[]) => Reminder[]) => save(now => make(now?.reminders ?? NONE))
@@ -154,3 +175,7 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
 }
 
 const NONE: readonly Reminder[] = []
+
+/** Servers and the engine may give the fields of an object in any order. */
+const inOrder = (value: unknown): string => JSON.stringify(value, (_, part: unknown) =>
+  (typeof part === 'object' && part !== null && !Array.isArray(part) ? Object.fromEntries(Object.entries(part).sort(([a], [b]) => (a < b ? -1 : 1))) : part))
