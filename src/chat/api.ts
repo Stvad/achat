@@ -28,6 +28,8 @@ export interface RoomSummary {
   topic: string
   /** Messages this person wants to be told about, mentions and replies in threads included. */
   unread: number
+  /** Of those, the ones that aren't in a thread. */
+  unreadInRoom: number
   mentions: number
   /** Something new was said, including what `notify` keeps quiet. */
   quietNews: boolean
@@ -360,8 +362,9 @@ export interface ChatApi {
     of(roomId: string, eventId: string): Promise<string | null>
     /** How many replies are new to you, in one thread or in all of the room's. */
     unread(roomId: string, threadId?: string): number
-    /** The room's threads with something new, and when the last of that was sent. */
-    news(roomId: string): readonly {threadId: string; at: number}[]
+    /** The room's threads with something new, when the last of that was sent, and how much of it this person
+     *  wants to be told about. */
+    news(roomId: string): readonly {threadId: string; at: number; notifying: number}[]
     /** False while there may be news in threads that isn't counted yet, such as after starting. */
     settled(): boolean
     /** Whether something you wrote in a thread there didn't send. */

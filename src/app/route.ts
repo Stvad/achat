@@ -89,10 +89,10 @@ const subscribe = (listener: () => void) => {
 }
 /** Tapping a notification while the app is open (public/sw.js). */
 export const followNotificationTaps = () =>
-  navigator.serviceWorker?.addEventListener('message', ({data}: MessageEvent<{openRoom?: unknown; atMessage?: unknown; arrived?: unknown} | null>) => {
+  navigator.serviceWorker?.addEventListener('message', ({data}: MessageEvent<{openRoom?: unknown; atMessage?: unknown; inThread?: unknown; arrived?: unknown} | null>) => {
     if (typeof data?.openRoom !== 'string') return
-    const {openRoom: roomId, atMessage, arrived} = data
-    location.hash = typeof atMessage === 'string' ? messageHref(roomId, atMessage) : typeof arrived === 'string' ? arrivedHref(roomId, arrived) : roomHref(roomId)
+    const {openRoom: roomId, atMessage, inThread, arrived} = data
+    location.hash = typeof atMessage === 'string' ? messageHref(roomId, atMessage) : typeof inThread === 'string' ? threadHref(roomId, inThread) : typeof arrived === 'string' ? arrivedHref(roomId, arrived) : roomHref(roomId)
   })
 
 /** Links to rooms and people open here instead of on matrix.to, wherever they are shown. */
