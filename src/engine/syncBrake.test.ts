@@ -98,11 +98,41 @@ it('doesn’t call the engine stuck when the first answer after an outage brings
   expect(told).toEqual(['failing'])
 })
 
+it('still finds out that the engine is stuck after the server refused for a while', async () => {
+  const {told, server, again} = setUp()
+  server.status = 429
+  await again(4)
+  server.status = 200
+  await again(6)
+  expect(told).toContain('stuck')
+})
+
+it('doesn’t take starting over without an answer for getting on', async () => {
+  const {told, server, again, next} = setUp()
+  server.status = 400 // as for a position that the server has forgotten
+  await again(7)
+  await next('')
+  expect(told).toEqual(['failing'])
+})
+
+it('slows down both connections when neither gets anything out of the answers', async () => {
+  const {sent, sync} = setUp()
+  const end = Date.now() + 60_000
+  const loop = async (connection: string) => { while (Date.now() < end) await sync(1, connection) }
+  const both = Promise.all([loop('rooms'), loop('keys')])
+  await vi.advanceTimersByTimeAsync(120_000)
+  await both
+  expect(sent.length).toBeLessThan(30)
+})
+
 it('says when it goes on, and only that connection counts', async () => {
   const {told, server, repeat, next} = setUp()
   server.status = 500
   await repeat(5000)
+  server.status = 200
+  await next(1, 'keys')
   await next(2, 'keys')
+  await next(1)
   expect(told).toEqual(['failing'])
   await next(2)
   expect(told).toEqual(['failing', 'fine'])
@@ -130,12 +160,16 @@ it('lets the other connection go on at once when one got through, and is in trou
   await vi.advanceTimersByTimeAsync(100)
   const before = sent.length
   server.status = 200
+  await next(1, 'other')
+  expect(sent.length, 'an answer alone proves nothing').toBe(before + 1)
   await next(2, 'other')
   await vi.advanceTimersByTimeAsync(100)
-  expect(sent.length).toBe(before + 2)
-  await next(2, 'rooms')
+  expect(sent.length).toBe(before + 3)
   expect(told).toEqual([])
   await next(2, 'keys')
+  await again(1, 'rooms')
+  expect(told).toEqual([])
+  await next(2, 'rooms')
   expect(told).toEqual(['fine'])
 })
 

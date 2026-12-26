@@ -42,7 +42,9 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
   const last = new Map<string, Asked>()
   const failing = new Set<string>()
   let sending = 0
+  /** Proof that syncing works, which an answer alone isn't. Then the other connection needn't wait either. */
   const getsOn = (connection: string) => {
+    waiting.forEach(end => end())
     if (failing.delete(connection) && !failing.size) report('fine')
   }
   const waiting = new Set<() => void>()
@@ -78,7 +80,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       failing.add(connection)
       report('failing')
     }
-    if (before?.position !== position) getsOn(connection)
+    if (before && before.answers > 0 && before.position !== position) getsOn(connection)
     if (now.tries > FREE_TRIES) await wait(Math.min(FIRST_WAIT_MS * 2 ** (now.tries - FREE_TRIES - 1), LONGEST_WAIT_MS), request.signal)
 
     const began = Date.now()
@@ -87,7 +89,6 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     try {
       const response = await send(request)
       now.answers = response.ok ? now.answers + 1 : 0
-      if (response.ok) waiting.forEach(end => end()) // the server is back, for the other connection too
       return response
     } finally {
       clearTimeout(heldOpen)
