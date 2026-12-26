@@ -17,11 +17,13 @@ const setUp = async () => {
     return () => {}
   }
   const room = openTimeline(engine, '!r', async () => {})
-  const {missedIn} = createLive({engine, onDispose: () => {}} as unknown as ChatCore)
+  const changed = vi.fn()
+  const {missedIn, isLive} = createLive({engine, onDispose: () => {}, changed} as unknown as ChatCore)
   const change = (...diffs: object[]) => emit({type: 'timeline_diff', subscription: 1, diffs})
   let answer: boolean | undefined
   await pass(0)
   return {
+    isLive, changed,
     /** Whether there's something to wait for. */
     look: async () => {
       const missed = missedIn(room)
@@ -118,4 +120,15 @@ it('has nothing to wait for once that has all come, until the connection is lost
   expect(await look()).toBe(true)
   hear(true)
   expect(await look()).toBe(true)
+})
+
+it('says so once it’s all there', async () => {
+  const {isLive, changed, hear} = await setUp()
+  hear(true)
+  await pass(900)
+  expect([isLive(), changed.mock.calls.length]).toEqual([false, 0])
+  await pass(100)
+  expect([isLive(), changed.mock.calls.length]).toEqual([true, 1])
+  hear(false)
+  expect(isLive()).toBe(false)
 })

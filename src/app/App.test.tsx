@@ -7,12 +7,12 @@ import {createDevice} from '@/chat/drafts.testing'
 // Settings, and what Settings shows.
 
 const chat = vi.hoisted(() => ({
-  listeners: new Set<() => void>(), count: 0, settled: true, rooms: [] as {id: string; name: string; unread: number; personId?: string}[], threads: {} as Record<string, number>,
+  listeners: new Set<() => void>(), count: 0, settled: true, live: true, rooms: [] as {id: string; name: string; unread: number; personId?: string}[], threads: {} as Record<string, number>,
 }))
 vi.mock('@/chat/engineChat', () => ({
   createEngineChat: () => ({
     subscribe: (listener: () => void) => (chat.listeners.add(listener), () => chat.listeners.delete(listener)),
-    version: () => chat.count, ready: () => chat.rooms.length > 0, rooms: () => chat.rooms, dispose: () => {},
+    version: () => chat.count, ready: () => chat.rooms.length > 0, live: () => chat.live, rooms: () => chat.rooms, dispose: () => {},
     threads: {settled: () => chat.settled, news: (roomId: string) => (roomId === '!a:x' ? Object.entries(chat.threads).map(([threadId, notifying]) => ({threadId, notifying})) : [])},
     drafts: createDevice().reopen(),
     reading: {sharing: () => ({reading: true, typing: true})},
@@ -101,6 +101,7 @@ beforeEach(() => {
   registered.clear()
   chat.listeners.clear()
   chat.settled = true
+  chat.live = true
   chat.threads = {}
   chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 1}, {id: '!b:x', name: 'Work', personId: '@w:x', unread: 0}]
   ;[subscription, permission, needsTap, names, testReports, shown] = [null, 'granted', false, null, [], []]
@@ -229,6 +230,21 @@ describe('without Settings open', () => {
     await changeRooms([{id: '!a:x', name: 'Supper', unread: 0}])
     await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Supper"}}'))
     expect(closed).toEqual(expect.arrayContaining(['!a:x', '!a:x $new']))
+  })
+
+  it('takes down only what it knew to be unread until it has heard from the server', async () => {
+    const closed: string[] = []
+    chat.live = false
+    wantNotifications()
+    await open()
+    await vi.waitFor(() => expect(names).not.toBeNull())
+    shown = ['!a:x', '!b:x'].map(tag => ({tag, close: () => closed.push(tag)}))
+    await changeRooms([{id: '!a:x', name: 'Dinner', unread: 0}, {id: '!b:x', name: 'Work', unread: 0}])
+    await vi.waitFor(() => expect(names).toContain('Work'))
+    expect(closed).toEqual(['!a:x'])
+    chat.live = true
+    await changeRooms(chat.rooms)
+    await vi.waitFor(() => expect(closed).toContain('!b:x'))
   })
 
   it('takes down in the background only what it knew to be unread, and the rest once someone looks', async () => {

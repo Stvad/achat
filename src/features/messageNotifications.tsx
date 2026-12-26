@@ -14,15 +14,17 @@ import './messageNotifications.css'
 const followRooms = (chat: ChatApi): (() => void) => {
   let done: readonly RoomSummary[] | null = null
   let unread: ReadonlySet<string> = new Set()
+  let wasLive = false
   const follow = () => {
     // A list that is still loading, or without what's new in threads, would clear every name and notification.
-    if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || chat.rooms() === done) return
+    if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || (chat.rooms() === done && chat.live() === wasLive)) return
     done = chat.rooms()
+    wasLive = chat.live()
     rememberRooms(done).catch(e => console.warn('Rooms not saved for notifications', e))
     const rooms = done.map(room => ({...room, threads: chat.threads.news(room.id).flatMap(({threadId, notifying}) => (notifying > 0 ? [threadId] : []))}))
     const before = unread
     unread = unreadPlaces(rooms)
-    clearReadNotifications(rooms, isLookedAt() ? undefined : before).catch(e => console.warn('Old notifications not cleared', e))
+    clearReadNotifications(rooms, wasLive && isLookedAt() ? undefined : before).catch(e => console.warn('Old notifications not cleared', e))
   }
   const isLookedAt = () => document.visibilityState === 'visible'
   const onReturn = () => {

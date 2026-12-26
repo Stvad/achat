@@ -69,6 +69,14 @@ describe('what others are told', () => {
     expect(setUp().setReadReceipts).toHaveBeenLastCalledWith({public: false})
   })
 
+  it('tells the engine also when the choice can’t be kept', async () => {
+    const {api, setReadReceipts} = setUp()
+    vi.stubGlobal('localStorage', {setItem: () => { throw new Error('full') }})
+    await expect(api.share({reading: false})).rejects.toThrow('full')
+    vi.unstubAllGlobals()
+    expect(setReadReceipts).toHaveBeenLastCalledWith({public: false})
+  })
+
   it('tells nothing when the choice can’t be read', () => {
     localStorage.setItem('achat.sharing', '{broken')
     expect(setUp().api.sharing()).toEqual({reading: false, typing: false})

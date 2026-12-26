@@ -104,6 +104,7 @@ export const turnOffMessagePush = (registrar: Registrar): Promise<void> =>
     if (key) await registrar.unregister(key)
     save({wanted: false})
     await releaseSubscription('messages')
+    await clearReadNotifications([]) // from now on nobody takes them down
   })
 
 /** This device goes by it at once. If the homeserver can't be told now, this fails, and the next start tells it. */
@@ -202,14 +203,18 @@ export const forgetNotifications = async (): Promise<void> => {
     localStorage.removeItem(STORAGE_KEY)
     setState(readState())
   }
+  // In this order: the service worker looks at what it may show once more after showing something.
+  const wipe = async () => {
+    await caches.delete(KEPT)
+    await clearReadNotifications([])
+  }
   forget()
   const results = await Promise.allSettled([
-    caches.delete(KEPT),
-    clearReadNotifications([]),
+    wipe(),
     // Only this waits its turn: a change still running could otherwise save its result afterwards.
     exclusively(async () => {
       forget()
-      await caches.delete(KEPT)
+      await wipe()
       if (await navigator.serviceWorker?.getRegistration()) await releaseSubscription('messages')
     }),
   ])

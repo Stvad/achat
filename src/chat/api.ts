@@ -311,6 +311,8 @@ export interface ChatApi {
   subscribe(listener: () => void): () => void
   /** Goes up on every change; pairs with `subscribe` for useSyncExternalStore. */
   version(): number
+  /** Whether everything the server knew is here, as far as achat can tell: not right after starting, nor offline. */
+  live(): boolean
   /** False until there's something to show, or it's known that there won't be. */
   ready(): boolean
   /** In no order that means anything. */

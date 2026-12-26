@@ -15,7 +15,10 @@ export const createLive = (core: ChatCore) => {
   const waiting = new Set<() => void>()
   core.onDispose(core.engine.onRoomsAnswered(answered => {
     if (!answered) return void (since = null)
-    since ??= Date.now()
+    if (since === null) {
+      since = Date.now()
+      setTimeout(() => void core.changed(), ARRIVES_MS)
+    }
     waiting.forEach(resolve => resolve())
     waiting.clear()
   }))
@@ -26,10 +29,13 @@ export const createLive = (core: ChatCore) => {
     return since
   }
 
+  const isLive = () => since !== null && Date.now() - since >= ARRIVES_MS
+
   return {
+    isLive,
     /** For `ChatApi['reading']['missed']`. */
     missedIn: (room: Timeline): Promise<boolean> | null => {
-      if (since !== null && Date.now() - since >= ARRIVES_MS) return null
+      if (isLive()) return null
       const newest = () => room.items.findLast(({event_id, is_own}) => event_id !== null && !is_own)?.event_id
       return (async () => {
         await room.opened

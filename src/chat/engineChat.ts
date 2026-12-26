@@ -195,6 +195,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return () => listeners.delete(listener)
     },
     version: () => version,
+    live: live.isLive,
     ready: () => ready || rooms.length > 0,
     rooms: () => shownRooms ??= rooms.filter(isShown).map(room => news.addTo(summary(room))),
     room: roomId => {

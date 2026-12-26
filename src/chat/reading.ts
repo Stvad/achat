@@ -113,9 +113,9 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
     sharing: () => sharing,
     share: async change => {
       sharing = {...sharing, ...change}
-      localStorage.setItem(SHARING_KEY, JSON.stringify(sharing))
       void core.changed()
-      told = tellEngine()
+      told = tellEngine() // first, because saving can fail
+      localStorage.setItem(SHARING_KEY, JSON.stringify(sharing))
       await told
     },
   } satisfies Partial<ChatApi['reading']>
@@ -132,8 +132,10 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       if (!from) return null
       const read = {...from, at: from.at ?? room.items.find(item => item.event_id === from.eventId)?.timestamp ?? null}
       // Not waited for at first: the messages may show it sooner.
-      const timed = read.at === null && read.eventId !== null ? sentAt(core.engine, roomId, read.eventId).then(at => { read.at = at }, () => {}) : null
-      const latest = () => (here?.at && read.at !== null && here.at > read.at ? here : read)
+      let isLost = false
+      const timed = read.at === null && read.eventId !== null ? sentAt(core.engine, roomId, read.eventId).then(at => { read.at = at }, () => { isLost = true }) : null
+      // Without knowing when it was sent, what was read here is what's left to go by. It can only be too early.
+      const latest = () => (here?.at && (isLost || (read.at !== null && here.at > read.at)) ? here : read)
       const all = () => room.items.find(item => !item.is_own && counts(item))
       const search = () => {
         const found = firstUnread(room.items, latest(), counts)

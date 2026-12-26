@@ -196,6 +196,12 @@ let turn = Promise.resolve()
  *  gets stuck or fails doesn't hold up the next. */
 const inTurn = show => (turn = Promise.race([turn, pause(2 * READ_MS)]).then(show, show))
 
+/** How many notifications the browser was given, and what the last of each tag says until it shows. */
+let given = 0
+const onItsWay = new Map()
+/** How many messages a notification knows to be in it. */
+const REMEMBERED = 50
+
 /** What the person chose to see. Nothing if it isn't there, as after signing out. */
 const chosen = async () => await stored(KEPT, '/show', 'show') ?? 'nothing'
 
@@ -208,32 +214,43 @@ const handleMessage = async push => {
   await inTurn(async () => {
     const [room, read] = await Promise.all([about, reading])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
-    // Only now, because it may have changed meanwhile.
-    const show = await chosen()
-    const threadId = show === 'nothing' ? undefined : push.threadId
-    const tag = tagOf(roomId, threadId)
-    const [last] = await self.registration.getNotifications({tag}).catch(() => [])
-    const text = show === 'message' ? read : undefined
-    const who = show === 'nothing' ? '' : words.oneLine(push.sender?.name) || words.oneLine(push.sender?.id)
-    const roomName = show === 'nothing' ? '' : room.name ?? words.oneLine(push.room)
-    const {arrived, lines: earlier = []} = last?.data?.show === show ? last.data : {}
-    // The homeserver sends one again if it didn't hear that it arrived.
-    const lines = earlier.length && arrived === eventId ? earlier : words.addLine(earlier, {who, text})
-    const others = lines.some(line => line.who !== who)
-    // A direct chat is usually called what the other person is. The name alone doesn't show that: in a
-    // group anyone can take the group's, and then write "Ann: I quit".
-    const titleSaysWho = !roomName || (push.sender?.id === room.person && words.oneLine(roomName) === who)
-    const where = roomName || who
-    const title = threadId && where ? `Thread ${titleSaysWho ? 'with' : 'in'} ${where}` : where || 'achat'
-    // A newer one replaces the last with this tag.
-    await self.registration.showNotification(title, {
-      body: words.toBody(lines, others || !titleSaysWho),
-      ...LOOK, tag, renotify: !inUse, silent: inUse, data: {roomId, threadId, arrived: eventId, lines, show},
-    })
-    // The app is on screen and shows the message itself.
-    if (inUse) (await self.registration.getNotifications({tag})).forEach(notification => notification.close())
+    for (;;) {
+      const before = given
+      // Only now, because it may have changed meanwhile.
+      const show = await chosen()
+      const threadId = show === 'nothing' ? undefined : push.threadId
+      const tag = tagOf(roomId, threadId)
+      const last = onItsWay.get(tag) ?? (await self.registration.getNotifications({tag}).catch(() => []))[0]?.data
+      if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
+      const who = show === 'nothing' ? '' : words.oneLine(push.sender?.name) || words.oneLine(push.sender?.id)
+      const text = show === 'message' && who ? read : undefined
+      const roomName = show === 'nothing' ? '' : room.name ?? words.oneLine(push.room)
+      const {ids = [], lines: earlier = []} = last?.show === show ? last : {}
+      // The homeserver sends one again if it didn't hear that it arrived.
+      const lines = ids.includes(eventId) ? earlier : words.addLine(earlier, {who, text})
+      const others = lines.some(line => line.who !== who)
+      // A direct chat is usually called what the other person is. The name alone doesn't show that: in a
+      // group anyone can take the group's, and then write "Ann: I quit".
+      const titleSaysWho = !roomName || (push.sender?.id === room.person && words.oneLine(roomName) === who)
+      const where = roomName || who
+      const title = threadId && where ? `Thread ${titleSaysWho ? 'with' : 'in'} ${where}` : where || 'achat'
+      const data = {roomId, threadId, arrived: eventId, ids: [...ids, eventId].slice(-REMEMBERED), lines, show}
+      given++
+      onItsWay.set(tag, data)
+      // A newer one replaces the last with this tag.
+      await self.registration.showNotification(title, {body: words.toBody(lines, others || !titleSaysWho), ...LOOK, tag, renotify: !inUse, silent: inUse, data})
+        .finally(() => onItsWay.get(tag) === data && onItsWay.delete(tag))
+      const close = async () => (await self.registration.getNotifications({tag})).forEach(notification => notification.close())
+      if (await chosen() !== show) {
+        await close() // Signed out, or chose to see less, while it was being put together.
+        continue
+      }
+      // The app is on screen and shows the message itself, and how many are unread.
+      if (inUse) await close()
+      else if (Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
+      return
+    }
   })
-  if (Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
 }
 
 const handlePush = async (data, receivedAt) => {
