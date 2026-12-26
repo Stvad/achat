@@ -28,7 +28,7 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
   const row = name => page.getByRole('link', {name})
   const image = row(/Lake house/).locator('img')
   await until('the room’s picture', () => image.evaluate(element => element.naturalWidth > 0).catch(() => false))
-  assert.equal(await row(/Book club/).locator('.picture').innerText(), 'BC')
+  assert.equal(await row(/Book club/).locator('.picture').textContent(), 'BC')
   assert.equal(await page.locator('.rooms .picture.person').count(), 1, 'only the direct chat has a round picture')
   step('rooms show their picture or initials, and people look different from groups')
 
