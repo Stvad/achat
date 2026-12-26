@@ -190,6 +190,28 @@ it.each(['fails', 'never answers', 'names nobody', 'answers late, but nobody too
   vi.useRealTimers()
 })
 
+it('knows that it was replaced, also when the one that took its place is gone by then', async () => {
+  const browser = setUp()
+  const isPlaced = await replaceWorker(() => {})
+  expect(await isPlaced()).toBe(true)
+  browser.page = 'b'
+  await replaceWorker(() => {})
+  const {query} = navigator.locks
+  navigator.locks.query = async () => ({held: []}) // that one was closed
+  expect(await isPlaced()).toBe(false)
+  navigator.locks.query = query
+})
+
+it('says no, and nothing about the browser, when nobody has a tab’s place any more', async () => {
+  setUp()
+  const mine = await claim(async () => {})
+  expect(await mine.isHeld()).toBe(true)
+  navigator.locks.query = async () => ({held: []})
+  expect(await mine.isHeld()).toBe(false)
+  navigator.locks.query = async () => { throw new Error('no locks') }
+  await expect(mine.isHeld()).rejects.toThrow('which tab')
+})
+
 it('asks once more after it was frozen, whatever it had been told before', async () => {
   vi.useFakeTimers()
   const browser = setUp()

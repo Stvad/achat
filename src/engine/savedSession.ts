@@ -8,7 +8,9 @@ const KEY = 'current'
 /** The engine can't refresh its login or save another while it waits for an answer. */
 const TELL_MS = 10_000
 /** Each try gets twice as long as the one before, because the storage may only be slow. */
-const [FIRST_TRY_MS, LONGEST_TRY_MS] = [3000, 15_000]
+const FIRST_TRY_MS = 3000
+/** For saving, so that it's done soon after the storage works again. Reading has nothing to be in time for. */
+const LONGEST_TRY_MS = 15_000
 const [FIRST_PAUSE_MS, LONGEST_PAUSE_MS] = [50, 4000]
 
 type Act<T> = (store: IDBObjectStore) => IDBRequest<T>
@@ -54,7 +56,7 @@ const keepTrying = async <T>(mode: IDBTransactionMode, act: Act<T>, isMine: IsMi
   for (let tries = 0; ; tries++) {
     const over = new AbortController()
     const ended = new Promise<never>((_, reject) => over.signal.addEventListener('abort', () => reject(over.signal.reason)))
-    const timer = setTimeout(() => over.abort(new Error('The browser doesn’t answer.')), Math.min(FIRST_TRY_MS * 2 ** tries, LONGEST_TRY_MS))
+    const timer = setTimeout(() => over.abort(new Error('The browser doesn’t answer.')), Math.min(FIRST_TRY_MS * 2 ** tries, mode === 'readonly' ? Infinity : LONGEST_TRY_MS))
     unwanted.addEventListener('abort', () => over.abort(unwanted.reason))
     try {
       return await Promise.race([tryOnce(mode, act, isMine, over.signal), ended])
@@ -75,7 +77,7 @@ const inTime = async <T>(work: Promise<T>): Promise<T> => {
 }
 
 export interface SavedSession {
-  /** Null if there's none. Rejects if it can't be read. */
+  /** Null if there's none. Takes as long as the storage does: the page offers to be loaded again (App.tsx). */
   load(): Promise<Uint8Array | null>
   /** Resolves once it's on disk. After a rejection it goes on trying, until there's a newer change. */
   save(bytes: Uint8Array): Promise<void>
@@ -95,12 +97,7 @@ export const createSavedSession = (isMine: IsMine): SavedSession => {
     return inTime(saving)
   }
   return {
-    load: () => {
-      const unwanted = new AbortController()
-      return inTime(keepTrying<Uint8Array | undefined>('readonly', store => store.get(KEY), isMine, unwanted.signal))
-        .then(bytes => bytes ?? null)
-        .finally(() => unwanted.abort())
-    },
+    load: async () => await keepTrying<Uint8Array | undefined>('readonly', store => store.get(KEY), isMine, new AbortController().signal) ?? null,
     save: bytes => {
       const copy = Uint8Array.from(bytes) // the engine reuses this memory
       return change(store => store.put(copy, KEY))

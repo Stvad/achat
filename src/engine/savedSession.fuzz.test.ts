@@ -15,7 +15,6 @@ type Trouble = typeof TROUBLES[number]
 const TOLD_MS = 10_000
 /** How long the storage may have worked again before the login is saved. */
 const SOON_MS = 20_000
-const SLOW_MS = 4000
 
 const createDevice = () => {
   let now = 0
@@ -54,6 +53,7 @@ const createDevice = () => {
     /** What happens to the next tries. After these it works. */
     troubles: [] as Trouble[],
     late: [] as (() => void)[],
+    slowMs: 4000,
   }
 
   const factory = new IDBFactory()
@@ -89,7 +89,7 @@ const createDevice = () => {
       let over = false
       const end = () => { over = true }
       transaction.addEventListener('abort', end)
-      if (trouble === 'slow') setTimeout(end, SLOW_MS)
+      if (trouble === 'slow') setTimeout(end, storage.slowMs)
       // It stays open as long as it's asked for something.
       const goOn = () => { if (!over) read.call(store, 'nothing').onsuccess = goOn }
       goOn()
@@ -129,9 +129,16 @@ const createDevice = () => {
     pass, storage, place, wrong, ask, session,
     login: () => ask('login'),
     /** As when achat starts: what it finds. */
-    load: () => inTime(session.load(), found => {
-      if ((found?.[0] ?? null) !== onDisk()) wrong.push('It found something other than what is saved')
-    }),
+    load: async () => {
+      let isDone = false
+      void session.load().then(found => {
+        isDone = true
+        if ((found?.[0] ?? null) !== onDisk()) wrong.push('It found something other than what is saved')
+      })
+      // The engine does nothing else with it meanwhile. The storage works again at some time.
+      for (let i = 0; i < 40 && !isDone; i++) await pass(3000 * 2 ** i)
+      if (!isDone) wrong.push('It never found out what is saved')
+    },
     stop: () => {
       const ending = {ended: false}
       session.settled().then(() => {
@@ -170,10 +177,7 @@ fuzz('has the newest login on disk soon after storage works again, and never say
       for (const each of steps) {
         if (each.kind === 'wait') await device.pass(each.ms)
         else if (each.kind === 'late answers') answerLate()
-        else if (each.kind === 'load') {
-          device.load()
-          await device.pass(TOLD_MS) // the engine does nothing else with it meanwhile
-        }
+        else if (each.kind === 'load') await device.load()
         else if (each.kind === 'stop') endings.push(device.stop())
         else device.ask(each.kind)
       }
@@ -272,5 +276,15 @@ it('saves a login on storage that is only slow', async () => {
   const login = device.login()
   await device.pass(TOLD_MS)
   expect(login.saved).toBe(true)
+  expect(device.wrong).toEqual([])
+})
+
+it('reads a login from storage that takes half a minute for it', async () => {
+  const device = createDevice()
+  device.login()
+  await device.pass(1000)
+  device.storage.slowMs = 30_000
+  device.storage.troubles = Array.from({length: 20}, () => 'slow' as const)
+  await device.load()
   expect(device.wrong).toEqual([])
 })

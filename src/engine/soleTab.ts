@@ -26,16 +26,17 @@ export interface Claim {
 /** Which page or worker has the lock, by the browser's own id for it. */
 const holder = async (name: string): Promise<string | undefined> => (await navigator.locks.query()).held?.find(lock => lock.name === name)?.clientId
 
-/** For the one that has the lock now: asks the browser whether it still does. Null if it doesn't say. */
+/** For the one that has the lock now, until somebody takes it: asks the browser whether it still does. Null if
+ *  the browser fails to say. That nobody has it is an answer: then the one that took it is gone already. */
 const watchLock = (name: string): (() => Promise<boolean | null>) => {
-  const ask = () => holder(name).catch(() => undefined)
+  const ask = () => holder(name).then(id => id ?? 'nobody', () => null)
   const me = ask()
   const isHeld = async (): Promise<boolean | null> => {
     const asked = Date.now()
     const [now, mine] = await Promise.all([ask(), me])
     // This tab may have been frozen while the answer was on its way.
     if (Date.now() - asked >= FRESH_MS) return isHeld()
-    return now === undefined || mine === undefined ? null : now === mine
+    return now === null || mine === null || mine === 'nobody' ? null : now === mine
   }
   return isHeld
 }
