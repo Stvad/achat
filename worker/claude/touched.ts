@@ -35,6 +35,7 @@ const WEAKER_TEST = 'a test that was there, which may check less now'
 const DELICATE_LINE = 'a line about trust, keys, stored data or other addresses'
 const TOO_LONG = 'a file that GitHub doesn’t show in full'
 const UNKNOWN = 'a part I have no rule for'
+const UNSEEN = 'something that its page on GitHub doesn’t show'
 
 const areasOf = ({path, removed, isNew, lines}: ChangedFile): string[] => {
   const [, words] = AREAS.find(([pattern]) => pattern.test(path)) ?? []
@@ -46,9 +47,9 @@ const areasOf = ({path, removed, isNew, lines}: ChangedFile): string[] => {
 }
 
 /** Why somebody should look: the sensitive parts it changes. Empty for a plain change. */
-export const sensitiveParts = ({files}: Changes): string[] => {
+export const sensitiveParts = ({files, isOnPage}: Changes): string[] => {
   const found = new Set(files.flatMap(areasOf))
-  return [...AREAS.map(([, words]) => words), WEAKER_TEST, DELICATE_LINE, TOO_LONG, UNKNOWN].filter(words => found.has(words))
+  return [...isOnPage ? [] : [UNSEEN], ...[...AREAS.map(([, words]) => words), WEAKER_TEST, DELICATE_LINE, TOO_LONG, UNKNOWN].filter(words => found.has(words))]
 }
 
 /** What no ✅ merges, whoever's it is. Not the tests: new features add theirs. Wrangler's settings are here
@@ -68,9 +69,10 @@ export const approverOf = ({files, complete}: Changes): 'admin' | 'owner' | null
 }
 
 /** Why the owner can't merge it with a passkey either. Null if they can. */
-export const whyNoButton = ({files, complete}: Changes): string | null =>
-  !complete ? 'It changes more files than GitHub lists, so nobody can see here what it does.'
-    : files.some(({path}) => path.startsWith('.github/')) ? 'It changes how checks and deploys run, and GitHub doesn’t let me merge that.' : null
+export const whyNoButton = ({files, complete, isOnPage}: Changes): string | null =>
+  !complete ? 'It changes more files than GitHub lists, so nobody can see here what it does. That needs the owner’s computer.'
+    : files.some(({path}) => path.startsWith('.github/')) ? 'It changes how checks and deploys run, and GitHub doesn’t let me merge that. It needs the owner’s computer.'
+    : !isOnPage ? 'Merging it changes something that its page on GitHub doesn’t show. Its branch has to take in the newest main branch first.' : null
 
 export const mayMerge = (role: Role | undefined, changes: Changes): boolean => {
   const approver = approverOf(changes)

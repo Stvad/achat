@@ -109,6 +109,19 @@ const run = async () => {
   world.problem = null
   step('nothing is merged without the right finger, or if it changed, and the page says why')
 
+  // Read on GitHub, and back. Meanwhile there's another commit that looks the same.
+  await phone.tab.goto('about:blank')
+  world.change = {...CHANGE, commit: 'bbb', version: 'two'}
+  await phone.tab.goto(`${page}7`)
+  await phone.reads('It has changed since you opened this.')
+  await phone.tab.reload()
+  await phone.reads('Show the weekday')
+  assert.equal(await phone.tab.locator('#said').textContent(), '')
+  world.change = CHANGE
+  await phone.tab.reload()
+  await phone.reads('It has changed since you opened this.')
+  step('a page that’s loaded anew says so if there’s something new to read')
+
   await phone.tab.clock.install()
   await phone.tab.goto(`${page}7`)
   await phone.reads('Show the weekday')
@@ -175,9 +188,9 @@ const run = async () => {
   assert.equal(world.merged.length, 1)
   step('a device can let in another and remove one, which then merges nothing')
 
-  world.change = {...CHANGE, problem: 'It changes how checks and deploys run, and GitHub doesn’t let me merge that.'}
+  world.change = {...CHANGE, problem: 'It changes how checks and deploys run, and GitHub doesn’t let me merge that. It needs the owner’s computer.'}
   await phone.tab.goto(`${page}7`)
-  await phone.reads('needs the owner’s computer')
+  await phone.reads('It needs the owner’s computer')
   assert.equal(await phone.tab.getByRole('button').count(), 0)
   step('there’s no button for what it can’t merge')
   assert.deepEqual(problems, [])

@@ -100,7 +100,8 @@ const finish = async (desk: Desk, found: Case, pull: Pull): Promise<void> => {
   const {proposal, run} = found
   const state = pull.state === 'merged' && pull.isOurs ? 'merged' : 'closed' // not if it was merged into some other branch
   if (proposal.state === state) return
-  const signed = state === 'merged' ? proposal.signed_by : null
+  // Asked now, because it was noted before GitHub merged it, but maybe after `proposal` was read.
+  const signed = state === 'merged' ? await desk.proposals.signerOf(pull.number, pull.sha) : null
   // The owner has to hear of that, whatever was said before: somebody else may have had their device.
   if (signed && !run && !proposal.message_id) proposal.message_id = await desk.proposals.movedTo(pull.number,
     await desk.matrix.send(`claude-signed-${pull.number}`, {msgtype: 'm.text', body: linkTo(pull.number), 'm.mentions': {}}))
@@ -115,17 +116,14 @@ const finish = async (desk: Desk, found: Case, pull: Pull): Promise<void> => {
 /** Merges it, or returns what kept it from that. `found` and `pull` are as they were just looked up.
  *  `device`: whose signature approved it, if one did. */
 const merge = async (desk: Desk, found: Case, pull: Pull, device: string | null = null): Promise<'changed' | 'refused' | null> => {
-  const signedBy = async (signed_by: string | null) => {
-    if (found.proposal.signed_by !== signed_by) found.proposal = await desk.proposals.update(found.proposal, {signed_by})
-  }
   // Before merging: GitHub's webhook may be faster than the rest of this, and then `finish` there has to say it.
-  await signedBy(device)
+  await desk.proposals.sign(pull.number, pull.sha, device)
   const outcome = await desk.github.merge(pull, device ? 'Approved with the owner’s passkey.' : found.run ? 'Asked for in the group chat.' : 'Approved in the group chat.')
   // Asked again, because GitHub also refuses what somebody else, or we a moment ago, have merged.
   const after = await desk.github.pull(pull.number)
   if (after?.state === 'merged') await finish(desk, found, after)
   else if (outcome !== 'merged') {
-    await signedBy(null)
+    await desk.proposals.sign(pull.number, pull.sha, null)
     return outcome
   }
   return null

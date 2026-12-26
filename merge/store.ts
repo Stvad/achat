@@ -2,6 +2,8 @@
 import type {Database} from '../worker/database'
 import type {Passkey} from './passkey'
 
+const HOUR = 60 * 60_000
+
 export interface Device extends Passkey {
   name: string
   added_at: number
@@ -31,9 +33,9 @@ export const connectStore = (db: Database) => {
     /** By a device, if it's still in. */
     invite: (hash: string, until: number, by: string) => db.prepare('INSERT INTO merge_invitations (hash, until) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM merge_passkeys WHERE id = ?)').bind(hash, until, by).run(),
     isInvited: async (hash: string, now: number) => await first('SELECT 1 FROM merge_invitations WHERE hash = ? AND until > ?', hash, now) !== null,
-    /** False if it was used before. */
+    /** False if it was used before. Kept for longer than it counts, because another call may still go by an earlier `now`. */
     use: async (once: string, until: number, now: number) => {
-      await db.prepare('DELETE FROM merge_used WHERE until <= ?').bind(now).run()
+      await db.prepare('DELETE FROM merge_used WHERE until <= ?').bind(now - HOUR).run()
       return await first('INSERT INTO merge_used (once, until) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING once', once, until) !== null
     },
   }

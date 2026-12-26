@@ -63,11 +63,8 @@ const connect = ({page, db, main, now}: Door) => {
   const {origin, hostname: host} = new URL(page)
   const place = {origin, host}
   const ask = async (action: Action) => toBase64Url(await createChallenge(await store.secret(), action, now))
-  /** What was signed, if it's ours, in time, and for the first time. */
-  const take = async (challenge: Bytes) => {
-    const read = await readChallenge(await store.secret(), challenge, now)
-    return read && await store.use(read.once, read.until, now) ? read : null
-  }
+  /** What was signed, if it's ours and in time. */
+  const read = async (challenge: Bytes) => readChallenge(await store.secret(), challenge, now)
 
   const devices = async (self: string) => ({
     devices: await Promise.all((await store.devices()).map(async ({id, name, added_at: at}) => ({name, at, isThis: id === self, remove: await ask({do: 'remove', passkey: id})}))),
@@ -90,9 +87,9 @@ const connect = ({page, db, main, now}: Door) => {
     const device = typeof answer.id === 'string' ? await store.device(answer.id) : null
     const signed = device && await readSigned(place, device, answer)
     if (!signed) return STRANGER
-    const taken = await take(signed)
-    if (!taken) return LATE
-    const {action, once} = taken
+    const asked = await read(signed)
+    if (!asked || !await store.use(asked.once, asked.until, now)) return LATE
+    const {action, once} = asked
     switch (action.do) {
       case 'merge': {
         const {pull, sha, changes, words} = action
@@ -117,11 +114,13 @@ const connect = ({page, db, main, now}: Door) => {
   const add = async ({code, answer}: Record<string, unknown>, agent: string): Promise<Answer> => {
     const made = await readNew(place, fields(answer))
     if (typeof code !== 'string' || !made) return problem(400, 'This device made a passkey of a kind that I can’t check.')
-    const [taken, invitation, name] = [await take(made.challenge), await hashOf(code), nameOf(agent)]
-    if (!taken) return LATE
-    if (taken.action.do !== 'add' || taken.action.invitation !== invitation || !await store.isInvited(invitation, now)) return NO_INVITATION
+    const [asked, invitation, name] = [await read(made.challenge), await hashOf(code), nameOf(agent)]
+    if (!asked) return LATE
+    // Before noting that it was used: anyone can come this far, and must not get to fill the database.
+    if (asked.action.do !== 'add' || asked.action.invitation !== invitation || !await store.isInvited(invitation, now)) return NO_INVITATION
+    if (!await store.use(asked.once, asked.until, now)) return LATE
     // First, so that none gets in unnoticed. Meanwhile the invitation may be used or taken back, so that's asked again.
-    await main.tell(`added-${taken.once}`, `A new device can merge now: ${name}. If that wasn’t you, remove it here: ${page}devices`)
+    await main.tell(`added-${asked.once}`, `A new device can merge now: ${name}. If that wasn’t you, remove it here: ${page}devices`)
     return await store.add({...made.passkey, name, added_at: now}, invitation) ? {status: 200, body: {}} : NO_INVITATION
   }
   return {open, act, add}

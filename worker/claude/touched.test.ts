@@ -3,7 +3,7 @@ import {readdirSync, readFileSync} from 'node:fs'
 import {expect, it} from 'vitest'
 import {approverOf, mayMerge, whyNoButton} from './touched'
 
-const change = (path: string) => ({files: [{path, removed: 0, isNew: false, lines: []}], complete: true}) as unknown as Parameters<typeof approverOf>[0]
+const change = (path: string) => ({files: [{path, removed: 0, isNew: false, lines: []}], complete: true, isOnPage: true}) as unknown as Parameters<typeof approverOf>[0]
 const scripts = readdirSync('scripts').filter(name => /\.(mjs|sh)$/.test(name))
 const mergeable = scripts.filter(name => approverOf(change(`scripts/${name}`)))
 
@@ -43,4 +43,5 @@ it('lets the owner’s passkey merge the rest, but not a workflow yet', () => {
   expect(whyNoButton(change('.github/workflows/check.yml'))).toContain('GitHub')
   for (const path of ['merge/door.ts', 'worker/claude/touched.ts', 'scripts/upload.mjs', 'package.json', 'wrangler.jsonc', 'new/thing']) expect(whyNoButton(change(path))).toBeNull()
   expect(whyNoButton({...change('src/app/dates.ts'), complete: false})).toContain('more files')
+  expect(whyNoButton({...change('src/app/dates.ts'), isOnPage: false})).toContain('newest main')
 })

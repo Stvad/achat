@@ -79,6 +79,26 @@ describe('what the page shows', () => {
     expect(await shown()).toMatchObject({view: {change: {problem: expect.stringContaining('more files')}}, approve: null})
   })
 
+  it('says so if merging it changes something that its page on GitHub doesn’t show', async () => {
+    const [seen, unseen] = [{filename: 'src/app/dates.ts', additions: 1, deletions: 0, patch: '@@\n+a\n+b'}, {filename: 'worker/index.ts', additions: 0, deletions: 1, patch: '@@\n-check()'}]
+    const tryWith = async (files: World['files'], onPage: World['files'], sha: string) => {
+      Object.assign(world, {files, onPage})
+      world.pull!.head.sha = sha
+      await world.finishChecks('success')
+      const {view: {change}, approve} = await shown()
+      return [change!.problem?.includes('newest main') ?? false, approve === null, change!.parts.some(part => part.includes('page on GitHub'))]
+    }
+    await world.openPull()
+    const [no, yes] = [[true, true, true], [false, false, false]]
+    expect(await tryWith([seen, unseen], [seen], 'a1')).toEqual(no)
+    expect(world.last().body).toContain('something that its page on GitHub doesn’t show')
+    for (const [index, other] of [{...seen, patch: '@@\n+a'}, {...seen, patch: '@@\n+a\n+c'}, {...seen, patch: null}, {...seen, status: 'removed'}, {...seen, previous_filename: 'src/app/x.ts'}].entries()) expect([other, await tryWith([seen], [other], `b${index}`)]).toEqual([other, no])
+    expect(await tryWith([{...seen, patch: '@@\n+a\n+a'}], [seen], 'c1')).toEqual(no)
+    // A part of it is in the main branch by now.
+    expect(await tryWith([{...seen, patch: '@@\n+b'}], [seen, unseen], 'd1')).toEqual(yes)
+    expect(await tryWith([{...seen, patch: null}], [{...seen, patch: null}], 'd2')).toEqual([false, false, false])
+  })
+
   it('says that it was merged or closed', async () => {
     await ready()
     await press()
@@ -162,6 +182,15 @@ describe('a signature', () => {
     await ready({number: 13})
     expect(await press(approved)).toContain('newer pull request')
     expect(world.merges).toEqual([])
+  })
+
+  it('that led to nothing isn’t named when another commit is merged later', async () => {
+    await ready()
+    world.mergeAnswers = [502]
+    await expect(press()).rejects.toThrow('502')
+    Object.assign(world.pull!, MERGED, {head: {...world.pull!.head, sha: 'bbb'}})
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(world.last().body).toMatch(/^Merged\. /)
   })
 
   it('that GitHub refused isn’t named when it’s merged on GitHub later', async () => {

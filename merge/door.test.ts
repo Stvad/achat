@@ -74,9 +74,15 @@ describe('merging', () => {
     const late = await challengeFor({pull: 7})
     now += LASTS
     expect((await sign(device, late)).status).toBe(403)
-    // By then the first is forgotten, and is too old anyway.
     expect((await call('act', answer)).status).toBe(403)
-    expect(main.merge).toHaveBeenCalledTimes(1)
+    // One that came in time, and was slow.
+    await sign(device, await challengeFor({pull: 7}))
+    now -= LASTS
+    expect((await call('act', answer)).status).toBe(403)
+    expect(main.merge).toHaveBeenCalledTimes(2)
+    now += 60 * 60_000 + 2 * LASTS
+    await sign(device, await challengeFor({pull: 7}))
+    expect(database.rows('SELECT once FROM merge_used')).toHaveLength(1)
   })
 
   it('counts once also when it’s sent twice at the same time', async () => {
@@ -157,6 +163,7 @@ describe('devices', () => {
     expect((await call('add', {code, answer: await device.create(challenge, {origin: 'https://achat.example'})})).status).toBe(400)
     expect((await call('add', {code, answer: null})).status).toBe(400)
     expect((await call('add', {answer: await device.create(challenge)})).status).toBe(400)
+    expect(database.rows('SELECT once FROM merge_used')).toEqual([])
     now += INVITED
     expect((await call('open', {code})).status).toBe(403)
     expect((await call('add', {code, answer: await device.create(challenge)})).status).toBe(403)

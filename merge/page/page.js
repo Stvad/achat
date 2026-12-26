@@ -59,12 +59,16 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 const showPull = async number => {
   let [seen, openedAt] = [null, 0]
+  // Also when the page is loaded anew, as after reading on GitHub and going back.
+  const [note, isNews] = [`read-${number}`, version => version !== undefined && ![null, version].includes(sessionStorage.getItem(`read-${number}`))]
   const isShown = view => JSON.stringify(view) === JSON.stringify(seen?.view)
   const load = async () => {
     const {challenge, ...view} = await call('open', {pull: number})
     openedAt = Date.now()
     const isNew = !isShown(view)
+    if (!seen && isNews(view.change?.version)) say(CHANGED)
     seen = {view, challenge}
+    if (view.change) sessionStorage.setItem(note, view.change.version)
     if (isNew) draw(view)
   }
   const merge = async () => {
@@ -79,7 +83,7 @@ const showPull = async number => {
   }
   const draw = ({state, change}) => {
     // Up to the commit that gets merged, whatever is pushed meanwhile.
-    const link = make('a', {href: `${GITHUB}${number}/files${change ? `/${change.commit}` : ''}`, rel: 'noreferrer'}, 'Read all of it on GitHub')
+    const link = make('a', {href: `${GITHUB}${number}/files${change ? `/${change.commit}` : ''}`, rel: 'noreferrer', target: '_blank'}, 'Read all of it on GitHub')
     if (!change) return show(make('h1', {}, `#${number}`), make('p', {}, {
       merged: 'This is merged.', closed: 'This was closed without merging.', open: 'There’s nothing to merge here now: its checks haven’t passed, or it doesn’t fit with other changes made since.',
     }[state]), link)
@@ -93,7 +97,7 @@ const showPull = async number => {
       make('details', {open: files.length <= 12}, make('summary', {}, `${plural(files.length, 'file')}, +${count('added')} −${count('removed')} lines`),
         make('ul', {}, ...files.map(({path, added, removed}) => make('li', {}, `${path}  +${added} −${removed}`)))),
       link,
-      problem ? make('p', {}, `${problem} That needs the owner’s computer.`) : button(`Merge #${number}`, merge),
+      problem ? make('p', {}, problem) : button(`Merge #${number}`, merge),
     )
   }
   await load()
