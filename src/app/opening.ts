@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useLayoutEffect, useState, type RefObject} from 'react'
-import {useChat} from './context'
+import {useChat, useChatData} from './context'
 import type {useSteadyScroll} from './steadyScroll'
 
 /** How long someone may look at an empty screen. */
@@ -29,10 +29,10 @@ const isInView = (row: Element, scroller: Element) => {
 }
 
 /**
- * Finds the first unread message when the room opens, and goes there. After a while it shows the end
- * instead, and still goes there when it's found, unless the person has done anything by then: that only
- * draws the line. What was missed while achat was closed or offline can arrive after the room has opened
- * (`behind`), and then it searches again.
+ * Finds the first unread message when the room opens, and goes there. After a while, or once the
+ * server refuses, it shows the end instead, and still goes there when it's found, unless the person has
+ * done anything by then: that only draws the line. What was missed while achat was closed or offline can
+ * arrive after the room has opened (`behind`), and then it searches again.
  *
  * `sure` is false until that's settled, and after giving up a lost place (`doubt`): nothing counts as read
  * then until the person does something in the conversation (`vouch`).
@@ -73,6 +73,9 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     const timer = setTimeout(() => change({showing: true}), PATIENCE_MS)
     return () => clearTimeout(timer)
   }, [showing, change])
+
+  const isHeldUp = useChatData(c => c.history.isHeldUp(roomId), [roomId])
+  useEffect(() => { if (searching && isHeldUp) change({showing: true}) }, [searching, isHeldUp, change])
 
   const [forJump, setForJump] = useState(jumping)
   useEffect(() => {

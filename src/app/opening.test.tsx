@@ -5,9 +5,10 @@ import {LANDING_MS, PATIENCE_MS, useOpening} from './opening'
 
 let search: PromiseWithResolvers<string | null>
 let missed: PromiseWithResolvers<boolean> | null = null
+let isHeldUp: boolean
 const firstUnread = vi.fn(() => search.promise)
-const chat = {reading: {firstUnread: () => firstUnread(), missed: () => missed && missed.promise}}
-vi.mock('./context', () => ({useChat: () => chat}))
+const chat = {reading: {firstUnread: () => firstUnread(), missed: () => missed && missed.promise}, history: {isHeldUp: () => isHeldUp}}
+vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typeof chat) => unknown) => read(chat)}))
 
 const [goTo, atBottom] = [vi.fn(), {current: true}]
 let root: Root
@@ -39,6 +40,7 @@ beforeEach(async () => {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     return this.className === 'unread-line' ? new DOMRect(0, -above, 300, 30) : new DOMRect(0, 0, 300, 600)
   })
+  isHeldUp = false
   search = Promise.withResolvers()
   root = createRoot(document.body.appendChild(document.createElement('div')))
 })
@@ -69,6 +71,16 @@ it('shows the end when that takes long, says nothing is read, and still goes the
   isOpen(true, '$new')
   expect(goTo).toHaveBeenCalledOnce()
   expect(shown.slice(shown.indexOf(true))).not.toContain(false)
+})
+
+it('shows the end at once when the server refuses, and still goes there', async () => {
+  await draw()
+  isHeldUp = true
+  await draw()
+  isOpen(false)
+  await find('$new')
+  isOpen(true, '$new')
+  expect(goTo).toHaveBeenCalledOnce()
 })
 
 it.each(['pointerdown', 'wheel', 'keydown'])('stays for somebody who has done something, wherever that was: %s', async type => {
