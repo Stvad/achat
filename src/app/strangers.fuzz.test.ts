@@ -7,6 +7,7 @@ import {safeMimeType} from '@/chat/mimeType'
 import type {SendStateView, TimelineItemContentView, TimelineItemView} from '@/engine/generated/protocol'
 import {formatDuration, formatSize} from '@/features/format'
 import {frameOf} from '@/features/media/frame'
+import {markMatches} from '@/features/searchHighlight'
 import {fuzz} from '@/fuzz.testing'
 import {formatDay, formatTime, formatWhen} from './dates'
 import {hueOf, initialsOf} from './pictureText'
@@ -48,6 +49,17 @@ fuzz('never gives a file a type that can run', 300, fc.property(
   type => {
     // What browsers treat as a page: HTML, and everything that counts as XML (MIME Sniffing Standard, 4.6).
     expect(safeMimeType(type)).not.toMatch(/^(text\/|application\/(?!octet-stream$))|\+xml$/)
+  }))
+
+fuzz('shows a piece of the message a search found, with only the words marked that were searched', 300, fc.property(
+  fc.array(fc.oneof(fc.constantFrom('lake', 'Lake', '湖', '湖水', ' ', '  ', '\n', '👍', '(a+)+$'), text), {maxLength: 60}), fc.uniqueArray(fc.constantFrom('lake', '湖', '湖水', '(a+)+$', '👍', '\\'), {maxLength: 3}), (said, words) => {
+    const body = said.join('')
+    const parts = markMatches(body, words)
+    const cut = parts[0]?.text === '…' && !parts[0].matches ? parts.slice(1) : parts
+    const shown = cut.map(part => part.text).join('')
+    expect(body.replace(/\s+/g, ' ')).toContain(shown)
+    expect(shown.isWellFormed()).toBe(body.isWellFormed())
+    for (const part of parts) if (part.matches) expect(words).toContain(part.text.toLowerCase())
   }))
 
 fuzz('stands in for a picture with any name', 300, fc.property(fc.oneof(text, fc.string({unit: 'grapheme'})), name => {

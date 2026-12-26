@@ -12,10 +12,11 @@ import {Browser, type Page, type Runner} from './browser.testing'
 // person, the browser and the server do, and in whatever order, a login that nobody asked to erase
 // stays, one that somebody did ask to erase goes, and only one engine works at a time.
 
-const forget = vi.hoisted(() => ({all: async () => {}}))
+const outside = vi.hoisted(() => ({forget: async () => {}, deleteIndex: (async () => {}) as (wanted: () => boolean) => Promise<void>}))
 vi.mock('@/features', () => ({features: []}))
-vi.mock('@/features/messagePush', () => ({forgetNotifications: () => forget.all()}))
+vi.mock('@/features/messagePush', () => ({forgetNotifications: () => outside.forget()}))
 vi.mock('@/features/transcription/useTranscription', () => ({forgetTranscriptions: async () => {}}))
+vi.mock('@/engine/searchIndex', () => ({noteSearchIndex: () => {}, deleteSearchIndex: (wanted: () => boolean) => outside.deleteIndex(wanted)}))
 vi.mock('@/chat/engineChat', () => ({
   createEngineChat: () => ({subscribe: () => () => {}, version: () => 0, ready: () => true, dispose: () => {}}),
 }))
@@ -48,6 +49,8 @@ class World {
   private readonly confirmed = new Set<Page>()
   private note: string | null = null
   logins = 0
+  /** Whose messages the search index has, which isn't in a database. */
+  indexOf: number | null = null
   /** Collected, because the app would catch what's thrown in the middle of its work. */
   private readonly wrongs: string[] = []
 
@@ -100,7 +103,14 @@ class World {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const world = this
     vi.stubGlobal('Worker', class extends FakeEngine { constructor() { super(world) } })
-    forget.all = () => new Promise(resolve => this.browser.later(this.browser.current, resolve))
+    const wait = () => new Promise<void>(resolve => this.browser.later(this.browser.current, resolve))
+    outside.forget = wait
+    outside.deleteIndex = async wanted => {
+      await wait()
+      if (!wanted() || this.indexOf === null) return
+      if (!this.unwanted.has(this.indexOf)) this.wrong(`The search index of login ${this.indexOf} was deleted, and nobody asked for that`)
+      this.indexOf = null
+    }
   }
 
   /** Pages that have been opened, but not run yet. */
@@ -199,6 +209,7 @@ class FakeEngine implements Runner {
       if (kept !== login) this.world.wrong(`Login ${login} found the keys of login ${kept}`)
       this.login = login
       this.active = true
+      this.world.indexOf = login
       reply(info(login, true))
     })
     if (request.kind === 'shutdown') return browser.later(this, () => {
@@ -326,7 +337,7 @@ const finish = async (world: World) => {
   await world.open()
   let steps = 0
   while (await world.step(0)) if (++steps > 1000) throw new Error('It never comes to rest')
-  const left = [...browser.stores.values()].flatMap(({content}) => (content ? (content as Saved).login : []))
+  const left = [...browser.stores.values()].flatMap(({content}) => (content ? (content as Saved).login : [])).concat(world.indexOf ?? [])
   const forgotten = left.find(login => world.unwanted.has(login))
   if (forgotten) throw new Error(`Login ${forgotten} should be erased, but some of it is still there and nothing goes on erasing it`)
 }

@@ -1,5 +1,5 @@
-# Random tests with new cases every night (docs/fuzzing.md). About 7 minutes, because pull requests
-# need the same monthly minutes. A failure goes into an issue, with the commands that repeat it.
+# Random tests with new cases every night (docs/fuzzing.md). About 7 minutes. A failure goes
+# into an issue, with the commands that repeat it.
 name: Nightly fuzz
 
 on:

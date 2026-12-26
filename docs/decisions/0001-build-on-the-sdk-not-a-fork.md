@@ -16,7 +16,7 @@ Sizes are non-test TypeScript, measured at each project's current head.
 | **Sable** (rewrite) | 81k, plus 127k of Svelte and about 185k of Rust | The best mobile client of the three: Android and iOS wrappers, push, voice, tests | Svelte and Rust, so Knowledge Medium's facet files carry over but none of its React code does; not built for runtime changes |
 | **Cinny** | 96k | Same stack as ours (React, Vite, js-sdk), pleasant | No push, no voice recording, no tests; extension points would have to be cut into existing components |
 
-All three are AGPL. Knowledge Medium's facet code is under the Elastic License, so combining them means relicensing that code.
+All three are AGPL. Knowledge Medium's facet code is under the Elastic License, so combining them means relicensing that code. (Done on 2026-12-26, for the copy here.)
 
 ## Why
 

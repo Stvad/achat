@@ -19,6 +19,7 @@ import {RoomView} from './RoomView'
 import {useRoute} from './route'
 import {ScreenView} from './ScreenView'
 import {SignIn, type PasswordSignIn} from './SignIn'
+import {SourceLink} from './SourceLink'
 import {useUpdateReady} from './updates'
 
 const Rooms = ({selected}: {selected: string | null}) =>
@@ -47,7 +48,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
           <Contributions items={runtime.read(noticesFacet)} props={{}} />
           <Rooms selected={selected} />
           <Contributions items={runtime.read(sidePanelItemsFacet)} props={{}} />
-          <small className="quiet pad">{session.user_id} · {__APP_VERSION__}</small>
+          <small className="quiet pad">{session.user_id} · {__APP_VERSION__} · <SourceLink /></small>
           {screen && <ScreenView key={screen} screen={screen} argument={argument} />}
         </nav>
         <main>{selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href="#/">All rooms</a></p>}><RoomView roomId={selected} panel={panel} argument={argument} /></Boundary> : <p className="quiet pad">Pick a room.</p>}</main>

@@ -41,6 +41,6 @@ fuzz('reads back every link it makes', 200, fc.property(fc.string(), id => {
 ## Left out
 
 - Which commits the deploy job lets through (`decide` in `deploy/deploy.mjs`). Each case would need a real git repository, so it has ordinary tests. Who approved what is covered.
-- Search, until it's on `main`.
+- What the engine finds. How the matches are marked (`searchHighlight.ts`) is covered.
 - What only passes values on, and the interface, which the browser tests cover.
 - The engine. Its own project tests it.
