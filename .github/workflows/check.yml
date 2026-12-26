@@ -11,7 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  # Not for a draft: that run leaves everything out, and could cancel the real one of a moment ago.
+  group: check-${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -50,10 +51,10 @@ jobs:
       - run: pnpm build
       - run: pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }}
 
-  # Says whether all of it passed. Runs whatever happened, because a job that is skipped counts as passed.
+  # Says whether all of it passed. Runs whatever happened to the others, because a job that is skipped counts as passed.
   check:
     needs: [rest, browser]
-    if: ${{ always() && !github.event.pull_request.draft }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft }}
     runs-on: ubuntu-slim # starts sooner
     timeout-minutes: 5
     steps:

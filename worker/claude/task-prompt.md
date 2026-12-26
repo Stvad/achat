@@ -101,7 +101,7 @@ Now the review, then ready, then GitHub's check:
 - **GitHub's check.** This waits for the result, `success` or something else. Give the tool a timeout of 600000, or it's cut off:
 
   ```
-  timeout 570 bash -c 'until r=$(gh api "repos/Stvad/achat/commits/$(git rev-parse HEAD)/check-runs" --jq ".check_runs[] | select(.name == \"check\" and .conclusion != \"skipped\") | .conclusion // empty") && [ -n "$r" ]; do sleep 5; done; echo "$r"'
+  timeout 570 bash -c 'until r=$(gh api "repos/Stvad/achat/commits/$(git rev-parse HEAD)/check-runs" --jq "[.check_runs[] | select(.name == \"check\" and .conclusion != \"skipped\")] | max_by(.id) | .conclusion // empty") && [ -n "$r" ]; do sleep 5; done; echo "$r"'
   ```
 
   - Nothing after that time: ask for the pull request's `mergeable`. If it's false, GitHub checks nothing until you've merged `main` again. Otherwise wait again, as often as needed: jobs that are `pending` or `queued` wait for others to finish.
