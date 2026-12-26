@@ -9,13 +9,22 @@ import {join} from 'node:path'
 const VERSION = '1.167.1'
 const VENV = `.local/synapse-${VERSION}`
 
-export const freePort = () =>
+/** Below those that systems give to outgoing connections, which could take one before a slow server
+ *  has started. Each process has ten of its own, because others look for some at the same time. */
+let nextPort = 20_000 + (process.pid % 1200) * 10
+
+const isFree = port =>
   new Promise(resolve => {
-    const server = createServer().listen(0, '127.0.0.1', () => {
-      const {port} = server.address()
-      server.close(() => resolve(port))
-    })
+    const server = createServer().once('error', () => resolve(false)).listen(port, '127.0.0.1', () => server.close(() => resolve(true)))
   })
+
+/** Never the same one twice. */
+export const freePort = async () => {
+  for (;;) {
+    const port = nextPort++
+    if (await isFree(port)) return port
+  }
+}
 
 // Tests that run side by side may both get here first, so each installs into a folder of its own,
 // which gets its name once it's complete.
@@ -33,10 +42,11 @@ const install = () => {
   }
 }
 
-class PortTaken extends Error {}
-
-const start = async (extraConfig, port) => {
+/** `extraConfig` is YAML added to the end of homeserver.yaml. */
+export const startHomeserver = async (extraConfig = '') => {
+  install()
   const dir = mkdtempSync(join(tmpdir(), 'achat-synapse-'))
+  const port = await freePort()
   const config = join(dir, 'homeserver.yaml')
   const executable = join(process.cwd(), VENV, 'bin/python')
   execFileSync(executable, ['-m', 'synapse.app.homeserver', '--server-name', 'localhost', '--config-path', config,
@@ -77,18 +87,5 @@ ${extraConfig}
   }
   if (existsSync(file)) log += readFileSync(file, 'utf8')
   stop()
-  throw new (/Address already in use/.test(log) ? PortTaken : Error)(`Synapse didn’t start:\n${log.slice(-3000)}`)
-}
-
-/** `extraConfig` is YAML added to the end of homeserver.yaml. */
-export const startHomeserver = async (extraConfig = '', pickPort = freePort) => {
-  install()
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await start(extraConfig, await pickPort())
-    } catch (error) {
-      // Synapse takes seconds to get to its port, and any program can be given it meanwhile.
-      if (!(error instanceof PortTaken) || attempt === 3) throw error
-    }
-  }
+  throw new Error(`Synapse didn’t start:\n${log.slice(-3000)}`)
 }
