@@ -188,7 +188,7 @@ const openIn = async (browser, {kind, sees, app, photos}) => {
       const place = at(where)
       if (kind === 'computer') return page.mouse.click(place.x, place.y, {button: 'right'})
       await touch('touchStart', [place])
-      await sleep(900)
+      await sleep(Math.min(Math.max(where.seconds ?? 1, 0.9), 10) * 1000)
       await touch('touchEnd', [])
     },
     scroll: async ({direction, over}) => {

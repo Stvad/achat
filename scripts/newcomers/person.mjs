@@ -24,7 +24,8 @@ const toolsFor = ({sees, kinds}) => {
   const tools = {
     look: ['Look at the screen again, without touching anything.', {}],
     tap: [isPhone ? 'Tap on something with your finger.' : 'Click on something.', place],
-    hold: [isPhone ? 'Keep your finger on something for a second.' : 'Click on something with the right mouse button.', place],
+    hold: isPhone ? ['Keep your finger on something. You only see the screen again once you let go.', {...place, seconds: number('How long, from 1 to 10.')}]
+      : ['Click on something with the right mouse button.', place],
     scroll: ['Scroll. To see what’s further down, scroll down.', {direction: oneOf(['up', 'down'])}],
     ...isPhone && {swipe: ['Put your finger on something and swipe it sideways.', {...place, direction: oneOf(['left', 'right'])}]},
     ...kinds.includes('computer') && sees === 'picture' && {point: ['Move the mouse over something without clicking.', place]},
