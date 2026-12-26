@@ -1,10 +1,11 @@
 import {act, useRef} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {LANDING_MS, PATIENCE_MS, useOpening} from './opening'
 
 let search: PromiseWithResolvers<string | null>
-const chat = {reading: {firstUnread: () => search.promise}}
+let missed: PromiseWithResolvers<boolean> | null = null
+const chat = {reading: {firstUnread: () => search.promise, missed: () => missed && missed.promise}}
 vi.mock('./context', () => ({useChat: () => chat}))
 
 const [goTo, atBottom] = [vi.fn(), {current: true}]
@@ -29,6 +30,7 @@ beforeEach(async () => {
   goTo.mockClear()
   atBottom.current = true
   shown = []
+  missed = null
   search = Promise.withResolvers()
   root = createRoot(document.body.appendChild(document.createElement('div')))
 })
@@ -140,4 +142,91 @@ it('searches only when the message somebody asked for can’t be found', async (
   await find('$new')
   isOpen(true, '$new')
   expect(goTo).toHaveBeenCalledOnce()
+})
+
+describe('when what was missed hasn’t arrived yet', () => {
+  beforeEach(() => { missed = Promise.withResolvers() })
+  const arrive = (any: boolean, first: string | null) => act(async () => {
+    search = Promise.withResolvers()
+    missed!.resolve(any)
+    search.resolve(first)
+  })
+  const touch = () => act(async () => void dispatchEvent(new Event('pointerdown')))
+
+  it('shows at once what’s stored, takes nothing for read, and goes to the first new message once it’s there', async () => {
+    await draw()
+    await find(null)
+    isOpen(false)
+    await arrive(true, '$new')
+    isOpen(true, '$new')
+    expect(goTo).toHaveBeenCalledOnce()
+  })
+
+  it('goes back to the line when it was at the end, where the view follows what arrives', async () => {
+    await draw()
+    await find('$new')
+    isOpen(false, '$new')
+    await arrive(true, '$new')
+    isOpen(true, '$new')
+    expect(goTo).toHaveBeenCalledTimes(2)
+  })
+
+  it('doesn’t go anywhere from the line when nothing carried the view away', async () => {
+    await draw()
+    await find('$new')
+    atBottom.current = false
+    await arrive(true, '$new')
+    isOpen(true, '$new')
+    expect(goTo).toHaveBeenCalledOnce()
+  })
+
+  it('stays for somebody who has done something, and what they had seen by then says nothing about what came', async () => {
+    await draw()
+    await find(null)
+    await touch()
+    await act(async () => opening.vouch())
+    isOpen(false)
+    await arrive(true, '$new')
+    isOpen(false, '$new')
+    expect(goTo).not.toHaveBeenCalled()
+    await act(async () => opening.vouch())
+    isOpen(true, '$new')
+  })
+
+  it('takes it all for read as usual when there was nothing', async () => {
+    await draw()
+    await find('$old')
+    await touch()
+    await arrive(false, '$old')
+    isOpen(true, '$old')
+    expect(goTo).toHaveBeenCalledOnce()
+  })
+
+  it('takes nothing for read either after going to a message, or sending one, before it arrived', async () => {
+    await draw({jumping: true})
+    isOpen(false)
+    await draw()
+    await act(async () => opening.clear())
+    isOpen(false)
+    await arrive(true, '$new')
+    isOpen(false)
+    await act(async () => opening.vouch())
+    isOpen(true)
+  })
+
+  it('leaves it to the person when that can’t be told', async () => {
+    await draw()
+    await find(null)
+    await act(async () => missed!.reject(new Error('the room didn’t load')))
+    isOpen(true) // the search was for what's there, and it's all read
+    missed = null
+  })
+
+  it('stays open and unsure without a connection', async () => {
+    await draw()
+    await act(async () => search.reject(new Error('offline')))
+    await pass(60_000)
+    await act(async () => opening.vouch())
+    isOpen(false)
+  })
 })

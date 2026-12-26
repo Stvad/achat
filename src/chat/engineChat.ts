@@ -19,6 +19,7 @@ import {createPeople} from './people'
 import {createPictures} from './pictures'
 import {createPlaces} from './places'
 import {createReactions} from './reactions'
+import {createLive} from './live'
 import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
@@ -148,7 +149,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     isEncrypted,
   })
   const since = createThreadsSince(core, session.deviceId)
-  const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId)})
+  const live = createLive(core)
+  const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId), missedIn: live.missedIn})
   const news = createThreadNews(core, {since, readHere: reading.readHere, changed: roomId => {
     shownRooms = null
     void changed(roomId)

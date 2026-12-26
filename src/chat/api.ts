@@ -341,6 +341,9 @@ export interface ChatApi {
     /** Loads back to the first message you haven't read, and answers with the server's id. Null when there's
      *  none. Rejects when that can't be told, which isn't the same. */
     firstUnread(roomId: string): Promise<string | null>
+    /** Null when the room has everything the server knew. Otherwise, such as after starting, it settles once what
+     *  others wrote meanwhile has arrived, and says whether there was anything. Without a connection it waits. */
+    missed(roomId: string): Promise<boolean> | null
     /** Up to a message, or everything, except in the room's threads (`threads.markAllRead`). */
     markRead(roomId: string, upTo?: Message): Promise<void>
     /** User ids of others who are writing. */

@@ -9,25 +9,28 @@ import {LANDING_MS, PATIENCE_MS, useOpening} from './opening'
 // they're doing, and nothing counts as read without a reason.
 
 let search: PromiseWithResolvers<string | null>
-const chat = {reading: {firstUnread: () => search.promise}}
+let missed: PromiseWithResolvers<boolean> | null = null
+const chat = {reading: {firstUnread: () => search.promise, missed: () => missed && missed.promise}}
 vi.mock('./context', () => ({useChat: () => chat}))
 
 const step = fc.oneof(
   fc.record({act: fc.constant('wait' as const), ms: fc.constantFrom(300, LANDING_MS, PATIENCE_MS)}),
-  fc.record({act: fc.constantFrom('find', 'find', 'nothingNew', 'fail', 'draw', 'startOver', 'touch', 'read', 'move', 'clear', 'doubt')}),
+  fc.record({act: fc.constantFrom('find', 'find', 'nothingNew', 'fail', 'draw', 'startOver', 'touch', 'read', 'move', 'clear', 'doubt', 'arrive', 'arriveNothing')}),
 )
 
-fuzz('opens without hiding, pulling away or counting as read what it shouldn’t', 100, fc.asyncProperty(fc.boolean(), fc.boolean(), fc.array(step, {maxLength: 12}), async (late, drawnAtFirst, steps) => {
+fuzz('opens without hiding, pulling away or counting as read what it shouldn’t', 400, fc.asyncProperty(fc.boolean(), fc.boolean(), fc.boolean(), fc.array(step, {maxLength: 12}), async (isBehind, late, drawnAtFirst, steps) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.useFakeTimers()
   search = Promise.withResolvers()
   search.promise.catch(() => {})
+  missed = isBehind ? Promise.withResolvers() : null
+  let behind = isBehind
   const atBottom = {current: true}
   let [drawn, wasShown, busy, went, answered, ended, reason] = [drawnAtFirst, false, false, 0, false, false, false]
   let opening!: ReturnType<typeof useOpening>
   const goTo = () => {
     expect(busy, 'somebody was doing something').toBe(false)
-    expect(++went, 'it goes there once').toBe(1)
+    expect(++went, 'it goes there once, and once more when something arrived').toBeLessThanOrEqual(isBehind ? 2 : 1)
     reason = true
   }
   const Room = ({drawn}: {drawn: boolean}) => {
@@ -40,15 +43,29 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   const show = () => act(async () => root.render(<Room drawn={drawn} />))
   const answer = (settle: () => void) => act(async () => { if (!answered) settle(); answered = true })
+  /** As long as something is missing, "everything is read" is about what's stored. */
+  const nothingNew = () => {
+    reason ||= !ended && !behind
+    search.resolve(null)
+  }
   try {
     await show()
     if (late) await act(() => vi.advanceTimersByTimeAsync(PATIENCE_MS))
     for (const now of steps) {
       if (now.act === 'wait') await act(() => vi.advanceTimersByTimeAsync(now.ms))
       else if (now.act === 'find') await answer(() => search.resolve('$new'))
-      else if (now.act === 'nothingNew') await answer(() => { reason ||= !ended; search.resolve(null) })
+      else if (now.act === 'nothingNew') await answer(nothingNew)
       else if (now.act === 'fail') await answer(() => search.reject(new Error('too far back')))
-      else if (now.act === 'draw' || now.act === 'startOver') {
+      else if (now.act === 'arrive' || now.act === 'arriveNothing') {
+        if (!behind) continue
+        behind = false
+        if (now.act === 'arrive' && atBottom.current) reason = false
+        // The search for it starts over.
+        search = Promise.withResolvers()
+        search.promise.catch(() => {})
+        answered = false
+        await act(async () => missed!.resolve(now.act === 'arrive'))
+      } else if (now.act === 'draw' || now.act === 'startOver') {
         drawn = now.act === 'draw'
         await show()
       } else if (now.act === 'touch' || now.act === 'read') {
@@ -68,6 +85,7 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
         const {[now.act]: end} = opening
         await act(async () => end())
       }
+      if (behind) expect(opening.sure, 'more may come').toBe(false)
       if (opening.sure) expect(reason, `after ${now.act}`).toBe(true)
       if (ended && !reason) expect(opening.unreadFrom).toBeNull()
     }

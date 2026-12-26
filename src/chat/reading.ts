@@ -70,7 +70,7 @@ const countsIn = (threadId: string | null) => (item: TimelineItemView) => isIn(i
 /** `ifOpen` gives a timeline without loading it, for marking rooms read that nobody looks at.
  *  `threadsSince` says where reading begins in a thread the server knows nothing about. */
 export const createReading = (core: ChatCore, timelineOf: (roomId: string, threadId: string | null) => Timeline, ifOpen: (roomId: string, threadId: string | null) => Timeline | undefined,
-  {threadsSince, onThreadRead}: {threadsSince: ThreadsSince; onThreadRead: (roomId: string) => void}) => {
+  {threadsSince, onThreadRead, missedIn}: {threadsSince: ThreadsSince; onThreadRead: (roomId: string) => void; missedIn: (room: Timeline) => Promise<boolean> | null}) => {
   const {timeline, messages, account} = core.engine.rpc
   let sharing = readSharing()
   const typing = new Map<string, readonly string[]>()
@@ -148,6 +148,7 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       if (room.reachedStart && latest().at !== null) return all()?.event_id ?? null
       throw new Error('What was read last is too far back.')
     },
+    missed: roomId => missedIn(timelineOf(roomId, threadIn(roomId))),
     markRead: async (roomId, upTo?: Message) => {
       const threadId = threadIn(roomId)
       // What the engine would take for the room by itself can be in a thread, which nobody has read there.

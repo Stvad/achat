@@ -15,6 +15,7 @@ export const fakeEngine = (rpc: Record<string, Record<string, (params: never) =>
   const engine = {
     rpc: {
       notifications: {inbox: async () => ({items: [], has_more: false})},
+      session: {syncStatus: async () => ({state: 'live'})},
       encryption: {status: () => new Promise(() => {})}, // still finding out
       ...rpc,
     },

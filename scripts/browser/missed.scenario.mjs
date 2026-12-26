@@ -1,0 +1,81 @@
+// Opening a chat before achat has heard what came while it was closed.
+import assert from 'node:assert/strict'
+import {hold, openRoom, plainText, receiptsIn, until} from './fixture.mjs'
+
+export const run = async ({page, app, gate, context, alice, bob, signIn, unlock, step, shot}) => {
+  const {room_id: roomId} = await alice.createRoom({name: 'Holiday', invite: [bob.getUserId()]})
+  await bob.joinRoom(roomId)
+  const say = async (what, many) => {
+    let last
+    for (let i = 0; i < many; i++) last = (await (await plainText(bob, roomId, `${what} ${i}.`)).json()).event_id
+    return last
+  }
+  let read = await say('before', 30)
+  await page.goto(app)
+  await signIn()
+  await unlock()
+
+  const timeline = page.locator('.conversation .timeline')
+  const line = page.locator('.unread-line')
+  const text = body => timeline.getByText(body, {exact: true})
+  const showsRoom = async () => await timeline.count() === 1 && await page.locator('.timeline[data-opening]').count() === 0
+  const below = () => timeline.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)
+  const isRead = async id => alice.getUserId() in ((await receiptsIn(alice, roomId))[id]?.['m.read'] ?? {})
+  const isOnScreen = async row => {
+    const [{y}, frame] = await Promise.all([row.boundingBox(), timeline.boundingBox()])
+    return y >= frame.y && y < frame.y + frame.height
+  }
+  const back = () => page.getByRole('link', {name: 'Back to rooms'}).click()
+  const readAll = async () => {
+    if (await below() >= 2) await page.getByRole('button', {name: 'Go to the newest message'}).click()
+    await until('it all to be read', () => isRead(read))
+    await back()
+  }
+  await openRoom(page, /Holiday/)
+  await until('the room to open', showsRoom)
+  await readAll()
+
+  /** Opens the room from what's stored, and only then lets the news in. */
+  const missing = async (what, many, meanwhile = () => {}) => {
+    const hearAgain = hold(gate, 'syncsHeld')
+    read = await say(what, many)
+    await page.reload()
+    await openRoom(page, /Holiday/)
+    await until('what’s stored', showsRoom)
+    assert.equal(await text(`${what} 0.`).count() + await line.count(), 0)
+    await meanwhile()
+    hearAgain()
+    await line.waitFor()
+    await text(`${what} ${many - 1}.`).waitFor()
+  }
+
+  await missing('missed', 40)
+  await until('the first of them', async () => await text('missed 0.').count() && isOnScreen(line))
+  assert.equal(await line.evaluate(element => element.nextElementSibling.querySelector('.text').textContent), 'missed 0.')
+  await shot('missed')
+  assert.ok(!await isRead(read), 'she has seen only the first of them')
+  await readAll()
+  step('opens with what’s stored, and goes to the first missed message once they’re in')
+
+  await missing('few', 3)
+  await until('them to be read', () => isRead(read))
+  await back()
+  step('a few that fit on the screen are read at once')
+
+  await missing('while writing', 40, () => page.getByLabel('Message', {exact: true}).click())
+  await until('the end', async () => await below() < 2)
+  await new Promise(resolve => setTimeout(resolve, 1500)) // Longer than it takes to say that something was read.
+  assert.ok(!await isRead(read), 'they came in above and below what she was doing')
+  await timeline.click({position: {x: 5, y: 100}})
+  await readAll()
+  step('stays for somebody who is writing, and takes nothing for read until they look')
+
+  await context.setOffline(true)
+  read = await say('on the train', 40)
+  await context.setOffline(false)
+  await openRoom(page, /Holiday/)
+  await line.waitFor()
+  await until('the first of them', async () => await text('on the train 0.').count() && isOnScreen(line))
+  assert.ok(!await isRead(read))
+  step('the same after being offline')
+}
