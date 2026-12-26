@@ -75,6 +75,10 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     keepsPreviews: false,
     /** How often GitHub fails to make such a merge. */
     failedMerges: 0,
+    /** What was asked of the homeserver: method and address. */
+    requested: [] as string[],
+    /** Set it to have the homeserver answer everything with this error. */
+    homeserverError: null as number | null,
     /** Set it to have GitHub answer everything with this error. */
     githubError: null as number | null,
     /** When the pull request was last given another base. */
@@ -86,6 +90,15 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
 
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {status})
   const homeserver = (method: string, path: string, init: RequestInit) => {
+    if (world.homeserverError) return json({errcode: 'M_UNKNOWN'}, world.homeserverError)
+    if (method === 'GET' && path.includes('/messages?')) {
+      const query = new URLSearchParams(path.split('?')[1])
+      const all = [...events].map(([id, event]) => ({...event, event_id: id})).reverse()
+      const start = Number(query.get('from')?.slice(1) ?? 0)
+      const end = start + Number(query.get('limit'))
+      // Whatever `filter` says, so that nothing relies on it.
+      return json({chunk: all.slice(start, end), ...(end < all.length && {end: `t${end}`})})
+    }
     if (path === `client/v3/rooms/${ROOM}/members?membership=join`) return json({chunk: [...world.invited.keys()].map(person => ({
       type: 'm.room.member', state_key: person, sender: person, origin_server_ts: world.joinedAt, content: {membership: 'join'}, unsigned: {replaces_state: `$invite-${person}`},
     }))})
@@ -112,7 +125,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const content = JSON.parse(String(init.body)) as Content
       const {rel_type: relation, event_id: root} = (content['m.relates_to'] ?? {}) as {rel_type?: string; event_id?: string}
       if (relation === 'm.replace') {
-        events.get(root!)!.unsigned = {'m.relations': {'m.replace': {content}}}
+        events.get(root!)!.unsigned = {'m.relations': {'m.replace': {content, origin_server_ts: Date.now()}}}
         return json({event_id: '$edit'})
       }
       if (root && (events.get(root)?.content['m.relates_to'] as {rel_type?: string} | undefined)?.rel_type) return json({errcode: 'M_UNKNOWN', error: 'Cannot start threads from an event with a relation'}, 400)
@@ -198,6 +211,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
 
   const fakeFetch = async (url: string, init: RequestInit = {}): Promise<Response> => {
     const method = init.method ?? 'GET'
+    if (url.startsWith('https://hs.x/')) world.requested.push(`${method} ${url}`)
     if (url.startsWith('https://hs.x/_matrix/')) return homeserver(method, decodeURIComponent(url.slice('https://hs.x/_matrix/'.length)), init)
     const repository = `https://api.github.com/repos/${REPOSITORY}/`
     if (url.startsWith(repository)) return github(method, decodeURIComponent(url.slice(repository.length)), init)
