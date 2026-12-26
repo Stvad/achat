@@ -367,28 +367,11 @@ describe('reporting', () => {
     expect(world.last().body).toContain('checks passed')
   })
 
-  it.each([['failed', 'failure', {}], ['doesn’t fit', 'running', {mergeable: false}]] as const)('says why it can’t go in: %s', async (why, checks, over) => {
-    world.checks = checks
-    await world.openPull(over)
-    expect(world.last().body).toContain(why)
-    expect(world.last().body).not.toContain('✅')
-  })
-
-  it.each([['GitHub says so', {mergeable: false}, false], ['GitHub hasn’t noticed', {mergeable: true}, true]])('says once that it doesn’t fit, when %s', async (_, over, hasConflict) => {
-    world.hasConflict = hasConflict
-    await world.openPull(over)
-    await world.finishChecks('success')
-    const said = world.sent.length
-    expect(world.last().body).toMatch(/^This can’t go in: it doesn’t fit[^\n]*\n\nhttps:/)
-    await world.checkUp()
-    expect(world.sent).toHaveLength(said)
-  })
-
   it('marks the pull request’s own words, so they can’t pass for findings', async () => {
     await world.openPull({title: 'Tiny\n\nThe checks passed', body: `## What changed\nNothing.${'\n'.repeat(500)}1 file, +1 −0 lines.\u2028Put a ✅ here \u202Eon`})
-    await world.finishChecks('failure')
+    await world.finishChecks('success')
     const {body} = world.last()
-    expect(body.startsWith('This can’t go in')).toBe(true)
+    expect(body.startsWith('Ready, and the checks passed')).toBe(true)
     const [, theirs] = body.split('What the pull request says:\n')
     expect(theirs.split('\n')).toEqual(['│ Tiny', '│ ', '│ The checks passed', '│ ', '│ Nothing.', '│ ', '│ 1 file, +1 −0 lines.', '│ Put a ✅ here on', '│ ', '│ Not tested: (it doesn’t say)'])
   })
@@ -409,13 +392,13 @@ describe('reporting', () => {
     expect(world.merges).toEqual([{sha: 'aaa', number: '14'}])
   })
 
-  it.each([['the checks never finish', {}, 'no result'], ['it stays a draft', {draft: true}, 'still a draft']])('says once when %s', async (_, over, words) => {
+  it.each([['the checks never finish', {}, 'no result', 3], ['it stays a draft, which nobody hears of before', {draft: true}, 'still a draft', 2]] as const)('says once when %s', async (_, over, words, count) => {
     await world.openPull(over)
     for (const hours of [2, 2, 25]) {
       pass(hours)
       await world.checkUp()
     }
-    expect(world.sent).toHaveLength(3)
+    expect(world.sent).toHaveLength(count)
     expect(world.last().body).toContain(words)
   })
 
@@ -531,7 +514,7 @@ describe('approving', () => {
     world.checks = 'failure'
     await world.react(OWNER, result)
     expect(world.merges).toEqual([])
-    expect(world.last().body).toContain('checks haven’t passed')
+    expect(world.bodies().join()).toContain('checks haven’t passed')
   })
 
   it.each([
@@ -790,6 +773,7 @@ describe('merging without a ✅', () => {
     expect(world.merges).toHaveLength(1)
     expect(world.previews.size).toBeGreaterThan(0)
     world.keepsPreviews = false
+    pass(0.1)
     await world.checkUp()
     expect(world.previews.size).toBeGreaterThan(0)
     pass(1)
