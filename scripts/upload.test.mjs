@@ -112,13 +112,13 @@ const commandsOf = job => [...jobs[job].matchAll(/^ {6}(?:- | {2})run: (?:\|\n((
 // A step that only one of them has goes missing in the other: that's how a deploy would once have
 // taken the speech model away.
 describe('deploying by hand and by itself', () => {
-  it('consist of the same three steps', () => {
+  it('check with the engine that goes out, build, and upload', () => {
     expect(commandsOf('check')).toEqual(['pnpm install --frozen-lockfile', 'pnpm engine:fetch', 'pnpm exec playwright install --with-deps chromium webkit', 'pnpm check'])
     expect(commandsOf('build')).toEqual(['pnpm install --frozen-lockfile', 'pnpm release'])
     expect(commandsOf('upload').at(-1)).toMatch(/\n +node scripts\/upload\.mjs$/)
     expect(JSON.parse(readFileSync('package.json', 'utf8')).scripts.release).toBe('node scripts/release.mjs')
-    const [, steps] = readFileSync('scripts/deploy.mjs', 'utf8').split(/\n\/\/ Nothing else belongs here.*\n/)
-    expect(steps.trim().split('\n')).toEqual(["execFileSync('node', ['scripts/check.mjs'], {stdio: 'inherit'})", "execFileSync('node', ['scripts/release.mjs'], {stdio: 'inherit'})", 'await upload()'])
+    const [, steps] = readFileSync('scripts/deploy.mjs', 'utf8').split(/\n\/\/ Nothing else belongs here.*\n\/\/ .*\n/)
+    expect(steps.trim().split('\n')).toEqual(["execFileSync('node', ['scripts/engine-fetch.mjs', '--force'], {stdio: 'inherit'})", "execFileSync('node', ['scripts/check.mjs'], {stdio: 'inherit'})", "execFileSync('node', ['scripts/release.mjs'], {stdio: 'inherit'})", 'await upload()'])
   })
 })
 
