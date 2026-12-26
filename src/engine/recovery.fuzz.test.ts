@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import {beforeEach, expect, vi} from 'vitest'
-import {createAnswers, fuzz, mostly} from '@/fuzz.testing'
+import {createAnswers, fuzz, mostly, share} from '@/fuzz.testing'
 import {Account} from './account.testing'
 import {cancelStartingOver, confirmKeySaved, createRecoveryKey, finishStartingOver, replaceRecoveryKey, startOver, turnOnBackup, unlockWithRecoveryKey} from './recovery'
 import {isKeyUnsaved, noteUnsavedKey} from './unsavedKey'
@@ -72,7 +72,9 @@ fuzz('a new account always gets to a key that works', 40,
 
 /** Two or three devices that hold the recovery key turn the backup on at once, after another app replaced it.
  *  They wait for each other longer than a server takes to answer, each for another time. */
-const turnOnTogether = async (count: number, picks: readonly number[]) => {
+const turnOnTogether = async (count: number, picks: readonly number[], waits: readonly number[]) => {
+  const waiting = [...waits]
+  vi.spyOn(Math, 'random').mockImplementation(() => waiting.shift() ?? 0)
   vi.useFakeTimers({toFake: ['setTimeout']})
   const account = new Account()
   vi.stubGlobal('fetch', account.fetch)
@@ -92,13 +94,14 @@ const turnOnTogether = async (count: number, picks: readonly number[]) => {
     await network.answerAll(settle)
   }
   vi.useRealTimers()
+  vi.restoreAllMocks()
   return {account, key, told: await told}
 }
 
 const manyAnswers = fc.array(fc.nat(20), {maxLength: 90, size: 'max'})
 fuzz('the recovery key opens the backup after several devices turned it on, in whatever order the server answers', 60,
-  fc.asyncProperty(fc.integer({min: 1, max: 3}), manyAnswers, async (count, picks) => {
-    const {account, key, told} = await turnOnTogether(count, picks)
+  fc.asyncProperty(fc.integer({min: 1, max: 3}), manyAnswers, fc.uniqueArray(share, {minLength: 3, maxLength: 3}), async (count, picks, waits) => {
+    const {account, key, told} = await turnOnTogether(count, picks, waits)
     expect(told).toEqual(told.map(() => true))
     expect(account.opens(key)).toBe(true)
   }))
