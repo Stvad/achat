@@ -53,8 +53,8 @@ export const stop = async ({runs, now}: Desk, earlier: Run[]): Promise<string | 
 }
 
 export interface Reply {
-  /** `from`: only if it's from us and not from a person. */
-  follow_ups: {id: number; text: string; refers_to: string[]; from?: 'achat'}[]
+  /** `from`: only if it's from us and not from a person. `pictures`, if there are any: what `picture` below takes. */
+  follow_ups: {id: number; text: string; refers_to: string[]; from?: 'achat'; pictures?: number[]}[]
   stop: boolean
 }
 
@@ -78,11 +78,29 @@ const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Pro
   await desk.runs.update(run, {said_at: desk.now})
 }
 
+/** The numbers of the pictures that a message brought, as a session gets them: nothing at all if there are none. */
+export const picturesBy = (all: {id: number; event_id: string}[]) => (event: string): {pictures?: number[]} => {
+  const pictures = all.filter(({event_id: by}) => by === event).map(({id}) => id)
+  return pictures.length ? {pictures} : {}
+}
+
+const runOf = async ({runs, now}: Desk, key: unknown): Promise<Run | null> => {
+  const run = typeof key === 'string' ? await runs.byKey(await sha256(key)) : null
+  return run && now - startedAt(run) <= KEY_LASTS ? run : null
+}
+
+/** A picture that was sent in the session's thread for it. Null if its key is wrong or too old, or there's no such picture. */
+export const picture = async (desk: Desk, {key, picture: id}: Record<string, unknown>): Promise<ReadableStream | null> => {
+  const run = Number.isSafeInteger(id) ? await runOf(desk, key) : null
+  const url = run && await desk.runs.pictureUrl(run, id as number)
+  return url ? desk.matrix.download(url) : null
+}
+
 /** A session called. `report` can be anything. Null if its key is wrong or too old. */
 export const hear = async (desk: Desk, {key, seen: given, doing, said, state}: Record<string, unknown>): Promise<Reply | null> => {
   const {runs, matrix, now} = desk
-  const run = typeof key === 'string' ? await runs.byKey(await sha256(key)) : null
-  if (!run || now - startedAt(run) > KEY_LASTS) return null
+  const run = await runOf(desk, key)
+  if (!run) return null
   const seen = Number.isSafeInteger(given) ? given as number : 0
   await postWords(desk, run, said, seen)
 
@@ -108,7 +126,8 @@ export const hear = async (desk: Desk, {key, seen: given, doing, said, state}: R
     return nothing
   }
   const waiting = await runs.waiting(run)
-  return {follow_ups: waiting.map(({id, text, refers_to: others, from_achat: fromAchat}) => ({id, text, refers_to: JSON.parse(others) as string[], ...(fromAchat && {from: 'achat' as const})})), stop: false}
+  const picturesOf = waiting.length ? picturesBy(await runs.pictures(run.thread_id)) : null
+  return {follow_ups: waiting.map(({id, event_id: event, text, refers_to: others, from_achat: fromAchat}) => ({id, text, refers_to: JSON.parse(others) as string[], ...(fromAchat && {from: 'achat' as const}), ...picturesOf?.(event)})), stop: false}
 }
 
 /** Says so when a session went away without what was written for it. */

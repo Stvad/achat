@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {createHmac, createVerify, generateKeyPairSync} from 'node:crypto'
-import {mkdtempSync, rmSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -239,8 +239,22 @@ const run = async () => {
   assert.deepEqual(github.merges.slice(2), [{sha: 'ddd', merge_method: 'squash', commit_title: 'Send a place (#9)', commit_message: 'Approved in the group chat.'}])
   step('a pull request that nobody asked for here is posted in the room, and merges on a ✅ on its latest result only')
 
+  const uploaded = await (await fetch(`${homeserver.url}/_matrix/media/v3/upload`, {method: 'POST', body: PNG, headers: {authorization: `Bearer ${owner}`, 'content-type': 'image/png'}})).json()
+  const screenshot = {msgtype: 'm.image', filename: 'screen.png', url: uploaded.content_uri}
+  const illustrated = await write(owner, '@Claude move this button', screenshot)
+  await until('the third session', () => fires.length === 3)
+  const {brief: withPicture} = fires[2]
+  assert.deepEqual(withPicture.pictures, [1])
+  rmSync(join(state, 'key'))
+  await inSession([], {hook_event_name: 'UserPromptSubmit', prompt: JSON.stringify(withPicture, null, 2)})
+  assert.deepEqual(readFileSync((await inSession(['picture', '1'])).trim()), PNG)
+  await write(owner, 'screen.png', {...screenshot, 'm.relates_to': {...inThread['m.relates_to'], event_id: illustrated}})
+  await until('the session to hear of the second picture', async () => (await inSession([], {hook_event_name: 'PostToolUse'})).includes('\\"pictures\\":[2]'))
+  assert.deepEqual(readFileSync((await inSession(['picture', '2'])).trim()), PNG)
+  step('a session gets the pictures of its request, and those sent in the thread')
+
   await hears('https://claude.ai/code/session_1', await write(friend, '@Claude make it pink'))
-  assert.equal(fires[2].brief.request, '@Claude make it pink')
+  assert.equal(fires[3].brief.request, '@Claude make it pink')
   step('the owner’s invite lets an unlisted member start the same scheduled task')
 
   assert.deepEqual(github.odd, [])

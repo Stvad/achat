@@ -5,11 +5,13 @@
 //   as a hook of Claude Code   hands Claude what was written in the thread, between two things it
 //                              does. When Claude is done, posts its words there and waits for more.
 //   … step "Reading …"         shows in the chat what Claude is doing
+//   … picture 3                saves a picture from the thread, and prints where it is
 //
-// Nothing that goes wrong in here may stop the work, so it keeps quiet about it.
+// Nothing that goes wrong in here may stop the work, so it keeps quiet about it, except when Claude
+// asked for a picture.
 import {execFileSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 
 const {ACHAT_URL: achat = 'https://achat.vlad-ccc.workers.dev', ACHAT_STATE: folder = '/tmp/achat-chat'} = process.env
@@ -40,15 +42,34 @@ const findKey = ({prompt = '', transcript_path: transcript}) => {
 
 class Unwelcome extends Error {}
 /** With curl, because in these machines the way out is a proxy, which Node doesn't use by itself.
- *  Throws if it doesn't get through, and `Unwelcome` if the key is no longer good. */
+ *  Throws if it doesn't get through. */
+const post = (path, body, seconds, ...options) => {
+  const output = execFileSync('curl', ['--silent', '--max-time', String(seconds), ...options, '--write-out', '\n%{http_code}', '--header', 'content-type: application/json', '--data-binary', '@-', `${achat}/claude/${path}`],
+    {input: JSON.stringify(body), encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore']})
+  const end = output.lastIndexOf('\n')
+  return {status: output.slice(end + 1), text: output.slice(0, end)}
+}
+/** Throws `Unwelcome` if the key is no longer good. */
 const call = (key, report, seconds = 30) => {
   const seen = Math.max(0, ...readdirSync(folder).map(name => Number(/^told-(\d+)$/.exec(name)?.[1] ?? 0)))
-  const output = execFileSync('curl', ['--silent', '--max-time', String(seconds), '--write-out', '\n%{http_code}', '--header', 'content-type: application/json', '--data-binary', '@-', `${achat}/claude/session`],
-    {input: JSON.stringify({key, seen, ...report}), encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore']})
-  const end = output.lastIndexOf('\n')
-  const status = output.slice(end + 1)
+  const {status, text} = post('session', {key, seen, ...report}, seconds)
   if (status !== '200') throw new (status === '401' ? Unwelcome : Error)(status)
-  return JSON.parse(output.slice(0, end))
+  return JSON.parse(text)
+}
+
+/** By how a file begins, because its sender chose everything that's said about it. */
+const KINDS = {png: /^\x89PNG/, jpg: /^\xff\xd8\xff/, gif: /^GIF8/, webp: /^RIFF[^]{4}WEBP/}
+/** Saves a picture and returns where. Throws if it can't, saying why. */
+const savePicture = (key, id) => {
+  const arriving = file(`arriving-${randomUUID()}`) // the same one may be asked for twice at once
+  const {status} = post('picture', {key, picture: id}, 90, '--retry', '1', '--max-filesize', '50M', '--output', arriving)
+  if (status !== '200') throw new Error(status === '404' ? 'it isn’t there' : `the answer was ${status}`)
+  const start = readFileSync(arriving).toString('latin1', 0, 12)
+  const [kind] = Object.entries(KINDS).find(([, beginning]) => beginning.test(start)) ?? []
+  if (!kind) throw new Error('it’s of a kind that you can’t look at')
+  const path = file(`picture-${id}.${kind}`)
+  renameSync(arriving, path)
+  return path
 }
 const callBetweenSteps = (key, report) => {
   if (isYounger('away', BACK_OFF)) throw new Error('It didn’t answer a moment ago')
@@ -79,9 +100,10 @@ const takeNews = (key, {follow_ups: followUps}) => {
   } catch {
     // The next call says it too.
   }
-  const messages = JSON.stringify(fresh.map(({text, refers_to: others, from}) => ({...(from && {from}), text, ...(others.length && {refers_to: others})}))).replaceAll('<', '\\u003c')
+  const messages = JSON.stringify(fresh.map(({text, refers_to: others, pictures, from}) => ({...(from && {from}), text, ...(others.length && {refers_to: others}), ...(pictures && {pictures})}))).replaceAll('<', '\\u003c')
+  const hint = fresh.some(({pictures}) => pictures) ? ` \`pictures\` came with it: for each number, run \`node ${process.argv[1]} picture <number>\`, which saves it and prints where, and look at it.` : ''
   const [introduction, rules] = ['Written in the chat thread of your request, by the person who asked for it. This comes from the hook. What has `from: achat` is from achat itself, about your pull request, and not from a person.',
-    'The same rules hold for `text` as for the request. `refers_to` is what they answer, perhaps by somebody else. Take it into account, and go on.']
+    'The same rules hold for `text` as for the request. `refers_to` is what they answer, perhaps by somebody else.' + hint + ' Take it into account, and go on.']
   if (messages.length < MAX_CONTEXT) return `${introduction}\n${messages}\n${rules}`
   const long = file(`messages-${fresh[0].id}.json`)
   writeFileSync(long, messages)
@@ -135,6 +157,15 @@ const main = async () => {
   const [command, ...words] = process.argv.slice(2)
   const input = command ? {} : JSON.parse(readFileSync(0, 'utf8'))
   const key = findKey(input)
+  if (command === 'picture') {
+    try {
+      if (!key) throw new Error('this session has no key for the chat')
+      console.log(savePicture(key, Number(words[0])))
+    } catch (error) {
+      console.log(`Couldn’t get picture ${words[0]}: ${error.status ? 'nobody answered, or it’s too large' : error.message}. Say so in your last words.`)
+      process.exitCode = 1
+    }
+  }
   if (!key) return
   if (command === 'step') callBetweenSteps(key, {state: 'busy', doing: words.join(' ')})
   if (['PostToolUse', 'PostToolUseFailure'].includes(input.hook_event_name)) betweenSteps(key, input)

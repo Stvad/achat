@@ -108,7 +108,16 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | The pull request was pointed at another branch before | Its earlier checks don't count. It needs a new push |
 | Putting it live fails, or nothing puts it live for 3 hours | Claude says so, with the link. GitHub → Actions → Deploy → Run workflow tries again |
 
-Not there yet: pictures in a request (Claude says so), undoing by asking.
+Not there yet: undoing by asking.
+
+### Pictures
+
+A picture reaches the session if `@Claude …` is its caption, if a message with `@Claude` answers it, if it's the first message of the thread, or if it's sent in the thread while the session is there. It needs no words then. It has to be sent as a picture, not as a file. The database keeps only its Matrix address, under a number. The session asks the Worker for that number with its key (`scripts/cloud-hook.mjs`), and the Worker gets the picture from the homeserver and passes it through.
+
+- achat puts the caption under the last of several pictures, and each is a message of its own. So with `@Claude …` as the caption, only the last one goes along. Send the others in the thread.
+- What's written in a picture isn't checked by anything, so a change that a picture led to always waits for a ✅, like one with somebody else's words.
+- PNG, JPEG, GIF and WebP. If the session can't open one, it says so.
+- The session runs that script from the repository. Only pictures sent in the thread while it's at work need the machine's own copy, which can be two days old: with one from before pictures, the session hears just “(a picture)”.
 
 ### Pull requests that started elsewhere
 
@@ -167,7 +176,7 @@ An invitation never grants approval rights. An invitee’s changes wait for an a
 |---|---|---|
 | A current member invited directly by the owner | Ask for a change and steer their own request | Approve a merge unless also an admin |
 | Anyone on GitHub | Read everything here, and open pull requests, which run the checks without any key | Have one merged, or have it taken for Claude's |
-| A cloud session | Push to any branch except `main`, and start workflows, as the owner. For three days, write in its own thread through Claude, marked with “The session says”, and read what's written there for it | Put anything on `main` by itself, read the rest of the chat, or see any other key |
+| A cloud session | Push to any branch except `main`, and start workflows, as the owner. For three days, write in its own thread through Claude, marked with “The session says”, and read what's written and see the pictures that are sent there for it | Put anything on `main` by itself, read the rest of the chat, or see any other key |
 | Anyone who gets hold of a session's key | The same in that one thread, for three days | Approve or merge anything |
 | The Worker | Speak as Claude, start sessions, merge | Change the rules, or a workflow |
 | matrix.org | Forge a request or a ✅, since the room isn't encrypted, which can go live | |
@@ -175,4 +184,4 @@ An invitation never grants approval rights. An invitee’s changes wait for an a
 
 Passing checks show that a change works as its tests say. They don't show that it's harmless: they run what the change contains, so one that sets out to can fake them.
 
-The Worker's database keeps, and never deletes, the text of each request, of what was written for its session and of the messages that answers, what the session said and did step by step, and the Matrix id of who asked.
+The Worker's database keeps, and never deletes, the text of each request, of what was written for its session and of the messages that answers, the Matrix addresses of pictures that came with them, what the session said and did step by step, and the Matrix id of who asked.

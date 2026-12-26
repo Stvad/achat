@@ -1,9 +1,9 @@
 // From a message to a running session.
 import {mayAsk, say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
-import {hasLink, parseRequest, seenText, type Request} from './request'
-import {A_LINK, OTHERS_WORDS, type Run, type Runs} from './runs'
-import {createKey, isListening, isPending, isStop, mayCallAgain, stop} from './talk'
+import {hasLink, parseRequest, pictureOf, seenText, WORDLESS, type Request} from './request'
+import {A_LINK, A_PICTURE, OTHERS_WORDS, type Run, type Runs} from './runs'
+import {createKey, isListening, isPending, isStop, mayCallAgain, picturesBy, stop} from './talk'
 
 const MINUTE = 60 * 1000
 /** Of what was said before, in characters. The latest matters most. */
@@ -15,6 +15,7 @@ const MAX_SAID = 16_000
 const writeBrief = async (runs: Runs, run: Run, referred: string[], key: string, goingOn?: {pull_request: number; now: string}): Promise<string> => {
   const inThread = await runs.inThread(run.thread_id)
   const earlier = inThread.slice(0, inThread.findIndex(({id}) => id === run.id)) // later ones have sessions of their own
+  const picturesOf = picturesBy(await runs.pictures(run.thread_id))
   const said = await Promise.all([...earlier, ...goingOn ? [run] : []].map(runs.conversation))
   let left = MAX_SAID
   const latest = new Set(said.flat().reverse().filter(words => (left -= JSON.stringify(words).length) >= 0))
@@ -24,7 +25,8 @@ const writeBrief = async (runs: Runs, run: Run, referred: string[], key: string,
     request_id: run.id,
     request: run.request,
     refers_to: referred.filter(Boolean),
-    earlier_requests_in_this_thread: earlier.map(({request, state, pull_number: pull}, i) => ({request, state, pull_request: pull, said_since: saidSince(i)})),
+    ...picturesOf(run.event_id),
+    earlier_requests_in_this_thread: earlier.map(({request, state, pull_number: pull, event_id: event}, i) => ({request, ...picturesOf(event), state, pull_request: pull, said_since: saidSince(i)})),
     ...(goingOn && {go_on: {...goingOn, said_since: saidSince(earlier.length)}}),
   }, null, 2).replaceAll('<', '\\u003c')
 }
@@ -65,14 +67,17 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const own = messages.filter(({sender}) => sender === settings.claude)
   const quoted = await Promise.all(own.map(message => runs.inThread(threadOf(message))))
   const isElsewhere = own.some(message => threadOf(message) === message.id) // only those are outside of threads
+  const withPicture = [event, ...messages].filter(({content}) => content.msgtype === 'm.image')
+  const pictures = withPicture.map(({content}) => pictureOf(content)).filter(url => url !== null)
   const before = [...await runs.inThread(thread), ...quoted.flat()]
   const bringsOthersWords = isElsewhere || messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
     || before.some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS)
   const bringsLink = [event, ...messages].some(({content}) => hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)
+  const bringsPicture = pictures.length > 0 || before.some(({look_because: because}) => because === A_PICTURE)
   return {
-    texts, isClear: texts.length === messages.length,
-    lookBecause: bringsOthersWords ? OTHERS_WORDS : bringsLink ? A_LINK : null,
-    missing: [event, ...messages].some(({content}) => content.msgtype === 'm.image') ? 'I can’t pass on pictures yet, so whoever builds this only sees your words.' : '',
+    texts, isClear: texts.length === messages.length, pictures,
+    lookBecause: bringsOthersWords ? OTHERS_WORDS : bringsLink ? A_LINK : bringsPicture ? A_PICTURE : null,
+    missing: pictures.length < withPicture.length ? 'I can’t open the picture, so whoever builds this only sees your words.' : '',
   }
 }
 
@@ -83,15 +88,16 @@ const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, a
   const {runs, proposals, now} = desk
   const reply = (occasion: string, words: string) => say(desk, thread, `${occasion}-${event.id}`, words, [event.sender])
   // The session got the thread's first message when it started.
-  const {texts, isClear, lookBecause, missing} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers])
+  const {texts, isClear, pictures, lookBecause, missing} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers])
   if (text === null || !isClear) {
     await reply('refusal', UNCLEAR)
     return true
   }
   if (missing) await reply('note', missing)
-  if (!text) return true
+  if (!text && !pictures.length) return true
   if (lookBecause) await runs.update(run, {look_because: lookBecause}) // before the session can get them
-  const isAdded = await runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt, from_achat: 0})
+  await runs.addPictures(thread, event.id, pictures)
+  const isAdded = await runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text: text || WORDLESS, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt, from_achat: 0})
   if (isAdded) await proposals.freshen(run.id, now)
   return isAdded
 }
@@ -163,8 +169,9 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   if (!addressed) return running && refuse('My session here has just ended. To go on, write “@Claude …” here, which starts a new one.')
 
   // Before claiming, because a failure after that can't be tried again: a session may have started.
-  const {texts, isClear, lookBecause, missing} = await read(desk, event, thread, request.refersTo)
+  const {texts, isClear, pictures, lookBecause, missing} = await read(desk, event, thread, request.refersTo)
   if (text === null || !isClear) return refuse(UNCLEAR)
+  await runs.addPictures(thread, event.id, pictures)
   const claimed = await runs.claim({
     event_id: event.id, thread_id: thread, asker: event.sender, request: text, asked_at: event.sentAt, look_because: owner ? lookBecause : OTHERS_WORDS,
   }, settings.dailyLimit, now)
