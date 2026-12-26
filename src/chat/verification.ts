@@ -10,10 +10,16 @@ interface Flow {
   sending?: Promise<string>
   /** Only the side that asked begins the comparison: if both do at the same moment, the engine calls off both. */
   begins: boolean
+  /** The device that was picked, on one with the keys. */
+  to?: string
+  /** It's the second try, after both devices asked at the same moment. */
+  again?: boolean
   now: Comparison
 }
 const isOver = ({now: {step}}: Flow) => step === 'done' || step === 'ended'
 
+/** What the engine says when the other device's request was sooner than this one's. */
+const CROSSED = /another ongoing request/
 /** The engine has fixed words for why. The other device can choose only among them. */
 const DIFFERENT = ['The SAS did not match.', 'The expected key did not match the verified one', 'The hash commitment did not match.']
 
@@ -25,6 +31,8 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
   /** The person is waiting for another device to begin, so its request is taken up without asking. */
   let joining = false
   let asker: string | null = null
+  /** Requests that this device knew of while they were open, its own included. */
+  const heard = new Set<string>()
   /** The engine calls off both of two requests that are open at once, so the next one waits for this. */
   let calledOff: Promise<unknown> = Promise.resolve()
 
@@ -59,22 +67,39 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
     show(of, {step: 'ended', why: 'failed'})
   }
 
-  const ask = async (deviceId?: string) => {
+  const ask = async (deviceId?: string, again = false): Promise<void> => {
     declineAsker()
-    const mine = begin()
+    const mine = Object.assign(begin(), {to: deviceId, again})
     try {
       // Whatever is called off by now, and not what may follow because this one is left.
       await calledOff
       if (mine !== flow) return
       mine.sending = encryption.requestVerification({user_id: userId, device_id: deviceId})
       const id = await mine.sending
+      heard.add(id)
       if (mine === flow) mine.id ??= id
     } catch (error) {
       if (mine !== flow) return
+      if (CROSSED.test(String(error))) {
+        if (deviceId && !again) return ask(deviceId, true)
+        if (joining) return show(mine, {step: 'waiting', asked: false}) // the other one asks again
+      }
       flow = null
       void changed()
       throw new Error('Your other devices can’t be asked right now. Try again in a moment.', {cause: error})
     }
+  }
+  /** The engine calls off two requests that cross, and tells of the other one only then. The device with the keys asks once more. */
+  const askAgainAfterCrossing = () => {
+    if (!hasKeys || !flow?.to || flow.again) return
+    const {now} = flow
+    if (now.step !== 'waiting' && !(now.step === 'ended' && now.why === 'declined')) return
+    void ask(flow.to, true).catch(error => {
+      console.warn('Asking again failed', error)
+      if (flow) return
+      flow = {id: null, begins: true, now: {step: 'ended', why: 'failed'}}
+      void changed()
+    })
   }
   /** Accepting is for a device without the keys only: whoever is verified gets them. */
   const accept = (id: string) => {
@@ -84,6 +109,7 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
   }
 
   const hearRequest = (id: string, {is_self, initiated_by_us}: Extract<VerificationView, {phase: 'requested'}>) => {
+    heard.add(id)
     if (initiated_by_us) {
       if (flow) flow.id ??= id
       return
@@ -141,7 +167,8 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
       asker = null
       void changed()
     }
-    if (flow && id === flow.id && !isOver(flow)) advance(flow, state)
+    if (flow && id === flow.id) return isOver(flow) ? undefined : advance(flow, state)
+    if (state.phase === 'cancelled' && !heard.has(id)) askAgainAfterCrossing()
   }))
 
   return {

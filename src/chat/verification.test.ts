@@ -275,3 +275,67 @@ it('goes on waiting when another device took the request first', async () => {
   await hear('mine1', {phase: 'accepted_elsewhere'})
   expect(verification.current()).toEqual({step: 'waiting', asked: false})
 })
+
+const CALLED_OFF = {phase: 'cancelled', reason: 'The user cancelled the verification.'}
+const REFUSED = new Error('encryption.request_verification: request_verification: cancelled on creation by another ongoing request')
+
+it.each(['mine first', 'theirs first'])('asks once more when both asked at the same moment, %s', async order => {
+  const {verification, calls, hear} = await device(HOLDS)
+  await verification.start('PHONE')
+  for (const id of order === 'mine first' ? ['mine1', 'theirs'] : ['theirs', 'mine1']) await hear(id, CALLED_OFF)
+  expect(calls.filter(call => call.startsWith('request'))).toEqual(['request PHONE', 'request PHONE'])
+  expect(verification.current()).toEqual({step: 'waiting', asked: true})
+  await hear('mine2', CALLED_OFF)
+  await hear('theirs2', CALLED_OFF)
+  expect(verification.current()).toEqual({step: 'ended', why: 'declined'})
+  expect(calls.filter(call => call.startsWith('request'))).toHaveLength(2)
+})
+
+it('asks once more when the engine refuses because the other was sooner', async () => {
+  const {verification, calls, encryption} = await device(HOLDS)
+  encryption.requestVerification.mockRejectedValueOnce(REFUSED)
+  await verification.start('PHONE')
+  expect(calls).toEqual(['request PHONE'])
+  expect(verification.current()).toEqual({step: 'waiting', asked: true})
+
+  encryption.requestVerification.mockRejectedValue(REFUSED)
+  await expect(verification.start('PHONE')).rejects.toThrow('can’t be asked right now')
+})
+
+it('leaves asking again to the device with the keys, and takes that up', async () => {
+  const {verification, calls, encryption, hear, hearRequest} = await device(NEEDS)
+  encryption.requestVerification.mockRejectedValueOnce(REFUSED)
+  await verification.join()
+  expect(verification.current()).toEqual({step: 'waiting', asked: false})
+  await hear('unheard', CALLED_OFF)
+  expect(calls).toEqual([])
+  await hearRequest('theirs')
+  expect(calls).toEqual(['accept theirs'])
+})
+
+it('doesn’t ask again after a No, nor when a request it had heard of is called off', async () => {
+  const {verification, calls, hear, hearRequest} = await device(HOLDS)
+  await hearRequest('theirs')
+  await verification.start('PHONE')
+  await hear('theirs', CALLED_OFF)
+  await hear('mine1', CALLED_OFF)
+  expect(verification.current()).toEqual({step: 'ended', why: 'declined'})
+  expect(calls).toEqual(['cancel theirs', 'request PHONE'])
+})
+
+it('doesn’t take the end of its own last request for a crossing', async () => {
+  const {verification, calls, hear} = await device(HOLDS)
+  await verification.start('PHONE')
+  verification.stop()
+  await verification.start('PHONE')
+  await hear('mine1', CALLED_OFF)
+  expect(calls).toEqual(['request PHONE', 'cancel mine1', 'request PHONE'])
+})
+
+it('doesn’t ask again once it lacks the keys', async () => {
+  const {verification, calls, hear, emit} = await device(HOLDS)
+  await verification.start('PHONE')
+  emit({type: 'encryption_status', status: NEEDS})
+  await hear('theirs', CALLED_OFF)
+  expect(calls).toEqual(['request PHONE'])
+})
