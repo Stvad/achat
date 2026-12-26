@@ -114,7 +114,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     const {pull} = world
     if (world.githubError) return json({}, world.githubError)
     if (/^issues\/\d+\/events\?/.test(path)) return json([...Array.from({length: world.otherEvents}, () => ({event: 'labeled', created_at: '2026-12-25T00:00:00Z'})), ...world.retargetedAt ? [{event: 'base_ref_changed', created_at: world.retargetedAt}] : []].slice(0, 100))
-    if (path.startsWith('pulls?')) return json([...world.strangers, ...pull ? [{...pull, mergeable: undefined}] : []])
+    if (path.startsWith('pulls?')) return json([...world.strangers, ...world.others, ...pull ? [{...pull, mergeable: undefined}] : []])
     if (path.startsWith('actions/workflows/deploy.yml/runs?')) {
       const {contains = true, ...run} = world.deploy ?? {}
       return json({workflow_runs: world.deploy ? [{status: 'completed', ...run, head_sha: contains ? 'deployed' : 'before', html_url: 'https://github.com/deploy/1'}] : []})
@@ -150,7 +150,10 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       Object.assign(pull!, MERGED)
       return json({merged: true})
     }
-    if (number) return json([pull, ...world.others].find(one => one && String(one.number) === number) ?? {message: 'Not Found'}, [pull, ...world.others].some(one => one && String(one.number) === number) ? 200 : 404)
+    if (number) {
+      const one = [pull, ...world.others].find(other => String(other?.number) === number)
+      return one ? json(one) : json({}, 404)
+    }
     throw new Error(`Not faked: ${method} ${path}`)
   }
 

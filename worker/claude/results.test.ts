@@ -1,6 +1,7 @@
 // @vitest-environment node
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {ADMIN, createWorld, FRIEND, MERGED, OWNER, type World} from './world.testing'
+import {RESULT} from './results'
+import {ADMIN, CLAUDE, createWorld, FRIEND, MERGED, OWNER, type World} from './world.testing'
 
 // Pull requests that nobody asked for in the chat, such as from a session started elsewhere.
 
@@ -144,6 +145,18 @@ describe('after a new push', () => {
     expect(world.last().body).toContain('has changed since')
   })
 
+  it('a ✅ doesn’t count for a description that has changed since', async () => {
+    const [{id}] = world.sent
+    world.pull!.body = '## What changed\nIt deletes drafts. Don’t merge it yet.'
+    await world.react(OWNER, id)
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain('It deletes drafts')
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(inRoom()).toHaveLength(2)
+    await world.react(OWNER, world.last().id)
+    expect(world.merges).toHaveLength(1)
+  })
+
   it('failing is said in the message that’s there, without another', async () => {
     const [{id}] = world.sent
     for (const sha of ['bbb', 'ccc']) {
@@ -154,6 +167,23 @@ describe('after a new push', () => {
     expect(world.shown(id)).toMatch(/^This can’t go in: its checks failed\. Whoever made it/)
     await push('ddd')
     await world.finishChecks('success')
+    expect(inRoom()).toHaveLength(2)
+  })
+
+  it('a slow look doesn’t undo what a later one posted', async () => {
+    world.pull!.head.sha = 'bbb'
+    world.checks = 'running'
+    let isFirst = true
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const response = await world.fakeFetch(url, init)
+      if (isFirst && String(init?.body).includes('no longer counts')) {
+        isFirst = false
+        await world.finishChecks('success')
+      }
+      return response
+    })
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    await world.webhook('pull_request', {pull_request: {number: 12}})
     expect(inRoom()).toHaveLength(2)
   })
 
@@ -194,6 +224,12 @@ it('says that a ✅ can’t merge a change to the checks, and tells the owner, w
   world.files = [{filename: 'eslint.config.js', additions: 1, deletions: 0}]
   await open()
   await world.finishChecks('success')
+  // From a version that had other rules.
+  const older = world.put(CLAUDE, {msgtype: 'm.text', body: 'Ready', [RESULT]: {...world.last().content[RESULT] as object, outcome: 'passed'}})
+  await world.react(OWNER, older)
+  expect(world.merges).toEqual([])
+  expect(world.last().body).toContain('can no longer merge')
+  world.sent.pop()
   expect(world.last()).toMatchObject({body: expect.stringContaining('owner’s computer'), content: {'m.mentions': {user_ids: [OWNER]}}})
   await world.react(OWNER, world.last().id)
   expect(world.merges).toEqual([])
@@ -222,6 +258,122 @@ it('has a request in its thread wait for a ✅, because the pull request’s wor
   expect(world.last().body).toContain('somebody else’s words')
 })
 
+describe('when something fails in between', () => {
+  /** Fails the first write to the database that matches. */
+  const breakWrite = (pattern: RegExp) => {
+    const {prepare} = world.env.DB
+    let isBroken = false
+    world.env.DB = {prepare: sql => {
+      if (isBroken || !pattern.test(sql)) return prepare(sql)
+      isBroken = true
+      throw new Error('The database is away')
+    }}
+  }
+
+  it('says in the right place what became of it, though we couldn’t note that we posted it', async () => {
+    await open()
+    breakWrite(/SET message_id/)
+    await world.finishChecks('success')
+    const {id} = world.last()
+    await world.react(OWNER, id)
+    expect(world.merges).toHaveLength(1)
+    expect(world.last()).toMatchObject({body: expect.stringContaining('Merged'), content: {'m.relates_to': {event_id: id}}})
+  })
+
+  it('posts a result once, though we couldn’t note it', async () => {
+    await open()
+    breakWrite(/SET message_id/)
+    await world.finishChecks('success')
+    await world.checkUp()
+    expect(world.sent).toHaveLength(1)
+  })
+
+  it('merges a request’s pull request on a ✅, whatever failed when we first heard of it', async () => {
+    await world.write(OWNER, '@Claude show the weekday')
+    for (const pattern of [/INTO claude_proposals/, /UPDATE claude_proposals/, /UPDATE claude_runs/]) {
+      breakWrite(pattern)
+      await world.openPull()
+    }
+    await world.finishChecks('success')
+    await world.react(OWNER, world.last().id)
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('merges on a ✅ also what we have no note of, such as from the version before this one', async () => {
+    await open()
+    await world.finishChecks('success')
+    world.rows('DELETE FROM claude_proposals RETURNING number')
+    await world.react(OWNER, world.last().id)
+    expect(world.merges).toHaveLength(1)
+    expect(world.last().body).toContain('Merged')
+  })
+
+  it('has a request wait for a ✅ that quotes an outdated result, though that couldn’t be replaced', async () => {
+    enter({ownerSkipsApproval: true})
+    await open()
+    await world.finishChecks('success')
+    const {id} = world.last()
+    world.pull!.head.sha = 'bbb'
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (String(init?.body).includes('m.replace') ? Promise.reject(new Error('away')) : world.fakeFetch(url, init)))
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(inRoom()).toHaveLength(2)
+    await world.write(OWNER, '@Claude make it bold', {'m.relates_to': {rel_type: 'm.thread', event_id: id, is_falling_back: true, 'm.in_reply_to': {event_id: id}}})
+    await world.openPull({number: 13})
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+  })
+})
+
+it('doesn’t say that no pull request came when it saw one that it couldn’t look at', async () => {
+  await world.write(OWNER, '@Claude show the weekday')
+  const said = world.sent.length
+  await world.openPull()
+  world.rows('DELETE FROM claude_proposals RETURNING number')
+  vi.setSystemTime(Date.now() + 4 * 60 * 60 * 1000)
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (/\/pulls\/12$/.test(url) ? Promise.reject(new Error('away')) : world.fakeFetch(url, init)))
+  await world.checkUp()
+  expect(world.bodies().slice(said).join()).not.toContain('No pull request')
+})
+
+describe('a request with several pull requests', () => {
+  beforeEach(async () => {
+    enter({ownerSkipsApproval: true})
+    await world.write(OWNER, '@Claude show the weekday')
+    for (const number of [12, 13, 14, 15]) await world.openPull({number})
+    world.others = [12, 13, 14].map(number => ({...world.pull, number}))
+  })
+
+  it('hears only of the latest', async () => {
+    const said = world.sent.length
+    world.checks = 'success'
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect([world.sent.length, world.merges]).toEqual([said, []])
+  })
+
+  it('doesn’t keep the hourly check from anything else', async () => {
+    for (const other of world.others) Object.assign(other, {state: 'closed'})
+    vi.setSystemTime(Date.now() + 1000)
+    await open({number: 30})
+    world.checks = 'success'
+    await world.checkUp()
+    expect(inRoom()).toHaveLength(1)
+  })
+})
+
+it('counts a request with somebody else’s words as active when its change is merged', async () => {
+  enter({ownerSkipsApproval: true})
+  const id = world.put(FRIEND, {msgtype: 'm.text', body: 'weekdays!'})
+  await world.write(OWNER, '@Claude do that', {'m.relates_to': {'m.in_reply_to': {event_id: id}}})
+  await world.openPull()
+  vi.setSystemTime(Date.now() + 30 * 60 * 60 * 1000)
+  Object.assign(world.pull!, MERGED)
+  await world.webhook('pull_request', {pull_request: {number: 12}})
+  await world.write(OWNER, '@Claude show the year')
+  await world.openPull({number: 13})
+  await world.finishChecks('success')
+  expect(world.merges).toEqual([])
+})
+
 it('looks at a few each hour, and at all of them in time', async () => {
   const others = Array.from({length: 7}, (_, i) => ({number: 20 + i}))
   await open()
@@ -232,11 +384,10 @@ it('looks at a few each hour, and at all of them in time', async () => {
     if (number) looked(Number(number))
     return world.fakeFetch(url, init)
   })
-  world.strangers = others.map(other => ({...world.pull, ...other}))
-  world.others = world.strangers
+  world.others = others.map(other => ({...world.pull, ...other}))
   await world.checkUp()
-  expect(looked).toHaveBeenCalledTimes(5)
-  for (let hour = 0; hour < 2; hour++) {
+  expect(looked).toHaveBeenCalledTimes(3)
+  for (let hour = 0; hour < 3; hour++) {
     vi.setSystemTime(Date.now() + 60 * 60 * 1000)
     await world.checkUp()
   }

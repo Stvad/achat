@@ -8,12 +8,9 @@ export interface Proposal {
   /** The request it came from. Null if it didn't start in the chat. */
   run_id: string | null
   state: 'open' | 'merged' | 'closed'
-  created_at: number
   looked_at: number | null
   /** For one without a request: the latest message about it in the room. */
   message_id: string | null
-  /** 1 if that message still counts, and waits for somebody to act. */
-  asks_for_look: number
   /** Why it waits for a ✅ whatever it changes. Finishes the sentence "because …". */
   look_because: string | null
   announced_at: number | null
@@ -26,25 +23,29 @@ export interface Proposal {
 }
 
 export const connectProposals = (db: Database) => {
-  const byNumber = (number: number) => db.prepare('SELECT * FROM claude_proposals WHERE number = ?').bind(number).first<Proposal>()
+  const first = (sql: string, ...values: (string | number | null)[]) => db.prepare(sql).bind(...values).first<Proposal>()
+  const all = async <Row>(sql: string, ...values: (string | number)[]) => (await db.prepare(sql).bind(...values).all<Row>()).results
   return {
-    byNumber,
-    /** The one without a request that a message in the room is about. */
-    byMessage: (id: string) => db.prepare('SELECT * FROM claude_proposals WHERE message_id = ?').bind(id).first<Proposal>(),
+    byNumber: (number: number) => first('SELECT * FROM claude_proposals WHERE number = ?', number),
     /** Or the one that's there already. */
-    begin: async ({number, run_id: run, look_because: because}: Pick<Proposal, 'number' | 'run_id' | 'look_because'>, now: number): Promise<Proposal> => {
-      await db.prepare("INSERT INTO claude_proposals (number, run_id, state, created_at, look_because) VALUES (?, ?, 'open', ?, ?) ON CONFLICT (number) DO NOTHING")
-        .bind(number, run, now, because).run()
-      return (await byNumber(number))!
-    },
+    begin: async ({number, run_id: run, look_because: because}: Pick<Proposal, 'number' | 'run_id' | 'look_because'>): Promise<Proposal> => (await first(
+      "INSERT INTO claude_proposals (number, run_id, state, look_because) VALUES (?, ?, 'open', ?) ON CONFLICT (number) DO UPDATE SET number = number RETURNING *", number, run, because))!,
+    /** Does nothing if another message has come up since `old` was read: then `change` is about an old one. */
     update: async (old: Proposal, change: Partial<Omit<Proposal, 'number'>>): Promise<Proposal> => {
       const names = Object.keys(change) as (keyof typeof change)[]
-      await db.prepare(`UPDATE claude_proposals SET ${names.map(name => `${name} = ?`).join(', ')} WHERE number = ?`)
-        .bind(...names.map(name => change[name]!), old.number).run()
+      await db.prepare(`UPDATE claude_proposals SET ${names.map(name => `${name} = ?`).join(', ')} WHERE number = ? AND message_id IS ?`)
+        .bind(...names.map(name => change[name]!), old.number, old.message_id).run()
       return {...old, ...change}
     },
+    /** Makes `message` the one about it, and returns it. */
+    movedTo: async (number: number, message: string): Promise<string> => (await first('UPDATE claude_proposals SET message_id = ? WHERE number = ? RETURNING *', message, number))!.message_id!,
+    /** What we know of these, and the latest pull request of the request that each came from. */
+    among: (numbers: number[]) => all<Pick<Proposal, 'number' | 'state' | 'looked_at'> & {latest: number | null}>(`
+      SELECT number, state, looked_at, (SELECT max(number) FROM claude_proposals WHERE run_id = p.run_id) AS latest
+      FROM claude_proposals p WHERE number IN (SELECT value FROM json_each(?))
+    `, JSON.stringify(numbers)),
     /** Merged lately, and not known to be live. */
-    onTheirWay: async (now: number) => (await db.prepare('SELECT * FROM claude_proposals WHERE merged_at > ? AND live_at IS NULL').bind(now - 7 * DAY).all<Proposal>()).results,
+    onTheirWay: async (now: number) => (await all<{number: number}>('SELECT number FROM claude_proposals WHERE merged_at > ? AND live_at IS NULL ORDER BY merged_at LIMIT 5', now - 7 * DAY)).map(({number}) => number),
   }
 }
 export type Proposals = ReturnType<typeof connectProposals>
