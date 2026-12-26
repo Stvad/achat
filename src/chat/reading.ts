@@ -135,11 +135,18 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       // Not waited for at first: the messages may show it sooner.
       const timed = read.at === null ? timeOf(roomId, read.eventId).then(at => { read.at = at }, () => {}) : null
       const latest = () => (here?.at && read.at !== null && here.at > read.at ? here : read)
-      if (!await loadBackTo(room, () => firstUnread(room.items, latest()).known)) await timed
-      const {known, item} = firstUnread(room.items, latest())
+      const all = () => room.items.find(item => !item.is_own && isMessage(item))
+      const search = () => {
+        const found = firstUnread(room.items, latest())
+        // With a thread's first message come all the others, so nothing is left to wait for.
+        const complete = room.items.some(({event_id}) => event_id !== null && event_id === threadIn(roomId))
+        return !found.known && complete && latest().at !== null ? {known: true, item: all()} : found
+      }
+      if (!await loadBackTo(room, () => search().known)) await timed
+      const {known, item} = search()
       if (known) return item?.event_id ?? null
       // Reading began before anything there is now, so all of it is unread. Without knowing that, guessing would mark it read.
-      if (room.reachedStart && latest().at !== null) return room.items.find(item => !item.is_own && isMessage(item))?.event_id ?? null
+      if (room.reachedStart && latest().at !== null) return all()?.event_id ?? null
       throw new Error('What was read last is too far back.')
     },
     markRead: async (roomId, upTo?: Message) => {

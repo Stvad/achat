@@ -100,7 +100,9 @@ it('goes by the room for a thread that was never read by itself, so nothing new 
   expect(await first({...both, receipts: {main: '$two'}})).toBeNull()
   expect(await first(both), 'nothing was ever read, so there’s no place to begin at').toBeNull()
   const begunLater = {room: [aside, item('0', {...root, timestamp: 5}), item('1', {...one, timestamp: 6})], thread: [item('0', {...root, timestamp: 5}), item('1', {...one, timestamp: 6})]}
+  const began = performance.now()
   expect(await first({...begunLater, receipts: {main: '$aside'}})).toBe(ROOT)
+  expect(performance.now() - began, 'it must not wait for more, because a slow start shows the end instead').toBeLessThan(900)
 })
 
 it('waits to hear when something was sent that nothing here shows', async () => {
