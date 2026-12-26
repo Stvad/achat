@@ -143,18 +143,18 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   const file = {v: 'v2', url, key: await crypto.subtle.exportKey('jwk', secret), iv: base64(iv), hashes: {sha256: base64(await crypto.subtle.digest('SHA-256', encrypted))}}
   await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.file', body: 'page.html', filename: 'page.html', file, info: {mimetype: 'text/html'}})
   await page.evaluate(() => {
+    // Pictures that are still loading go through here too, so keep only the file with the script.
+    const keep = async blob => { if ((await blob.text()).startsWith('<script>')) window.savedType = blob.type }
     const real = URL.createObjectURL
     URL.createObjectURL = blob => {
-      window.lastBlob = blob
+      void keep(blob)
       return real.call(URL, blob)
     }
     // Where files can be shared, a phone gets its share sheet instead of a download.
-    if (navigator.share) navigator.share = async ({files}) => { window.lastBlob = files[0] }
+    if (navigator.share) navigator.share = async ({files}) => keep(files[0])
   })
   await page.getByRole('button', {name: 'Save page.html'}).click()
-  await until('the file to arrive', () => page.evaluate(() => !!window.lastBlob))
-  assert.deepEqual(await page.evaluate(async () => [window.lastBlob.type, await window.lastBlob.text()]),
-    ['application/octet-stream', '<script>alert(1)</script>'], 'a sender must not choose a type that can run script')
+  assert.equal(await until('the file to arrive', () => page.evaluate(() => window.savedType)), 'application/octet-stream', 'a sender must not choose a type that can run script')
   step('files are sent encrypted, and decrypt')
 
   await shot('room')

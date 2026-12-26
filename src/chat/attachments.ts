@@ -2,7 +2,7 @@ import {decode, isBlurhashValid} from 'blurhash'
 import type {Engine} from '@/engine/engine'
 import type {SendStateView, TimelineItemContentView} from '@/engine/generated/protocol'
 import type {Message} from './api'
-import type {ChatCore} from './core'
+import {eventIdOf, type ChatCore} from './core'
 import {measure, showable, UNMEASURED} from './measure'
 import {safeMimeType} from './mimeType'
 
@@ -30,6 +30,7 @@ export interface OutgoingAttachment {
   caption?: string
   /** Makes it a voice message. The waveform goes from 0 to 1. */
   voice?: {durationMs: number; waveform: readonly number[]}
+  replyTo?: Message
 }
 
 export interface Attachments {
@@ -89,7 +90,7 @@ export const createAttachments = (core: ChatCore): Attachments => {
     return null
   }))
   return {
-    send: async (roomId, {file: chosen, caption, voice}) => {
+    send: async (roomId, {file: chosen, caption, voice, replyTo}) => {
       const file = await showable(chosen)
       const max = await uploadLimit()
       if (max !== null && file.size > max) {
@@ -97,7 +98,7 @@ export const createAttachments = (core: ChatCore): Attachments => {
       }
       const {thumbnail, ...measured} = voice ? {...UNMEASURED, duration_ms: Math.round(voice.durationMs)} : await measure(file)
       await engine.sendAttachment({
-        room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream', caption: caption || null,
+        room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream', caption: caption || null, in_reply_to: replyTo ? eventIdOf(replyTo) : null,
         info: {...measured, voice: !!voice, waveform: voice ? [...voice.waveform] : null, animated: null, audio_metadata: null, gif: false},
       }, file, thumbnail)
     },

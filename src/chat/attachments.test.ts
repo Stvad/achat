@@ -56,6 +56,13 @@ it('marks a recording as a voice message', async () => {
   }), expect.anything(), null)
 })
 
+it('answers a message with a file, but not one that hasn’t been sent', async () => {
+  const {attachments, engine} = setUp()
+  await attachments.send('!r:x', {file: file(10), replyTo: {eventId: '$asked'} as Message})
+  expect(engine.sendAttachment).toHaveBeenCalledWith(expect.objectContaining({in_reply_to: '$asked'}), expect.anything(), null)
+  await expect(attachments.send('!r:x', {file: file(10), replyTo: {eventId: null} as Message})).rejects.toThrow('hasn’t been sent')
+})
+
 it('previews with the sender’s thumbnail, and falls back to the file for pictures only', async () => {
   const preview = async (kind: string, content: object) => {
     const {engine, attachments} = setUp()
