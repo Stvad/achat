@@ -5,7 +5,7 @@ import {vi} from 'vitest'
 import worker from '../index'
 import {APP_ID, BASE_BRANCH, REPOSITORY} from './settings'
 
-const APP_KEY = generateKeyPairSync('rsa', {modulusLength: 2048, publicKeyEncoding: {type: 'spki', format: 'pem'}, privateKeyEncoding: {type: 'pkcs8', format: 'pem'}})
+const APP_KEY = generateKeyPairSync('rsa', {modulusLength: 1024, publicKeyEncoding: {type: 'spki', format: 'pem'}, privateKeyEncoding: {type: 'pkcs8', format: 'pem'}})
 interface File {filename: string; previous_filename?: string; status?: string; additions: number; deletions: number; patch?: string | null}
 
 export const [ROOM, CLAUDE, OWNER, ADMIN, FRIEND, STRANGER] = ['!room:x', '@claude:x', '@owner:x', '@admin:x', '@friend:x', '@stranger:x']
@@ -33,6 +33,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     rows,
     events,
     sent: [] as Sent[],
+    /** The same with every change of a message, as people see it, in the order in which it happened. */
+    said: [] as {id: string; text: string}[],
     briefs: [] as Record<string, unknown>[],
     /** The same as they were sent. */
     rawBriefs: [] as string[],
@@ -150,6 +152,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const {rel_type: relation, event_id: root} = (content['m.relates_to'] ?? {}) as {rel_type?: string; event_id?: string}
       if (relation === 'm.replace') {
         events.get(root!)!.unsigned = {'m.relations': {'m.replace': {content, origin_server_ts: Date.now()}}}
+        world.said.push({id: root!, text: String((content['m.new_content'] as Content).body)})
         return json({event_id: '$edit'})
       }
       if (root && (events.get(root)?.content['m.relates_to'] as {rel_type?: string} | undefined)?.rel_type) return json({errcode: 'M_UNKNOWN', error: 'Cannot start threads from an event with a relation'}, 400)
@@ -158,6 +161,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       if (known && Date.now() - known.at < 24 * 60 * 60 * 1000) return json({event_id: known.id})
       const id = `$claude-${world.sent.length}`
       world.sent.push({id, body: String(content.body), content})
+      world.said.push({id, text: String(content.body)})
       byTxn.set(txn, {id, at: Date.now()})
       events.set(id, {sender: CLAUDE, type: 'm.room.message', content, origin_server_ts: Date.now()})
       return json({event_id: id})

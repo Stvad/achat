@@ -15,6 +15,7 @@ export interface Proposal {
   message_id: string | null
   /** Why it waits for a ✅ whatever it changes. Finishes the sentence "because …". */
   look_because: string | null
+  /** When its request's thread last heard that it's there or how it is. Null if it hasn't. */
   announced_at: number | null
   overdue_at: number | null
   reported: string | null
