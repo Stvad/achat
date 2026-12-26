@@ -1,7 +1,7 @@
 import {afterEach, expect, it, vi} from 'vitest'
 import {createLocation, hasLocation, takeOutLocation, withoutLocation} from './location'
 import type {ChatCore} from './core'
-import {heic, jpeg, png, pngText} from './photos.testing'
+import {heic, jpeg, png, pngChunk, pngText, unclearHeic} from './photos.testing'
 
 const text = (file: Blob) => file.arrayBuffer().then(bytes => new TextDecoder('latin1').decode(bytes))
 const photo = (bytes: Uint8Array<ArrayBuffer>, type: string) => new File([bytes], 'photo', {type, lastModified: 5})
@@ -194,7 +194,47 @@ it('finds the place in a PNG, and in EXIF that an editor put into a video', asyn
 
 it('goes by the name when the type says nothing', async () => {
   expect(await hasLocation(new File([jpeg], 'IMG.JPG', {type: 'application/octet-stream'}))).toBe(true)
-  expect(await hasLocation(new File([jpeg], 'notes.txt', {type: 'application/octet-stream'}))).toBe(false)
+  expect(await hasLocation(new File(['exif:GPSLatitude="48,51.5N"'], 'notes.txt', {type: 'application/octet-stream'}))).toBe(false)
+})
+
+// Cameras name HEIC photos .HIF, and there are more endings for JPEG than anyone remembers.
+it.each([['DSC1.HIF', heic], ['a.mpo', jpeg], ['a.jfif', jpeg], ['a', jpeg], ['a', heic]])('knows a photo by how it begins, whatever it’s called (%s)', async (name, bytes) => {
+  for (const type of ['', 'application/octet-stream']) {
+    const file = new File([bytes], name, {type})
+    expect(await hasLocation(file)).toBe(true)
+    expect(await hasLocation(await withoutLocation(file))).toBe(false)
+  }
+})
+
+it.each([
+  'drone-dji:GpsLatitude="48.8582" drone-dji:GpsLongtitude="2.2945"', 'drone-dji:Latitude="48.8582"', "GPano:Longitude='48.8582'",
+  '<drone-dji:GpsLongitude>48.8582</drone-dji:GpsLongitude>', '<geo:lat>48.8582</geo:lat>', 'geo:long="48.8582"', '<any:GPSPosition value="48.8582"/>',
+])('takes out the place that drones and editors write in their own words (%s)', async words => {
+  const says = `<x tiff:Make="A" ${words} exifEX:ISOSpeedLatitudeyyy="7"/>`
+  for (const file of [new File([jpeg.slice(0, 2), says], 'a.jpg', {type: 'image/jpeg'}), png(await pngText('plain', 'XML:com.adobe.xmp', says)), png(await pngText('compressed', 'XML:com.adobe.xmp', says))]) {
+    expect(await hasLocation(file)).toBe(true)
+    const after = await withoutLocation(file)
+    expect(await mayStillTell(after)).toBe(false)
+    const left = file.type === 'image/png' ? (await png.texts(after))[0].content : await text(after)
+    expect(left).not.toContain('48.8582')
+    expect(left).toMatch(/<x tiff:Make="A" +exifEX:ISOSpeedLatitudeyyy="7"\/>/)
+  }
+})
+
+it('finds the place wherever a TIFF has it, and stops where a list leads nowhere', async () => {
+  // The first list has nothing but the way to the second.
+  const second = new Uint8Array(littleTiff.length + 20)
+  second.set(littleTiff)
+  const view = new DataView(second.buffer)
+  view.setUint32(4, 82, true)
+  view.setUint16(82, 1, true)
+  view.setUint16(84, 0x100, true)
+  view.setUint32(96, 8, true)
+  const file = new File([second], 'a.tif', {type: 'image/tiff'})
+  expect(await hasLocation(file)).toBe(true)
+  expect(await text(await withoutLocation(file))).not.toContain('48,51.5N')
+  view.setUint32(96, 0xfffffff, true)
+  expect([await hasLocation(new File([second], 'a.tif')), await mayStillTell(new File([second], 'a.tif'))]).toEqual([false, false])
 })
 
 it('looks for each way of writing a place in photos and videos alike', async () => {
@@ -300,7 +340,7 @@ it('doesn’t break a raw photo whose place it can’t read, but says so', async
 })
 
 it('says so about every kind of picture that it doesn’t know', async () => {
-  const unknown = ['8BPS\0\x01', 'FOVb\0\0', '\0MRM\0\0', 'II\x1a\0\0\0HEAPCCDR', 'II+\0\x08\0\0\0', 'MM\0+\0\x08\0\0', '\0\0\0\x0cJXL \r\n', '\0\0\0\x0cjP  \r\n']
+  const unknown = ['8BPS\0\x01', 'FOVb\0\0', '\0MRM\0\0', 'II\x1a\0\0\0HEAPCCDR', 'II+\0\x08\0\0\0', 'MM\0+\0\x08\0\0', 'II\xbc\x01\x08\0', '\0\0\0\x0cJXL \r\n', '\0\0\0\x0cjP  \r\n']
   for (const start of unknown) {
     const bytes = Uint8Array.from(start, letter => letter.charCodeAt(0))
     for (const file of [new File([bytes], 'a', {type: ''}), new File([bytes], 'a.x3f', {type: 'application/octet-stream'}), new File([bytes], 'a', {type: 'image/x-something'})]) expect(await mayStillTell(file), start).toBe(true)
@@ -311,7 +351,7 @@ it('says so about every kind of picture that it doesn’t know', async () => {
 })
 
 it('says so when a place is written as text in a way it doesn’t know', async () => {
-  for (const xmp of ['<x other:GPSLatitude="48,51.5N"/>', '<exif:GPSLongitude><rdf:value>2,17.6E</rdf:value></exif:GPSLongitude>']) {
+  for (const xmp of ['<x other:GPSLatitude=48,51.5N/>', '{"latitude": 48.8582}', '<exif:GPSLongitude><rdf:value>2,17.6E</rdf:value></exif:GPSLongitude>']) {
     expect(await mayStillTell(new File([jpeg.slice(0, 2), xmp], 'a.jpg', {type: 'image/jpeg'}))).toBe(true)
     expect(await mayStillTell(png(await pngText('compressed', 'XML:com.adobe.xmp', xmp)))).toBe(true)
   }
@@ -382,6 +422,45 @@ it('says so when it can’t read what’s in a PNG', async () => {
   expect(await mayStillTell(new File([png(good).slice(0, 80)], 'a.png', {type: 'image/png'}))).toBe(true)
 })
 
+it('leaves no wrong checksum in a PNG, which programs can refuse to open', async () => {
+  const file = png(pngChunk('eXIf', exif), await pngText('plain', 'XML:com.adobe.xmp', xmp))
+  expect((await png.parts(file)).every(({intact}) => intact)).toBe(true)
+  const after = await withoutLocation(file)
+  expect(await hasLocation(after)).toBe(false)
+  expect((await png.parts(after)).map(({type, intact}) => [type, intact])).toEqual(['IHDR', 'eXIf', 'tEXt', 'IDAT', 'IEND'].map(type => [type, true]))
+  expect(await text(after)).toContain('2026:12:25 10:11:12')
+})
+
+it('finds a place after the end of a PNG', async () => {
+  const file = new File([png(), jpeg], 'a.png', {type: 'image/png'})
+  expect(await hasLocation(file)).toBe(true)
+  expect(await hasLocation(await withoutLocation(file))).toBe(false)
+})
+
+it('is quick about a file that was made to take long', async () => {
+  const many = await Promise.all(Array.from({length: 40}, () => pngText('compressed', 'Comment', ' '.repeat(1_000_000))))
+  const slow = [
+    png(await pngText('compressed', 'Raw profile type x', ' '.repeat(3_000_000))),
+    png(...many),
+    new File(['\0\0\0\0', 'II*\0'.repeat(50_000)], 'a.jpg', {type: 'image/jpeg'}),
+    new File(['<exif:GPSa'.repeat(50_000)], 'a.jpg', {type: 'image/jpeg'}),
+    new File([':GPSa="'.repeat(50_000), 'a'.repeat(1_000_000)], 'a.jpg', {type: 'image/jpeg'}),
+  ]
+  for (const file of slow) {
+    const start = performance.now()
+    await takeOutLocation(file)
+    expect(performance.now() - start).toBeLessThan(3000)
+  }
+  for (const file of slow.slice(0, 3)) expect(await mayStillTell(file)).toBe(true)
+}, 30_000)
+
+it('says so when a video has a track for the place, as action cameras write', async () => {
+  const movie = (kind: string) => new File([box('ftyp', 'isom'), box('moov', String.fromCharCode(...box(kind, '\0\0\0\0\0\0\0\x01')))], 'a.mp4', {type: 'video/mp4'})
+  for (const kind of ['gpmd', 'camm', 'rtmd', 'djmd']) expect(await mayStillTell(movie(kind)), kind).toBe(true)
+  expect(await mayStillTell(movie('avc1'))).toBe(false)
+  expect(await mayStillTell(new File([box('moov', 'the word gpmd')], 'a.mp4', {type: 'video/mp4'}))).toBe(false)
+})
+
 it('takes no large part of a photo for a place', async () => {
   // Four letters come up by chance in the picture of a large file. What follows a real one is short.
   const large = new Uint8Array(200_000).fill(0x81)
@@ -412,6 +491,7 @@ it('leaves the place out unless this chat was set to keep it', async () => {
   expect(await setUp().location.look(photo(heic, 'image/heic'))).toBe('none')
   expect(await setUp().location.look(photo(jpeg, 'image/jpeg'))).toBe('known')
   expect(await setUp().location.look(new File(['8BPS'], 'a.psd'))).toBe('unclear')
+  expect(await setUp().location.look(photo(unclearHeic, 'image/heic'))).toBe('unclear')
   const {location, state} = setUp()
   state.accountData.mockRejectedValue(new Error('offline'))
   expect(await location.isKept('!a')).toBe(false)

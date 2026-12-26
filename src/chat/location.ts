@@ -1,6 +1,6 @@
 import type {ChatCore} from './core'
 import {isHeic} from './measure'
-import {changeTexts, isPng, type ChangeText} from './pngText'
+import {changePng, isPng, type PngChanges} from './pngText'
 
 /** Whether a file says where it was taken. `known` can be taken out. `unclear` means that it may say so
  *  in a way that achat can't read, so it can't be taken out either. */
@@ -8,7 +8,7 @@ export type PlaceIn = 'none' | 'known' | 'unclear'
 
 /** The place where a photo or video was taken, which phones write into the file. */
 export interface Location {
-  /** `none` for a HEIC photo, which loses it anyway on its way to being a JPEG. */
+  /** Never `known` for a HEIC photo, which loses it anyway on its way to being a JPEG. */
   look(file: File): Promise<PlaceIn>
   /** Whether files sent to this room keep it. They don't unless someone chose so. */
   isKept(roomId: string): Promise<boolean>
@@ -21,8 +21,7 @@ export interface Location {
 // without having to be understood.
 /** EXIF is a small TIFF file. It's the whole file in raw photos, some of which have a mark of their own
  *  (Olympus, Panasonic). In others one of these stands before it: a mark, in WebP a mark and four bytes of
- *  size, in some HEIC nothing but an offset of zero. In PNG its checksum no longer fits afterwards.
- *  Programs skip such a block and show the picture. */
+ *  size, in some HEIC nothing but an offset of zero. */
 const EXIF = /(?:^|\0{4}|Exif\0\0|eXIf|EXIF[^]{4})(?=II\*\0|MM\0\*)|^(?=IIR[OS]|MMOR|IIU\0)/g
 const TIFF_MARK = 4
 /** What says how long EXIF is, right before it: where its size stands and from where that counts, both
@@ -35,9 +34,12 @@ const SIZED = [
 ]
 /** Where nothing says it. JPEG has no room for more. */
 const MAX_EXIF = 0xffff
-const XMP = /exif:GPS\w+\s*=\s*(["'])[^"']*\1|<exif:(GPS\w+)[^>]*>[^<]*<\/exif:\2>/g
+/** Lightroom and others say `exif:GPSLatitude`, drones `drone-dji:GpsLatitude` or, by mistake,
+ *  `GpsLongtitude`, and there are more. Each stands as an attribute or as an element of its own. */
+const PLACE_NAME = String.raw`(?:[\w-]{1,40}:(?:gps\w+|latitude|longt?itude)|geo:(?:lat|long))\b`
+const XMP = new RegExp(String.raw`<(${PLACE_NAME})[^<>]*(?:/>|>[^<]*</\1>)|${PLACE_NAME}\s*=\s*(["'])[^"']*\2`, 'gi')
 /** Whatever still says this after the rest is taken out was written in a way that isn't known here. */
-const LEFT_OVER = /GPSL(?:at|ong)itude/g
+const LEFT_OVER = /gpsl(?:at|ongt?)itude|[:<"'](?:lat|longt?)itude\b/gi
 /** ISO 6709, such as +48.8582+002.2945/, which is how both iPhones and Android write it into videos. */
 const COORDINATES = /[+-]\d{2}\.\d+[+-]\d{3}\.\d+(?:[+-]\d+(?:\.\d+)?)?\/?/g
 
@@ -71,18 +73,39 @@ const MAX_VALUES = 32
 /** The largest is a comment. */
 const MAX_VALUE_SIZE = 4096
 
+const entriesOf = (view: DataView, list: number, little: boolean) => Array.from({length: view.getUint16(list, little)}, (_, i) => list + 2 + i * ENTRY)
+
+/** More pages than anyone scans into one file. */
+const MAX_LISTS = 1000
+/** Lists in real files are a good deal shorter. */
+const MAX_ENTRIES = 512
+/** The entries of all lists in a TIFF file, each of which says where the next one is. A wrong number there is
+ *  common and no harm: programs stop at it. */
+const allEntries = (view: DataView, little: boolean): number[] => {
+  const first = view.getUint32(4, little)
+  const all = entriesOf(view, first, little)
+  let end = first + 2 + all.length * ENTRY
+  for (let lists = 1; lists < MAX_LISTS; lists++) {
+    const next = end + 4 <= view.byteLength ? view.getUint32(end, little) : 0
+    const count = next > 0 && next + 2 <= view.byteLength ? view.getUint16(next, little) : 0
+    end = next + 2 + count * ENTRY
+    if (count === 0 || count > MAX_ENTRIES || end > view.byteLength) break
+    all.push(...entriesOf(view, next, little))
+  }
+  return all
+}
+
 /** Empties the list of GPS values in EXIF data. Finds all of it before changing any: a wrong number in
  *  there must not lead to writing over the picture. */
 const blankGps = (exif: Uint8Array): boolean => {
   const view = new DataView(exif.buffer, exif.byteOffset, exif.length)
   const little = view.getUint8(0) === 0x49
-  const entriesAt = (list: number) => Array.from({length: view.getUint16(list, little)}, (_, i) => list + 2 + i * ENTRY)
   const places: [from: number, to: number][] = []
-  for (const entry of entriesAt(view.getUint32(4, little))) {
+  for (const entry of allEntries(view, little)) {
     if (view.getUint16(entry, little) !== GPS_TAG) continue
     const list = view.getUint32(entry + 8, little)
     if (list === 0) continue
-    const values = entriesAt(list)
+    const values = entriesOf(view, list, little)
     if (values.length > MAX_VALUES) throw new Error('That is no list of GPS values.')
     if (values.length) places.push([list, list + 2 + values.length * ENTRY])
     for (const value of values) {
@@ -129,12 +152,8 @@ const blankCanonLists = (bytes: Uint8Array, text: string): boolean =>
     const tiff = box.subarray(4)
     const view = new DataView(tiff.buffer, tiff.byteOffset, tiff.length)
     const little = view.getUint8(0) === 0x49
-    const saysMore = () => {
-      const list = view.getUint32(4, little)
-      return Array.from({length: view.getUint16(list, little)}, (_, i) => view.getUint16(list + 2 + i * ENTRY, little)).some(tag => tag !== 0)
-    }
     try {
-      if (!saysMore()) return false
+      if (entriesOf(view, view.getUint32(4, little), little).every(entry => view.getUint16(entry, little) === 0)) return false
     } catch {
       // Then it isn't known what it says, and nothing else is in there.
     }
@@ -188,14 +207,15 @@ const cleanUnpacked = (bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> 
 }
 
 /** ImageMagick and others write what a camera said as hexadecimal numbers, after a kind and a length. */
-const HEX_PROFILE = /^(\s*[\w ]+\n\s*\d+\s)([\da-f\s]*)$/i
-const cleanText: ChangeText = (keyword, text) => {
-  if (/gps/i.test(keyword)) return null
+const PROFILE_HEAD = /^\n?[^\n]*\n *\d+\n/
+const cleanText: PngChanges['text'] = (keyword, text) => {
+  if (/gps|latitude|longt?itude|^geo:/i.test(keyword)) return null
   if (!keyword.startsWith('Raw profile type')) return cleanUnpacked(text)
-  const [, head, numbers] = HEX_PROFILE.exec(asText(text)) ?? []
-  if (numbers === undefined) throw new Error('That is no profile.')
+  const profile = asText(text)
+  const [head] = PROFILE_HEAD.exec(profile) ?? []
+  const numbers = profile.slice(head?.length)
   const digits = numbers.replace(/\s/g, '')
-  if (digits.length % 2) throw new Error('That is no profile.')
+  if (!head || digits.length % 2 || /[^\da-f]/i.test(digits)) throw new Error('That is no profile.')
   const bytes = Uint8Array.from({length: digits.length / 2}, (_, i) => parseInt(digits.slice(i * 2, i * 2 + 2), 16))
   const cleaned = cleanUnpacked(bytes)
   if (cleaned === bytes) return text
@@ -207,19 +227,26 @@ const cleanText: ChangeText = (keyword, text) => {
 
 const fromPicture = async (file: Blob): Promise<Cleaned> => {
   const bytes = new Uint8Array(await file.arrayBuffer())
-  const {found, unclear} = blankPlaces(bytes)
-  if (!isPng(bytes)) return {parts: found ? [bytes] : null, unclear}
-  const {parts, unread} = await changeTexts(bytes, cleanText)
-  return {parts: parts ?? (found ? [bytes] : null), unclear: unclear || unread}
+  let unclear = false
+  const overwrite = (part: Uint8Array) => {
+    const look = blankPlaces(part)
+    unclear ||= look.unclear
+    return look.found
+  }
+  if (!isPng(bytes)) return {parts: overwrite(bytes) ? [bytes] : null, unclear}
+  const {parts, unread} = await changePng(bytes, {overwrite, text: cleanText})
+  return {parts, unclear: unclear || unread}
 }
 
 /** Boxes that hold the pictures and sound, which can be hundreds of megabytes, or nothing. */
 const SKIPPED = ['mdat', 'free', 'skip']
+/** Tracks of their own in which cameras by GoPro, Sony, DJI and others can write where they were all along. Those
+ *  are among the sound and pictures, so they stay. */
+const TELEMETRY = /\0\0[^]{2}(?:gpmd|camm|rtmd|djmd)/
 
 const fromVideo = async (file: Blob): Promise<Cleaned> => {
   const parts: BlobPart[] = []
-  let found = false
-  let at = 0
+  let [found, unclear, at] = [false, false, 0]
   while (at + 8 <= file.size) {
     const head = new DataView(await file.slice(at, at + 16).arrayBuffer())
     const short = head.getUint32(0)
@@ -233,20 +260,24 @@ const fromVideo = async (file: Blob): Promise<Cleaned> => {
       continue
     }
     const bytes = new Uint8Array(await box.arrayBuffer())
-    found = blankPlaces(bytes).found || found
+    const look = blankPlaces(bytes.subarray(8)) // not its size and kind
+    found ||= look.found
+    unclear ||= look.unclear || TELEMETRY.test(asText(bytes))
     parts.push(bytes)
   }
-  return {parts: found ? [...parts, file.slice(at)] : null, unclear: false}
+  return {parts: found ? [...parts, file.slice(at)] : null, unclear}
 }
 
 /** How the pictures begin that achat can look through: JPEG, PNG, GIF, WebP, BMP, icons, HEIC with AVIF and
  *  Canon's CR3, and raw photos. */
 const PICTURES = /^(?:\xff\xd8|[^]PNG|GIF8|RIFF[^]{4}WEBP|BM|\0\0[^\0]\0|[^]{4}ftyp)/
+/** Beginnings that no other file has, for when neither the browser nor the name says that it's a picture. */
+const SURELY_PICTURE = /^(?:\xff\xd8\xff|\x89PNG\r\n|RIFF[^]{4}WEBP|[^]{4}ftyp(?:hei|hev|mif1|msf1|avif))/
 /** Most raw photos are TIFF, a few with a mark of their own. Fujifilm's have a whole JPEG inside. */
 const RAW = /^(?:II\*\0|MM\0\*|IIR[OS]|MMOR|IIU\0|FUJIFILMCCD-RAW|[^]{4}ftypcrx )/
 /** Pictures that can say where they were taken, but not in a way that's known here: Photoshop, Sigma, Minolta,
- *  old ones from Canon, very large TIFF, JPEG XL and JPEG 2000. */
-const UNREAD = /^(?:8BPS|FOVb|\0MR[IM]|II[^]\0\0\0HEAP|II\+\0|MM\0\+|\0\0\0[^](?:JXL|jP) )/
+ *  old ones from Canon, very large TIFF, JPEG XR, JPEG XL and JPEG 2000. */
+const UNREAD = /^(?:8BPS|FOVb|\0MR[IM]|II[^]\0\0\0HEAP|II[\xbc+]|MM\0\+|\0\0\0[^](?:JXL|jP) )/
 const PICTURE_NAMES = /\.(?:jpe?g|hei[cf]s?|webp|avif|png|gif|tiff?|dng|cr[23w]|nef|arw|raf|orf|rw[2l]|x3f|mrw|psd|jxl|jp2)$/i
 const VIDEO_NAMES = /\.(?:mp4|mov|m4v|3gp|3g2)$/i
 
@@ -256,17 +287,25 @@ const lookOnce = async (file: File): Promise<Cleaned> => {
   const known = /^(image|video)\//.test(file.type)
   const is = (kind: string, names: RegExp) => (known ? file.type.startsWith(kind) : names.test(file.name))
   if (is('video/', VIDEO_NAMES)) return fromVideo(file)
-  if (!is('image/', PICTURE_NAMES) && !RAW.test(head) && !UNREAD.test(head)) return {parts: null, unclear: false}
+  if (!is('image/', PICTURE_NAMES) && ![SURELY_PICTURE, RAW, UNREAD].some(mark => mark.test(head))) return {parts: null, unclear: false}
   const {parts, unclear} = await fromPicture(file)
   const readable = PICTURES.test(head) || RAW.test(head) || file.type === 'image/svg+xml'
   return {parts, unclear: unclear || !readable}
 }
 
+/** Only a file that was made for it needs more. */
+const MOST_LOOKS = 50
+
 /** The same file if no place was found in it. `unclear` if it may still say so. */
 export const takeOutLocation = async (file: File): Promise<{file: File; unclear: boolean}> => {
-  const {parts, unclear} = await lookOnce(file)
+  let cleaned = file
   // Again until nothing is found: in a broken file, what was overwritten can bring another one to light.
-  return parts ? takeOutLocation(new File(parts, file.name, {type: file.type, lastModified: file.lastModified})) : {file, unclear}
+  for (let looks = 0; looks < MOST_LOOKS; looks++) {
+    const {parts, unclear} = await lookOnce(cleaned)
+    if (!parts) return {file: cleaned, unclear}
+    cleaned = new File(parts, file.name, {type: file.type, lastModified: file.lastModified})
+  }
+  return {file: cleaned, unclear: true}
 }
 
 export const withoutLocation = async (file: File): Promise<File> => (await takeOutLocation(file)).file
@@ -295,9 +334,8 @@ export const createLocation = ({engine}: ChatCore): Location => {
   }
   return {
     look: async file => {
-      if (isHeic(file)) return 'none'
       const {file: cleaned, unclear} = await takeOutLocation(file)
-      return unclear ? 'unclear' : cleaned === file ? 'none' : 'known'
+      return unclear ? 'unclear' : cleaned === file || isHeic(file) ? 'none' : 'known'
     },
     isKept: async roomId => {
       const setting = await state.accountData({room_id: roomId, event_type: SETTING}).catch(() => null) as {keep?: unknown} | null

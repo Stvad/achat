@@ -24,10 +24,10 @@ const Places = ({roomId, items, disabled}: {roomId: string; items: readonly Stag
     void location.isKept(roomId).then(keep => {
       if (left) return
       setKept(keep)
-      setWasKept(keep)
+      setWasKept(was => was || keep)
     })
     return () => { left = true }
-  }, [location, roomId])
+  }, [location, roomId, disabled]) // after sending failed too, because another device may have changed it
   const unclear = items.filter(({place}) => place === 'unclear')
   const several = unclear.length > 1
   return (

@@ -60,6 +60,13 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   const listeners = new Set<() => void>()
   /** Done when it's known whether the file with this id says where it was taken. */
   const looks = new Map<number, Promise<void>>()
+  const look = (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>) => {
+    const done = attachments.location.look(file).then(place => {
+      if (place !== 'none') change(roomId, {items: of(roomId).items.map(item => (item.id === id ? {...item, place} : item))})
+    }, () => { looks.delete(id) }) // it's looked at again before it's sent
+    looks.set(id, done)
+    return done
+  }
   const stages = new Map<string, Stage>()
   const of = (roomId: string) => stages.get(roomId) ?? EMPTY
   const change = (roomId: string, by: Partial<Stage>) => {
@@ -82,11 +89,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     const added = files.map(({id, file}) => ({id, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, place: 'none' as const, evenWithPlace: false}))
     const {items} = of(roomId)
     change(roomId, {items: place === 'first' ? [...added, ...items] : [...items, ...added]})
-    const look = async ({id, file}: Staged) => {
-      const found = await attachments.location.look(file).catch(() => 'none' as const) // it can't be read, so it can't be sent either
-      if (found !== 'none') change(roomId, {items: of(roomId).items.map(item => (item.id === id ? {...item, place: found} : item))})
-    }
-    added.forEach(one => looks.set(one.id, look(one)))
+    added.forEach(one => void look(roomId, one))
   }
 
   const keep = async (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>) => {
@@ -98,7 +101,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
 
   /** Those among `items` that someone has to decide about first. */
   const undecided = async (roomId: string, items: readonly Staged[]): Promise<readonly Staged[]> => {
-    await Promise.all(items.map(({id}) => looks.get(id)))
+    await Promise.all(items.map(item => looks.get(item.id) ?? look(roomId, item)))
     const asked = of(roomId).items.filter(({id, place, evenWithPlace}) => place === 'unclear' && !evenWithPlace && items.some(item => item.id === id))
     return asked.length && !await attachments.location.isKept(roomId) ? asked : []
   }

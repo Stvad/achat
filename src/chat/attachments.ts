@@ -5,7 +5,7 @@ import type {Message} from './api'
 import type {ChatCore} from './core'
 import {createLocation, takeOutLocation, type Location} from './location'
 import {toHtml} from '../../shared/markdown'
-import {isHeic, measure, showable, UNMEASURED} from './measure'
+import {measure, showable, UNMEASURED} from './measure'
 import {safeMimeType} from './mimeType'
 import {answerTo} from './replies'
 
@@ -103,10 +103,11 @@ export const createAttachments = (core: ChatCore): Attachments => {
   return {
     location,
     send: async (roomId, {file: chosen, caption, evenWithPlace, voice, replyTo, threadId}) => {
-      const keepsLocation = !isHeic(chosen) && await location.isKept(roomId)
-      const {file: cleaned, unclear} = keepsLocation ? {file: chosen, unclear: false} : await takeOutLocation(chosen)
+      const converted = await showable(chosen)
+      // A photo that had to be redrawn says nothing any more.
+      const stays = converted !== chosen || await location.isKept(roomId)
+      const {file, unclear} = stays ? {file: converted, unclear: false} : await takeOutLocation(chosen)
       if (unclear && !evenWithPlace) throw new Error(`${chosen.name} may say where it was taken, and achat can’t take that out.`)
-      const file = await showable(cleaned)
       const max = await uploadLimit()
       if (max !== null && file.size > max) {
         throw new Error(`${file.name} is too large. This server takes up to ${Math.floor(max / 1_000_000)} MB.`)

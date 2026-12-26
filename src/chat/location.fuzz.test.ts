@@ -111,6 +111,7 @@ const place = fc.oneof(
   exifPart(length => joined(latin1('EXIF'), uint32(length, true))), // WebP
   textPart(coordinates),
   textPart(digits(3).map(value => `exif:GPSLatitude="${value},5N"`)),
+  textPart(digits(3).map(value => `drone-dji:GpsLongtitude="${value}.5"`)),
   textPart(digits(3).map(value => `<exif:GPSAltitude>${value}/1</exif:GPSAltitude>`)),
   fc.uint8Array({minLength: 20, maxLength: 60}).map((inside): Part => {
     const size = uint32(inside.length + 8)
@@ -150,7 +151,7 @@ const pngPart = fc.oneof(
   }),
   fc.tuple(fc.constantFrom('XML:com.adobe.xmp', 'Comment'), fc.string({unit: fc.constantFrom('a', ' ', '<', '=', '1')}), digits(3)).map(([keyword, around, value]) => {
     const secret = `exif:GPSLatitude="${value},5N"`
-    return {keyword, before: around + secret + around, after: around + ' '.repeat(secret.length) + around}
+    return {keyword, before: `${around} ${secret}${around}`, after: `${around} ${' '.repeat(secret.length)}${around}`}
   }),
   digits(3).map(value => ({keyword: 'exif:GPSLatitude', before: `${value}/1`, after: null})),
   fc.string({unit: fc.constantFrom('a', ' ', '<', '=', '1')}).map(text => ({keyword: 'Comment', before: text, after: text})),

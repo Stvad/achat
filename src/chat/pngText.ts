@@ -1,16 +1,19 @@
 // PNG has parts with text, which can be compressed, so what they say can't be overwritten in place. Its
-// parts don't point at each other, so one can get longer, shorter or go.
+// parts don't point at each other, so one can get longer, shorter or go. Each has a checksum, and programs
+// may refuse a file with a wrong one.
 
 const SIGNATURE = 8
 /** Its length and its kind stand before what's in a part, and a checksum after it. */
 const [HEAD, TAIL] = [8, 4]
 const TEXTS = ['tEXt', 'zTXt', 'iTXt']
-/** More than any camera or editor writes. A small file can unpack to more than a phone has memory. */
+const PIXELS = ['IDAT', 'fdAT']
+/** In all texts of a file, which is more than any camera or editor writes. A small file can unpack to more
+ *  than a phone has memory. */
 const MOST_UNPACKED = 4_000_000
 
 const asText = (bytes: Uint8Array) => new TextDecoder('latin1').decode(bytes)
 
-const through = async (bytes: Uint8Array<ArrayBuffer>, stream: CompressionStream | DecompressionStream): Promise<Uint8Array<ArrayBuffer>> => {
+const through = async (bytes: Uint8Array<ArrayBuffer>, stream: CompressionStream | DecompressionStream, most = Infinity): Promise<Uint8Array<ArrayBuffer>> => {
   const parts: Uint8Array<ArrayBuffer>[] = []
   let size = 0
   const reader = new Blob([bytes]).stream().pipeThrough(stream).getReader()
@@ -18,7 +21,7 @@ const through = async (bytes: Uint8Array<ArrayBuffer>, stream: CompressionStream
     const {done, value} = await reader.read()
     if (done) return new Uint8Array(await new Blob(parts).arrayBuffer())
     size += value.length
-    if (size > MOST_UNPACKED) {
+    if (size > most) {
       void reader.cancel().catch(() => {})
       throw new Error('That is too much text.')
     }
@@ -69,35 +72,46 @@ const newPart = (kindAndContent: Uint8Array): Uint8Array<ArrayBuffer> => {
   return part
 }
 
-/** Gives back the same bytes if a text should stay as it is, and null if it should go. Throws if it can't tell. */
-export type ChangeText = (keyword: string, text: Uint8Array<ArrayBuffer>) => Uint8Array | null
+export interface PngChanges {
+  /** Overwrites what it wants in a part of the file, or in what comes after the picture. Says whether it did. */
+  overwrite(part: Uint8Array): boolean
+  /** Gives back the same bytes if a text should stay as it is, and null if it should go. Throws if it can't tell. */
+  text(keyword: string, text: Uint8Array<ArrayBuffer>): Uint8Array | null
+}
 
 export const isPng = (bytes: Uint8Array): boolean => asText(bytes.subarray(1, 4)) === 'PNG'
 
-/** Passes every text of a PNG through `change`. `parts` is null if all of them stay. `unread` says that
- *  there's something that couldn't be read, which stays too. */
-export const changeTexts = async (png: Uint8Array<ArrayBuffer>, change: ChangeText): Promise<{parts: BlobPart[] | null; unread: boolean}> => {
+/** Passes everything but the pixels through `changes`, which can change `png` itself. `parts` is null if all
+ *  of it stays. `unread` says that there's something that couldn't be read, which stays too. */
+export const changePng = async (png: Uint8Array<ArrayBuffer>, {overwrite, text}: PngChanges): Promise<{parts: BlobPart[] | null; unread: boolean}> => {
   const view = new DataView(png.buffer, png.byteOffset, png.length)
   const parts: BlobPart[] = []
-  let [done, at, unread] = [0, SIGNATURE, false]
+  let [done, at, changed, unread, left] = [0, SIGNATURE, false, false, MOST_UNPACKED]
   for (;;) {
     const end = at + HEAD + TAIL <= png.length ? at + HEAD + view.getUint32(at) + TAIL : Infinity
-    if (end > png.length) {
-      unread = true
+    const kind = asText(png.subarray(at + 4, at + HEAD))
+    if (end > png.length || kind === 'IEND') {
+      unread ||= kind !== 'IEND'
+      changed = overwrite(png.subarray(at)) || changed
       break
     }
-    const kind = asText(png.subarray(at + 4, at + HEAD))
-    if (kind === 'IEND') break
+    // EXIF is known by the letters before it.
+    if (!PIXELS.includes(kind) && overwrite(png.subarray(kind === 'eXIf' ? at : at + HEAD, end - TAIL))) {
+      view.setUint32(end - TAIL, checksum(png.subarray(at + 4, end - TAIL)))
+      changed = true
+    }
     if (TEXTS.includes(kind)) {
       try {
         const part = png.subarray(at + HEAD, end - TAIL)
         const {keyword, start, packed} = layout(kind, part)
-        const before = packed ? await through(part.slice(start), new DecompressionStream('deflate')) : part.slice(start)
-        const after = change(keyword, before)
+        const before = packed ? await through(part.slice(start), new DecompressionStream('deflate'), left) : part.slice(start)
+        if (packed) left -= before.length
+        const after = text(keyword, before)
         if (after !== before) {
           parts.push(png.subarray(done, at))
           if (after) parts.push(newPart(joined(png.subarray(at + 4, at + HEAD + start), packed ? await through(after.slice(), new CompressionStream('deflate')) : after)))
           done = end
+          changed = true
         }
       } catch {
         unread = true
@@ -105,5 +119,5 @@ export const changeTexts = async (png: Uint8Array<ArrayBuffer>, change: ChangeTe
     }
     at = end
   }
-  return {parts: done ? [...parts, png.subarray(done)] : null, unread}
+  return {parts: changed ? [...parts, png.subarray(done)] : null, unread}
 }

@@ -87,6 +87,16 @@ it('sends nothing until someone decided about a file that may say where it was t
   expect(allowed).toEqual([false, true, true])
 })
 
+it('looks at a file again if it couldn’t the first time', async () => {
+  const send = vi.fn(async () => {})
+  const look = vi.fn(async (): Promise<PlaceIn> => 'unclear').mockRejectedValueOnce(new Error('busy'))
+  const staging = createStaging({attachments: {location: {look, isKept: async () => false}, send} as never, drafts: createDevice().reopen()})
+  await staging.add('!a', [file('one')])
+  await staging.send('!a')
+  expect(send).not.toHaveBeenCalled()
+  expect(staging.of('!a').items.map(({place}) => place)).toEqual(['unclear'])
+})
+
 it('doesn’t ask in a room that keeps places', async () => {
   const {staging, sent, room} = setUp()
   room.keeps = true

@@ -15,36 +15,43 @@ const uint32 = (value: number) => {
 const through = async (content: Uint8Array<ArrayBuffer>, stream: CompressionStream | DecompressionStream) =>
   new Uint8Array(await new Response(new Blob([content]).stream().pipeThrough(stream)).arrayBuffer())
 
-const chunk = (type: string, content: Uint8Array) => joined(uint32(content.length), latin1(type), content, uint32(crc32(joined(latin1(type), content))))
+/** Says where it was taken in a way that achat can't take out. */
+export const unclearHeic = joined(heic, latin1('<exif:GPSLatitude><rdf:value>1</rdf:value></exif:GPSLatitude>'))
+
+/** Any part of a PNG. */
+export const pngChunk = (type: string, content: Uint8Array) => joined(uint32(content.length), latin1(type), content, uint32(crc32(joined(latin1(type), content))))
 
 /** A part of a PNG with text, as converters write it. */
 export const pngText = async (how: 'plain' | 'compressed' | 'compressed, international', keyword: string, text: string): Promise<Uint8Array<ArrayBuffer>> => {
-  if (how === 'plain') return chunk('tEXt', latin1(`${keyword}\0${text}`))
+  if (how === 'plain') return pngChunk('tEXt', latin1(`${keyword}\0${text}`))
   const packed = await through(latin1(text), new CompressionStream('deflate'))
-  return how === 'compressed' ? chunk('zTXt', joined(latin1(`${keyword}\0\0`), packed)) : chunk('iTXt', joined(latin1(`${keyword}\0\x01\0en\0\0`), packed))
+  return how === 'compressed' ? pngChunk('zTXt', joined(latin1(`${keyword}\0\0`), packed)) : pngChunk('iTXt', joined(latin1(`${keyword}\0\x01\0en\0\0`), packed))
 }
 
 const START = '\x89PNG\r\n\x1a\n'
 /** A PNG of one grey dot, with `extra` parts. */
 export const png = (...extra: Uint8Array<ArrayBuffer>[]): File =>
-  new File([latin1(START), chunk('IHDR', latin1('\0\0\0\x01\0\0\0\x01\x08\0\0\0\0')), ...extra, chunk('IDAT', latin1('x\x9cc`\0\0\0\x02\0\x01')), chunk('IEND', new Uint8Array())], 'a.png', {type: 'image/png'})
+  new File([latin1(START), pngChunk('IHDR', latin1('\0\0\0\x01\0\0\0\x01\x08\0\0\0\0')), ...extra, pngChunk('IDAT', latin1('x\x9cc`\0\0\0\x02\0\x01')), pngChunk('IEND', new Uint8Array())], 'a.png', {type: 'image/png'})
 
-/** What it says in words, read with other code than the app's. `intact` is whether the checksum fits. */
-png.texts = async (file: Blob): Promise<{keyword: string; content: string; intact: boolean}[]> => {
+/** Its parts, read with other code than the app's. `intact` is whether the checksum fits. */
+png.parts = async (file: Blob): Promise<{type: string; content: Buffer; intact: boolean}[]> => {
   const all = Buffer.from(await file.arrayBuffer())
   const found = []
-  for (let at = START.length; at < all.length;) {
+  for (let at = START.length; at + 12 <= all.length && at + 12 + all.readUInt32BE(at) <= all.length;) {
     const [length, type] = [all.readUInt32BE(at), all.toString('latin1', at + 4, at + 8)]
-    const [content, sum] = [all.subarray(at + 8, at + 8 + length), all.readUInt32BE(at + 8 + length)]
-    const text = content.toString('latin1')
-    const [keyword] = text.split('\0')
-    const start = {tEXt: 1, zTXt: 2, iTXt: text.indexOf('\0', text.indexOf('\0', keyword.length + 3) + 1) + 1 - keyword.length}[type]
-    if (start) {
-      const packed = type === 'zTXt' || (type === 'iTXt' && content[keyword.length + 1] === 1)
-      const rest = content.subarray(keyword.length + start)
-      found.push({keyword, content: (packed ? inflateSync(rest) : rest).toString('latin1'), intact: crc32(all.subarray(at + 4, at + 8 + length)) === sum})
-    }
+    found.push({type, content: all.subarray(at + 8, at + 8 + length), intact: crc32(all.subarray(at + 4, at + 8 + length)) === all.readUInt32BE(at + 8 + length)})
     at += 12 + length
   }
   return found
 }
+
+/** What it says in words. */
+png.texts = async (file: Blob): Promise<{keyword: string; content: string; intact: boolean}[]> => (await png.parts(file)).flatMap(({type, content, intact}) => {
+  const text = content.toString('latin1')
+  const [keyword] = text.split('\0')
+  const start = {tEXt: 1, zTXt: 2, iTXt: text.indexOf('\0', text.indexOf('\0', keyword.length + 3) + 1) + 1 - keyword.length}[type]
+  if (!start) return []
+  const packed = type === 'zTXt' || (type === 'iTXt' && content[keyword.length + 1] === 1)
+  const rest = content.subarray(keyword.length + start)
+  return [{keyword, content: (packed ? inflateSync(rest) : rest).toString('latin1'), intact}]
+})
