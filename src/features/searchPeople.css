@@ -2,5 +2,6 @@
 .found-people li { display: grid; grid-template-columns: auto 1fr; gap: .2rem .75rem; padding: .4rem 1rem; }
 .found-people .picture { grid-row: span 2; }
 .found-people .name { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.found-people .name small { font-weight: 400; }
 .found-people .places { display: flex; flex-wrap: wrap; gap: .4rem; }
 .found-people .error { grid-column: 2; }

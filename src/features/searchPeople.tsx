@@ -17,7 +17,7 @@ const Found = ({person}: {person: Acquaintance}) => {
   return (
     <li>
       <Picture id={person.id} name={person.name} picture={person.picture} shape="person" />
-      <span className="name">{person.name}</span>
+      <span className="name">{person.name} <small className="quiet">{person.id}</small></span>
       <span className="places">
         {rooms.map(({id, name, personId}) => personId !== person.id && <a key={id} className="chip" href={roomHref(id)}>{name}</a>)}
         <button className="chip" disabled={busy} onClick={() => void write()}>{busy ? 'Opening…' : 'Private chat'}</button>
