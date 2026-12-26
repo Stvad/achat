@@ -285,6 +285,7 @@ it('reads a login from storage that takes half a minute for it', async () => {
   await device.pass(1000)
   device.storage.slowMs = 30_000
   device.storage.troubles = Array.from({length: 20}, () => 'slow' as const)
-  await device.load()
-  expect(device.wrong).toEqual([])
+  const read = device.session.load()
+  await device.pass(120_000)
+  expect(await Promise.race([read, 'nothing'])).toEqual(Uint8Array.of(0))
 })
