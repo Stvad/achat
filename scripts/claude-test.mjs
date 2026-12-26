@@ -36,7 +36,7 @@ const startGitHub = async () => {
     const path = request.url.startsWith(repository) ? request.url.slice(repository.length) : request.url
     if (request.headers.authorization !== 'Bearer github-token') github.odd.push(`${path} without the token`)
     if (path === 'pulls/7') return [200, github.pull]
-    if (path.startsWith('actions/workflows/check.yml/runs?')) return [200, {workflow_runs: [{status: github.checks, conclusion: 'success'}]}]
+    if (path.startsWith('actions/workflows/check.yml/runs?')) return [200, {workflow_runs: [{status: github.checks, conclusion: 'success', pull_requests: [{number: 7, base: {ref: 'rust-engine'}}]}]}]
     if (path.startsWith('compare/rust-engine...')) return [200, {files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}]}]
     if (path.startsWith('contents/?ref=')) return [200, [{name: 'after.png', type: 'file', size: PNG.length}]]
     if (path.startsWith('contents/after.png?ref=')) return [200, PNG]

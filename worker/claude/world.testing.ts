@@ -32,6 +32,8 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
     refusesMessages: 0,
     pull: null as null | Record<string, unknown> & {head: {ref: string; sha: string; repo: {full_name: string}}; base: {ref: string}},
     checks: 'running' as 'running' | 'success' | 'failure',
+    /** Of other pull requests with the same commit. */
+    otherRuns: [] as object[],
     files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}] as {filename: string; previous_filename?: string; additions: number; deletions: number}[],
     screenshots: {} as Record<string, Uint8Array<ArrayBuffer>>,
     mergeStatus: 200,
@@ -68,7 +70,8 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
     if (path.startsWith('pulls?')) return json(pull ? [pull] : [])
     if (path.startsWith('actions/workflows/check.yml/runs?')) {
       if (!path.includes(`head_sha=${pull!.head.sha}&`)) return json({workflow_runs: []})
-      return json({workflow_runs: [world.checks === 'running' ? {status: 'in_progress', conclusion: null} : {status: 'completed', conclusion: world.checks}]})
+      const run = world.checks === 'running' ? {status: 'in_progress', conclusion: null} : {status: 'completed', conclusion: world.checks}
+      return json({workflow_runs: [...world.otherRuns, {...run, pull_requests: [{number: pull!.number, base: {ref: BASE_BRANCH}}]}]})
     }
     if (path.startsWith(`compare/${BASE_BRANCH}...`)) return json({files: world.files})
     if (path.startsWith('contents/?')) return json(Object.entries(world.screenshots).map(([name, file]) => ({name, type: 'file', size: file.length})))

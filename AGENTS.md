@@ -12,6 +12,7 @@ inner loop:
 - one test file: `pnpm vitest run <path>`. Full gate before each commit: `pnpm check`, under a minute. Read its last line (`check: PASS` or `check: FAIL (…)`); a pipe hides the exit code.
 - browser test alone: `pnpm build && node scripts/browser-test.mjs [chromium|webkit] [--shots <dir>]`. It starts its own Matrix server and serves `dist/` with the production headers. Look at the screenshots after changing the interface.
 - push alone: `pnpm build && pnpm test:push`. It runs the Worker and its database locally, with a fake push service and the real service worker.
+- `@Claude` in the group chat alone: `pnpm build && pnpm test:claude`. A real Synapse and the real Worker, with stand-ins for GitHub and Anthropic.
 - `pnpm dev` takes port 5273, or `PORT`, and fails if it's taken. Don't use a server you didn't start.
 - UI checks run in headless Playwright, never in the user's browser. Playwright is pinned to a version; its browsers have to match it.
 

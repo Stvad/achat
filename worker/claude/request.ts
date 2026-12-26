@@ -11,8 +11,10 @@ export const textOf = ({body, ...content}: Fields): string => {
   return (isReply ? text.replace(/^(> .*\n)+\n?/, '') : text).trim().slice(0, MAX_TEXT)
 }
 
-const linksTo = (html: unknown, userId: string) =>
-  typeof html === 'string' && [userId, encodeURIComponent(userId)].some(id => html.includes(`https://matrix.to/#/${id}"`))
+const linksTo = (html: unknown, userId: string) => {
+  const own = typeof html === 'string' ? html.replace(/<mx-reply>[^]*?(<\/mx-reply>|$)/gi, '') : '' // without the answered message
+  return [userId, encodeURIComponent(userId)].some(id => own.includes(`https://matrix.to/#/${id}"`))
+}
 
 /** Whether the message is addressed to Claude by hand. `m.mentions` alone isn't enough: clients also put
  *  the person there whose message is being answered, so "thanks!" would start a session. */

@@ -19,20 +19,22 @@ const AREAS: [RegExp, string][] = [
   [/^(src\/)?engine\//, 'the engine, which holds keys and messages'],
   [/^worker\//, 'the server part, which also decides who may approve'],
   [/^(public\/_headers|wrangler\.jsonc)$/, 'the security settings'],
-  [/^(package\.json|pnpm-.*\.yaml)$/, 'which code by others achat runs'],
+  [/^(package\.json|pnpm-.*\.yaml|\.npmrc|\.pnpmfile.*)$/, 'which code by others achat runs'],
   [/^src\/app\/(SignIn|Recovery)/, 'signing in or recovery'],
   [/^src\/app\/TrustNote/, 'the trust warnings'],
   [/^public\/.*\.js$/, 'the service worker, which can change every page'],
   [/^(AGENTS|CLAUDE)\.md$|^\.claude\//, 'the instructions Claude works by'],
-  [/^(scripts|eslint-rules)\/|^[^/]*\.config\.[a-z]+$|\.test\.tsx?$|\.testing\.ts$/, 'the tests or the tools that run them'],
+  [/^(scripts|eslint-rules)\/|^tsconfig[^/]*$|^[^/]*\.config\.[a-z]+$|\.test\.tsx?$|\.testing\.ts$/, 'the tests or the tools that run them'],
 ]
 export const areasOf = (paths: string[]): string[] => {
   const touched = new Set(paths.map(path => AREAS.find(([pattern]) => pattern.test(path))))
   return AREAS.filter(area => touched.has(area)).map(([, words]) => words)
 }
 
+// Not scripts/browser/, where new features add their tests.
+const DECIDES_CHECKS = /^(\.github\/|scripts\/[^/]+$|eslint-rules\/|package\.json$|pnpm-workspace\.yaml$|\.npmrc$|\.pnpmfile|tsconfig[^/]*$|[^/]*\.config\.[a-z]+$)/
 /** A change to the checks can make them pass, so "checks passed" says nothing about it. */
-const canMergeFromChat = ({paths, complete}: Changes) => complete && !paths.some(path => path.startsWith('.github/'))
+const canMergeFromChat = ({paths, complete}: Changes) => complete && !paths.some(path => DECIDES_CHECKS.test(path))
 
 /** The text under a heading of the description, which the session wrote. Without pictures and hidden comments. */
 export const sectionOf = (body: string, heading: string): string => {
@@ -54,7 +56,7 @@ const result = (pull: Pull, run: Run, changes: Changes, outcome: Outcome): strin
     outcome === 'failed' ? `The checks failed, so it can’t go in. Open ${session} and ask for a fix.`
       : outcome === 'conflict' ? `It doesn’t fit with other changes made since, so it can’t go in. Open ${session} and ask to bring it up to date.`
       : canMergeFromChat(changes) ? 'The checks passed. It waits for an admin, as every change does for now: put a ✅ on this message to merge it.'
-      : 'The checks passed, but a ✅ here can’t merge it, because it changes the checks themselves or too many files to list. An admin has to look at it on GitHub.',
+      : 'The checks passed, but a ✅ here can’t merge it: it changes the checks themselves, or too many files to list. An admin has to look at it on GitHub.',
   ].join('\n\n')
 }
 
@@ -103,7 +105,7 @@ export const lookAt = async (desk: Desk, number: number): Promise<void> => {
   if (pull.state !== 'open') return finish(desk, run, pull.state)
   if (run.state !== 'working') await runs.update(run, {state: 'working'}) // reopened, or it started after all
 
-  const outcome = outcomeOf(pull, await github.checks(pull.sha))
+  const outcome = outcomeOf(pull, await github.checks(pull))
   if (!outcome) {
     if (run.announced_at !== null) return
     await tellAsker(desk, run, 'announcement', `There’s a pull request: ${pull.url}\nThe checks are running. I’ll say what changed when they’re done.`)
@@ -131,7 +133,7 @@ export const approve = async (desk: Desk, reaction: MatrixEvent, target: string)
   const changed = 'It has changed since that message, so I didn’t merge it. I’ll post the new result when its checks are done. Please look at that one.'
   if (pull.sha !== report.sha) return void await reply(changed)
   if (!pull.isOurs) return void await reply('The pull request no longer goes where it should, so I didn’t merge it. Please look at it on GitHub.')
-  if (outcomeOf(pull, await github.checks(report.sha)) !== 'passed') return void await reply('I can’t merge it: its checks haven’t passed, or it doesn’t fit with other changes made since.')
+  if (outcomeOf(pull, await github.checks(pull)) !== 'passed') return void await reply('I can’t merge it: its checks haven’t passed, or it doesn’t fit with other changes made since.')
   if (!canMergeFromChat(await github.changes(report.sha))) return void await reply('I can’t merge this one from here. Please look at it on GitHub.')
 
   const merge = await github.merge(pull, report.sha)

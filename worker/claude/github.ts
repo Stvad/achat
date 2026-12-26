@@ -30,7 +30,7 @@ export type Merge = 'merged' | 'changed' | 'refused'
 export interface GitHub {
   pull(number: number): Promise<Pull | null>
   recentPulls(): Promise<Pull[]>
-  checks(sha: string): Promise<Checks>
+  checks(pull: Pull): Promise<Checks>
   changes(sha: string): Promise<Changes>
   merge(pull: Pull, sha: string): Promise<Merge>
   screenshots(branch: string): Promise<{name: string; file: Uint8Array<ArrayBuffer>}[]>
@@ -79,9 +79,14 @@ export const connectGitHub = (token: string, api = 'https://api.github.com'): Gi
     },
     recentPulls: async () => list(await read(`pulls?state=all&base=${BASE_BRANCH}&sort=created&direction=desc&per_page=50`)).map(toPull),
     // The workflow's own runs, not commit statuses: anyone who can push can set those.
-    checks: async sha => {
-      const {workflow_runs: runs} = fields(await read(`actions/workflows/${CHECKS}/runs?event=pull_request&head_sha=${sha}&per_page=1`))
-      const [latest] = list(runs)
+    // And only runs for this pull request: they test the commit merged into a base, so another one with
+    // the same commit and a base of its own could pass with different checks.
+    checks: async ({number, sha}) => {
+      const {workflow_runs: runs} = fields(await read(`actions/workflows/${CHECKS}/runs?event=pull_request&head_sha=${sha}&per_page=20`))
+      const latest = list(runs).find(run => {
+        const pulls = list(run.pull_requests)
+        return pulls.some(pull => pull.number === number) && pulls.every(pull => fields(pull.base).ref === BASE_BRANCH)
+      })
       if (latest?.status !== 'completed') return 'running'
       return latest.conclusion === 'success' ? 'passed' : 'failed'
     },

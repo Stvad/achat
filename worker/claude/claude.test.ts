@@ -79,6 +79,8 @@ describe('asking', () => {
     ['another name', OWNER, '@claudette and me@claude.ai', {}],
     ['a thank-you, where the client mentions whoever is answered', OWNER, 'thanks!', {'m.mentions': {user_ids: [CLAUDE]}, 'm.relates_to': {'m.in_reply_to': {event_id: '$x'}}}],
     ['an edit', OWNER, '* @Claude show it', {'m.relates_to': {rel_type: 'm.replace', event_id: '$x'}}],
+    ['an answer that quotes a mention', OWNER, 'good idea', {'m.relates_to': {'m.in_reply_to': {event_id: '$x'}},
+      formatted_body: '<mx-reply><blockquote><a href="https://matrix.to/#/@claude:x">Claude</a> hi</blockquote></mx-reply>good idea'}],
     ['a program', OWNER, '@Claude show it', {msgtype: 'm.notice'}],
     ['Claude itself', CLAUDE, '@Claude show it', {}],
   ])('ignores %s', async (_, sender, body, more) => {
@@ -297,6 +299,16 @@ describe('approving', () => {
     expect(world.last().body).toContain('checks haven’t passed')
   })
 
+  it.each([
+    ['another pull request’s', [{number: 13, base: {ref: 'rust-engine'}}]],
+    ['one that also ran for another base', [{number: 12, base: {ref: 'rust-engine'}}, {number: 13, base: {ref: 'claude/doctored'}}]],
+  ])('doesn’t take %s checks for its own', async (_, pulls) => {
+    world.checks = 'failure'
+    world.otherRuns = [{status: 'completed', conclusion: 'success', pull_requests: pulls}]
+    await world.react(OWNER, result)
+    expect(world.merges).toEqual([])
+  })
+
   it('doesn’t merge into another branch than the one it was made for', async () => {
     world.pull!.base.ref = 'main'
     await world.react(OWNER, result)
@@ -304,7 +316,8 @@ describe('approving', () => {
   })
 
   it.each([
-    ['the checks themselves', [{filename: '.github/workflows/check.yml', additions: 1, deletions: 1}]],
+    ...['.github/workflows/check.yml', 'scripts/check.mjs', 'package.json', 'vite.config.ts', 'eslint-rules/x.js', '.npmrc']
+      .map((filename): [string, World['files']] => [filename, [{filename, additions: 1, deletions: 1}]]),
     ['more files than GitHub lists', Array.from({length: 300}, (_, i) => ({filename: `src/${i}.ts`, additions: 1, deletions: 0}))],
   ])('leaves a change to %s to GitHub', async (_, files) => {
     world.files = files
