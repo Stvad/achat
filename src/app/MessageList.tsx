@@ -1,7 +1,7 @@
 import {memo, useState} from 'react'
 import type {Message} from '@/chat/api'
 import {Boundary, Contributions} from './Boundary'
-import {useChat, useComposers, useFacet} from './context'
+import {useChat, useChatData, useComposers, useFacet} from './context'
 import {formatDay, formatTime} from './dates'
 import {messageActionsFacet, messageExtrasFacet, messageMenuTopFacet, messageRenderersFacet, pickActions, pickRenderer, type MessageExtra} from './extensionPoints'
 import {useHold, useSwipe} from './gestures'
@@ -13,7 +13,7 @@ const Extras = ({message, place}: {message: Message; place: MessageExtra['place'
 
 const STATUS: Partial<Record<Message['status'], string>> = {sending: 'Sending…', waiting: 'Not sent yet. Trying again…'}
 
-const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup: boolean}) => {
+const MessageRow = memo(({message, startsGroup, isNamed}: {message: Message; startsGroup: boolean; isNamed: boolean}) => {
   const chat = useChat()
   const composers = useComposers()
   const renderer = pickRenderer(useFacet(messageRenderersFacet), message)
@@ -26,7 +26,7 @@ const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup:
   const swipe = useSwipe(swiped ? () => void swiped.run(message, {chat, compose: mode => composers.start(message.roomId, mode)}) : null)
   return (
     <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}`} data-id={message.id} data-event={message.eventId ?? undefined} data-status={message.status} data-swipe-icon={swiped?.swipeIcon} {...swipe}>
-      {startsGroup && !message.mine && <span className="sender">{message.senderName}</span>}
+      {startsGroup && !message.mine && <span className={isNamed ? 'sender' : 'sender unseen'}>{message.senderName}</span>}
       <div className="bubble" data-menu={hasMenu || undefined} {...hold}>
         <Extras message={message} place="top" />
         <Boundary key={renderer?.id} fallback={<p className="text">{message.body}</p>}>
@@ -53,17 +53,20 @@ const dayOf = (message: Message) => new Date(message.sentAt).toDateString()
 
 /** Rows for messages, with a heading for each day, and a line above `unreadFrom`, the server's
  *  id of the first unread one. Goes inside a list. */
-export const MessageList = ({messages, unreadFrom = null}: {messages: readonly Message[]; unreadFrom?: string | null}) =>
+export const MessageList = ({roomId, messages, unreadFrom = null}: {roomId: string; messages: readonly Message[]; unreadFrom?: string | null}) => {
+  /** In a chat with one person, their name is the title. */
+  const inTitle = useChatData(chat => chat.room(roomId)?.personId, [roomId])
   // Flat, so each row keeps its own key: nested arrays are keyed by position, and older
   // messages arriving would rebuild every row.
-  messages.flatMap((message, i) => {
+  return messages.flatMap((message, i) => {
     const previous = messages[i - 1]
     const unread = unreadFrom !== null && message.eventId === unreadFrom
     const newDay = !previous || dayOf(previous) !== dayOf(message)
     return [
       newDay && <li key={`day-${message.id}`} className="day">{formatDay(message.sentAt)}</li>,
       unread && <li key="unread" className="unread-line">New messages</li>,
-      <MessageRow key={message.id} message={message}
+      <MessageRow key={message.id} message={message} isNamed={message.senderId !== inTitle}
         startsGroup={newDay || unread || previous.senderId !== message.senderId || message.sentAt - previous.sentAt > GROUP_GAP_MS} />,
     ]
   })
+}

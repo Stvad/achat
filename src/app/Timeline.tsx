@@ -233,7 +233,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
           <li ref={top} className="edge">
             {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older ? 'Loading…' : chat.threads.here ? 'Start of the thread' : 'Start of the conversation'}
           </li>
-          <MessageList messages={messages} unreadFrom={unreadFrom} />
+          <MessageList roomId={roomId} messages={messages} unreadFrom={unreadFrom} />
         </ol>
       </div>
       {failed ? <p className="toast" role="status">Couldn’t find that message.</p> : (jump || !settled) && <p className="toast waiting" role="status">Loading messages…</p>}

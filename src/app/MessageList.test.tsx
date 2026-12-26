@@ -1,0 +1,31 @@
+import {act} from 'react'
+import {createRoot} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import type {ChatApi, Message, RoomSummary} from '@/chat/api'
+import {createDevice} from '@/chat/drafts.testing'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {AppProvider} from './context'
+import {MessageList} from './MessageList'
+
+beforeEach(() => void vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true))
+afterEach(() => void vi.unstubAllGlobals())
+
+const from = (who: string, i: number) => ({id: `${i}`, eventId: `$${i}`, roomId: '!a:x', senderId: `@${who}:x`, senderName: who, mine: who === 'me', sentAt: i, body: `from ${who}`, status: 'sent'}) as Message
+
+const show = async (room: Partial<RoomSummary>, ...senders: string[]) => {
+  const chat = {subscribe: () => () => {}, version: () => 0, room: () => room, drafts: createDevice().reopen()} as unknown as ChatApi
+  const page = document.createElement('div')
+  const root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><MessageList roomId="!a:x" messages={senders.map(from)} /></AppProvider>))
+  const names = [...page.querySelectorAll('.sender')].map(name => `${name.textContent}${name.classList.contains('unseen') ? ', only to a screen reader' : ''}`)
+  await act(async () => root.unmount())
+  return names
+}
+
+it('says in a group who wrote', async () => {
+  expect(await show({personId: null}, 'mika', 'mika', 'me', 'jonas')).toEqual(['mika', 'jonas'])
+})
+
+it('leaves the name to the title in a chat with one person, except for a third', async () => {
+  expect(await show({personId: '@mika:x'}, 'mika', 'me', 'mika', 'bridge')).toEqual(['mika, only to a screen reader', 'mika, only to a screen reader', 'bridge'])
+})
