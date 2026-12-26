@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Status:** current, last checked against the code 2026-12-26.
+> **Status:** current, last checked against the code 2026-12-26. This is the direction. What's left to do is in the [issues](https://github.com/Stvad/achat/issues).
 
 ## 1. A client we can install — in progress
 
@@ -9,12 +9,9 @@
 - [x] Text, links, images, video, voice messages with speed control, files
 - [x] Shows edits and reactions
 - [x] Installs as an app, opens offline, notices new versions
-- [ ] Confirmed on a real iPhone and a real Android phone
 - [x] Notifications about new messages (below)
-- [ ] Confirmed that they arrive on real phones
 - [x] Takes what other apps share, on Android ([how](architecture.md#sharing-into-achat))
-- [ ] Confirmed on a real Android phone, with a link, a place from Google Maps, and photos
-- [ ] On the iPhone, check that the room header stays visible while the keyboard is open
+- [ ] Confirmed on real phones ([Android](https://github.com/Stvad/achat/issues/21), [iPhone and iPad](https://github.com/Stvad/achat/issues/22))
 - [ ] Images on matrix.org load. If they don't, look at `connect-src` first: its signed-in media endpoint may redirect to another host
 
 ### Notifications
@@ -48,16 +45,16 @@ Afterwards, delete the test: `worker/deliveryTest.ts`, its tables and routes, `s
 
 The engine already does nearly all of this, so it's mostly interface. Done: editing and deleting, who is in a room, messages that keep trying when the server is busy or the phone is offline, replies, reactions, mentions, formatted text, opening at the first unread message, read receipts and typing notices.
 
-- **Talking:** done, but not tried on real phones. Left out: mentioning everyone, skin tones for emoji, and a view for threads, whose messages show in the room, marked.
-- **Voice and media:** done, but not tried on real phones ([decision 6](decisions/0006-voice-and-media.md) says what to check). Left out: several photos as one message, and playing a video before all of it has arrived.
+- **Talking:** done, but not tried on real phones. The messages of threads show in the room, marked.
+- **Voice and media:** done, but not tried on real phones ([decision 6](decisions/0006-voice-and-media.md) says what to check).
 - **Locations:** done, but not tried on real phones ([decision 10](decisions/0010-locations.md)). Left out: sharing live from achat, and pictures of maps.
 - **Rooms and people:** done, except changing roles, banning, managing spaces, and choosing a picture for yourself.
-- **Trust:** verifying a person or a device by comparing emoji, seeing your devices, setting up recovery.
+- **Trust:** setting up recovery is being built. Verifying a person or a device and seeing your devices come after.
 - **Voice transcription:** version 1 works on the device, in English ([decision 5](decisions/0005-voice-transcription.md)). The model's own demo runs on an iPhone; achat with it hasn't been tried on a phone.
 
 Calls only if someone misses them.
 
-Before inviting friends: offer the source code in the app, which the engine's license requires (`engine/README.md`), and set up recovery inside achat, because today that takes Element.
+What has to be there before friends join is in [one issue](https://github.com/Stvad/achat/issues/56).
 
 Own homeserver: staying on matrix.org for now (decided 2026-12-26). Decide again before inviting friends, because accounts can't move between servers and a server's name can never change.
 
