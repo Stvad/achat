@@ -96,7 +96,7 @@ export const openDevice = async ({kind, sees, app, frontPort, photos}) => {
       if (Notification.permission === 'default') localStorage.setItem(KEY, await ask('notifications') ? 'granted' : 'denied')
       return Notification.permission
     }
-    CredentialsContainer.prototype.store = async ({id, password}) => { void ask('password', id, password) }
+    if (globalThis.CredentialsContainer) CredentialsContainer.prototype.store = async ({id, password}) => { void ask('password', id, password) }
     const PUSH = 'newcomer.push'
     const current = () => localStorage.getItem(PUSH) && {
       endpoint: 'https://push.example/device',
@@ -223,7 +223,7 @@ export const openDevice = async ({kind, sees, app, frontPort, photos}) => {
     if (question) return {text: `${question.text} Use “answer”.`}
     const system = [
       news,
-      isOffline && 'At the top of the screen is the sign for airplane mode.',
+      isOffline && `Above the app, in the bar of the ${kind} itself, there’s the sign for airplane mode.`,
       chooser && `Your ${kind} shows your photos to pick from: ${photos.map(({name}) => name).join(', ')}. Use “choose_photos”, with no names to close it.`,
     ].filter(Boolean)
     news = null
@@ -245,7 +245,7 @@ export const openDevice = async ({kind, sees, app, frontPort, photos}) => {
         const done = does[what](details)
         const asked = (async () => { while (!question) await sleep(50) })()
         await Promise.race([done, asked])
-        done.catch?.(() => {})
+        done?.catch?.(() => {})
         await sleep(700)
         return null
       } catch (error) {

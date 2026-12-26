@@ -35,7 +35,7 @@ const search = async (query: string) => {
 }
 
 it('says in which conversations somebody is, and leads to one with only them', async () => {
-  expect(await search('kim')).toEqual([['Kim', '@Kim:x', 'Dinner club', 'Private chat']])
+  expect(await search('kim')).toEqual([['Kim', '@Kim:x', 'Dinner club', 'Start a private chat']])
   await act(async () => page.querySelector('button')!.click())
   expect(direct).toHaveBeenCalledWith('@Kim:x')
   expect(location.hash).toContain('!new')

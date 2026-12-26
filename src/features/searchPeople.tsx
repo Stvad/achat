@@ -15,7 +15,8 @@ const ROOMS_SHOWN = 3
 const Found = ({person}: {person: Acquaintance}) => {
   const chat = useChat()
   const {busy, error, attempt} = useAttempt()
-  const rooms = useChatData(c => person.roomIds.flatMap(id => c.room(id) ?? []).filter(({personId}) => personId !== person.id), [person])
+  const all = useChatData(c => person.roomIds.flatMap(id => c.room(id) ?? []), [person])
+  const rooms = all.filter(({personId}) => personId !== person.id)
   return (
     <li>
       <Picture id={person.id} name={person.name} picture={person.picture} shape="person" />
@@ -24,7 +25,7 @@ const Found = ({person}: {person: Acquaintance}) => {
       <span className="places">
         {rooms.slice(0, ROOMS_SHOWN).map(({id, name}) => <a key={id} className="chip" href={roomHref(id)}>{name}</a>)}
         {rooms.length > ROOMS_SHOWN && <span className="quiet">and {rooms.length - ROOMS_SHOWN} more</span>}
-        <button className="chip" disabled={busy} onClick={() => void attempt(() => openDirect(chat, person.id))}>{busy ? 'Opening…' : 'Private chat'}</button>
+        <button className="chip" disabled={busy} onClick={() => void attempt(() => openDirect(chat, person.id))}>{busy ? 'Opening…' : all.length > rooms.length ? 'Private chat' : 'Start a private chat'}</button>
       </span>
       {error && <p className="error" role="alert">{error}</p>}
     </li>
