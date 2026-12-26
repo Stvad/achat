@@ -1,6 +1,6 @@
 import {afterEach, expect, it, vi} from 'vitest'
 import * as device from './device'
-import {afterSignOut, isErasing} from './device'
+import {afterSignOut, isErasing, othersHere} from './device'
 import type {Engine} from './engine'
 import {eraseOldVersion} from './oldVersion'
 import {deleteSearchIndex} from './searchIndex'
@@ -196,4 +196,25 @@ it('warns about keys that exist only here, and when it can’t tell', async () =
   expect(await after(new Error('no answer'))).toBe('only-here')
   noteUnsavedKey('@me:x')
   expect(await after(safe)).toBe('only-here')
+})
+
+it('names who else has keys here, and doesn’t take silence for nobody', async () => {
+  vi.useFakeTimers()
+  const accounts = [{account_id: 'a1', user_id: '@me:x'}, {account_id: 'a2', user_id: '@ann:x'}]
+  expect(await othersHere(signedIn({listAccounts: async () => accounts}), 'a1')).toEqual(['@ann:x'])
+  const asked = othersHere(signedIn({listAccounts: never}), 'a1')
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(await asked).toBeNull()
+})
+
+it('makes room for the note that it’s erasing with texts that aren’t sent, and leaves what is still needed to end things on servers', async () => {
+  databasesNamed()
+  const {localStorage: real} = globalThis
+  const long = 'achat.draft @me:x text !a'
+  real.setItem(long, 'long')
+  real.setItem('achat.reminder-push', '{}')
+  vi.stubGlobal('localStorage', new Proxy(real, {get: (_, name) => name === 'setItem' && real.getItem(long) ? () => { throw new Error('full') } : (...given: string[]) => (real[name as 'getItem'] as (...given: string[]) => unknown)(...given)}))
+  let then: unknown
+  await wipe(stopped, [async () => { then = [isErasing(), real.getItem(long), real.getItem('achat.reminder-push')] }])
+  expect(then).toEqual([true, null, '{}'])
 })

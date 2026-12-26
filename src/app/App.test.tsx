@@ -23,7 +23,7 @@ vi.mock('@/chat/engineChat', () => ({
   }),
 }))
 /** Says how syncing goes, as each engine that was started would. */
-const account = vi.hoisted(() => ({signedIn: true, backedUp: true}))
+const account = vi.hoisted(() => ({signedIn: true, backedUp: true, others: [] as {account_id: string; user_id: string}[]}))
 const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>}[])
 vi.mock('@/engine/engine', () => ({
   startEngine: () => {
@@ -31,7 +31,7 @@ vi.mock('@/engine/engine', () => ({
     engines.push(own)
     return {onCrash: () => {}, onEvent: () => {}, stop: () => { own.ended = true; return own.ending },
       onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
-      session: {restore: async () => (account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null), listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}]},
+      session: {restore: async () => (account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null), listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}, ...account.others]},
       encryption: {
         status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true}),
         signOutSafety: async () => ({encryption: {recovery: 'enabled', verification: 'verified', backup_unlocked: true}, backup_uploaded: account.backedUp, has_encrypted_rooms: true}),
@@ -192,6 +192,18 @@ describe('when syncing gets into trouble', () => {
       await settle()
       expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(words))
     })
+
+  it('names whose messages go too', async () => {
+    account.backedUp = true
+    account.others = [{account_id: 'a2', user_id: '@ann:x'}]
+    await open('#/screen/settings')
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    await press('Sign out')
+    await settle()
+    account.others = []
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/recovery key.*\n\nThis also deletes the messages and keys of @ann:x/s))
+  })
 
   it('waits with that until someone has finished recording', async () => {
     await open()

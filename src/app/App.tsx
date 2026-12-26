@@ -1,7 +1,7 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {forgetDrafts, hasDrafts} from '@/chat/drafts'
 import {createEngineChat} from '@/chat/engineChat'
-import {afterSignOut, finishErasing, isErasing, signOut, wipe, type AfterSignOut} from '@/engine/device'
+import {afterSignOut, finishErasing, isErasing, othersHere, signOut, wipe, type AfterSignOut} from '@/engine/device'
 import {startEngine, type Engine} from '@/engine/engine'
 import type {SessionInfo} from '@/engine/generated/protocol'
 import {completeOAuth, type OAuthCallback} from '@/engine/oauth'
@@ -47,6 +47,11 @@ const BECOMES_OF_MESSAGES: Record<AfterSignOut, string> = {
   'only-here': 'Some keys may exist only here. Without them you can never read those messages again. To keep them, cancel, and open “Recovery” in Settings first.',
 }
 
+/** For a question whether to erase this device, which has only one place for everybody's keys. */
+const alsoOthers = (others: readonly string[] | null): string =>
+  others === null ? ' Messages and keys of someone else who was signed in here may go too.'
+    : others.length ? ` This also deletes the messages and keys of ${others.join(' and ')}. Any that aren’t in their backup are lost for good.` : ''
+
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
   const {screen, roomId: selected, threadId, panel, argument} = useRoute()
   const updateReady = useStill(useUpdateReady())
@@ -64,10 +69,11 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   }, [runtime, chat])
   const askToSignOut = async () => {
     const asked = stayOpen()
-    const [messages, unsent] = await Promise.all([afterSignOut(engine, session.user_id), hasDrafts()])
+    const [messages, others, unsent] = await Promise.all([afterSignOut(engine, session.user_id), othersHere(engine, session.account_id), hasDrafts()])
     const about = [
       'Sign out and delete this device’s messages and keys?',
       BECOMES_OF_MESSAGES[messages],
+      alsoOthers(others).trim(),
       unsent && 'What you started writing and haven’t sent is deleted too.',
     ]
     if (confirm(about.filter(Boolean).join('\n\n'))) onSignOut()
@@ -131,7 +137,7 @@ type Phase =
   | {kind: 'elsewhere' | 'starting' | 'erasing' | 'taken-over'}
   | {kind: 'signed-out'; engine: Engine; error?: string}
   | {kind: 'running'; engine: Engine; session: SessionInfo}
-  | {kind: 'rejected'; engine: Engine; userId: string}
+  | {kind: 'rejected'; engine: Engine; account: SessionInfo}
   | {kind: 'failed'; message: string}
 
 const SIGN_IN = 'achat.sign-in-again'
@@ -159,7 +165,7 @@ const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
   if (!ended || error || signIn) return {kind: 'signed-out', engine, error}
   // Our own server doesn't know about it, and would go on. Signing in again brings them back.
   void forgetReminderPushes().catch(e => console.warn('Reminders may still arrive', e))
-  return {kind: 'rejected', engine, userId: ended.user_id}
+  return {kind: 'rejected', engine, account: ended}
 }
 
 export const App = ({callback}: {callback: OAuthCallback | null}) => {
@@ -173,6 +179,8 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   const previousEnded = useRef(Promise.resolve())
   const claim = useRef<Claim | null>(null)
   const restartedAt = useRef(-Infinity)
+  /** The note about erasing doesn't do for this: Safari can lose it. */
+  const erasing = useRef(false)
 
   useEffect(() => {
     let engine: Engine | null = null
@@ -180,7 +188,8 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     let erased: Promise<unknown> | null = null
     let stopped = false
     const show = (next: Phase) => {
-      if (stopped) return
+      // Whatever else happens to the engine: who signed in now, or tried again, would do so in the middle of erasing.
+      if (stopped || erasing.current) return
       if (next.kind === 'signed-out' && hasRunExtensions()) return location.reload()
       setPhase(next)
     }
@@ -239,20 +248,23 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
 
   const startOver = async (erase: typeof signOut, engine: Engine) => {
     const isMine = async () => !!(await claim.current?.isHeld())
+    if (erasing.current) return // asked twice
+    erasing.current = true
     const done = stayOpen()
     try {
       // While the question was open, another tab may have taken over, and may have another login by now.
-      if (!(await isMine())) return
+      if (!(await isMine())) return setPhase({kind: 'taken-over'})
       setPhase({kind: 'erasing'})
       goInstead(roomListHref) // or the next one to sign in would start where this one was
       await erase(engine, outsideEngine, isMine)
       if (hasRunExtensions() || !(await canStillDraw())) return location.reload()
-      if (!(await isMine())) return // and must not lose its place to this one
+      if (!(await isMine())) return setPhase({kind: 'taken-over'}) // and must not lose its place to this one
     } catch (e) {
       console.warn('Not everything was erased', e)
       if (isErasing()) return location.reload() // which finishes it
       return await sayErasingFailed(setPhase)
     } finally {
+      erasing.current = false
       done()
     }
     setPhase({kind: 'starting'})
@@ -274,19 +286,26 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       const {engine} = phase
       const signIn = async ({homeserver, user, password}: PasswordSignIn) => {
         await engine.rpc.auth.login({homeserver, identifier: {kind: 'user', user}, password, device_display_name: 'achat'})
-        setPhase(await findSession(engine))
+        const found = await findSession(engine)
+        setPhase(now => (now.kind === 'signed-out' ? found : now)) // another tab can have taken over
       }
       return <SignIn initialError={phase.error} onPassword={signIn} />
     }
-    case 'rejected':
+    case 'rejected': {
+      const {engine, account} = phase
+      const askToErase = async () => {
+        const others = alsoOthers(await othersHere(engine, account.account_id))
+        if (confirm(`Delete the messages and keys on this device? Keys that aren’t in your backup are lost for good, and so is what you haven’t sent.${others}`)) void startOver(wipe, engine)
+      }
       return (
         <main className="gate">
           <p>The server says this device was signed out. Your messages and keys are still here.</p>
-          <button className="primary" onClick={() => (hasRunExtensions() ? signInOnNewPage() : setPhase({kind: 'signed-out', engine: phase.engine}))}>Sign in again</button>
-          <small className="quiet">As {phase.userId}, to keep them.</small>
-          <button className="chip" onClick={() => confirm('Delete the messages and keys on this device? Keys that aren’t in your backup are lost for good, and so is what you haven’t sent.') && void startOver(wipe, phase.engine)}>Erase them instead</button>
+          <button className="primary" onClick={() => (hasRunExtensions() ? signInOnNewPage() : setPhase({kind: 'signed-out', engine}))}>Sign in again</button>
+          <small className="quiet">As {account.user_id}, to keep them.</small>
+          <button className="chip" onClick={() => void askToErase()}>Erase them instead</button>
         </main>
       )
+    }
     case 'running':
       return <Shell engine={phase.engine} session={phase.session} onSignOut={() => void startOver(signOut, phase.engine)} />
   }

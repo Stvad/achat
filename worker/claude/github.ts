@@ -60,8 +60,8 @@ export interface GitHub {
   contains(sha: string, earlier: string): Promise<boolean>
   /** Removes what's left of `changes` that were cut off. */
   tidy(now: number): Promise<void>
-  /** The latest deploy, if it's over and didn't work. */
-  failedDeploy(): Promise<{sha: string; url: string} | null>
+  /** The latest deploy, unless it's over and worked, or did nothing. */
+  unfinishedDeploy(): Promise<{sha: string; url: string; failed: boolean} | null>
   screenshots(branch: string): Promise<{name: string; file: Uint8Array<ArrayBuffer>}[]>
 }
 
@@ -131,7 +131,7 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
     return response
   }
 
-  let failedDeploy: ReturnType<GitHub['failedDeploy']> | undefined // the same for every request
+  let unfinishedDeploy: ReturnType<GitHub['unfinishedDeploy']> | undefined // the same for every request
 
   return {
     pull: async number => {
@@ -208,11 +208,11 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
       const old = list(await read(`git/matching-refs/heads/${PREVIEWS}`)).map(({ref}) => text(ref)).filter(ref => now - Number(/-(\d{13})-/.exec(ref)?.[1]) > MANY_MINUTES)
       for (const ref of old.slice(0, 5)) await write('DELETE', `git/${ref}`)
     },
-    failedDeploy: () => (failedDeploy ??= (async () => {
+    unfinishedDeploy: () => (unfinishedDeploy ??= (async () => {
       const {workflow_runs: runs} = fields(await read(`actions/workflows/${DEPLOY}/runs?branch=${BASE_BRANCH}&per_page=1`))
       const [latest] = list(runs)
-      const isOver = latest?.status === 'completed' && !['success', 'skipped'].includes(text(latest.conclusion))
-      return isOver ? {sha: text(latest.head_sha), url: text(latest.html_url)} : null
+      const failed = latest?.status === 'completed'
+      return !latest || (failed && ['success', 'skipped'].includes(text(latest.conclusion))) ? null : {sha: text(latest.head_sha), url: text(latest.html_url), failed}
     })()),
     screenshots: async branch => {
       const names = list(await find(`contents/?ref=${encodeURIComponent(branch)}`))
