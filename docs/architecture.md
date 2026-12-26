@@ -24,7 +24,9 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 - `public/sw.js` shows notifications and reports arrivals. `src/features/pushTestDevice.ts` subscribes this device and checks at each start that it still is.
 - `worker/claude/` takes requests from the group chat, has them worked on, and merges them ([asking-claude.md](asking-claude.md)).
 
-None of these import React, `src/engine` or `src/chat`, so any of those can be replaced without touching push. The one exception is Claude's part, which formats what it quotes with `src/chat/markdown.ts`. ESLint enforces it.
+None of these import React, `src/engine` or `src/chat`, so any of those can be replaced without touching push. ESLint enforces it.
+
+`shared/` is for what the app and the Worker both need, such as reading Markdown. It uses nothing from either, nor any package, and a change to it needs the same approval as one to the Worker.
 
 ## Why features can't touch the engine
 

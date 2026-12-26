@@ -48,7 +48,13 @@ export default tseslint.config(
   {
     files: ['worker/claude/*.ts'],
     ignores: ['**/*.test.ts', '**/*.testing.ts'],
-    rules: only('^(?!\\./[a-z]+$|\\.\\./database$|\\.\\./\\.\\./src/chat/markdown$)', 'Claude’s part of the Worker may use only itself, the database, and the app’s Markdown.'),
+    rules: only('^(?!\\./[a-z]+$|\\.\\./database$|\\.\\./\\.\\./shared/[a-z]+$)', 'Claude’s part of the Worker may use only itself, the database, and what it shares with the app.'),
+  },
+  {
+    // Runs in the app and in the Worker, so it can't rely on anything that only one of them has.
+    files: ['shared/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: only('^(?!\\./[a-z]+$)', 'What the app and the Worker share may use only itself.'),
   },
   {
     files: ['src/chat/**/*.ts', 'src/engine/**/*.ts'],

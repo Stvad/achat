@@ -1,5 +1,5 @@
 // How Claude's messages carry their words: as text, and formatted for apps that show that.
-import {othersWordsToHtml, plainToHtml} from '../../src/chat/markdown'
+import {othersWordsToHtml, plainToHtml} from '../../shared/markdown'
 import type {Fields} from './matrix'
 
 const MARK = '│ '

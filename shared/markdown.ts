@@ -1,4 +1,8 @@
-import type {OutgoingText} from './api'
+/** What someone typed, and the words in it that stand for people. */
+interface Typed {
+  body: string
+  mentions?: readonly {userId: string; text: string}[]
+}
 
 const escape = (text: string) => text.replace(/[&<>"]/g, char => `&#${char.charCodeAt(0)};`)
 const link = (href: string, label: string) => `<a href="${escape(href)}">${label}</a>`
@@ -186,7 +190,7 @@ const toBlocks = (text: string) => blocks(text.replace(/^(?:[^\S\n]*\n)+/, '').t
  * it's plain text. Covers bold, italic, struck out, code, quotes, lists, links, headings, tables and
  * lines (---); anything else stays as typed. Mentions are those whose words are in the text, outside code and addresses.
  */
-export const toOutgoing = ({body, mentions = []}: OutgoingText): {body: string; formatted: string | null; mentions: string[]} => {
+export const toOutgoing = ({body, mentions = []}: Typed): {body: string; formatted: string | null; mentions: string[]} => {
   const shelf = createShelf()
   const typed = clean(body)
   const mentioned = new Set<string>()

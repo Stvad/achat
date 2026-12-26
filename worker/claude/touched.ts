@@ -12,7 +12,7 @@ const AREAS: [RegExp, string][] = [
   [/^\.github\//, 'how checks and deploys run'],
   [CHECKS, 'the checks themselves, so that they passed says less'],
   [/^(src\/)?engine\//, 'the engine, which holds keys and messages'],
-  [/^(worker\/|src\/chat\/markdown\.ts$)/, 'the server part, which also decides who may approve'],
+  [/^(worker|shared)\//, 'the server part, which also decides who may approve'],
   [/^(public\/_headers|wrangler\.jsonc|index\.html)$/, 'the security settings'],
   [/^(package\.json|pnpm-.*\.yaml|\.npmrc|\.pnpmfile.*)$/, 'which code by others achat runs'],
   [/^src\/(main\.tsx|app\/(App|SignIn|RecoveryBanner|OldVersionBanner)\.|chat\/(core|engineChat)\.)/, 'signing in, recovery, or how achat starts'],
