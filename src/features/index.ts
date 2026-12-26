@@ -6,6 +6,7 @@ import {peopleFeature} from './people'
 import {pushTestFeature} from './pushTest'
 import {reactionsFeature} from './reactions'
 import {roomMarksFeature} from './roomMarks'
+import {searchMessagesFeature} from './searchMessages'
 import {spacesFeature} from './spaces'
 import {startChatFeature} from './startChat'
 import {textFeature} from './text'
@@ -22,6 +23,7 @@ export const features: AppExtension[] = [
   pushTestFeature,
   reactionsFeature,
   roomMarksFeature,
+  searchMessagesFeature,
   spacesFeature,
   startChatFeature,
   unsentFeature,

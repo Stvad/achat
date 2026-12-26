@@ -55,6 +55,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `screensFacet` | The same over the room list, such as starting a chat |
 | `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space |
 | `roomMenuFacet` | An entry in the menu a room opens on a long press or right-click |
+| `searchSectionsFacet` | More results under the rooms that match a search |
 | `roomListButtonsFacet` | A button floating over the room list |
 | `noticesFacet` | A question or warning above the room list |
 | `sidePanelItemsFacet` | A setting below the room list |
@@ -74,6 +75,17 @@ An action can put the text box in a mode (`ComposerMode`), such as editing: it b
 | Google, Apple or Mozilla | That this device got something from achat, when, and how big. The content is encrypted |
 
 A browser gives an app one subscription, so everything that sends notifications shares it through `src/features/pushSubscription.ts`. When the push service reports a subscription dead, the gateway tells the homeserver to forget it, and the app notices at its next start and gets a new one.
+
+## Searching messages
+
+The engine keeps an index of message text on the device, because no server can search encrypted messages.
+
+- **Where it is.** A SQLite file in the browser's private file storage for this site (OPFS, folder `.opfs-sahpool`), not in IndexedDB with the rest. A second WebAssembly module in a worker of its own holds it (`src/engine/searchWorker.ts`). Like the message store, it isn't encrypted.
+- **Signing out deletes it** (`deleteSearchIndex`), and so does erasing after a forced sign-out. If it can't be deleted, the app says that messages may be left behind.
+- **How it fills.** While the app is open and nothing else is going on, the engine slowly fetches older messages room by room and decrypts them, up to a limit. New messages are added as they arrive. Until it's done, the interface says that some may be missing.
+- **What the server sees.** The search text for a single unencrypted room, because the engine lets the server do those. Never the text for an encrypted room or for all rooms.
+- A result doesn't say whether its message was encrypted. The conversation it opens does.
+- Where the browser has no such storage, as in some private windows, the index lasts until the app closes.
 
 ## Security boundaries
 

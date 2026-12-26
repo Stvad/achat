@@ -73,6 +73,13 @@ export interface RoomFilter {
 }
 export const roomFiltersFacet = listFacet<RoomFilters>('room-filters')
 
+/** More results under the rooms that match, while someone types in the search box above the list. */
+export interface SearchSection {
+  id: string
+  Component: ComponentType<{query: string}>
+}
+export const searchSectionsFacet = listFacet<SearchSection>('search-sections')
+
 /** A screen over the room list, with its own address (`screenHref`), so the back button closes it. */
 export interface Screen {
   id: string

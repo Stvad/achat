@@ -16,6 +16,7 @@ import {createPeople} from './people'
 import {createPictures} from './pictures'
 import {createMarks, isShown, toRoom} from './rooms'
 import {createRoomSettings} from './roomSettings'
+import {createSearch} from './search'
 import {createSpaces} from './spaces'
 
 const NOTIFY_MS = 200
@@ -225,6 +226,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     people: createPeople(core),
     joining: createJoining(core),
     roomSettings: createRoomSettings(core),
+    search: createSearch(core),
     spaces: createSpaces(core),
     notifications: createNotifications(core),
     dispose: () => {
