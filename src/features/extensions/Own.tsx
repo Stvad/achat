@@ -85,7 +85,8 @@ const One = ({extension: {id, name, rooms, hash}, onReplace}: {extension: OwnExt
       {code !== null && <Code source={code} />}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="choices">
-        <button className="chip" disabled={busy || (isNew && code === null)} onClick={() => void attempt(async () => (isOn ? own.turnOff(id) : own.turnOn(id, hash)))}>{isOn ? 'Turn off' : 'Turn on'}</button>
+        <button className="chip" disabled={busy || (isNew && code === null)} onClick={() => void attempt(async () => (isOn ? own.turnOff(id) : own.turnOn(id, shown?.hash)))}>{isOn ? 'Turn off' : 'Turn on'}</button>
+        {state.kind === 'stuck' && <button className="chip" disabled={busy} onClick={() => void attempt(async () => own.turnOff(id))}>Turn off everywhere</button>}
         <button className="chip" disabled={busy} onClick={() => (code === null ? void show() : setShown(null))}>{code === null ? 'Show its code' : 'Hide its code'}</button>
         <button className="chip" onClick={onReplace}>New version</button>
         <button className="chip" disabled={busy} onClick={() => setOffering(true)}>Offer it to a conversation</button>
@@ -168,6 +169,8 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   const {source, replacing, rooms} = unsent
   const {busy, error, attempt} = useAttempt()
   const [looking, setLooking] = useState(false)
+  /** The same if it's tried again, or there would be two. */
+  const [newId] = useState(() => crypto.randomUUID())
   const {name, description} = readClaims(source)
   const sameName = own.list().filter(each => each.name === name || each.id === replacing)
   const look = () => attempt(async () => {
@@ -175,7 +178,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
     setLooking(true)
   })
   const turnOn = () => attempt(async () => {
-    await own.put({name: name!, source, rooms}, replacing ?? undefined)
+    await own.put({name: name!, source, rooms}, replacing ?? newId)
     onDone()
   })
   if (looking) return (

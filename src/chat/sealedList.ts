@@ -11,6 +11,8 @@ export interface ListVersion {
 }
 export interface SealedList<Item> extends ListVersion {
   items: readonly Item[]
+  /** Another one each time it's saved. Only where devices merge. */
+  write?: string
 }
 
 /**
@@ -20,13 +22,16 @@ export interface SealedList<Item> extends ListVersion {
  * The engine answers with what the last sync brought. So what was saved here counts until that has
  * caught up: a change made to the old list would undo the one before it.
  */
-export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parseItem, inOrder, locked}: {
+export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parseItem, inOrder, merges = false, locked}: {
   type: string
   /** What the items are called in there. */
   field: string
   /** Null for what it can't make sense of, which is left out: another version of achat may have written it. */
   parseItem: (value: unknown) => Item | null
   inOrder: (a: Item, b: Item) => number
+  /** For a list whose devices each keep all they know, and put it back. Then whatever another one wrote counts, even with
+   *  a lower number: it may have come last. Otherwise only what's newer does, or a change would be made to an old list. */
+  merges?: boolean
   /** Said when something can't be saved without the recovery key. */
   locked: string
 }) => {
@@ -35,14 +40,17 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
   /** Undefined while the list can't be read, null when there's none. */
   let known: SealedList<Item> | null | undefined
   let own: SealedList<Item> | null = null
+  /** What was there when `own` was saved, and everything this device saved. Hearing of those again says nothing new. */
+  let before: string | undefined
+  const written = new Set<string | undefined>()
   let asked = false
   let reads = 0
   let last: Promise<unknown> = Promise.resolve()
 
   const parse = (content: unknown): SealedList<Item> | null => {
-    const {id, revision, [field]: items} = (content ?? {}) as Record<string, unknown>
+    const {id, revision, write, [field]: items} = (content ?? {}) as Record<string, unknown>
     if (typeof id !== 'string' || id === '' || !Number.isSafeInteger(revision) || !Array.isArray(items)) return null
-    return {id, revision: revision as number, items: items.flatMap(item => parseItem(item) ?? []).sort(inOrder)}
+    return {id, revision: revision as number, items: items.flatMap(item => parseItem(item) ?? []).sort(inOrder), ...(merges && typeof write === 'string' && {write})}
   }
   const isLive = async () => (await session.syncStatus()).state === 'live'
   const connected = () => new Promise<boolean>(resolve => {
@@ -66,7 +74,8 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
   const read = async (): Promise<SealedList<Item> | null | undefined> => {
     const mine = ++reads
     const synced = await fromServer()
-    if (own && synced && synced.revision >= own.revision) own = null
+    const isNews = merges && synced && synced.write !== before && !written.has(synced.write)
+    if (own && synced && (isNews || synced.revision >= own.revision)) own = null
     const now = synced === undefined ? undefined : own ?? synced
     // An earlier look can take longer.
     if (mine === reads) {
@@ -102,8 +111,12 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
       if (now === undefined) throw new Error(locked)
       const made = make(now)
       if (!made) return
-      const next: SealedList<Item> = {...made, items: made.items.toSorted(inOrder)}
-      await account.setSealedData({event_type: TYPE, content: {id: next.id, revision: next.revision, [field]: next.items}})
+      const next: SealedList<Item> = {id: made.id, revision: made.revision, items: made.items.toSorted(inOrder), ...(merges && {write: crypto.randomUUID()})}
+      if (merges) {
+        before = (await fromServer())?.write
+        written.add(next.write)
+      }
+      await account.setSealedData({event_type: TYPE, content: {id: next.id, revision: next.revision, ...(merges && {write: next.write}), [field]: next.items}})
       own = next
       await read()
     })

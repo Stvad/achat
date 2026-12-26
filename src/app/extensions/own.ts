@@ -23,12 +23,16 @@ interface Copy {
   extensions: readonly Kept[]
   /** Where this device's copies of the code are, by hash. */
   code: Readonly<Record<string, string>>
+  /** Hashes of code in the account that the list named no more. It goes at the next start, unless it's used again by
+   *  then: at once, it could be what another device is just starting to use. */
+  leftOver: readonly string[]
 }
-const NOTHING: Copy = {follows: null, notNow: null, extensions: [], code: {}}
+const NOTHING: Copy = {follows: null, notNow: null, extensions: [], code: {}, leftOver: []}
 
 const read = (key: string): Copy => {
   try {
-    return {...NOTHING, ...JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<Copy>} // only achat writes there
+    const copy = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<Copy> | null // only achat writes there
+    return copy && Array.isArray(copy.extensions) && copy.code ? {...NOTHING, ...copy} : NOTHING
   } catch {
     return NOTHING
   }
@@ -57,11 +61,12 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     if (isOver()) throw new Error('achat was closed meanwhile.') // and someone may have signed out
     const next = {...copy, ...change}
     const used = new Set(next.extensions.filter(isThere).map(({hash}) => hash))
-    const [needed, rest] = [true, false].map(wanted => Object.entries(next.code).filter(([hash]) => used.has(hash) === wanted))
-    copy = {...next, code: Object.fromEntries(needed)}
+    const before = Object.values(copy.code)
+    copy = {...next, code: Object.fromEntries(Object.entries(next.code).filter(([hash]) => used.has(hash)))}
+    const needed = new Set(Object.values(copy.code))
     run()
     localStorage.setItem(place, JSON.stringify(copy))
-    rest.forEach(([, address]) => dropCode(address))
+    before.filter(address => !needed.has(address)).forEach(dropCode)
   }
 
   const account = () => chat?.ownExtensions.list()
@@ -83,11 +88,20 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const isNew = both.hash !== mine.hash
       return {...both, stuck: mine.stuck && !isNew, unseen: isNew ? isUnseen(both) : mine.unseen}
     })
-    const more = isOld ? [] : list.items.filter(({id}) => !copy.extensions.some(mine => mine.id === id)).map((theirs): Kept => ({...theirs, stuck: false, unseen: isUnseen(theirs)}))
+    // One in an older list that this device doesn't know is from another device that hadn't heard of the newer one, unless
+    // the server made that list up from old ones. So it's kept, but the person decides.
+    const more = list.items.filter(({id}) => !copy.extensions.some(mine => mine.id === id)).map((theirs): Kept => ({...theirs, stuck: false, unseen: isUnseen(theirs) || (isOld && isThere(theirs))}))
     const next = {follows: isOld ? follows : {id: list.id, revision: list.revision}, extensions: [...known, ...more]}
     if (JSON.stringify(next) !== JSON.stringify({follows, extensions: copy.extensions})) set(next)
   }
 
+  let looked = false
+  /** The browser can lose one part of its storage and keep another. */
+  const dropLost = async () => {
+    const kept = await Promise.all(Object.entries(copy.code).map(async ([hash, address]) => [hash, address, await readCode(address)] as const))
+    const lost = kept.filter(([hash, address, source]) => source === null && copy.code[hash] === address).map(([hash]) => hash)
+    if (lost.length) set({code: Object.fromEntries(Object.entries(copy.code).filter(([hash]) => !lost.includes(hash)))})
+  }
   const missing = () => [...new Set(copy.extensions.filter(extension => isThere(extension) && !copy.code[extension.hash]).map(({hash}) => hash))]
   const fetchCode = async ({load}: ChatApi['ownExtensions']) => {
     for (const hash of missing()) {
@@ -97,33 +111,46 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       else set({code: {...copy.code, [hash]: kept.address}})
     }
   }
-  const tell = async (own: ChatApi['ownExtensions'], list: OwnExtensionList | null) => {
-    const before = list?.items.filter(isThere).map(({hash}) => hash) ?? []
-    const has = new Set(before)
-    /** What the account's list would name without having it. More can be decided while this is being saved. */
-    const unsaved = () => copy.extensions.find(extension => isThere(extension) && !has.has(extension.hash) && copy.code[extension.hash])?.hash
-    for (let hash = unsaved(); hash !== undefined; hash = unsaved()) {
-      const source = await readCode(copy.code[hash])
-      if (source !== null) await own.save(source)
-      has.add(hash)
+  /** What this device saved since achat started. The account can take a moment to have it. */
+  const saved = new Set<string>()
+  /** Puts code into the account that isn't there, though this device has it. Another device may have taken it away
+   *  without knowing that it's needed again. */
+  const saveCode = async ({load, save}: ChatApi['ownExtensions']) => {
+    const next = () => copy.extensions.find(extension => isThere(extension) && copy.code[extension.hash] && !saved.has(extension.hash))?.hash
+    for (let hash = next(); hash !== undefined; hash = next()) {
+      const isInAccount = await load(hash).then(() => true, () => false)
+      if (!copy.code[hash]) continue // not needed any more, for now
+      const source = isInAccount ? null : await readCode(copy.code[hash])
+      if (source !== null) await save(source)
+      saved.add(hash)
     }
+    return next
+  }
+  const tell = async (own: ChatApi['ownExtensions'], list: OwnExtensionList | null) => {
     let told: OwnExtensionList | null = null
+    const unsaved = await saveCode(own)
     await own.update(now => {
       told = null
-      if (isOver() || (now && now.id !== copy.follows?.id && now.items.some(isThere))) return null // to be asked about first
-      if (now) takeIn(now)
+      const isOurs = now?.id === copy.follows?.id
+      if (isOver() || (now && !isOurs && now.items.some(isThere))) return null // to be asked about first
+      if (now && isOurs) takeIn(now)
       if (!isAhead(now)) return null
-      if (unsaved() !== undefined) {
+      if (unsaved() !== undefined) { // decided while this waited
         again = true
         return null
       }
-      return told = {id: copy.follows?.id ?? now?.id ?? crypto.randomUUID(), revision: Math.max(now?.revision ?? 0, copy.follows?.revision ?? 0) + 1, items: copy.extensions.map(plain)}
+      // Not the id of a list that nobody agreed to here, though it's empty: an older one with that id may have things in it.
+      return told = {id: copy.follows?.id ?? crypto.randomUUID(), revision: Math.max(isOurs && now ? now.revision : 0, copy.follows?.revision ?? 0) + 1, items: copy.extensions.map(plain)}
     })
     const now = told as OwnExtensionList | null
     if (!now) return
-    set({follows: {id: now.id, revision: now.revision}})
-    const used = new Set(now.items.filter(isThere).map(({hash}) => hash))
-    for (const hash of before) if (!used.has(hash)) await own.forget(hash).catch(error => console.warn('The code of an extension is still kept', error))
+    set({follows: {id: now.id, revision: now.revision}, leftOver: [...new Set([...copy.leftOver, ...list?.items.filter(isThere).map(({hash}) => hash) ?? []])]})
+  }
+  const clearUp = async (own: ChatApi['ownExtensions'], list: OwnExtensionList | null) => {
+    if (!copy.leftOver.length) return
+    const used = new Set([...copy.extensions, ...list?.items ?? []].filter(isThere).map(({hash}) => hash))
+    for (const hash of copy.leftOver) if (!used.has(hash)) await own.forget(hash)
+    set({leftOver: []})
   }
 
   let waits = 0
@@ -134,10 +161,15 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     const own = chat?.ownExtensions
     const list = account()
     if (!own || list === undefined || asking() || isOver()) return
-    // One without anything in it says nothing to ask about, and is followed once this device has something to add.
-    if (list && (list.id === copy.follows?.id || copy.extensions.length)) takeIn(list)
+    if (list && list.id === copy.follows?.id) takeIn(list)
+    if (!looked) {
+      looked = true
+      await dropLost()
+      await clearUp(own, list)
+    }
     await fetchCode(own)
     if (isAhead(list)) await tell(own, list)
+    else await saveCode(own)
   }
   /** Brings this device and the account to the same, one time after the other. */
   const sync = (): Promise<void> => {
@@ -176,17 +208,24 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     connect: (connected: Pick<ChatApi, 'ownExtensions' | 'subscribe'>) => {
       chat = connected
       run() // from the copy, before the account's list is there
-      let seen: unknown = {}
+      let seen: string | undefined = ''
       const follow = () => {
-        const list = account()
+        // Not whenever it's read again, or trying to change it would be a reason to try again.
+        const list = JSON.stringify(account())
         if (list === seen) return
         seen = list
         void sync()
       }
+      const onOnline = () => {
+        waits = 0
+        void sync()
+      }
       follow()
       const stop = connected.subscribe(follow)
+      addEventListener('online', onOnline)
       return () => {
         stop()
+        removeEventListener('online', onOnline)
         clearTimeout(timer)
         chat = null
       }
@@ -196,7 +235,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     whole: (): readonly OwnExtension[] => copy.extensions,
     state: (id: string): ExtensionState => {
       const extension = copy.extensions.find(each => each.id === id)
-      if (!extension?.on) return {kind: 'off'}
+      if (!extension?.on) return {kind: extension?.unseen ? 'new' : 'off'}
       if (extension.stuck) return {kind: 'stuck'}
       if (!copy.code[extension.hash]) return {kind: 'missing'}
       if (extension.unseen) return {kind: 'new'}
@@ -220,13 +259,14 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       await sync()
     },
     /** Whether the other devices don't know yet of something that was decided here. */
-    isUntold: () => copy.extensions.length > 0 && !asking() && (account() === undefined || isAhead(account()!)),
+    isUntold: () => copy.extensions.length > 0 && (asking() !== null || account() === undefined || isAhead(account()!)),
     /** `source` is what the person was shown. With `id`, it's a new version of that one. */
     put: async ({name, source, rooms}: {name: string; source: string; rooms: readonly string[] | null}, id: string = crypto.randomUUID()) => {
       checkLength(source)
+      checkLength([...copy.extensions.map(plain), {id, name, hash: '0'.repeat(64), rooms, removed: false, changes: 1, on: true, switches: 1}])
       const {hash, address} = await keepCode(source)
       try {
-        decide(id, now => ({name, hash, rooms, removed: false, changes: now.changes + 1, stuck: false, unseen: false, ...switchTo(true)(now)}), copy.code[hash] ? {} : {[hash]: address})
+        decide(id, now => ({name, hash, rooms, removed: false, changes: now.changes + 1, stuck: false, unseen: false, ...switchTo(true)(now)}), {[hash]: address})
       } finally {
         if (copy.code[hash] !== address) dropCode(address)
       }

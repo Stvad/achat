@@ -10,9 +10,9 @@ const codeOf = (hash: string) => `dev.achat.extension.${hash}`
 const MOST_BYTES = 45_000
 
 /** Throws if it wouldn't fit. To be asked first, because the account hears of it only later. */
-export const checkLength = (source: string): void => {
-  const length = new TextEncoder().encode(JSON.stringify({source})).length
-  if (length > MOST_BYTES) throw new Error(`This is too long to save: ${Math.ceil(length / 1000)} KB, and ${MOST_BYTES / 1000} KB is the most.`)
+export const checkLength = (content: string | readonly OwnExtension[]): void => {
+  const length = new TextEncoder().encode(JSON.stringify({content})).length
+  if (length > MOST_BYTES) throw new Error(typeof content !== 'string' ? 'You have too many extensions to save another one.' : `This is too long to save: ${Math.ceil(length / 1000)} KB, and ${MOST_BYTES / 1000} KB is the most.`)
 }
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
@@ -30,7 +30,7 @@ const parseItem = (value: unknown): OwnExtension | null => {
 export const createOwnExtensions = (core: ChatCore): ChatApi['ownExtensions'] => {
   const {account} = core.engine.rpc
   const saved = createSealedList<OwnExtension>(core, {
-    type: LIST, field: 'extensions', parseItem, inOrder: (a, b) => (a.id < b.id ? -1 : 1),
+    type: LIST, field: 'extensions', parseItem, inOrder: (a, b) => (a.id < b.id ? -1 : 1), merges: true,
     locked: 'Enter your recovery key first, in Settings under “Recovery”.',
   })
   return {
