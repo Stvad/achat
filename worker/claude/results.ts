@@ -55,16 +55,16 @@ const quote = (text: string): string => text
   .replace(/\n\s*\n/g, '\n\n').trim().replace(/^/gm, '│ ')
 
 /** Our own findings come first, and only then what the pull request says about itself. */
-const describe = (pull: Pull, run: Run, changes: Changes, outcome: Outcome, reasons: string[]): string => {
+const describe = (pull: Pull, run: Run, changes: Changes | null, outcome: Outcome, reasons: string[]): string => {
   const session = run.session_url ? `the session (${run.session_url})` : 'the session'
-  const size = changes.complete ? `${changes.count} ${changes.count === 1 ? 'file' : 'files'}, +${sum(changes, 'added')} −${sum(changes, 'removed')} lines.` : '300 files or more.'
+  const size = !changes ? '' : changes.complete ? `${changes.count} ${changes.count === 1 ? 'file' : 'files'}, +${sum(changes, 'added')} −${sum(changes, 'removed')} lines.\n` : '300 files or more.\n'
   return [
     outcome === 'failed' ? `This can’t go in: its checks failed. Open ${session} and ask for a fix.`
       : outcome === 'conflict' ? `This can’t go in: it doesn’t fit with other changes made since. Open ${session} and ask to bring it up to date.`
       : outcome === 'look' ? 'The checks passed, but a ✅ here can’t merge it: it changes the checks themselves, or too many files to list. Somebody has to read it and merge it from the owner’s computer.'
       : reasons.length ? `Ready, and the checks passed. It waits for an admin to put a ✅ on this message, because ${reasons.join(', and because ')}.`
       : 'The checks passed. It merges by itself, because the owner asked for it and it changes nothing that needs a second look.',
-    `${size}\n${linkTo(pull.number)}`,
+    `${size}${linkTo(pull.number)}`,
     `What the pull request says:\n${quote([
       pull.title,
       sectionOf(pull.body, 'What changed') || '(nothing about what changed)',
@@ -163,15 +163,16 @@ export const lookAt = async (desk: Desk, number: number, isLastTry = false): Pro
   const {sha} = pull
   const state = outcomeOf(pull, await github.checks(pull))
   if (!state) return announce(desk, run, pull)
-  const changes = await settled(desk, pull)
-  const outcome = state === 'passed' && !canMergeFromChat(changes) ? 'look' : state
-  const reported = `${sha}-${changes.fingerprint}-${outcome}`
+  const changes = state === 'conflict' ? null : await settled(desk, pull) // GitHub prepares no merge with conflicts
+  const outcome = state === 'passed' && changes && !canMergeFromChat(changes) ? 'look' : state
+  const fingerprint = changes?.fingerprint ?? ''
+  const reported = `${sha}-${fingerprint}-${outcome}`
   if (run.reported === reported) return
-  const reasons = await reasonsToWait(desk, run, changes)
+  const reasons = changes ? await reasonsToWait(desk, run, changes) : []
   const waits = outcome === 'passed' && reasons.length > 0
   await showScreenshots(desk, run, sha).catch(error => console.error('Couldn’t show the screenshots', error))
   const admins = everyone(desk, mayApprove)
-  const result: Result = {run: run.id, pull: number, sha, changes: changes.fingerprint, outcome}
+  const result: Result = {run: run.id, pull: number, sha, changes: fingerprint, outcome}
   await tellAsker(desk, run, `${number}-${reported}`, describe(pull, run, changes, outcome, reasons), waits ? admins : [], {[RESULT]: result})
   if (outcome === 'passed' && !waits && pull.isOurs && await merge(desk, run, pull)) {
     // Usually because something else was merged at the same moment, so everything has to be looked at anew.

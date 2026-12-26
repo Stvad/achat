@@ -13,7 +13,9 @@ git('fetch', '--quiet', 'origin', 'main')
 // Changes get into main without us, and may be live already.
 if (git('merge-base', 'HEAD', 'origin/main') !== git('rev-parse', 'origin/main')) stop('Merge origin/main first: this would take away what it has and you don’t.')
 
-// Nothing else belongs here: a step only this way of deploying has is missing from the other.
+// Nothing else belongs here: a step only this way of deploying has is missing from the other. The engine
+// first, because the checks should run with the one that goes out, not with one built or edited here.
+execFileSync('node', ['scripts/engine-fetch.mjs', '--force'], {stdio: 'inherit'})
 execFileSync('node', ['scripts/check.mjs'], {stdio: 'inherit'})
 execFileSync('node', ['scripts/release.mjs'], {stdio: 'inherit'})
 await upload()
