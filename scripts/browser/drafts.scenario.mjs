@@ -1,7 +1,7 @@
 // What someone wrote, picked or recorded is still there after achat closed, in each way that can happen.
 // Whatever else can hold something unsent belongs here too.
 import assert from 'node:assert/strict'
-import {chooseFiles, eventsIn, menuOf, openRoom, PASSWORD, post, signOut, until} from './fixture.mjs'
+import {chooseFiles, eventsIn, menuOf, openRoom, openSettings, PASSWORD, post, signOut, until} from './fixture.mjs'
 export {prepare} from './voice-recording.scenario.mjs'
 
 export const run = async ({page: first, context, app, homeserver, gate, me, bob, roomId, signIn, unlock, step, shot}) => {
