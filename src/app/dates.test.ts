@@ -1,7 +1,9 @@
-import {expect, it} from 'vitest'
+import {afterEach, expect, it, vi} from 'vitest'
 import {formatDay, formatWhen, nearDay} from './dates'
 
-const at = (...parts: [number, number, number, number?]) => new Date(...(parts as [number, number, number, number])).getTime()
+afterEach(() => void vi.unstubAllEnvs())
+
+const at = (year: number, month: number, day: number, hour = 0) => new Date(year, month, day, hour).getTime()
 const now = at(2026, 0, 2, 12) // a Friday
 
 it('calls the days around today by their names', () => {
@@ -10,6 +12,8 @@ it('calls the days around today by their names', () => {
 })
 
 it('goes by the calendar, not by hours, also when the clocks change', () => {
+  vi.stubEnv('TZ', 'Europe/Berlin')
+  expect(at(2026, 2, 30) - at(2026, 2, 29), 'a day of 23 hours').toBe(23 * 3_600_000)
   for (const month of [2, 9]) for (let day = 20; day < 31; day++) {
     expect(nearDay(at(2026, month, day, 0), at(2026, month, day + 1, 23))).toBe('Yesterday')
     expect(nearDay(at(2026, month, day, 23), at(2026, month, day + 2, 0))).toBe(null)

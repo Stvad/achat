@@ -1,5 +1,7 @@
 import {useSyncExternalStore} from 'react'
-import {formatDay, formatWhen, nextMidnight} from './dates'
+import {formatDay, formatWhen, nextMidnight, renewFormatters} from './dates'
+
+const MINUTE = 60_000
 
 const dayEnds = () => nextMidnight(Date.now())
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -7,17 +9,18 @@ const listeners = new Set<() => void>()
 
 const wait = () => {
   clearTimeout(timer)
-  timer = setTimeout(look, dayEnds() - Date.now())
+  timer = setTimeout(look, Math.min(MINUTE, dayEnds() - Date.now())) // a longer one is late by as long as a computer slept
 }
 const look = () => {
   wait()
+  renewFormatters()
   listeners.forEach(listener => listener())
 }
 const subscribe = (listener: () => void) => {
   listeners.add(listener)
   if (listeners.size === 1) {
     wait()
-    document.addEventListener('visibilitychange', look) // a timer stands still while a phone sleeps
+    document.addEventListener('visibilitychange', look)
   }
   return () => {
     listeners.delete(listener)
@@ -26,8 +29,8 @@ const subscribe = (listener: () => void) => {
     document.removeEventListener('visibilitychange', look)
   }
 }
-/** Changes when the day does. */
-const useToday = () => useSyncExternalStore(subscribe, dayEnds) - 1
+/** The last moment of today, so it changes when the day does. */
+export const useToday = () => useSyncExternalStore(subscribe, dayEnds) - 1
 
 /** When something was, as shortly as it can be said. */
 export const When = ({at, className}: {at: number; className?: string}) => <time className={className}>{formatWhen(at, useToday())}</time>

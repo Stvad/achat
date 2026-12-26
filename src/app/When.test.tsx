@@ -6,6 +6,7 @@ import {Day, When} from './When'
 beforeEach(() => void vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true))
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllEnvs()
   vi.unstubAllGlobals()
 })
 
@@ -35,5 +36,25 @@ it('is right when a phone wakes up on another day, where timers stood still', as
   vi.setSystemTime(new Date(2026, 0, 2, 7))
   await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
   expect(text()).toBe('Yesterday|Yesterday')
+  await end()
+})
+
+it('is right on a computer that slept with achat on its screen', async () => {
+  vi.useFakeTimers({now: evening})
+  const {text, end} = await show(evening.getTime())
+  vi.setSystemTime(new Date(2026, 0, 2, 7)) // what was left of a timer is still left
+  await act(async () => vi.advanceTimersByTime(60_000))
+  expect(text()).toBe('Yesterday|Yesterday')
+  await end()
+})
+
+it('follows someone to another time zone', async () => {
+  vi.stubEnv('TZ', 'Europe/Berlin')
+  vi.useFakeTimers({now: new Date('2026-01-10T20:00Z')})
+  const {text, end} = await show(Date.parse('2026-01-09T01:00Z'))
+  expect(text()).toBe('Yesterday|Yesterday')
+  vi.stubEnv('TZ', 'America/Los_Angeles')
+  await act(async () => vi.advanceTimersByTime(60_000))
+  expect(text()).toBe('Thu|Thu, Jan 8')
   await end()
 })
