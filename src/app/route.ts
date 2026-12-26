@@ -18,6 +18,10 @@ const SCREEN = '#/screen/'
 export const screenHref = (screen: string, argument?: string) =>
   SCREEN + [screen, ...(argument === undefined ? [] : [argument])].map(encodeURIComponent).join('/')
 
+/** The shell's own screen, for the recovery key. */
+export const RECOVERY = 'recovery'
+export const recoveryHref = screenHref(RECOVERY)
+
 /** The shell's own screen, for what isn't a conversation (`settingsFacet`). */
 export const SETTINGS = 'settings'
 export const settingsHref = screenHref(SETTINGS)
