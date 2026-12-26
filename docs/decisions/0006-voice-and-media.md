@@ -1,6 +1,6 @@
 # 6. Voice messages and media
 
-2026-12-25. **Built** on `rust-engine`. Tried in Chromium, WebKit and Safari on a simulated iPhone (iOS 27.3), not on real phones.
+2026-12-25. **Built.** Tried in Chromium, WebKit and Safari on a simulated iPhone (iOS 27.3), not on real phones.
 
 ## Changing the speed
 

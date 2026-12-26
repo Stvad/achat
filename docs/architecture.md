@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status:** current for the branch `rust-engine`, last checked against the code 2026-12-26. The live app is deployed from this branch since 2026-12-26; `main` still has the matrix-js-sdk version, to go back to.
+> **Status:** current, last checked against the code 2026-12-26. The live app is deployed from `main`. The branch `old-app` has the matrix-js-sdk version, to go back to.
 
 Each layer may use only those above it in this list. ESLint enforces it (`eslint.config.js`).
 
@@ -85,6 +85,7 @@ A browser gives an app one subscription, so everything that sends notifications 
 - **One tab at a time** (`src/engine/soleTab.ts`). Refresh tokens work once, so two running clients would sign the device out, and both would write to one encryption store.
 - **The push Worker** sends only to the push services of Google, Apple and Mozilla (`parseTarget`), so it can't be used to make requests elsewhere. The delivery test takes changes only from achat's own pages. Anyone may call the Matrix gateway, as the protocol requires, but without a device's subscription that does nothing.
 - **Trust labels** sit in the shell's message row, outside the replaceable renderer, so a customization can't hide that a message wasn't encrypted or its sender can't be confirmed. Messages whose keys came from the server backup get only a small shield that explains itself when tapped, because that's true of all history on a new device. It matters because a dishonest homeserver could add keys to the backup and forge old messages.
+- **Erasing goes on until it's done** (`src/engine/device.ts`). A database can't be deleted while something has it open, such as an engine that is slow to end. achat then reloads itself and erases the rest before it starts an engine.
 - **A forced sign-out erases nothing by itself.** The device may hold the only copy of some keys, so the person chooses. Signing in again as the same person keeps them. The engine does throw away the login itself, so even a server's mistake means signing in again. The cost: signing a lost phone out remotely doesn't wipe it.
 
 - **A name that two people in a room share** is shown with the Matrix id, because anyone can take any name.

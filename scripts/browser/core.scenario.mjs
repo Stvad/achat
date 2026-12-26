@@ -328,9 +328,13 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   page.once('dialog', dialog => dialog.dismiss())
   await page.getByRole('button', {name: 'Erase them instead'}).click()
   assert.notDeepEqual(await accountStores(), [], 'nothing may be erased without asking')
+  // As an engine does that is slow to let go. Only a new page gets rid of it.
+  await page.evaluate(() => new Promise(resolve => { indexedDB.open('achat-session').onsuccess = ({target}) => { window.stillOpen = target.result; resolve() } }))
   page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', {name: 'Erase them instead'}).click()
   await page.getByLabel('Server').waitFor({timeout: 30_000}) // WebKit's storage can take its time
+  assert.deepEqual(await databases(), ['achat-session'])
+  step('erasing goes on in a new page when something keeps a database open')
   await signIn()
   await page.goto(`${app}/#state=stale&code=abc`)
   await page.reload()

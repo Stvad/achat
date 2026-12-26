@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {createEngineChat} from '@/chat/engineChat'
-import {losesKeys, signOut, wipe} from '@/engine/device'
+import {finishErasing, isErasing, losesKeys, signOut, wipe} from '@/engine/device'
 import {startEngine, type Engine} from '@/engine/engine'
 import type {SessionInfo} from '@/engine/generated/protocol'
 import {completeOAuth, type OAuthCallback} from '@/engine/oauth'
@@ -123,6 +123,16 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
         return stop()
       })
       if (stopped) return release()
+      if (isErasing()) {
+        show({kind: 'erasing'})
+        const failure = await finishErasing().then(() => null, (e: Error) => e)
+        if (failure) {
+          console.warn('Not everything was erased', failure)
+          return show({kind: 'failed', message: 'Some messages or keys may still be on this device. Try again, or delete this site’s data in the browser’s settings.'})
+        }
+        if (stopped) return release()
+        show({kind: 'starting'})
+      }
       const started = engine = startEngine()
       started.onCrash(message => show({kind: 'failed', message}))
       // Nothing is wiped here: the server can be wrong, and this may be the only copy of some keys.
@@ -147,7 +157,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       await erased
     } catch (e) {
       console.warn('Not everything was erased', e)
-      return setPhase({kind: 'failed', message: 'You’re signed out, but some messages or keys may still be on this device. To remove them, delete this site’s data in the browser’s settings.'})
+      return location.reload() // which finishes it
     }
     setPhase({kind: 'starting'})
     setRound(n => n + 1)
