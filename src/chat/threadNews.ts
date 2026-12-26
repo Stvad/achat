@@ -73,6 +73,9 @@ const fromItem = (item: TimelineItemView): Reply[] => {
   return threadId === null || item.event_id === null || item.is_own || !isMessage(item) ? [] : [{threadId, eventId: item.event_id, at: item.timestamp, notifying: false, mention: false, inPassing: item.content.kind === 'message' && item.content.msgtype === 'notice'}]
 }
 
+/** Until it can be decrypted, a message doesn't say which thread it's in. */
+const isLost = ({content, thread_root}: TimelineItemView) => content.kind === 'unable_to_decrypt' && thread_root === null
+
 const fromSummary = (me: string) => ({event_id: threadId, thread_summary: summary}: TimelineItemView): Reply[] =>
   threadId === null || !summary?.latest_event_id || !summary.latest_timestamp || summary.latest_sender === me ? [] : [{threadId, eventId: summary.latest_event_id, at: summary.latest_timestamp, notifying: false, mention: false, inPassing: false}] // it doesn't say
 
@@ -111,9 +114,10 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
    *  only the newest ones. So that can't be taken off its number: what's loaded is counted, if nothing is missing there. */
   const unreadIn = (roomId: string, {root_event_id: threadId, receipt_event_id: receipt, unread, notifying}: ThreadReadDiagnostics, items: readonly TimelineItemView[]): number => {
     const read = items.findLastIndex(({event_id}) => event_id === receipt)
-    const later = read < 0 ? [] : items.slice(read + 1).flatMap(fromItem).filter(reply => reply.threadId === threadId)
-    const fresh = later.filter(({eventId, inPassing}) => !inPassing || notified.get(roomId)?.has(eventId))
-    return later.length < unread || fresh.length === later.length ? unread : Math.max(fresh.length, notifying)
+    const after = items.slice(read + 1)
+    const later = after.flatMap(fromItem).filter(reply => reply.threadId === threadId)
+    if (read < 0 || later.length < unread || after.some(isLost) || !later.some(({inPassing}) => inPassing)) return unread
+    return Math.max(later.filter(({eventId, inPassing}) => !inPassing || notified.get(roomId)?.has(eventId)).length, notifying)
   }
 
   const count = async (roomId: string): Promise<ReadonlyMap<string, News>> => {
@@ -128,7 +132,8 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
       const items = itemsIn(roomId)
       const tally = (after: number): News => {
         // Further back there can be a reply that we don't know of. A mark too many is better than none for that.
-        const isAllLoaded = items.some(({event_id, timestamp}) => event_id === threadId || (event_id !== null && timestamp <= after))
+        const oldest = items.find(({event_id}) => event_id !== null)
+        const isAllLoaded = !!oldest && (oldest.timestamp <= after || items.some(({event_id}) => event_id === threadId)) && !items.some(item => isLost(item) && item.timestamp > after)
         const later = replies.filter(({at, inPassing}) => at > after && !(isAllLoaded && inPassing))
         return {unread: later.length, notifying: later.filter(({notifying}) => notifying).length, mentions: later.filter(({mention}) => mention).length}
       }
@@ -226,10 +231,13 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
       tellIfSettled()
     })
   }
-  /** Another device may have read some. The engine knows, but doesn't say. */
+  const hasSteps = (roomId: string) => [...(loaded.get(roomId)?.values() ?? [])].some(({inPassing}) => inPassing)
+  /** Another device may have read some. The engine knows, but doesn't say. Nor does anyone say what came in a room that isn't
+   *  drawn, if it doesn't notify. Rooms with something said in passing are always counted: a reply may have joined it. */
   const recount = () => {
     if (document.visibilityState !== 'visible') return
-    const again = new Set([...unsure, ...[...news.keys()].filter(roomId => news.get(roomId)!.size > 0)])
+    loaded.forEach((_, roomId) => learnLoaded(roomId, itemsIn(roomId)))
+    const again = new Set([...unsure, ...[...news.keys()].filter(roomId => news.get(roomId)!.size > 0), ...[...loaded.keys()].filter(hasSteps)])
     unsure.clear()
     again.forEach(refresh)
   }

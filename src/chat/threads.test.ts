@@ -168,6 +168,9 @@ it('doesn’t count in the room list what a room keeps quiet', async () => {
 describe('what a program says in passing in a thread', () => {
   const notice = (id: string, timestamp: number) => item(id, {event_id: `$${id}`, timestamp, ...inThread, content: {kind: 'message', msgtype: 'notice', body: id, html: null, edited: false}})
   const steps = [notice('step', 5), notice('next', 6)]
+  /** Until it can be read, it doesn't say which thread it's in. */
+  const locked = (timestamp: number) => item('locked', {event_id: '$locked', timestamp, content: {kind: 'unable_to_decrypt'}})
+  const elsewhere = (reply: TimelineItemView) => ({...reply, id: `${reply.id} elsewhere`, event_id: `${reply.event_id}-elsewhere`, thread_root: '$aside'})
   const loaded = (...items: TimelineItemView[]) => ({room: items, thread: items})
   const read = (id: string, unread: number, notifying = 0): Given => ({receipts: {thread: id}, counted: {unread, notifying, highlight: 0}})
   const counted = async (given: Given) => {
@@ -193,6 +196,17 @@ describe('what a program says in passing in a thread', () => {
     expect(await news({...loaded(root, two, ...steps), ...read(ROOT, 3, 1)})).toEqual([1, true])
   })
 
+  it('isn’t new when all that’s loaded says so, whether or not the thread’s first message is there', async () => {
+    expect(await news(loaded({...root, timestamp: 3}, ...steps)), 'it began here').toEqual([0, false])
+    expect(await news(loaded({...aside, timestamp: 1}, ...steps)), 'from before anything counts').toEqual([0, false])
+    expect(await news(loaded(root, locked(2), ...steps)), 'and so is what can’t be decrypted').toEqual([0, false])
+    expect(await news({...loaded(root, locked(2), one, ...steps), ...read('$one', 2)})).toEqual([0, false])
+  })
+
+  it('leaves the engine’s count alone where nothing is said in passing', async () => {
+    expect(await news({...loaded(root, one, two), ...read('$one', 0)})).toEqual([0, false])
+  })
+
   it('is new if the engine would notify about it', async () => {
     const inbox = [notified('$next', 6)]
     expect(await news({...loaded(root, ...steps), inbox})).toEqual([1, true])
@@ -205,8 +219,11 @@ describe('what a program says in passing in a thread', () => {
     ['the engine knows of one that isn’t loaded yet', {...loaded(root, one, ...steps), ...read('$one', 3)}],
     ['the engine would notify about one that it hasn’t counted yet', {...loaded(root, one, ...steps), ...read('$one', 2, 1)}],
     ['what was read isn’t loaded', {...loaded(aside, ...steps), ...read('$one', 2)}],
+    ['more came in another thread', {...loaded(root, one, ...steps, ...steps.map(elsewhere)), ...read('$one', 3)}],
+    ['it can’t be decrypted yet', {...loaded(root, one, locked(4), ...steps), ...read('$one', 1)}],
+    ['it can’t be decrypted yet, and the thread was never read', loaded(root, locked(4), ...steps)],
     ['a clock is wrong', {...loaded(root, notice('ahead', 50), two, notice('step', 5)), ...read('$ahead', 2)}],
-    ['the thread was never read and began before what’s loaded', {...loaded(aside, ...steps), roots: [item('0', {event_id: ROOT, thread_summary: {num_replies: 9, latest_event_id: '$next', latest_timestamp: 6, latest_sender: '@b:x'}})]}],
+    ['the thread was never read and began before what’s loaded', {...loaded(item('line', {event_id: null, timestamp: 0}), aside, item('odd', {event_id: '$odd', timestamp: 1}), ...steps), roots: [item('0', {event_id: ROOT, thread_summary: {num_replies: 9, latest_event_id: '$next', latest_timestamp: 6, latest_sender: '@b:x'}})]}],
   ])('doesn’t hide a reply when %s', async (_, given) => {
     const [unread, isMarked] = await news(given)
     expect(unread).toBeGreaterThan(0)
@@ -219,6 +236,36 @@ describe('what a program says in passing in a thread', () => {
     emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'set', index: 2, value: item('step', {event_id: '$step', timestamp: 5, ...inThread})}]})
     chat.messages(ROOM)
     await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+  })
+
+  describe('in a room that nobody looks at, and that doesn’t notify', () => {
+    beforeEach(() => void vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']}))
+    afterEach(() => void vi.useRealTimers())
+    /** Once the room has been counted again, which it is once in any case. */
+    const forAWhile = async (given: Given) => {
+      const all = await counted(given)
+      vi.advanceTimersByTime(10_000)
+      await vi.waitFor(() => expect(all.chat.threads.settled()).toBe(true))
+      expect(all.chat.threads.unread(ROOM)).toBe(0)
+      return all
+    }
+
+    it.each<[string, Given]>([['was read', read('$one', 2)], ['was never read', {}]])('doesn’t hide a reply that comes later in a thread that %s', async (_, given) => {
+      const {chat, emit} = await forAWhile({...loaded(root, one, ...steps), ...given})
+      emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'push_back', value: item('late', {event_id: '$late', timestamp: 7, ...inThread})}]})
+      vi.advanceTimersByTime(10_000)
+      await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+      chat.dispose()
+    })
+
+    it('doesn’t hide one that only the engine knows of', async () => {
+      const given = {...loaded(root, one, ...steps), ...read('$one', 2)}
+      const {chat} = await forAWhile(given)
+      given.counted!.unread = 3
+      vi.advanceTimersByTime(10_000)
+      await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(3))
+      chat.dispose()
+    })
   })
 })
 
