@@ -133,6 +133,7 @@ const finish = async (desk: Desk, found: Case, pull: Pull): Promise<void> => {
   else await withdraw(desk, proposal, brief(pull, CLOSED))
   if (run) await desk.runs.update(run, {}) // notes that something happened with it
   if (run && proposal.offer_id && state === 'merged') await sayMerged(desk, run, proposal, pull).catch(error => console.error('Couldn’t say in the message that it’s merged', error))
+  if (!run && proposal.message_id && state === 'merged') await showAround(desk, proposal.message_id, `${pull.number}-merged`, brief(pull, 'It’s merged.')).catch(error => console.error('Couldn’t say in the message that it’s merged', error))
   // If nobody heard of it here, nobody waits to hear that it's live.
   await desk.proposals.update(found.proposal, {state, ...(state === 'merged' && (run || proposal.message_id) && {merged_sha: pull.mergeCommit, merged_at: desk.now}), ...(run && {offer_id: null, ended_because: null})})
   if (run) await desk.proposals.forgetApprovals(pull.number)
@@ -229,7 +230,7 @@ const post = async (desk: Desk, proposal: Proposal, pull: Pull, changes: Changes
   const id = await desk.matrix.send(`claude-pull-${number}-${reported}-${before ?? ''}`, {msgtype: 'm.text', ...inWords(body), 'm.mentions': notify.length ? {user_ids: notify} : {}, [RESULT]: result})
   await desk.proposals.update(proposal, {message_id: id, reported})
   // Only for tidiness: a ✅ on the old one is for what it was about, and that's compared.
-  if (before) await showAround(desk, before, `${number}-newer`, brief(pull, `There’s a newer result for this one: https://matrix.to/#/${desk.settings.room}/${id}`)).catch(error => console.error('Couldn’t replace an old result', error))
+  if (before) await showAround(desk, before, `${number}-newer`, brief(pull, 'There’s a newer result for this one, linked below.', `https://matrix.to/#/${desk.settings.room}/${id}`)).catch(error => console.error('Couldn’t replace an old result', error))
 }
 
 /** Says a request's result in its thread, and merges it if it needs nobody's ✅. */

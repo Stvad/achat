@@ -120,22 +120,23 @@ describe('a pull request that didn’t start in the chat', () => {
 })
 
 describe('after a new push', () => {
-  const WORDS = '│ Show the weekday\n│ \n│ Dates show the weekday.\n│ \n│ Not tested: A real iPhone.\n\nhttps://github.com/Stvad/achat/pull/12'
+  const WORDS = '│ Show the weekday\n│ \n│ Dates show the weekday.\n│ \n│ Not tested: A real iPhone.'
+  const LINK = 'https://github.com/Stvad/achat/pull/12'
   beforeEach(async () => {
     await open()
     await world.finishChecks('success')
   })
 
-  it('the old message says that it no longer counts, and the new result is a new message', async () => {
+  it('the old message says that it isn’t ready, and the new result is a new message', async () => {
     const [{id: first}] = world.sent
     await push('bbb')
     expect(world.sent).toHaveLength(1)
-    expect(world.shown(first)).toBe(`Not ready for review right now: the pull request has changed. I’ll post it again when it’s ready.\n${WORDS}`)
+    expect(world.shown(first)).toBe(`Not ready for review right now: the pull request has changed. I’ll post it again when it’s ready.\n${WORDS}\n\n${LINK}`)
     await world.react(OWNER, first)
     await world.finishChecks('success')
     expect(world.merges).toEqual([])
     const [, {id: second}] = inRoom()
-    expect(world.shown(first)).toBe(`There’s a newer result for this one: https://matrix.to/#/${ROOM}/${second}\n${WORDS}`)
+    expect(world.shown(first)).toBe(`There’s a newer result for this one, linked below.\n${WORDS}\n\nhttps://matrix.to/#/${ROOM}/${second}\n\n${LINK}`)
     await world.react(OWNER, first)
     expect(world.merges).toEqual([])
     await world.react(OWNER, second)
@@ -154,6 +155,21 @@ describe('after a new push', () => {
     await world.finishChecks('success')
     expect(world.shown(id)).toMatch(/^There’s a newer[^]*│ Show \$& weekdays/)
     expect(world.shown(id)).not.toContain('drafts')
+  })
+
+  it('the message says when it was merged elsewhere before there was a new result', async () => {
+    const [{id}] = world.sent
+    await push('bbb')
+    Object.assign(world.pull!, MERGED)
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(world.shown(id)).toBe(`It’s merged.\n${WORDS}\n\n${LINK}`)
+  })
+
+  it('the message says so if it goes somewhere else now', async () => {
+    const [{id}] = world.sent
+    world.pull!.base.ref = 'other'
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(world.shown(id)).toMatch(/^Not ready for review right now: the pull request no longer goes into the main branch\./)
   })
 
   it('a message from before there was anything quoted in it gets the title', async () => {
