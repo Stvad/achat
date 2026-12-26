@@ -1,5 +1,6 @@
 import {beforeEach, expect, it} from 'vitest'
 import {DEFAULTS, forgetQuickReactions, place, quickReactions} from './quick'
+import {saveSkinTone} from './skinTone'
 
 beforeEach(() => localStorage.clear())
 
@@ -21,6 +22,12 @@ it('counts an emoji once, whichever form another app saved', () => {
   expect(place(without, ['❤'])).toContain('❤️')
 })
 
+it('counts an emoji once in all tones, and shows the one used last', () => {
+  expect(place(DEFAULTS, ['👍🏽', '👍'])).toEqual(['👍🏽', ...DEFAULTS.slice(1)])
+  expect(place(DEFAULTS, ['👍', '👍🏽'])).toEqual(DEFAULTS)
+  expect(place(place(DEFAULTS, ['👏']), ['👏🏿', '👏'])).toContain('👏🏿')
+})
+
 it('leaves out what isn’t one emoji', () => {
   expect(place(DEFAULTS, ['lol', '1', '', '漢', '\u200d', '\ufe0f', '1\ufe0f', '🏽', '🇫', 'mxc://x/y', '🎉🎉'])).toEqual(DEFAULTS)
   expect(place(DEFAULTS, ['🎉', '\ufe0f🎉'])).toContain('🎉')
@@ -30,6 +37,10 @@ it('remembers the places on this device until signing out', async () => {
   const places = ['👍', '❤️', '😂', '😮', '👏', '🎉']
   quickReactions(['🎉'])
   expect(quickReactions(['👏', '🎉'])).toEqual(places)
+  expect(quickReactions(null)).toEqual(places)
+  saveSkinTone(5)
+  expect(quickReactions(null), 'in the tone that was chosen').toEqual(['👍🏿', '❤️', '😂', '😮', '👏🏿', '🎉'])
+  saveSkinTone(0)
   expect(quickReactions(null)).toEqual(places)
   await forgetQuickReactions()
   expect(quickReactions(null)).toEqual(DEFAULTS)

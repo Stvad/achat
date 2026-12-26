@@ -1,10 +1,12 @@
+import {hasTone, savedSkinTone, withTone} from './skinTone'
+
 /** Until enough others have been used. */
 export const DEFAULTS = ['👍', '❤️', '😂', '😮', '😢', '🙏']
 
 const KEY = 'achat.quick-reactions'
 
-/** The same emoji comes with and without the mark that asks for its coloured form. */
-export const bare = (emoji: string) => emoji.replace(/[\ufe0e\ufe0f]/g, '')
+/** The same emoji comes with and without the mark that asks for its coloured form, and in several skin tones. */
+export const bare = (emoji: string) => withTone(emoji, 0).replace(/[\ufe0e\ufe0f]/g, '')
 
 /** Other apps also save words and addresses of pictures. A part of an emoji can be invisible. */
 const isEmoji = (key: unknown): key is string =>
@@ -17,8 +19,9 @@ const isEmoji = (key: unknown): key is string =>
 export const place = (before: readonly string[], recent: readonly string[]): string[] => {
   const used = recent.filter(isEmoji)
   const wanted = new Set([...new Set([...used, ...DEFAULTS].map(bare))].slice(0, DEFAULTS.length))
-  // The last one wins: ours, which look right everywhere, then the form used last.
-  const forms = new Map([...used.toReversed(), ...DEFAULTS].map(emoji => [bare(emoji), emoji]))
+  const last = new Map(used.toReversed().map(emoji => [bare(emoji), emoji]))
+  // Ours look right everywhere, but have no tone.
+  const forms = new Map([...last, ...DEFAULTS.filter(emoji => !hasTone(last.get(bare(emoji)) ?? '')).map(emoji => [bare(emoji), emoji] as const)])
   const places = before.map(bare)
   const coming = [...wanted].filter(emoji => !places.includes(emoji))
   return places.map(emoji => forms.get(wanted.has(emoji) ? emoji : coming.shift()!)!)
@@ -32,8 +35,7 @@ const load = (): readonly string[] => {
   return DEFAULTS
 }
 
-/** `recent` is null while it isn't known, for example offline. Then nothing moves. */
-export const quickReactions = (recent: readonly string[] | null): readonly string[] => {
+const placed = (recent: readonly string[] | null): readonly string[] => {
   const before = load()
   if (!recent) return before
   const now = place(before, recent)
@@ -43,6 +45,12 @@ export const quickReactions = (recent: readonly string[] | null): readonly strin
     console.warn('The places of the quick reactions weren’t saved', error)
   }
   return now
+}
+
+/** `recent` is null while it isn't known, for example offline. Then nothing moves. */
+export const quickReactions = (recent: readonly string[] | null): readonly string[] => {
+  const tone = savedSkinTone()
+  return placed(recent).map(emoji => withTone(emoji, tone))
 }
 
 export const forgetQuickReactions = async (): Promise<void> => localStorage.removeItem(KEY)
