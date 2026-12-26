@@ -12,7 +12,7 @@ import {sha256} from './hash'
 import {fields, type Fields, type MatrixEvent} from './matrix'
 import type {Proposal} from './proposals'
 import {repair} from './repair'
-import {describe, linkTo, READY, readAndMerge, wordsOf, type Outcome} from './report'
+import {describe, linkTo, readAndMerge, wordsOf, type Outcome} from './report'
 import type {Run} from './runs'
 import {mayApprove, REPOSITORY} from './settings'
 import {isListening} from './talk'
@@ -275,7 +275,7 @@ const whatInstead = async ({settings, runs, proposals, mergePage}: Desk, message
   if (state === 'merged') return (mergedAt ?? 0) < sentAt ? 'It’s merged already.' : null
   if (state === 'closed') return 'Its pull request was closed without merging, so there’s nothing to merge.'
   if (reported?.endsWith('-passed'))
-    return latest ? `Please put it on the latest message about this one: https://matrix.to/#/${settings.room}/${latest}` : `Please put it on the latest message in this thread that begins with “${READY}”.`
+    return latest ? `Please put it on the latest message about this one: https://matrix.to/#/${settings.room}/${latest}` : 'Please put it on the latest message in this thread that asks for a ✅.'
   if (reported?.endsWith('-look')) {
     const problem = proposal.found && (JSON.parse(proposal.found) as Found).change.problem
     return `A ✅ can’t merge it. ${problem || readAndMerge(mergePage && proposal.found && `${mergePage}${proposal.number}`)}\n${linkTo(proposal.number)}`
@@ -306,7 +306,7 @@ export const approve = async (desk: Desk, reaction: MatrixEvent, target: string)
     await mergeIfApproved(desk, reaction.sender, message, result as Result, reply)
   } catch (error) {
     // The homeserver pushes it again, and at last `pushed` says that it didn't work.
-    await reply('I can’t merge it yet, because something I need isn’t ready. I’ll keep trying for five minutes.', 'approval-later').catch(() => {})
+    await reply('I’ve seen your ✅, but something I need isn’t ready. I’ll keep trying for five minutes.', 'approval-later').catch(() => {})
     throw error
   }
 }

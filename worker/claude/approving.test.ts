@@ -91,7 +91,7 @@ describe('an approval of something that can’t be approved', () => {
   it('of any other message in the thread is shown the right one', async () => {
     const first = world.sent[0].id
     await ready()
-    expect(await answerTo(ADMIN, first)).toMatchObject({said: [expect.stringContaining('begins with “The pull request is ready”')]})
+    expect(await answerTo(ADMIN, first)).toMatchObject({said: [expect.stringContaining('latest message in this thread that asks for a ✅')]})
     expect(world.merges).toEqual([])
   })
 

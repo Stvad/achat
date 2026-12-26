@@ -247,7 +247,7 @@ describe('what Claude says about it', () => {
   }
 
   it('is where the button is, for all that it can merge', async () => {
-    expect((await finishWith(SERVER)).body).toContain('The owner has to read it, and can merge it with a passkey: https://merge.example/12\n')
+    expect((await finishWith(SERVER)).body).toMatch(/The owner has to read it, and can merge it with a passkey: https:\/\/merge\.example\/12$/)
     await world.react(OWNER, world.last().id)
     expect(world.last().body).toContain('https://merge.example/12\n')
   })

@@ -10,9 +10,6 @@ const MAX_SECTION = 1200
 /** `look`: the checks passed, but that says too little for a ✅ in the chat to be enough. */
 export type Outcome = 'passed' | 'look' | 'failed' | 'conflict'
 
-/** How every message begins that a ✅ may be put on. */
-export const READY = 'The pull request is ready'
-
 export const linkTo = (number: number) => `https://github.com/${REPOSITORY}/pull/${number}`
 
 const sum = ({files}: Changes, key: 'added' | 'removed') => files.reduce((total, file) => total + file[key], 0)
@@ -53,25 +50,24 @@ const sessionOf = ({body}: Pull, run: Run | null): string | null =>
 export const readAndMerge = (button: string | null | undefined): string =>
   button ? `The owner has to read it, and can merge it with a passkey: ${button}` : 'Somebody has to read it and merge it from the owner’s computer.'
 
-/** What happened comes first, then what the change is, and at the end what to do about it and why. Only quoted
- *  lines are the pull request's words, wherever they stand. `next`: what to do about one that can't go in, if
- *  we know better than to ask its session. `button`: where the owner can merge it with a passkey, if there. */
+/** Only quoted lines are the pull request's words, wherever they stand. `next`: what to do about one that
+ *  can't go in, if we know better than to ask its session. `button`: where the owner can merge it with a
+ *  passkey, if there. */
 export const describe = (pull: Pull, run: Run | null, changes: Changes | null, outcome: Outcome, reasons: string[], {next, button}: {next?: string; button?: string | null} = {}): string => {
   const session = sessionOf(pull, run)
   const ask = (what: string, otherwise: string) => next ?? (session ? `Open the session (${session}) and ask ${what}.` : `Whoever made it has to ${otherwise}.`)
   const link = linkTo(pull.number)
-  if (outcome === 'failed' || outcome === 'conflict') return [
+  if (outcome === 'failed' || outcome === 'conflict') {
+    const [why, whatNow] = outcome === 'failed' ? ['its checks failed', ask('for a fix', 'fix it')]
+      : ['it doesn’t fit with other changes made since', ask('to bring it up to date', 'bring it up to date')]
     // Nobody can approve it, so its title is enough to know which one it is.
-    `The pull request can’t go in: ${outcome === 'failed' ? 'its checks failed' : 'it doesn’t fit with other changes made since'}.\n${quote(titleOf(pull))}`,
-    outcome === 'failed' ? ask('for a fix', 'fix it') : ask('to bring it up to date', 'bring it up to date'),
-    link,
-  ].join('\n\n')
-
+    return [`The pull request can’t go in: ${why}.\n${quote(titleOf(pull))}`, whatNow, link].join('\n\n')
+  }
   const size = !changes ? '' : changes.complete ? `${changes.count} ${changes.count === 1 ? 'file' : 'files'}, +${sum(changes, 'added')} −${sum(changes, 'removed')} lines.\n` : '300 files or more.\n'
   const [headline, whatNow] =
     outcome === 'look' && changes?.complete && !changes.isOnPage ? ['The pull request can’t be approved yet.', `The checks passed, but merging it changes something that its page on GitHub may not show, so nobody can approve it like this. ${ask('to merge the newest main branch into it', 'merge the newest main branch into it')}`]
-      : outcome === 'look' ? [`${READY} for review.`, `The checks passed, but a ✅ here can’t merge it. ${readAndMerge(button)}\nThat’s because it changes how it’s deployed or what others’ code it runs, files I have no rule for, or too many to list.`]
-      : reasons.length ? [`${READY} for review.`, `The checks passed. It waits for ${changes && approverOf(changes) === 'owner' ? 'the owner' : 'an admin'} to put a ✅ on this message, because ${reasons.join(', and because ')}.${button ? ` Or the owner merges it with a passkey: ${button}` : ''}`]
-      : [`${READY}. It merges by itself.`, 'The checks passed. It needs no ✅, because the owner asked for it and it changes nothing that needs a second look.']
+      : outcome === 'look' ? ['The pull request is ready for review.', `The checks passed, but a ✅ here can’t merge it, because it changes how it’s deployed or what others’ code it runs, files I have no rule for, or too many to list. ${readAndMerge(button)}`]
+      : reasons.length ? ['The pull request is ready for review.', `The checks passed. It waits for ${changes && approverOf(changes) === 'owner' ? 'the owner' : 'an admin'} to put a ✅ on this message, because ${reasons.join(', and because ')}.${button ? ` Or the owner merges it with a passkey: ${button}` : ''}`]
+      : ['The pull request is ready. It merges by itself.', 'The checks passed. It needs no ✅, because the owner asked for it and it changes nothing that needs a second look.']
   return [`${headline} It says:\n${shownWordsOf(pull)}`, `${size}${link}`, whatNow].join('\n\n')
 }
