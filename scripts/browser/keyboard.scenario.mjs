@@ -15,24 +15,15 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   const anchor = await roomNamed('Anchor') // the last one is the first in the list
 
   const page = await (await context.browser().newContext({viewport: {width: 1280, height: 800}})).newPage()
-  page.on('console', message => { if (message.text().startsWith("ORDER")) console.log(`[webkit] ${message.text()}`) })
-  await page.addInitScript(() => {
-    let last = ''
-    const look = () => {
-      const now = [...document.querySelectorAll('nav .rooms > li')].map(li => `${li.querySelector('.room-name')?.textContent}@${li.querySelector('time')?.textContent}:${li.querySelector('.preview')?.textContent}`).join(' | ')
-      if (now !== last) console.log(`ORDER ${Math.round(performance.now())} ${location.hash.slice(0, 12)} ${last = now}`)
-      requestAnimationFrame(look)
-    }
-    look()
-    addEventListener('keydown', event => console.log(`ORDER ${Math.round(performance.now())} key ${event.key}`), true)
-  })
   await page.goto(app)
   await page.getByLabel('Server').fill(gate.url)
   await page.getByRole('button', {name: 'Continue'}).click()
   await page.getByLabel('Username').fill(me)
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', {name: 'Sign in'}).click()
-  await until('the rooms in their order', async () => (await page.locator('.room-name').allTextContents()).slice(0, 3).join() === 'Anchor,Boat,Canoe')
+  // Just after signing in, the list has the rooms before it knows their last messages, and so their order.
+  await until('the rooms in their order', async () => (await page.locator('.rooms .preview').allTextContents()).slice(0, 3).join() === 'welcome to Anchor,welcome to Boat,welcome to Canoe'
+    && !(await page.locator('.rooms time').allTextContents()).includes(''))
 
   const mod = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform)) ? 'Meta' : 'Control'
   const {keyboard} = page
