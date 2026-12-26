@@ -29,6 +29,9 @@ export const failing: fc.Arbitrary<Failing> = fc.record({after: fc.nat(14), coun
 /** Which of the open requests is answered next: any, or often the latest, so that one call gets far while the others wait. */
 export const order = (constraints: fc.ArrayConstraints) => fc.array(fc.oneof({weight: 3, arbitrary: fc.constant(-1)}, {weight: 2, arbitrary: fc.nat(9)}), {...constraints, size: 'max'})
 
+/** One call gets some steps ahead, and then another is all through before it goes on. */
+export const overtaking = fc.tuple(fc.nat(9), fc.nat(16), fc.nat(9)).map(([first, steps, second]) => [first, ...Array<number>(steps).fill(-1), second, ...Array<number>(60).fill(-1)])
+
 export const createOverlap = (world: World) => {
   const {later, answer, answerAll} = createAnswers()
   vi.stubGlobal('crypto', {subtle: instantCrypto, randomUUID, getRandomValues})

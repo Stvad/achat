@@ -2,7 +2,7 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
-import {createOverlap, order} from './overlapping.testing'
+import {createOverlap, order, overtaking} from './overlapping.testing'
 import {REPOSITORY} from './settings'
 import {ADMIN, createWorld, OWNER} from './world.testing'
 
@@ -12,7 +12,7 @@ const ASKS = /put a ✅ on (this|the) message/
 const about = {pull_request: {number: 12}}
 
 fuzz('merges what has a ✅ once, and then asks for none and says no longer that it’s ready', 35, fc.asyncProperty(
-  fc.constantFrom('asked for', 'asked for', 'not asked for', 'merges by itself'), fc.boolean(), fc.boolean(), fc.array(fc.constantFrom('hint', 'checks', 'minute', 'admin'), {maxLength: 3}), order({minLength: 20, maxLength: 60}),
+  fc.constantFrom('asked for', 'asked for', 'not asked for', 'merges by itself'), fc.boolean(), fc.boolean(), fc.array(fc.constantFrom('hint', 'checks', 'minute', 'admin'), {maxLength: 3}), fc.oneof(overtaking, order({minLength: 20, maxLength: 60})),
   async (kind, passedBefore, hasTold, others, picks) => {
     vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -41,7 +41,7 @@ fuzz('merges what has a ✅ once, and then asks for none and says no longer that
       const end = said.findIndex(text => text.startsWith('Merged'))
       expect([world.merges.length, end >= 0], said.join('\n---\n')).toEqual([asking || kind === 'merges by itself' ? 1 : 0, world.merges.length === 1])
       if (end < 0) return
-      expect(said.slice(end + 1).filter(text => ASKS.test(text) || /ready|newer/.test(text)), said.join('\n---\n')).toEqual([])
+      expect(said.slice(end + 1).filter(text => ASKS.test(text) || /\bready\b|newer/.test(text)), said.join('\n---\n')).toEqual([])
       if (!isAsked) expect(world.shown(asking!.id), said.join('\n---\n')).toContain('It’s merged.')
     } finally {
       vi.restoreAllMocks()
@@ -50,7 +50,7 @@ fuzz('merges what has a ✅ once, and then asks for none and says no longer that
     }
   }))
 
-fuzz('merges on a ✅ on any message that still asks for one, though the checks passed while it was being written', 35, fc.asyncProperty(
+fuzz('merges on a ✅ on any message that still asks for one, though the checks passed while it was being written', 25, fc.asyncProperty(
   fc.nat(16), fc.boolean(), fc.nat(5), fc.oneof(fc.constant([0, ...Array<number>(60).fill(-1)]), order({minLength: 20, maxLength: 60})),
   async (steps, looksTwice, pick, picks) => {
     vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})

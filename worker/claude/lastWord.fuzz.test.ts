@@ -20,13 +20,14 @@ const step = fc.record({
   looks: fc.constantFrom(0, 1, 1, 1, 1, 2), pick: fc.nat(5), minutes: fc.constantFrom(1, 1, 30, 200), picks: order({maxLength: 12}), trouble: fc.oneof({weight: 3, arbitrary: fc.constant(undefined)}, {weight: 1, arbitrary: refused}),
 })
 
-fuzz('says last how it is, and merges on a ✅ on the message that asks for one', 40, fc.asyncProperty(fc.constantFrom(true, true, false), fc.array(step, {minLength: 1, maxLength: 9}), mostly, async (isAsked, steps, endsWell) => {
+fuzz('says last how it is, and merges on a ✅ on the message that asks for one', 40, fc.asyncProperty(fc.constantFrom(true, true, false), fc.array(step, {minLength: 1, maxLength: 9}), mostly, fc.boolean(), async (isAsked, steps, endsWell, passesAtOnce) => {
   vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const world = createWorld()
   const {run} = createOverlap(world)
   try {
     if (isAsked) await world.write(OWNER, '@Claude show the weekday')
+    if (passesAtOnce) world.checks = 'success'
     await world.openPull(isAsked ? {} : {head: {ref: 'claude/other', sha: 'sha-0', repo: {full_name: 'Stvad/achat'}}})
     const [plain] = world.files
     world.files = [{...plain, patch: '+0'}]
