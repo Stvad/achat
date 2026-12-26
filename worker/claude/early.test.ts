@@ -602,7 +602,10 @@ it('says what it should in the end, though it was cut off before it could', asyn
   const id = await offered()
   // Nothing after this in the same call gets through either, as when the Worker is stopped.
   let isCut = false
-  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (isCut ||= String(init?.body).includes('m.replace')) ? Promise.reject(new Error('stopped')) : world.fakeFetch(url, init))
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    isCut ||= String(init?.body).includes('m.replace')
+    return isCut ? Promise.reject(new Error('stopped')) : world.fakeFetch(url, init)
+  })
   await world.finishChecks('success')
   vi.stubGlobal('fetch', world.fakeFetch)
   world.rows('UPDATE claude_proposals SET look_at = NULL RETURNING *')
