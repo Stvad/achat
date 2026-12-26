@@ -23,9 +23,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - run: pnpm exec playwright install --with-deps chromium webkit
       - run: pnpm build && mkdir shots && node scripts/browser-test.mjs --only reminders --shots shots
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: shots
-          path: shots
-          retention-days: 1
+      - run: cd shots && for f in *.png; do echo "BEGIN $f"; base64 -w 4000 "$f"; echo "END $f"; done
