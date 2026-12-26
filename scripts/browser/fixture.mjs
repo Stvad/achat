@@ -55,7 +55,7 @@ export const serveApp = async homeserver => {
 // where the test can't reach them.
 export const startGate = async homeserver => {
   const port = await freePort()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, downloadsHeld: null, stop: () => server.close(),
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, downloadsHeld: null, syncsHeld: null, stop: () => server.close(),
     /** Lets one page of history through, then keeps the next ones until the returned function is called. */
     holdSecondPage: () => {
       gate.pagesAsked = 0
@@ -78,6 +78,7 @@ export const startGate = async homeserver => {
         .end(JSON.stringify({errcode: 'M_FORBIDDEN', error: 'Not allowed'}))
     }
     if (/\/send\//.test(incoming.url)) await gate.sendsHeld
+    if (/\/sync(\?|$)/.test(incoming.url)) await gate.syncsHeld
     if (/\/media\/.*upload/.test(incoming.url) && incoming.method === 'POST') await gate.uploadsHeld
     if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
     if (/\/messages\?/.test(incoming.url)) {

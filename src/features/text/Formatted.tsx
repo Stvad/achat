@@ -3,13 +3,25 @@ import {useChat} from '@/app/context'
 import type {Mention} from '@/chat/api'
 import './text.css'
 
-/** How to show words that aren't code or part of a link. */
-export type DrawWords = (text: string) => ReactNode
-const asTheyAre: DrawWords = text => text
+/** A stretch of a text that leads somewhere. */
+export interface Found {
+  start: number
+  end: number
+  url: URL
+}
+/** Finds what becomes a link in words that aren't code or part of a link. In order, and not overlapping. */
+export type FindLinks = (text: string) => readonly Found[]
+const NONE: FindLinks = () => []
+
+/** The part of a link that is in one piece of text. Formatting can cut a link into several. */
+interface Part extends Found {
+  words: string
+  isLast: boolean
+}
 
 interface Look {
   me: string
-  words: DrawWords
+  links: ReadonlyMap<Node, readonly Part[]>
 }
 
 // Senders write this HTML. It's read as data and rebuilt from the elements below, never inserted:
@@ -80,16 +92,61 @@ const misleads = (words: string, {protocol, hostname}: URL) => {
 }
 
 /** `words` are what the reader sees of it. If they name another address, it says where it really goes. */
-export const Link = ({url, words, children}: {url: URL; words: string; children: ReactNode}) =>
-  <><a href={url.href} title={url.href} target="_blank" rel="noreferrer noopener">{children}</a>{misleads(words, url) && ` (${url.hostname})`}</>
+const Link = ({url, words, isLast = true, children}: {url: URL; words: string; isLast?: boolean; children: ReactNode}) =>
+  <><a href={url.href} title={url.href} target="_blank" rel="noreferrer noopener">{children}</a>{isLast && misleads(words, url) && ` (${url.hostname})`}</>
+
+const LINE = new Set(['blockquote', 'br', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'li', 'ol', 'p', 'pre', 'table', 'td', 'th', 'tr', 'ul'])
+/** Stands for code or a link beside words. It's no letter, so nothing before it counts as the start of a line. */
+const SOMETHING = '\uFFFC'
+
+/** The texts that a reader sees as one, whatever formatting is in them, each with the nodes it comes from. */
+const linesOf = (body: Node) => {
+  const lines: {text: string; nodes: {node: Node; start: number}[]}[] = [{text: '', nodes: []}]
+  const add = (node: Node) => {
+    const line = lines.at(-1)!
+    if (node.nodeType === Node.TEXT_NODE) {
+      line.nodes.push({node, start: line.text.length})
+      line.text += node.textContent ?? ''
+    }
+    if (!(node instanceof Element)) return
+    if (['a', 'code'].includes(node.localName)) line.text += SOMETHING
+    else if (!LINE.has(node.localName)) node.childNodes.forEach(add)
+    else {
+      lines.push({text: '', nodes: []})
+      if (node.localName !== 'pre') node.childNodes.forEach(add)
+      lines.push({text: '', nodes: []})
+    }
+  }
+  body.childNodes.forEach(add)
+  return lines
+}
+
+const linksIn = (body: Node, find: FindLinks): Look['links'] => {
+  const parts = new Map<Node, Part[]>()
+  for (const {text, nodes} of linesOf(body)) {
+    if (!nodes.length) continue
+    const found = find(text)
+    for (const {node, start} of nodes) {
+      const end = start + (node.textContent ?? '').length
+      parts.set(node, found.filter(link => link.start < end && link.end > start).map(link => ({
+        url: link.url, words: text.slice(link.start, link.end), isLast: link.end <= end,
+        start: Math.max(link.start, start) - start, end: Math.min(link.end, end) - start,
+      })))
+    }
+  }
+  return parts
+}
+
+const drawText = (text: string, parts: readonly Part[]): ReactNode => {
+  if (!parts.length) return text
+  const drawn = parts.flatMap(({start, end, ...link}, i) => [text.slice(parts[i - 1]?.end ?? 0, start), <Link key={start} {...link}>{text.slice(start, end)}</Link>])
+  return [...drawn, text.slice(parts.at(-1)!.end)]
+}
 
 const drawAll = (parent: Node, look: Look, depth: number): ReactNode[] => [...parent.childNodes].map((node, i) => <Fragment key={i}>{draw(node, look, depth + 1)}</Fragment>)
 
 const draw = (node: Node, look: Look, depth: number): ReactNode => {
-  if (node.nodeType === Node.TEXT_NODE) {
-    const text = node.textContent ?? ''
-    return node.parentElement?.closest('a, code, pre') ? text : look.words(text)
-  }
+  if (node.nodeType === Node.TEXT_NODE) return drawText(node.textContent ?? '', look.links.get(node) ?? [])
   if (depth > DEEPEST) return node.textContent
   if (!(node instanceof Element)) return null
   const tag = node.localName
@@ -117,10 +174,17 @@ const draw = (node: Node, look: Look, depth: number): ReactNode => {
 }
 
 /** Text with formatting, from HTML that a sender wrote. */
-export const Formatted = ({html, words = asTheyAre}: {html: string; words?: DrawWords}) => {
+export const Formatted = ({html, find = NONE}: {html: string; find?: FindLinks}) => {
   const {people: {me}} = useChat()
-  return useMemo(() => drawAll(parse(html), {me, words}, 0), [html, me, words])
+  return useMemo(() => {
+    const body = parse(html)
+    return drawAll(body, {me, links: linksIn(body, find)}, 0)
+  }, [html, me, find])
 }
+
+/** The same for text without any. */
+export const Plain = ({text, find}: {text: string; find: FindLinks}) =>
+  useMemo(() => drawText(text, find(text).map(link => ({...link, words: text.slice(link.start, link.end), isLast: true}))), [text, find])
 
 /** Who a message's text mentions, by the words that stand for them, so editing it can keep that. */
 export const mentionsOf = (html: string): Mention[] =>

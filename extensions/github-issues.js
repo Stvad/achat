@@ -5,9 +5,9 @@
 
 const ADDRESS = 'https://github.com/Stvad/achat/issues/' // GitHub sends numbers of pull requests on to those
 
-// A number after #, on its own: not in a word, an address, a decimal or a date. GitHub counts from 1.
+// A number after #, on its own: not in a word, an address or a decimal. GitHub counts from 1.
 // What comes before is a list of what may, because an address can end in nearly anything.
-const NUMBER = /(?<=^|[\s([{<"'“”‘’«»,;:…*_~—–-])#([1-9]\d{0,6})(?![\p{L}\p{N}_]|[.,:/#-]\d)/gu
+const NUMBER = /(?<=^|[\s([{<>|+"'“”„‘’‚«»‹›（「、。，,;:…*_~—–-]|#\d{1,7}\/)#([1-9]\d{0,6})(?![\p{L}\p{N}_]|[.,:/#-]\d)/gu
 
 export default ({textLinksFacet}) => textLinksFacet.of({
   id: 'github-issues',

@@ -14,11 +14,33 @@ const MOST_BYTES = 45_000
 const NONE: readonly RoomExtension[] = []
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
 
-/** Matrix can't delete state, so one that was removed names no message. */
-const toExtension = (raw: unknown): RoomExtension[] => {
-  const {state_key: id, sender, content} = (raw ?? {}) as Record<string, unknown>
+interface Pointer {
+  /** The state event itself. The room can go back to an earlier version, and then only this is different. */
+  stateId: unknown
+  /** Null when it was removed: Matrix can't delete state, so that one names no message. */
+  extension: RoomExtension | null
+}
+
+const toPointers = (state: readonly unknown[]): Map<string, Pointer> => new Map(state.flatMap(raw => {
+  const {type, event_id: stateId, state_key: id, sender, content} = (raw ?? {}) as Record<string, unknown>
+  if (type !== POINTER || !isText(id)) return []
   const eventId = (content as {event?: unknown} | null | undefined)?.event
-  return isText(id) && isText(sender) && isText(eventId) ? [{id, eventId, addedBy: sender}] : []
+  return [[id, {stateId, extension: isText(sender) && isText(eventId) ? {id, eventId, addedBy: sender} : null}] as const]
+}))
+
+interface Carried {
+  pointers: ReadonlyMap<string, Pointer>
+  /** The same as `pointers`, for showing. */
+  list: readonly RoomExtension[]
+  /** What the engine answered last. After a gap in syncing it goes on giving what it had, so only something else is news. */
+  answers: ReadonlyMap<string, string>
+  /** Whether a change may have been missed. */
+  stale: boolean
+  /** Asking the server failed, so that waits until something is heard of again. */
+  resting: boolean
+  /** Counts reads, so that a slow one can't undo what a later one found. */
+  asked: number
+  shown: number
 }
 
 /** How long to wait for the engine to hear of a change made here. */
@@ -34,21 +56,52 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
   const people = createPeople(core)
   const waiting = new Set<() => void>()
   /** Those of the rooms that were opened. */
-  const known = new Map<string, {list: readonly RoomExtension[]; asked: number; answered: number}>()
-
-  const refresh = async (roomId: string) => {
-    const entry = known.get(roomId) ?? {list: NONE, asked: 0, answered: 0}
-    known.set(roomId, entry)
-    const mine = ++entry.asked
-    const found = (await room_state.eventsRaw({room_id: roomId, event_type: POINTER})).flatMap(toExtension).sort((a, b) => (a.id < b.id ? -1 : 1))
-    if (mine < entry.answered) return
-    entry.answered = mine
-    queueMicrotask(() => waiting.forEach(check => check()))
-    if (JSON.stringify(found) === JSON.stringify(entry.list)) return
-    entry.list = found
-    void changed()
+  const known = new Map<string, Carried>()
+  const carriedIn = (roomId: string) => {
+    const carried = known.get(roomId) ?? {pointers: new Map(), list: NONE, answers: new Map(), stale: false, resting: false, asked: 0, shown: 0}
+    known.set(roomId, carried)
+    return carried
   }
-  const refreshQuietly = (roomId: string) => void refresh(roomId).catch(error => console.warn('A room’s extensions couldn’t be read', error))
+
+  const show = (carried: Carried, nth: number, pointers: Carried['pointers']) => {
+    carried.shown = nth
+    carried.pointers = pointers
+    const list = [...pointers.values()].flatMap(({extension}) => extension ?? []).sort((a, b) => (a.id < b.id ? -1 : 1))
+    if (JSON.stringify(list) !== JSON.stringify(carried.list)) {
+      carried.list = list
+      void changed()
+    }
+    waiting.forEach(check => check())
+  }
+  const read = async (roomId: string) => {
+    const carried = carriedIn(roomId)
+    const nth = ++carried.asked
+    const found = toPointers(await room_state.eventsRaw({room_id: roomId, event_type: POINTER}))
+    if (nth < carried.shown) return
+    const news = [...found].filter(([id, pointer]) => carried.answers.get(id) !== JSON.stringify(pointer))
+    carried.answers = new Map([...found].map(([id, pointer]) => [id, JSON.stringify(pointer)]))
+    if (news.length) show(carried, nth, new Map([...carried.pointers, ...news]))
+  }
+  /** Asks the server for all of the room's state, so only after a gap. Nothing smaller gets past what the engine has. */
+  const readAgain = async (roomId: string) => {
+    const carried = carriedIn(roomId)
+    carried.stale = false
+    const nth = ++carried.asked
+    try {
+      const pointers = toPointers(await room_state.fullState({room_id: roomId}))
+      if (nth >= carried.shown) return show(carried, nth, pointers)
+      carried.stale = true // something newer came meanwhile, but not necessarily all of it
+      void changed()
+    } catch (error) {
+      carried.stale = carried.resting = true
+      throw error
+    }
+  }
+  const unread = (error: unknown) => console.warn('A room’s extensions couldn’t be read', error)
+  const refresh = (roomId: string) => {
+    carriedIn(roomId).resting = false
+    void read(roomId).catch(unread)
+  }
 
   /** The engine has no event for this kind of state. An open conversation shows it, and the list of rooms tells of
    *  most other changes. What neither tells of is read when the room opens. */
@@ -56,15 +109,32 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     if (event.type === 'timeline_diff') return hasPointer(event.diffs) ? known.keys() : []
     return event.type === 'room_list_diff' ? inDiffs<RoomListItemView>(event.diffs).map(({room_id}) => room_id) : []
   }
+  /** When more happened than one sync brings, a conversation starts over, and nobody says what state was left out. */
+  const isGap = (event: CoreEvent) => event.type === 'timeline_diff' && event.diffs.some(({op}) => op === 'clear' || op === 'reset')
+  let connected = true
+  const isBack = (event: CoreEvent) => {
+    if (event.type !== 'sync_status') return false
+    const wasGone = !connected
+    connected = event.state === 'live'
+    return connected && wasGone
+  }
   onDispose(engine.onEvent(event => {
-    for (const roomId of new Set(toldOf(event))) if (known.has(roomId)) refreshQuietly(roomId)
+    for (const roomId of new Set(toldOf(event))) if (known.has(roomId)) refresh(roomId)
+    const [gap, back] = [isGap(event), isBack(event)]
+    if (!known.size || !(gap || back)) return
+    for (const carried of known.values()) {
+      // Conversations that aren't open have no gap to tell of. It matters most that an old version stops.
+      if (gap || carried.list.length) carried.stale = true
+      carried.resting = false
+    }
+    void changed() // so that the room on the screen asks again
   }))
 
   const needed = async (roomId: string) => {
     const {events, state_default} = await members.powerLevels({room_id: roomId})
     return events[POINTER] ?? state_default
   }
-  /** Null takes it away. Resolves once the engine knows, or the old version would still be offered here. */
+  /** Null takes it away. Resolves once that shows, or the old version would still be offered here. */
   const point = async (roomId: string, id: string, event: string | null) => {
     await room_state.sendEvent({room_id: roomId, event_type: POINTER, state_key: id, content: event ? {event} : {}})
     const arrived = () => (known.get(roomId)?.list.find(extension => extension.id === id)?.eventId ?? null) === event
@@ -77,13 +147,19 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       const check = () => { if (arrived()) end() }
       const limit = setTimeout(end, ARRIVES_MS)
       waiting.add(check)
-      refreshQuietly(roomId)
+      refresh(roomId)
+      check()
     })
+    await changed()
   }
 
   return {
-    list: roomId => known.get(roomId)?.list ?? NONE,
-    refresh: refreshQuietly,
+    list: roomId => {
+      const carried = known.get(roomId)
+      if (carried?.stale && !carried.resting) void readAgain(roomId).catch(unread)
+      return carried?.list ?? NONE
+    },
+    refresh,
     load: async (roomId, {eventId, addedBy}) => {
       const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: true})
       const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {source?: unknown} | undefined>}

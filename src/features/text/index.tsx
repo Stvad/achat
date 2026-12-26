@@ -1,11 +1,11 @@
 import {messageExtrasFacet, messageRenderersFacet} from '@/app/extensionPoints'
 import type {Message} from '@/chat/api'
-import {Formatted} from './Formatted'
+import {Formatted, Plain} from './Formatted'
 import {useTextLinks} from './textLinks'
 
 const Words = ({message: {roomId, content}, plain}: {message: Message; plain: string}) => {
-  const words = useTextLinks(roomId)
-  return typeof content.html === 'string' ? <Formatted html={content.html} words={words} /> : <span className="as-typed">{words(plain)}</span>
+  const find = useTextLinks(roomId)
+  return typeof content.html === 'string' ? <Formatted html={content.html} find={find} /> : <span className="as-typed"><Plain text={plain} find={find} /></span>
 }
 
 const Text = ({message, message: {kind, body, senderName, content}}: {message: Message}) => (

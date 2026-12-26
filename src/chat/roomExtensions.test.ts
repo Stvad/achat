@@ -1,4 +1,4 @@
-import {expect, it, vi} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createRoomExtensions} from './roomExtensions'
@@ -28,7 +28,7 @@ const start = ({over = {}, level = 50, needed = {}, encrypted = false, event = {
   const changed = vi.fn(async () => {})
   const core = {engine, changed, userId: '@ann:x', rooms: () => [{room_id: ROOM, encrypted}], onDispose: () => {}} as unknown as ChatCore
   return {
-    extensions: createRoomExtensions(core), changed, eventsRaw, sendEvent, sendRawEvent,
+    extensions: createRoomExtensions(core), changed, emit, eventsRaw, sendEvent, sendRawEvent,
     others: (next: unknown[], room = ROOM) => {
       pointers = next
       emit({type: 'room_list_diff', diffs: [{op: 'set', index: 0, value: {room_id: room}}]})
@@ -56,9 +56,9 @@ it('reads once what a room carries, and follows what others change', async () =>
   await settle()
   expect(extensions.list(ROOM), 'the same until something changes').toBe(list)
   expect(changed).toHaveBeenCalledOnce()
-  others([{...pointer('a'), content: {}}])
+  others([{...pointer('a'), content: {}}, pointer('b', '$2')])
   await settle()
-  expect(extensions.list(ROOM), 'removed').toEqual([])
+  expect(extensions.list(ROOM).map(({id}) => id), 'one was removed').toEqual(['b'])
 })
 
 it.each([[null], [7], [{}], [{...pointer('a'), content: null}], [pointer('a', 5)], [pointer('a', '')], [pointer('')], [{...pointer('a'), sender: undefined}]])(
@@ -134,8 +134,107 @@ it('hears of a change from the open conversation alone', async () => {
   expect(extensions.list(ROOM)).toEqual([code])
 })
 
+describe('after a gap in syncing', () => {
+  const gap = {type: 'timeline_diff', diffs: [{op: 'clear'}]}
+  const asleep = async () => {
+    const fullState = vi.fn(async () => [pointer('a', '$new'), {type: 'm.room.topic', state_key: '', sender: '@ann:x', content: {}}] as unknown[])
+    const all = start({over: {fullState}})
+    all.others([pointer('a')])
+    all.extensions.refresh(ROOM)
+    await settle()
+    return {...all, fullState, events: () => all.extensions.list(ROOM).map(({eventId}) => eventId)}
+  }
+
+  it.each([['the conversation starts over', [gap]], ['it was offline', [{type: 'sync_status', state: 'offline'}, {type: 'sync_status', state: 'live'}]]])(
+    'asks the server once when %s, and then believes the engine only about what’s new', async (_, told) => {
+      const {events, emit, fullState, others} = await asleep()
+      expect(events()).toEqual(['$1'])
+      told.forEach(emit)
+      events()
+      events()
+      await settle()
+      expect(events()).toEqual(['$new'])
+      expect(fullState).toHaveBeenCalledOnce()
+      others([pointer('a')])
+      await settle()
+      expect(events(), 'the engine still has the old one').toEqual(['$new'])
+      others([pointer('a'), pointer('b', '$b')])
+      await settle()
+      expect(events(), 'and hears of another').toEqual(['$new', '$b'])
+      others([pointer('a', '$newest'), pointer('b', '$b')])
+      await settle()
+      expect(events()).toEqual(['$newest', '$b'])
+    })
+
+  it('sees that one was removed, and that the same one is back', async () => {
+    const {events, emit, fullState, others} = await asleep()
+    fullState.mockResolvedValue([{...pointer('a'), content: {}}])
+    emit(gap)
+    events()
+    await settle()
+    expect(events()).toEqual([])
+    others([{...pointer('a'), event_id: '$back'}])
+    await settle()
+    expect(events()).toEqual(['$1'])
+  })
+
+  it('isn’t kept from the server’s answer by a quicker look at the engine’s', async () => {
+    const {events, emit, fullState, others} = await asleep()
+    let answer: (state: unknown[]) => void = () => {}
+    fullState.mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
+    emit(gap)
+    events()
+    others([pointer('a')])
+    await settle()
+    answer([pointer('a', '$new')])
+    await settle()
+    expect(events()).toEqual(['$new'])
+  })
+
+  it('asks once more if something newer came before the answer', async () => {
+    const {events, emit, fullState, others} = await asleep()
+    let answer: (state: unknown[]) => void = () => {}
+    fullState.mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
+    emit(gap)
+    events()
+    others([pointer('a'), pointer('b', '$b')])
+    await settle()
+    fullState.mockResolvedValue([pointer('a', '$new'), pointer('b', '$b')])
+    answer([pointer('a', '$new')])
+    await settle()
+    events()
+    await settle()
+    expect(events()).toEqual(['$new', '$b'])
+    expect(fullState).toHaveBeenCalledTimes(2)
+  })
+
+  it('tries again after it failed, but not before something is heard of', async () => {
+    const {events, emit, fullState, others} = await asleep()
+    fullState.mockRejectedValueOnce(new Error('offline'))
+    emit(gap)
+    events()
+    await settle()
+    expect(events()).toEqual(['$1'])
+    await settle()
+    expect(fullState).toHaveBeenCalledOnce()
+    others([pointer('a')])
+    events()
+    await settle()
+    expect(events()).toEqual(['$new'])
+  })
+
+  it('doesn’t ask for a room without any only because it was offline', async () => {
+    const {extensions, emit, fullState} = await asleep()
+    extensions.refresh('!empty:x')
+    emit({type: 'sync_status', state: 'offline'})
+    emit({type: 'sync_status', state: 'live'})
+    extensions.list('!empty:x')
+    expect(fullState).not.toHaveBeenCalled()
+  })
+})
+
 it('is done adding only once the engine has it', async () => {
-  const {extensions, inConversation} = start({over: {sendEvent: async () => {}}})
+  const {extensions, changed, inConversation} = start({over: {sendEvent: async () => {}}})
   extensions.refresh(ROOM)
   let done = false
   const adding = extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a').then(() => { done = true })
@@ -143,7 +242,12 @@ it('is done adding only once the engine has it', async () => {
   inConversation([pointer('a', '$older')])
   await settle()
   expect(done).toBe(false)
+  let shown = () => {}
+  changed.mockImplementation(() => new Promise(resolve => { shown = resolve }))
   inConversation([pointer('a', '$sent-true')])
+  await settle()
+  expect(done, 'it doesn’t show yet').toBe(false)
+  shown()
   await adding
   expect(extensions.list(ROOM)).toEqual([{...code, eventId: '$sent-true'}])
 })

@@ -24,7 +24,7 @@ export interface TextLink {
 /** Makes links of something people write, such as #12 for an issue. Read with `useRoomFacet`. */
 export interface TextLinks {
   id: string
-  /** Where links go in a piece of a message's text. Never asked about code, or what's a link already. */
+  /** Where links go in a line of a message. Code and what's a link already are not in it: each is one U+FFFC. */
   find(text: string): readonly TextLink[]
 }
 export const textLinksFacet = listFacet<TextLinks>('text-links')

@@ -1,23 +1,23 @@
 import {renderToStaticMarkup} from 'react-dom/server'
 import {expect, it, vi} from 'vitest'
 import type {TextLinks} from '@/app/extensionPoints'
-import {Formatted} from './Formatted'
-import {linkWords} from './textLinks'
+import {Formatted, Plain} from './Formatted'
+import {linksFor} from './textLinks'
 
 vi.mock('@/app/context', () => ({useChat: () => ({people: {me: '@me:x.org'}})}))
 const matching = (pattern: RegExp, address: string): TextLinks => ({
   id: address, find: text => Array.from(text.matchAll(pattern), ({0: found, index}) => ({start: index, end: index + found.length, href: address + found.slice(1)})),
 })
 const LINKS = [matching(/#\d+/g, 'https://x.org/n/'), matching(/T\S+/g, 'https://x.org/t/')]
-const words = (text: string) => linkWords(text, LINKS)
+const finding = (links: readonly TextLinks[]) => (text: string) => linksFor(text, links)
 const link = (href: string, text: string) => `<a href="${href}" title="${href}" target="_blank" rel="noreferrer noopener">${text}</a>`
 const one = link('https://x.org/n/1', '#1')
-const shown = (text: string, links: readonly TextLinks[]) => renderToStaticMarkup(<>{linkWords(text, links)}</>)
+const shown = (text: string, links: readonly TextLinks[]) => renderToStaticMarkup(<Plain text={text} find={finding(links)} />)
 const giving = (...found: unknown[]): TextLinks[] => [{id: 'x', find: () => found as never}]
 
 it('links what each contribution finds, and keeps the rest', () => {
   expect(shown('a #1 b T2 c #1', LINKS)).toBe(`a ${one} b ${link('https://x.org/t/2', 'T2')} c ${one}`)
-  expect(words('nothing <b>here</b>')).toBe('nothing <b>here</b>')
+  expect(shown('nothing <b>here</b>', LINKS)).toBe('nothing &lt;b&gt;here&lt;/b&gt;')
 })
 
 it('gives words that two want to the one contributed last', () => {
@@ -54,8 +54,24 @@ it('keeps the text when finding fails', () => {
 it.each([
   ['<strong>#1</strong> &lt;i&gt;', `<strong>${one}</strong> &lt;i&gt;`],
   ['<ul><li>see #1</li></ul>', `<ul><li>see ${one}</li></ul>`],
+  ['<strong>#1</strong>2', `<strong>${link('https://x.org/n/12', '#1')}</strong>${link('https://x.org/n/12', '2')}`],
+  ['<p>#1</p><p>2</p>', `<p>${one}</p><p>2</p>`],
+  ['#1<br>2', `${one}<br/>2`],
+  ['<code>#</code>1 <code>x</code>#1', `<code>#</code>1 <code>x</code>${one}`],
   ['<code>#1</code>', '<code>#1</code>'],
   ['<pre><code>x <b>#1</b></code></pre>', '<pre><code>x <b>#1</b></code></pre>'],
   ['<a href="https://y.org/">see <b>#1</b></a>', '<a href="https://y.org/" title="https://y.org/" target="_blank" rel="noreferrer noopener">see <b>#1</b></a>'],
   ['<a href="https://matrix.to/#/@bob:x.org">Bob #1</a>', '<span class="mention" title="@bob:x.org">Bob #1</span>'],
-])('of %j makes %j', (html, drawn) => expect(renderToStaticMarkup(<Formatted html={html} words={words} />)).toBe(drawn))
+])('of %j makes %j', (html, drawn) => expect(renderToStaticMarkup(<Formatted html={html} find={finding(LINKS)} />)).toBe(drawn))
+
+it('shows an extension where code and links are, but not what’s in them', () => {
+  const asked: string[] = []
+  const find = (text: string) => { asked.push(text); return [] }
+  renderToStaticMarkup(<Formatted html={'<p>a <b>b</b><code>x</code> <a href="https://y.org/">y</a></p><pre>z</pre><ul><li>c</li></ul>'} find={find} />)
+  expect(asked).toEqual(['a b\uFFFC \uFFFC', 'c'])
+})
+
+it('says once where a link goes that formatting cuts in two', () => {
+  const find = finding(giving({start: 0, end: 5, href: HREF}))
+  expect(renderToStaticMarkup(<Formatted html="y.<b>org</b>" find={find} />)).toBe(`${link(HREF, 'y.')}<b>${link(HREF, 'org')} (x.org)</b>`)
+})

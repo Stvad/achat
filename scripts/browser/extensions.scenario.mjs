@@ -1,7 +1,7 @@
 // An extension that a room carries: one person adds it, the other is asked, and it acts only there.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {encryption, openRoom, PASSWORD, signOut, until} from './fixture.mjs'
+import {encryption, hold, openRoom, PASSWORD, signOut, until} from './fixture.mjs'
 
 const CODE = readFileSync('extensions/github-issues.js', 'utf8')
 const NEXT = CODE.replace('Stvad/achat/issues/\'', 'octocat/Hello-World/issues/\'')
@@ -107,6 +107,21 @@ export const run = async ({context, app, gate, alice, bob, signIn, unlock, step,
   await until('the new version', async () => (await links())[0] === '#12 https://github.com/octocat/Hello-World/issues/12')
   step('a changed version asks again, and the old one stops meanwhile')
 
+  // While the phone sleeps, more is said than one sync brings. The removal is in what's left out.
+  const type = 'dev.achat.room.extension'
+  const [{state_key: id, content}] = await bob.roomState(workshop).then(state => state.filter(event => event.type === type))
+  const wake = hold(gate, 'syncsHeld')
+  await bob.sendTextMessage(workshop, 'goodnight')
+  await bob.sendStateEvent(workshop, type, {}, id)
+  for (let i = 0; i < 40; i++) await bob.sendTextMessage(workshop, `dream #${i + 100}`)
+  wake()
+  const last = page.locator('.message', {hasText: 'dream #139'})
+  await last.waitFor()
+  await until('the extension to stop', async () => await last.getByRole('link').count() === 0)
+  await bob.sendStateEvent(workshop, type, content, id)
+  await last.getByRole('link', {name: '#139'}).waitFor()
+  step('one removed while the phone slept stops, and the same one is known when it’s back')
+
   await put('New version', HANGS)
   await ask('An extension of this conversation has changed').click()
   await panelOf(page).getByRole('button', {name: 'Turn on'}).click({noWaitAfter: true})
@@ -119,7 +134,7 @@ export const run = async ({context, app, gate, alice, bob, signIn, unlock, step,
   await taking.or(room).first().waitFor()
   if (await taking.count()) await taking.click()
   await room.click({timeout: 40_000}) // the page that hangs gets time to answer
-  await message().waitFor()
+  await page.locator('.message', {hasText: 'dream #139'}).waitFor()
   await openPanel(page)
   await panelOf(page).getByRole('status').getByText('achat got stuck').waitFor()
   await shot('stuck', page)
