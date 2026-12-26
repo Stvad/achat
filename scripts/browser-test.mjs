@@ -25,9 +25,10 @@ for (const method of ['log', 'debug', 'info', 'warn', 'trace']) {
 }
 
 const homeserver = await startHomeserver()
-const browsers = Object.fromEntries(await Promise.all(browserNames.map(async name => [name, await playwright[name].launch()])))
+// A browser for each scenario: when WebKit's storage fails, it fails for every page of that browser.
+const browsers = new Set()
 const stop = async () => {
-  await Promise.all(Object.values(browsers).map(browser => browser.close()))
+  await Promise.all([...browsers].map(browser => browser.close()))
   homeserver.stop()
 }
 setTimeout(() => {
@@ -37,7 +38,9 @@ setTimeout(() => {
 
 const attempt = async ({browserName, scenario}) => {
   const {run, prepare} = await import(`./browser/${scenario}.scenario.mjs`)
-  const world = await setUp({browser: browsers[browserName], browserName, scenario, homeserver: homeserver.url, shots,
+  const browser = await playwright[browserName].launch()
+  browsers.add(browser)
+  const world = await setUp({browser, browserName, scenario, homeserver: homeserver.url, shots,
     prepare: context => prepare?.(context, {browserName})})
   try {
     await run(world)
@@ -49,6 +52,8 @@ const attempt = async ({browserName, scenario}) => {
     return false
   } finally {
     await world.finish()
+    browsers.delete(browser)
+    await browser.close()
   }
 }
 
