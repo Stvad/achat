@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {Shared} from './shared'
+import {readShared, type Shared} from './shared'
 
 const link = 'https://maps.example/x'
 const formOf = (texts: Record<string, string>, ...files: File[]) => {
@@ -11,16 +11,17 @@ const formOf = (texts: Record<string, string>, ...files: File[]) => {
 const jpeg = new File(['x'], 'lake.jpg', {type: 'image/jpeg'})
 const kept = new Map<string, FormData>()
 
-// It keeps what it read for as long as the page is open.
-let {readShared, shared, subscribeToShared, forgetShared} = await import('./shared')
-beforeEach(async () => {
+/** As in a new page: it keeps what it read for as long as one is open. */
+const start = async () => {
   vi.resetModules()
+  return import('./shared')
+}
+beforeEach(() => {
   kept.clear()
   vi.stubGlobal('caches', {
     match: async (key: string) => (kept.has(key) ? {formData: async () => kept.get(key)} : undefined),
     delete: async () => kept.clear(),
-  });
-  ({readShared, shared, subscribeToShared, forgetShared} = await import('./shared'))
+  })
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -30,7 +31,10 @@ it.each<[string, FormData, Partial<Shared> | null]>([
   ['a link in every field', formOf({title: link, text: link, url: link}), {text: link}],
   ['a link in its own field', formOf({text: ' look ', url: link}), {text: `look\n${link}`}],
   ['a photo under its own name', formOf({title: 'lake'}, jpeg), {text: '', files: [jpeg]}],
-  ['a photo with words', formOf({title: 'la', text: 'by the lake'}, jpeg), {text: 'by the lake', files: [jpeg]}],
+  ['words that happen to be the file’s name', formOf({title: 'lake', text: 'lake'}, jpeg), {text: 'lake', files: [jpeg]}],
+  ['a title that is only part of an address', formOf({title: 'Art', url: 'https://a.example/Article'}), {text: 'Art\nhttps://a.example/Article'}],
+  ['the same words, spaced differently', formOf({title: 'Lake  house', text: 'Lake house'}), {text: 'Lake  house'}],
+  ['a photo with words', formOf({title: 'the lake', text: 'by the lake'}, jpeg), {text: 'by the lake', files: [jpeg]}],
   ['no file, as an empty form field says it', formOf({text: link}, new File([], '')), {text: link, files: []}],
   ['nothing', formOf({title: ' ', text: ''}, new File([], '')), null],
 ])('reads %s', (_, form, expected) => {
@@ -39,6 +43,7 @@ it.each<[string, FormData, Partial<Shared> | null]>([
 })
 
 it('offers what is waiting until it’s forgotten, on the device too', async () => {
+  const {shared, subscribeToShared, forgetShared} = await start()
   kept.set('/share', formOf({text: link}))
   const listener = vi.fn()
   subscribeToShared(listener)
@@ -51,6 +56,7 @@ it('offers what is waiting until it’s forgotten, on the device too', async () 
 })
 
 it('doesn’t bring back what was forgotten while it was being read', async () => {
+  const {shared, subscribeToShared, forgetShared} = await start()
   const reading = Promise.withResolvers<FormData>()
   vi.stubGlobal('caches', {match: async () => ({formData: () => reading.promise}), delete: async () => true})
   subscribeToShared(() => {})

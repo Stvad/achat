@@ -33,14 +33,12 @@ export interface Composers {
   subscribe(listener: () => void): () => void
   read(roomId: string): Draft
   setText(roomId: string, text: string): void
-  /** Adds text under the person's draft, also while the draft is put aside. */
-  append(roomId: string, text: string): void
   /** Remembers whom these words in the text stand for. */
   mention(roomId: string, mention: Mention): void
   start(roomId: string, mode: ComposerMode): void
   /** Ends the mode. After sending, the text box is emptied too. */
   finish(roomId: string, how?: {sent?: boolean}): void
-  /** Puts back text that didn't send, with its mode. What was typed since stays too. */
+  /** Puts back text that didn't send, with its mode, or adds some from elsewhere. What was typed since stays too. */
   restore(roomId: string, text: OutgoingText, mode: ComposerMode | null): void
 }
 
@@ -66,11 +64,6 @@ export const createComposers = (): Composers => {
     },
     read: get,
     setText: (roomId, text) => set(roomId, {...get(roomId), text}),
-    append: (roomId, text) => {
-      const now = get(roomId)
-      const added = {text, mentions: []}
-      set(roomId, now.aside ? {...now, aside: join(now.aside, added)} : {...now, ...join(now, added)})
-    },
     mention: (roomId, mention) => set(roomId, {...get(roomId), mentions: both(get(roomId).mentions, [mention])}),
     start: (roomId, mode) => {
       const {text, mentions, aside} = get(roomId)

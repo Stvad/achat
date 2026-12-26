@@ -9,16 +9,19 @@ const CACHE = 'achat-shared-v1'
 const KEY = '/share'
 
 const isEmpty = ({name, size}: File) => !name && !size
-const isNameOf = ({name}: File, text: string) => name === text || name.startsWith(`${text}.`)
+const isNameOf = ({name}: File, title: string) => name === title || name.startsWith(`${title}.`)
+/** Word for word, so that a short title isn't found inside an address. */
+const contains = (text: string, part: string) => ` ${text.replace(/\s+/g, ' ')} `.includes(` ${part.replace(/\s+/g, ' ')} `)
 
 /** Apps differ in what they put where: a link can be in any of the three, and a title may be repeated
  *  in the text, or be the name of the file. Null if there's nothing to send. */
 export const readShared = (form: FormData): Shared | null => {
   const files = form.getAll('files').filter(value => value instanceof File).filter(file => !isEmpty(file))
-  const parts = ['title', 'text', 'url'].map(name => form.get(name)).filter(value => typeof value === 'string').map(part => part.trim())
-    .filter((part, i, all) => part && all.indexOf(part) === i)
-  const saidElsewhere = (part: string) => parts.some(other => other !== part && other.includes(part)) || files.some(file => isNameOf(file, part))
-  const text = parts.filter(part => !saidElsewhere(part)).join('\n')
+  const [title, ...others] = ['title', 'text', 'url'].map(name => form.get(name))
+    .map(value => (typeof value === 'string' ? value.replaceAll('\r\n', '\n').trim() : '')) // forms make every line end in \r\n
+  const parts = [files.some(file => isNameOf(file, title)) ? '' : title, ...others].filter(Boolean)
+  const isRepeated = (part: string, i: number) => parts.some((other, j) => j !== i && contains(other, part) && (j < i || !contains(part, other)))
+  const text = parts.filter((part, i) => !isRepeated(part, i)).join('\n')
   return text || files.length ? {text, files} : null
 }
 

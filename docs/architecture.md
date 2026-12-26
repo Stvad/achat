@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `extensionPoints`, `gestures`, `route`, `RoomPicker` and `Sheet` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `extensionPoints`, `gestures`, `route`, `Picture`, `RoomPicker`, `Sheet` and `ActionSheet` in `src/app` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -93,9 +93,9 @@ A browser gives an app one subscription, so everything that sends notifications 
 
 On Android, an installed achat is in the share sheet of other apps (`share_target` in `public/manifest.webmanifest`). It takes text, links and any files. Apple doesn't let web apps do this.
 
-1. The browser posts what was shared to `/share`. The service worker answers that itself, so it never reaches our host, and keeps it in the browser's cache storage. A link with the text in it would have been simpler, but the host would see it, and it can't carry files.
+1. The browser posts what was shared to `/share`. The service worker answers that itself and keeps it in the browser's cache storage, so our host doesn't see it. Only a browser that lost the service worker, for example with the site's data, would send it there, where nothing keeps it.
 2. achat opens at the screen `share`, which asks for the conversation. If that has to wait, for example for signing in, a notice above the room list leads back to it.
-3. Picking one puts the text in its text box, or the files in the dialog for sending files, where a photo's place is asked about as always. Then it's gone from the cache. Signing out deletes it too.
+3. Picking one puts the text in its text box, or the files in the dialog for sending files, where a photo's place is asked about as always. Then it's gone from the cache. Signing out deletes it too. What's shared while nobody is signed in waits for whoever signs in next.
 
 Picking doesn't send, for two reasons: the wrong conversation is one slip away, and any website can post to `/share`.
 

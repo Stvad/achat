@@ -9,6 +9,7 @@ import './shareTarget.css'
 
 /** public/sw.js opens it. */
 const SCREEN = 'share'
+const ROOM_LIST = '#/'
 
 const useShared = () => useSyncExternalStore(subscribeToShared, shared)
 const forget = () => void forgetShared().catch(error => console.warn('What was shared is still on this device', error))
@@ -20,20 +21,22 @@ const SendTo = () => {
   const waiting = useShared()
   const [done, setDone] = useState(false)
   if (waiting === undefined || done) return null
-  if (!waiting) return <p className="quiet pad">There’s nothing here to send. If you just shared something, it didn’t get here. It may have been too large.</p>
+  if (!waiting) return <p className="quiet pad">There’s nothing here to send. If you just shared something, try once more.</p>
   const {text, files} = waiting
-  const leaveFor = (href: string) => {
+  const pick = (roomId: string) => {
+    if (files.length) stagingOf(chat).add(roomId, files, text)
+    else composers.restore(roomId, {body: text}, null)
     setDone(true)
     forget()
-    location.replace(href)
+    // The list comes first in the history. What's before this screen is an earlier page, and going back
+    // to that would lose what was just put into the wrong conversation.
+    history.replaceState(null, '', ROOM_LIST)
+    location.hash = roomHref(roomId)
   }
-  const pick = (roomId: string) => {
-    if (files.length) {
-      const staging = stagingOf(chat)
-      staging.add(roomId, files)
-      staging.setCaption(roomId, [staging.of(roomId).caption, text].filter(Boolean).join('\n'))
-    } else composers.append(roomId, text)
-    leaveFor(roomHref(roomId))
+  const discard = () => {
+    setDone(true)
+    forget()
+    location.replace(ROOM_LIST)
   }
   return (
     <div>
@@ -42,7 +45,7 @@ const SendTo = () => {
           {files.length > 0 && <p className="quiet">{files.length > 1 && `${files.length} files: `}{files.map(({name}) => name).join(', ')}</p>}
           {text && <p>{text}</p>}
         </div>
-        <button className="chip" onClick={() => leaveFor('#/')}>Discard</button>
+        <button className="chip" onClick={discard}>Discard</button>
       </div>
       <RoomPicker onPick={pick} />
     </div>
@@ -55,7 +58,7 @@ const Waiting = () => useShared() ? (
     <span>Something you shared hasn’t been sent yet.</span>
     <span className="choices">
       <button className="chip" onClick={forget}>Discard</button>
-      <button className="primary" onClick={() => { location.hash = screenHref(SCREEN) }}>Choose a chat</button>
+      <button className="primary" onClick={() => { location.hash = screenHref(SCREEN) }}>Choose a conversation</button>
     </span>
   </aside>
 ) : null

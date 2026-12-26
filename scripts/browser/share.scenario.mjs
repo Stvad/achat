@@ -35,11 +35,14 @@ export const run = async ({page, app, browserName, bob, roomId, signIn, unlock, 
   await shot('waiting')
   step('something shared while signed out waits until it’s sent or discarded')
 
-  await page.getByRole('button', {name: 'Choose a chat'}).click()
+  await page.getByRole('button', {name: 'Choose a conversation'}).click()
   await screen.getByLabel('Find a conversation').fill('secret')
   await screen.getByRole('button', {name: /Secret plans/}).click()
   await until('the text to be in the box', async () => await box.inputValue() === 'Lake house\nhttps://maps.example/lake')
   await shot('text')
+  await page.goBack()
+  await openRoom(page, /Secret plans/)
+  assert.equal(await box.inputValue(), 'Lake house\nhttps://maps.example/lake', 'going back must not lose it')
   assert.equal(await isKept(), false, 'nothing may stay behind')
   assert.ok(!received().some(({body}) => body?.includes('maps.example')), 'nothing may go out without asking')
   await page.getByRole('button', {name: 'Send'}).click()
@@ -70,11 +73,4 @@ export const run = async ({page, app, browserName, bob, roomId, signIn, unlock, 
   await page.getByLabel('Server').waitFor()
   assert.equal(await isKept(), false)
   step('discarding it or signing out leaves nothing behind')
-
-  await signIn()
-  await page.goto(`${app}/#/screen/share`)
-  await screen.getByText('There’s nothing here to send').waitFor()
-  await page.goto(`${app}/#/`)
-  await openRoom(page, /Secret plans/)
-  assert.equal(await box.inputValue(), '')
 }

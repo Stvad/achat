@@ -14,7 +14,7 @@ export const RoomPicker = ({onPick}: {onPick: (roomId: string) => void}) => {
   if (!rooms) return <p className="quiet pad">Loading your rooms…</p>
   return (
     <>
-      <input className="search" type="search" placeholder="Search" aria-label="Find a conversation" value={query} onChange={e => setQuery(e.target.value)} />
+      <input className="search" type="search" placeholder="Find a conversation" aria-label="Find a conversation" value={query} onChange={e => setQuery(e.target.value)} />
       <ul className="rooms">
         {offered.map(room => (
           <li key={room.id}>
