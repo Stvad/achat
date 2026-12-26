@@ -33,5 +33,5 @@ it('leaves no server and no folder behind when the test is killed', async () => 
   await vi.waitFor(() => {
     expect(() => process.kill(server, 0)).toThrow('ESRCH')
     expect(existsSync(dir)).toBe(false)
-  }, 5000)
-})
+  }, 20_000)
+}, 30_000)

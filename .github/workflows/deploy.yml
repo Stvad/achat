@@ -20,23 +20,7 @@ jobs:
     concurrency:
       group: deploy-check
       cancel-in-progress: true
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 26
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm engine:fetch
-        env:
-          GH_TOKEN: ${{ github.token }} # reads this public repository, nothing else
-      - run: pnpm exec playwright install --with-deps chromium webkit
-      - run: pnpm check
+    uses: ./.github/workflows/check.yml
 
   # On a machine of its own, because tests can do anything where they run, and nobody may have read them.
   build:

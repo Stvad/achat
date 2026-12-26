@@ -57,6 +57,7 @@ export default defineConfig({
   build: {target: 'es2023'},
   test: {
     environment: 'happy-dom',
+    testTimeout: 30_000, // only for what hangs: with other checks running, starting a process can take seconds
     include: ['{src,worker,scripts}/**/*.test.{ts,tsx,mjs}'],
     // Only what's written here: the facets are Knowledge Medium's, the generated part the engine's.
     coverage: {include: ['{src,worker}/**/*.{ts,tsx}'], exclude: ['src/facets/**', 'src/engine/generated/**', '**/*.test.{ts,tsx,mjs}', '**/*.testing.{ts,tsx}']},

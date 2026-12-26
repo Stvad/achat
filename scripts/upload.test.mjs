@@ -130,7 +130,8 @@ const commandsOf = job => [...jobs[job].matchAll(/^ {6}(?:- | {2})run: (?:\|\n((
 // taken the speech model away.
 describe('deploying by hand and by itself', () => {
   it('check with the engine that goes out, build, and upload', () => {
-    expect(commandsOf('check')).toEqual(['pnpm install --frozen-lockfile', 'pnpm engine:fetch', 'pnpm exec playwright install --with-deps chromium webkit', 'pnpm check'])
+    expect(jobs.check).toContain('    uses: ./.github/workflows/check.yml\n')
+    expect(readFileSync('.github/actions/setup/action.yml', 'utf8')).toContain('- run: pnpm engine:fetch\n')
     expect(commandsOf('build')).toEqual(['pnpm install --frozen-lockfile', 'pnpm release'])
     expect(commandsOf('upload').at(-1)).toMatch(/\n +node scripts\/upload\.mjs$/)
     expect(JSON.parse(readFileSync('package.json', 'utf8')).scripts.release).toBe('node scripts/release.mjs')

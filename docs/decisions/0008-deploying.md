@@ -18,7 +18,7 @@ What a change does is read from the merge that GitHub has prepared, not from com
 
 `.github/workflows/deploy.yml`, on GitHub's machines:
 
-1. `check` runs all checks again, because two changes that pass alone can fail together.
+1. `check` runs all checks again, because two changes that pass alone can fail together. It's the same workflow as for a pull request (`check.yml`), but never that one's result: a pull request brings its own version of the workflow, so its result can be the change's own word.
 2. `build` makes the release, on another machine, because a test can change anything where it runs.
 3. `upload` has the Cloudflare key and runs nothing that comes with a change: it installs Wrangler without letting packages run anything, and gives it a folder with only what it uploads, because a `.env` beside it could redirect the key. It applies new database migrations, uploads, and looks whether the new version and the speech model are there.
 
