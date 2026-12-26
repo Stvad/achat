@@ -16,7 +16,7 @@ const version = (options = '') => {
   }
 }
 
-/** A deploy puts these files beside the app (scripts/deploy.mjs). They're too large for every build. */
+/** A deploy puts these files beside the app (scripts/upload.mjs). They're too large for every build. */
 const speechModel: Plugin = {
   name: 'speech-model',
   configureServer: server => {
@@ -37,7 +37,7 @@ const licenses: Plugin = {
   },
 }
 
-/** Tells the deploy job what's live (deploy/deploy.mjs). */
+/** Tells the Worker, and whoever deploys, what's live (scripts/upload.mjs). */
 const versionFile: Plugin = {
   name: 'version',
   generateBundle() {
@@ -57,8 +57,8 @@ export default defineConfig({
   build: {target: 'es2023'},
   test: {
     environment: 'happy-dom',
-    include: ['{src,worker,scripts,deploy}/**/*.test.{ts,tsx,mjs}'],
+    include: ['{src,worker,scripts}/**/*.test.{ts,tsx,mjs}'],
     // Only what's written here: the facets are Knowledge Medium's, the generated part the engine's.
-    coverage: {include: ['{src,worker}/**/*.{ts,tsx}', 'deploy/*.mjs'], exclude: ['src/facets/**', 'src/engine/generated/**', '**/*.test.{ts,tsx,mjs}', '**/*.testing.{ts,tsx}']},
+    coverage: {include: ['{src,worker}/**/*.{ts,tsx}'], exclude: ['src/facets/**', 'src/engine/generated/**', '**/*.test.{ts,tsx,mjs}', '**/*.testing.{ts,tsx}']},
   },
 })

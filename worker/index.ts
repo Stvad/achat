@@ -4,7 +4,6 @@ import {notify} from './matrixPush'
 import {vapidPublicKey} from './webpush'
 
 interface Env extends ClaudeEnv {
-  ASSETS: {fetch: typeof fetch}
   VAPID_PRIVATE_KEY?: string
 }
 /** Lets work go on after the answer, or after the caller hangs up. */
