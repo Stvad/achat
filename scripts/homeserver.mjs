@@ -33,11 +33,10 @@ const install = () => {
   }
 }
 
-/** `extraConfig` is YAML added to the end of homeserver.yaml. */
-export const startHomeserver = async (extraConfig = '') => {
-  install()
+class PortTaken extends Error {}
+
+const start = async (extraConfig, port) => {
   const dir = mkdtempSync(join(tmpdir(), 'achat-synapse-'))
-  const port = await freePort()
   const config = join(dir, 'homeserver.yaml')
   const executable = join(process.cwd(), VENV, 'bin/python')
   execFileSync(executable, ['-m', 'synapse.app.homeserver', '--server-name', 'localhost', '--config-path', config,
@@ -78,5 +77,18 @@ ${extraConfig}
   }
   if (existsSync(file)) log += readFileSync(file, 'utf8')
   stop()
-  throw new Error(`Synapse didn’t start:\n${log.slice(-3000)}`)
+  throw new (/Address already in use/.test(log) ? PortTaken : Error)(`Synapse didn’t start:\n${log.slice(-3000)}`)
+}
+
+/** `extraConfig` is YAML added to the end of homeserver.yaml. */
+export const startHomeserver = async (extraConfig = '', pickPort = freePort) => {
+  install()
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await start(extraConfig, await pickPort())
+    } catch (error) {
+      // Synapse takes seconds to get to its port, and any program can be given it meanwhile.
+      if (!(error instanceof PortTaken) || attempt === 3) throw error
+    }
+  }
 }
