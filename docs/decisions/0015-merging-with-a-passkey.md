@@ -17,7 +17,7 @@ A ✅ in the group chat can be forged by the homeserver, because the room isn't 
 
 `pnpm merge:device` on the owner's Mac prints a link that lets in one device, once, within ten minutes. A device that's in can make such a link too. Removing one, on the page or with `--remove`, also takes back all links that weren't used. The Mac needs only its own login at Cloudflare, which could change everything here anyway.
 
-The page needs an address of its own to be worth much: from within achat, any code in its page could ask for the passkey with another change than it shows.
+Where the page lives is for the owner to decide. An address of its own would be safer: within achat, any code in achat's page could ask for the passkey with another change than it shows.
 
 ## What it may merge
 
