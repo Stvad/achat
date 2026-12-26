@@ -127,7 +127,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await openRoom(page, /Long thread/)
   await inRoom('meanwhile 29.').waitFor()
-  const place = () => page.locator('main > .timeline-frame .timeline').evaluate(element => Math.round(element.scrollTop))
+  const place = () => inRoom('meanwhile 2.').evaluate(element => Math.round(element.getBoundingClientRect().top))
   await inRoom('meanwhile 2.').evaluate(element => element.scrollIntoView({block: 'start'}))
   await page.getByRole('button', {name: 'Go to the newest message'}).waitFor()
   const before = await place()
