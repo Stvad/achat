@@ -208,8 +208,10 @@ describe('after a while', () => {
     const summed = item('0', {...root, thread_summary: {num_replies: 1, latest_event_id: '$two', latest_timestamp: 4, latest_sender: '@b:x'}})
     const {chat, listThreads} = await setUp({room: [aside], roots: [summed]}, false)
     listThreads.mockRejectedValueOnce(new Error('busy'))
-    chat.messages(ROOM)
-    await vi.waitFor(() => expect(listThreads).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => {
+      expect(chat.messages(ROOM)).toHaveLength(1)
+      expect(listThreads).toHaveBeenCalledTimes(1)
+    })
     await new Promise(resolve => setImmediate(resolve))
     expect(chat.threads.unread(ROOM)).toBe(0)
     later()
