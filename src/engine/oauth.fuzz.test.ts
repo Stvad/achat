@@ -45,6 +45,7 @@ fuzz('ends in a complete session or an error in words, and tells nobody else the
     try {
       const state = new URL(await beginOAuth(HOMESERVER, SERVER)).searchParams.get('state')!
       const saved = JSON.stringify(localStorage)
+      const pending = localStorage.getItem('achat.oauth-pending')!
       const callback: OAuthCallback = kind === 'right' ? {state, code: 'c'} : kind === 'refused' ? {state, error: 'no'} : {state: 'another', code: 'c'}
       const result = await completeOAuth(callback).catch((error: Error) => error)
       if (result instanceof Error) {
@@ -53,8 +54,11 @@ fuzz('ends in a complete session or an error in words, and tells nobody else the
       } else {
         expect(kind).toBe('right')
         expect(result.user_id).toMatch(/^@[^:]+:/)
-        for (const value of [result.device_id, result.access_token]) expect(typeof value === 'string' && value !== '' && value !== 'undefined').toBe(true)
-        expect(result.refresh_token === null || typeof result.refresh_token === 'string').toBe(true)
+        // What the servers said, or what stands in for it.
+        const [token, who] = [tokenAnswer.body, whoamiAnswer.body] as Record<string, unknown>[]
+        const text = (value: unknown) => (typeof value === 'string' && value ? value : null)
+        expect([result.access_token, result.refresh_token, result.user_id]).toEqual([token.access_token, text(token.refresh_token), who.user_id])
+        expect(result.device_id).toBe(text(who.device_id) ?? (JSON.parse(pending) as {deviceId: string}).deviceId)
       }
       if (kind === 'someone else’s') expect(JSON.stringify(localStorage)).toBe(saved)
       else expect(localStorage.length).toBe(0) // the code in it works once

@@ -19,8 +19,8 @@ export const describeFailures = ({testResults = []}, root) =>
     if (!failed.length) return `### ${file}\n\n\`\`\`\n${message.slice(0, MAX_MESSAGE)}\n\`\`\``
     return failed.map(({fullName, title, failureMessages}) => {
       const text = failureMessages.join('\n')
-      const [, seed, path] = /\bseed: (-?\d+), path: "([^"]*)"/.exec(text) ?? []
-      const repeat = seed ? `\`\`\`bash\nFUZZ_SEED=${seed} FUZZ_PATH="${path}" pnpm vitest run ${file} -t ${JSON.stringify(title)}\n\`\`\`\n\n` : ''
+      const [, seed, path] = /\bseed: (-?\d+)(?:, path: "([^"]*)")?/.exec(text) ?? []
+      const repeat = seed ? `\`\`\`bash\nFUZZ_SEED=${seed} ${path === undefined ? '' : `FUZZ_PATH="${path}" `}pnpm vitest run ${file} -t ${JSON.stringify(title)}\n\`\`\`\n\n` : ''
       return `### ${fullName}\n\n${repeat}\`\`\`\n${text.slice(0, MAX_MESSAGE)}\n\`\`\``
     }).join('\n\n')
   }).join('\n\n')

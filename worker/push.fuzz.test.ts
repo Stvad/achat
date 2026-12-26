@@ -26,7 +26,7 @@ const word = fc.string({unit: 'binary', maxLength: 20})
 const host = fc.constantFrom('fcm.googleapis.com', 'web.push.apple.com', 'updates.push.services.mozilla.com', 'push.apple.com', 'example.com', 'localhost', '127.0.0.1', 'evil.com')
 const glue = fc.constantFrom('', '.', '@', ':', '/', '\\', '#', '?', '%', '%2e', '%00', '\t', '\n', '。', ':443', ':8443', 'a:b@')
 const endpoint = fc.oneof(
-  fc.constantFrom('https://web.push.apple.com/abc', 'https://fcm.googleapis.com/fcm/send/abc'),
+  fc.constantFrom('https://web.push.apple.com/abc', 'https://fcm.googleapis.com/fcm/send/abc', 'https://web.push.apple.com:8443/abc', 'https://me@web.push.apple.com/abc', 'http://web.push.apple.com/abc'),
   fc.tuple(fc.constantFrom('https://', 'http://', 'HTTPS:\\\\', 'https:', '//', 'ftp://', ''), fc.array(fc.oneof(host, glue, host, word), {maxLength: 5})).map(([start, rest]) => start + rest.join('')),
 )
 const anything = fc.anything()

@@ -10,11 +10,13 @@ it('says how to repeat each failure, and nothing about what passed', () => {
       {status: 'passed', title: 'fine'},
       failed('keeps "all" of it', 'Error: Property failed after 3 tests\n{ seed: -12, path: "2:0:1", endOnFailure: true }\nCounterexample: [0]'),
     ]},
+    {name: '/repo/src/c.fuzz.test.ts', status: 'failed', message: '', assertionResults: [failed('hangs', 'Error: Property interrupted after 1 tests\n{ seed: 7 }')]},
     {name: '/repo/src/b.fuzz.test.ts', status: 'failed', message: 'It didn’t even load.', assertionResults: []},
   ]}
   const text = describeFailures(report, '/repo')
   expect(text).toContain('FUZZ_SEED=-12 FUZZ_PATH="2:0:1" pnpm vitest run src/a.fuzz.test.ts -t "keeps \\"all\\" of it"')
   expect(text).toContain('Counterexample: [0]')
+  expect(text).toContain('FUZZ_SEED=7 pnpm vitest run src/c.fuzz.test.ts -t "hangs"')
   expect(text).toContain('It didn’t even load.')
   expect(text).not.toContain('good')
   expect(text).not.toContain('fine')

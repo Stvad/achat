@@ -51,9 +51,14 @@ const wrap = fc.constantFrom<(text: string) => string>(text => text, text => `<b
 const disguised = (address: string) => fc.tuple(...[...address].map(letter => fc.tuple(wrap, invisible).map(([how, after]) => how(letter) + after))).map(all => all.join(''))
 
 fuzz('says where a link goes when its words are another address, however they are written', 300, fc.property(
-  disguised('bank.example'), fc.constantFrom('', 'https://', 'Log in at ', 'evil.example '), fc.constantFrom('', '/login', ' now', '!'), (address, before, after) => {
+  disguised('bank.example'), fc.constantFrom('', 'https://', 'Log in at ', 'evil.example ', 'evil.example@', 'https://evil.example@', '\u202E'), fc.constantFrom('', '/login', ' now', '!', '@evil.example'), (address, before, after) => {
     expect(draw(`<a href="https://evil.example/">${before}${address}${after}</a>`).textContent).toMatch(/ \(evil\.example\)$/)
   }))
+
+fuzz('spells out an address with look-alike letters', 50, fc.property(fc.array(fc.constantFrom('b', 'n', '\u0430', '\u043E', '\u0435'), {minLength: 1, maxLength: 6}), letters => {
+  const address = `${letters.join('')}\u0440.example`
+  expect(draw(`<a href="https://${address}/">${address}</a>`).textContent).toMatch(/ \(xn--[\w-]+\.example\)$/)
+}))
 
 // What people type here, as others will see it.
 const typedPiece = fc.oneof(

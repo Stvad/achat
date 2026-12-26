@@ -14,7 +14,7 @@ permissions:
 jobs:
   fuzz:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -28,7 +28,9 @@ jobs:
       - run: pnpm engine:fetch
         env:
           GH_TOKEN: ${{ github.token }}
+      # Steps with a limit of their own, because a job that runs too long is cancelled and tells nobody.
       - name: Everything
+        timeout-minutes: 7
         run: pnpm fuzz
         env:
           FUZZ_TIME_MS: 12000
@@ -36,6 +38,7 @@ jobs:
       # What several tabs do to each other: slow to explore, and where a mistake costs keys.
       - name: Tabs, for longer
         if: ${{ !cancelled() }}
+        timeout-minutes: 5
         run: pnpm fuzz src/app/tabs.fuzz.test.tsx
         env:
           FUZZ_TIME_MS: 120000
@@ -47,7 +50,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          { echo "$RUN"; echo; cat everything.md tabs.md 2>/dev/null; } > issue.md
+          { echo "$RUN"; echo; cat everything.md tabs.md 2>/dev/null || true; } > issue.md
           gh label create fuzz --description 'Found by the nightly random tests' --force
           open=$(gh issue list --label fuzz --state open --json number --jq '.[0].number // empty')
           if [ -n "$open" ]; then gh issue comment "$open" --body-file issue.md

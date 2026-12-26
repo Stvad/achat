@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import type {RoomListItemView, TimelineItemView, VectorDiff} from '@/engine/generated/protocol'
-import {fuzz} from '@/fuzz.testing'
+import {fuzz, share} from '@/fuzz.testing'
 import {fakeEngine, item as message} from './engine.testing'
 import {createEngineChat} from './engineChat'
 import {toMessage} from './message'
@@ -22,7 +22,7 @@ const room = (id: string, version: number, hidden: boolean): RoomListItemView =>
 /** What happens to the engine's list. Places are shares of its length, so that each fits whatever came before. */
 const change = fc.record({
   op: fc.constantFrom<VectorDiff<unknown>['op']>('append', 'clear', 'push_front', 'push_back', 'pop_front', 'pop_back', 'insert', 'set', 'set', 'remove', 'truncate', 'reset'),
-  place: fc.double({min: 0, max: 1, noNaN: true, maxExcluded: true}),
+  place: share,
   hidden: fc.array(fc.boolean(), {minLength: 1, maxLength: 4}),
 })
 type Change = typeof change extends fc.Arbitrary<infer T> ? T : never

@@ -26,7 +26,7 @@ if (!before.ok) answer(`${before.output}\nIt already fails without the change.\n
 
 // Synchronous from here on, so that an interrupted run still gets to `finally`.
 let after
-process.on('SIGINT', () => {})
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {})
 try {
   writeFileSync(file, parts.join(instead))
   after = passes()
@@ -34,5 +34,6 @@ try {
   writeFileSync(file, original)
 }
 if (after.ok) answer('NOT NOTICED', 1)
+if (!/Tests .*\d failed/.test(after.output)) answer(`${after.output}\nNo test failed, but they couldn’t run. Is it still valid code?\nNO ANSWER`, 2)
 const failed = after.output.split('\n').filter(line => /^\s*(FAIL|\w*Error:|Counterexample:)/.test(line))
 answer(`${[...new Set(failed)].slice(0, 12).join('\n')}\nNOTICED`, 0)
