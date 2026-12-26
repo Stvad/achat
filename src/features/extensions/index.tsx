@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react'
-import {useChat, useChatData, useExtensions} from '@/app/context'
+import {useChat, useChatData, useExtensions, useKept} from '@/app/context'
 import {panelsFacet, roomBannersFacet} from '@/app/extensionPoints'
 import {panelHref} from '@/app/route'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
@@ -114,14 +114,20 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   )
 }
 
-const Add = ({roomId, replacing, onDone}: {roomId: string; replacing: RoomExtension | null; onDone: () => void}) => {
+/** Code that wasn't added yet. `replacing` is the id of the extension that it's a new version of. */
+interface Unsent {
+  source: string
+  replacing: string | null
+}
+const isWritten = ({source, replacing}: Partial<Unsent>) => typeof source === 'string' && source.trim() !== '' && (replacing === null || typeof replacing === 'string')
+
+const Add = ({roomId, unsent: {source, replacing}, onChange, onDone}: {roomId: string; unsent: Unsent; onChange: (unsent: Unsent) => void; onDone: () => void}) => {
   const chat = useChat()
-  const [source, setSource] = useState('')
   const {busy, error, attempt} = useAttempt()
   const add = () => attempt(async () => {
     const {name} = readClaims(source)
     if (!name) throw new Error('This has no name. An extension begins with a comment that has its @name and @description.')
-    await chat.roomExtensions.put(roomId, {name, source}, replacing?.id)
+    await chat.roomExtensions.put(roomId, {name, source}, replacing ?? undefined)
     onDone()
   })
   return (
@@ -130,7 +136,7 @@ const Add = ({roomId, replacing, onDone}: {roomId: string; replacing: RoomExtens
       void add()
     }}>
       <h3>{replacing ? 'A new version' : 'Add an extension'}</h3>
-      <label>Its code<textarea rows={6} value={source} onChange={e => setSource(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>
+      <label>Its code<textarea rows={6} value={source} onChange={e => onChange({source: e.target.value, replacing})} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>
       <p className="quiet">This sends the code to the conversation as a message. It runs for nobody until they turn it on themselves, you included.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
@@ -149,18 +155,18 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
   const [order] = useState(() => new Set<string>())
   carried.forEach(({id}) => order.add(id))
   const [mayChange, setMayChange] = useState(false)
-  const [adding, setAdding] = useState<{replacing: RoomExtension | null} | null>(null)
+  const [unsent, setUnsent] = useKept<Unsent>('extension', roomId, isWritten)
   useEffect(() => {
     // Not knowing isn't a no. The server has the last word anyway.
     chat.roomSettings.allowed(roomId).then(({change}) => setMayChange(change), () => setMayChange(true))
   }, [chat, roomId])
-  if (adding) return <div className="extensions"><Add roomId={roomId} {...adding} onDone={() => setAdding(null)} /></div>
+  if (unsent) return <div className="extensions"><Add roomId={roomId} unsent={unsent} onChange={setUnsent} onDone={() => setUnsent(null)} /></div>
   return (
     <div className="extensions">
       <p>An extension is a small program that changes achat in one conversation, for those who turn it on.{!carried.length && ' This one has none.'}</p>
       {[...order].flatMap(id => carried.find(extension => extension.id === id) ?? []).map(extension =>
-        <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange} onReplace={() => setAdding({replacing: extension})} />)}
-      {mayChange && <button className="secondary" onClick={() => setAdding({replacing: null})}>Add an extension</button>}
+        <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange} onReplace={() => setUnsent({source: '', replacing: extension.id})} />)}
+      {mayChange && <button className="secondary" onClick={() => setUnsent({source: '', replacing: null})}>Add an extension</button>}
       <p className="quiet">{safe ? <>achat was started without extensions. <a href="/">Start it with them</a></>
         : <>If achat doesn’t work any more: <a href="/?safe">start it without any extensions</a></>}</p>
     </div>

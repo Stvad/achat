@@ -68,6 +68,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
   }
   const refresh = (roomId: string) => void read(roomId).catch(error => {
     console.warn('A room’s extensions couldn’t be read', error)
+    if (roomId !== onScreen) return // it's read when it opens
     clearTimeout(trying)
     trying = setTimeout(() => roomId === onScreen && refresh(roomId), TRY_AGAIN_MS)
   })

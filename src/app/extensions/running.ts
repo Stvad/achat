@@ -46,7 +46,8 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
   safe?: boolean
   load?: (address: string) => Promise<{default: Extension}>
 }) => {
-  const approvals = createApprovals(userId)
+  let disposed = false
+  const approvals = createApprovals(userId, () => disposed)
   const watch = createWatch()
   takeStuck().forEach(approvals.stop)
   const listeners = new Set<() => void>()
@@ -113,6 +114,7 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
   const carriedBy = new Map<string, readonly RoomExtension[]>()
   /** Starts and stops what has to be, after the room or the person decided something. */
   const follow = (roomId: string) => {
+    if (disposed) return
     const wanted = new Map(safe ? [] : (carriedBy.get(roomId) ?? []).flatMap(({id, eventId}) => {
       const decision = approvals.read(roomId, id)
       return decision?.address && decision.eventId === eventId ? [[approvals.keyOf(roomId, id), decision.address] as const] : []
@@ -168,7 +170,8 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
     },
     isSwapped: approvals.isSwapped,
     dispose: () => {
-      runs.clear() // so that nothing starts any more
+      disposed = true
+      runs.clear() // so that what's loading doesn't start
       watch.dispose()
     },
   }

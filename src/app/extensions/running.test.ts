@@ -288,6 +288,24 @@ it('leaves no note when achat is put away or ends while one loads, nor starts it
   }
 })
 
+it('neither starts nor keeps one that was being turned on when achat ended', async () => {
+  const page = start()
+  page.extensions.follow(ROOM, [one()])
+  const turning = page.extensions.turnOn(ROOM, one(), 'good')
+  page.extensions.dispose()
+  await expect(turning).rejects.toThrow('closed')
+  await settle()
+  expect(load).not.toHaveBeenCalled()
+  expect([kept.size, localStorage.length]).toEqual([0, 0])
+  // Nor one that was approved just before.
+  const {extensions} = await running()
+  load.mockClear()
+  extensions.dispose()
+  extensions.follow(ROOM, [one()])
+  await settle()
+  expect(load).not.toHaveBeenCalled()
+})
+
 it('stops one that’s turned off even if its code can’t be deleted', async () => {
   const {extensions, links} = await running()
   vi.stubGlobal('caches', {open: async () => { throw new Error('broken') }})

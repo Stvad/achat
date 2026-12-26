@@ -48,7 +48,8 @@ export const forgetExtensions = async (): Promise<void> => {
   }
 }
 
-export const createApprovals = (userId: string) => {
+/** `isOver` once someone may be signing out: nothing may be saved then, or it would stay behind. */
+export const createApprovals = (userId: string, isOver: () => boolean) => {
   const keyOf = (roomId: string, id: string) => `${PREFIX}${userId} ${roomId} ${id}`
   return {
     keyOf,
@@ -62,6 +63,7 @@ export const createApprovals = (userId: string) => {
       const address = `/extension/${crypto.randomUUID()}/${hash}.js`
       await (await caches.open(CACHE)).put(address, new Response(source))
       try {
+        if (isOver()) throw new Error('achat was closed meanwhile')
         save(key, {eventId, hash, address, stuck: false})
       } catch (error) {
         drop(address)
