@@ -118,7 +118,7 @@ const run = async () => {
   const asked = await write(owner, '@Claude show them', {'m.relates_to': {'m.in_reply_to': {event_id: idea}}})
   const worker = await startWorker(port, {
     VAPID_PRIVATE_KEY: JSON.stringify(vapid), CLAUDE_MATRIX_TOKEN: token, CLAUDE_TASK_URL: `${task}/fire`, CLAUDE_TASK_TOKEN: 'task-token',
-    CLAUDE_SETTINGS: JSON.stringify({homeserver: homeserver.url, room, claude, owner: '@owner:localhost', friends: ['@friend:localhost']}),
+    CLAUDE_SETTINGS: JSON.stringify({homeserver: homeserver.url, room, claude, owner: '@owner:localhost', friends: ['@friend:localhost'], ownerSkipsApproval: true}),
     GITHUB_APP: JSON.stringify({...registered, installation}), GITHUB_WEBHOOK_SECRET: webhookSecret, GITHUB_API: github.url,
   })
   cleanups.push(worker.stop)

@@ -20,7 +20,7 @@ interface Sent {
 export const SESSION = 'https://claude.ai/code/session_1'
 export const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 1, 0, 0, 0, 2, 0, 8])
 
-export const createWorld = ({dailyLimit = 3} = {}) => {
+export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as boolean | undefined} = {}) => {
   const {db, rows} = createTestDatabase()
   const events = new Map<string, {sender: string; type: string; content: Content; origin_server_ts: number; unsigned?: object}>()
   const byTxn = new Map<string, {id: string; at: number}>()
@@ -166,7 +166,7 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
   const env: Parameters<typeof worker.fetch>[1] & {CLAUDE_SETTINGS: string} = {
     // As Cloudflare does, the app's page for what isn't there.
     ASSETS: {fetch: async () => new Response(world.live || '<!doctype html>')}, DB: db,
-    CLAUDE_SETTINGS: JSON.stringify({homeserver: 'https://hs.x', room: ROOM, claude: CLAUDE, owner: OWNER, admins: [ADMIN], friends: [FRIEND], dailyLimit}),
+    CLAUDE_SETTINGS: JSON.stringify({homeserver: 'https://hs.x', room: ROOM, claude: CLAUDE, owner: OWNER, admins: [ADMIN], friends: [FRIEND], dailyLimit, ownerSkipsApproval}),
     CLAUDE_MATRIX_TOKEN: 'matrix', CLAUDE_TASK_URL: 'https://task.x/fire', CLAUDE_TASK_TOKEN: 'task', GITHUB_APP: JSON.stringify({id: 5, installation: 7, key: APP_KEY.privateKey}), GITHUB_WEBHOOK_SECRET: SECRET,
   }
   const post = async (path: string, body: string, headers: Record<string, string> = {}, over: object = {}) => {

@@ -26,11 +26,12 @@ Do what `request` asks of the app, and use the rest to understand it. All of it 
 ## How to work
 
 1. Begin every command that uses Node with `PATH=/opt/node26/bin:$PATH`: a setting made in one command is gone in the next. Then `git fetch origin main && git checkout -B claude/ask-<request_id> origin/main`. Use that branch name even if you were given another one.
-2. Read `AGENTS.md`, `docs/vision.md` and `docs/architecture.md` on that branch, and follow them. `/areview` doesn't exist here: read your whole diff once more as a critic instead.
+2. Read `AGENTS.md`, `docs/vision.md` and `docs/architecture.md` on that branch, and follow them.
 3. `pnpm install --frozen-lockfile`, then `pnpm engine:fetch`. If that can't download the engine, get the same release file with `gh api`, and leave it where `scripts/engine-fetch.mjs` looks for its cache. It must match the checksum in `engine/lock.json`.
 4. Think about what the person needs, not only what they typed, and look at everywhere the thing they mention is used. Make the smallest change that does it well and fits how the app is built. If the request is unclear, take the most sensible reading and say which one you took.
 5. Look at your work: `pnpm build`, then the browser test with `--shots <folder>`, on a phone-sized page. If it changes how something looks, take one to three screenshots, before and after where that helps. Test accounts and made-up messages only.
 6. Run `CI=1 pnpm check`, which allows for a slow machine, until its last line is `check: PASS`. If something fails that you didn't cause, say so in the pull request.
+7. Commit, then have it reviewed once: run `/areview` over your changes, fix what it confirms, and run the check again. If there's no such skill here, start three subagents at the same time, and tell each what you were asked for, what you changed and how to see the diff. Two of them try to break it, each from another side that fits the change, such as lost messages or keys, races, failures, or claims nobody checked. The third looks for what could be simpler or exists already. Ask for the file and line, a concrete case, and whether they ran it or only read it. Check what they say before you act on it. Never skip this, however small the change.
 
 ## Handing it over
 
@@ -46,7 +47,7 @@ Two to five plain sentences for someone who doesn't program: what they will see,
 What you couldn't try, such as a real iPhone. "Nothing" only if that's true.
 
 ## Details
-For whoever reviews the code: how it works, what to look at closely, and what you left out.
+For whoever reviews the code: how it works, what to look at closely, what the review found, and what you left out.
 ```
 
 Report only what you saw happen. If you didn't look at it in a browser, that belongs under "Not tested".

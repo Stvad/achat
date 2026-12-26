@@ -32,7 +32,7 @@ const requestOf = ({branch}: Pull) => /^claude\/ask-([0-9a-f]{12})$/.exec(branch
 const reasonsToWait = async ({settings, runs, now}: Desk, run: Run, changes: Changes): Promise<string[]> => {
   const parts = sensitiveParts(changes)
   return [
-    ...(settings.people.get(run.asker) === 'owner' ? [] : ['somebody else than the owner asked for it']),
+    ...(settings.people.get(run.asker) !== 'owner' ? ['somebody else than the owner asked for it'] : settings.ownerSkipsApproval ? [] : ['for now every change does']),
     ...(run.look_because ? [run.look_because] : await runs.othersWordsAbout(run, now) ? ['another request with somebody else’s words is about, and its session can reach this one’s branch'] : []),
     ...(parts.length ? [`it changes ${parts.join('; ')}`] : []),
   ]

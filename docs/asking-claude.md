@@ -2,7 +2,7 @@
 
 > **Status:** step 1 of [decision 7](decisions/0007-changing-achat-by-asking.md). Built and tested against a local Synapse, with stand-ins for GitHub and Anthropic. Not yet set up with real accounts.
 
-In one group chat, the owner writes `@Claude …`. Claude answers in a thread with a link to a cloud session, and then says what the change does. A plain change merges by itself once its checks pass. Anything sensitive waits for an admin's ✅ on that message. What's merged goes live by itself, and Claude says when. [Decision 8](decisions/0008-deploying.md) has the rules and the reasons.
+In one group chat, the owner writes `@Claude …`. Claude answers in a thread with a link to a cloud session, and then says what the change does. An admin's ✅ on that message merges it. Later, the owner's plain requests can merge without one. What's merged goes live by itself, and Claude says when. [Decision 8](decisions/0008-deploying.md) has the rules and the reasons.
 
 ## Setting it up
 
@@ -52,6 +52,7 @@ To try it without a change: GitHub → Actions → Deploy → Run workflow. To s
 | Trigger | API. Copy the Fire URL and the token, which is shown once |
 | Repository | Only achat |
 | Cloud environment | A new one. Network access: Limited, with package managers allowed, plus `cdn.playwright.dev` and `playwright.download.prss.microsoft.com`. Setup script: `scripts/cloud-setup.sh`. No variables and no secrets |
+| Skills | Enable `areview` for your account at [claude.ai](https://claude.ai/customize/skills/yours): a session can't use the ones on your Mac. Without it, it reviews its work by the short description in the prompt |
 | Connectors | Remove all of them. They are on by default, and would let a chat request reach your mail and calendar |
 
 GitHub has to be connected to Claude through **its app, not `/web-setup`**. That one hands over your own `gh` login, with which a session could unlock `main`.
@@ -68,7 +69,7 @@ It asks for the room, the task and who may do what. Then it opens GitHub twice: 
 
 **Try it.** Write `@Claude` and something small. The first run also shows what couldn't be tested here: whether the cloud session can do all that the prompt asks, and whether GitHub lets the app merge.
 
-To turn it off, pause the scheduled task. To change who may ask or approve: `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered.
+To turn it off, pause the scheduled task. To change who may ask or approve, or to let your plain requests merge without a ✅: `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered.
 
 ## How it works
 

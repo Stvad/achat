@@ -56,7 +56,8 @@ const askPeople = async ({ask}, connection) => {
   const owner = await ask('Your own Matrix id')
   const admins = readIds(await ask('Other people who may approve, if any'))
   const friends = readIds(await ask('Friends who may ask later, if any'))
-  const settings = JSON.stringify({...connection, owner, admins, friends, dailyLimit: Number(await ask('Requests a day for each person', '10'))})
+  const settings = JSON.stringify({...connection, owner, admins, friends, dailyLimit: Number(await ask('Requests a day for each person', '10')),
+    ownerSkipsApproval: await ask('Merge your own plain requests without a ✅? yes or no', 'no') === 'yes'})
   parseSettings(settings) // to hear about a mistake now, not from a silent Worker
   return settings
 }

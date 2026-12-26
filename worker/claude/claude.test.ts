@@ -573,6 +573,8 @@ describe('approving', () => {
 })
 
 describe('merging without a ✅', () => {
+  beforeEach(() => enter({ownerSkipsApproval: true}))
+
   const PLAIN = [{filename: 'src/features/text/dates.ts', additions: 3, deletions: 1}, {filename: 'src/features/text/dates.test.ts', status: 'added', additions: 9, deletions: 0}]
   const goThrough = async (files: World['files'], over: object = {}) => {
     world.files = files
@@ -586,6 +588,16 @@ describe('merging without a ✅', () => {
     expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
     expect(world.bodies().slice(-2)).toEqual([expect.stringContaining('merges by itself'), expect.stringContaining('Merged.')])
     expect(world.tokens).toBeGreaterThan(0)
+  })
+
+  it('waits for a ✅ all the same unless that was turned on, and says what else to look at', async () => {
+    enter()
+    await world.write(OWNER, '@Claude show the weekday')
+    await goThrough([...PLAIN, SENSITIVE])
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain('because for now every change does, and because it changes the trust warnings')
+    await world.react(OWNER, world.last().id)
+    expect(world.merges).toHaveLength(1)
   })
 
   it('merges nothing whose checks failed or aren’t over', async () => {
@@ -799,6 +811,7 @@ describe('merging without a ✅', () => {
 
 describe('going live', () => {
   beforeEach(async () => {
+    enter({ownerSkipsApproval: true})
     await world.write(OWNER, '@Claude show the weekday')
     await world.openPull()
     await world.finishChecks('success')
