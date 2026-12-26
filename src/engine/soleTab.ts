@@ -45,7 +45,9 @@ export const claimTab = (onTakenOver: (tooLate: boolean) => Promise<void>): Prom
       new Promise<void>(resolve => {
         clearTimeout(asking)
         channel.postMessage(ALIVE) // or others that gave up on a frozen tab would take the claim from this one
+        let released = false
         const release = () => {
+          released = true
           channel.close()
           resolve()
         }
@@ -62,7 +64,7 @@ export const claimTab = (onTakenOver: (tooLate: boolean) => Promise<void>): Prom
           const asked = Date.now()
           const held = await holder() === await me
           // This tab may have been frozen while the answer was on its way.
-          return Date.now() - asked < FRESH_MS ? held : isHeld()
+          return Date.now() - asked < FRESH_MS ? held && !released : isHeld()
         }
         claimed({release, isHeld})
       })

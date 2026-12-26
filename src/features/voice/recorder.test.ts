@@ -1,15 +1,15 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {OutgoingAttachment} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
-import {captureMicrophone, createRecorder, type Capture} from './recorder'
+import {captureMicrophone, createRecorder, type Capture, type Microphone} from './recorder'
 import {chrome} from './recordings.testing'
 
-const setUp = ({send = async () => {}, capture, device = createDevice()}: {send?: (roomId: string, sent: OutgoingAttachment) => Promise<void>; capture?: () => Promise<Capture>; device?: ReturnType<typeof createDevice>} = {}) => {
+const setUp = ({send = async () => {}, capture, device = createDevice(), shared}: {shared?: Microphone; send?: (roomId: string, sent: OutgoingAttachment) => Promise<void>; capture?: () => Promise<Capture>; device?: ReturnType<typeof createDevice>} = {}) => {
   let ended = () => {}
   let hear: (piece: Blob) => void = () => {}
   const microphone = {level: () => 0.5, stop: vi.fn(async () => new Blob([chrome])), cancel: vi.fn(), onEnded: (listener: () => void) => void (ended = listener), onPiece: (listener: (piece: Blob) => void) => void (hear = listener)}
   const sent = vi.fn(send)
-  const recorder = createRecorder({attachments: {send: sent} as never, drafts: device.reopen()}, capture ?? (async () => microphone))
+  const recorder = createRecorder({attachments: {send: sent} as never, drafts: device.reopen()}, capture ?? (async () => microphone), shared)
   return {recorder, microphone, sent, device, interrupt: () => ended(), hear: (piece: Uint8Array<ArrayBuffer>) => hear(new Blob([piece]))}
 }
 beforeEach(() => void vi.useFakeTimers())
@@ -155,6 +155,26 @@ it('can answer a message, which goes on being answered while the recording canâ€
   await recorder.send('!a', question, answered)
   expect(sent).toHaveBeenCalledWith('!a', expect.objectContaining({replyTo: question}))
   expect(answered).toHaveBeenCalledTimes(1)
+})
+
+it('tells apart recordings of a room and its thread, which have a recorder each and share the player', async () => {
+  const drafts = createDevice().reopen()
+  const device = {...createDevice(), reopen: () => drafts}
+  const ids = await Promise.all([setUp({device}), setUp({device})].map(async ({recorder}) => {
+    await recorder.start('!a')
+    await recorder.finish('!a')
+    return (recorder.of('!a') as {recorded: {id: string}}).recorded.id
+  }))
+  expect(new Set(ids).size).toBe(2)
+})
+
+it('records in a room or in its thread, not in both at once', async () => {
+  const shared: Microphone = {free: () => null}
+  const [room, thread] = [setUp({shared}), setUp({shared})]
+  await room.recorder.start('!a')
+  await thread.recorder.start('!a')
+  expect([room, thread].map(({recorder}) => recorder.of('!a').phase)).toEqual(['review', 'recording'])
+  expect(room.microphone.stop).toHaveBeenCalled()
 })
 
 /** achat was closed without a word, and opened again. */

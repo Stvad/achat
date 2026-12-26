@@ -24,6 +24,7 @@ beforeEach(async () => {
     const answer = answers.shift() ?? NOTHING
     if (answer === 'none') return // it hangs
     if (answer === 'late') await new Promise(done => setTimeout(done, 300))
+    if (answer instanceof Uint8Array) return response.writeHead(200).end(answer)
     response.writeHead(typeof answer === 'number' ? answer : 200).end(JSON.stringify(answer === 'late' ? NOTHING : answer))
   })
   await new Promise(done => server.listen(0, '127.0.0.1', done))
@@ -39,7 +40,7 @@ const run = (args, input, env = {}) => new Promise(done => {
   const child = spawn('node', [resolve('scripts/cloud-hook.mjs'), ...args], {env: {...process.env, ACHAT_URL: url, ACHAT_STATE: join(folder, 'state'), ACHAT_PAUSE_MS: '10', ACHAT_WAIT_MS: '60000', ...env}})
   let said = ''
   child.stdout.on('data', text => (said += text))
-  child.on('close', code => done({code, answer: said ? JSON.parse(said) : null}))
+  child.on('close', code => done({code, answer: said ? args[0] === 'picture' ? said : JSON.parse(said) : null}))
   child.stdin.end(input)
 })
 const hook = (name, more = {}, env) => run([], JSON.stringify({hook_event_name: name, ...more}), env)
@@ -166,6 +167,17 @@ describe('when Claude is done', () => {
     expect((await stop()).answer).toMatchObject({decision: 'block'})
   })
 
+  it('says that it leaves until that gets through, but not for ever', async () => {
+    await begin()
+    answers = [503, 'late', NOTHING]
+    expect((await stop({}, {ACHAT_WAIT_MS: '-1', ACHAT_HURRY_S: '5'})).answer).toBeNull()
+    expect(reports.map(({state}) => state)).toEqual(['leaving', 'leaving'])
+    reports = []
+    answers = [503, 503]
+    await stop({}, {ACHAT_WAIT_MS: '-1', ACHAT_LEAVE_MS: '-1'})
+    expect(reports).toHaveLength(1)
+  })
+
   it('stops waiting when told to stop', async () => {
     await begin()
     answers = [NOTHING, {follow_ups: [], stop: true}]
@@ -199,6 +211,47 @@ describe('when Claude is done', () => {
     await begin()
     expect((await stop({background_tasks: [{id: 'x', type: 'subagent'}]})).answer).toBeNull()
     expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening', doing: 'Which one?'}])
+  })
+})
+
+describe('a picture', () => {
+  it.each([['png', '\x89PNG\r\n'], ['jpg', '\xff\xd8\xff\xe0'], ['gif', 'GIF89a'], ['webp', 'RIFF\n\n\n\nWEBPVP8 ']])('is saved as what it is: %s', async (kind, beginning) => {
+    await begin()
+    const bytes = Buffer.concat([Buffer.from(beginning, 'latin1'), Buffer.alloc(100_000, 0xe9)])
+    answers = [bytes]
+    const {code, answer} = await run(['picture', '3'], '')
+    expect([code, answer]).toEqual([0, `${join(folder, 'state', `picture-3.${kind}`)}\n`])
+    expect(readFileSync(answer.trim()).equals(bytes)).toBe(true)
+    expect(reports).toEqual([{key: KEY, picture: 3}])
+  })
+
+  it.each([['is gone', 404, 'it isn’t there'], ['can’t be had now', 502, 'the answer was 502'], ['is something else', Buffer.from('<svg>'), 'a kind that you can’t look at']])('that %s is said to be missing', async (_, given, why) => {
+    await begin()
+    answers = [given, given]
+    const {code, answer} = await run(['picture', '3'], '')
+    expect(code).toBe(1)
+    expect(answer).toContain(why)
+  })
+
+  it('is said to be missing if nobody answers, or there’s no key', async () => {
+    expect((await run(['picture', '3'], '')).answer).toContain('no key')
+    await begin()
+    expect((await run(['picture', '3'], '', {ACHAT_URL: 'http://127.0.0.1:1'})).answer).toContain('nobody answered')
+  })
+
+  it('can be asked for twice at once, and after a failure', async () => {
+    await begin()
+    answers = [502, Buffer.from('GIF89a'), Buffer.from('GIF89a')]
+    const both = await Promise.all([run(['picture', '3'], ''), run(['picture', '3'], '')])
+    expect(both.map(({code}) => code)).toEqual([0, 0])
+  })
+
+  it('that was written in the thread comes with how to get it', async () => {
+    await begin()
+    answers = [{follow_ups: [{...followUp(1, ''), pictures: [3]}], stop: false}]
+    const {additionalContext} = (await hook('PostToolUse')).answer.hookSpecificOutput
+    expect(additionalContext).toContain('"pictures":[3]')
+    expect(additionalContext).toContain(`node ${resolve('scripts/cloud-hook.mjs')} picture <number>`)
   })
 })
 

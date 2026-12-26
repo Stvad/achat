@@ -1,6 +1,6 @@
 # 7. Changing achat by asking in a chat
 
-2026-12-26. **Direction set by the owner; details proposed.** Second version, after the owner asked that Claude not sit in every chat. Step 1 is built, but not set up: [how it works and what it needs](../asking-claude.md).
+2026-12-26. **Direction set by the owner; details proposed.** Second version, after the owner asked that Claude not sit in every chat. Step 1 is built and set up: [how it works and what it needs](../asking-claude.md).
 
 ## The idea
 

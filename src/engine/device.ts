@@ -3,6 +3,7 @@ import type {Engine} from './engine'
 import {forgetPendingOAuth} from './oauth'
 import {eraseOldVersion} from './oldVersion'
 import {deleteSearchIndex} from './searchIndex'
+import {forgetUnsavedKey, isKeyUnsaved} from './unsavedKey'
 
 /** Every database of the engine starts with this (see STORE_ID in worker.ts). */
 const PREFIX = 'achat'
@@ -55,6 +56,7 @@ const erase = async (alsoForget: AlsoForget, note: string | null, isMine: IsMine
 
 const eraseWhile = async (wanted: () => boolean, alsoForget: AlsoForget): Promise<void> => {
   forgetPendingOAuth()
+  forgetUnsavedKey()
   // Each on its own, so that none can keep another from being deleted.
   const results = await Promise.allSettled([deleteDatabases(name => name.startsWith(PREFIX) && wanted()), inTime(deleteSearchIndex(wanted)), eraseOldVersion(),
     ...alsoForget.map(forget => inTime(forget()).catch(error => console.warn('Not everything else was forgotten', error)))])
@@ -77,10 +79,10 @@ export const finishErasing = async (alsoForget: AlsoForget, isMine: IsMine): Pro
 }
 
 /** Whether signing out may delete the only copy of some keys. */
-export const losesKeys = async ({rpc}: Engine): Promise<boolean> => {
+export const losesKeys = async ({rpc}: Engine, userId: string): Promise<boolean> => {
   try {
     const {encryption, backup_uploaded: uploaded, has_encrypted_rooms: encrypted} = await rpc.encryption.signOutSafety()
-    return encrypted && !(uploaded && encryption.recovery === 'enabled')
+    return encrypted && !(uploaded && encryption.recovery === 'enabled' && !isKeyUnsaved(userId))
   } catch {
     return true
   }

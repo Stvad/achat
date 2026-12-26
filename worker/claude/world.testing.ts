@@ -1,6 +1,7 @@
 // A homeserver, GitHub and Anthropic made of variables, and the real Worker and database between them.
 import {createHmac, createVerify, generateKeyPairSync} from 'node:crypto'
 import {createTestDatabase} from '../database.testing'
+import {vi} from 'vitest'
 import worker from '../index'
 import {APP_ID, BASE_BRANCH, REPOSITORY} from './settings'
 
@@ -25,6 +26,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   const events = new Map<string, {sender: string; type: string; content: Content; origin_server_ts: number; unsigned?: object}>()
   const byTxn = new Map<string, {id: string; at: number}>()
   const world = {
+    joinedAt: 0,
+    invited: new Map<string, string>(),
     rows,
     events,
     sent: [] as Sent[],
@@ -43,6 +46,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     otherRuns: [] as object[],
     files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}] as File[],
     screenshots: {} as Record<string, Uint8Array<ArrayBuffer>>,
+    /** What the homeserver keeps, by the address after mxc://. */
+    media: {} as Record<string, Uint8Array<ArrayBuffer>>,
     mergeStatus: 200,
     titles: [] as string[],
     /** Answers before `mergeStatus` applies, such as for something else merged in the same moment. */
@@ -70,10 +75,15 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     keepsPreviews: false,
     /** How often GitHub fails to make such a merge. */
     failedMerges: 0,
+    /** What was asked of the homeserver: method and address. */
+    requested: [] as string[],
+    /** Set it to have the homeserver answer everything with this error. */
+    homeserverError: null as number | null,
     /** Set it to have GitHub answer everything with this error. */
     githubError: null as number | null,
     /** When the pull request was last given another base. */
     retargetedAt: null as string | null,
+    retargetedBy: 'base_ref_changed',
     /** Events before that one. GitHub sends the first hundred. */
     otherEvents: 0,
     checksStartedAt: null as string | null,
@@ -81,6 +91,22 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
 
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {status})
   const homeserver = (method: string, path: string, init: RequestInit) => {
+    if (world.homeserverError) return json({errcode: 'M_UNKNOWN'}, world.homeserverError)
+    if (method === 'GET' && path.includes('/messages?')) {
+      const query = new URLSearchParams(path.split('?')[1])
+      const all = [...events].map(([id, event]) => ({...event, event_id: id})).reverse()
+      const start = Number(query.get('from')?.slice(1) ?? 0)
+      const end = start + Number(query.get('limit'))
+      // Whatever `filter` says, so that nothing relies on it.
+      return json({chunk: all.slice(start, end), ...(end < all.length && {end: `t${end}`})})
+    }
+    if (path === `client/v3/rooms/${ROOM}/members?membership=join`) return json({chunk: [...world.invited.keys()].map(person => ({
+      type: 'm.room.member', state_key: person, sender: person, origin_server_ts: world.joinedAt, content: {membership: 'join'}, unsigned: {replaces_state: `$invite-${person}`},
+    }))})
+    for (const [person, sender] of world.invited) {
+      const id = `$invite-${person}`
+      if (path === `client/v3/rooms/${ROOM}/event/${id}`) return json({type: 'm.room.member', state_key: person, sender, event_id: id, content: {membership: 'invite'}})
+    }
     const [, eventId] = /\/event\/(.+)$/.exec(path) ?? []
     if (eventId) {
       const event = events.get(eventId)
@@ -100,7 +126,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const content = JSON.parse(String(init.body)) as Content
       const {rel_type: relation, event_id: root} = (content['m.relates_to'] ?? {}) as {rel_type?: string; event_id?: string}
       if (relation === 'm.replace') {
-        events.get(root!)!.unsigned = {'m.relations': {'m.replace': {content}}}
+        events.get(root!)!.unsigned = {'m.relations': {'m.replace': {content, origin_server_ts: Date.now()}}}
         return json({event_id: '$edit'})
       }
       if (root && (events.get(root)?.content['m.relates_to'] as {rel_type?: string} | undefined)?.rel_type) return json({errcode: 'M_UNKNOWN', error: 'Cannot start threads from an event with a relation'}, 400)
@@ -113,13 +139,15 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       events.set(id, {sender: CLAUDE, type: 'm.room.message', content, origin_server_ts: Date.now()})
       return json({event_id: id})
     }
+    const [, address] = /^client\/v1\/media\/download\/(.+)$/.exec(path) ?? []
+    if (address) return address in world.media ? new Response(world.media[address], {headers: {'content-type': 'text/html'}}) : json({errcode: 'M_NOT_FOUND'}, 404)
     if (path.endsWith('/upload')) return json({content_uri: 'mxc://x/picture'})
     throw new Error(`Not faked: ${method} ${path}`)
   }
   const github = (method: string, path: string, init: RequestInit) => {
     const {pull} = world
     if (world.githubError) return json({}, world.githubError)
-    if (/^issues\/\d+\/events\?/.test(path)) return json([...Array.from({length: world.otherEvents}, () => ({event: 'labeled', created_at: '2026-12-25T00:00:00Z'})), ...world.retargetedAt ? [{event: 'base_ref_changed', created_at: world.retargetedAt}] : []].slice(0, 100))
+    if (/^issues\/\d+\/events\?/.test(path)) return json([...Array.from({length: world.otherEvents}, () => ({event: 'labeled', created_at: '2026-12-25T00:00:00Z'})), ...world.retargetedAt ? [{event: world.retargetedBy, created_at: world.retargetedAt}] : []].slice(0, 100))
     if (path.startsWith('pulls?')) return json([...world.strangers, ...world.others, ...pull ? [{...pull, mergeable: undefined}] : []])
     if (path.startsWith('actions/workflows/deploy.yml/runs?')) {
       const {contains = true, ...run} = world.deploy ?? {}
@@ -131,7 +159,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (path.startsWith('compare/merge-commit...')) return world.contained.includes('merge-commit') ? json({status: 'ahead'}) : json({}, 404)
     if (path.startsWith('actions/workflows/check.yml/runs?')) {
       if (!path.includes(`head_sha=${pull!.head.sha}&`)) return json({workflow_runs: []})
-      const run = world.checks === 'running' ? {status: 'in_progress', conclusion: null} : {status: 'completed', conclusion: world.checks}
+      const run = world.checks === 'running' ? {status: 'in_progress', conclusion: null} : {status: 'completed', conclusion: world.checks, html_url: 'https://github.com/checks/1'}
       return json({workflow_runs: [...world.otherRuns, {...run, head_repository: {full_name: REPOSITORY}, created_at: world.checksStartedAt ?? pull!.created_at, pull_requests: [pull!, ...world.others].map(({number}) => ({number, base: {ref: BASE_BRANCH}}))}]})
     }
     // GitHub's own prepared merge isn't faked: it keeps showing an old one after the main branch has moved.
@@ -184,6 +212,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
 
   const fakeFetch = async (url: string, init: RequestInit = {}): Promise<Response> => {
     const method = init.method ?? 'GET'
+    if (url.startsWith('https://hs.x/')) world.requested.push(`${method} ${url}`)
     if (url.startsWith('https://hs.x/_matrix/')) return homeserver(method, decodeURIComponent(url.slice('https://hs.x/_matrix/'.length)), init)
     const repository = `https://api.github.com/repos/${REPOSITORY}/`
     if (url.startsWith(repository)) return github(method, decodeURIComponent(url.slice(repository.length)), init)
@@ -225,6 +254,9 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     const response = await post('/claude/session', JSON.stringify({key: world.briefs.at(-1)!.chat_key, seen: 0, state: 'listening', ...report}))
     return response.ok ? response.json() : response.status
   }
+
+  /** The session of the latest request asks for a picture. */
+  const picture = (id: unknown, key = world.briefs.at(-1)!.chat_key) => post('/claude/picture', JSON.stringify({key, picture: id}))
 
   let count = 0
   const push = async (id: string, room = ROOM, over: object = {}) => {
@@ -280,8 +312,18 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const edit = (unsigned as {'m.relations': {'m.replace': {content: {'m.new_content': Content}}}} | undefined)?.['m.relations']['m.replace'].content['m.new_content']
       return String((edit ?? content).body)
     },
-    env, fakeFetch, post, session, push, put, write, react, webhook, openPull, finishChecks, runId,
+    env, fakeFetch, post, session, picture, push, put, write, react, webhook, openPull, finishChecks, runId,
     checkUp: () => worker.scheduled({cron: '7 * * * *'}, env),
+    /** What happens every minute. */
+    nextMinute: () => {
+      vi.setSystemTime(Date.now() + 60_000)
+      return worker.scheduled({cron: '* * * * *'}, env).catch(() => {}) // reminders lack their key here
+    },
+    /** Somebody pushes to the main branch, which starts the deploy workflow. */
+    pushToMain: (sha: string) => {
+      world.main = sha
+      return webhook('workflow_run', {action: 'requested', workflow_run: {path: '.github/workflows/deploy.yml', pull_requests: []}})
+    },
     last: () => world.sent.at(-1)!,
     bodies: () => world.sent.map(({body}) => body),
   })

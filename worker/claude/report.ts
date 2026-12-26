@@ -3,6 +3,7 @@ import {quote} from './desk'
 import type {Changes, Pull} from './github'
 import type {Run} from './runs'
 import {REPOSITORY} from './settings'
+import {approverOf} from './touched'
 
 const MAX_SECTION = 1200
 
@@ -34,17 +35,17 @@ export const wordsOf = ({title, body}: Pull): string => quote([
 const sessionOf = ({body}: Pull, run: Run | null): string | null =>
   run ? run.session_url : /https:\/\/claude\.ai\/code\/session_\w{1,64}\b/.exec(withoutComments(body))?.[0] ?? null
 
-/** Our own findings come first, and only then what the pull request says about itself. */
-export const describe = (pull: Pull, run: Run | null, changes: Changes | null, outcome: Outcome, reasons: string[]): string => {
+/** Our own findings come first, and only then what the pull request says about itself. `next`: what to do
+ *  about one that can't go in, if we know better than to ask its session. */
+export const describe = (pull: Pull, run: Run | null, changes: Changes | null, outcome: Outcome, reasons: string[], next?: string): string => {
   const session = sessionOf(pull, run)
-  const next = (ask: string, otherwise: string) =>
-    session ? `Open the session (${session}) and ask ${ask}.` : run ? `Open the session and ask ${ask}.` : `Whoever made it has to ${otherwise}.`
+  const ask = (what: string, otherwise: string) => next ?? (session ? `Open the session (${session}) and ask ${what}.` : `Whoever made it has to ${otherwise}.`)
   const size = !changes ? '' : changes.complete ? `${changes.count} ${changes.count === 1 ? 'file' : 'files'}, +${sum(changes, 'added')} −${sum(changes, 'removed')} lines.\n` : '300 files or more.\n'
   return [
-    outcome === 'failed' ? `This can’t go in: its checks failed. ${next('for a fix', 'fix it')}`
-      : outcome === 'conflict' ? `This can’t go in: it doesn’t fit with other changes made since. ${next('to bring it up to date', 'bring it up to date')}`
-      : outcome === 'look' ? 'The checks passed, but a ✅ here can’t merge it: it changes the checks themselves, files I have no rule for, or too many to list. Somebody has to read it and merge it from the owner’s computer.'
-      : reasons.length ? `Ready, and the checks passed. It waits for an admin to put a ✅ on this message, because ${reasons.join(', and because ')}.`
+    outcome === 'failed' ? `This can’t go in: its checks failed. ${ask('for a fix', 'fix it')}`
+      : outcome === 'conflict' ? `This can’t go in: it doesn’t fit with other changes made since. ${ask('to bring it up to date', 'bring it up to date')}`
+      : outcome === 'look' ? 'The checks passed, but a ✅ here can’t merge it: it changes how it’s deployed or what others’ code it runs, files I have no rule for, or too many to list. Somebody has to read it and merge it from the owner’s computer.'
+      : reasons.length ? `Ready, and the checks passed. It waits for ${changes && approverOf(changes) === 'owner' ? 'the owner' : 'an admin'} to put a ✅ on this message, because ${reasons.join(', and because ')}.`
       : 'The checks passed. It merges by itself, because the owner asked for it and it changes nothing that needs a second look.',
     `${size}${linkTo(pull.number)}`,
     `What the pull request says:\n${wordsOf(pull)}`,

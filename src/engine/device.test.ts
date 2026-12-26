@@ -4,6 +4,7 @@ import {isErasing, losesKeys} from './device'
 import type {Engine} from './engine'
 import {eraseOldVersion} from './oldVersion'
 import {deleteSearchIndex} from './searchIndex'
+import {isKeyUnsaved, noteUnsavedKey} from './unsavedKey'
 
 vi.mock('./oldVersion', () => ({eraseOldVersion: vi.fn()}))
 vi.mock('./searchIndex', () => ({deleteSearchIndex: vi.fn()}))
@@ -74,10 +75,12 @@ it('leaves it at that when another tab took over and finished', async () => {
 it('deletes the engine’s data even when erasing the old version’s fails, and says that it failed', async () => {
   const deleted = databasesNamed('achat-session', 'achat-account-a1')
   localStorage.setItem('achat.oauth-pending', '{}')
+  noteUnsavedKey('@me:x')
   vi.mocked(eraseOldVersion).mockRejectedValueOnce(new Error('stuck'))
   await expect(wipe(stopped, [])).rejects.toThrow('stuck')
   expect(deleted).toEqual(['achat-session', 'achat-account-a1'])
   expect(localStorage.getItem('achat.oauth-pending')).toBeNull()
+  expect(isKeyUnsaved('@me:x')).toBe(false)
 })
 
 it('says that it failed when the search index may be left, and goes on with it on the next start', async () => {
@@ -181,9 +184,11 @@ it('warns about keys that exist only here, and when it can’t tell', async () =
     return answer
   }}}}) as unknown as Engine
   const safe = {encryption: {recovery: 'enabled'}, backup_uploaded: true, has_encrypted_rooms: true}
-  expect(await losesKeys(engine(safe))).toBe(false)
-  expect(await losesKeys(engine({...safe, has_encrypted_rooms: false, backup_uploaded: false}))).toBe(false)
-  expect(await losesKeys(engine({...safe, backup_uploaded: false}))).toBe(true)
-  expect(await losesKeys(engine({...safe, encryption: {recovery: 'disabled'}}))).toBe(true)
-  expect(await losesKeys(engine(new Error('no answer')))).toBe(true)
+  expect(await losesKeys(engine(safe), '@me:x')).toBe(false)
+  expect(await losesKeys(engine({...safe, has_encrypted_rooms: false, backup_uploaded: false}), '@me:x')).toBe(false)
+  expect(await losesKeys(engine({...safe, backup_uploaded: false}), '@me:x')).toBe(true)
+  expect(await losesKeys(engine({...safe, encryption: {recovery: 'disabled'}}), '@me:x')).toBe(true)
+  noteUnsavedKey('@me:x')
+  expect(await losesKeys(engine(safe), '@me:x')).toBe(true)
+  expect(await losesKeys(engine(new Error('no answer')), '@me:x')).toBe(true)
 })
