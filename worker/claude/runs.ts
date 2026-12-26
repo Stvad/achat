@@ -14,6 +14,8 @@ export interface Run {
   session_url: string | null
   /** The latest that came of it. Its `state` says what became of that one. Both are read from the pull request's own row. */
   readonly pull_number: number | null
+  /** 1 if that one is a draft, so that its session isn't done with it. */
+  readonly is_draft: number | null
   created_at: number
   answered_at: number | null
   overdue_at: number | null
@@ -82,7 +84,7 @@ export const connectRuns = (db: Database) => {
       ON CONFLICT (event_id) DO NOTHING RETURNING *
     `, newId(), event, thread, asker, request, now, now - DAY, dailyLimit, because, askedAt),
 
-    update: async (old: Run, given: Partial<Omit<Run, 'id' | 'pull_number'>>): Promise<Run> => {
+    update: async (old: Run, given: Partial<Omit<Run, 'id' | 'pull_number' | 'is_draft'>>): Promise<Run> => {
       const change = {...given, active_at: Date.now()}
       const names = Object.keys(change) as (keyof typeof change)[]
       await run(`UPDATE claude_runs SET ${names.map(name => `${name} = ?`).join(', ')} WHERE id = ?`, ...names.map(name => change[name]!), old.id)

@@ -45,7 +45,7 @@ export const stop = async ({runs, now}: Desk, earlier: Run[]): Promise<string | 
     !going.length ? 'The session has ended already.'
       : going.some(run => isRecent(run, now)) ? 'I’ll stop after what I’m doing right now.'
       : 'I’ll stop. I haven’t heard from the session for a while, so if it’s still there, that’s when it next calls.',
-    'If there’s a pull request, it waits for a ✅. If you don’t want it, just leave it.',
+    [...stopped].every(run => run.is_draft === 1) ? 'Its pull request is a draft, so nothing more happens with it.' : 'If there’s a pull request, it waits for a ✅. If you don’t want it, just leave it.',
   ].join(' ')
 }
 
@@ -67,8 +67,9 @@ const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Pro
   const words = withoutInvisible(text.slice(0, MAX_SAID)).trim()
   if (!words) return
   const body = `The session says:\n${quote(words)}`
-  // About repairs nobody has to hear. If they lead nowhere, we say so.
-  if (await desk.runs.isRepairing(run, seen)) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, [], {msgtype: 'm.notice'})
+  // About repairs nobody has to hear. If they lead nowhere, we say so. But with a draft it ends only
+  // if it can't go on by itself.
+  if (run.is_draft !== 1 && await desk.runs.isRepairing(run, seen)) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, [], {msgtype: 'm.notice'})
   else await tellAsker(desk, run, `said-${id}`, body)
   await desk.runs.keepWords(run, id, words, desk.now)
   await desk.runs.update(run, {said_at: desk.now})

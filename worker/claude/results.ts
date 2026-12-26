@@ -140,7 +140,7 @@ const announce = async (desk: Desk, found: Case, {number, draft}: Pull): Promise
   if (announcedAt === null && !draft) {
     await tell(desk, found, `${number}-announcement`, `There’s a pull request: ${linkTo(number)}\nI’ll say what changed when its checks are done.`)
     await desk.proposals.update(found.proposal, {announced_at: desk.now})
-  } else if (overdueAt === null && desk.now - seenAt! >= PATIENCE) {
+  } else if (overdueAt === null && desk.now - seenAt! >= PATIENCE && !(draft && found.run?.stop_at)) {
     await tell(desk, found, `${number}-overdue`, `After three hours, ${draft ? 'the pull request is still a draft' : 'the checks still have no result'}, so something may be stuck: ${linkTo(number)}`)
     await desk.proposals.update(found.proposal, {overdue_at: desk.now})
   }
@@ -208,7 +208,7 @@ export const lookAt = async (desk: Desk, number: number, {attempts = 5, isLastTr
   const found = pull && await find(desk, pull)
   if (!found || found.proposal.state === 'merged') return
   const {run} = found
-  found.proposal = await proposals.update(found.proposal, {looked_at: desk.now, ...(found.proposal.seen_sha !== pull.sha && {seen_sha: pull.sha, seen_at: desk.now, overdue_at: null})})
+  found.proposal = await proposals.update(found.proposal, {looked_at: desk.now, is_draft: pull.draft ? 1 : 0, ...(found.proposal.seen_sha !== pull.sha && {seen_sha: pull.sha, seen_at: desk.now, overdue_at: null})})
   if (pull.state !== 'open') return finish(desk, found, pull)
   // Somebody closed it, so somebody should look.
   if (found.proposal.state === 'closed') found.proposal = await proposals.update(found.proposal, {state: 'open', look_because: found.proposal.look_because ?? 'it was closed before'})
@@ -217,7 +217,9 @@ export const lookAt = async (desk: Desk, number: number, {attempts = 5, isLastTr
   if (!found.proposal.look_because && await desk.runs.othersWordsAbout(run?.id ?? null, desk.now)) found.proposal = await proposals.update(found.proposal, {look_because: OTHERS_ABOUT})
 
   const checks = await github.checks(pull)
-  const state = !run && (pull.draft || !pull.isOurs) ? null : outcomeOf(pull, checks)
+  // And one whose session has left it as a draft isn't finished, so nobody else goes on with it by themselves.
+  const isAbandoned = pull.draft && !(run && isListening(run, desk.now))
+  const state = isAbandoned || (!run && !pull.isOurs) ? null : outcomeOf(pull, checks)
   if (!state) return run ? announce(desk, found, pull) : seeIfOutdated(desk, found.proposal, pull)
   if (run && state !== 'passed') {
     if (found.proposal.reported?.endsWith(GAVE_UP)) return

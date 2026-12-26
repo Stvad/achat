@@ -26,6 +26,7 @@ export interface Proposal {
   /** Its latest commit, and when we first saw that. */
   seen_sha: string | null
   seen_at: number | null
+  is_draft: number
 }
 /** One time that a session was told what's wrong with a pull request. */
 export interface Repair {

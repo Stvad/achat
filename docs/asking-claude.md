@@ -135,6 +135,7 @@ If a request's pull request no longer fits with `main`, or its checks fail on Gi
 - It's told again only when the branch has changed or, for a conflict, `main`. And not of a newer `main` while it's still at it.
 - What the session says about it notifies nobody.
 - After three tries, or three hours in which nothing changed, Claude says once that it needs somebody. That's forgotten when the checks pass again, or when somebody writes to the session what to do.
+- A draft that its session has left isn't finished, so nobody else brings it up to date.
 - After a `stop`, nobody works on it. The thread says once, quietly, that it can't go in.
 
 Nobody tells us which pull requests a change to `main` has broken. So after each push to it, Claude looks at all open ones, two each minute.
