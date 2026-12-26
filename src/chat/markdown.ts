@@ -134,7 +134,7 @@ const tableAt = (lines: readonly string[]): Found => {
   return {html: `<table><thead>${row(head, 'th')}</thead>${rows && `<tbody>${rows}</tbody>`}</table>`, length}
 }
 
-const codeAt = ([line]: readonly string[]): Found => (/^\s*\uE001/.test(line) ? {html: line.trim(), length: 1} : null)
+const codeAt = ([line]: readonly string[]): Found => (/^\s*\uE001[\uE100-\uF7FF]\s*$/.test(line) ? {html: line.trim(), length: 1} : null)
 
 const headingAt = ([line]: readonly string[]): Found => {
   const [, marks, text] = /^(#{1,6})\s+(\S.*)$/.exec(line) ?? []
@@ -173,7 +173,7 @@ const blocks = (lines: readonly string[], depth = 0, from = 0): string => {
 const FORMATTED = /<(?!\/?p>|br>)/
 
 /** Without the characters that the shelf uses. */
-const clean = (text: string) => text.replace(/\r\n?/g, '\n').replace(/[\uE000-\uF7FF]/g, '')
+const clean = (text: string) => text.replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(/[\uE000-\uF7FF]/g, '')
 const toBlocks = (text: string) => blocks(text.replace(/^(?:[^\S\n]*\n)+/, '').trimEnd().replace(/\n(?:[^\S\n]*\n){2,}/g, '\n\n').split('\n'))
 
 /**
