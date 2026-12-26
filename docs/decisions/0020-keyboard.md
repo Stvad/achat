@@ -56,4 +56,4 @@ For the same keys, the room's go before achat's, and those that somebody chose g
 
 A room's shortcut gets that room's chat, the message, what's in the text box, and ways to write there or open something. As everywhere, it can send only while it does what someone pressed the keys for, and that's a limit for honest code, not a sandbox.
 
-**Your own keys, everywhere,** will come with personal extensions (step 3 of [decision 18](0018-everything-can-be-changed.md)). `shortcutKeysFacet` is ready for them: keys you choose go before a room's, and hold for getting around too, because they're for you alone.
+**Your own keys, everywhere,** will come with personal extensions (step 3 of [decision 18](0018-everything-can-be-changed.md)). `shortcutKeysFacet` is ready for them: keys you choose for a shortcut win over those a room chose for it, and hold for getting around too, because they're for you alone.
