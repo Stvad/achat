@@ -1,4 +1,4 @@
-import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent} from 'react'
+import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent} from 'react'
 import {hasRoomBeside} from './beside'
 import {Contributions} from './Boundary'
 import {useChat, useComposers, useDraft, useFacet} from './context'
@@ -7,6 +7,7 @@ import {PlusMenu} from './PlusMenu'
 import {useSuggestions} from './useSuggestions'
 
 const touch = matchMedia('(pointer: coarse)')
+const SECOND_TAP_MS = 400
 
 /** The text box, with the controls beside it and what's offered above it. */
 export const Composer = ({roomId}: {roomId: string}) => {
@@ -17,6 +18,7 @@ export const Composer = ({roomId}: {roomId: string}) => {
   const {text, mode} = useDraft(roomId)
   const [error, setError] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
+  const sentAt = useRef(-Infinity)
   const inThread = chat.threads.here !== null
   const placeholder = inThread ? 'Reply in the thread' : 'Message'
   // Beside the room there are two, and someone who opened a thread wants this one.
@@ -44,6 +46,11 @@ export const Composer = ({roomId}: {roomId: string}) => {
       ? modes.find(({id}) => id === about.id)!.send(outgoing, about.message, chat)
       : chat.sendText(roomId, outgoing))).catch(() => setError('That didn’t send. Your text is back in the box.'))
   }
+  /** Once the text is gone, another control stands where Send was, such as the microphone. A finger that taps
+   *  twice must not use that. */
+  const dropSecondTap = (event: SyntheticEvent) => {
+    if (!text && event.timeStamp - sentAt.current < SECOND_TAP_MS) event.stopPropagation()
+  }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing || suggestions.onKey(event)) return
     if (event.key === 'Escape' && mode) return composers.finish(roomId)
@@ -53,7 +60,7 @@ export const Composer = ({roomId}: {roomId: string}) => {
     send()
   }
   return (
-    <footer className="composer">
+    <footer className="composer" onPointerDownCapture={dropSecondTap} onClickCapture={dropSecondTap}>
       {error && <p className="error" role="alert">{error}</p>}
       {suggestions.list}
       {mode && <p className="mode" data-replying={mode.replyTo ? true : undefined}><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
@@ -62,7 +69,7 @@ export const Composer = ({roomId}: {roomId: string}) => {
       <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown}
         onChange={e => { composers.setText(roomId, e.target.value); setCursor(e.target.selectionStart) }} onSelect={e => setCursor(e.currentTarget.selectionStart)}
         placeholder={placeholder} aria-label={placeholder} enterKeyHint={touch.matches ? 'enter' : 'send'} />
-      <button className="primary" onClick={send} disabled={!text.trim()}>Send</button>
+      <button className="primary" onClick={event => { sentAt.current = event.timeStamp; send() }} disabled={!text.trim()}>Send</button>
     </footer>
   )
 }
