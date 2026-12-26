@@ -58,10 +58,10 @@ it('shows people as people, and me differently', () => {
   expect(mentionsOf('hi <a href="matrix:u/bob:x.org">@Bob</a> <a href="https://x.org">x</a>')).toEqual([{userId: '@bob:x.org', text: '@Bob'}])
 })
 
-it('shows @room as a mention to those it told, and to who sent it', () => {
-  const [marked, how] = ['<span data-mx-room-mention>@room</span>', (everyone: 'told' | 'sent', html: string) => renderToStaticMarkup(<Formatted html={html} everyone={everyone} />)]
-  expect(how('told', `hi ${marked}`)).toBe('hi <span class="mention me">@room</span>')
-  expect(how('sent', `hi ${marked}`)).toBe('hi <span class="mention">@room</span>')
+it('shows @room as a mention to those it told', () => {
+  const marked = '<span data-mx-room-mention>@room</span>'
+  const told = (html: string) => renderToStaticMarkup(<Formatted html={html} isLoud />)
+  expect(told(`hi ${marked}`)).toBe('hi <span class="mention me">@room</span>')
   expect(shown(`hi ${marked}`), 'from who may not, it’s a word').toBe('hi @room')
-  expect(how('told', `<blockquote>${marked}</blockquote>`), 'nor does a quote tell anyone').toBe('<blockquote>@room</blockquote>')
+  expect(told(`<blockquote>${marked}</blockquote>`), 'nor does a quote tell anyone').toBe('<blockquote>@room</blockquote>')
 })

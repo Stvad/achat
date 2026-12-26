@@ -26,10 +26,8 @@ interface Look {
   parts: ReadonlyMap<Node, readonly Part[]>
   /** What the reader takes for the words of each link that the sender made. */
   words: ReadonlyMap<Node, string>
-  everyone: Everyone
+  isLoud: boolean
 }
-/** What the word for everyone did: told this person, was sent by them, or nothing that's known. */
-type Everyone = 'told' | 'sent' | null
 
 // Senders write this HTML. It's read as data and rebuilt from the elements below, never inserted:
 // what isn't listed here loses its tag and keeps its words, and only the attributes named in
@@ -222,8 +220,8 @@ const draw = (node: Node, look: Look, depth: number): ReactNode => {
     case 'ol': return <ol start={Number(node.getAttribute('start')) || undefined}>{children()}</ol>
     case 'table': return <div className="wide"><table>{children()}</table></div>
     case 'span':
-      // The engine marks the word, whoever wrote it. In a quote it told nobody.
-      if (look.everyone && node.hasAttribute('data-mx-room-mention') && !node.closest('blockquote')) return <span className={look.everyone === 'told' ? 'mention me' : 'mention'}>{children()}</span>
+      // The engine marks the word, whoever wrote it. Without the right to it, or in a quote, it told nobody.
+      if (look.isLoud && node.hasAttribute('data-mx-room-mention') && !node.closest('blockquote')) return <span className="mention me">{children()}</span>
       if (node.hasAttribute('data-mx-spoiler')) return <Spoiler>{children()}</Spoiler>
       return node.hasAttribute('data-plain-body') ? <span className="as-typed">{children()}</span> : children()
     case 'a': {
@@ -239,12 +237,12 @@ const draw = (node: Node, look: Look, depth: number): ReactNode => {
 }
 
 /** Text with formatting, from HTML that a sender wrote. */
-export const Formatted = ({html, find = NONE, everyone = null}: {html: string; find?: FindLinks; everyone?: Everyone}) => {
+export const Formatted = ({html, find = NONE, isLoud = false}: {html: string; find?: FindLinks; isLoud?: boolean}) => {
   const {people: {me}} = useChat()
   return useMemo(() => {
     const body = parse(html)
-    return drawAll(body, {me, everyone, ...lookAt(body, find)}, 0)
-  }, [html, me, find, everyone])
+    return drawAll(body, {me, isLoud, ...lookAt(body, find)}, 0)
+  }, [html, me, find, isLoud])
 }
 
 /** The same for text without any. */

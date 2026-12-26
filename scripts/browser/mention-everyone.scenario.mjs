@@ -54,7 +54,6 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot, ho
   await page.getByRole('button', {name: 'Send'}).click()
   assert.deepEqual((await change('bring food', 'bring food @room'))['m.mentions'], {room: true})
   assert.ok(!(await change('bring food @room', 'bring drinks @room'))['m.mentions']?.room, 'they know already')
-  await page.locator('.message.mine', {hasText: 'bring drinks'}).locator('.mention', {hasText: '@room'}).waitFor()
   step('an edit can tell everyone, and the next one doesn’t again')
 
   await alice.setPowerLevel(room, bob.getUserId(), 50)
