@@ -13,7 +13,7 @@ In your Matrix account's data, as one list, encrypted with the key that your rec
 - **Rejected: room account data**, as for the setting about places in photos. The server would read which message, and when.
 - **Rejected: only on the device.** It's simplest, but a reminder set on the phone would be missing on the laptop, and lost with the phone.
 
-A change needs a connection. The list has a revision number, so a device can tell that the last sync is older than what it has just saved. Matrix has no way to save only if nothing changed meanwhile, so if two devices change the list within the same moment, one change is lost. A dishonest homeserver could also bring an old list back.
+A change needs a connection. The list has a revision number, so a device can tell that the last sync is older than what it has just saved. Before each change, it also asks the server whether it has the same encrypted list as this device. If not, it waits up to ten seconds for the newer one, because a phone that has just woken up can take a while to hear of it. Matrix has no way to save only if nothing changed meanwhile, so if two devices change the list within the same moment, one change is lost. A dishonest homeserver could also bring an old list back.
 
 ## Who wakes a closed app
 
