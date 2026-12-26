@@ -99,7 +99,7 @@ export const run = async ({page, app, gate, browserName, context, homeserver, al
   }
   const newer = page.getByRole('button', {name: 'Go to the newest message'})
   await setHeight(500)
-  assert.ok(await below() < 2)
+  assert.ok(await below() < 2, `with the keyboard open, ${await below()} px of messages are below`)
   await timeline.evaluate(element => { element.scrollTop -= 200 })
   await newer.waitFor()
   await setHeight(844)
