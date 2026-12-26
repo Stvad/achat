@@ -1,7 +1,7 @@
 // From a message to a running session.
 import {mayAsk, say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
-import {hasLink, parseRequest, pictureOf, seenText, textOf, WORDLESS, type Request} from './request'
+import {hasLink, markSpoken, parseRequest, pictureOf, seenText, textOf, WORDLESS, type Request} from './request'
 import {A_LINK, A_PICTURE, OTHERS_WORDS, type Run, type Runs} from './runs'
 import {createKey, isListening, isPending, isStop, mayCallAgain, picturesBy, stop} from './talk'
 
@@ -64,7 +64,12 @@ export const answer = async (desk: Desk, run: Run, note = ''): Promise<Run> => {
 const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: string, ids: string[]) => {
   const messages = (await Promise.all(ids.map(id => matrix.event(id)))).filter(other => other !== null)
   // Claude's own say the same in both versions, the addresses of links included.
-  const textIn = ({type, sender, content}: MatrixEvent) => (type !== 'm.room.message' ? '' : sender === settings.claude ? textOf(content) : seenText(content, settings.claude))
+  const textIn = (message: MatrixEvent) => {
+    const {type, sender, content} = message
+    if (type !== 'm.room.message') return ''
+    const text = sender === settings.claude ? textOf(content) : seenText(content, settings.claude)
+    return text && markSpoken(message, text)
+  }
   const texts = messages.map(textIn).filter(text => text !== null)
   // Claude's own messages quote pull requests, so what came into the thread they're in counts as well. And
   // about one that nobody asked for here, there's no telling whose words are in it.
@@ -101,7 +106,7 @@ const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, a
   if (!text && !pictures.length) return true
   if (lookBecause) await runs.update(run, {look_because: lookBecause}) // before the session can get them
   await runs.addPictures(thread, event.id, pictures)
-  const isAdded = await runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text: text || WORDLESS, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt, from_achat: 0})
+  const isAdded = await runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text: markSpoken(event, text) || WORDLESS, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt, from_achat: 0})
   if (isAdded) await proposals.freshen(run.id, now)
   return isAdded
 }
@@ -184,7 +189,7 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   if (text === null || !isClear) return refuse(UNCLEAR)
   await runs.addPictures(thread, event.id, pictures)
   const claimed = await runs.claim({
-    event_id: event.id, thread_id: thread, asker: event.sender, request: text, asked_at: event.sentAt, look_because: owner ? lookBecause : OTHERS_WORDS,
+    event_id: event.id, thread_id: thread, asker: event.sender, request: markSpoken(event, text), asked_at: event.sentAt, look_because: owner ? lookBecause : OTHERS_WORDS,
   }, settings.dailyLimit, now)
   if (!claimed) {
     if (await runs.byEvent(event.id)) return // the same message, a moment ago
