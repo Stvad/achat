@@ -137,7 +137,8 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   await page.goto(`${app}/#/`)
   await signIn()
   await unlock()
-  await until('a new index', () => filesWith('paddle'), 30_000)
+  // A file that is written to while it's being read can't be read.
+  await until('a new index', () => filesWith('paddle').catch(() => 0), 30_000)
   await signOut(page)
   assert.equal(await filesWith('paddle'), 0, 'no message may be left in the index')
   step('so does signing out')
