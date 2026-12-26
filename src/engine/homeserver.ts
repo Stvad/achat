@@ -4,8 +4,16 @@ export type SignInMethod =
   | {kind: 'oauth'; homeserver: string; server: AuthServer}
   | {kind: 'password'; homeserver: string}
 
-const getJson = (url: string): Promise<Record<string, unknown> | null> =>
-  fetch(url).then(async response => (response.ok ? await response.json() : null), () => null)
+/** Null for any other answer. Many sites answer every address with a page of theirs. */
+const getJson = async (url: string): Promise<Record<string, unknown> | null> => {
+  try {
+    const response = await fetch(url)
+    const answer: unknown = response.ok ? await response.json() : null
+    return typeof answer === 'object' ? answer as Record<string, unknown> | null : null
+  } catch {
+    return null
+  }
+}
 
 const isLocal = (server: string) => /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(server)
 
@@ -25,7 +33,7 @@ export const discoverSignIn = async (typed: string): Promise<SignInMethod> => {
   if (isAuthServer(server)) return {kind: 'oauth', homeserver, server}
   const login = await getJson(`${homeserver}/_matrix/client/v3/login`)
   if (!login) throw new Error(`Couldn’t find a Matrix server at ${typed.trim()}.`)
-  const flows = Array.isArray(login.flows) ? login.flows as {type?: unknown}[] : []
-  if (flows.some(flow => flow.type === 'm.login.password')) return {kind: 'password', homeserver}
+  const flows = Array.isArray(login.flows) ? login.flows as ({type?: unknown} | null)[] : []
+  if (flows.some(flow => flow?.type === 'm.login.password')) return {kind: 'password', homeserver}
   throw new Error('This server has no sign-in method achat supports.')
 }
