@@ -17,6 +17,7 @@ import {createPictures} from './pictures'
 import {createMarks, isShown, toRoom} from './rooms'
 import {createRoomSettings} from './roomSettings'
 import {createSpaces} from './spaces'
+import {possibleTime} from './time'
 
 const NOTIFY_MS = 200
 const PAGE = 40
@@ -74,7 +75,7 @@ export const toMessage = (item: TimelineItemView, roomId: string, me: string): M
     senderId: item.sender,
     senderName: nameOf(item.sender, item.sender_name, item.sender_name_ambiguous),
     mine: item.is_own,
-    sentAt: item.timestamp,
+    sentAt: possibleTime(item.timestamp),
     reactions: item.reactions.map(({key, senders}) => ({key, count: senders.length, mine: senders.includes(me)})),
     status: statusOf(item),
     notSentBecause: reasonNotSent(item),

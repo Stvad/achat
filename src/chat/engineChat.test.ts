@@ -17,6 +17,11 @@ it('takes over messages and leaves out what isn’t one', () => {
   expect(read({content: {kind: 'redacted'}})).toBeNull()
 })
 
+it('can show the time of a message whose server claims it was sent after the end of time', () => {
+  expect(new Date(read({timestamp: Number.MAX_SAFE_INTEGER})!.sentAt).getTime()).not.toBeNaN()
+  expect(read({})?.sentAt).toBe(5)
+})
+
 it('leaves a trace of messages it can’t show', () => {
   for (const kind of ['poll', 'call_invite', 'malformed', 'something_new'])
     expect(read({content: {kind}})).toMatchObject({kind: 'unsupported', body: kind})
