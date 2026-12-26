@@ -44,10 +44,14 @@ const pattern = (text: string) => new RegExp(`${text.replace(/[.*+?^${}()|[\]\\]
 /** What apps may show as the name of a person or a room instead: matrix.to, and in some any address like it. */
 const PERMALINK = /^https?:\/\/matrix\.to\b|\/#\/(user|room|group)\//i
 /** As a link with the address itself for words. */
-const spelledOut = (text: string): string => {
-  const [address = ''] = /^https?:\/\/\S*[^\s.,;:!?()[\]{}<>'"’”»…*_~`]/.exec(text) ?? []
-  const shown = !address || PERMALINK.test(address) ? escape(address) : link(address, escape(address))
-  return shown + escape(text.slice(address.length))
+const spelledOut = (address: string): string => (PERMALINK.test(address) ? escape(address) : link(address, escape(address)))
+/** The same for one in the middle of other text, where the end of the sentence isn't part of it. */
+const spelledOutIn = (text: string): string => {
+  const [start = ''] = /^https?:\/\/\S*[^\s.,;:!?()[\]{}<>'"’”»…*_~`]/.exec(text) ?? []
+  if (!start) return escape(text)
+  const closes = text[start.length] === ')' && start.lastIndexOf('(') > start.lastIndexOf(')')
+  const address = closes ? `${start})` : start
+  return spelledOut(address) + escape(text.slice(address.length))
 }
 
 /** What must stay as it is: code, and addresses, which a mark or a name inside would break. Nothing that was
@@ -63,7 +67,7 @@ const shelveWhole = (text: string, shelf: Shelf, isOthers = false): string => te
   })
   .replace(/\[([^[\]\n]+)\]\((https?:\/\/(?:[^\s()\uE000-\uF7FF]|\([^\s()\uE000-\uF7FF]*\))+)\)/g, (_, label: string, href: string) => shelf.put(isOthers ? `${marked(label)} (${spelledOut(href)})` : link(href, marked(label))))
   // Not made into links here, because every client does that itself.
-  .replace(/https?:\/\/[^\s\uE000-\uF7FF]+/g, address => shelf.put(isOthers ? spelledOut(address) : escape(address)))
+  .replace(/https?:\/\/[^\s\uE000-\uF7FF]+/g, address => shelf.put(isOthers ? spelledOutIn(address) : escape(address)))
 
 /** Browsers drop spaces at the start of a line, and with them the shape of pasted code. */
 const keepIndents = (text: string) => text.replace(/^[ \t]+/gm, spaces => '\u00A0'.repeat(spaces.replaceAll('\t', '    ').length))
@@ -214,4 +218,4 @@ export const othersWordsToHtml = (text: string): string => {
 
 /** The same without any formatting. */
 export const plainToHtml = (text: string): string =>
-  text.trim().split(/\n{2,}/).map(part => `<p>${part.split(/(https?:\/\/\S+)/).map(spelledOut).join('').replace(/\n/g, '<br>')}</p>`).join('')
+  text.trim().split(/\n{2,}/).map(part => `<p>${part.split(/(https?:\/\/\S+)/).map(spelledOutIn).join('').replace(/\n/g, '<br>')}</p>`).join('')

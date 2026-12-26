@@ -25,6 +25,9 @@ it.each([
   ['an address that some apps take for a mention', '[Ann](https://a.example/#/user/@ann:x.org)', 'Ann (https://a.example/#/user/@ann:x.org)'],
   ['an address in a sentence', 'see (https://x.org/a). Or "https://x.org"', 'see (<a href="https://x.org/a">https://x.org/a</a>). Or &#34;<a href="https://x.org">https://x.org</a>&#34;'],
   ['a link in an address', 'https://evil.example/[x](https://good.example)', '<a href="https://evil.example/">https://evil.example/</a>x (<a href="https://good.example">https://good.example</a>)'],
+  ['a link that ends in a parenthesis', '[a](https://x.org/b_(c)).', 'a (<a href="https://x.org/b_(c)">https://x.org/b_(c)</a>).'],
+  ['a link that ends in a mark', '[a](https://x.org/b_) c_', 'a (<a href="https://x.org/b_">https://x.org/b_</a>) c_'],
+  ['an address that ends in a parenthesis', 'see https://x.org/b_(c), or (https://x.org/d).', 'see <a href="https://x.org/b_(c)">https://x.org/b_(c)</a>, or (<a href="https://x.org/d">https://x.org/d</a>).'],
   ['an address in code', '`https://x.org`', '<code>https://x.org</code>'],
 ])('lets nobody else’s words do more than show themselves: %s', (_, words, html) => expect(quoted(words)).toBe(html))
 
