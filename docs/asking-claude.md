@@ -96,7 +96,8 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | Our Worker is away | The homeserver tries again for 24 hours, in order (tried for some seconds, the 24 hours are from Synapse's source) |
 | An admin puts a ✅, ✔️ or ☑️ on a result | A 👀 at once, then "Merged" or why not. A 👍 doesn't count, because it also means "seen" |
 | An admin puts one on another message of Claude's | Claude says which message to use, or that there's nothing to merge |
-| Apps may show a message in different ways, such as with a spoiler | Claude refuses it. Otherwise it reads what apps display, and nothing else that's in the message |
+| Apps may show a message in different ways, such as with a spoiler | Claude refuses it. Otherwise it reads what apps display and where links go, and nothing else that's in the message |
+| A message has a link, or a mention of somebody else than Claude | The session gets its words and its address. Apps may not show all of that, so this counts like somebody else's words: the change waits for a ✅, and so do others while that session is about. An address simply written out doesn't count |
 | Something we need fails | It's tried again for five minutes. Then Claude says it couldn't, so that later messages don't wait |
 | Anthropic gives no clear answer | It's not tried again, because that could start two sessions. Claude says it doesn't know |
 | A pull request is a draft for three hours, or its checks have no result | Claude says so once. That a request's pull request is a draft, it doesn't say before |

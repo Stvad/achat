@@ -107,6 +107,17 @@ describe('when the session has ended', () => {
     expect([(await world.picture(1)).status, (await world.picture(2)).status]).toEqual([200, 200])
   })
 
+  it('its change waits for a ✅ if what the request referred to was edited and has a link now', async () => {
+    const id = world.put(OWNER, {msgtype: 'm.text', body: 'years would be nice'})
+    await world.write(OWNER, '@Claude do that', {'m.relates_to': {'m.in_reply_to': {event_id: id}}})
+    await world.session({state: 'leaving'})
+    expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: null}, {look_because: null}])
+    Object.assign(world.events.get(id)!.content, {format: 'org.matrix.custom.html', formatted_body: '<a href="https://a.x">years</a> would be nice'})
+    await world.openPull({number: 13, mergeable: false})
+    expect(world.briefs.at(-1)).toMatchObject({refers_to: ['[years](https://a.x) would be nice']})
+    expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: null}, {look_because: expect.stringContaining('a link')}])
+  })
+
   it('it lasts as long as a first one, however old the request is', async () => {
     pass(5 * 24 * 60)
     await conflict()

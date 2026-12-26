@@ -1,8 +1,8 @@
 // From a message to a running session.
 import {say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
-import {LINK, parseRequest, pictureOf, seenText, WORDLESS, type Request} from './request'
-import {OTHERS_WORDS, PICTURE, type Run, type Runs} from './runs'
+import {hasLink, parseRequest, pictureOf, seenText, WORDLESS, type Request} from './request'
+import {A_LINK, A_PICTURE, OTHERS_WORDS, type Run, type Runs} from './runs'
 import {createKey, isListening, isPending, isStop, mayCallAgain, picturesBy, stop} from './talk'
 
 const MINUTE = 60 * 1000
@@ -69,17 +69,15 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const isElsewhere = own.some(message => threadOf(message) === message.id) // only those are outside of threads
   const withPicture = [event, ...messages].filter(({content}) => content.msgtype === 'm.image')
   const pictures = withPicture.map(({content}) => pictureOf(content)).filter(url => url !== null)
-  const related = [...await runs.inThread(thread), ...quoted.flat()]
+  const before = [...await runs.inThread(thread), ...quoted.flat()]
   const bringsOthersWords = isElsewhere || messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
-    || related.some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS)
-  const bringsPicture = pictures.length > 0 || related.some(({look_because: because}) => because === PICTURE)
+    || before.some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS)
+  const bringsLink = [event, ...messages].some(({content}) => hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)
+  const bringsPicture = pictures.length > 0 || before.some(({look_because: because}) => because === A_PICTURE)
   return {
     texts, isClear: texts.length === messages.length, pictures,
-    lookBecause: bringsOthersWords ? OTHERS_WORDS : bringsPicture ? PICTURE : null,
-    missing: [
-      ...(pictures.length < withPicture.length ? ['I can’t open the picture, so whoever builds this only sees your words.'] : []),
-      ...(texts.some(text => text.includes(LINK)) || seenText(event.content, settings.claude)?.includes(LINK) ? ['I can’t read links and mentions, nor the words they’re under. If they matter, ask again with those words written out.'] : []),
-    ],
+    lookBecause: bringsOthersWords ? OTHERS_WORDS : bringsLink ? A_LINK : bringsPicture ? A_PICTURE : null,
+    missing: pictures.length < withPicture.length ? 'I can’t open the picture, so whoever builds this only sees your words.' : '',
   }
 }
 
@@ -95,7 +93,7 @@ const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, a
     await reply('refusal', UNCLEAR)
     return true
   }
-  if (missing.length) await reply('note', missing.join('\n'))
+  if (missing) await reply('note', missing)
   if (!text && !pictures.length) return true
   if (lookBecause) await runs.update(run, {look_because: lookBecause}) // before the session can get them
   await runs.addPictures(thread, event.id, pictures)
@@ -117,12 +115,13 @@ const resuming = async ({matrix, runs}: Desk, event: MatrixEvent, request: Reque
 }
 
 /** Has a new session go on with a request whose session has ended: with the same branch, pull request and
- *  thread, and so nothing changes about who has to approve it. */
+ *  thread. Who has to approve it stays the same, unless a message was edited and has a link now. */
 export const goOn = async (desk: Desk, run: Run, pull: number, now: string): Promise<{problem?: string; sessionUrl?: string}> => {
   const {matrix, runs, builder, settings} = desk
   const event = await matrix.event(run.event_id)
   const refersTo = event && parseRequest(event, settings.claude)?.refersTo
-  const {texts} = event && refersTo ? await read(desk, event, run.thread_id, refersTo) : {texts: []}
+  const {texts, lookBecause} = event && refersTo ? await read(desk, event, run.thread_id, refersTo) : {texts: [], lookBecause: null}
+  if (lookBecause && !run.look_because) run = await runs.update(run, {look_because: lookBecause}) // before the session can get them
   const {key, hash} = await createKey()
   const again = await runs.takeOver(run, hash, desk.now)
   if (!again) return {} // whoever was faster deals with it
@@ -178,5 +177,5 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
     if (await runs.byEvent(event.id)) return // the same message, a moment ago
     return refuse(`That’s all for today: I take ${settings.dailyLimit} requests a day from each person. Please ask again tomorrow.`)
   }
-  await answer(desk, await start(desk, claimed, texts), missing.map(note => `\n${note}`).join(''))
+  await answer(desk, await start(desk, claimed, texts), missing && `\n${missing}`)
 }
