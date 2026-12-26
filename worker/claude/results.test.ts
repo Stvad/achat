@@ -350,8 +350,12 @@ describe('a request with several pull requests', () => {
     expect([world.sent.length, world.merges]).toEqual([said, []])
   })
 
-  it('doesn’t keep the hourly check from anything else', async () => {
+  it.each([['', () => {}], [', also if we have no note of the old ones', () => void world.rows('DELETE FROM claude_proposals WHERE number < 15 RETURNING number')], [', nor if nobody knows the request', () => {
+    for (const other of world.others) Object.assign(other, {head: {...world.pull!.head, ref: 'claude/ask-000000000000'}})
+    world.rows('DELETE FROM claude_proposals WHERE number < 15 RETURNING number')
+  }]])('doesn’t keep the hourly check from anything else%s', async (_, prepare) => {
     for (const other of world.others) Object.assign(other, {state: 'closed'})
+    prepare()
     vi.setSystemTime(Date.now() + 1000)
     await open({number: 30})
     world.checks = 'success'

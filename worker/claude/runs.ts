@@ -59,6 +59,8 @@ export const connectRuns = (db: Database) => {
     byId: (id: string) => first('SELECT * FROM claude_requests WHERE id = ?', id),
     byKey: (hash: string) => first('SELECT * FROM claude_requests WHERE key_hash = ?', hash),
     inThread: (thread: string) => all('SELECT * FROM claude_requests WHERE thread_id = ? ORDER BY created_at', thread),
+    /** Those that there are among these. */
+    among: (ids: string[]) => all('SELECT * FROM claude_requests WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)),
     /** Those that may still need something: an answer, or a pull request. */
     open: (now: number) => all(
       "SELECT * FROM claude_requests WHERE answered_at IS NULL OR (state = 'working' AND pull_number IS NULL AND created_at > ?)", now - 7 * DAY),
