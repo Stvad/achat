@@ -22,19 +22,30 @@ const open = async (over: object = {}) => {
   const root = createRoot(page)
   const onKey = vi.fn()
   await act(async () => root.render(<StartOver me={me} onKey={onKey} onBack={() => {}} />))
-  const click = (name: RegExp) => act(async () => {
-    [...page.querySelectorAll<HTMLElement>('button, a')].find(({textContent}) => name.test(textContent))!.click()
-    await new Promise(resolve => setTimeout(resolve, 20))
+  /** Lets React draw until `check` holds. */
+  const until = <T,>(check: () => T) => vi.waitFor(async () => {
+    await act(async () => {})
+    return check()
   })
-  return {page, onKey, click, leave: () => act(async () => root.unmount())}
+  const click = async (name: RegExp) => {
+    const control = await until(() => {
+      const found = [...page.querySelectorAll<HTMLElement>('button, a')].find(({textContent}) => name.test(textContent))
+      if (!found) throw new Error(`There is no ${name}`)
+      return found
+    })
+    await act(async () => control.click())
+  }
+  return {page, onKey, until, click, leave: () => act(async () => root.unmount())}
 }
 const APPROVE = {step: 'approve', url: 'https://account.example/'}
 
 it('calls off what is waiting for an approval when the person leaves', async () => {
   const cancelIdentityReset = vi.fn(async () => null)
-  const {click, leave, onKey} = await open({cancelIdentityReset, resetIdentity: async () => APPROVE, continueIdentityReset: () => new Promise(() => {})})
+  const continueIdentityReset = vi.fn(() => new Promise(() => {}))
+  const {click, until, leave, onKey} = await open({cancelIdentityReset, resetIdentity: async () => APPROVE, continueIdentityReset})
   await click(/^Start over/)
   await click(/^Open account\.example/)
+  await until(() => expect(continueIdentityReset).toHaveBeenCalled())
   expect(cancelIdentityReset).not.toHaveBeenCalled()
   await leave()
   expect(cancelIdentityReset).toHaveBeenCalledOnce()
@@ -42,9 +53,9 @@ it('calls off what is waiting for an approval when the person leaves', async () 
 })
 
 it('begins again after it stopped half-way, instead of trying what can’t work any more', async () => {
-  const {page, click} = await open({resetIdentity: async () => APPROVE, continueIdentityReset: async () => { throw new Error('no connection') }})
+  const {page, until, click} = await open({resetIdentity: async () => APPROVE, continueIdentityReset: async () => { throw new Error('no connection') }})
   await click(/^Start over/)
   await click(/^Open account\.example/)
-  expect(page.querySelector('[role=alert]')?.textContent).toContain('didn’t finish')
+  await until(() => expect(page.querySelector('[role=alert]')?.textContent).toContain('didn’t finish'))
   expect([...page.querySelectorAll('button')].map(({textContent}) => textContent)).toEqual(['Start over', 'Go back'])
 })
