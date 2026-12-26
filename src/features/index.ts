@@ -7,6 +7,7 @@ import {pushTestFeature} from './pushTest'
 import {reactionsFeature} from './reactions'
 import {textFeature} from './text'
 import {unsentFeature} from './unsent'
+import {voiceFeature} from './voice'
 
 /** One per line, by name, so that two added at once don't collide. When two renderers match the
  *  same message the later one wins, so the fallback comes first. */
@@ -19,4 +20,5 @@ export const features: AppExtension[] = [
   pushTestFeature,
   reactionsFeature,
   unsentFeature,
+  voiceFeature,
 ]

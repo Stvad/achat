@@ -1,0 +1,42 @@
+.picture { display: block; max-width: 100%; padding: 0; border: 0; border-radius: 10px; background: none; }
+.frame { position: relative; display: block; max-width: 100%; min-height: 72px; border-radius: 10px; overflow: hidden; background: var(--line); }
+.frame > canvas, .frame.sized > img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.frame > img { display: block; max-width: 100%; max-height: 380px; object-fit: cover; animation: picture-in .15s; }
+@keyframes picture-in { from { opacity: 0; } }
+.frame:not(.sized) { min-width: 9rem; }
+.frame + .text, .picture + .text { margin-top: .35rem; }
+.video-play { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 99px; background: rgb(0 0 0 / .55); color: #fff; }
+.video-play[data-busy=true] { animation: busy 1s ease-in-out infinite alternate; }
+.video-play svg { width: 28px; height: 28px; fill: currentColor; }
+.video-length { position: absolute; left: 6px; bottom: 6px; padding: 0 .4rem; border-radius: 99px; background: rgb(0 0 0 / .55); color: #fff; font-size: .75rem; }
+.file { padding: .4rem 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-align: left; overflow-wrap: anywhere; }
+
+.upload { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .35rem; }
+.upload progress { flex: 1; min-width: 6rem; height: 6px; accent-color: var(--accent); }
+
+/* The whole window, also beside the room list, and dark in either theme. */
+.panel:has(.viewer) { position: fixed; z-index: 3; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); color-scheme: dark; --ink: #e9e7e1; --error: #f0a08e; --quiet: #a5a79f; --line: #303336; --panel: #1f2123; background: #101112; color: var(--ink); }
+.panel:has(.viewer) .back { color: var(--ink); }
+.panel > .viewer { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.stage { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; touch-action: none; cursor: zoom-in; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.stage img { max-width: 100%; max-height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+.viewer footer { display: flex; align-items: center; gap: 1rem; padding: .6rem 1rem; }
+.viewer-about { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.viewer-step { position: absolute; top: calc(50% - 44px); width: 44px; height: 64px; border: 0; border-radius: 10px; background: rgb(0 0 0 / .4); color: #fff; font-size: 1.8rem; }
+.viewer-step[data-side=left] { left: .5rem; }
+.viewer-step[data-side=right] { right: .5rem; }
+@media (hover: none) { .viewer-step:not(:focus-visible) { opacity: 0; pointer-events: none; } }
+
+.sheet.staging { padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom)); }
+.staging ul { display: flex; gap: .6rem; overflow-x: auto; padding-bottom: .6rem; }
+.staging li { position: relative; flex: none; display: grid; place-items: center; min-width: 7rem; height: 11rem; border-radius: 10px; overflow: hidden; background: var(--line); }
+.staging li:only-child { flex: 1; height: min(20rem, 45vh); }
+.staging li > img, .staging li > video { max-width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.staged-file { display: grid; gap: .3rem; max-width: 12rem; padding: 1rem; text-align: center; overflow-wrap: anywhere; }
+.staging .staged-remove { position: absolute; top: .3rem; right: .3rem; width: 36px; min-height: 36px; padding: 0; border-radius: 99px; background: rgb(0 0 0 / .55); color: #fff; font-size: 1.2rem; text-align: center; }
+.sheet.staging textarea { width: 100%; resize: none; field-sizing: content; min-height: 44px; max-height: 30vh; background: var(--bg); }
+.staging-actions { display: flex; align-items: center; justify-content: space-between; margin-top: .75rem; }
+.staging .staging-actions button { width: auto; }
+.staging .staging-actions .chip { padding: 0 1rem; border: 1px solid var(--line); }
+.staging .staging-actions .primary { padding: 0 1.25rem; background: var(--accent); text-align: center; }
+.drop-here { position: fixed; inset: .75rem; z-index: 4; display: grid; place-items: center; border: 3px dashed var(--accent); border-radius: 18px; background: color-mix(in srgb, var(--bg) 85%, transparent); font-size: 1.4rem; pointer-events: none; }

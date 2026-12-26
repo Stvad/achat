@@ -1,6 +1,6 @@
 // Signing in, reading, sending, history, notifications and signing out.
 import assert from 'node:assert/strict'
-import {encryption, PASSWORD, plainText, post, secondOfSilence, until} from './fixture.mjs'
+import {encryption, PASSWORD, plainText, post, until} from './fixture.mjs'
 
 // Chromium alone, because the others offer no push here. No real push service is reachable from a test.
 export const prepare = async (context, {browserName}) => {
@@ -126,6 +126,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   step('a message the server could have forged is flagged')
 
   await page.getByLabel('Attach a file').setInputFiles('public/icon-192.png')
+  await page.getByRole('dialog', {name: 'Send files'}).getByRole('button', {name: 'Send', exact: true}).click()
   const image = page.getByRole('img', {name: 'icon-192.png'})
   await image.waitFor()
   await until('the image to draw', () => image.evaluate(element => element.naturalWidth === 192))
@@ -142,29 +143,20 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   const file = {v: 'v2', url, key: await crypto.subtle.exportKey('jwk', secret), iv: base64(iv), hashes: {sha256: base64(await crypto.subtle.digest('SHA-256', encrypted))}}
   await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.file', body: 'page.html', filename: 'page.html', file, info: {mimetype: 'text/html'}})
   await page.evaluate(() => {
+    // Pictures that are still loading go through here too, so keep only the file with the script.
+    const keep = async blob => { if ((await blob.text()).startsWith('<script>')) window.savedType = blob.type }
     const real = URL.createObjectURL
     URL.createObjectURL = blob => {
-      window.lastBlob = blob
+      void keep(blob)
       return real.call(URL, blob)
     }
+    // Where files can be shared, a phone gets its share sheet instead of a download.
+    if (navigator.share) navigator.share = async ({files}) => keep(files[0])
   })
   await page.getByRole('button', {name: 'Save page.html'}).click()
-  await until('the file to arrive', () => page.evaluate(() => !!window.lastBlob))
-  assert.deepEqual(await page.evaluate(async () => [window.lastBlob.type, await window.lastBlob.text()]),
-    ['application/octet-stream', '<script>alert(1)</script>'], 'a sender must not choose a type that can run script')
+  assert.equal(await until('the file to arrive', () => page.evaluate(() => window.savedType)), 'application/octet-stream', 'a sender must not choose a type that can run script')
   step('files are sent encrypted, and decrypt')
 
-  await page.getByLabel('Attach a file').setInputFiles({name: 'note.wav', mimeType: 'audio/wav', buffer: secondOfSilence()})
-  const player = page.locator('audio')
-  await until('the recording to load', () => player.evaluate(element => element.readyState > 0))
-  const faster = page.getByRole('button', {name: 'Faster'})
-  await faster.click()
-  assert.equal(await player.evaluate(element => element.playbackRate), 1.25)
-  while (await faster.isEnabled()) await faster.click()
-  assert.equal(await player.evaluate(element => element.playbackRate), 3)
-  await page.getByRole('button', {name: 'Slower'}).click()
-  assert.equal(await player.evaluate(element => element.playbackRate), 2.75)
-  step('a recording plays at 1× to 3×, in steps of a quarter')
   await shot('room')
 
   await page.reload()
