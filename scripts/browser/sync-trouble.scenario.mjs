@@ -1,7 +1,7 @@
 // New messages stop arriving: because the engine is stuck, or because the server refuses. The first
 // achat gets out of by itself. The second it can only wait out, gently.
 import assert from 'node:assert/strict'
-import {openRoom, plainText, sendInThread, until} from './fixture.mjs'
+import {openRoom, plainText, sendInThread} from './fixture.mjs'
 
 const isSync = path => /\/sync\?/.test(path)
 

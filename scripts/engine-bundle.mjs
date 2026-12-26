@@ -15,8 +15,9 @@ const IN_PLACE = join(GENERATED, '.bundle')
 export const readJson = path => JSON.parse(readFileSync(path, 'utf8'))
 export const sha256 = path => createHash('sha256').update(readFileSync(path)).digest('hex')
 
+/** Git doesn't keep a folder whose last patch is gone. */
 export const patchFiles = dir =>
-  readdirSync(dir).filter(name => name.endsWith('.patch')).sort().map(name => join(dir, name))
+  (existsSync(dir) ? readdirSync(dir) : []).filter(name => name.endsWith('.patch')).sort().map(name => join(dir, name))
 
 /** Names a bundle by what we put into it. The C compiler isn't in it, so the lock also has the archive's checksum. */
 export const inputsHash = () => {
