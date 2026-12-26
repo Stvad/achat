@@ -219,10 +219,16 @@ describe('Settings', () => {
     expect(page.querySelector('[aria-label=About] a')?.getAttribute('href')).toMatch(/^https:\/\/github\.com\/Stvad\/achat\/tree\/./)
   })
 
-  it('keeps the keyboard and screen readers out of the list it covers', async () => {
+  it('leaves the list usable beside it, and closes with the same button', async () => {
     await open('#/screen/settings')
+    const gear = page.querySelector<HTMLAnchorElement>('.settings-link')!
+    expect([gear.closest('[inert]'), gear.getAttribute('aria-label'), gear.getAttribute('href')]).toEqual([null, 'Close settings', '#/'])
+  })
+
+  it('is unlike other screens, which keep the keyboard and screen readers out of the list they cover', async () => {
+    await open('#/screen/new')
     const reachable = (selector: string) => !page.querySelector(selector)!.closest('[inert]')
-    expect([reachable('.settings-link'), reachable('.settings')]).toEqual([false, true])
+    expect([reachable('.settings-link'), reachable('.screen')]).toEqual([false, true])
     await act(async () => { location.hash = '#/' })
     await settle()
     expect(reachable('.settings-link')).toBe(true)
