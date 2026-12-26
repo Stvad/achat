@@ -87,6 +87,11 @@ export interface Reminder {
   eventId: string
   /** When to bring it back. Stays after that, until it's removed. */
   at: number
+  /** The message as it was when the reminder was set. Looking it up later would tell the server which one it is. */
+  senderName: string
+  /** The beginning of it. Empty for one that can't be shown. */
+  text: string
+  trustIssue: TrustIssue | null
 }
 
 /** What someone wrote, on its way out. */
@@ -276,12 +281,14 @@ export interface ChatApi {
   reminders: {
     /** Soonest first. Null while they can't be read, for example before the history is unlocked. */
     list(): readonly Reminder[] | null
+    /** Tells copies of the list apart that are kept elsewhere: which list, the same on all devices, and a
+     *  number that goes up with every change. Null while there's no list. */
+    version(): {id: string; revision: number} | null
     canRemind(message: Message): boolean
-    /** Replaces the one this message has. Rejects when it couldn't be saved. */
-    set(message: {roomId: string; eventId: string}, at: number): Promise<void>
+    /** Replaces the one this message has. Like the next two, rejects when it couldn't be saved. */
+    set(message: Message, at: number): Promise<void>
+    move(id: string, at: number): Promise<void>
     remove(id: string): Promise<void>
-    /** Fetches what a reminder is about, as it is now. */
-    message(reminder: Reminder): Promise<Quote>
   }
   /** Changes to messages already sent (src/chat/changes.ts). */
   changes: {

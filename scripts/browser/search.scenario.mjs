@@ -108,7 +108,7 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
     const read = async folder => {
       for await (const entry of folder.values()) {
         if (entry.kind === 'directory') await read(entry)
-        else texts.push(await entry.getFile().then(file => file.text(), () => ''))
+        else texts.push(await entry.getFile().then(file => file.text()).catch(() => '')) // the index may write to it meanwhile
       }
     }
     if (root) await read(root)

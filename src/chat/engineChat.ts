@@ -166,7 +166,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     replies: replies.api,
     outbox: createOutbox(core),
     reactions: createReactions(core),
-    reminders: createReminders(core, {isEncrypted}),
+    reminders: createReminders(core),
     changes: createChanges(core),
     marks: createMarks(core),
     pictures: createPictures(core),

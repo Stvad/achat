@@ -9,18 +9,23 @@ import {createPhone} from './decrypt.testing'
 import worker from './index'
 import {createVapidKey} from './webpush'
 
-// One person's phone and laptop share a list of reminders. They hear of changes one after the other,
-// lose their connection or their subscription, and have notifications turned on and off. Once both
-// have caught up, the server wakes exactly the devices that want it, for exactly what's still to come.
+// One person's phone and laptop share a list of reminders. They hear of changes late, lose their
+// connection or their subscription, and have notifications turned on and off. Once both have caught up,
+// the server wakes exactly the devices that want it, for exactly what's still to come.
 
 const APP = 'https://achat.example'
 const NOW = Date.UTC(2026, 11, 26)
 const {keys} = await createPhone()
+const LIST = '22222222-2222-4222-8222-222222222222'
 const VAPID_PRIVATE_KEY = JSON.stringify(await createVapidKey())
 
 const step = fc.record({
   act: fc.constantFrom('set', 'set', 'set', 'remove', 'remove', 'sync', 'sync', 'sync', 'notifications', 'replaced', 'restart'),
   device: fc.nat(1), reminder: fc.nat(2), hours: fc.integer({min: -1, max: 3}), ok: mostly,
+  /** The server hears it, but its answer gets lost. */
+  heard: fc.boolean(),
+  /** Whether this device has heard of the others' changes. Someone who changes something has. */
+  late: fc.boolean(),
 })
 
 interface Device {
@@ -35,6 +40,7 @@ fuzz('the server wakes the devices that want it, for what is still to come', 60,
   const devices: Device[] = ['phone', 'laptop'].map(name => ({name, stored: new Map(), endpoint: `https://web.push.apple.com/${name}`, on: true}))
   let device = devices[0]
   let ok = true
+  let isHeard = true
   let made = 0
   const registration = {
     getNotifications: async () => [],
@@ -51,8 +57,9 @@ fuzz('the server wakes the devices that want it, for what is still to come', 60,
   vi.stubGlobal('navigator', {userAgent: 'Android', platform: 'Linux', maxTouchPoints: 5, serviceWorker: {ready: Promise.resolve(registration), getRegistration: async () => registration}})
   vi.spyOn(Date, 'now').mockReturnValue(NOW)
   vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+    const answer = ok || isHeard ? await worker.fetch(new Request(APP + path, {...init, headers: {origin: APP}}), {ASSETS: {fetch}, DB: database.db, VAPID_PRIVATE_KEY}) : null
     if (!ok) throw new TypeError('Failed to fetch')
-    return worker.fetch(new Request(APP + path, {...init, headers: {origin: APP}}), {ASSETS: {fetch}, DB: database.db, VAPID_PRIVATE_KEY})
+    return answer
   })
   const list = new Map<string, number>()
   const ids = Array.from({length: 3}, () => crypto.randomUUID() as string)
@@ -61,17 +68,22 @@ fuzz('the server wakes the devices that want it, for what is still to come', 60,
     vi.resetModules()
     app = await import('@/features/reminderPush')
   }
-  const sync = () => app!.syncReminderPushes([...list].map(([id, at]) => ({id, at, roomId: '!r', eventId: '$e', roomName: 'Room'})), () => NOW).catch(() => {})
+  /** What a device that is late still goes by. */
+  let before: ReminderPush.PlannedReminders = {id: LIST, revision: 0, reminders: []}
+  let newest = before
+  const sync = (planned = newest) => app!.syncReminderPushes(planned, () => NOW).catch(() => {})
   try {
     await start()
-    for (const {act, device: which, reminder, hours, ok: works} of steps) {
+    for (const {act, device: which, reminder, hours, ok: works, heard, late} of steps) {
       const id = ids[reminder]
       // Whoever changes something syncs right away, if it can.
       ok = works
+      isHeard = heard
       if (devices[which] !== device) {
         device = devices[which]
         await start()
       }
+      const isChange = act === 'set' || act === 'remove'
       if (act === 'set') list.set(id, NOW + hours * 3_600_000)
       else if (act === 'remove') {
         list.delete(id)
@@ -80,7 +92,11 @@ fuzz('the server wakes the devices that want it, for what is still to come', 60,
       else if (act === 'notifications') device.on = !device.on
       else if (act === 'replaced') device.endpoint = `https://web.push.apple.com/${device.name}${++made}`
       else if (act === 'restart') await start()
-      await sync()
+      if (isChange) {
+        before = newest
+        newest = {id: LIST, revision: before.revision + 1, reminders: [...list].map(([id, at]) => ({id, at, roomId: '!r', eventId: '$e'}))}
+      }
+      await sync(late && !isChange ? before : newest)
     }
     ok = true
     for (device of [...devices, ...devices]) {

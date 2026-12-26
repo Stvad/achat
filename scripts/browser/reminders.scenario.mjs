@@ -32,7 +32,7 @@ export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, un
   await shot('choices')
   await panel.getByRole('button', {name: /In an hour/}).click()
   await page.locator('.message', {hasText: 'can you bring the tickets?'}).getByRole('link', {name: /⏰/}).waitFor()
-  assert.equal(await panel.count(), 0, 'and it goes back to the conversation')
+  await panel.waitFor({state: 'detached'}) // back to the conversation
   await shot('set')
   const saved = await until('the reminder to be saved', onServer)
   assert.ok(!saved.includes(roomId) && !saved.includes(eventId) && !/reminders|revision/.test(saved), `the server can read it: ${saved}`)

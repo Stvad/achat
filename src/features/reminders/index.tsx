@@ -5,28 +5,25 @@ import {messageHref, panelHref, screenHref} from '@/app/route'
 import {Sheet} from '@/app/Sheet'
 import type {Message, Reminder} from '@/chat/api'
 import {messagePushState, subscribeToState} from '../messagePush'
-import {onSubscriptionReplaced} from '../pushSubscription'
 import {syncReminderPushes} from '../reminderPush'
 import {QuoteWarning} from '../replies'
 import {useAttempt} from '../useAttempt'
 import './reminders.css'
 import {TimeChoices} from './TimeChoices'
 import {formatDue} from './times'
-import {useReminded, useReminders} from './useReminders'
+import {useReminders} from './useReminders'
 
 const PANEL = 'remind'
 const SCREEN = 'reminders'
 
 /** What it's about, leading there. */
-const Reminded = ({reminder}: {reminder: Reminder}) => {
-  const room = useChatData(chat => chat.room(reminder.roomId), [reminder.roomId])
-  const message = useReminded(reminder)
-  const from = message?.senderName ?? 'A message'
+const Reminded = ({reminder: {roomId, eventId, senderName, text, trustIssue}}: {reminder: Reminder}) => {
+  const room = useChatData(chat => chat.room(roomId), [roomId])
   return (
-    <a className="reminded" href={messageHref(reminder.roomId, reminder.eventId)}>
-      <b>{room && room.name !== from ? `${from} in ${room.name}` : from}</b>
-      <span>{message?.state === 'gone' ? 'The message isn’t available any more' : message?.text || '…'}</span>
-      {message?.trustIssue && <QuoteWarning issue={message.trustIssue} />}
+    <a className="reminded" href={messageHref(roomId, eventId)}>
+      <b>{room && room.name !== senderName ? `${senderName} in ${room.name}` : senderName}</b>
+      <span>{text || 'A message that can’t be shown here'}</span>
+      {trustIssue && <QuoteWarning issue={trustIssue} />}
     </a>
   )
 }
@@ -42,7 +39,7 @@ const Actions = ({reminder, done}: {reminder: Reminder; done: string}) => {
         <button className="chip" disabled={busy} onClick={() => void attempt(() => chat.reminders.remove(reminder.id))}>{done}</button>
       </span>
       {error && <p className="error" role="alert">{error}</p>}
-      {choosing && <Sheet label="Remind me" onClose={() => setChoosing(false)}>{close => <TimeChoices about={reminder} current={reminder} onDone={close} />}</Sheet>}
+      {choosing && <Sheet label="Remind me" onClose={() => setChoosing(false)}>{close => <TimeChoices current={reminder} onPick={at => chat.reminders.move(reminder.id, at)} onDone={close} />}</Sheet>}
     </>
   )
 }
@@ -82,17 +79,22 @@ const AllReminders = () => {
 const Status = () => {
   const {all} = useReminders()
   const pushState = useSyncExternalStore(subscribeToState, messagePushState)
-  // As text, because the list is a new one after every change to the chat.
-  const planned = useChatData(chat => all && JSON.stringify(all.map(reminder => ({...reminder, roomName: chat.room(reminder.roomId)?.name}))), [all])
+  // As text, because putting it together makes a new one after every change to the chat.
+  const planned = useChatData(chat => all && JSON.stringify(chat.reminders.version() && {
+    ...chat.reminders.version(),
+    reminders: all.map(({id, at, roomId, eventId}) => ({id, at, roomId, eventId, roomName: chat.room(roomId)?.name})),
+  }), [all])
   useEffect(() => {
     if (planned === null) return
-    const sync = () => void syncReminderPushes(JSON.parse(planned)).catch(e => console.warn('The server wasn’t told about all reminders', e))
+    const sync = () => void syncReminderPushes(JSON.parse(planned)).catch(e => console.warn('The server wasn’t told about the reminders', e))
+    // In case it didn't work before.
+    const onReturn = () => { if (document.visibilityState === 'visible') sync() }
     sync()
     addEventListener('online', sync)
-    const stop = onSubscriptionReplaced(sync)
+    document.addEventListener('visibilitychange', onReturn)
     return () => {
       removeEventListener('online', sync)
-      stop()
+      document.removeEventListener('visibilitychange', onReturn)
     }
   }, [planned, pushState])
   if (!all?.length) return null
@@ -104,7 +106,10 @@ const useReminderOf = (roomId: string, eventId: string | null) =>
 
 const Remind = ({roomId, argument: eventId, onClose}: {roomId: string; argument: string | null; onClose: () => void}) => {
   const current = useReminderOf(roomId, eventId)
-  return eventId && <TimeChoices about={{roomId, eventId}} current={current} onDone={onClose} />
+  const message = useChatData(chat => chat.messages(roomId).find(one => one.eventId === eventId), [roomId, eventId])
+  const chat = useChat()
+  if (!current && !message) return <p className="quiet pad">That message hasn’t loaded. Go back to it and try again.</p>
+  return <TimeChoices current={current} onDone={onClose} onPick={at => (current ? chat.reminders.move(current.id, at) : chat.reminders.set(message!, at))} />
 }
 
 /** On a message that has one. */

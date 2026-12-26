@@ -160,11 +160,11 @@ const run = async () => {
   assert.deepEqual(Object.keys(JSON.parse(payload)), ['pingId', 'deviceId', 'sentAt'])
   step('the cron job sends a push the phone can decrypt')
 
-  const reminder = {id: crypto.randomUUID(), at: Date.now() - 1000}
-  const remind = await fetch(`${url}/push/reminders/set`, {method: 'POST', headers: {origin: url, 'content-type': 'application/json'},
-    body: JSON.stringify({...reminder, subscription: enrolment.subscription})})
+  const reminder = {id: crypto.randomUUID(), at: Date.now() + 60_000}
+  const remind = await fetch(`${url}/push/reminders/sync`, {method: 'POST', headers: {origin: url, 'content-type': 'application/json'},
+    body: JSON.stringify({list: crypto.randomUUID(), revision: 1, reminders: [reminder], subscription: enrolment.subscription})})
   assert.equal(remind.status, 204)
-  sql(`UPDATE reminders SET endpoint = '${service.url}/push'`)
+  sql(`UPDATE reminder_devices SET endpoint = '${service.url}/push'; UPDATE reminders SET endpoint = '${service.url}/push', due_at = 0`)
   const [reminderPush] = await cron('* * * * *')
   const reminderPayload = await decrypt(reminderPush.body, phone)
   assert.deepEqual(JSON.parse(reminderPayload), {type: 'reminder', id: reminder.id})

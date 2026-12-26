@@ -1,6 +1,6 @@
 // Notifications about new messages, on this device. No UI framework, so it works under any interface.
 import {
-  askPermission, exclusively, holdSubscription, newSubscription, onSubscriptionReplaced, pushManager, pushSupport, releaseSubscription,
+  askPermission, closeNotifications, exclusively, holdSubscription, newSubscription, onSubscriptionReplaced, pushManager, pushSupport, releaseSubscription,
 } from './pushSubscription'
 
 /** The part of the chat API this needs. */
@@ -122,9 +122,8 @@ export const rememberRoomNames = async (rooms: readonly {id: string; name: strin
 /** Takes down notifications for rooms with nothing left to read, wherever they were read. */
 export const clearReadNotifications = async (rooms: readonly {id: string; unread: number}[]): Promise<void> => {
   const unread = new Set(rooms.filter(room => room.unread > 0).map(room => room.id))
-  const shown = await (await navigator.serviceWorker.getRegistration())?.getNotifications() ?? []
   // Those for messages carry a room's id. Reminders (reminderPush.ts) stay until they're dealt with.
-  shown.filter(({tag}) => tag.startsWith('!') && !unread.has(tag)).forEach(notification => notification.close())
+  await closeNotifications(tag => tag.startsWith('!') && !unread.has(tag))
   await navigator.setAppBadge?.(rooms.reduce((total, room) => total + room.unread, 0))
 }
 

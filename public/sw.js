@@ -85,27 +85,19 @@ const handlePing = async (ping, receivedAt) => {
   await sendReports().catch(() => {}) // usually offline; the next push or app start sends it
 }
 
-const roomName = async roomId => {
+/** What the app left here under `key`, for what the server can't be told. */
+const stored = async (name, path, key) => {
   try {
-    const names = await (await caches.open('achat-room-names-v1')).match('/room-names')
-    return (await names?.json())?.[roomId]
+    return (await (await (await caches.open(name)).match(path))?.json())?.[key]
   } catch {
     return undefined
   }
 }
+const roomName = roomId => stored('achat-room-names-v1', '/room-names', roomId)
 
-// What a reminder is about, which only this device knows (src/features/reminderPush.ts).
-const reminderNote = async id => {
-  try {
-    const notes = await (await caches.open('achat-reminders-v1')).match('/reminders')
-    return (await notes?.json())?.[id]
-  } catch {
-    return undefined
-  }
-}
-
+// What it's about, only this device knows (src/features/reminderPush.ts).
 const handleReminder = async ({id}) => {
-  const {roomName = 'achat', roomId, eventId} = await reminderNote(id) ?? {}
+  const {roomName = 'achat', roomId, eventId} = await stored('achat-reminders-v1', '/reminders', id) ?? {}
   await self.registration.showNotification(roomName, {
     body: 'Reminder about a message', icon: '/icon-192.png', tag: `reminder:${id}`, renotify: true, data: {roomId, eventId},
   })

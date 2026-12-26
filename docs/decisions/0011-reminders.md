@@ -1,44 +1,51 @@
 # 11. Reminders about a message
 
-2026-12-26. **Built.** The owner chose to have our own server time them. Not tried on real phones.
+2026-12-26. **Built.** The owner chose to have our own server time them, and to have them ring on all of a person's devices. Not tried on real phones.
 
-You hold a message, choose "Remind me" and a time. When it comes, your devices notify you, and achat shows the message until you say "Done" or choose another time.
+You hold a message, choose "Remind me" and a time. When it comes, your devices that have notifications on ring, and achat shows the message until you say "Done" or choose another time.
 
 ## Where they are kept
 
-In your Matrix account's data, as one list, encrypted with the key that your recovery key unlocks (the engine's sealed account data). So all your devices have them, and the homeserver sees that there is a list, how long it is and when it changes.
+In your Matrix account's data, as one list, encrypted with the key that your recovery key unlocks (the engine's sealed account data). So all your devices have them, and the homeserver sees only that there is a list, how long it is and when it changes.
 
 - **No recovery key, no reminders.** Without the key the list could only be saved readable, so achat asks for the key instead.
-- **Not in the message or room.** Nobody else learns that you want to be reminded.
+- **The message's sender, its first 140 characters and its warning are in the list too**, as they were when you set the reminder. Asking for the message later could tell the homeserver which one it is. It also works offline. The cost: if someone deletes or edits the message, your reminder still has the old words until you're done with it.
 - **Rejected: room account data**, as for the setting about places in photos. The server would read which message, and when.
 - **Rejected: only on the device.** It's simplest, but a reminder set on the phone would be missing on the laptop, and lost with the phone.
 
-A change needs a connection, because saving an old list would undo what another device did. The list has a revision number, so a device knows whether what the last sync brought is older than what it just saved.
+A change needs a connection. The list has a revision number, so a device can tell that the last sync is older than what it has just saved. Matrix has no way to save only if nothing changed meanwhile, so if two devices change the list within the same moment, one change is lost. A dishonest homeserver could also bring an old list back.
 
 ## Who wakes a closed app
 
-| | Works with achat closed | Who learns what |
+| | Works with achat closed | Who learns the time |
 |---|---|---|
-| **Our Worker, once a minute (chosen)** | Yes | The Worker: a device's push address, a random id and the time |
+| **Our Worker, once a minute (chosen)** | Yes | The Worker |
 | Only achat itself | No | Nobody |
-| Matrix delayed events (MSC4140) | Only through a message to yourself, for which servers don't notify you | The homeserver: the time |
-| The browser's own scheduled notifications | No browser has them. Chrome tried and stopped | Nobody |
-| An entry in the phone's calendar | Yes | Whoever keeps the calendar, often Apple or Google: the time, and whatever the entry says |
+| Matrix delayed events (MSC4140) | Only through a message to yourself, which servers don't notify you about | The homeserver |
+| The browser's own scheduled notifications | Google [stopped working on them](https://developer.chrome.com/docs/web-platform/notification-triggers) | Nobody |
+| An entry in the phone's calendar | Yes | Whoever keeps the calendar, often Apple or Google |
 
-The Worker stores a row for each device and reminder, until it's sent or cancelled: address and keys of the push subscription, id, time. It never hears of the room, the sender or the message. Two devices with the same id belong to one person. The service worker finds what a reminder is about on the device itself, and names the room only, as for messages.
+A device tells the Worker the whole list again at every start and after every change: random ids and times. So nothing depends on one call arriving. What the Worker stores, and when it's gone:
 
-- **The id is the permission.** Whoever knows it can move or cancel that reminder. It's random and only in the encrypted list.
-- **Each device asks for itself**, when it learns of a reminder. So one that hasn't been opened since won't ring. Moving or removing a reminder reaches all of them at once.
-- **Rejected: a Durable Object with an alarm** for each person. It would be exact to the second, but means another kind of storage and a migration that is harder to take back, for less than a minute.
+- **Each device's push address**, under a random id that stands for the list. It stays even with no reminder waiting, because a reminder set on the laptop should also ring on a phone that nobody has opened since. It goes when notifications are turned off there, when that device signs out or finds that it was signed out, and when the push service says that the subscription is dead.
+- **The time of each reminder**, until it's sent or removed.
+
+It never hears of the room, the sender or the message. The service worker finds the room's name on the device. If the phone hasn't heard of the reminder yet, the notification says only that there is one.
+
+- **The list's id is the permission.** Whoever knows it can change those times. It's random, and only in the encrypted list.
+- **A device with notifications off tells the Worker nothing.** So what's moved or removed there may still ring elsewhere, until a device with notifications on is opened.
+- **A lost phone that you sign out from elsewhere** goes on ringing with the names of rooms, because nothing tells our Worker. Its messages stay on it too.
+- **Rejected: a Durable Object with an alarm** for each person. It would be exact to the second, but it's another kind of storage to look after, for less than a minute.
 
 ## Running it
 
-- **A migration**, `0005_reminders.sql`. It only adds a table, so the version before it isn't affected.
-- **A third cron trigger**, every minute. The free plan allows five for an account.
-- **Free**, as far as Cloudflare's published limits go (checked 2026-12-26): 1,440 runs a day of 100,000 requests, and a few rows read each time of 5 million a day. A run may take 10 ms of computing, so it sends ten at most and the rest a minute later.
+- **A migration**, `0005_reminders.sql`. It only adds tables, so the version before it isn't affected.
+- **A third cron trigger**, every minute, out of five that the free plan allows for an account.
+- **Free**, by Cloudflare's published limits (looked up 2026-12-26): 1,440 runs a day where 100,000 requests are allowed, and a few rows read each time of 5 million a day. Anyone who finds the address could store rows of their own, so there's a limit of a thousand for everybody together. Filling it, or asking thousands of times a day, would stop new reminders from ringing. achat would still show them.
 - **How exact:** at the next full minute, plus whatever the push service takes. If that has trouble, again every minute for a day.
 
 ## To check on real phones
 
 - That it arrives with achat closed, and how late. An iPhone that loses its subscription silently (see the roadmap) also misses reminders. They still show when achat is opened.
-- Whether tapping the notification leads to the message.
+- That tapping the notification leads to the message.
+- How an iPhone shows the empty date and time field.

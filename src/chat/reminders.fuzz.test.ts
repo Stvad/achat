@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz, mostly} from '@/fuzz.testing'
-import type {ChatApi} from './api'
+import type {ChatApi, Message} from './api'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createReminders} from './reminders'
@@ -34,7 +34,7 @@ fuzz('both devices show what was saved, whenever it comes back', 150, fc.asyncPr
       },
       session: {syncStatus: async () => ({state: 'live'})},
     })
-    const reminders: ChatApi['reminders'] = createReminders({engine, changed: async () => {}, onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore, {isEncrypted: () => true})
+    const reminders: ChatApi['reminders'] = createReminders({engine, changed: async () => {}, onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore)
     reminders.list()
     return {
       reminders,
@@ -62,7 +62,7 @@ fuzz('both devices show what was saved, whenever it comes back', 150, fc.asyncPr
     if (act === 'set' || act === 'remove') {
       if (ok !== works) await wait()
       ok = works
-      if (act === 'set') open.push(reminders.set({roomId: '!r', eventId}, at).then(() => saved.set(eventId, at), () => {}))
+      if (act === 'set') open.push(reminders.set({roomId: '!r', eventId, senderName: 'Bea', body: 'x'} as Message, at).then(() => saved.set(eventId, at), () => {}))
       else {
         await wait() // someone removes only what they see
         const shown = reminders.list()?.find(reminder => reminder.eventId === eventId)

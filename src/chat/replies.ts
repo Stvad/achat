@@ -31,17 +31,6 @@ export const readSource = (source: string): {sender: string; text: string} | nul
   return {sender, text: content['m.relates_to']?.['m.in_reply_to'] ? withoutFallback(content.body) : content.body}
 }
 
-/** Fetches one message by itself, with its own warning, and says whose words it holds. */
-export const lookUpMessage = async ({engine}: ChatCore, roomId: string, eventId: string): Promise<Original> => {
-  const {timeline, members} = engine.rpc
-  const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: true})
-  const said = readSource(found.source)
-  if (!said) return GONE
-  const people = await members.list({room_id: roomId, memberships: ['join']}).catch(() => [])
-  const senderName = tellApart(people.map(({user_id, display_name}) => ({id: user_id, name: display_name}))).get(said.sender) ?? said.sender
-  return {state: 'known', senderName, text: said.text, trustIssue: trustIssueOfSource(found)}
-}
-
 /**
  * What messages answer.
  *
@@ -54,6 +43,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   isLoaded: (roomId: string, eventId: string) => boolean
   read: (roomId: string, item: TimelineItemView) => OwnMessage | null
 }) => {
+  const {timeline, members} = core.engine.rpc
   /** Originals that aren't among the loaded messages. By room as well, so a reply can't be made to quote another room. */
   const lookedUp = new Map<string, Original>()
   const keyOf = (roomId: string, eventId: string) => `${roomId} ${eventId}`
@@ -64,11 +54,23 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     return {state: 'known', senderName: message.senderName, text: message.caption ?? message.body, trustIssue: toTrustIssue(item.shield)}
   }
 
+  const nameIn = async (roomId: string, id: string): Promise<string> => {
+    const people = await members.list({room_id: roomId, memberships: ['join']}).catch(() => [])
+    return tellApart(people.map(({user_id, display_name}) => ({id: user_id, name: display_name}))).get(id) ?? id
+  }
+
+  const lookUp = async (roomId: string, eventId: string): Promise<Original> => {
+    const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: true})
+    const said = readSource(found.source)
+    if (!said) return GONE
+    return {state: 'known', senderName: await nameIn(roomId, said.sender), text: said.text, trustIssue: trustIssueOfSource(found)}
+  }
+
   const api: ChatApi['replies'] = {
     canReply: message => message.status === 'sent',
     load: async ({roomId, replyTo}) => {
       if (!replyTo || isLoaded(roomId, replyTo.id)) return
-      lookedUp.set(keyOf(roomId, replyTo.id), await lookUpMessage(core, roomId, replyTo.id))
+      lookedUp.set(keyOf(roomId, replyTo.id), await lookUp(roomId, replyTo.id))
       await core.changed(roomId)
     },
   }
