@@ -3,14 +3,16 @@ import type {Place} from '@/chat/api'
 
 export interface Whereabouts {
   place: Place | null
-  /** Why there's no place. It may still come, unless `refused`. */
+  /** Why there's no place. It may still come, unless permission was denied. */
   problem: string | null
 }
+
+const LOOKING: Whereabouts = {place: null, problem: null}
 
 const TIMEOUT_MS = 20_000
 const DENIED = 1 // GeolocationPositionError.PERMISSION_DENIED
 
-const reason = ({code}: Pick<GeolocationPositionError, 'code'>) => (code === DENIED
+const reason = ({code}: GeolocationPositionError) => (code === DENIED
   ? 'achat isn’t allowed to see where you are. You can allow it in the settings of your browser or phone.'
   : 'Your device can’t tell where it is yet. Check that location is turned on.')
 
@@ -33,7 +35,21 @@ export const follow = (geolocation: Geolocation | undefined, tell: (whereabouts:
 }
 
 export const useWhereabouts = (): Whereabouts => {
-  const [whereabouts, setWhereabouts] = useState<Whereabouts>({place: null, problem: null})
-  useEffect(() => follow(navigator.geolocation, setWhereabouts), [])
+  const [whereabouts, setWhereabouts] = useState(LOOKING)
+  useEffect(() => {
+    let stop = follow(navigator.geolocation, setWhereabouts)
+    // Browsers tell a page nothing while it's hidden, for example in a pocket. What it knew then can be
+    // far from here by now.
+    const startOver = () => {
+      stop()
+      setWhereabouts(LOOKING)
+      if (document.visibilityState === 'visible') stop = follow(navigator.geolocation, setWhereabouts)
+    }
+    document.addEventListener('visibilitychange', startOver)
+    return () => {
+      document.removeEventListener('visibilitychange', startOver)
+      stop()
+    }
+  }, [])
   return whereabouts
 }

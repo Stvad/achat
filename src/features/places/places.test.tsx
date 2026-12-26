@@ -1,7 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {AppProvider} from '@/app/context'
+import {AppProvider, useComposers, useDraft} from '@/app/context'
 import type {ChatApi, Message, SharedPlace} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {PlaceMessage} from './PlaceMessage'
@@ -11,17 +11,22 @@ const BRIDGE = {latitude: 37.8199, longitude: -122.4783, accuracy: 12}
 let root: Root
 let page: HTMLElement
 let shared: SharedPlace
+let encrypted: boolean
 let send: ReturnType<typeof vi.fn>
 const geolocation = {watchPosition: vi.fn(), clearWatch: vi.fn()}
 
 const render = (element: React.ReactNode) => {
-  const chat = {places: {of: () => shared, send}} as unknown as ChatApi
+  const chat = {places: {of: () => shared, send}, room: () => ({encrypted}), subscribe: () => () => {}, version: () => 0} as unknown as ChatApi
   return act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}>{element}</AppProvider>))
 }
 const press = (name: string) => act(async () => [...page.querySelectorAll('button')].find(button => (button.getAttribute('aria-label') ?? button.textContent) === name)!.click())
 /** What the device answers, as often as it does. */
 const found = (coords: object) => act(async () => geolocation.watchPosition.mock.lastCall![0]({coords}))
 const failed = (code: number) => act(async () => geolocation.watchPosition.mock.lastCall![1]({code}))
+const turn = (state: 'visible' | 'hidden') => act(async () => {
+  Object.defineProperty(document, 'visibilityState', {configurable: true, value: state})
+  document.dispatchEvent(new Event('visibilitychange'))
+})
 const sendButton = () => page.querySelector<HTMLButtonElement>('button.primary')!
 
 beforeEach(() => {
@@ -31,6 +36,7 @@ beforeEach(() => {
   geolocation.watchPosition.mockReset().mockReturnValue(7)
   geolocation.clearWatch.mockReset()
   send = vi.fn(async () => {})
+  encrypted = true
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
 })
@@ -49,6 +55,13 @@ it('opens a place in Google Maps, and only once someone asks', async () => {
   expect(link.rel).toContain('noreferrer')
   expect(page.textContent).toContain('within 12 m')
   expect(page.querySelector('img, iframe')).toBeNull()
+})
+
+it('keeps the sender’s words apart from its own', async () => {
+  shared = {place: BRIDGE, live: null}
+  await render(<PlaceMessage message={{body: 'Live location. Until 11 PM'} as Message} />)
+  expect(page.querySelector('b')!.textContent).toBe('Location')
+  expect(page.textContent).toContain('“Live location. Until 11 PM”')
 })
 
 it('says so when it can’t tell where a place is, without a link to a wrong one', async () => {
@@ -96,6 +109,56 @@ it('says why there is no place, and forgets one it may no longer use', async () 
   await failed(1)
   expect(page.textContent).toContain('isn’t allowed to see where you are')
   expect(sendButton().disabled).toBe(true)
+})
+
+it('forgets where you were while it couldn’t look, and looks again', async () => {
+  await render(<SharePlace roomId="!r:x" />)
+  await press('Send your location')
+  await found(BRIDGE)
+  await turn('hidden')
+  expect(geolocation.clearWatch).toHaveBeenCalledOnce()
+  await turn('visible')
+  expect(sendButton().disabled).toBe(true)
+  expect(geolocation.watchPosition).toHaveBeenCalledTimes(2)
+  await found(BRIDGE)
+  expect(sendButton().disabled).toBe(false)
+})
+
+it('answers a message with a place, and is done answering then', async () => {
+  const question = {id: 'q'} as Message
+  const Answering = () => {
+    const composers = useComposers()
+    const {mode} = useDraft('!r:x')
+    return <><button onClick={() => composers.start('!r:x', {label: 'Replying', replyTo: question, send: async () => {}})}>Reply</button><output>{mode?.label}</output><SharePlace roomId="!r:x" /></>
+  }
+  await render(<Answering />)
+  await press('Reply')
+  expect(page.querySelector('output')!.textContent).toBe('Replying')
+  await press('Send your location')
+  await found(BRIDGE)
+  await press('Send location')
+  expect(send).toHaveBeenCalledWith('!r:x', BRIDGE, question)
+  expect(page.querySelector('output')!.textContent).toBe('')
+})
+
+it('can’t be sent twice, or called off, while it’s being sent', async () => {
+  send.mockReturnValue(new Promise(() => {}))
+  await render(<SharePlace roomId="!r:x" />)
+  await press('Send your location')
+  await found(BRIDGE)
+  await press('Send location')
+  expect([...page.querySelectorAll('.share-place button')].every(button => (button as HTMLButtonElement).disabled)).toBe(true)
+})
+
+it('says when the servers can read it too', async () => {
+  await render(<SharePlace roomId="!r:x" />)
+  await press('Send your location')
+  expect(page.textContent).not.toContain('servers')
+  encrypted = false
+  await act(async () => root.render(null))
+  await render(<SharePlace roomId="!r:x" />)
+  await press('Send your location')
+  expect(page.textContent).toContain('isn’t encrypted')
 })
 
 it('stays open when sending fails', async () => {

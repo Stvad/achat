@@ -3,7 +3,7 @@ import type {ChatApi, Message, Quote} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import {tellApart} from './lookalike'
 import type {OwnMessage} from './message'
-import {placeName} from './places'
+import {LIVE_NAME, placeName} from './places'
 import {toTrustIssue, trustIssueOfSource} from './trust'
 
 type Original = Omit<Quote, 'id'>
@@ -25,10 +25,15 @@ export const answerTo = (core: ChatCore, message: Message | undefined, mentions:
   }
 }
 
+/** Its name in the specification, or before it's there. */
+const LIVE_LOCATION = /^(m|org\.matrix\.msc3672)\.beacon_info$/
+
 /** What an event says when it's looked up by itself. The sender wrote it, so nothing about its shape is certain. */
 export const readSource = (source: string): {sender: string; text: string} | null => {
-  const {sender, content} = JSON.parse(source) as {sender?: unknown; content?: {msgtype?: unknown; body?: unknown; 'm.relates_to'?: {'m.in_reply_to'?: unknown}} | null}
-  if (typeof sender !== 'string' || typeof content?.body !== 'string') return null
+  const {type, sender, content} = JSON.parse(source) as {type?: unknown; sender?: unknown; content?: {msgtype?: unknown; body?: unknown; 'm.relates_to'?: {'m.in_reply_to'?: unknown}} | null}
+  if (typeof sender !== 'string') return null
+  if (typeof type === 'string' && LIVE_LOCATION.test(type)) return {sender, text: LIVE_NAME}
+  if (typeof content?.body !== 'string') return null
   if (content.msgtype === 'm.location') return {sender, text: placeName(content.body)}
   return {sender, text: content['m.relates_to']?.['m.in_reply_to'] ? withoutFallback(content.body) : content.body}
 }

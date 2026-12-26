@@ -53,11 +53,14 @@ export const toGeoUri = ({latitude, longitude, accuracy}: Place): string => {
   return accuracy === null ? uri : `${uri};u=${Math.ceil(accuracy)}`
 }
 
-/** What the sender calls the place, if anything. Most apps write only the coordinates into the text,
- *  which says nothing to a reader. */
-export const placeWords = (body: string): string => (/geo:/i.test(body) ? '' : body.trim())
+/** What apps write by themselves for others that can't show a location, such as "Location was shared at
+ *  geo:1,2 as of …" or "Ann was at geo:1,2". */
+const WRITTEN_BY_AN_APP = /^(location was shared at|(user )?location|.{1,60} was at)?\s*geo:\S+( (as of|at) .*)?$/i
+/** What the sender calls the place, if anything. */
+export const placeWords = (body: string): string => (WRITTEN_BY_AN_APP.test(body.trim()) ? '' : body.trim())
 /** For where only words can be shown, such as in a quote. */
 export const placeName = (body: string): string => placeWords(body) || 'Location'
+export const LIVE_NAME = 'Live location'
 
 export const toSharedPlace = (content: TimelineItemContentView, now = Date.now()): SharedPlace | null => {
   if (content.kind === 'location') return {place: toPlace(content), live: null}
@@ -70,9 +73,9 @@ export const createPlaces = (core: ChatCore): Places => ({
   of: ({content}) => toSharedPlace(content as TimelineItemContentView),
   send: async (roomId, place, replyTo) => {
     const uri = toGeoUri(place)
-    const {in_reply_to, thread_root} = {in_reply_to: null, thread_root: null, ...answerTo(core, replyTo)}
-    // For apps that can't show a location. Element writes the same.
-    const body = `Location was shared at ${uri} as of ${new Date().toISOString()}`
+    const {in_reply_to, thread_root} = answerTo(core, replyTo)
+    // For apps that can't show a location.
+    const body = `Location was shared at ${uri}`
     await core.engine.rpc.messages.sendLocation({room_id: roomId, body, geo_uri: uri, in_reply_to, thread_root})
   },
 })

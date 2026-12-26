@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {useAnswering, useChat, useDraft} from '@/app/context'
+import {useAnswering, useChat, useChatData, useDraft} from '@/app/context'
 import {Sheet} from '@/app/Sheet'
 import {useAttempt} from '../useAttempt'
 import {formatDistance, mapsHref} from './maps'
@@ -11,15 +11,17 @@ const Whereabouts = ({roomId, close}: {roomId: string; close: () => void}) => {
   const {place, problem} = useWhereabouts()
   const {replyTo, answered} = useAnswering(roomId)
   const {busy, error, attempt} = useAttempt()
+  const readable = useChatData(({room}) => room(roomId)?.encrypted === false, [roomId])
   return (
     <div className="share-place">
       <h3>Send where you are</h3>
       <p className="quiet" role="status">
         {!place ? problem ?? 'Finding where you are…' : <>Found you{place.accuracy !== null && ` within ${formatDistance(place.accuracy)}`}. <a href={mapsHref(place)} target="_blank" rel="noreferrer noopener">Check on Google Maps</a></>}
       </p>
+      {readable && <p className="quiet">This chat isn’t encrypted, so its servers can read where you are too.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="share-place-actions">
-        <button className="chip" onClick={close}>Cancel</button>
+        <button className="chip" disabled={busy} onClick={close}>Cancel</button>
         <button className="primary" disabled={!place || busy} onClick={() => void attempt(async () => {
           await chat.places.send(roomId, place!, replyTo)
           answered()

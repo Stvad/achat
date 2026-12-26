@@ -4,7 +4,7 @@ import type {Place} from '@/chat/api'
 export const coordinates = ({latitude, longitude}: Place): string => `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`
 
 /** Phones open this in the Google Maps app if it's there, and otherwise in the browser
- *  (developers.google.com/maps/documentation/urls). Nobody at Google learns of the place before that. */
+ *  (developers.google.com/maps/documentation/urls). Google learns of the place only then. */
 export const mapsHref = (place: Place): string =>
   `https://www.google.com/maps/search/?${new URLSearchParams({api: '1', query: coordinates(place).replace(' ', '')})}`
 

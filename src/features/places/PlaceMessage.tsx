@@ -11,14 +11,15 @@ const when = (at: number) => (new Date(at).toDateString() === new Date().toDateS
 const aboutPlace = (place: Place) => [coordinates(place), place.accuracy !== null && `within ${formatDistance(place.accuracy)}`].filter(Boolean).join(', ')
 const aboutLive = ({until, updatedAt, ended}: NonNullable<SharedPlace['live']>) => [
   ended ? 'Sharing has ended' : `Until ${when(until)}`,
-  updatedAt !== null && `${ended ? 'last seen' : 'updated'} ${when(updatedAt)}`,
+  // A clock that is ahead would have it updated later than now.
+  updatedAt !== null && updatedAt <= Date.now() && `${ended ? 'last seen' : 'updated'} ${when(updatedAt)}`,
 ].filter(Boolean).join(', ')
 
 /** Longer than this a timer fires at once. */
 const LONGEST_TIMER_MS = 2 ** 31 - 1
 
 /** Draws again when sharing ends, because nobody sends a message about that. */
-const useEnd = (live: SharedPlace['live'] | undefined) => {
+const useEnd = (live: SharedPlace['live']) => {
   const [, again] = useState(0)
   const until = live && !live.ended ? live.until : null
   useEffect(() => {
@@ -30,14 +31,15 @@ const useEnd = (live: SharedPlace['live'] | undefined) => {
 
 /** There's no picture of a map, because whoever draws one would learn of every place somebody looks at. */
 export const PlaceMessage = ({message}: {message: Message}) => {
-  const shared = useChat().places.of(message)
-  useEnd(shared?.live)
-  const {place = null, live = null} = shared ?? {}
+  const {place, live} = useChat().places.of(message)!
+  useEnd(live)
+  const title = live ? 'Live location' : 'Location'
   const about = (
     <>
       <PinIcon />
       <span className="place-about">
-        <b>{message.body}</b>
+        <b>{title}</b>
+        {message.body !== title && <span>“{message.body}”</span>}
         {live && <small>{aboutLive(live)}</small>}
         <small>{place ? aboutPlace(place) : live && !live.ended ? 'Waiting to hear where' : 'achat can’t tell where this is.'}</small>
         {place && <span className="place-open">Open in Google Maps</span>}
@@ -45,5 +47,5 @@ export const PlaceMessage = ({message}: {message: Message}) => {
     </>
   )
   if (!place) return <div className="place">{about}</div>
-  return <a className="place" href={mapsHref(place)} target="_blank" rel="noreferrer noopener" draggable={false}>{about}</a>
+  return <a className="place" href={mapsHref(place)} target="_blank" rel="noreferrer noopener" draggable={false} data-hold>{about}</a>
 }

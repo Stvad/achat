@@ -11,7 +11,7 @@ export const prepare = async context => {
 
 const mapsLink = query => `a[href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}"]`
 
-export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({browserName, context, page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   // Before there's anything to look at, so that what follows is all the page asked for.
   const outside = []
   page.on('request', request => /google/.test(request.url()) && outside.push(request.url()))
@@ -35,6 +35,16 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   assert.equal(received.getContent().geo_uri, 'geo:37.81990,-122.47830;u=12')
   step('where you are goes out encrypted, the way other apps read it')
 
+  gate.sendsToForbid = 1
+  await page.getByRole('button', {name: 'Send your location'}).click()
+  await sheet.getByRole('button', {name: 'Send location'}).click()
+  const failed = page.locator('.message[data-status=failed]')
+  await failed.getByRole('button', {name: 'Not sent'}).click()
+  await page.getByRole('button', {name: 'Try again'}).click()
+  await until('the second one to arrive', () => bob.getRoom(roomId).getLiveTimeline().getEvents().filter(e => e.getContent().msgtype === 'm.location').length === 2)
+  await failed.waitFor({state: 'detached'})
+  step('one that is refused says so, and can be tried again')
+
   // What Element Web sends (makeLocationContent in matrix-js-sdk).
   const uri = 'geo:51.5007,-0.1246;u=35'
   await bob.sendEvent(roomId, 'm.room.message', {
@@ -43,6 +53,16 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   const theirs = page.locator('.message', {has: page.locator(mapsLink('51.50070,-0.12460'))})
   await theirs.getByText('within 35 m').waitFor()
   await shot('received')
+  if (browserName === 'chromium') { // the only one that lets a test touch the screen for real
+    const {x, y, width, height} = await theirs.locator('a.place').boundingBox()
+    const devtools = await context.newCDPSession(page)
+    await devtools.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: x + width / 2, y: y + height / 2}]})
+    await page.getByRole('dialog').getByRole('button', {name: 'Copy coordinates'}).waitFor()
+    await devtools.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []})
+    assert.equal(context.pages().length, 1, 'holding the card must not open the map')
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog').waitFor({state: 'detached'})
+  }
   await (await menuOf(page, '51.50070')).getByRole('button', {name: 'Reply'}).click()
   await page.getByLabel('Message', {exact: true}).fill('on my way')
   assert.equal(await page.getByRole('button', {name: 'Send your location'}).count(), 0, 'the text needs the room')

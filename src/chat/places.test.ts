@@ -43,7 +43,8 @@ it('writes coordinates that every app can read', () => {
 it('names a place by the sender’s words, not by its coordinates', () => {
   const body = (text: string) => toMessage(item('a', {content: {kind: 'location', body: text, geo_uri: 'geo:1,2', latitude: 1, longitude: 2}}), '!r:x', '@me:x')
   expect(body('Location was shared at geo:1,2 as of today')).toMatchObject({kind: 'm.location', body: 'Location'})
-  expect(body(' ')?.body).toBe('Location')
+  for (const written of ['geo:1,2', 'User Location geo:1,2;u=3 at 2026-01-01T00:00:00Z', 'Ann was at geo:1,2 as of Sat Nov 13', ' ']) expect(body(written)?.body).toBe('Location')
+  expect(body('At the north door, not the south one (geo:1,2)')?.body).toBe('At the north door, not the south one (geo:1,2)')
   expect(body('The old lighthouse')?.body).toBe('The old lighthouse')
 })
 
@@ -53,7 +54,7 @@ it('sends a place, also as an answer in a thread', async () => {
   const places = createPlaces({engine, item: () => item('q', {thread_root: '$root'})} as unknown as ChatCore)
   const place = {latitude: 1, longitude: 2, accuracy: null}
   await places.send('!r:x', place)
-  expect(sendLocation).toHaveBeenLastCalledWith({room_id: '!r:x', geo_uri: 'geo:1.00000,2.00000', body: expect.stringContaining('geo:1.00000,2.00000'), in_reply_to: null, thread_root: null})
+  expect(sendLocation).toHaveBeenLastCalledWith({room_id: '!r:x', geo_uri: 'geo:1.00000,2.00000', body: expect.stringContaining('geo:1.00000,2.00000')})
   await places.send('!r:x', place, {eventId: '$q', inThread: true, mine: false, senderId: '@b:x'} as Message)
   expect(sendLocation).toHaveBeenLastCalledWith(expect.objectContaining({in_reply_to: '$q', thread_root: '$root'}))
 })

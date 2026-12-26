@@ -51,6 +51,9 @@ it('doesn’t quote the coordinates of a place that isn’t loaded', async () =>
   const {quote, load} = setUp({source: {sender: '@b:x', content: {msgtype: 'm.location', body: 'Location was shared at geo:1,2'}}})
   await load()
   expect(quote()?.text).toBe('Location')
+  const live = setUp({source: {type: 'org.matrix.msc3672.beacon_info', sender: '@b:x', content: {live: true}}})
+  await live.load()
+  expect(live.quote()).toMatchObject({state: 'known', text: 'Live location'})
 })
 
 it('leaves out what the original answered itself, and copes with deleted or odd ones', async () => {
