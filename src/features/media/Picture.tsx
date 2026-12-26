@@ -59,7 +59,7 @@ export const Picture = ({message}: {message: Message}) => {
   const frame = <Frame message={message} preview={preview} size={frameOf(message.attachment!, sticker)} onError={() => setBroken(true)} />
   if (sticker) return frame
   return (
-    <button className="picture" data-hold aria-label={`Open ${message.body}`} onClick={() => { location.hash = panelHref(message.roomId, 'photo', pictureId(message)) }}>{frame}</button>
+    <button className="photo" data-hold aria-label={`Open ${message.body}`} onClick={() => { location.hash = panelHref(message.roomId, 'photo', pictureId(message)) }}>{frame}</button>
   )
 }
 
@@ -78,7 +78,7 @@ export const Video = ({message}: {message: Message}) => {
   const style = {width: size.width, aspectRatio: `${size.width} / ${size.height}`}
   if (url) return <video className="frame sized" src={url} style={style} controls autoPlay playsInline onPlay={player.pause} onError={() => setBroken(true)} />
   return (
-    <button className="picture" data-hold aria-label={`Play ${message.body}`} disabled={wanted} onClick={() => setWanted(true)}>
+    <button className="photo" data-hold aria-label={`Play ${message.body}`} disabled={wanted} onClick={() => setWanted(true)}>
       <Frame message={message} preview={preview} size={size}>
         <span className="video-play" data-busy={wanted}><svg viewBox="0 0 24 24" aria-hidden><path d="M8 4.8v14.4L19.5 12z" /></svg></span>
         {durationMs && <span className="video-length">{formatDuration(durationMs / 1000)}</span>}

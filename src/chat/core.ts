@@ -1,5 +1,5 @@
 import type {Engine} from '@/engine/engine'
-import type {TimelineItemView} from '@/engine/generated/protocol'
+import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import type {Message} from './api'
 
 /** What the parts of the chat API, one file each, get from `createEngineChat`. */
@@ -9,8 +9,12 @@ export interface ChatCore {
   deviceId: string
   /** The engine's own view of a message, while its room is open. */
   item(message: Message): TimelineItemView | null
+  /** Every room the engine lists, spaces and replaced rooms included. */
+  rooms(): readonly RoomListItemView[]
   /** Call after changing anything the interface reads. */
   changed(): void
+  /** Runs when the chat ends. */
+  onDispose(act: () => void): void
 }
 
 export const eventIdOf = ({eventId}: Message): string => {

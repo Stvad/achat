@@ -1,10 +1,10 @@
-.picture { display: block; max-width: 100%; padding: 0; border: 0; border-radius: 10px; background: none; }
+.photo { display: block; max-width: 100%; padding: 0; border: 0; border-radius: 10px; background: none; }
 .frame { position: relative; display: block; max-width: 100%; min-height: 72px; border-radius: 10px; overflow: hidden; background: var(--line); }
 .frame > canvas, .frame.sized > img { position: absolute; inset: 0; width: 100%; height: 100%; }
 .frame > img { display: block; max-width: 100%; max-height: 380px; object-fit: cover; animation: picture-in .15s; }
 @keyframes picture-in { from { opacity: 0; } }
 .frame:not(.sized) { min-width: 9rem; }
-.frame + .text, .picture + .text { margin-top: .35rem; }
+.frame + .text, .photo + .text { margin-top: .35rem; }
 .video-play { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 99px; background: rgb(0 0 0 / .55); color: #fff; }
 .video-play[data-busy=true] { animation: busy 1s ease-in-out infinite alternate; }
 .video-play svg { width: 28px; height: 28px; fill: currentColor; }

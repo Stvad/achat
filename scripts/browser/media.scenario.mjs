@@ -37,7 +37,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   const input = page.getByLabel('Attach a file')
   const staging = page.getByRole('dialog', {name: 'Send files'})
   const received = type => bob.getRoom(roomId).getLiveTimeline().getEvents().map(e => e.getContent()).filter(content => content.msgtype === type)
-  const pictures = page.locator('.message .picture')
+  const pictures = page.locator('.message .photo')
 
   await input.setInputFiles([jpeg('lake.jpg', wide), jpeg('tower.jpg', tall), {name: 'unwanted.zip', mimeType: 'application/zip', buffer: Buffer.alloc(2_000_000)}])
   assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Send 3', 'Enter must send, not remove')
