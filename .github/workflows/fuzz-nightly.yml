@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Each rule takes FUZZ_TIME_MS, two at a time. About 25 rules in a part, so 4 minutes.
+          # Each rule takes FUZZ_TIME_MS, two at a time. The largest part has 25, and takes 4.5 minutes.
           - {part: 1 of 4, what: --shard=1/4, ms: 20000}
           - {part: 2 of 4, what: --shard=2/4, ms: 20000}
           - {part: 3 of 4, what: --shard=3/4, ms: 20000}
@@ -39,18 +39,22 @@ jobs:
       - run: pnpm engine:fetch
         env:
           GH_TOKEN: ${{ github.token }}
-      # With a limit of its own, because a job that runs too long is cancelled and tells nobody.
-      - run: pnpm fuzz ${{ matrix.what }}
+      # With a limit of its own, because a job that runs too long can't say what it found.
+      - id: fuzz
+        run: pnpm fuzz ${{ matrix.what }}
         timeout-minutes: 9
         env:
           FUZZ_TIME_MS: ${{ matrix.ms }}
           FUZZ_REPORT: report.md
       - if: failure()
         run: |
-          [ -s report.md ] || echo 'It ended before it could say why. If it ran into its time limit, there are more rules than it has time for.' > report.md
-          { echo "## Part: $PART"; echo; cat report.md; echo; echo; } > "$RUNNER_TEMP/$PART.md"
+          if [ "$OUTCOME" = skipped ]; then echo 'It didn’t get as far as the tests.' > report.md
+          elif [ ! -s report.md ]; then echo 'It ended before it could say why. Either something hangs, or there are more rules than it has time for. The log shows which files finished.' > report.md; fi
+          # An issue takes 65,536 characters, so each of the five parts gets its share.
+          { echo "## Part: $PART"; echo; head -c 11000 report.md; echo; echo; } > "$RUNNER_TEMP/$PART.md"
         env:
           PART: ${{ matrix.part }}
+          OUTCOME: ${{ steps.fuzz.outcome }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -61,14 +65,15 @@ jobs:
   say:
     name: Say so in an issue
     needs: fuzz
-    if: failure()
+    # Not failure(): that isn't true for a part that ran into the time limit of its job, which counts as cancelled.
+    if: ${{ !cancelled() && needs.fuzz.result != 'success' }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
       issues: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        continue-on-error: true # there is none if the machines couldn't be set up
+        continue-on-error: true # there is none from a part that was cancelled
         with:
           pattern: failed *
           path: failed
@@ -78,9 +83,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          # An issue takes 65,536 characters.
-          { echo "$RUN"; echo; cat failed/*.md 2>/dev/null || true; } | head -c 60000 > issue.md
-          gh label create fuzz --description 'Found by the nightly random tests' --force
+          { echo "$RUN"; echo; cat failed/*.md 2>/dev/null || echo 'No part could say why. The run shows which ones didn’t pass.'; } > issue.md
+          gh label create fuzz --description 'Found by the nightly random tests' --force || true
           open=$(gh issue list --label fuzz --state open --json number --jq '.[0].number // empty')
           if [ -n "$open" ]; then gh issue comment "$open" --body-file issue.md
           else gh issue create --title 'The nightly random tests found something' --label fuzz --body-file issue.md; fi
