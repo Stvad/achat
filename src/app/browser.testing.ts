@@ -63,8 +63,9 @@ interface Channel {
   onmessage: ((event: {data: unknown}) => void) | null
 }
 
-/** Such as a very long text that isn't sent yet. */
-const FILLER = 'achat.draft @ann:x text !a'
+/** How much fits into localStorage. Outside of any browser, because happy-dom keeps the first `setItem` it's given. */
+let room = Infinity
+const used = () => Object.entries(localStorage).reduce((sum, [key, value]) => sum + key.length + String(value).length, 0)
 
 const abortError = () => new DOMException('The request was aborted.', 'AbortError')
 
@@ -73,9 +74,11 @@ export class Browser {
   current: Page | null = null
   /** Deletions that will fail, as Safari's do now and then. */
   failures = 0
-  /** Leaves no room in localStorage for anything else, as long as this is there. */
+  /** A long text that isn't sent yet takes what room there was in localStorage. */
   fill(): void {
-    if (localStorage.getItem(FILLER) === null) localStorage.setItem(FILLER, 'long')
+    if (room < Infinity) return
+    localStorage.setItem('achat.draft @ann:x text !a', 'long'.repeat(100))
+    room = used()
   }
   readonly pages: Page[] = []
   readonly stores = new Map<string, Store>()
@@ -258,10 +261,12 @@ export class Browser {
   install(): void {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const browser = this
+    room = Infinity
     localStorage.clear()
     const {setItem} = Storage.prototype
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, ...given) {
-      if (localStorage.getItem(FILLER) !== null) throw new DOMException('It is full.', 'QuotaExceededError')
+      const [key, value] = given
+      if (used() - (localStorage.getItem(key)?.length ?? -key.length) + value.length > room) throw new DOMException('It is full.', 'QuotaExceededError')
       setItem.apply(this, given)
     })
     vi.spyOn(Date, 'now').mockImplementation(() => browser.now)

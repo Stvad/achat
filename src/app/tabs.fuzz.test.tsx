@@ -53,6 +53,10 @@ class World {
   readonly unwanted = new Set<number>()
   /** What each was asked before it began to erase, and who was signed in. */
   private readonly confirmed = new Map<Page, {question: string; login?: number | null}>()
+  /** How often anybody was asked something. */
+  questions = 0
+  /** What they say to that. */
+  agrees = true
   /** Who signs in next. */
   user = 'ann'
   /** Then some of the login may stay, if the tab that knew about it was frozen or closed. Another must still not go. */
@@ -86,7 +90,7 @@ class World {
     if (!this.lostNote && question === undefined) this.wrong('The device is being erased, and nobody asked for that')
     else if (login) this.unwanted.add(login)
     // Others only if the question said so.
-    for (const other of (this.browser.stores.get(SESSION)?.content ?? []) as Saved[]) if (question?.includes(`@${other.user}:x`)) this.unwanted.add(other.login)
+    for (const other of (this.browser.stores.get(SESSION)?.content ?? []) as Saved[]) if (question?.includes(`@${other.user}:x`) || question?.includes('someone else')) this.unwanted.add(other.login)
   }
 
   private loginIn(page: Page | null) {
@@ -114,6 +118,8 @@ class World {
         for (const {login} of [content as Saved | Saved[]].flat()) if (!this.unwanted.has(login)) this.wrong(`${name} of login ${login} was deleted, and nobody asked for that`)
       },
       confirm: (page, question) => {
+        this.questions++
+        if (!this.agrees) return false
         this.confirmed.set(page, {question, login: this.loginIn(page)})
         return true
       },
@@ -266,7 +272,7 @@ class FakeEngine implements Runner {
         })
       case 'session.list_accounts':
         return this.onSession(saved => {
-          if (!this.active) this.login = saved[0]?.login ?? this.login // whom the app asks about
+          this.login ??= saved.findLast(({active}) => !active)?.login ?? null // whom the app asks about
           reply(saved.map(info))
         })
       case 'session.remove_account': {
@@ -321,7 +327,7 @@ class FakeEngine implements Runner {
 }
 
 const WEIGHTS = {
-  step: 12, go: 6, click: 6, visit: 10, freezeWhileSigningOut: 6, open: 3, close: 1, freeze: 3, wake: 8, renew: 3, signOutByServer: 2, crash: 1, failure: 3, someoneElse: 2, fill: 1,
+  step: 12, go: 6, click: 6, visit: 10, freezeWhileSigningOut: 6, open: 3, close: 1, freeze: 3, wake: 8, renew: 3, signOutByServer: 2, crash: 1, failure: 3, handOver: 3, eraseInstead: 2, fill: 1,
 }
 type Kind = keyof typeof WEIGHTS | 'loseNote'
 const happening = (weights: Partial<Record<Kind, number>>) => fc.record({
@@ -343,6 +349,24 @@ const visit = async (world: World, pick: number, patience = 80) => {
     else await world.step(0)
   }
   return null
+}
+
+/** The server ends the session in `page`. False if that never shows. */
+const signedOutByServer = async (world: World, page: Page) => {
+  world.engines.findLast(engine => engine.page === page && !engine.ended)?.signOutByServer()
+  for (let i = 0; i < 80 && !page.ended; i++) {
+    if (world.buttons(page)[0]?.textContent === 'Sign in again') return true
+    await world.step(0)
+  }
+  return false
+}
+
+/** Then the other person signs in on this device. */
+const handOver = async (world: World, pick: number) => {
+  const there = await visit(world, pick)
+  if (!there || !await signedOutByServer(world, there.page)) return null
+  world.user = world.user === 'ann' ? 'bob' : 'ann'
+  return visit(world, pick)
 }
 
 const happen = async (world: World, {kind, pick}: {kind: Kind; pick: number}) => {
@@ -372,7 +396,12 @@ const happen = async (world: World, {kind, pick}: {kind: Kind; pick: number}) =>
     case 'failure': return void browser.failures++
     case 'loseNote': return world.loseNote()
     case 'fill': return browser.fill()
-    case 'someoneElse': return void (world.user = world.user === 'ann' ? 'bob' : 'ann')
+    case 'handOver': return void await handOver(world, pick)
+    case 'eraseInstead': {
+      const there = await handOver(world, pick)
+      if (there && await signedOutByServer(world, there.page)) await world.click(there.page, world.buttons(there.page).at(-1))
+      return
+    }
     default: return engine?.[kind]()
   }
 }
@@ -428,23 +457,17 @@ it('erases a login when someone signs out', () => inWorld(async world => {
 }))
 
 it.each(['Sign out', 'Erase them instead'])('asks about everybody whose login is on this device before it erases them: %s', how => inWorld(async world => {
-  const {page} = (await visit(world, 0))!
-  const signedOutByServer = async () => {
-    world.engines[0].signOutByServer()
-    while (world.buttons(page)[0]?.textContent !== 'Sign in again') await world.step(0)
-  }
-  await signedOutByServer()
-  world.user = 'bob'
-  await visit(world, 0)
-  if (how !== 'Sign out') await signedOutByServer()
+  const {page} = (await handOver(world, 0))!
+  if (how !== 'Sign out') await signedOutByServer(world, page)
   await world.click(page, world.buttons(page).find(({textContent}) => textContent === how))
   for (let i = 0; i < 200; i++) await world.step(0)
   expect([...world.unwanted].sort()).toEqual([1, 2])
   expect(world.buttons(page).map(({textContent}) => textContent)).toEqual(['Sign in'])
 }))
 
-it('erases once, although someone pressed “Sign out” twice', () => inWorld(async world => {
+it.each([[true, 2], [false, 1]])('asks once, although someone pressed “Sign out” twice, and goes by the answer: %s', (agrees, engines) => inWorld(async world => {
   const {page, button} = (await visit(world, 0))!
+  world.agrees = agrees
   await world.browser.as(page, () => {
     document.body.append(world.views.get(page)!.element)
     button.click()
@@ -452,8 +475,22 @@ it('erases once, although someone pressed “Sign out” twice', () => inWorld(a
     world.views.get(page)!.element.remove()
   })
   for (let i = 0; i < 80; i++) await world.step(0)
-  expect(world.engines.length).toBe(2)
-  expect(world.buttons(page).map(({textContent}) => textContent)).toEqual(['Sign in'])
+  expect([world.questions, world.engines.length]).toEqual([1, engines])
+}))
+
+it('asks nothing any more once the person went on to sign in instead', () => inWorld(async world => {
+  const {page} = (await visit(world, 0))!
+  await signedOutByServer(world, page)
+  const [signIn, eraseThem] = world.buttons(page)
+  await world.browser.as(page, () => {
+    document.body.append(world.views.get(page)!.element)
+    eraseThem.click()
+    signIn.click()
+    world.views.get(page)!.element.remove()
+  })
+  await visit(world, 0)
+  for (let i = 0; i < 80; i++) await world.step(0)
+  expect(world.questions).toBe(0)
 }))
 
 it('erases what was signed out and no later login, although there was no room for the note, whenever this tab wakes up', async () => {

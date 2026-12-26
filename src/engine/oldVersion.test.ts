@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {eraseOldVersion, hasOldVersion, retireOldVersion} from './oldVersion'
+import {eraseOldVersion, hasOldVersion, ownersOfOldVersion, retireOldVersion} from './oldVersion'
 
 const ME = '@me:example.org'
 const session = {homeserverUrl: 'https://hs.example', userId: ME, deviceId: 'OLD', accessToken: 'access', refreshToken: 'refresh', oauthClientId: 'client'}
@@ -32,6 +32,12 @@ beforeEach(() => {
   })
 })
 afterEach(() => vi.unstubAllGlobals())
+
+it('tells whose messages and keys it left, also with a server that has a port', async () => {
+  databases = [...MINE, 'achat-crypto:@ann:hs.example:8448:D1::matrix-sdk-crypto-meta', 'achat-session', 'achat-account-a1']
+  save({...session, userId: '@bob:x'})
+  expect(new Set(await ownersOfOldVersion())).toEqual(new Set([ME, '@ann:hs.example:8448', '@bob:x']))
+})
 
 describe('retiring what the matrix-js-sdk version left', () => {
   it('ends the old session on the server, then erases it and its databases only', async () => {
