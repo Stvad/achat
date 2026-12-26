@@ -9,8 +9,8 @@ import {SettingsSection} from './SettingsSection'
 /** Everyone who opens the app may have the source of the version they got (engine/README.md, License). */
 const SOURCE = `https://github.com/Stvad/achat/tree/${__APP_VERSION__}`
 
-export const SettingsLink = () => (
-  <a href={settingsHref} className="icon-button settings-link" aria-label="Settings">
+export const SettingsLink = ({open}: {open: boolean}) => (
+  <a href={settingsHref} className="icon-button settings-link" aria-label="Settings" aria-current={open ? 'page' : undefined}>
     <svg viewBox="0 0 24 24" aria-hidden><circle cx="12" cy="12" r="3.2" /><path d="M10.3 5.1L10.6 2.5L13.4 2.5L13.7 5.1L15.7 5.9L17.7 4.3L19.7 6.3L18.1 8.3L18.9 10.3L21.5 10.6L21.5 13.4L18.9 13.7L18.1 15.7L19.7 17.7L17.7 19.7L15.7 18.1L13.7 18.9L13.4 21.5L10.6 21.5L10.3 18.9L8.3 18.1L6.3 19.7L4.3 17.7L5.9 15.7L5.1 13.7L2.5 13.4L2.5 10.6L5.1 10.3L5.9 8.3L4.3 6.3L6.3 4.3L8.3 5.9z" /></svg>
   </a>
 )

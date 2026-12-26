@@ -30,6 +30,7 @@ const Rooms = ({selected}: {selected: string | null}) =>
 
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
   const {screen, roomId: selected, panel, argument} = useRoute()
+  const inSettings = screen === SETTINGS
   const updateReady = useUpdateReady()
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
   const runtime = useMemo(() => resolveAppRuntimeSync(features, {overrides: new Map()}), [])
@@ -46,20 +47,23 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   }
   return (
     <AppProvider chat={chat} runtime={runtime}>
-      <div className="shell" data-view={selected ? 'room' : 'list'}>
+      <div className="shell" data-view={selected || inSettings ? 'main' : 'list'}>
         <nav>
-          <div className="under-screen" inert={!!screen}>
-            <header className="bar"><h1>achat</h1><SettingsLink /></header>
+          <div className="under-screen" inert={!!screen && !inSettings}>
+            <header className="bar"><h1>achat</h1><SettingsLink open={inSettings} /></header>
             {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
             <RecoveryBanner engine={engine} />
             <OldVersionBanner engine={engine} userId={session.user_id} />
             <Contributions items={runtime.read(noticesFacet)} props={{}} />
             <Rooms selected={selected} />
           </div>
-          {screen === SETTINGS ? <Settings userId={session.user_id} onSignOut={() => void askToSignOut()} />
-            : screen && <ScreenView key={screen} screen={screen} argument={argument} />}
+          {screen && !inSettings && <ScreenView key={screen} screen={screen} argument={argument} />}
         </nav>
-        <main>{selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomView roomId={selected} panel={panel} argument={argument} /></Boundary> : <p className="quiet pad">Pick a room.</p>}</main>
+        <main>
+          {inSettings ? <Settings userId={session.user_id} onSignOut={() => void askToSignOut()} />
+            : selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomView roomId={selected} panel={panel} argument={argument} /></Boundary>
+            : <p className="quiet pad">Pick a room.</p>}
+        </main>
       </div>
     </AppProvider>
   )

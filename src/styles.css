@@ -46,7 +46,7 @@ label input { color: var(--ink); font-size: 1rem; }
 .shell > * { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .shell > nav { border-right: 1px solid var(--line); }
 .under-screen { display: contents; }
-.bar { display: flex; align-items: center; gap: .6rem; min-height: 56px; padding: .4rem 1rem; border-bottom: 1px solid var(--line); }
+.bar { display: flex; align-items: center; gap: .6rem; min-height: calc(44px + .8rem + 1px); padding: .4rem 1rem; border-bottom: 1px solid var(--line); }
 .bar h1, .bar h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar .quiet { font-size: .8rem; }
 .back { display: none; margin-left: -.6rem; }
@@ -129,6 +129,8 @@ label input { color: var(--ink); font-size: 1rem; }
 .panel { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
 .panel > :not(.bar) { overflow-y: auto; }
 .panel .back { display: grid; }
+/* Beside the room list, which leads back by itself. */
+@media (min-width: 701px) { .shell > main > .screen .back { display: none; } }
 
 /* Used by several screens. */
 input.search { display: block; flex: none; width: calc(100% - 2rem); margin: .75rem 1rem .5rem; }
@@ -143,7 +145,7 @@ label.switch input { flex: none; width: 1.35rem; height: 1.35rem; accent-color: 
 
 @media (max-width: 700px) {
   .shell { grid-template-columns: 1fr; }
-  .shell[data-view=list] > main, .shell[data-view=room] > nav { display: none; }
+  .shell[data-view=list] > main, .shell[data-view=main] > nav { display: none; }
   .shell > nav { border: 0; padding-bottom: env(safe-area-inset-bottom); }
   .back { display: grid; }
 }

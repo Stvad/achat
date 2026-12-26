@@ -212,9 +212,9 @@ describe('Settings', () => {
   })
 
   it('keeps the keyboard and screen readers out of the list it covers', async () => {
-    await open('#/screen/settings')
+    await open('#/screen/new')
     const reachable = (selector: string) => !page.querySelector(selector)!.closest('[inert]')
-    expect([reachable('.settings-link'), reachable('.settings')]).toEqual([false, true])
+    expect([reachable('.settings-link'), reachable('.screen')]).toEqual([false, true])
     await act(async () => { location.hash = '#/' })
     await settle()
     expect(reachable('.settings-link')).toBe(true)
