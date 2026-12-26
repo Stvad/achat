@@ -10,7 +10,7 @@ it('waits for a database that is still open, and doesn’t call it deleted if it
   vi.useFakeTimers()
   vi.stubGlobal('indexedDB', {databases: async () => [{name: 'open'}], deleteDatabase: () => ({})})
   const result = deleteDatabases(() => true).then(() => 'deleted', (error: Error) => error.message)
-  await vi.advanceTimersByTimeAsync(20_000)
+  await vi.advanceTimersByTimeAsync(6000)
   expect(await result).toContain('open')
 })
 

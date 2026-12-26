@@ -62,11 +62,17 @@ export const run = async ({page, app, gate, browserName, alice, bob, roomId, sig
   assert.equal((await post(`${gate.url}/_matrix/client/v3/logout`, gate.token)).status, 200)
   await page.getByText('this device was signed out').waitFor()
   assert.ok(await filesWith('paddle'), 'nothing may be erased without asking')
+  // As a search worker does that is slow to end. Only a new page gets rid of it.
+  await page.evaluate(async () => {
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('.opfs-sahpool')
+    window.stillOpen = await (await folder.getFileHandle('held', {create: true})).createWritable()
+  })
   page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', {name: 'Erase them instead'}).click()
-  await page.getByLabel('Server').waitFor()
+  await page.getByLabel('Server').waitFor({timeout: 30_000})
+  assert.equal(await page.evaluate(() => 'stillOpen' in window), false, 'the index was not held open, so going on in a new page isn’t tested')
   assert.equal(await filesWith('paddle'), 0, 'no message may be left in the index')
-  step('erasing this device erases the index')
+  step('erasing this device erases the index, in a new page if something keeps it open')
 
   await page.goto(`${app}/#/`)
   await signIn()

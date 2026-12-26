@@ -31,12 +31,14 @@ const openStorage = async () => {
   }
 }
 
-/** Deletes the index, which has the text of messages in it. Rejects if it may still be there. */
-export const deleteSearchIndex = async (): Promise<void> => {
+/** Deletes the index, which has the text of messages in it. Rejects if it may still be there.
+ *  Only while `wanted`: a new login's index must stay, as the engine wouldn't fill it a second time. */
+export const deleteSearchIndex = async (wanted: () => boolean): Promise<void> => {
   const deadline = Date.now() + CLOSED_MS
   for (;;) {
     try {
       const root = await openStorage()
+      if (!wanted()) return
       await root?.removeEntry(FOLDER, {recursive: true})
       return localStorage.removeItem(ON_DISK)
     } catch (error) {
