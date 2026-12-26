@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `Picture`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet` and `When` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `Picture`, `pictureText`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet` and `When` in `src/app` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -151,6 +151,8 @@ Reading a room tells the server that you've read everything up to there, threads
 3. The service worker (`public/sw.js`) reads an encrypted message with a key already on the device (`public/sw/decrypt.js`), and shows who wrote what (`public/sw/words.js`) under the room's name, with up to five messages before it, as long as they fit in about ten lines. In a direct chat it doesn't repeat the name that is already the title, unless a third person's message is shown too. To show all this, the app keeps on the device each room's name, the other person in a direct chat, whether the room is encrypted, and what the person chose to show. Signing out deletes it.
 
 A phone shows a notification's text as it is, without bold names, so where a line begins says who wrote it (`public/sw/words.js`): a name stands at the margin, once for several messages in a row, and everything else that people wrote is indented. Each line of a quotation begins with a quotation mark. Line breaks stay, and the marks of Markdown go.
+
+The homeserver gives pictures only to who is signed in, and the service worker must not use the login. So the app leaves a small finished picture of each of the 30 newest rooms on the device (`src/features/notificationPictures.ts`), beside the rooms' names. Signing out deletes both.
 
 Each thread has a notification of its own, beside the one for what's said in the room itself. The app takes each down once that has been read, on this device or another (`clearReadNotifications`). In the background it does so only for what it knew to be unread, because a notification can be there before the app has heard of the message.
 

@@ -4,25 +4,31 @@ import {backgroundFacet, noticesFacet, settingsFacet} from '@/app/extensionPoint
 import {SettingsSection} from '@/app/SettingsSection'
 import type {ChatApi, RoomSummary} from '@/chat/api'
 import {
-  clearReadNotifications, declineMessagePush, keepMessagePushWorking, messagePushState, rememberRooms, showInNotifications, shownInNotifications, showUnreadCount,
+  clearReadNotifications, declineMessagePush, keepMessagePushWorking, messagePushState, openKept, rememberRooms, showInNotifications, shownInNotifications, showUnreadCount,
   subscribeToState, turnOffMessagePush, turnOnMessagePush, unreadPlaces, type Shown,
 } from './messagePush'
+import {createPictureKeeper} from './notificationPictures'
 import {useAttempt} from './useAttempt'
 import './messageNotifications.css'
 
-/** Names the rooms for the service worker, and takes down notifications for what has been read. */
+/** Names the rooms for the service worker and leaves their pictures, and takes down notifications for what has been read. */
 const followRooms = (chat: ChatApi): (() => void) => {
   let done: readonly RoomSummary[] | null = null
   let unread: ReadonlySet<string> = new Set()
   let wasLive = false
+  const pictures = createPictureKeeper(openKept, picture => chat.pictures.url(picture))
   const follow = () => {
     // A list that is still loading, or without what's new in threads, would clear every name and notification.
     const isLive = chat.live()
-    if (messagePushState().kind !== 'on') done = null
+    if (messagePushState().kind !== 'on') {
+      done = null
+      pictures.forget()
+    }
     if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || (chat.rooms() === done && isLive === wasLive)) return
     done = chat.rooms()
     wasLive = isLive
     rememberRooms(done).catch(e => console.warn('Rooms not saved for notifications', e))
+    void pictures.follow(done)
     const rooms = done.map(room => ({...room, threads: chat.threads.news(room.id).flatMap(({threadId, notifying}) => (notifying > 0 ? [threadId] : []))}))
     const before = unread
     unread = unreadPlaces(rooms)
@@ -34,13 +40,16 @@ const followRooms = (chat: ChatApi): (() => void) => {
   const onReturn = () => {
     if (!isLookedAt()) return
     done = null
+    pictures.retry()
     follow()
   }
   follow()
   document.addEventListener('visibilitychange', onReturn)
+  addEventListener('online', onReturn)
   const endings = [chat.subscribe(follow), subscribeToState(follow)]
   return () => {
     document.removeEventListener('visibilitychange', onReturn)
+    removeEventListener('online', onReturn)
     endings.forEach(end => end())
   }
 }

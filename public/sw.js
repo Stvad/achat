@@ -152,11 +152,17 @@ const stored = async (name, path, key) => {
 // Holds /rooms and /show. The app writes them (src/features/messagePush.ts), and deletes them at sign-out.
 const KEPT = 'achat-room-names-v1'
 
+/** The room's picture, if the app has left one (src/features/notificationPictures.ts). */
+const lookIn = async roomId => {
+  const icon = await stored(KEPT, `/picture/${encodeURIComponent(roomId)}`, 'icon')
+  return typeof icon === 'string' && icon.startsWith('data:image/') ? {...LOOK, icon} : LOOK
+}
+
 // What it's about, only this device knows (src/features/reminderPush.ts).
 const handleReminder = async ({id}) => {
   const {roomName = 'achat', roomId, eventId} = await stored('achat-reminders-v1', '/reminders', id) ?? {}
   await self.registration.showNotification(roomName, {
-    body: 'Reminder about a message', ...LOOK, tag: `reminder:${id}`, renotify: true, data: {roomId, eventId},
+    body: 'Reminder about a message', ...(isOpen(await chosen()) ? await lookIn(roomId) : LOOK), tag: `reminder:${id}`, renotify: true, data: {roomId, eventId},
   })
 }
 
@@ -204,14 +210,15 @@ const REMEMBERED = 50
 
 /** What the person chose to see. Undefined after signing out, or once notifications are off. */
 const chosen = () => stored(KEPT, '/show', 'show')
+/** Whether it may say where something was said. */
+const isOpen = show => show === 'message' || show === 'name'
 
 /** A notification with one more message in it than `last`, the data of the one it replaces. `text` is undefined if it can't be told. */
 const compose = ({roomId, eventId, sender, ...push}, {room, text, show = 'nothing', last}) => {
   const {words} = self
-  const isOpen = show !== 'nothing'
-  const threadId = isOpen ? push.threadId : undefined
-  const who = isOpen ? words.oneLine(sender?.name) || words.oneLine(sender?.id) : ''
-  const roomName = isOpen ? room.name ?? words.oneLine(push.room) : ''
+  const threadId = isOpen(show) ? push.threadId : undefined
+  const who = isOpen(show) ? words.oneLine(sender?.name) || words.oneLine(sender?.id) : ''
+  const roomName = isOpen(show) ? room.name ?? words.oneLine(push.room) : ''
   const {lines: earlier = [], arrived, ids = [arrived]} = last?.show === show ? last : {}
   // The homeserver sends one again if it didn't hear that it arrived.
   const isRepeated = ids.includes(eventId)
@@ -231,23 +238,24 @@ const compose = ({roomId, eventId, sender, ...push}, {room, text, show = 'nothin
 const handleMessage = async push => {
   const {roomId, unread} = push
   const about = stored(KEPT, '/rooms', roomId).then(room => room ?? {})
+  const looked = lookIn(roomId)
   const reading = chosen().then(async show => (show === 'message' ? readMessage(push, (await about).encrypted) : undefined))
     .catch(error => console.warn('A message couldn’t be read', error))
   await inTurn(async () => {
-    const [room, text] = await Promise.all([about, reading])
+    const [room, text, look] = await Promise.all([about, reading, looked])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
     for (;;) {
       const before = given
       // Only now, because it may have changed meanwhile.
       const show = await chosen()
-      const tag = tagOf(roomId, (show ?? 'nothing') === 'nothing' ? undefined : push.threadId)
+      const tag = tagOf(roomId, isOpen(show) ? push.threadId : undefined)
       const last = onItsWay.get(tag) ?? (await self.registration.getNotifications({tag}).catch(() => []))[0]?.data
       if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
       const {title, body, data} = compose(push, {room, text, show, last})
       given++
       onItsWay.set(tag, data)
       // A newer one replaces the last with this tag.
-      await self.registration.showNotification(title, {body, ...LOOK, tag, renotify: !inUse, silent: inUse, data})
+      await self.registration.showNotification(title, {body, ...(isOpen(show) ? look : LOOK), tag, renotify: !inUse, silent: inUse, data})
         .finally(() => onItsWay.get(tag) === data && onItsWay.delete(tag))
       const isOutdated = await chosen() !== show // Signed out, or chose to see less, while it was being put together.
       // On screen the app shows the message itself, and how many are unread. A newer one stays.
