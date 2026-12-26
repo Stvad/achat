@@ -22,7 +22,9 @@ export const until = async (what, check, ms = 10_000) => {
 
 // Serves dist/ with the production headers, so a CSP that breaks the app fails here. The only
 // change is letting the page reach the test homeserver.
+// `refuseOnce` takes part of a file's name, and fails the next request for it.
 export const serveApp = async homeserver => {
+  let refused = null
   const csp = /Content-Security-Policy: (.*)/.exec(readFileSync('public/_headers', 'utf8'))[1]
     .replace('connect-src', `connect-src ${homeserver}`)
   const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
@@ -31,12 +33,16 @@ export const serveApp = async homeserver => {
   const server = createServer((request, response) => {
     const {pathname} = new URL(request.url, 'http://x')
     if (pathname === '/push/key') return response.writeHead(200).end(JSON.stringify({publicKey: 'test'}))
+    if (refused && pathname.includes(refused)) {
+      refused = null
+      return response.writeHead(503).end()
+    }
     const wanted = join('dist', pathname)
     const file = pathname !== '/' && existsSync(wanted) && statSync(wanted).isFile() ? wanted : 'dist/index.html'
     response.writeHead(200, {'content-type': types[extname(file)] ?? 'application/octet-stream', 'content-security-policy': csp})
     createReadStream(file).pipe(response)
   }).listen(port, '127.0.0.1')
-  return {url: `http://localhost:${port}`, stop: () => server.close()}
+  return {url: `http://localhost:${port}`, stop: () => server.close(), refuseOnce: name => { refused = name }, refusing: () => refused !== null}
 }
 
 // Stands between the page and the homeserver, because the page's requests come from a worker,
@@ -158,7 +164,7 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
   const people = await setUpPeople(homeserver, `${browserName}-${scenario}`)
   const {me, alice, bob, recoveryKey} = people
   const gate = await startGate(homeserver)
-  const {url: app, stop: stopApp} = await serveApp(gate.url)
+  const {url: app, stop: stopApp, refuseOnce, refusing} = await serveApp(gate.url)
   const context = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
   await prepare?.(context)
   context.setDefaultTimeout(10_000 * PATIENCE)
@@ -187,7 +193,7 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
     await page.getByText('Unlock your encrypted history').or(page.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
   }
   return {
-    ...people, homeserver, browserName, app, gate, context, page, problems, signIn, unlock,
+    ...people, homeserver, browserName, app, refuseOnce, refusing, gate, context, page, problems, signIn, unlock,
     shot: async label => shots && page.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),
     step: text => console.log(`[${browserName}] ${scenario}: ${text}`),
     /** What the page shows and logged, for a failure. */
@@ -204,6 +210,11 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
 
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
+
+export const onScreen = row => until(`${row} to be on screen`, async () => await row.count() && row.evaluate(element => {
+  const {top, bottom} = element.getBoundingClientRect()
+  return top >= 0 && bottom <= innerHeight && getComputedStyle(element).visibility === 'visible'
+}))
 
 /** Keeps every request the gate would hold under `name` waiting until the returned function is called. */
 export const hold = (gate, name) => {

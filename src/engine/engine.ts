@@ -1,5 +1,6 @@
 import {createRpc, type CoreEvent, type Rpc, type RpcError} from './generated/protocol'
 import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
+import {noteSearchIndex} from './searchIndex'
 
 /** The engine refused or failed. `code` is one of its documented reasons. */
 export class EngineError extends Error {
@@ -56,6 +57,7 @@ export const frameAttachment = async (file: Blob, thumbnail: AttachmentThumbnail
 }
 
 export const startEngine = (): Engine => {
+  noteSearchIndex()
   const worker = new Worker(new URL('./worker.ts', import.meta.url), {type: 'module'})
   const waiting = new Map<number, {method: string; resolve: (value: unknown) => void; reject: (error: Error) => void}>()
   const eventListeners = new Set<(event: CoreEvent) => void>()

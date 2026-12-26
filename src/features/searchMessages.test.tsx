@@ -1,0 +1,111 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {AppProvider} from '@/app/context'
+import {searchSectionsFacet} from '@/app/extensionPoints'
+import type {ChatApi, SearchPage} from '@/chat/api'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {searchMessagesFeature} from './searchMessages'
+
+const runtime = resolveFacetRuntimeSync([searchMessagesFeature])
+const [{Component: Results}] = runtime.read(searchSectionsFacet)
+
+const pageOf = (...bodies: string[]): SearchPage => ({
+  more: () => new Promise(answer => further.push(answer)),
+  found: bodies.map(body => ({id: body, roomId: '!r:x', roomName: 'Room', senderName: 'Bea', body, sentAt: 0, matched: []})),
+})
+
+let root: Root
+let page: HTMLElement
+let answers: ((page: SearchPage) => void)[]
+/** For the next pages. */
+let further: ((page: SearchPage) => void)[]
+let messages = 1
+let known = true
+let version = 0
+const listeners = new Set<() => void>()
+const chat = {
+  subscribe: (listener: () => void) => {
+    listeners.add(listener)
+    return () => listeners.delete(listener)
+  },
+  version: () => version,
+  search: {
+    index: () => (known ? {reach: 'everything', messages} : null),
+    messages: () => new Promise<SearchPage>(answer => answers.push(answer)),
+  },
+} as unknown as ChatApi
+
+/** React runs effects at the end of an act, so what waits for one needs its own. */
+const settle = () => act(() => vi.advanceTimersByTimeAsync(1000))
+const search = async (query: string) => {
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Results query={query} /></AppProvider>))
+  await settle()
+}
+const answer = (at: number, ...bodies: string[]) => act(async () => answers[at](pageOf(...bodies)))
+const moreResults = () => act(async () => page.querySelector<HTMLButtonElement>('button.chip')!.click())
+const indexMore = async () => {
+  await act(async () => {
+    messages++
+    version++
+    listeners.forEach(listener => listener())
+  })
+  await settle()
+}
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.useFakeTimers()
+  answers = []
+  further = []
+  known = true
+  page = document.body.appendChild(document.createElement('div'))
+  root = createRoot(page)
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+it('shows the answer to the last search, whichever comes back last', async () => {
+  await search('ann')
+  await search('bea')
+  await answer(1, 'from bea')
+  await answer(0, 'from ann')
+  expect(page.textContent).toContain('from bea')
+  expect(page.textContent).not.toContain('from ann')
+})
+
+it('looks again when more messages can be searched, but not under someone reading further pages', async () => {
+  await search('lake')
+  await answer(0, 'the lake')
+  await indexMore()
+  await answer(1, 'an older lake', 'the lake')
+  expect(page.textContent).toContain('an older lake')
+  await moreResults()
+  // Something new came in, which moved the others down.
+  await act(async () => further[0](pageOf('the lake', 'the oldest lake')))
+  await indexMore()
+  expect(answers).toHaveLength(2)
+  expect([...page.querySelectorAll('.words')].map(words => words.textContent)).toEqual(['an older lake', 'the lake', 'the oldest lake'])
+})
+
+it('doesn’t claim that nothing is there while the index hasn’t answered', async () => {
+  known = false
+  await search('lake')
+  expect(page.textContent).not.toContain('may be missing')
+  await answer(0)
+  expect(page.textContent).toContain('may be missing')
+})
+
+it('leaves out further pages of an earlier search', async () => {
+  await search('lake')
+  await answer(0, 'the lake')
+  await moreResults()
+  await search('sea')
+  await answer(1, 'the sea')
+  await act(async () => further[0](pageOf('another lake')))
+  expect(page.textContent).toContain('the sea')
+  expect(page.textContent).not.toContain('another lake')
+})

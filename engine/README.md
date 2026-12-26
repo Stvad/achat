@@ -1,6 +1,6 @@
 # The engine
 
-achat's Matrix engine is [Sable](https://git.sable.moe/SableClient/sable-next)'s Rust core, compiled to WebAssembly. Our fork is a pinned upstream commit (`upstream.json`) plus `patches/`, applied in name order. The built bundle isn't in git: `lock.json` names it by a hash of its inputs, and it's stored on a GitHub release of this repo.
+achat's Matrix engine is [Sable](https://git.sable.moe/SableClient/sable-next)'s Rust core, compiled to WebAssembly. Our fork is a pinned upstream commit (`upstream.json`) plus `patches/`, applied in name order. The bundle has two modules: the engine, and `sable_search_worker`, which holds the search index. It isn't in git: `lock.json` names it by a hash of its inputs, and it's stored on a GitHub release of this repo.
 
 ```bash
 pnpm engine:fetch        # put the locked bundle in src/engine/generated/; silent when it's there
