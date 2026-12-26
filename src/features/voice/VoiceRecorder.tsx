@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent} from 'react'
-import {useAnswering, useChat} from '@/app/context'
+import {useAnswering, useChat, useStayOpen} from '@/app/context'
 import type {ChatApi} from '@/chat/api'
 import {formatDuration} from '../format'
 import {PlayButton} from './PlayButton'
@@ -67,6 +67,7 @@ export const VoiceRecorder = ({roomId}: {roomId: string}) => {
   /** Then the focus goes along, because the button that had it disappears. */
   const byKeyboard = useRef(false)
 
+  useStayOpen(phase === 'asking' || phase === 'recording' || phase === 'finishing')
   // Leaving the room stops the microphone and keeps the recording.
   useEffect(() => () => void recorder.finish(roomId), [recorder, roomId])
 

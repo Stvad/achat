@@ -60,7 +60,7 @@ export const startGate = async homeserver => {
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
     /** Sees each request with its body first. It may answer with `{status, json}` itself, or say 'lose':
-     *  then the server does what was asked, and its answer never arrives. */
+     *  then the server does what was asked, and its answer never arrives. With `{before}` the answer waits for that. */
     meddle: null,
     /** Lets one page of history through, then keeps the next ones until the returned function is called. */
     holdSecondPage: () => {
@@ -97,6 +97,7 @@ export const startGate = async homeserver => {
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
     const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: incoming.headers}, async answer => {
       if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
+      await told?.before?.()
       if (told === 'lose') return answer.resume().on('end', () => response.destroy())
       response.writeHead(answer.statusCode, answer.headers)
       answer.pipe(response)
@@ -271,6 +272,12 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
 
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
+
+/** On a computer, a screen of the shell has the place of a conversation. Waited for, because both are drawn again for the new size. */
+export const isBesideRooms = (page, screen) => until('it to have its place beside the rooms', async () => {
+  const [list, beside] = await Promise.all([page.locator('nav').boundingBox(), page.getByRole('region', {name: screen, exact: true}).boundingBox()])
+  return list && beside && beside.x >= list.x + list.width && beside.width > list.width
+})
 
 export const openSettings = async page => {
   await page.getByRole('link', {name: 'Settings', exact: true}).click()

@@ -9,9 +9,11 @@
   --on-accent: light-dark(#fffefa, #12211c);
   --mine: light-dark(#dcebe3, #24403a);
   --error: light-dark(#a3341f, #f0a08e);
+  /* Not `::-webkit-scrollbar`: with that, a Mac shows one all the time, also where they'd float and fade. */
+  scrollbar-color: color-mix(in srgb, var(--quiet) 55%, transparent) transparent;
   font: 16px/1.45 system-ui, sans-serif;
 }
-* { box-sizing: border-box; margin: 0; }
+* { box-sizing: border-box; margin: 0; scrollbar-width: thin; }
 html, body, #root { height: 100%; overscroll-behavior: none; }
 body { background: var(--bg); color: var(--ink); }
 /* 16px stops iOS from zooming in when a field gets focus. */
@@ -44,6 +46,9 @@ label input { color: var(--ink); font-size: 1rem; }
 
 .shell { display: grid; grid-template-columns: minmax(16rem, 22rem) 1fr; height: 100dvh; padding-top: env(safe-area-inset-top); }
 .shell > * { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+/* A row of its own, only while it's there. */
+.shell:has(> .sync-notice) { grid-template-rows: auto minmax(0, 1fr); }
+.shell > .sync-notice { grid-column: 1 / -1; flex-direction: row; }
 .shell > nav { border-right: 1px solid var(--line); }
 .under-screen { display: contents; }
 .bar { display: flex; align-items: center; gap: .6rem; min-height: 58px; padding: .4rem 1rem; border-bottom: 1px solid var(--line); }

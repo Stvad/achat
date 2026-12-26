@@ -81,27 +81,60 @@ export const run = async ({page, app, gate, browserName, context, homeserver, al
   // More than one sync brings, so the room starts over with its newest messages.
   await context.setOffline(true)
   for (let i = 0; i < 40; i++) await plainText(bob, roomId, `missed ${i}.`)
-  await sendPicture(PICTURES)
-  const {event_id: newest} = await (await plainText(bob, roomId, 'welcome back')).json()
+  await plainText(bob, roomId, 'welcome back')
+  const {event_id: newest} = await sendPicture(PICTURES)
   await context.setOffline(false)
   await isAtTheEnd('after coming back', 'welcome back', 1)
   step('after being away for a while')
+
+
+  // As with the keyboard, which takes its room from the messages.
+  const setHeight = async height => {
+    await page.setViewportSize({width: 390, height})
+    await until('the new height', () => page.evaluate(wanted => innerHeight === wanted, height))
+    await frames()
+  }
+  const newer = page.getByRole('button', {name: 'Go to the newest message'})
+  await setHeight(500)
+  assert.ok(await below() < 2)
+  await timeline.evaluate(element => { element.scrollTop -= 200 })
+  await newer.waitFor()
+  await setHeight(844)
+  await newer.waitFor({state: 'detached'})
+  assert.ok(await below() < 2)
+  step('it’s back at the end when the keyboard closes')
 
   await until('it all to count as read', async () => {
     const {'m.read': byPerson = {}} = (await receiptsIn(alice, roomId))[newest] ?? {}
     return alice.getUserId() in byPerson
   })
+  const line = page.locator('.unread-line')
+  const opensAtTheLine = async count => {
+    await slowly(async () => {
+      await page.reload()
+      await openRoom(page, /Holiday/)
+      await line.waitFor()
+    })
+    await everythingIsThere(count)
+    await frames()
+    const [{y}, frame] = await Promise.all([line.boundingBox(), timeline.boundingBox()])
+    assert.ok(Math.abs(y - frame.y - 60) < 3, `the first unread message is ${y - frame.y} px from the top`)
+  }
   await back()
   for (let i = 0; i < 30; i++) await plainText(bob, roomId, `new ${i}.`)
-  await slowly(async () => {
-    await page.reload()
-    await openRoom(page, /Holiday/)
-  })
-  await until('the room to open', ready)
-  await everythingIsThere(1)
-  await frames()
-  const [line, frame] = await Promise.all([page.locator('.unread-line').boundingBox(), timeline.boundingBox()])
-  assert.ok(Math.abs(line.y - frame.y - 60) < 3, `the first unread message is ${line.y - frame.y} px from the top`)
+  await opensAtTheLine(1)
   await shot('unread')
   step('with something unread it opens there, and stays there when a picture above it grows')
+
+  await newer.click()
+  await until('the end', async () => await below() < 2)
+  await newer.waitFor({state: 'detached'})
+  await until('the unread count to go', async () => await page.locator('.rooms li', {hasText: 'Holiday'}).locator('.badge').count() === 0)
+  await back()
+  await plainText(bob, roomId, 'look at these')
+  for (let i = 0; i < 4; i++) await sendPicture(`new ${i}`)
+  await opensAtTheLine(4)
+  await newer.waitFor()
+  await shot('unread-pictures')
+  step('also when what’s unread fits on the screen until its pictures are there')
 }
