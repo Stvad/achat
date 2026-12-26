@@ -63,6 +63,10 @@ interface Channel {
   onmessage: ((event: {data: unknown}) => void) | null
 }
 
+/** How much fits into localStorage. Outside of any browser, because happy-dom keeps the first `setItem` it's given. */
+let room = Infinity
+const used = () => Object.entries(localStorage).reduce((sum, [key, value]) => sum + key.length + String(value).length, 0)
+
 const abortError = () => new DOMException('The request was aborted.', 'AbortError')
 
 export class Browser {
@@ -70,6 +74,12 @@ export class Browser {
   current: Page | null = null
   /** Deletions that will fail, as Safari's do now and then. */
   failures = 0
+  /** A long text that isn't sent yet takes what room there was in localStorage. */
+  fill(): void {
+    if (room < Infinity) return
+    localStorage.setItem('achat.draft @ann:x text !a', 'long'.repeat(100))
+    room = used()
+  }
   readonly pages: Page[] = []
   readonly stores = new Map<string, Store>()
   private tasks: Task[] = []
@@ -84,7 +94,7 @@ export class Browser {
     private readonly on: {
       reload(page: Page): void
       deleted(name: string, content: unknown): void
-      confirm(page: Page): boolean
+      confirm(page: Page, question: string): boolean
       /** The lock was taken from a page that wasn't frozen since it has it. */
       robbedAwake(page: Page): void
     },
@@ -251,7 +261,14 @@ export class Browser {
   install(): void {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const browser = this
+    room = Infinity
     localStorage.clear()
+    const {setItem} = Storage.prototype
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, ...given) {
+      const [key, value] = given
+      if (used() - (localStorage.getItem(key)?.length ?? -key.length) + value.length > room) throw new DOMException('It is full.', 'QuotaExceededError')
+      setItem.apply(this, given)
+    })
     vi.spyOn(Date, 'now').mockImplementation(() => browser.now)
     vi.stubGlobal('setTimeout', (run: () => void, ms = 0) => {
       const task: Task = {runner: browser.current, run, at: browser.now + ms}
@@ -259,7 +276,7 @@ export class Browser {
       return task
     })
     vi.stubGlobal('clearTimeout', (task: Task) => { browser.tasks = browser.tasks.filter(other => other !== task) })
-    vi.stubGlobal('confirm', () => browser.on.confirm(browser.current!))
+    vi.stubGlobal('confirm', (question: string) => browser.on.confirm(browser.current!, question))
     vi.stubGlobal('location', {hash: '', replace: () => {}, reload: () => browser.on.reload(browser.current!), toString: () => 'https://achat.example/'})
     vi.stubGlobal('navigator', {locks: {
       query: () => new Promise(resolve => {
