@@ -1,4 +1,4 @@
-# 19. Verifying other people
+# 21. Verifying other people
 
 2026-12-26. **Built.**
 

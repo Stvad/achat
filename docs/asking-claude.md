@@ -92,7 +92,7 @@ It asks for the room, the task and who may do what. The room's id is in Element,
 
 **Try it.** Write `@Claude` and something small.
 
-To turn it off, pause the scheduled task. To change who may approve, or to let your plain requests merge without a ✅: `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered. After moving Claude to another room that way, it can take up to an hour until it hears what's said there.
+To turn it off, pause the scheduled task. To change who may approve, or to let your plain requests merge without a ✅: `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered. Before moving Claude to another room that way, merge or close its open pull requests and wait until they're live: it can't answer in the old room's threads any more. After that, it can take up to an hour until it hears what's said there.
 
 ## Merging with a fingerprint
 
@@ -144,7 +144,7 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 5. **Checking its work.** The session runs only the quick checks and the browser scenarios that its change concerns. It has the change reviewed as soon as it's committed, within three minutes unless it touches something delicate. Meanwhile it looks at it in a browser and opens a draft, for which GitHub runs all checks. When the review is done and its findings are fixed, it marks the pull request as ready, even if the checks still run. Until then nobody is asked to approve it.
 6. **Reporting.** The session puts the request's id in its branch name, so its pull request is reported in the request's thread. Any other gets a message of its own (below). GitHub calls the Worker about pull requests, checks and deploys, and the Worker looks up what's true. The message begins with what happened, then says what the change is, and ends with its size, the link, and who can merge it and why. Lines that begin with │ are quoted from the pull request, which anyone on the internet can read; all others are Claude's own findings. Apps that show formatting show them as a quotation, with lists, bold and code (`worker/claude/words.ts`). Both versions say the same, and a link always shows its address.
 7. **Merging.** A result carries the commit it describes, what merging that changes, and what the pull request said about itself. Only that is merged, by itself or on a ✅, and only if its checks still pass. For a request, Claude asks for the ✅ as soon as nothing but the checks can still change what becomes of it (`worker/claude/early.ts`), and merges once they've passed.
-8. **Going live.** Claude says so when the version that is running contains the change.
+8. **Going live.** Claude says so when the version that is running contains the change. It looks when GitHub says that a deploy is over, and for three hours after the merge also every minute, because that one call can come while the version before still answers, or get lost.
 
 | If | Then |
 |---|---|

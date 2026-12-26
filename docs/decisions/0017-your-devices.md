@@ -1,6 +1,6 @@
 # 17. Your devices
 
-2026-12-26. **Built.** For other people, see [decision 19](0019-verifying-people.md).
+2026-12-26. **Built.** For other people, see [decision 21](0021-verifying-people.md).
 
 Settings lists where your account is signed in, which of those devices are verified, and how to sign one out. A new device can get the keys from another one by comparing emoji, instead of from the recovery key. Until now all that took Element.
 
