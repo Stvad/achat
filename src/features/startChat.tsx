@@ -67,6 +67,7 @@ const NewGroup = () => {
       {/* Enter would create the group before anyone is chosen. */}
       <label className="pad">Name<input required value={name} onChange={e => keep({...group, name: e.target.value})}
         onKeyDown={e => e.key === 'Enter' && e.preventDefault()} /></label>
+      <h3 className="who">Who should be in it?</h3>
       {people.length > 0 && (
         <div className="picked">
           {people.map(person => (
@@ -74,7 +75,6 @@ const NewGroup = () => {
           ))}
         </div>
       )}
-      <h3 className="who">Who should be in it?</h3>
       <PersonSearch exclude={people.map(({id}) => id)} onPick={person => setPeople([...people, person])} />
       <div className="finish">
         <label className="switch"><input type="checkbox" checked={encrypted} onChange={e => keep({...group, encrypted: e.target.checked})} />
