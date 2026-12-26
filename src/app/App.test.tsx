@@ -102,7 +102,7 @@ beforeEach(() => {
   ;[subscription, permission, needsTap, names, shown] = [null, 'granted', false, null, []]
   vi.stubGlobal('PushManager', class {})
   vi.stubGlobal('Notification', {get permission() { return permission }, requestPermission: async () => permission})
-  vi.stubGlobal('caches', {open: async () => ({put: async (_: string, response: Response) => { names = await response.text() }})})
+  vi.stubGlobal('caches', {open: async () => ({put: async (path: string, response: Response) => { if (path === '/rooms') names = await response.text() }})})
   vi.stubGlobal('fetch', async () => Response.json({publicKey: 'public'}))
   useBrowser()
   root = createRoot(page = document.body.appendChild(document.createElement('div')))
@@ -208,10 +208,10 @@ describe('without Settings open', () => {
     shown = ['!a:x', '!b:x'].map(tag => ({tag, close: () => closed.push(tag)}))
     wantNotifications()
     await open()
-    await vi.waitFor(() => expect(names).toBe('{"!a:x":"Dinner","!b:x":"Work"}'))
+    await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Dinner","direct":false},"!b:x":{"name":"Work","direct":false}}'))
     expect(closed).toEqual(['!b:x'])
     await changeRooms([{id: '!a:x', name: 'Supper', unread: 0}])
-    await vi.waitFor(() => expect(names).toBe('{"!a:x":"Supper"}'))
+    await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Supper","direct":false}}'))
     expect(closed).toContain('!a:x')
   })
 

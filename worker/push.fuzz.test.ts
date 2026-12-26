@@ -44,10 +44,12 @@ const secret = 'what nobody else may read'
 const notification = fc.record({
   event_id: id, room_id: id, counts: fc.oneof(fc.record({unread: fc.oneof(fc.integer(), anything)}), anything), prio: fc.oneof(fc.constantFrom('high', 'low'), anything),
   devices: fc.oneof({weight: 8, arbitrary: fc.array(device, {maxLength: 4})}, fc.array(device, {minLength: 11, maxLength: 12}), anything),
-  sender: fc.constant(secret), content: fc.constant({body: secret}),
-}, {requiredKeys: ['devices', 'sender', 'content']})
+  type: fc.oneof(fc.constantFrom('m.room.message', 'm.room.encrypted'), anything), sender: id, sender_display_name: fc.oneof(word, anything), room_name: fc.oneof(word, anything),
+  content: fc.oneof(anything, fc.record({msgtype: anything, body: fc.oneof(fc.string({unit: 'binary', maxLength: 5000}), anything), ciphertext: anything, 'm.relates_to': anything})
+    .map(content => ({...content, url: secret, 'm.relates_to': {event_id: secret, 'm.in_reply_to': {event_id: secret}}}))),
+}, {requiredKeys: ['devices']})
 
-fuzz('the gateway answers any call, and passes on only the room and a count', 200, fc.asyncProperty(
+fuzz('the gateway answers any call, and passes on nothing it needn’t', 200, fc.asyncProperty(
   fc.oneof({weight: 10, arbitrary: notification}, anything), fc.array(fc.constantFrom(201, 404, 410, 429, 500, 0), {minLength: 4, maxLength: 4}), async (given, answers) => {
     const calls: {url: string; body: Uint8Array<ArrayBuffer>; answer: number}[] = []
     const fetcher = (async (url: string, {body}: {body: Uint8Array<ArrayBuffer>}) => {
@@ -63,8 +65,12 @@ fuzz('the gateway answers any call, and passes on only the room and a count', 20
     expect(rejected.every(key => typeof key === 'string')).toBe(true)
     for (const {url, body} of calls) {
       expect(new URL(url).href).toMatch(SERVICES)
-      const sent = JSON.parse(await decrypt(body, phone)) as Record<string, unknown>
+      const payload = await decrypt(body, phone)
+      expect(payload).not.toContain(secret)
+      const {sender, room, event, ...sent} = JSON.parse(payload) as Record<string, unknown>
       expect(sent).toEqual({type: 'message', roomId: (given as {room_id: string}).room_id, eventId: (given as {event_id: string}).event_id, unread: expect.any(Number)})
+      for (const named of [sender, event]) expect([undefined, 'object']).toContain(named && typeof named)
+      expect([undefined, 'string']).toContain(room && typeof room)
     }
   }))
 

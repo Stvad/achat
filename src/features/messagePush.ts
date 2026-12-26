@@ -6,7 +6,8 @@ import {
 /** The part of the chat API this needs. */
 export interface Registrar {
   session: string
-  register(target: {endpoint: string; key: string; auth: string}): Promise<void>
+  /** With `contents`, pushes carry who wrote and the message, as the homeserver has it. */
+  register(target: {endpoint: string; key: string; auth: string; contents: boolean}): Promise<void>
   unregister(key: string): Promise<void>
   isRegistered(key: string): Promise<boolean>
 }
@@ -18,8 +19,13 @@ export type MessagePushState =
   /** Wanted, but it couldn't be set up again without the person's help. */
   | {kind: 'broken'}
 
+/** What a notification says: who wrote and what, only who and where, or only that something came. */
+export type Shown = 'message' | 'name' | 'nothing'
+
 interface Saved {
   wanted: boolean
+  /** Missing means the whole message. */
+  show?: Shown
   registered?: {key: string; session: string}
 }
 
@@ -47,10 +53,12 @@ const setState = (next: MessagePushState) => {
   state = next
   listeners.forEach(listener => listener())
 }
-const save = (saved: Saved) => {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(saved))
+const save = (change: Saved) => {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({show: load()?.show, ...change} satisfies Saved))
   setState(readState())
 }
+
+export const shownInNotifications = (): Shown => load()?.show ?? 'message'
 
 /** This device's push key, once the homeserver has it from this sign-in. */
 export const registeredKey = (session: string): string | undefined => {
@@ -77,7 +85,9 @@ const connect = async (registrar: Registrar): Promise<void> => {
   }
   const {endpoint, keys} = (subscription ?? await newSubscription(manager)).toJSON()
   const key = keys!.p256dh
-  await registrar.register({endpoint: endpoint!, key, auth: keys!.auth})
+  // First, because without it the service worker shows only that something came.
+  await rememberShown().catch(error => console.warn('What notifications show couldn’t be saved', error))
+  await registrar.register({endpoint: endpoint!, key, auth: keys!.auth, contents: shownInNotifications() !== 'nothing'})
   save({wanted: true, registered: {key, session: registrar.session}})
   if (before && before.key !== key && before.session === registrar.session) await registrar.unregister(before.key)
 }
@@ -94,6 +104,16 @@ export const turnOffMessagePush = (registrar: Registrar): Promise<void> =>
     save({wanted: false})
     await endSubscription()
   })
+
+/** This device goes by it at once. If the homeserver can't be told now, this fails, and the next start tells it. */
+export const showInNotifications = async (registrar: Registrar, show: Shown): Promise<void> => {
+  save({...load(), wanted: true, show})
+  await rememberShown()
+  await closeNotifications(isAboutMessages) // they may say more than is wanted now
+  await exclusively(async () => {
+    if (load()?.wanted) await connect(registrar) // not after signing out meanwhile
+  })
+}
 
 export const declineMessagePush = (): void => save({wanted: false})
 
@@ -123,19 +143,34 @@ export const keepMessagePushWorking = (registrar: Registrar): (() => void) => {
   }
 }
 
-const NAMES = 'achat-room-names-v1'
+/** For the service worker (public/sw.js). Named for what it first held: under a new name, signing out
+ *  would miss the old one. */
+const KEPT = 'achat-room-names-v1'
+const rememberShown = async (cache?: Cache) => (cache ?? await caches.open(KEPT)).put('/show', Response.json({show: shownInNotifications()}))
 
-/** The service worker names the room in a notification. The server never sends the name. */
-export const rememberRoomNames = async (rooms: readonly {id: string; name: string}[]): Promise<void> => {
-  const names = Object.fromEntries(rooms.map(({id, name}) => [id, name]))
-  await (await caches.open(NAMES)).put('/room-names', new Response(JSON.stringify(names)))
+/** What a notification needs to know about a room. */
+export interface KnownRoom {
+  id: string
+  name: string
+  /** The other person in a chat of two, whose name is then the room's. */
+  personId: string | null
+  encrypted: boolean | null
 }
+
+export const rememberRooms = async (rooms: readonly KnownRoom[]): Promise<void> => {
+  // Opened once: if signing out deletes it meanwhile, nothing of this comes back.
+  const cache = await caches.open(KEPT)
+  await rememberShown(cache)
+  await cache.put('/rooms', Response.json(Object.fromEntries(rooms.map(({id, name, personId, encrypted}) => [id, {name, direct: !!personId, encrypted}]))))
+}
+
+/** Those for messages carry a room's id. Reminders (reminderPush.ts) stay until they're dealt with. */
+const isAboutMessages = (tag: string) => tag.startsWith('!')
 
 /** Takes down notifications for rooms with nothing left to read, wherever they were read. */
 export const clearReadNotifications = async (rooms: readonly {id: string; unread: number}[]): Promise<void> => {
   const unread = new Set(rooms.filter(room => room.unread > 0).map(room => room.id))
-  // Those for messages carry a room's id. Reminders (reminderPush.ts) stay until they're dealt with.
-  await closeNotifications(tag => tag.startsWith('!') && !unread.has(tag))
+  await closeNotifications(tag => isAboutMessages(tag) && !unread.has(tag))
   await navigator.setAppBadge?.(rooms.reduce((total, room) => total + room.unread, 0))
 }
 
@@ -148,11 +183,12 @@ export const forgetNotifications = async (): Promise<void> => {
   }
   forget()
   const results = await Promise.allSettled([
-    caches.delete(NAMES),
+    caches.delete(KEPT),
     clearReadNotifications([]),
     // Only this waits its turn: a change still running could otherwise save its result afterwards.
     exclusively(async () => {
       forget()
+      await caches.delete(KEPT)
       if (await navigator.serviceWorker?.getRegistration()) await endSubscription()
     }),
   ])

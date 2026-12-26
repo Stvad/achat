@@ -28,19 +28,50 @@ const device = (over: object = {}) => ({
 })
 const notification = (over: object = {}) => ({event_id: '$event', room_id: '!room:x', prio: 'high', counts: {unread: 2}, devices: [device()], ...over})
 // No Origin header: homeservers aren't browsers.
-const call = async (body: unknown) => {
-  const response = await worker.fetch(new Request(`${APP}/_matrix/push/v1/notify`, {method: 'POST', body: JSON.stringify(body)}), {
+const call = (body: unknown) => callWith(JSON.stringify(body))
+const callWith = async (body: string) => {
+  const response = await worker.fetch(new Request(`${APP}/_matrix/push/v1/notify`, {method: 'POST', body}), {
     ASSETS: {fetch}, DB: createTestDatabase().db, VAPID_PRIVATE_KEY: JSON.stringify(vapid),
   })
   return {status: response.status, body: await response.json().catch(() => null) as {rejected: string[]} | null}
 }
 
 describe('the Matrix push gateway', () => {
-  it('passes on the room and the unread count, and nothing else it was told', async () => {
-    const told = notification({sender: '@bob:x', sender_display_name: 'Bob', room_name: 'Dinner', content: {body: 'secret'}})
-    expect(await call({notification: told})).toEqual({status: 200, body: {rejected: []}})
+  const passedOn = async (over: object) => {
+    pushes = []
+    expect(await call({notification: notification(over)})).toEqual({status: 200, body: {rejected: []}})
     expect(pushes.map(push => push.url)).toEqual([ENDPOINT])
-    expect(JSON.parse(await decrypt(pushes[0].init.body as Uint8Array<ArrayBuffer>, phone))).toEqual({type: 'message', roomId: '!room:x', eventId: '$event', unread: 2})
+    return JSON.parse(await decrypt(pushes[0].init.body as Uint8Array<ArrayBuffer>, phone)) as Record<string, unknown> & {event?: {type: string; content: {body?: string}}}
+  }
+  const base = {type: 'message', roomId: '!room:x', eventId: '$event', unread: 2}
+  const from = {sender: '@bob:x', sender_display_name: 'Bob', room_name: 'Dinner'}
+  const [sender, room] = [{id: '@bob:x', name: 'Bob'}, 'Dinner']
+
+  it('passes on only the ids and the unread count when it’s told nothing more', async () => {
+    expect(await passedOn({})).toEqual(base)
+  })
+
+  it('passes on who wrote, where, and what', async () => {
+    const content = {msgtype: 'm.image', body: 'At the lake', filename: 'lake.jpg', url: 'mxc://x/y', info: {}, 'm.mentions': {}, 'm.relates_to': {'m.in_reply_to': {event_id: '$other'}}}
+    expect(await passedOn({...from, type: 'm.room.message', content})).toEqual({...base, sender, room,
+      event: {type: 'm.room.message', content: {msgtype: 'm.image', body: 'At the lake', filename: 'lake.jpg', 'm.relates_to': {'m.in_reply_to': {}}}}})
+  })
+
+  it('passes on an encrypted message as it is, for the device to read', async () => {
+    const content = {algorithm: 'm.megolm.v1.aes-sha2', session_id: 'session', ciphertext: 'AwgAEn'}
+    expect(await passedOn({...from, type: 'm.room.encrypted', content: {...content, device_id: 'PHONE', sender_key: 'key'}})).toEqual({...base, sender, room, event: {type: 'm.room.encrypted', content}})
+  })
+
+  it('still says who and where if the message doesn’t fit', async () => {
+    expect((await passedOn({...from, type: 'm.room.message', content: {msgtype: 'm.text', body: 'é'.repeat(5000)}})).event!.content.body).toHaveLength(500)
+    expect(await passedOn({...from, type: 'm.room.encrypted', content: {ciphertext: 'x'.repeat(5000)}})).toEqual({...base, sender, room})
+  })
+
+  it('takes the largest message there is, because a homeserver repeats a call that is refused, and nothing else gets through', async () => {
+    const [largest, escaped] = [65_000, '\\u00e9']
+    const body = JSON.stringify({notification: notification({...from, type: 'm.room.message', content: {body: 'TEXT'}})}).replace('TEXT', escaped.repeat(largest))
+    expect((await callWith(body)).status).toBe(200)
+    expect(pushes).toHaveLength(1)
   })
 
   it('hurries every message, also one that the homeserver gives a low priority', async () => {

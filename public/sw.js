@@ -4,6 +4,8 @@
 // Page loads try the network first, so a deploy shows up at once. /assets/* names contain
 // a content hash, so those are safe to serve from cache forever. Matrix traffic is on other
 // origins and is never touched here.
+importScripts('/sw/decrypt.js', '/sw/words.js')
+
 const CACHE = 'achat-shell-v1'
 const NETWORK_WAIT_MS = 4000
 
@@ -96,7 +98,8 @@ const stored = async (name, path, key) => {
     return undefined
   }
 }
-const roomName = roomId => stored('achat-room-names-v1', '/room-names', roomId)
+// Holds /rooms and /show. The app writes them (src/features/messagePush.ts), and deletes them at sign-out.
+const KEPT = 'achat-room-names-v1'
 
 // What it's about, only this device knows (src/features/reminderPush.ts).
 const handleReminder = async ({id}) => {
@@ -106,15 +109,66 @@ const handleReminder = async ({id}) => {
   })
 }
 
-const handleMessage = async ({roomId, eventId, unread}) => {
-  const windows = await self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => [])
-  const inUse = windows.some(({visibilityState}) => visibilityState === 'visible')
-  // One notification per room: a newer message replaces the last.
-  await self.registration.showNotification(await roomName(roomId) ?? 'achat', {
-    body: 'New message', icon: '/icon-192.png', tag: roomId, renotify: !inUse, silent: inUse, data: {roomId, arrived: eventId},
+const READ_MS = 1000
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+const openWindows = () => self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => [])
+
+/** What a message says. Undefined, after a second at most, if that can't be told or must not be shown. */
+const readMessage = async ({roomId, sender, event: {type, content} = {}}, encrypted) => {
+  // achat itself warns about a message that should have been encrypted. A notification has no place for
+  // that, so the room must be known not to be. Invitations never are encrypted.
+  if (type !== 'm.room.encrypted') return encrypted === false || type === 'm.room.member' ? self.words.describe(type, content) : undefined
+  let tooLate = false
+  const read = async () => {
+    const running = (await openWindows()).length > 0
+    for (;;) {
+      const message = await self.decryptMessage({roomId, sender: sender?.id, content})
+      if (message?.type === 'm.room.member') return undefined // membership is never encrypted
+      if (message) return self.words.describe(message.type, {...message.content, 'm.relates_to': content['m.relates_to']})
+      if (message === null || !running || tooLate) return undefined
+      await pause(100) // an open achat may be getting the key just now
+    }
+  }
+  const text = await Promise.race([read(), pause(READ_MS)])
+  tooLate = true
+  return text
+}
+
+let turn = Promise.resolve()
+/** One at a time and in the order they came, because each adds to what the last one shows. One that
+ *  gets stuck or fails doesn't hold up the next. */
+const inTurn = show => (turn = Promise.race([turn, pause(2 * READ_MS)]).then(show, show))
+
+/** What the person chose to see. Nothing if it isn't there, as after signing out. */
+const chosen = async () => await stored(KEPT, '/show', 'show') ?? 'nothing'
+
+const handleMessage = async push => {
+  const {roomId, eventId, unread} = push
+  const {words} = self
+  const about = stored(KEPT, '/rooms', roomId).then(room => room ?? {})
+  const reading = chosen().then(async show => (show === 'message' ? readMessage(push, (await about).encrypted) : undefined))
+    .catch(error => console.warn('A message couldn’t be read', error))
+  await inTurn(async () => {
+    const [room, read] = await Promise.all([about, reading])
+    const [last] = await self.registration.getNotifications({tag: roomId}).catch(() => [])
+    const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
+    // Only now, because it may have changed meanwhile.
+    const show = await chosen()
+    const text = show === 'message' ? read : undefined
+    const who = show === 'nothing' ? '' : words.oneLine(push.sender?.name) || words.oneLine(push.sender?.id)
+    const roomName = show === 'nothing' ? '' : room.name ?? words.oneLine(push.room)
+    const {arrived, lines: earlier = []} = last?.data?.show === show ? last.data : {}
+    // The homeserver sends one again if it didn't hear that it arrived.
+    const lines = earlier.length && arrived === eventId ? earlier : words.addLine(earlier, {who, text})
+    const others = lines.some(line => line.who !== who)
+    // One notification per room: a newer one replaces the last.
+    await self.registration.showNotification(roomName || who || 'achat', {
+      body: words.toBody(lines, others || (!!roomName && !room.direct)),
+      icon: '/icon-192.png', tag: roomId, renotify: !inUse, silent: inUse, data: {roomId, arrived: eventId, lines, show},
+    })
+    // The app is on screen and shows the message itself.
+    if (inUse) (await self.registration.getNotifications({tag: roomId})).forEach(notification => notification.close())
   })
-  // The app is on screen and shows the message itself.
-  if (inUse) (await self.registration.getNotifications({tag: roomId})).forEach(notification => notification.close())
   if (Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
 }
 
@@ -128,7 +182,7 @@ const handlePush = async data => {
 self.addEventListener('push', event => event.waitUntil(handlePush(event.data)))
 
 const openApp = async ({roomId, eventId, arrived} = {}) => {
-  const [open] = await self.clients.matchAll({type: 'window', includeUncontrolled: true})
+  const [open] = await openWindows()
   // As `messageHref` and `arrivedHref` in src/app/route.ts make it. Only the app can tell whether what arrived is in a thread.
   const place = [roomId, ...(eventId ? ['message', eventId] : arrived ? ['arrived', arrived] : [])]
   if (!open) return self.clients.openWindow(roomId ? `/#/room/${place.map(encodeURIComponent).join('/')}` : '/')
