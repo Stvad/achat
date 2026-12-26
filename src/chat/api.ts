@@ -540,7 +540,8 @@ export interface ChatApi {
   notifications: {
     /** Changes with every sign-in. */
     session: string
-    register(target: {endpoint: string; key: string; auth: string}): Promise<void>
+    /** With `contents`, the homeserver sends along who wrote, where, and the message as it has it. */
+    register(target: {endpoint: string; key: string; auth: string; contents: boolean}): Promise<void>
     unregister(key: string): Promise<void>
     isRegistered(key: string): Promise<boolean>
     /** The keys of all of this person's devices with achat's notifications on. The homeserver takes one
