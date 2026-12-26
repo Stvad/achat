@@ -3,7 +3,7 @@ import type {Message} from '@/chat/api'
 import {Attach} from './Attach'
 import {canForward, FORWARD, Forward, openForward} from './Forward'
 import {FileMessage, Picture, Upload, Video} from './Picture'
-import {save} from './save'
+import {save} from '@/app/save'
 import {Viewer} from './Viewer'
 import './media.css'
 
