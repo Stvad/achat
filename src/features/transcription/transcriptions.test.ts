@@ -91,3 +91,9 @@ it('doesn’t replace a new text by looking', async () => {
   await looking
   expect(transcriptions.of('$a').text).toBe('hello')
 })
+
+it('adds it once when a room and its thread ask at the same time', async () => {
+  const transcriptions = create()
+  await Promise.all([transcriptions.run(mine), transcriptions.run(mine)])
+  expect(addCaption).toHaveBeenCalledTimes(1)
+})

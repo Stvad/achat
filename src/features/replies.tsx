@@ -20,11 +20,9 @@ const QuotedMessage = ({message}: {message: Message}) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chat, id])
   if (!quote) return null
-  const thread = message.inThread && <small className="quiet">In a thread</small>
-  if (quote.state === 'gone') return <p className="quote quiet">{thread} The original message isn’t available</p>
+  if (quote.state === 'gone') return <p className="quote quiet">The original message isn’t available</p>
   return (
-    <button className="quote" aria-label="Show the original message" onClick={() => jump(message.roomId, quote.id)}>
-      {thread}
+    <button className="quote" aria-label="Show the original message" onClick={() => void jump(message.roomId, quote.id)}>
       <b>{quote.senderName ?? '…'}</b>
       <span>{quote.text || '…'}</span>
       {quote.trustIssue && <QuoteWarning issue={quote.trustIssue} />}

@@ -13,8 +13,8 @@ import {useAttempt} from './useAttempt'
 const followRooms = (chat: ChatApi): (() => void) => {
   let done: readonly RoomSummary[] | null = null
   const follow = () => {
-    // A list that is still loading would clear every name and notification.
-    if (!chat.ready() || messagePushState().kind !== 'on' || chat.rooms() === done) return
+    // A list that is still loading, or without what's new in threads, would clear every name and notification.
+    if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || chat.rooms() === done) return
     done = chat.rooms()
     rememberRoomNames(done).catch(e => console.warn('Room names not saved for notifications', e))
     clearReadNotifications(done).catch(e => console.warn('Old notifications not cleared', e))

@@ -1,3 +1,4 @@
+import {placeOf} from '@/chat/timeline'
 import type {Drafts, Mention, Message, OutgoingText} from '@/chat/api'
 
 /** What the text box is for right now, when that isn't a new message: a reply, an edit. Only data,
@@ -50,6 +51,10 @@ export interface Composers {
   send(roomId: string, act: (text: OutgoingText, mode: ComposerMode | null) => Promise<void>): Promise<void>
   /** Puts back text that didn't send, with its mode, or adds some from elsewhere. What was typed since stays too. */
   restore(roomId: string, text: OutgoingText, mode: ComposerMode | null): void
+  /** The same for a thread in the room. */
+  in(threadId: string): Composers
+  /** The text in a room's threads, by thread. The same object until it changes. */
+  inThreads(roomId: string): ReadonlyMap<string, string>
 }
 
 const NOTHING: Text = {text: '', mentions: []}
@@ -121,7 +126,8 @@ export const createComposers = (drafts?: Drafts): Composers => {
     list(leaving).map(unpackDraft).toReversed().forEach(({text, mentions, mode}) => restore(roomId, {body: text, mentions}, mode))
   })
 
-  return {
+  const threads = new Map<string, ReadonlyMap<string, string>>()
+  const all: Composers = {
     subscribe: listener => {
       listeners.add(listener)
       return () => listeners.delete(listener)
@@ -155,5 +161,27 @@ export const createComposers = (drafts?: Drafts): Composers => {
         set(roomId, {leaving: get(roomId).leaving.filter(one => one !== gone)})
       }
     },
+    in: threadId => {
+      const at = (roomId: string) => placeOf(roomId, threadId)
+      return {
+        ...all,
+        read: roomId => all.read(at(roomId)),
+        setText: (roomId, text) => all.setText(at(roomId), text),
+        mention: (roomId, mention) => all.mention(at(roomId), mention),
+        start: (roomId, mode) => all.start(at(roomId), mode),
+        finish: roomId => all.finish(at(roomId)),
+        send: (roomId, act) => all.send(at(roomId), act),
+        restore: (roomId, text, mode) => all.restore(at(roomId), text, mode),
+      }
+    },
+    inThreads: roomId => {
+      const start = placeOf(roomId, '')
+      const now = new Map([...entries].flatMap(([place, {text}]) => (place.startsWith(start) && text.trim() ? [[place.slice(start.length), text.trim()]] : [])))
+      const before = threads.get(roomId)
+      if (before?.size === now.size && [...now].every(([threadId, text]) => before.get(threadId) === text)) return before
+      threads.set(roomId, now)
+      return now
+    },
   }
+  return all
 }

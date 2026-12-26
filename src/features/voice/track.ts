@@ -22,6 +22,7 @@ export const trackOf = (chat: ChatApi, message: Message): Track => ({
   id: trackId(message),
   title: message.attachment?.voice ? message.senderName : message.body,
   roomId: message.roomId,
+  threadId: message.threadId,
   load: () => chat.media(message),
   next: () => {
     const next = nextVoice(chat.messages(message.roomId), message)

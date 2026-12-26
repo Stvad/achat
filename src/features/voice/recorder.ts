@@ -121,6 +121,12 @@ const toFile = (webm: ArrayBuffer, roughlyMs: number): Pick<Recorded, 'file' | '
   }
 }
 
+/** Who has the microphone, for recorders that share it. */
+export interface Microphone {
+  /** Makes whoever asked for it last stop with it. */
+  free(): Promise<void> | null
+}
+
 interface Piece {
   sound: ArrayBuffer
   /** Measured since the piece before. */
@@ -130,7 +136,7 @@ const isPiece = (value: unknown): value is Piece => (value as Partial<Piece> | n
 
 /** Keeps recordings outside the page, one for each room, so going elsewhere in the app loses nothing.
  *  They're on the device too, from the first second on, for when achat closes. */
-export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments' | 'drafts'>, capture: () => Promise<Capture> = captureMicrophone): Recorder => {
+export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments' | 'drafts'>, capture: () => Promise<Capture> = captureMicrophone, microphone: Microphone = {free: () => null}): Recorder => {
   const listeners = new Set<() => void>()
   const states = new Map<string, Recording>()
   let active: {roomId: string; capture: Capture; kept: number; levels: number[]; timer: ReturnType<typeof setInterval>} | null = null
@@ -199,6 +205,11 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     else forget(roomId, taken.kept) // it was thrown away meanwhile
   }
 
+  const stop = () => {
+    states.forEach((state, roomId) => state.phase === 'asking' && set(roomId, NONE))
+    return active && finish(active.roomId)
+  }
+
   return {
     subscribe: listener => {
       listeners.add(listener)
@@ -207,11 +218,12 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     of,
     start: async roomId => {
       if (of(roomId).phase !== 'none') return
-      // One microphone at a time: a room that still waits for it doesn't get it any more.
-      states.forEach((state, other) => state.phase === 'asking' && set(other, NONE))
+      // One that still waits for it doesn't get it any more.
+      const freed = microphone.free()
+      microphone.free = stop
       const asking: Recording = {phase: 'asking'}
       set(roomId, asking)
-      if (active) await finish(active.roomId)
+      if (freed) await freed
       if (of(roomId) !== asking) return
       try {
         const started = await capture()
