@@ -45,6 +45,8 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   await onScreen(message('who has a canoe?'))
   assert.equal(new URL(page.url()).hash, room)
   await shot('opened')
+  const time = await page.locator('.message', {hasText: 'line 1'}).first().locator('.meta').evaluate(meta => meta.getClientRects()[0].height / parseFloat(getComputedStyle(meta).fontSize))
+  assert.ok(time < 2, 'the time next to the sign must stay on one line')
   await page.goBack()
   await found.waitFor()
   assert.equal(await search.inputValue(), 'canoe', 'back must lead to the results')
