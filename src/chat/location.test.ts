@@ -85,9 +85,72 @@ it('copes with a video that is cut off or isn’t one', async () => {
   }
 })
 
+const changedBytes = async (a: Blob, b: Blob) => {
+  const [before, after] = [await text(a), await text(b)]
+  expect(after.length).toBe(before.length)
+  return [...before].filter((letter, i) => letter !== after[i]).length
+}
+
+// Read as a list, the picture here has 257 values that would all fit.
+it.each([[0, 0], [5000, 8], [60_000, 8]])('never writes over the picture when the photo points to a wrong place (%i)', async (pointer, most) => {
+  const large = new Uint8Array(200_000).fill(1)
+  large.set(jpeg)
+  const gpsEntry = jpeg.findIndex((byte, i) => byte === 0x88 && jpeg[i + 1] === 0x25)
+  expect(gpsEntry).toBeGreaterThan(0)
+  new DataView(large.buffer).setUint32(gpsEntry + 8, pointer)
+  const before = photo(large, 'image/jpeg')
+  expect(await changedBytes(before, await withoutLocation(before))).toBeLessThanOrEqual(most)
+})
+
+it('never writes over the picture when a value claims to be huge', async () => {
+  const large = new Uint8Array(200_000).fill(1)
+  large.set(jpeg)
+  const view = new DataView(large.buffer)
+  const start = new TextDecoder('latin1').decode(jpeg).indexOf('Exif') + 6
+  const list = start + view.getUint32(jpeg.findIndex((byte, i) => byte === 0x88 && jpeg[i + 1] === 0x25) + 8)
+  const latitude = Array.from({length: view.getUint16(list)}, (_, i) => list + 2 + i * 12).find(entry => view.getUint16(entry) === 2)!
+  view.setUint32(latitude + 4, 20_000)
+  const before = photo(large, 'image/jpeg')
+  expect(await changedBytes(before, await withoutLocation(before))).toBeLessThanOrEqual(8)
+})
+
+it('finds the place in raw photos, and in HEIC from programs that leave out the usual mark', async () => {
+  const start = new TextDecoder('latin1').decode(jpeg).indexOf('Exif') + 6
+  const raw = new File([jpeg.slice(start)], 'raw.dng', {type: 'image/x-adobe-dng'})
+  const bare = new File(['....', new Uint8Array(4), jpeg.slice(start)], 'a.heic', {type: 'image/heic'})
+  for (const file of [raw, bare]) {
+    expect(await hasLocation(file)).toBe(true)
+    expect(await hasLocation(await withoutLocation(file))).toBe(false)
+  }
+})
+
+it('goes by the name when the type says nothing', async () => {
+  expect(await hasLocation(new File([jpeg], 'IMG.JPG', {type: 'application/octet-stream'}))).toBe(true)
+  expect(await hasLocation(new File([jpeg], 'notes.txt', {type: 'application/octet-stream'}))).toBe(false)
+})
+
+it('looks for each way of writing a place in photos and videos alike', async () => {
+  const numbers = box('loci', '\0'.repeat(24))
+  expect(await hasLocation(new File([await withoutLocation(photo(jpeg, 'image/jpeg')), numbers], 'moving.jpg', {type: 'image/jpeg'}))).toBe(true)
+  const xmp = 'exif:GPSLatitude="48,51.5N"'
+  for (const parts of [[box('moov', xmp)], [box('moov', 'nothing'), box('mdat', 'x'), box('uuid', xmp)]]) {
+    const after = await withoutLocation(new File(parts, 'a.mp4', {type: 'video/mp4'}))
+    expect(await text(after)).not.toContain('GPS')
+    expect(after.size).toBe(new Blob(parts).size)
+  }
+})
+
 const setUp = (saved: unknown = null) => {
-  const state = {accountData: vi.fn(async () => saved), setAccountData: vi.fn(async () => null)}
-  return {state, location: createLocation({engine: {rpc: {room_state: state}}} as unknown as ChatCore)}
+  const server = {content: saved, offline: false}
+  const state = {
+    accountData: vi.fn(async () => server.content),
+    setAccountData: vi.fn(async ({content}: {content: unknown}) => {
+      if (server.offline) throw new Error('offline')
+      server.content = content
+      return null
+    }),
+  }
+  return {server, state, location: createLocation({engine: {rpc: {room_state: state}}} as unknown as ChatCore)}
 }
 
 it('leaves the place out unless this chat was set to keep it', async () => {
@@ -101,12 +164,35 @@ it('leaves the place out unless this chat was set to keep it', async () => {
   expect(await location.isKept('!a')).toBe(false)
 })
 
-it('goes by the latest choice at once, for that chat alone, even if it can’t be saved', async () => {
-  vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const {location, state} = setUp()
-  state.setAccountData.mockRejectedValue(new Error('offline'))
+it('goes by a choice at once, says when it couldn’t be saved, and saves it later', async () => {
+  const {location, server} = setUp({keep: true})
+  server.offline = true
+  await expect(location.keep('!a', false)).rejects.toThrow('offline')
+  expect([await location.isKept('!a'), await location.isKept('!b')]).toEqual([false, true])
+  server.offline = false
+  await location.isKept('!a')
+  await vi.waitFor(() => expect(server.content).toEqual({keep: false}))
+})
+
+it('follows a later choice made on another device', async () => {
+  const {location, server} = setUp()
   await location.keep('!a', true)
-  expect([await location.isKept('!a'), await location.isKept('!b')]).toEqual([true, false])
-  await location.keep('!a', false)
+  expect(await location.isKept('!a')).toBe(true)
+  server.content = {keep: false}
   expect(await location.isKept('!a')).toBe(false)
+})
+
+it('ends with the last of several quick choices', async () => {
+  const {location, server, state} = setUp()
+  let answerFirst = () => {}
+  state.setAccountData.mockImplementationOnce(async ({content}) => {
+    await new Promise<void>(resolve => (answerFirst = resolve))
+    server.content = content
+    return null
+  })
+  const choices = [location.keep('!a', true), location.keep('!a', false)]
+  await vi.waitFor(() => expect(state.setAccountData).toHaveBeenCalled())
+  answerFirst()
+  await Promise.all(choices)
+  expect(server.content).toEqual({keep: false})
 })

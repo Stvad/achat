@@ -21,7 +21,9 @@ const Preview = ({staged: {file, url}}: {staged: Staged}) => {
 
 const KeepPlace = ({roomId, disabled}: {roomId: string; disabled: boolean}) => {
   const {location} = useChat().attachments
-  const [kept, setKept] = useState(false)
+  /** Null until it's known. */
+  const [kept, setKept] = useState<boolean | null>(null)
+  const [unsaved, setUnsaved] = useState(false)
   useEffect(() => {
     let left = false
     void location.isKept(roomId).then(keep => !left && setKept(keep))
@@ -29,11 +31,11 @@ const KeepPlace = ({roomId, disabled}: {roomId: string; disabled: boolean}) => {
   }, [location, roomId])
   return (
     <label className="keep-place">
-      <input type="checkbox" checked={kept} disabled={disabled} onChange={({target: {checked}}) => {
+      <input type="checkbox" checked={kept ?? false} disabled={disabled || kept === null} onChange={({target: {checked}}) => {
         setKept(checked)
-        void location.keep(roomId, checked)
+        location.keep(roomId, checked).then(() => setUnsaved(false), () => setUnsaved(true))
       }} />
-      <span>Include where it was taken<small className="quiet">{kept ? 'achat does this in this chat until you untick it.' : 'achat takes this out. Tick to keep it in this chat.'}</small></span>
+      <span>Include where it was taken{kept !== null && <small className="quiet">{unsaved ? 'This couldn’t be saved, so it holds only until you close achat.' : kept ? 'achat does this in this chat until you untick it.' : 'achat takes this out. Tick to keep it in this chat.'}</small>}</span>
     </label>
   )
 }
