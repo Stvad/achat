@@ -4,8 +4,9 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {LANDING_MS, PATIENCE_MS, useOpening} from './opening'
 
 let search: PromiseWithResolvers<string | null>
-const chat = {reading: {firstUnread: () => search.promise}}
-vi.mock('./context', () => ({useChat: () => chat}))
+let isHeldUp: boolean
+const chat = {reading: {firstUnread: () => search.promise}, history: {isHeldUp: () => isHeldUp}}
+vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typeof chat) => unknown) => read(chat)}))
 
 const [goTo, atBottom] = [vi.fn(), {current: true}]
 let root: Root
@@ -29,6 +30,7 @@ beforeEach(async () => {
   goTo.mockClear()
   atBottom.current = true
   shown = []
+  isHeldUp = false
   search = Promise.withResolvers()
   root = createRoot(document.body.appendChild(document.createElement('div')))
 })
@@ -58,6 +60,16 @@ it('shows the end when that takes long, says nothing is read, and still goes the
   isOpen(true, '$new')
   expect(goTo).toHaveBeenCalledOnce()
   expect(shown.slice(shown.indexOf(true))).not.toContain(false)
+})
+
+it('shows the end at once when the server refuses, and still goes there', async () => {
+  await draw()
+  isHeldUp = true
+  await draw()
+  isOpen(false)
+  await find('$new')
+  isOpen(true, '$new')
+  expect(goTo).toHaveBeenCalledOnce()
 })
 
 it.each(['pointerdown', 'wheel', 'keydown'])('stays for somebody who has done something, wherever that was: %s', async type => {

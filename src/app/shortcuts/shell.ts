@@ -1,5 +1,5 @@
 import type {RoomSummary} from '@/chat/api'
-import {shortcutsFacet, type Shortcut, type ShortcutPlace} from '../extensionPoints'
+import {mainShortcutsFacet, shortcutsFacet, type MainShortcut, type MainShortcutPlace} from '../extensionPoints'
 import {leaveScreen, wayBack} from '../leave'
 import {readRoute, roomHref, settingsHref} from '../route'
 import {conversationAt, focusAt, focusedRow, focusRow, focusSection, roomLinks, rowsIn, textBoxIn} from './focus'
@@ -8,7 +8,7 @@ import {conversationAt, focusAt, focusedRow, focusRow, focusSection, roomLinks, 
 export const MOST_PLACES = 9
 export const chatShortcut = (place: number) => `chat-${place}`
 
-const step = (by: 1 | -1) => ({rooms, roomId, open}: ShortcutPlace) => {
+const step = (by: 1 | -1) => ({rooms, roomId, open}: MainShortcutPlace) => {
   const at = roomId === null ? -1 : rooms.indexOf(roomId)
   const next = at < 0 ? rooms.at(by > 0 ? 0 : -1) : rooms[at + by]
   if (next !== undefined) open(roomHref(next))
@@ -16,7 +16,7 @@ const step = (by: 1 | -1) => ({rooms, roomId, open}: ShortcutPlace) => {
 
 const hasNews = (room: RoomSummary | null) => !!room && (room.invited || room.unread > 0 || room.markedUnread || (room.quietNews && room.notify !== 'none'))
 /** Around the end, because the one that's unread can be anywhere. */
-const stepToNews = (by: 1 | -1) => ({rooms, roomId, wholeChat, open}: ShortcutPlace) => {
+const stepToNews = (by: 1 | -1) => ({rooms, roomId, wholeChat, open}: MainShortcutPlace) => {
   const at = roomId === null ? -1 : rooms.indexOf(roomId)
   const others = [...rooms.slice(at + 1), ...rooms.slice(0, Math.max(at, 0))]
   const isNext = (id: string) => hasNews(wholeChat.room(id))
@@ -53,7 +53,7 @@ const leave = () => {
 }
 
 const MOVING = 'Getting around'
-const moving = (shortcut: Omit<Shortcut, 'group' | 'always'>) => shortcutsFacet.of({...shortcut, group: MOVING, always: true})
+const moving = (shortcut: Omit<MainShortcut, 'group'>) => mainShortcutsFacet.of({...shortcut, group: MOVING})
 const MESSAGE = 'On a message' as const
 
 /** Those of the shell. Features bring their own. */
@@ -84,8 +84,8 @@ export const shellShortcuts = [
     id: 'message-options', label: 'Everything else you can do with it', group: MESSAGE, where: 'message', keys: 'Enter',
     run: () => focusedRow(document.activeElement)?.querySelector<HTMLElement>(':scope > .bubble > .more')?.click(),
   }),
-  shortcutsFacet.of({
-    id: 'back-to-writing', label: 'Back to the text box', group: MESSAGE, where: 'message', keys: 'Escape', always: true,
+  mainShortcutsFacet.of({
+    id: 'back-to-writing', label: 'Back to the text box', group: MESSAGE, where: 'message', keys: 'Escape',
     run: () => textBoxIn(conversationAt(document.activeElement))?.focus(),
   }),
   shortcutsFacet.of({

@@ -126,8 +126,8 @@ export const connectProposals = (db: Database) => {
       `)) threads.set(thread, [...threads.get(thread) ?? [], number])
       return threads
     },
-    /** Merged lately, and not known to be live. */
-    onTheirWay: async (now: number) => (await all<{number: number}>('SELECT number FROM claude_proposals WHERE merged_at > ? AND live_at IS NULL ORDER BY merged_at LIMIT 3', now - 7 * DAY)).map(({number}) => number),
+    /** Merged within that time, and not known to be live. */
+    onTheirWay: async (now: number, within = 7 * DAY) => (await all<{number: number}>('SELECT number FROM claude_proposals WHERE merged_at > ? AND live_at IS NULL ORDER BY merged_at LIMIT 3', now - within)).map(({number}) => number),
   }
 }
 export type Proposals = ReturnType<typeof connectProposals>

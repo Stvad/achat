@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
-import {useFacet, useRoomFacet, useShownRooms, useViewIn, useWholeChat} from '../context'
-import {messageActionsFacet, shortcutKeysFacet, shortcutsFacet, type MessageAction, type Shortcut, type ShortcutPlace} from '../extensionPoints'
+import {useRoomFacet, useShownRooms, useViewIn, useWholeChat} from '../context'
+import {mainShortcutsFacet, messageActionsFacet, shortcutKeysFacet, shortcutsFacet, type MessageAction, type Point, type Shortcut, type ShortcutPlace} from '../extensionPoints'
 import {readRoute, RECOVERY, useRoute} from '../route'
 import {Sheet} from '../Sheet'
 import {mayInterrupt} from '../stayOpen'
@@ -20,16 +20,22 @@ const ofAction = ({id, label, keys = [], applies, run}: MessageAction): Shortcut
   run: ({message, chat, compose}) => run(message!, {chat, compose}),
 })
 
+/** What there is without the room, and what its extensions bring. What they take away is in neither. */
+const useApart = <Item extends {id: string}>(point: Point<Item>, roomId: string | null) => {
+  const [usual, here] = [useRoomFacet(point, null) as readonly Item[], useRoomFacet(point, roomId) as readonly Item[]]
+  return useMemo(() => ({usual, own: here.filter(each => usual.includes(each)), ofRoom: here.filter(each => !usual.includes(each))}), [usual, here])
+}
+
 /** Every shortcut there is right now, in the conversation on the screen. */
 export const useShortcuts = (): readonly Bound[] => {
   const {roomId} = useRoute()
-  const actions = useFacet(messageActionsFacet)
-  const [shortcuts, keys] = [useFacet(shortcutsFacet), useFacet(shortcutKeysFacet)]
-  const [allShortcuts, allKeys] = [useRoomFacet(shortcutsFacet, roomId ?? ''), useRoomFacet(shortcutKeysFacet, roomId ?? '')]
+  const main = useRoomFacet(mainShortcutsFacet, null)
+  const [actions, shortcuts, keys] = [useApart(messageActionsFacet, roomId), useApart(shortcutsFacet, roomId), useApart(shortcutKeysFacet, roomId)]
   return useMemo(() => bind(
-    {shortcuts: [...actions.map(ofAction), ...shortcuts], keys},
-    {shortcuts: allShortcuts.filter(shortcut => !shortcuts.includes(shortcut)), keys: allKeys.filter(each => !keys.includes(each))},
-  ), [actions, shortcuts, keys, allShortcuts, allKeys])
+    main,
+    {shortcuts: [...actions.own.map(ofAction), ...shortcuts.own], keys: keys.usual},
+    {shortcuts: [...actions.ofRoom.map(ofAction), ...shortcuts.ofRoom], keys: keys.ofRoom},
+  ), [main, actions, shortcuts, keys])
 }
 
 /** The first keys of a shortcut of achat's own, or of a message action, by its id. */

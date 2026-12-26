@@ -18,7 +18,7 @@ const Group = ({title, shortcuts}: {title: string; shortcuts: readonly Bound[]})
 export const ShortcutList = () => {
   // They come with the ones that go first at the beginning, so the last contributed. Here it's the other way round.
   const all = useShortcuts().filter(({combinations, listed}) => combinations.length > 0 && listed !== false).toReversed()
-  const shortcuts = [...all.filter(({always}) => always), ...all.filter(({always}) => !always)]
+  const shortcuts = [...all.filter(({main}) => main), ...all.filter(({main}) => !main)]
   const keysOf = ({combinations}: Bound) => JSON.stringify(combinations)
   return (
     <div className="shortcut-list" tabIndex={0}>

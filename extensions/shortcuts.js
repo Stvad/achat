@@ -7,7 +7,7 @@
 export default ({shortcutsFacet, shortcutKeysFacet}) => [
   shortcutsFacet.of({
     id: 'example/on-my-way', label: 'Say “on my way”', keys: 'Mod+Shift+O',
-    run: ({send}) => send('on my way'),
+    run: ({chat, roomId}) => chat.sendText(roomId, {body: 'on my way'}),
   }),
   // A letter alone works only on a message that has the focus.
   shortcutsFacet.of({

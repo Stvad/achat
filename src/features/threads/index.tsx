@@ -1,7 +1,7 @@
 import {useChat, useChatData, useThreadDrafts} from '@/app/context'
-import {formatWhen} from '@/app/dates'
 import {messageActionsFacet, messageExtrasFacet, panelsFacet, roomActionsFacet, shortcutsFacet} from '@/app/extensionPoints'
 import {panelHref, threadHref} from '@/app/route'
+import {When} from '@/app/When'
 import type {Message, ThreadSummary} from '@/chat/api'
 import {LastReply, Participants} from './Preview'
 import {ThreadList} from './ThreadList'
@@ -19,7 +19,7 @@ const Replies = ({message: {roomId, eventId, thread}}: {message: Message}) => {
     <a className="thread-replies" href={threadHref(roomId, eventId)}>
       <span className="thread-count">
         <Participants people={people} />
-        {replies > 0 && <><b>{replies === 1 ? '1 reply' : `${replies} replies`}</b> <span className="quiet">{formatWhen(lastAt)}</span></>}
+        {replies > 0 && <><b>{replies === 1 ? '1 reply' : `${replies} replies`}</b> <When at={lastAt} className="quiet" /></>}
         {unread > 0 && <span className="badge">{unread} new</span>}
         {hasDraft && <b>Draft</b>}
         {failed && <span className="error">Not sent</span>}
@@ -45,7 +45,7 @@ const News = ({roomId}: {roomId: string}) => {
 
 /** Ways into a thread. The shell shows it (`src/app/RoomView.tsx`). */
 export const threadsFeature = [
-  messageExtrasFacet.of({id: 'thread-replies', place: 'below', Component: Replies}),
+  messageExtrasFacet.of({fixed: true, id: 'thread-replies', place: 'below', Component: Replies}),
   messageActionsFacet.of({
     id: 'reply-in-thread', label: 'Reply in a thread', keys: ['t', 'ArrowRight'], applies: (message, chat) => chat.threads.here === null && chat.replies.canReply(message),
     run: ({roomId, eventId}) => { location.hash = threadHref(roomId, eventId!) },
@@ -55,5 +55,5 @@ export const threadsFeature = [
     id: 'threads', label: 'Threads of the conversation', group: 'Getting around', where: 'conversation', keys: 'Mod+Shift+T',
     run: ({roomId, open}) => open(panelHref(roomId!, LIST)),
   }),
-  panelsFacet.of({id: LIST, title: 'Threads', fromAbout: true, Component: ThreadList}),
+  panelsFacet.of({fixed: true, id: LIST, title: 'Threads', fromAbout: true, Component: ThreadList}),
 ]

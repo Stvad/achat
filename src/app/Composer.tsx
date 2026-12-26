@@ -1,14 +1,16 @@
-import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent} from 'react'
+import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react'
 import {hasRoomBeside} from './beside'
 import {Contributions} from './Boundary'
 import {useChat, useComposers, useDraft, useFacet} from './context'
 import {composerActionsFacet, composerModesFacet} from './extensionPoints'
+import {ExtensionError} from './extensions/shapes'
 import {PlusMenu} from './PlusMenu'
 import {takeFocus} from './shortcuts/focus'
 import {isComposing} from './shortcuts/keys'
 import {useSuggestions} from './useSuggestions'
 
 const touch = matchMedia('(pointer: coarse)')
+const SECOND_TAP_MS = 400
 
 /** The text box, with the controls beside it and what's offered above it. */
 export const Composer = ({roomId, covered}: {roomId: string; covered: boolean}) => {
@@ -19,6 +21,7 @@ export const Composer = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const {text, mode} = useDraft(roomId)
   const [error, setError] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
+  const sent = useRef<{time: number; spot?: DOMRect}>({time: 0})
   const inThread = chat.threads.here !== null
   const placeholder = inThread ? 'Reply in the thread' : 'Message'
   /** Then the focus is for what lies over it. */
@@ -47,7 +50,14 @@ export const Composer = ({roomId, covered}: {roomId: string; covered: boolean}) 
     setError('')
     composers.send(roomId, async (outgoing, about) => (about
       ? modes.find(({id}) => id === about.id)!.send(outgoing, about.message, chat)
-      : chat.sendText(roomId, outgoing))).catch(() => setError('That didn’t send. Your text is back in the box.'))
+      : chat.sendText(roomId, outgoing))).catch(error => setError(`${error instanceof ExtensionError ? error.message : 'That didn’t send.'} Your text is back in the box.`))
+  }
+  /** Once the text is gone, another control stands where Send was, such as the microphone. A finger that taps
+   *  twice must not use that. */
+  const dropSecondTap = (event: MouseEvent) => {
+    const {time, spot} = sent.current
+    const isThere = !!spot && event.clientX >= spot.left && event.clientX <= spot.right && event.clientY >= spot.top && event.clientY <= spot.bottom
+    if (!text && isThere && event.timeStamp - time < SECOND_TAP_MS) event.stopPropagation()
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (isComposing(event.nativeEvent) || suggestions.onKey(event)) return
@@ -61,16 +71,20 @@ export const Composer = ({roomId, covered}: {roomId: string; covered: boolean}) 
     send()
   }
   return (
-    <footer className="composer">
+    <footer className="composer" onPointerDownCapture={dropSecondTap} onClickCapture={dropSecondTap}>
       {error && <p className="error" role="alert">{error}</p>}
       {suggestions.list}
       {mode && <p className="mode" data-replying={mode.replyTo ? true : undefined}><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
-      <PlusMenu roomId={roomId} />
+      <PlusMenu roomId={roomId} onError={setError} />
       <Contributions items={actions} props={{roomId}} />
       <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown}
         onChange={e => { composers.setText(roomId, e.target.value); setCursor(e.target.selectionStart) }} onSelect={e => setCursor(e.currentTarget.selectionStart)}
         placeholder={placeholder} aria-label={placeholder} enterKeyHint={touch.matches ? 'enter' : 'send'} />
-      <button className="primary" onClick={send} disabled={!text.trim()}>Send</button>
+      {/* Without this it would take the focus from the text box, and a phone would close its keyboard. */}
+      <button className="primary" onMouseDown={event => event.preventDefault()} onClick={({timeStamp: time, currentTarget}) => {
+        sent.current = {time, spot: currentTarget.getBoundingClientRect()}
+        send()
+      }} disabled={!text.trim()}>Send</button>
     </footer>
   )
 }

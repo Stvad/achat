@@ -25,7 +25,7 @@ export const mediaFeature = [
   }),
   messageActionsFacet.of({id: 'forward', label: 'Forward', keys: 'f', applies: canForward, run: openForward}),
   panelsFacet.of({id: FORWARD, title: 'Forward to', Component: Forward}),
-  panelsFacet.of({id: 'photo', title: 'Photo', Component: Viewer}),
+  panelsFacet.of({fixed: true, id: 'photo', title: 'Photo', Component: Viewer}),
   // Android may show its own pictures at once for these, and then leave out where they were taken.
   attach('photos', 'Photos and videos', PhotoIcon, 'image/*,video/*'),
   attach('files', 'File', FileIcon, ''),

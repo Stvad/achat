@@ -104,8 +104,8 @@ export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: s
   const pictures = useChatData(c => c.messages(roomId).filter(isPicture), [roomId])
   const at = pictures.findIndex(({eventId, id}) => argument !== null && [eventId, id].includes(argument))
   const message = pictures[at] as Message | undefined
-  const preview = useBlobUrl(message ? message.id : null, () => chat.attachments.preview(message!))
-  const full = useBlobUrl(message ? message.id : null, () => chat.media(message!))
+  const preview = useBlobUrl(message ? message.id : null, () => chat.attachments.preview(message!), {online: true})
+  const full = useBlobUrl(message ? message.id : null, () => chat.media(message!), {online: true})
   /** Whose full picture this device can't show, such as a HEIC photo on Android. */
   const [unreadable, setUnreadable] = useState<string | null>(null)
   const go = (by: number) => {
