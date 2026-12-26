@@ -71,7 +71,7 @@ fuzz('loses nothing without a word, and does nothing twice', 150, fc.asyncProper
     expect(new Set(got).size).toBe(got.length)
     for (const [i, {text, wasThere}] of written.entries()) {
       const isAsked = world.briefs.some(({request}) => request === text)
-      const isTold = world.bodies().some(body => body.includes(`“${text}” didn’t reach`) || body.includes('has just ended'))
+      const isTold = world.bodies().some(body => body.includes(`“${text}” didn’t reach`) || body.includes('so nobody has read that'))
       if (!(got.includes(text) || isAsked || isTold || i < stoppedAt)) expect([text, wasThere]).toEqual([text, false])
       if (isAsked) expect(got).not.toContain(text)
       if (text.startsWith('@Claude') && !wasThere) expect(isAsked).toBe(true)

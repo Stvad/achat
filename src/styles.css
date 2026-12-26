@@ -49,7 +49,7 @@ label input { color: var(--ink); font-size: 1rem; }
 .shell > .sync-notice { grid-column: 1 / -1; flex-direction: row; }
 .shell > nav { border-right: 1px solid var(--line); }
 .under-screen { display: contents; }
-.bar { display: flex; align-items: center; gap: .6rem; min-height: 56px; padding: .4rem 1rem; border-bottom: 1px solid var(--line); }
+.bar { display: flex; align-items: center; gap: .6rem; min-height: 58px; padding: .4rem 1rem; border-bottom: 1px solid var(--line); }
 .bar h1, .bar h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar .quiet { font-size: .8rem; }
 .back { display: none; margin-left: -.6rem; }
@@ -133,6 +133,10 @@ label input { color: var(--ink); font-size: 1rem; }
 .panel { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
 .panel > :not(.bar, .timeline-frame, .composer) { overflow-y: auto; }
 .panel .back { display: grid; }
+/* There the room list and the gear are beside it, and lead back. */
+@media (min-width: 701px) { .shell > main > .screen .back { display: none; } }
+/* As wide as is good to read, in the middle. */
+.shell > main > .screen > :not(.bar) { flex: 1; padding-inline: max(1rem, 50% - 20rem); padding-bottom: calc(1.5rem + env(safe-area-inset-bottom)); }
 
 /* A thread is over its room, or beside it where there's space (`beside.ts`). Panels go over both. */
 .room { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
@@ -153,7 +157,7 @@ label.switch input { flex: none; width: 1.35rem; height: 1.35rem; accent-color: 
 
 @media (max-width: 700px) {
   .shell { grid-template-columns: 1fr; }
-  .shell[data-view=list] > main, .shell[data-view=room] > nav { display: none; }
+  .shell[data-view=list] > main, .shell[data-view=main] > nav { display: none; }
   .shell > nav { border: 0; padding-bottom: env(safe-area-inset-bottom); }
   .back { display: grid; }
 }

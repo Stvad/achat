@@ -83,7 +83,7 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
 
 const UNCLEAR = 'Apps may show this message, or one it refers to, in different ways, so I can’t be sure that I read what you see. Please ask again as plain text, without formatting, and not as an answer to that message.'
 
-/** Hands a message to the session at work in its thread. False if that has just ended. */
+/** Hands a message to the session at work in its thread. False if that has just ended, or was told to stop. */
 const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, answers}: Request): Promise<boolean> => {
   const {runs, proposals, now} = desk
   const reply = (occasion: string, words: string) => say(desk, thread, `${occasion}-${event.id}`, words, [event.sender])
@@ -166,7 +166,14 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   // With @Claude it's about the latest task here, not about an older one that is being repaired.
   const running = earlier.findLast((run, i) => (isListening(run, now) && !(addressed && run.restarted_at !== null && i < earlier.length - 1)) || (!addressed && mayCallAgain(run, now)))
   if (running && await passOn(desk, running, event, request)) return
-  if (!addressed) return running && refuse('My session here has just ended. To go on, write “@Claude …” here, which starts a new one.')
+  if (!addressed) {
+    // As they are now: one may have left a moment ago, or an older one may have been the last at work.
+    const lastHeard = (run: Run) => run.heard_at ?? run.created_at
+    const last = (await runs.inThread(thread)).reduce((a, b) => (lastHeard(b) >= lastHeard(a) ? b : a))
+    // Once after each session and for each person, not after every “thanks”. Who stopped it knows.
+    if (last.stop_at === null && (running || earlier.some(isPending))) await say(desk, thread, `over-${lastHeard(last)}-${event.sender}`, 'My session here has ended, so nobody has read that. To go on, write “@Claude …” here, which starts a new one.', [event.sender])
+    return
+  }
 
   // Before claiming, because a failure after that can't be tried again: a session may have started.
   const {texts, isClear, pictures, lookBecause, missing} = await read(desk, event, thread, request.refersTo)

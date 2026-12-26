@@ -54,24 +54,27 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
     if (confirm(`Sign out and delete this device’s messages and keys?${warnings.filter(Boolean).join('')}`)) onSignOut()
     asked()
   }
+  /** The shell's own screens have the place of a conversation. The others go over the room list. */
+  const own = screen === SETTINGS ? <Settings me={me} onSignOut={() => void askToSignOut()} /> : screen === RECOVERY ? <RecoveryScreen me={me} /> : null
   return (
     <AppProvider chat={chat} runtime={runtime}>
-      <div className="shell" data-view={selected ? 'room' : 'list'}>
+      <div className="shell" data-view={selected || own ? 'main' : 'list'}>
         <SyncNotice engine={engine} />
         <nav>
-          <div className="under-screen" inert={!!screen}>
-            <header className="bar"><h1>achat</h1><SettingsLink /></header>
+          <div className="under-screen" inert={!!screen && !own}>
+            <header className="bar"><h1>achat</h1><SettingsLink open={screen === SETTINGS} /></header>
             {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
-            <RecoveryBanner me={me} />
+            {screen !== RECOVERY && <RecoveryBanner me={me} />}
             <OldVersionBanner engine={engine} userId={session.user_id} />
             <Contributions items={runtime.read(noticesFacet)} props={{}} />
             <Rooms selected={selected} />
           </div>
-          {screen === SETTINGS ? <Settings me={me} onSignOut={() => void askToSignOut()} />
-            : screen === RECOVERY ? <RecoveryScreen me={me} />
-            : screen && <ScreenView key={screen} screen={screen} argument={argument} />}
+          {screen && !own && <ScreenView key={screen} screen={screen} argument={argument} />}
         </nav>
-        <main>{selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomView roomId={selected} threadId={threadId} panel={panel} argument={argument} /></Boundary> : <p className="quiet pad">Pick a room.</p>}</main>
+        <main>
+          {own ?? (selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomView roomId={selected} threadId={threadId} panel={panel} argument={argument} /></Boundary>
+            : <p className="quiet pad">Pick a room.</p>)}
+        </main>
       </div>
     </AppProvider>
   )
