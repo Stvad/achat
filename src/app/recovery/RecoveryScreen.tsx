@@ -8,7 +8,7 @@ import './recovery.css'
 import {SaveKey} from './SaveKey'
 import {StartOver} from './StartOver'
 import {UnlockForm} from './UnlockForm'
-import {useAttempt, useRecovery} from './useRecovery'
+import {useAttempt, useRecovery, type RecoveryState} from './useRecovery'
 
 const Steps = ({me}: {me: Me}) => {
   const state = useRecovery(me)
@@ -18,6 +18,9 @@ const Steps = ({me}: {me: Me}) => {
   const [doing, setDoing] = useState<{key: string} | 'starting-over' | 'done' | null>(null)
   // Here rather than with the button, because what goes wrong can change the state and so the screen.
   const {busy, error, attempt} = useAttempt()
+  /** While a key is being made, the account can look as if its keys were lost. Starting over must not
+   *  be offered then, so the screen stays as it was. */
+  const [during, setDuring] = useState<RecoveryState | null>(null)
 
   const show = (key: string) => setDoing({key})
   const saved = () => {
@@ -26,7 +29,10 @@ const Steps = ({me}: {me: Me}) => {
     chat.reminders.dropUnreadable().catch(e => console.warn('Unreadable reminders are still there', e))
   }
   const make = (how: typeof createRecoveryKey, label: string) => (
-    <button className="primary" disabled={busy} onClick={() => void attempt(async () => show(await how(me)))}>{busy ? 'One moment…' : label}</button>
+    <button className="primary" disabled={busy} onClick={() => {
+      setDuring(state)
+      void attempt(async () => show(await how(me))).then(() => setDuring(null))
+    }}>{busy ? 'One moment…' : label}</button>
   )
   const startOver = <button className="chip" onClick={() => setDoing('starting-over')}>I can’t get my keys back</button>
   // Making a key can fail for good, and then this must not be the end of the way.
@@ -36,7 +42,7 @@ const Steps = ({me}: {me: Me}) => {
   if (doing === 'done')
     return <div className="recovery"><h3>You’re all set</h3><p>With this key you can read your messages on any new device.</p><a className="primary" href={roomListHref}>Done</a></div>
   if (doing) return <SaveKey me={me} recoveryKey={doing.key} onSaved={saved} />
-  switch (state) {
+  switch (during ?? state) {
     case null:
       return <p className="quiet pad">Looking at your account… This needs a connection.</p>
     case 'new':
