@@ -44,9 +44,9 @@ self.addEventListener('fetch', event => {
 // Push. iOS takes the subscription away from an app that receives a push without showing a
 // notification, so every push shows one, whatever is in it and whatever else fails.
 //
-// Two kinds arrive: new messages (worker/matrixPush.ts) and the delivery test's pings
-// (docs/roadmap.md, Notifications). The test's reports of what arrived are stored first and
-// deleted once the server has them, so none is lost offline.
+// Three kinds arrive: new messages (worker/matrixPush.ts), reminders (worker/reminders.ts) and the
+// delivery test's pings (docs/roadmap.md, Notifications). The test's reports of what arrived are
+// stored first and deleted once the server has them, so none is lost offline.
 const REPORTS = 'achat-push-reports-v1'
 
 const readJson = data => {
@@ -94,6 +94,23 @@ const roomName = async roomId => {
   }
 }
 
+// What a reminder is about, which only this device knows (src/features/reminderPush.ts).
+const reminderNote = async id => {
+  try {
+    const notes = await (await caches.open('achat-reminders-v1')).match('/reminders')
+    return (await notes?.json())?.[id]
+  } catch {
+    return undefined
+  }
+}
+
+const handleReminder = async ({id}) => {
+  const {roomName = 'achat', roomId, eventId} = await reminderNote(id) ?? {}
+  await self.registration.showNotification(roomName, {
+    body: 'Reminder about a message', icon: '/icon-192.png', tag: `reminder:${id}`, renotify: true, data: {roomId, eventId},
+  })
+}
+
 const handleMessage = async ({roomId, unread}) => {
   const windows = await self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => [])
   const inUse = windows.some(({visibilityState}) => visibilityState === 'visible')
@@ -111,6 +128,7 @@ const handlePush = async (data, receivedAt) => {
   const ping = readPing(push)
   if (ping) return handlePing(ping, receivedAt)
   if (push.type === 'message' && typeof push.roomId === 'string') return handleMessage(push)
+  if (push.type === 'reminder' && typeof push.id === 'string') return handleReminder(push)
   await self.registration.showNotification('achat', {body: 'Something new.', icon: '/icon-192.png'})
 }
 
@@ -120,14 +138,16 @@ self.addEventListener('message', event => {
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
 })
 
-const openApp = async roomId => {
+const openApp = async ({roomId, eventId} = {}) => {
   const [open] = await self.clients.matchAll({type: 'window', includeUncontrolled: true})
-  if (!open) return self.clients.openWindow(roomId ? `/#/room/${encodeURIComponent(roomId)}` : '/')
-  if (roomId) open.postMessage({openRoom: roomId})
+  // As `messageHref` in src/app/route.ts makes it.
+  const place = [roomId, ...(eventId ? ['message', eventId] : [])]
+  if (!open) return self.clients.openWindow(roomId ? `/#/room/${place.map(encodeURIComponent).join('/')}` : '/')
+  if (roomId) open.postMessage({openRoom: roomId, atMessage: eventId})
   return open.focus()
 }
 
 self.addEventListener('notificationclick', event => {
   event.notification.close()
-  event.waitUntil(openApp(event.notification.data?.roomId))
+  event.waitUntil(openApp(event.notification.data ?? undefined))
 })

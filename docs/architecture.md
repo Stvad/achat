@@ -16,9 +16,10 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 
 ## The Worker
 
-`worker/` runs on Cloudflare beside the static files and handles only `/push/*`, `/_matrix/push/*` and `/claude/*`; everything else is served as a file, with the headers in `public/_headers`. It holds the push gateway, the notification delivery test (`docs/roadmap.md`), and Claude's part in the group chat.
+`worker/` runs on Cloudflare beside the static files and handles only `/push/*`, `/_matrix/push/*` and `/claude/*`; everything else is served as a file, with the headers in `public/_headers`. It holds the push gateway, the times of reminders, the notification delivery test (`docs/roadmap.md`), and Claude's part in the group chat.
 
 - `worker/webpush.ts` encrypts and signs pushes. It knows nothing about the test, and will carry real notifications.
+- `worker/reminders.ts` wakes devices when a reminder is due ([decision 11](decisions/0011-reminders.md)).
 - `worker/deliveryTest.ts` is the test, with its tables in `worker/migrations`. A random id made by the app stands for a device. Beside it are the name its owner typed, the browser's push address, and when pushes were sent and arrived.
 - `public/sw.js` shows notifications and reports arrivals. `src/features/pushTestDevice.ts` subscribes this device and checks at each start that it still is.
 - `worker/claude/` takes requests from the group chat, has them worked on, and merges them ([asking-claude.md](asking-claude.md)).
@@ -89,6 +90,16 @@ The engine reads each room's whole history in the background, for its search ind
 
 A browser gives an app one subscription, so everything that sends notifications shares it through `src/features/pushSubscription.ts`. When the push service reports a subscription dead, the gateway tells the homeserver to forget it, and the app notices at its next start and gets a new one.
 
+### Reminders
+
+A reminder is an entry in an encrypted list in the account's data (`src/chat/reminders.ts`). A device with notifications on also asks our Worker to wake it (`src/features/reminderPush.ts`, `worker/reminders.ts`). [Decision 11](decisions/0011-reminders.md) has the reasons.
+
+| | Learns |
+|---|---|
+| Homeserver | That there is such a list, about how long it is, and when it changes |
+| Our Worker | The device's push address, a random id and when it's due, all stored until it's sent or cancelled. That two devices share an id |
+| Google, Apple or Mozilla | The same as for a message |
+
 ## Searching messages
 
 The engine keeps an index of message text on the device, because no server can search encrypted messages.
@@ -110,7 +121,7 @@ The engine keeps an index of message text on the device, because no server can s
 - **Files** are never shown with a sender-chosen type that can run script (`safeMimeType`).
 - **The recovery key** is held in memory only while an unlock runs.
 - **One tab at a time** (`src/engine/soleTab.ts`). Refresh tokens work once, so two running clients would sign the device out, and both would write to one encryption store. A tab asks the one that has the engine to hand over, and takes its place unasked only if it's silent for 7 seconds, or still hasn't handed over after 30. A frozen tab is silent, and so is one with an open `confirm`, whose worker goes on. So the workers have a lock of their own: a new engine ends the one before, whatever its page is doing.
-- **The push Worker** sends only to the push services of Google, Apple and Mozilla (`parseTarget`), so it can't be used to make requests elsewhere. The delivery test takes changes only from achat's own pages. Anyone may call the Matrix gateway, as the protocol requires, but without a device's subscription that does nothing.
+- **The push Worker** sends only to the push services of Google, Apple and Mozilla (`parseTarget`), so it can't be used to make requests elsewhere. The delivery test and reminders take changes only from achat's own pages. Anyone may call the Matrix gateway, as the protocol requires, but without a device's subscription that does nothing.
 - **Trust labels** sit in the shell's message row, outside the replaceable renderer, so a customization can't hide that a message wasn't encrypted or its sender can't be confirmed. Messages whose keys came from the server backup get only a small shield that explains itself when tapped, because that's true of all history on a new device. It matters because a dishonest homeserver could add keys to the backup and forge old messages.
 - **Erasing goes on until it's done** (`src/engine/device.ts`). A database can't be deleted while something has it open, such as an engine that is slow to end. achat then reloads itself and erases the rest before it starts an engine. A note in `localStorage` says so, from the moment someone signs out until all of it is gone. Only the tab that has the engine writes one, and each is different. A tab erases only while its own note is there, because one that was frozen meanwhile could otherwise erase a new login, or take away the note of a later erasing.
 - **A forced sign-out erases nothing by itself.** The device may hold the only copy of some keys, so the person chooses. Signing in again as the same person keeps them. The engine does throw away the login itself, so even a server's mistake means signing in again. The cost: signing a lost phone out remotely doesn't wipe it.

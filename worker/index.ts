@@ -1,6 +1,7 @@
 import {CHECK_UP, checkUp, isForClaude, pushed, webhook, type ClaudeEnv} from './claude/index'
 import {lost, received, sendPings, subscribe, unsubscribe, type Answer} from './deliveryTest'
 import {notify} from './matrixPush'
+import {cancelReminder, EVERY_MINUTE, forgetDevice, sendDueReminders, setReminder} from './reminders'
 import {vapidPublicKey} from './webpush'
 
 interface Env extends ClaudeEnv {
@@ -51,6 +52,9 @@ const answer = async (request: Request, env: Env, context: Context, {origin, pat
     case '/push/test/lost': return lost(env.DB, body, Date.now())
     case '/push/test/received': return received(env.DB, body, Date.now())
     case '/push/test/unsubscribe': return unsubscribe(env.DB, body, Date.now())
+    case '/push/reminders/set': return setReminder(env.DB, body, origin, Date.now())
+    case '/push/reminders/cancel': return cancelReminder(env.DB, body)
+    case '/push/reminders/forget': return forgetDevice(env.DB, body)
     default: return {status: 404}
   }
 }
@@ -66,5 +70,11 @@ export default {
     })
   },
 
-  scheduled: ({cron}: {cron: string}, env: Env): Promise<void> => (cron === CHECK_UP ? checkUp(env) : sendPings(env.DB, vapidKey(env))),
+  scheduled: ({cron}: {cron: string}, env: Env): Promise<void> => {
+    switch (cron) {
+      case CHECK_UP: return checkUp(env)
+      case EVERY_MINUTE: return sendDueReminders(env.DB, vapidKey(env))
+      default: return sendPings(env.DB, vapidKey(env))
+    }
+  },
 }

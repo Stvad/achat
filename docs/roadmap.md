@@ -49,6 +49,7 @@ The engine already does nearly all of this, so it's mostly interface. Done: edit
 - **Talking:** done, but not tried on real phones. Left out: mentioning everyone, skin tones for emoji, and a view for threads, whose messages show in the room, marked.
 - **Voice and media:** done, but not tried on real phones ([decision 6](decisions/0006-voice-and-media.md) says what to check). Left out: several photos as one message, and playing a video before all of it has arrived.
 - **Rooms and people:** done, except changing roles, banning, managing spaces, and choosing a picture for yourself.
+- **Reminders:** done, but not tried on real phones ([decision 11](decisions/0011-reminders.md) says what to check). They need the recovery key.
 - **Trust:** verifying a person or a device by comparing emoji, seeing your devices, setting up recovery.
 - **Voice transcription:** version 1 works on the device, in English ([decision 5](decisions/0005-voice-transcription.md)). The model's own demo runs on an iPhone; achat with it hasn't been tried on a phone.
 

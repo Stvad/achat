@@ -123,7 +123,8 @@ export const rememberRoomNames = async (rooms: readonly {id: string; name: strin
 export const clearReadNotifications = async (rooms: readonly {id: string; unread: number}[]): Promise<void> => {
   const unread = new Set(rooms.filter(room => room.unread > 0).map(room => room.id))
   const shown = await (await navigator.serviceWorker.getRegistration())?.getNotifications() ?? []
-  shown.filter(({tag}) => tag && !unread.has(tag)).forEach(notification => notification.close())
+  // Those for messages carry a room's id. Reminders (reminderPush.ts) stay until they're dealt with.
+  shown.filter(({tag}) => tag.startsWith('!') && !unread.has(tag)).forEach(notification => notification.close())
   await navigator.setAppBadge?.(rooms.reduce((total, room) => total + room.unread, 0))
 }
 

@@ -123,9 +123,9 @@ const run = async () => {
   const [url, fromHomeserver] = await Promise.all([startWorker(vapid), pushFromHomeserver(phone)])
   const post = (path, body, origin = url) =>
     fetch(`${url}/push/test/${path}`, {method: 'POST', headers: {origin, 'content-type': 'application/json'}, body: JSON.stringify(body)})
-  const cron = async () => {
+  const cron = async (schedule = '') => {
     const before = service.pushes.length
-    assert.equal(await (await fetch(`${url}/cdn-cgi/handler/scheduled`)).text(), 'ok')
+    assert.equal(await (await fetch(`${url}/cdn-cgi/handler/scheduled?cron=${encodeURIComponent(schedule)}`)).text(), 'ok')
     return service.pushes.slice(before)
   }
 
@@ -159,6 +159,17 @@ const run = async () => {
   const payload = await decrypt(push.body, phone)
   assert.deepEqual(Object.keys(JSON.parse(payload)), ['pingId', 'deviceId', 'sentAt'])
   step('the cron job sends a push the phone can decrypt')
+
+  const reminder = {id: crypto.randomUUID(), at: Date.now() - 1000}
+  const remind = await fetch(`${url}/push/reminders/set`, {method: 'POST', headers: {origin: url, 'content-type': 'application/json'},
+    body: JSON.stringify({...reminder, subscription: enrolment.subscription})})
+  assert.equal(remind.status, 204)
+  sql(`UPDATE reminders SET endpoint = '${service.url}/push'`)
+  const [reminderPush] = await cron('* * * * *')
+  const reminderPayload = await decrypt(reminderPush.body, phone)
+  assert.deepEqual(JSON.parse(reminderPayload), {type: 'reminder', id: reminder.id})
+  assert.equal((await cron('* * * * *')).length, 0)
+  step('a reminder wakes the phone once, without saying what about')
 
   const browser = await chromium.launch({channel: 'chromium'})
   cleanups.push(() => browser.close())
@@ -215,6 +226,14 @@ const run = async () => {
   assert.deepEqual(await nextShown('the message notification'), {title: 'Dinner plans', body: 'New message'})
   await page.goto(url)
   step('a message is announced under the room’s name, which only the phone knows')
+
+  await page.evaluate(async ([id, roomId]) => {
+    const notes = await caches.open('achat-reminders-v1')
+    await notes.put('/reminders', new Response(JSON.stringify({[id]: {roomId, eventId: '$e', roomName: 'Dinner plans'}})))
+  }, [reminder.id, fromHomeserver.roomId])
+  await deliver(reminderPayload)
+  assert.deepEqual(await nextShown('the reminder'), {title: 'Dinner plans', body: 'Reminder about a message'})
+  step('a reminder is shown under the room’s name')
 
   const [second] = await cron()
   await context.setOffline(true)

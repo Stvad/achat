@@ -78,6 +78,17 @@ export interface Quote {
   trustIssue: TrustIssue | null
 }
 
+/** A message to come back to. Each message has at most one. */
+export interface Reminder {
+  /** Random, and the same on all of this person's devices. */
+  id: string
+  roomId: string
+  /** The server's id of the message. */
+  eventId: string
+  /** When to bring it back. Stays after that, until it's removed. */
+  at: number
+}
+
 /** What someone wrote, on its way out. */
 export interface OutgoingText {
   /** May contain basic Markdown. */
@@ -260,6 +271,17 @@ export interface ChatApi {
     toggle(message: Message, key: string): Promise<void>
     /** The ones you use most, first. */
     frequent(): Promise<readonly string[]>
+  }
+  /** Messages to come back to, on all of this person's devices (src/chat/reminders.ts). */
+  reminders: {
+    /** Soonest first. Null while they can't be read, for example before the history is unlocked. */
+    list(): readonly Reminder[] | null
+    canRemind(message: Message): boolean
+    /** Replaces the one this message has. Rejects when it couldn't be saved. */
+    set(message: {roomId: string; eventId: string}, at: number): Promise<void>
+    remove(id: string): Promise<void>
+    /** Fetches what a reminder is about, as it is now. */
+    message(reminder: Reminder): Promise<Quote>
   }
   /** Changes to messages already sent (src/chat/changes.ts). */
   changes: {
