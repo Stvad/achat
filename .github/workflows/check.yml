@@ -4,7 +4,7 @@ name: Check
 on:
   pull_request:
   workflow_call: # before a deploy, so it isn't needed again for a push to main
-  workflow_dispatch: # for main while DEPLOY is off
+  workflow_dispatch: # for a merge before it's put on main (scripts/merge.mjs)
 
 permissions:
   contents: read

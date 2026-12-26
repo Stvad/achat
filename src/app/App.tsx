@@ -16,7 +16,7 @@ import {forgetShared} from '@/features/shareTarget/shared'
 import {forgetTranscriptions} from '@/features/transcription/useTranscription'
 import {startBackground} from './background'
 import {Boundary, Contributions} from './Boundary'
-import {AppProvider, useChatData} from './context'
+import {AppProvider, RoomProvider, useChatData} from './context'
 import {backgroundFacet, noticesFacet} from './extensionPoints'
 import {canStillDraw} from './drawing'
 import {forgetExtensions} from './extensions/approvals'
@@ -46,6 +46,12 @@ const BECOMES_OF_MESSAGES: Record<AfterSignOut, string> = {
   'not-uploaded': 'Some keys aren’t in your backup yet. Without them you can never read those messages again. Cancel, keep achat open with a connection for a while, and try again.',
   'only-here': 'Some keys may exist only here. Without them you can never read those messages again. To keep them, cancel, and open “Recovery” in Settings first.',
 }
+
+/** An installed achat has no address bar, so this may be the only way to start without extensions. */
+const Broken = () => (
+  <p className="error pad">Something in achat broke. <button className="chip" onClick={() => location.reload()}>Open it again</button>{' '}
+    {hasRunExtensions() && <a className="chip" href="/?safe">Without extensions</a>}</p>
+)
 
 /** For a question whether to erase this device, which has only one place for everybody's keys. */
 const alsoOthers = async (engine: Engine, own: SessionInfo): Promise<string> => {
@@ -124,6 +130,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
       <div className="shell" data-view={selected || own ? 'main' : 'list'}>
         <SyncNotice engine={engine} />
         <nav>
+          <Boundary fallback={<Broken />}>
           <div className="under-screen" inert={!!screen && !own}>
             <header className="bar"><h1>achat</h1><SettingsLink open={screen === SETTINGS} /></header>
             {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
@@ -133,10 +140,14 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
             <Rooms selected={selected} />
           </div>
           {screen && !own && <ScreenView key={screen} screen={screen} argument={argument} />}
+          </Boundary>
         </nav>
         <main>
-          {own ?? (selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomView roomId={selected} threadId={threadId} panel={panel} argument={argument} /></Boundary>
+          {/* For what breaks while the room below is being left. Its own boundary goes with it. */}
+          <Boundary fallback={<Broken />}>
+          {own ?? (selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomProvider value={selected}><RoomView roomId={selected} threadId={threadId} panel={panel} argument={argument} /></RoomProvider></Boundary>
             : <p className="quiet pad">Pick a room.</p>)}
+          </Boundary>
         </main>
       </div>
     </AppProvider>
