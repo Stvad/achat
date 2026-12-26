@@ -92,7 +92,7 @@ It asks for the room, the task and who may do what. The room's id is in Element,
 
 **Try it.** Write `@Claude` and something small.
 
-To turn it off, pause the scheduled task. To change who may approve, or to let your plain requests merge without a ✅: `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered.
+To turn it off, pause the scheduled task. To change who may approve, or to let your plain requests merge without a ✅: `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered. After moving Claude to another room that way, it can take up to an hour until it hears what's said there.
 
 ## Merging with a fingerprint
 

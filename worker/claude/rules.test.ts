@@ -36,7 +36,7 @@ it('keep nothing else from happening when the homeserver won’t change them', a
   vi.useFakeTimers({toFake: ['Date'], now: Date.now() + 60 * 60 * 1000})
   await world.checkUp()
   vi.useRealTimers()
-  expect(world.requested.some(isAboutRules)).toBe(true)
+  expect(console.error).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({message: expect.stringContaining('push rules: 403') as string}))
   expect(names()).toEqual([])
   expect(world.last().body).toContain('don’t know')
 })
