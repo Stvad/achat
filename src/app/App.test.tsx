@@ -221,10 +221,10 @@ describe('without Settings open', () => {
     shown = ['!a:x', '!b:x'].map(tag => ({tag, close: () => closed.push(tag)}))
     wantNotifications()
     await open()
-    await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Dinner","direct":false},"!b:x":{"name":"Work","direct":false}}'))
+    await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Dinner"},"!b:x":{"name":"Work"}}'))
     expect(closed).toEqual(['!b:x'])
     await changeRooms([{id: '!a:x', name: 'Supper', unread: 0}])
-    await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Supper","direct":false}}'))
+    await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Supper"}}'))
     expect(closed).toContain('!a:x')
   })
 

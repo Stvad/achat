@@ -56,6 +56,9 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.goBack()
   await page.getByRole('link', {name: 'New chat'}).waitFor()
   await page.getByRole('region', {name: 'New chat'}).waitFor({state: 'detached'})
+  // Which a notification goes by, to not repeat it (public/sw.js).
+  const {displayname} = await (await fetch(`${bob.baseUrl}/_matrix/client/v3/profile/${encodeURIComponent(bobId)}`)).json()
+  await page.locator('.room-name').getByText(displayname, {exact: true}).waitFor()
   step('a new direct chat is encrypted, and back leads to the list')
 
   const hearAgain = hold(gate, 'syncsHeld') // so achat doesn't know yet that he left
