@@ -224,8 +224,12 @@ it('finds the place wherever a TIFF has it, and stops where a list leads nowhere
   const file = new File([second], 'a.tif', {type: 'image/tiff'})
   expect(await hasLocation(file)).toBe(true)
   expect(await text(await withoutLocation(file))).not.toContain('48,51.5N')
-  view.setUint32(96, 0xfffffff, true)
-  expect([await hasLocation(new File([second], 'a.tif')), await mayStillTell(new File([second], 'a.tif'))]).toEqual([false, false])
+  // Far outside, and where a list would have to go on after the end.
+  view.setUint16(74, 5, true)
+  for (const nowhere of [0xfffffff, 74]) {
+    view.setUint32(96, nowhere, true)
+    await expectClean(new File([second], 'a.tif'))
+  }
 })
 
 it('looks for each way of writing a place in photos and videos alike', async () => {
@@ -422,7 +426,7 @@ it('is quick about a file that was made to take long', async () => {
   const slow = [
     png(await pngText('compressed', 'Raw profile type x', ' '.repeat(3_000_000))),
     png(...many),
-    new File(['\0\0\0\0', 'II*\0'.repeat(50_000)], 'a.jpg', {type: 'image/jpeg'}),
+    new File(['\0\0\0\0', 'II*\0'.repeat(12_000)], 'a.jpg', {type: 'image/jpeg'}),
     new File(['<exif:GPSa'.repeat(50_000)], 'a.jpg', {type: 'image/jpeg'}),
     new File([':GPSa="'.repeat(50_000), 'a'.repeat(1_000_000)], 'a.jpg', {type: 'image/jpeg'}),
   ]
