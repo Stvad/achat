@@ -32,14 +32,16 @@ export interface Reach {
   rooms: readonly string[] | null
 }
 
+const isFixed = ({fixed}: Fixed, kind: Kind) => fixed === true || (fixed === 'room' && kind === 'room')
+
 const about = ({contributions, changes}: Brought) => new Set([...contributions.map(({facet}) => facet.id), ...changes.map(({point}) => point.id)])
 
 /** Of two with the same id, the later one takes the place of the earlier, but never of one that's fixed. The place it asks
  *  for itself doesn't count, or it could go before what comes later. */
-const add = (all: readonly Contribution[], one: Contribution): readonly Contribution[] => {
+const add = (kind: Kind) => (all: readonly Contribution[], one: Contribution): readonly Contribution[] => {
   const at = all.findIndex(({value}) => value.id === one.value.id)
   if (at < 0) return [...all, {...one, precedence: undefined}]
-  if (all[at].value.fixed) {
+  if (isFixed(all[at].value, kind)) {
     one.tell?.(`“${one.value.id}” can’t be replaced.`)
     return all
   }
@@ -68,7 +70,7 @@ export const createLayers = (base: FacetRuntime) => {
       const wanted = guard.ask(() => how(handed), answer => answer, () => original) as Record<string, unknown> | null
       if (wanted === original) return original
       if (wanted === null) return null
-      const checked = point.check({...wanted, id: original.id, fixed: undefined}, guard, original) as Item
+      const checked = point.check({...wanted, id: original.id, fixed: original.fixed}, guard, original) as Item
       const same = Object.keys(checked).filter(part => part !== 'id' && wanted[part] === untouched[part])
       return {...checked, ...Object.fromEntries(same.map(part => [part, original[part]]))}
     } catch (error) {
@@ -83,9 +85,9 @@ export const createLayers = (base: FacetRuntime) => {
     if (!results.has(original)) results.set(original, make(change, original))
     return results.get(original) as Item | null
   }
-  const apply = (all: readonly Contribution[], change: Change) => {
+  const apply = (kind: Kind) => (all: readonly Contribution[], change: Change) => {
     const at = all.findIndex(({value}) => value.id === change.id)
-    if (at < 0 || all[at].value.fixed) {
+    if (at < 0 || isFixed(all[at].value, kind)) {
       change.tell(at < 0 ? `There’s no “${change.id}” that it could change.` : `“${change.id}” can’t be changed.`)
       return all
     }
@@ -100,8 +102,8 @@ export const createLayers = (base: FacetRuntime) => {
     return KINDS.reduce((before, kind) => {
       const those = here.filter(layer => layer.kind === kind)
       // All that they add first, so that one can change what another adds.
-      const added = those.flatMap(({contributions}) => contributions as readonly Contribution[]).filter(({facet}) => facet.id === facetId).reduce(add, before)
-      return those.flatMap(({changes}) => changes).filter(({point}) => point.id === facetId).reduce(apply, added)
+      const added = those.flatMap(({contributions}) => contributions as readonly Contribution[]).filter(({facet}) => facet.id === facetId).reduce(add(kind), before)
+      return those.flatMap(({changes}) => changes).filter(({point}) => point.id === facetId).reduce(apply(kind), added)
     }, all)
   }
 

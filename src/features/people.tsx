@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useState} from 'react'
 import {ActionSheet, type SheetAction} from '@/app/ActionSheet'
 import {useChat, useChatData, useFacet, useKept} from '@/app/context'
-import {panelsFacet, roomMenuFacet} from '@/app/extensionPoints'
+import {panelsFacet, roomMenuFacet, shortcutsFacet} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref, roomListHref} from '@/app/route'
 import type {ChatApi, NotifyMode, Person, RoomPerson, RoomSummary} from '@/chat/api'
@@ -178,6 +178,7 @@ const Invite = ({roomId}: {roomId: string}) => {
 }
 
 export const peopleFeature = [
+  shortcutsFacet.of({id: 'about', label: 'About the conversation', group: 'Getting around', where: 'conversation', keys: 'Mod+Shift+I', run: ({roomId, threadId, open}) => open(panelHref(roomId!, 'about', undefined, threadId))}),
   panelsFacet.of({id: 'about', title: 'About', aboutRoom: true, Component: About}),
   panelsFacet.of({id: 'invite', title: 'Add people', Component: Invite}),
   roomMenuFacet.of({id: 'leave', label: () => 'Leave', destructive: true, applies: room => !room.invited, run: leave}),

@@ -59,7 +59,7 @@ it('has a point that says who may use it for everything features contribute, wit
   for (const id of runtime.facetIds()) {
     for (const {value} of runtime.contributionsById(id)) {
       const item = {...value as {id: string}, fixed: undefined}
-      const checked = points.get(id)!.check(item, guard)
+      const checked = points.get(id)!.check(item, guard, value)
       expect(Object.keys({...checked, fixed: undefined}).sort(), `${id}/${item.id}`).toEqual(Object.keys(item).sort())
     }
   }
@@ -67,11 +67,11 @@ it('has a point that says who may use it for everything features contribute, wit
 
 it('takes a change to anything that features contribute, unless it’s fixed', () => {
   const layers = createLayers(resolveFacetRuntimeSync(features))
-  const all = Object.values(POINTS).flatMap(point => layers.read(point).map(({id, fixed}: {id: string; fixed?: true}) => ({point, id, fixed})))
+  const all = Object.values(POINTS).flatMap(point => layers.read(point).map(({id, fixed}: {id: string; fixed?: true | 'room'}) => ({point, id, fixed})))
   const problems: string[] = []
   layers.set('one', {kind: 'person', rooms: null}, {contributions: [], changes: all.map(({point, id}) => ({point, id, how: original => ({...original}), guard, tell: problem => problems.push(problem)}))})
   Object.values(POINTS).forEach(point => layers.read(point))
-  expect(problems.toSorted()).toEqual(all.flatMap(({id, fixed}) => (fixed ? [`“${id}” can’t be changed.`] : [])).toSorted())
+  expect(problems.toSorted()).toEqual(all.flatMap(({id, fixed}) => (fixed === true ? [`“${id}” can’t be changed.`] : [])).toSorted())
 })
 
 it('doesn’t let an extension take away the page where it’s switched off', () => {

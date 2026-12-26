@@ -25,7 +25,7 @@ const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup:
   const swiped = actions.findLast(action => action.swipeIcon)
   const swipe = useSwipe(swiped ? () => void swiped.run(message, {chat, compose: mode => composers.start(message.roomId, mode)}) : null)
   return (
-    <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}`} data-id={message.id} data-event={message.eventId ?? undefined} data-status={message.status} data-swipe-icon={swiped?.swipeIcon} {...swipe}>
+    <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}`} data-id={message.id} data-sender={message.mine ? 'You' : message.senderName} data-event={message.eventId ?? undefined} data-status={message.status} data-swipe-icon={swiped?.swipeIcon} {...swipe}>
       {startsGroup && !message.mine && <span className="sender">{message.senderName}</span>}
       <div className="bubble" data-menu={hasMenu || undefined} {...hold}>
         <Extras message={message} place="top" />

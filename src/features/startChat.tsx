@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useState} from 'react'
 import {useChat, useKept} from '@/app/context'
-import {roomListButtonsFacet, screensFacet} from '@/app/extensionPoints'
+import {roomListButtonsFacet, screensFacet, shortcutsFacet} from '@/app/extensionPoints'
 import {Picture} from '@/app/Picture'
 import {goInstead, messageHref, roomHref, roomListHref, screenHref} from '@/app/route'
 import type {Person, RoomAddress, RoomPreview} from '@/chat/api'
@@ -168,6 +168,7 @@ const StartButton = () => (
 
 export const startChatFeature = [
   roomListButtonsFacet.of({id: 'new', Component: StartButton}),
+  shortcutsFacet.of({id: 'new-chat', label: 'New chat', group: 'Getting around', keys: ['Mod+N', 'Mod+Shift+K'], always: true, run: ({open}) => open(screenHref('new'))}),
   screensFacet.of({id: 'new', title: 'New chat', Component: NewChat}),
   screensFacet.of({id: 'new-group', title: 'New group', Component: NewGroup}),
   screensFacet.of({id: 'join', title: 'Join', Component: Join}),

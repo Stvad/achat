@@ -85,7 +85,7 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
         queueMicrotask(() => { if (run.state.kind === 'on') become({kind: 'on', problems: [...problems]}) }) // React may be drawing
       }
       const guard = createGuard({
-        onlyIn: kind === 'room' ? rooms![0] : null, watched: watched(key), tell,
+        onlyIn: kind === 'room' ? rooms![0] : null, isOn: isWanted, watched: watched(key), tell,
         onSlow: () => end({kind: 'slow'}), onBroken: error => end({kind: 'broken', why: String(error)}),
       })
       layers.set(key, run.reach, bring(extension, kind, guard, tell, rooms))

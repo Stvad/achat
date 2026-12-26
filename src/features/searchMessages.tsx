@@ -1,7 +1,7 @@
 import {useEffect, useMemo, useState} from 'react'
 import {useChat, useChatData} from '@/app/context'
-import {panelsFacet, searchSectionsFacet} from '@/app/extensionPoints'
-import {messageHref} from '@/app/route'
+import {panelsFacet, searchSectionsFacet, shortcutsFacet} from '@/app/extensionPoints'
+import {messageHref, panelHref, readRoute} from '@/app/route'
 import type {ChatApi, FoundMessage, SearchPage, SearchReach} from '@/chat/api'
 import {markMatches} from './searchHighlight'
 import {useAttempt} from './useAttempt'
@@ -116,5 +116,10 @@ const SearchRoom = ({roomId}: {roomId: string}) => {
 
 export const searchMessagesFeature = [
   searchSectionsFacet.of({id: 'messages', Component: Results}),
+  shortcutsFacet.of({
+    id: 'search-room', label: 'Search in the conversation. Again: the browser’s own search', group: 'Reading', where: 'conversation', keys: 'Mod+F',
+    applies: () => readRoute(location.hash).panel !== 'search',
+    run: ({roomId, threadId, open}) => open(panelHref(roomId!, 'search', undefined, threadId)),
+  }),
   panelsFacet.of({id: 'search', title: 'Search', fromAbout: true, Component: SearchRoom}),
 ]

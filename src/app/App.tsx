@@ -33,6 +33,8 @@ import {Settings, SettingsLink} from './Settings'
 import {SignIn, type PasswordSignIn} from './SignIn'
 import {useStill} from './still'
 import {mayInterrupt, stayOpen} from './stayOpen'
+import {Shortcuts} from './shortcuts'
+import {shellShortcuts} from './shortcuts/shell'
 import {SyncNotice} from './SyncNotice'
 import {useUpdateReady} from './updates'
 
@@ -52,7 +54,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const updateReady = useStill(useUpdateReady())
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
   const me = useMemo(() => ({engine, session}), [engine, session])
-  const runtime = useMemo(() => resolveAppRuntimeSync(features, {overrides: new Map()}), [])
+  const runtime = useMemo(() => resolveAppRuntimeSync([features, shellShortcuts], {overrides: new Map()}), [])
   const extensions = useMemo(() => createExtensions({runtime, userId: session.user_id}), [runtime, session])
   useEffect(() => extensions.dispose, [extensions])
   useEffect(() => {
@@ -96,6 +98,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
           </Boundary>
         </main>
       </div>
+      <Boundary fallback={null}><Shortcuts /></Boundary>
     </AppProvider>
   )
 }

@@ -1,6 +1,6 @@
 import {lazy, Suspense, useState} from 'react'
 import {useChat} from '@/app/context'
-import {backgroundFacet, messageExtrasFacet, messageMenuTopFacet} from '@/app/extensionPoints'
+import {backgroundFacet, messageExtrasFacet, messageMenuTopFacet, shortcutsFacet} from '@/app/extensionPoints'
 import {useHold} from '@/app/gestures'
 import {Sheet} from '@/app/Sheet'
 import type {ChatApi, Message, Reaction} from '@/chat/api'
@@ -51,6 +51,18 @@ const Reactions = ({message}: {message: Message}) => {
   )
 }
 
+/** Taking a reaction back needs the form it was sent in. */
+const asSent = (message: Message, key: string) => message.reactions.find(reaction => reaction.mine && bare(reaction.key) === bare(key))?.key ?? key
+
+const AllEmoji = ({message, chat, byKeyboard, close}: {message: Message; chat: ChatApi; byKeyboard?: boolean; close: () => void}) => (
+  <Suspense fallback={<p className="quiet pad">Loading…</p>}>
+    <EmojiPicker byKeyboard={byKeyboard} frequent={chat.reactions.frequent} onPick={key => {
+      toggle(chat, message, asSent(message, key))
+      close()
+    }} />
+  </Suspense>
+)
+
 const QuickReactions = ({message, close}: {message: Message; close: () => void}) => {
   const chat = useChat()
   const [all, setAll] = useState(false)
@@ -62,7 +74,7 @@ const QuickReactions = ({message, close}: {message: Message; close: () => void})
   }
   // Taking a reaction back needs the form it was sent in.
   const mine = new Map(message.reactions.filter(reaction => reaction.mine).map(({key}) => [bare(key), key]))
-  if (all) return <Suspense fallback={<p className="quiet pad">Loading…</p>}><EmojiPicker frequent={chat.reactions.frequent} onPick={pick} /></Suspense>
+  if (all) return <AllEmoji message={message} chat={chat} close={close} />
   return (
     <>
       <div className="quick-reactions">
@@ -75,6 +87,13 @@ const QuickReactions = ({message, close}: {message: Message; close: () => void})
 }
 
 export const reactionsFeature = [
+  shortcutsFacet.of({
+    id: 'react', label: 'React', group: 'On a message', where: 'message', keys: 'r', applies: ({message, chat}) => chat.reactions.canReact(message!),
+    run: ({message, chat, show}) => show({
+      label: 'React',
+      Component: ({close}) => <AllEmoji byKeyboard message={message!} chat={chat} close={close} />,
+    }),
+  }),
   backgroundFacet.of({id: 'load-emoji', start: loadEarly}),
   messageExtrasFacet.of({id: 'reactions', place: 'below', Component: Reactions}),
   messageMenuTopFacet.of({id: 'quick-reactions', applies: (message, chat) => chat.reactions.canReact(message), Component: QuickReactions}),

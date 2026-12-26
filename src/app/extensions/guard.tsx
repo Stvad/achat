@@ -28,8 +28,10 @@ const withChat = (given: readonly unknown[], change: (chat: ChatApi) => ChatApi 
  * `watched` runs its code with a note of it, in case it never comes back. That covers what achat calls, the
  * components that it hands over, and their effects, but not what those start by themselves, such as a timer.
  */
-export const createGuard = ({onlyIn, watched, tell, onSlow, onBroken}: {
+export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, onBroken}: {
   onlyIn: string | null
+  /** Once it's off, what it started can go on, but it can't send any more. */
+  isOn?: () => boolean
   watched: <Answer>(act: () => Answer) => Answer
   /** Says what it did that has no effect, for the person and the author. */
   tell: (problem: string) => void
@@ -48,6 +50,10 @@ export const createGuard = ({onlyIn, watched, tell, onSlow, onBroken}: {
   let isAsked = false
   /** How many things that the person asked for are still going on. */
   let acting = 0
+  /** What it sent because of that. The person should hear when it fails, also if the extension doesn't wait for it. */
+  let sending: Promise<unknown>[] = []
+  /** What it was called with, by what it really got. */
+  const wholes = new WeakMap<object, unknown>()
   const limitedChats = new WeakMap<object, object>()
   /** Lets it send only while something goes on that the person asked for. The browser's own idea of that
    *  (`userActivation`) lasts for seconds after any tap, wherever it was. */
@@ -55,8 +61,14 @@ export const createGuard = ({onlyIn, watched, tell, onSlow, onBroken}: {
     const only = onlyIn === null ? chat : onlyRoom(chat, onlyIn)
     const known = limitedChats.get(only) as RoomChat | undefined
     if (known) return known
-    const limited = onlyByTap(only, () => {
-      if (acting > 0) return
+    const limited = onlyByTap(only, send => {
+      if (!isOn()) throw new ExtensionError('This extension is off.')
+      if (acting > 0) {
+        const sent = send()
+        sending.push(sent)
+        sent.catch(() => {}) // or the browser would complain, too
+        return sent
+      }
       tell('It tried to send something by itself. That works only when you tap or press something.')
       throw new ExtensionError('An extension can send only in what an action or an event such as onClick runs, or before the promise that returns is done.')
     })
@@ -83,13 +95,13 @@ export const createGuard = ({onlyIn, watched, tell, onSlow, onBroken}: {
     }
   }
   const guard: Guard = {
-    limit: given => {
-      const theirs = withChat(given, byTap)
-      return theirs.map(each => {
-        const {compose} = (each ?? {}) as {compose?: unknown}
-        return typeof compose === 'function' ? {...each as object, compose: (mode: unknown) => compose(composerMode(mode, guard)) as unknown} : each
-      })
-    },
+    onlyIn,
+    limit: (given, more = each => each) => withChat(given, byTap).map((each, i) => {
+      const {compose} = (each ?? {}) as {compose?: unknown}
+      const theirs = more(typeof compose === 'function' ? {...each as object, compose: (mode: unknown) => compose(composerMode(mode, guard)) as unknown} : each)
+      if (typeof theirs === 'object' && theirs !== null && theirs !== given[i]) wholes.set(theirs, given[i])
+      return theirs
+    }),
     ask: (act, check, otherwise) => {
       if (slow >= SLOW_TIMES) return otherwise()
       const wasAsked = isAsked
@@ -104,9 +116,15 @@ export const createGuard = ({onlyIn, watched, tell, onSlow, onBroken}: {
       }
     },
     act: async (act, byPerson) => {
-      if (byPerson) acting++
+      const sent: Promise<unknown>[] = []
+      if (byPerson) {
+        acting++
+        sending = sent
+      }
       try {
-        return await run(act)
+        const done = await run(act)
+        await Promise.all(sent)
+        return done
       } catch (error) {
         console.warn('An extension couldn’t do that', error)
         throw new ExtensionError(`That comes from an extension, and it didn’t work. It says: “${reasonOf(error)}”`, {cause: error})
@@ -122,7 +140,7 @@ export const createGuard = ({onlyIn, watched, tell, onSlow, onBroken}: {
     },
     hand: original => Object.fromEntries(Object.entries(original).map(([part, value]) => {
       const isAct = typeof value === 'function' && !/^[A-Z]/.test(part)
-      return [part, isAct ? (...given: unknown[]) => (value as (...given: unknown[]) => unknown)(...withChat(given, wholeOf)) : value]
+      return [part, isAct ? (...given: unknown[]) => (value as (...given: unknown[]) => unknown)(...withChat(given.map(each => wholes.get(each as object) ?? each), wholeOf)) : value]
     })) as typeof original,
   }
   return {
@@ -130,6 +148,7 @@ export const createGuard = ({onlyIn, watched, tell, onSlow, onBroken}: {
     isAsked: () => isAsked,
     handle: act => {
       acting++
+      sending = []
       let goesOn = false
       try {
         const doing = run(act)
