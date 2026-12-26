@@ -8,23 +8,30 @@ const GREETINGS = 'hey|hi|hello|ok|okay|at'
 const LIKE_AT = ['add', 'but']
 
 const START = new RegExp(String.raw`^(?:(${GREETINGS}|${LIKE_AT.join('|')})[,.!]?\s+)?([\p{L}\p{N}]+)(?=[\s,.:;!?])`, 'iu')
-/** The model puts a comma after a name that's being called, and none in “Claude said”. */
-const PAUSE = /^[,.:;!?]\s+(?!(?:who|which|and|or)\b)(?=\S)/i
 const POLITE = String.raw`please|(?:can|could|would|will) you`
-/** Without a comma, only words that can't go on after “Claude” when somebody talks about it: “Claude makes”, not “Claude make”. So not “put” or “let”. */
-const REQUEST = new RegExp(String.raw`^[,.:;!?]?\s+(?:${POLITE}|i|i['’]\w+|we|let['’]?s|make|add|show|change|fix|move|remove|turn|build|try|tell|give|find|write|help|stop)\b(?!['’])`, 'i')
-const POLITE_REQUEST = new RegExp(String.raw`^\s+(?:${POLITE})\b`, 'i')
+const begins = (words: string) => new RegExp(String.raw`^\s+(?:${words})\b(?!['’])`, 'i')
+const isPolite = begins(POLITE)
+/** Words that can't go on after “Claude” when somebody talks about it: “Claude makes”, not “Claude make”. So
+ *  not “put”, which is also the past, or “fix”, which is also a thing. */
+const isRequest = begins(String.raw`${POLITE}|i|i['’]\w+|we|let['’]?s|make|add|show|remove|turn|try|tell|give|find|write|stop`)
+/** The model puts a comma after a name that's called, and none in “Claude said”. */
+const PAUSE = /^[,.:;!?]\s+(?!(?:who|which|and|or)\b)(?=\S)/i
+
+/** Whether the word after the greeting is Claude being called, by what follows it. In doubt it isn't: then
+ *  an answer with “@Claude” still does it, but a session that nobody wanted has begun. */
+const isCalled = (greeting: string, name: string, rest: string): boolean => {
+  if (name !== NAME) return !!greeting && !LIKE_AT.includes(greeting) && LIKE_IT.has(name) && (PAUSE.test(rest) || isPolite.test(rest))
+  if (LIKE_AT.includes(greeting)) return isRequest.test(rest.replace(/^[,.:;!?]/, ''))
+  if (greeting) return PAUSE.test(rest) || isRequest.test(rest)
+  return (rest.startsWith(',') && PAUSE.test(rest)) || isPolite.test(rest)
+}
 
 /** The words with “@Claude” where somebody called it at the very start, or null if they didn't. */
 export const withName = (heard: string): string | null => {
   const [start, greeting = '', name] = START.exec(heard) ?? []
   if (!start) return null
   const rest = heard.slice(start.length)
-  const isName = name.toLowerCase() === NAME
-  const isCalled = LIKE_AT.includes(greeting.toLowerCase()) ? isName && REQUEST.test(rest)
-    : isName ? PAUSE.test(rest) || REQUEST.test(rest)
-    : !!greeting && LIKE_IT.has(name.toLowerCase()) && (PAUSE.test(rest) || POLITE_REQUEST.test(rest))
-  return isCalled ? `@Claude${rest}` : null
+  return isCalled(greeting.toLowerCase(), name.toLowerCase(), rest) ? `@Claude${rest}` : null
 }
 
 /** What to add to your voice message. If you called Claude and its account is in the room, that becomes a

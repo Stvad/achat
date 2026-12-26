@@ -37,6 +37,7 @@ it.each([
 it.each([
   ['Hey, Claude, make the dates bold.', '@Claude, make the dates bold.'],
   ['OK. Claude, make the dates bold.', '@Claude, make the dates bold.'],
+  ['Hey Claude? Make the dates bold.', '@Claude? Make the dates bold.'],
   ['Hey Claud, make the dates bold.', '@Claude, make the dates bold.'],
   ['Hey clot, make the dates bold.', '@Claude, make the dates bold.'],
   ['hey claude let’s make it blue', '@Claude let’s make it blue'],
@@ -44,7 +45,8 @@ it.each([
 
 it.each([
   '', 'Claude', 'Hey Claude.', // nothing is asked
-  'Claude, who made this, is asleep.', 'Claude can do that.', 'Claude put the button back.', 'Claude let us down.', 'Okay Claude fixed it.', 'Hey Claude, and Ann.',
+  'Claude, who made this, is asleep.', 'Claude can do that.', 'Claude? No idea.', 'Claude. That’s who built it.', 'Claude I think is right.', 'Claude build is broken.', 'Okay Claude fix is live.', 'Claude help was great.',
+  'Claude put the button back.', 'Claude let us down.', 'Okay Claude fixed it.', 'Hey Claude, and Ann.',
   'Okay cloud build is broken.', 'Cloud, make the dates bold.', 'Cloud can you hear me?', 'Hey cloudy, make it stop.',
   'Add Claude to the room.', 'Add Claude, Bob and Ann to the room.', 'Claude.ai is down.', 'Claude-based apps are slow.', 'Hey Claudette, make it blue.', 'Hey Claudé, make it blue.',
   'So, hey Claude, make it blue.', 'Hey Ann, Claude, make it blue.', '@Claude, make it blue.',
