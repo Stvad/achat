@@ -1,7 +1,8 @@
 // What every part of this needs at hand, and how Claude talks in the room.
 import type {Builder} from './builder'
+import type {Deployer} from './deployer'
 import type {GitHub} from './github'
-import type {Fields, Matrix} from './matrix'
+import {fields, type Fields, type Matrix, type MatrixEvent} from './matrix'
 import type {Run, Runs} from './runs'
 import type {Settings} from './settings'
 
@@ -10,6 +11,8 @@ export interface Desk {
   matrix: Matrix
   github: GitHub
   builder: Builder
+  /** Null while deploying is done by hand. */
+  deployer: Deployer | null
   runs: Runs
   now: number
 }
@@ -17,6 +20,12 @@ export interface Desk {
 export const inThread = (thread: string) => ({
   'm.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}},
 })
+
+/** The first message of the thread that a message is in, or itself. */
+export const threadOf = ({id, content}: MatrixEvent): string => {
+  const {rel_type: relation, event_id: root} = fields(content['m.relates_to'])
+  return relation === 'm.thread' && typeof root === 'string' ? root : id
+}
 
 /** Says something in a thread. `txn` names the occasion, so doing it again after a failure or a
  *  repeated call doesn't say it twice. */

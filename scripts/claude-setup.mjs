@@ -3,9 +3,8 @@
 // what it needs. It asks for everything here and keeps it only in the file it writes.
 import {randomBytes} from 'node:crypto'
 import {writeFileSync} from 'node:fs'
-import {createInterface} from 'node:readline/promises'
-import {Writable} from 'node:stream'
 import {APP_ID, parseSettings} from '../worker/claude/settings.ts'
+import {openPrompts, readIds} from './prompts.mjs'
 
 const FILE = '.claude-secrets.json'
 
@@ -18,9 +17,9 @@ export const client = (homeserver, token) => async (method, path, body) => {
 }
 
 /** Signs Claude in as a device of its own. The token lasts until that device is signed out. */
-export const signIn = async (homeserver, user, password) => {
+export const signIn = async (homeserver, user, password, device = 'achat Worker') => {
   const {access_token: token, user_id: claude} = await client(homeserver)('POST', 'login', {
-    type: 'm.login.password', identifier: {type: 'm.id.user', user}, password, initial_device_display_name: 'achat Worker',
+    type: 'm.login.password', identifier: {type: 'm.id.user', user}, password, initial_device_display_name: device,
   })
   return {token, claude}
 }
@@ -50,28 +49,15 @@ export const connect = async ({homeserver, token, claude, room, app}) => {
 }
 
 const main = async () => {
-  let hidden = false
-  const output = new Writable({write: (chunk, _encoding, done) => { if (!hidden) process.stdout.write(chunk); done() }})
-  const terminal = createInterface({input: process.stdin, output, terminal: true})
-  const ask = async (question, fallback = '') => (await terminal.question(`${question}${fallback && ` [${fallback}]`}: `)).trim() || fallback
-  const askSecret = async question => {
-    process.stdout.write(`${question} (not shown): `)
-    hidden = true
-    const answer = (await terminal.question('')).trim()
-    hidden = false
-    process.stdout.write('\n')
-    return answer
-  }
-  const ids = text => text.split(/[\s,]+/).filter(Boolean)
-
+  const {ask, askSecret, close} = openPrompts()
   const app = await ask('Address of achat', 'https://achat.vlad-ccc.workers.dev')
   const homeserver = await ask('Homeserver', 'https://matrix-client.matrix.org')
   const {token, claude} = await signIn(homeserver, await ask('Claude’s Matrix username'), await askSecret('Claude’s password'))
   const room = await connect({homeserver, token, claude, app, room: await ask('Room id, which starts with !')})
   console.log('Claude is in the room, and the homeserver knows where to push.')
   const owner = await ask('Your own Matrix id')
-  const admins = ids(await ask('Other people who may approve, if any'))
-  const friends = ids(await ask('Friends who may ask later, if any'))
+  const admins = readIds(await ask('Other people who may approve, if any'))
+  const friends = readIds(await ask('Friends who may ask later, if any'))
   const settings = JSON.stringify({homeserver, room, claude, owner, admins, friends, dailyLimit: Number(await ask('Requests a day for each person', '10'))})
   parseSettings(settings) // to hear about a mistake now, not from a silent Worker
   const secrets = {
@@ -82,7 +68,7 @@ const main = async () => {
     GITHUB_TOKEN: await askSecret('GitHub token'),
     GITHUB_WEBHOOK_SECRET: randomBytes(32).toString('hex'),
   }
-  terminal.close()
+  close()
   writeFileSync(FILE, JSON.stringify(secrets, null, 2), {mode: 0o600})
   console.log(`
 Everything is in ${FILE}, which git ignores. Now:
