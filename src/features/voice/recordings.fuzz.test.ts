@@ -1,11 +1,10 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import type {ChatApi, OutgoingAttachment} from '@/chat/api'
-import type {Drafts} from '@/chat/drafts'
-import {emptyStorage, failNowAndThen, loadDrafts, turn} from '@/chat/storage.testing'
+import {emptyStorage, failNowAndThen, loadDrafts, turn, watchFiles} from '@/chat/storage.testing'
 import {createThreads} from '@/chat/threads'
 import {placeOf} from '@/chat/timeline'
-import {createAnswers, fuzz, mostly} from '@/fuzz.testing'
+import {createAnswers, createCatcher, fuzz, mostly} from '@/fuzz.testing'
 import {readPages, webmBlock, webmHead} from './oggOpus.testing'
 import {createRecorder, type Capture, type Microphone, type Recorder, type Recording} from './recorder'
 
@@ -56,23 +55,12 @@ fuzz('sends a recording, throws it away when asked, or still has it, however oft
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     failNowAndThen(fails)
     try {
+      const {expecting, rethrow} = createCatcher()
       const all: Recorded[] = []
 
-      let page = 0
+      let pages = 0
       const open = async (slowly = false) => {
         const createDrafts = await loadDrafts()
-        const mine = ++page
-        const isOpen = () => page === mine
-        const {later, answer, answerAll} = createAnswers()
-        /** Each look at the device waits twice: before it, and with what it found. */
-        const looks: (() => void)[] = []
-        const slow = () => new Promise<void>(resolve => (slowly ? looks.push(resolve) : resolve()))
-        const pending = new Set<Promise<unknown>>()
-        const until = <T,>(work: Promise<T>) => {
-          pending.add(work)
-          void work.finally(() => pending.delete(work)).catch(() => {})
-          return work
-        }
         // From here on the page before can't write any more.
         for (const one of all) {
           one.shown = false
@@ -85,40 +73,33 @@ fuzz('sends a recording, throws it away when asked, or still has it, however oft
           one.safe = new Set(one.written)
         }
         vi.clearAllTimers()
-        vi.setSystemTime(page * 1_000_000)
-        const real = createDrafts('@me:x')
+        vi.setSystemTime(++pages * 1_000_000)
         const byId = new Map<number, Recorded>()
+        const device = watchFiles(createDrafts('@me:x'), slowly, {
+          kept: (id, piece) => { byId.get(id)?.written.add(piece) },
+          dropping: id => { if (byId.has(id)) byId.get(id)!.forgetting = 'asked' },
+          dropped: id => { if (byId.has(id)) byId.get(id)!.forgetting = 'done' },
+        })
+        const {drafts} = device
+        const {newId} = drafts.files
         let started: {place: string; recorded?: Recorded} | null = null
-        const drafts: Drafts = {...real, files: {
-          ...real.files,
-          newId: () => {
-            const id = real.files.newId()
-            const recorded: Recorded = {no: all.length, place: started!.place, sound: [], safe: null, written: new Set(), is: 'here', shown: false, forgetting: 'no'}
-            all.push(recorded)
-            byId.set(id, recorded)
-            started!.recorded = recorded
-            return id
-          },
-          all: part => until((async () => {
-            await slow()
-            const found = await real.files.all(part)
-            await slow()
-            return found
-          })()),
-          keep: (part, place, id, value, piece = 0) => until(real.files.keep(part, place, id, value, piece).then(() => void (isOpen() && byId.get(id)?.written.add(piece)))),
-          drop: (part, place, id) => {
-            const recorded = byId.get(id) ?? shownAs.get(id)
-            if (recorded) recorded.forgetting = 'asked'
-            return until(real.files.drop(part, place, id).then(() => { if (isOpen() && recorded) recorded.forgetting = 'done' }))
-          },
-        }}
-        const shownAs = new Map<number, Recorded>()
+        drafts.files.newId = () => {
+          const recorded: Recorded = {no: all.length, place: started!.place, sound: [], safe: null, written: new Set(), is: 'here', shown: false, forgetting: 'no'}
+          all.push(recorded)
+          started!.recorded = recorded
+          const id = newId()
+          byId.set(id, recorded)
+          return id
+        }
+        const {later, answer, answerAll} = createAnswers()
 
         const send = async (room: string, {file, threadId}: OutgoingAttachment) => {
           const {no, sound} = read(file, await file.arrayBuffer())
           const recorded = all[no]
-          expect({is: recorded.is, place: recorded.place}, 'only what somebody sent, and to there').toEqual({is: 'asked', place: placeOf(room, threadId ?? null)})
-          if (!recorded.safe) expect(sound).toEqual(recorded.sound)
+          expecting(() => {
+            expect({is: recorded.is, place: recorded.place}, 'only what somebody sent, and to there').toEqual({is: 'asked', place: placeOf(room, threadId ?? null)})
+            if (!recorded.safe) expect(sound).toEqual(recorded.sound)
+          })
           try {
             await later(() => {})
             recorded.is = 'sent'
@@ -127,7 +108,7 @@ fuzz('sends a recording, throws it away when asked, or still has it, however oft
             throw error
           }
         }
-        const microphones: {on: boolean; place: string; recorded?: Recorded; give(empty: boolean): void; end(): void}[] = []
+        const microphones: {on: boolean; place: string; recorded?: Recorded; give(hasSound: boolean): void; end(): void}[] = []
         const capture = (): Promise<Capture> => {
           const {name: place} = PLACES.find(one => recorderAt(one).of(one.room).phase === 'asking')!
           return later(() => {
@@ -135,18 +116,20 @@ fuzz('sends a recording, throws it away when asked, or still has it, however oft
             const chunks: Uint8Array<ArrayBuffer>[] = []
             const microphone = {
               on: true, place, end: () => ended(), recorded: undefined as Recorded | undefined,
-              give: (empty: boolean) => {
+              /** What it starts with is in the first piece, so that one is never empty. */
+              give: (hasSound: boolean) => {
                 const piece = pieces++
-                const bytes = Uint8Array.from(empty ? [] : [...(chunks.some(({length}) => length) ? [] : webmHead), ...webmBlock([SOUND, microphone.recorded?.no ?? 255, piece])])
+                const sound = hasSound || !piece
+                const bytes = Uint8Array.from([...(piece ? [] : webmHead), ...(sound ? webmBlock([SOUND, microphone.recorded?.no ?? 255, piece]) : [])])
                 chunks.push(bytes)
-                if (!empty) microphone.recorded?.sound.push(piece)
+                if (sound) microphone.recorded?.sound.push(piece)
                 hear({arrayBuffer: () => later(() => bytes.buffer).catch(() => bytes.buffer)} as Blob)
               },
             }
             microphones.push(microphone)
             started = microphone
             const off = () => { microphone.on = false }
-            const last = () => later(() => microphone.give(false))
+            const last = () => later(() => microphone.give(true))
             return {
               level: () => 0.5,
               stop: () => { off(); return last().then(() => new Blob(chunks)) },
@@ -176,7 +159,7 @@ fuzz('sends a recording, throws it away when asked, or still has it, however oft
           const recorded = all[no]
           expect({is: recorded.is, place: recorded.place}, 'nothing that was sent or thrown away comes back').toEqual({is: 'here', place: place.name})
           recorded.shown = true
-          shownAs.set(state.recorded.kept, recorded)
+          byId.set(state.recorded.kept, recorded)
           if (!recorded.safe) expect(sound).toEqual(recorded.sound)
           else {
             expect(sound, 'in order').toEqual(recorded.sound.filter(piece => sound.includes(piece)))
@@ -187,6 +170,7 @@ fuzz('sends a recording, throws it away when asked, or still has it, however oft
           return recorded
         }
         const check = async () => {
+          rethrow()
           const on = microphones.filter(microphone => microphone.on).map(({place}) => place)
           expect(on).toEqual(PLACES.filter(place => stateOf(place).phase === 'recording').map(({name}) => name))
           expect(on.length).toBeLessThanOrEqual(1)
@@ -195,11 +179,11 @@ fuzz('sends a recording, throws it away when asked, or still has it, however oft
         }
         const act = async ({act, pick, ok}: {act: string; pick: number; ok: boolean}) => {
           if (act === 'answer') answer(pick, ok)
-          else if (act === 'look') looks.splice(0).forEach(go => go())
+          else if (act === 'look') device.look()
           else if (act === 'wait') for (let i = 0; i < pick; i++) await turn()
           else if (act === 'piece' || act === 'interrupt') {
             vi.advanceTimersByTime(100)
-            microphones.filter(microphone => microphone.on).forEach(microphone => (act === 'piece' ? microphone.give(!ok) : microphone.end()))
+            microphones.filter(microphone => microphone.on).forEach(microphone => (act === 'piece' ? microphone.give(ok) : microphone.end()))
           } else {
             const possible = PLACES.filter(place => POSSIBLE[act].includes(stateOf(place).phase))
             const place = possible[pick % possible.length]
@@ -214,19 +198,23 @@ fuzz('sends a recording, throws it away when asked, or still has it, however oft
           await check()
         }
         const settle = async () => {
-          for (let quiet = 0; quiet < 3; quiet = pending.size ? 0 : quiet + 1) {
-            looks.splice(0).forEach(go => go())
+          for (let quiet = 0; quiet < 3; quiet = device.isBusy() ? 0 : quiet + 1) {
+            device.look()
             await answerAll(turn)
             await turn()
           }
           await check()
         }
-        return {act, settle, look: () => PLACES.forEach(recorderAt), stateOf, isEmpty: async () => !(await real.files.all('recording')).length && !real.files.places().size}
+        return {act, settle, close: device.close, look: () => PLACES.forEach(recorderAt), stateOf, isEmpty: async () => !(await createDrafts('@me:x').files.all('recording')).length && !drafts.files.places().size}
       }
 
       let achat = await open(fails[0])
+      const reopen = async (slowly = false) => {
+        achat.close()
+        achat = await open(slowly)
+      }
       for (const each of steps) {
-        if (each.act === 'close') achat = await open(each.pick < 6)
+        if (each.act === 'close') await reopen(each.pick < 6)
         else await achat.act(each)
       }
       await achat.settle()
@@ -234,8 +222,8 @@ fuzz('sends a recording, throws it away when asked, or still has it, however oft
       let left: Recorded[] | undefined
       const found: Recorded[] = []
       for (let more = true; more;) {
-        achat = await open()
-        left ??= all.filter(({is, safe, sound}) => is === 'here' && safe!.has(0) && sound.some(piece => safe!.has(piece)))
+        await reopen()
+        left ??= all.filter(({is, safe}) => is === 'here' && safe!.has(0))
         achat.look()
         await achat.settle()
         const shown = all.filter(one => one.shown)

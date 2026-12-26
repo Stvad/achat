@@ -1,0 +1,223 @@
+import fc from 'fast-check'
+import {expect, vi} from 'vitest'
+import type {ChatApi, OutgoingAttachment} from '@/chat/api'
+import {emptyStorage, failNowAndThen, loadDrafts, turn, watchFiles} from '@/chat/storage.testing'
+import {createThreads} from '@/chat/threads'
+import {placeOf} from '@/chat/timeline'
+import {createAnswers, createCatcher, fuzz, mostly} from '@/fuzz.testing'
+import {createStaging, type Stage, type Staging} from './staging'
+
+// Files that somebody picked, and the words they wrote under them, on a device where achat closes at
+// any moment, and is opened again. Each file and each word is sent once, or thrown away by them, or
+// it's still there, where they put it.
+
+/** Two rooms, and a thread in one of them, which has files of its own. */
+const PLACES = [{room: '!a', thread: null}, {room: '!b', thread: null}, {room: '!a', thread: '$t'}].map(place => ({...place, name: placeOf(place.room, place.thread)}))
+type Place = (typeof PLACES)[number]
+
+interface Thing {
+  no: number
+  place: string
+  /** `maybe` is a file whose fate wasn't settled when achat closed. `in the box` are words that moved to the text box. */
+  is: 'here' | 'sent' | 'thrown away' | 'maybe' | 'in the box'
+  /** achat has closed since. */
+  isOld: boolean
+}
+interface Picked extends Thing {
+  /** On the device for sure. */
+  isKept: boolean
+  forgetting: 'no' | 'asked' | 'done'
+}
+
+const TOO_BIG = 200_000_000
+const pickedFile = ({no}: Picked, isBig: boolean, slow: (bytes: ArrayBuffer) => Promise<ArrayBuffer>) => {
+  const file = new File([Uint8Array.of(no)], `${no}`, {type: 'application/pdf', lastModified: 1000 + no})
+  const bytes = Uint8Array.of(no).buffer
+  return Object.defineProperties(file, {arrayBuffer: {value: () => slow(bytes)}, ...(isBig && {size: {value: TOO_BIG}})})
+}
+const wordsIn = (caption = '') => caption.split(/\s+/).filter(Boolean).map(word => Number(word.slice(1)))
+const hasPlace = (no: number) => no % 2 === 0
+
+const step = fc.record({
+  act: fc.oneof({weight: 8, arbitrary: fc.constant('answer')}, {weight: 5, arbitrary: fc.constantFrom('add', 'send', 'type')}, {weight: 5, arbitrary: fc.constantFrom('wait', 'remove', 'clear', 'visit', 'close', 'look')}),
+  pick: fc.nat(11), ok: mostly,
+})
+fuzz('sends each file and each word under it once, or still has it, however often achat closes', 100, fc.asyncProperty(
+  fc.array(step, {size: 'max', maxLength: 60}), fc.array(fc.boolean(), {minLength: 1, maxLength: 8}), async (steps, fails) => {
+    vi.useFakeTimers({toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date']})
+    emptyStorage()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    failNowAndThen(fails)
+    try {
+      const {expecting, rethrow} = createCatcher()
+      const files: Picked[] = []
+      const words: Thing[] = []
+      const here = <T extends Thing>(all: readonly T[], place: Place) => all.filter(one => one.is === 'here' && one.place === place.name)
+      let pages = 0
+
+      const open = async (slowly = false) => {
+        const createDrafts = await loadDrafts()
+        // From here on the page before can't write any more.
+        for (const file of files) {
+          file.isOld = true
+          // achat closed just when it was being kept, or had been sent or thrown away.
+          if (file.forgetting === 'asked' || (file.is === 'here' && !file.isKept)) file.is = 'maybe'
+        }
+        words.forEach(word => { word.isOld = true })
+        vi.clearAllTimers()
+        vi.setSystemTime(++pages * 1_000_000)
+        const real = createDrafts('@me:x')
+        const byId = new Map<number, Picked>()
+        const device = watchFiles(real, slowly, {
+          kept: id => { byId.get(id)!.isKept = true },
+          dropping: id => { byId.get(id)!.forgetting = 'asked' },
+          dropped: id => { byId.get(id)!.forgetting = 'done' },
+        })
+        const {later, answer, answerAll} = createAnswers()
+        const located = new Set<File>()
+        /** What was there when somebody pressed Send, and still has to go. */
+        const asked = new Map<string, {files: number[]; words: number[]}>()
+
+        const send = async (room: string, {file, caption, threadId}: OutgoingAttachment) => {
+          const place = placeOf(room, threadId ?? null)
+          const expected = asked.get(place)!
+          const picked = files[Number(file.name)]
+          expecting(() => {
+            expect({no: picked.no, is: picked.is, place: picked.place}, 'in the order shown, to where they were put').toEqual({no: expected.files[0], is: 'here', place})
+            expect([file.type, file.lastModified]).toEqual(['application/pdf', 1000 + picked.no])
+            expect(wordsIn(caption), 'the words under the last').toEqual(expected.files.length > 1 ? [] : expected.words)
+          })
+          await later(() => {})
+          expected.files.shift()
+          picked.is = 'sent'
+          wordsIn(caption).forEach(no => { words[no].is = 'sent' })
+        }
+        const chat = {drafts: device.drafts, attachments: {send, location: {has: (file: File) => later(() => {
+          located.add(file)
+          return hasPlace(Number(file.name))
+        })}}} as unknown as ChatApi
+        const threads = createThreads(chat, () => ({}) as never, {} as never)
+        const stagings = new Map<string | null, Staging>()
+        /** Made when its room or thread is first looked at. */
+        const stagingAt = ({room, thread}: Place) => {
+          const staging = stagings.get(thread) ?? createStaging(thread ? threads.in(room, thread) : chat)
+          stagings.set(thread, staging)
+          return staging
+        }
+        const stageAt = (place: Place): Stage | undefined => stagings.get(place.thread)?.of(place.room)
+
+        const check = (isSettled = false) => {
+          rethrow()
+          for (const place of PLACES) {
+            const stage = stageAt(place)
+            if (!stage) continue
+            const shown = stage.items.map(({file}) => Number(file.name))
+            for (const {id, file} of stage.items) {
+              const picked = files[Number(file.name)]
+              byId.set(id, picked)
+              if (picked.is === 'maybe') Object.assign(picked, {is: 'here', isKept: true, forgetting: 'no'})
+            }
+            expect(new Set(shown).size, 'each once').toBe(shown.length)
+            const [itsFiles, itsWords] = [here(files, place), here(words, place)]
+            const isThere = ({isOld}: Thing) => isSettled || !isOld
+            expect(shown).toEqual(expect.arrayContaining(itsFiles.filter(isThere).map(({no}) => no)))
+            expect(itsFiles.map(({no}) => no), 'nothing that was sent or taken out').toEqual(expect.arrayContaining(shown))
+            const caption = wordsIn(stage.caption)
+            expect(new Set(caption).size, 'each word once').toBe(caption.length)
+            expect(caption).toEqual(expect.arrayContaining(itsWords.filter(isThere).map(({no}) => no)))
+            expect(itsWords.map(({no}) => no), 'no words that were sent or thrown away').toEqual(expect.arrayContaining(caption))
+            if (isSettled) for (const item of stage.items) expect(item.hasPlace).toBe(located.has(item.file) && hasPlace(Number(item.file.name)))
+            if (isSettled) expect(stage.sending).toBe(false)
+          }
+        }
+        const act = async ({act, pick, ok}: {act: string; pick: number; ok: boolean}) => {
+          if (act === 'answer') answer(pick, ok)
+          else if (act === 'look') device.look()
+          else if (act === 'wait') for (let i = 0; i < pick; i++) await turn()
+          else {
+            const possible = PLACES.filter(place => {
+              const stage = stageAt(place)
+              if (act === 'add') return true
+              if (act === 'visit') return !stage || (!stage.items.length && stage.caption)
+              return stage?.items.length && !stage.sending
+            })
+            const place = possible[pick % possible.length]
+            if (!place) return
+            const [staging, {room}] = [stagingAt(place), place]
+            const newWord = () => {
+              const word: Thing = {no: words.length, place: place.name, is: 'here', isOld: false}
+              words.push(word)
+              return `w${word.no}`
+            }
+            const {items, caption} = staging.of(room)
+            if (act === 'add') {
+              const added = Array.from({length: 1 + (pick >> 3)}, () => {
+                const picked: Picked = {no: files.length, place: place.name, is: 'here', isOld: false, isKept: false, forgetting: 'no'}
+                files.push(picked)
+                return picked
+              })
+              const before = new Set(items.map(({id}) => id))
+              const adding = staging.add(room, added.map(picked => pickedFile(picked, !ok, bytes => later(() => bytes).catch(() => bytes))), pick % 2 ? newWord() : undefined)
+              staging.of(room).items.filter(({id}) => !before.has(id)).forEach(({id, file}) => byId.set(id, files[Number(file.name)]))
+              // For something shared by another app, this is when its only other copy goes.
+              const [page] = [pages]
+              void adding.then(() => {
+                if (page !== pages) return
+                for (const picked of added) if (picked.is === 'here' && !picked.isKept) unsafe.push(picked.no)
+              })
+            } else if (act === 'type') staging.setCaption(room, `${caption} ${newWord()}`)
+            else if (act === 'send') {
+              asked.set(place.name, {files: items.map(({file}) => Number(file.name)), words: wordsIn(caption)})
+              void staging.send(room)
+            } else if (act === 'visit') {
+              wordsIn(caption).forEach(no => { words[no].is = 'in the box' })
+              staging.setCaption(room, '')
+            } else {
+              const taken = act === 'clear' ? items : [items[pick % items.length]]
+              taken.forEach(({file}) => { files[Number(file.name)].is = 'thrown away' })
+              // The words go with the last file.
+              if (taken.length === items.length) wordsIn(caption).forEach(no => { words[no].is = 'thrown away' })
+              if (act === 'clear') staging.clear(room)
+              else staging.remove(room, taken[0].id)
+            }
+          }
+          await turn()
+          check()
+          expect(unsafe, 'a file that was shared is on the device before its other copy goes').toEqual([])
+        }
+        const unsafe: number[] = []
+        const settle = async () => {
+          for (let quiet = 0; quiet < 3; quiet = device.isBusy() ? 0 : quiet + 1) {
+            device.look()
+            await answerAll(turn)
+            await turn()
+          }
+          check(true)
+        }
+        return {act, settle, close: device.close, stageAt, look: () => PLACES.forEach(stagingAt), isEmpty: async () => !(await createDrafts('@me:x').files.all('files')).length && !real.saved('caption').size}
+      }
+
+      let achat = await open(fails[0])
+      const reopen = async (slowly = false) => {
+        achat.close()
+        achat = await open(slowly)
+      }
+      for (const each of steps) {
+        if (each.act === 'close') await reopen(each.pick < 6)
+        else await achat.act(each)
+      }
+      await achat.settle()
+      await reopen()
+      achat.look()
+      await achat.settle()
+      for (const place of PLACES) if (achat.stageAt(place)!.items.length) await achat.act({act: 'clear', pick: 0, ok: true})
+      for (const place of PLACES) if (achat.stageAt(place)!.caption) await achat.act({act: 'visit', pick: 0, ok: true})
+      await achat.settle()
+      expect(await achat.isEmpty(), 'nothing stays behind on the device').toBe(true)
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  }))

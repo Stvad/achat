@@ -1,5 +1,6 @@
 import {IDBFactory, IDBKeyRange, IDBObjectStore} from 'fake-indexeddb'
 import {vi} from 'vitest'
+import type {Drafts} from './drafts'
 
 // The browser's own storage, for tests that open achat again and again. Undo with `vi.unstubAllGlobals`
 // and `vi.restoreAllMocks`.
@@ -36,3 +37,53 @@ export const failNowAndThen = (fails: readonly boolean[]) => {
 
 /** Lets the storage take its next step, and everything that follows from it. */
 export const turn = () => new Promise(resolve => setImmediate(resolve))
+
+interface Heard {
+  /** It's on the device now. */
+  kept(id: number, piece: number): void
+  /** It was asked to go, and has gone. */
+  dropping(id: number): void
+  dropped(id: number): void
+}
+/** The same drafts, which say what becomes of the files. With `slowly`, looking for those from before waits for `look`,
+ *  once before it reads and once with what it found. */
+export const watchFiles = (real: Drafts, slowly: boolean, heard: Heard) => {
+  let isClosed = false
+  let looks: (() => void)[] = []
+  const wait = () => new Promise<void>(resolve => (slowly ? looks.push(resolve) : resolve()))
+  const under = new Set<Promise<unknown>>()
+  const watched = <T,>(work: Promise<T>, then: (value: T) => void = () => {}) => {
+    const all = work.then(value => {
+      if (!isClosed) then(value)
+      return value
+    })
+    under.add(all)
+    void all.finally(() => under.delete(all))
+    return all
+  }
+  const drafts: Drafts = {...real, files: {
+    ...real.files,
+    all: part => watched((async () => {
+      await wait()
+      const found = await real.files.all(part)
+      await wait()
+      return found
+    })()),
+    keep: (part, place, id, value, piece = 0) => watched(real.files.keep(part, place, id, value, piece), isKept => isKept && heard.kept(id, piece)),
+    drop: (part, place, id) => {
+      heard.dropping(id)
+      return watched(real.files.drop(part, place, id), () => heard.dropped(id))
+    },
+  }}
+  return {
+    drafts,
+    look: () => {
+      const waiting = looks
+      looks = []
+      waiting.forEach(go => go())
+    },
+    isBusy: () => under.size > 0,
+    /** achat has closed. What's still under way may be done or not. */
+    close: () => { isClosed = true },
+  }
+}

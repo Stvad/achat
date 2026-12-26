@@ -35,6 +35,7 @@ export const createDevice = () => {
           pieces[piece] = value
           files.set(key, {part, place, id, pieces})
           changed()
+          return true
         },
         drop: async (part, place, id) => {
           files.delete(JSON.stringify([part, place, id]))

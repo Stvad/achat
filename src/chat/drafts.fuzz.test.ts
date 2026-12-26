@@ -21,7 +21,7 @@ fuzz('brings back exactly what was neither sent nor thrown away, whenever the st
       const createDrafts = await loadDrafts()
       const {files} = createDrafts('@me:x')
       const kept: {id: number; place: string; pieces: string[]; dropped?: true}[] = []
-      const under: Promise<void>[] = []
+      const under: Promise<unknown>[] = []
       for (const each of steps) {
         if (each.kind === 'wait') for (let i = 0; i < each.turns; i++) await turn()
         else if (each.kind === 'keep') {

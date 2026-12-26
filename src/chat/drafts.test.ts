@@ -149,3 +149,16 @@ it('leaves a gap where a part couldn’t be kept, so that it can be told', async
   await files.keep('recording', '!a', 1, 'third', 2)
   expect((await files.all('recording'))[0].pieces).toEqual(['first second', undefined, 'third'])
 })
+
+it('says whether a file is on the device, so that its other copy isn’t deleted too early', async () => {
+  emptyStorage()
+  const createDrafts = await loadDrafts()
+  const {files} = createDrafts('@me:x')
+  expect(await files.keep('files', '!a', 1, 'photo')).toBe(true)
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new Error('full') })
+  expect(await files.keep('files', '!a', 2, 'film')).toBe(false)
+  vi.restoreAllMocks()
+  createDrafts('@me:x') // in another tab
+  expect(await files.keep('files', '!a', 3, 'photo')).toBe(false)
+})

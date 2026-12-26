@@ -24,8 +24,8 @@ export interface Drafts {
     all(part: string): Promise<readonly KeptFile[]>
     /** Goes up with each. */
     newId(): number
-    /** `piece` counts from 0. Never rejects: what can't be kept can still be sent. */
-    keep(part: string, place: string, id: number, value: unknown, piece?: number): Promise<void>
+    /** `piece` counts from 0. False if it isn't on the device, but can still be sent. Never rejects. */
+    keep(part: string, place: string, id: number, value: unknown, piece?: number): Promise<boolean>
     drop(part: string, place: string, id: number): Promise<void>
     /** Everywhere that something waits, whatever part it belongs to. The same object until it changes. */
     places(): ReadonlySet<string>
@@ -109,17 +109,19 @@ export const createDrafts = (userId: string): Drafts => {
     console.warn('What isn’t sent yet can’t be kept', error)
   }
   const mayWrite = () => localStorage.getItem(OWNER) === me
-  const change = async (act: (store: IDBObjectStore) => void) => {
+  const change = async (act: (store: IDBObjectStore) => void): Promise<boolean> => {
     try {
-      await twice(async () => {
+      return await twice(async () => {
         const opened = mayWrite() && await open()
-        if (!opened || !mayWrite()) return
+        if (!opened || !mayWrite()) return false
         const transaction = opened.transaction(STORE, 'readwrite')
         act(transaction.objectStore(STORE))
         await committed(transaction)
+        return true
       })
     } catch (error) {
       console.warn('What isn’t sent yet couldn’t be kept', error)
+      return false
     }
   }
   /** What waits in each place. */
@@ -140,10 +142,10 @@ export const createDrafts = (userId: string): Drafts => {
   twice(async () => settled((await open()).transaction(STORE).objectStore(STORE).getAllKeys(startingWith(userId))) as Promise<PieceKey[]>).then(
     keys => keys.forEach(([, part, place, id]) => dropped.has(`${part} ${id}`) || note(part, place, id, true)),
     error => console.warn('Files that wait can’t be looked up', error))
-  const drop: Drafts['files']['drop'] = (part, place, id) => {
+  const drop: Drafts['files']['drop'] = async (part, place, id) => {
     dropped.add(`${part} ${id}`)
     note(part, place, id, false)
-    return change(store => store.delete(startingWith(userId, part, place, id)))
+    await change(store => store.delete(startingWith(userId, part, place, id)))
   }
   let lastId = 0
   const made = new Set<number>()
@@ -193,7 +195,7 @@ export const createDrafts = (userId: string): Drafts => {
       },
       keep: (part, place, id, value, piece = 0) => {
         const isDropped = () => dropped.has(`${part} ${id}`)
-        if (isDropped()) return Promise.resolve()
+        if (isDropped()) return Promise.resolve(false)
         note(part, place, id, true)
         return change(store => isDropped() || store.put(value, [userId, part, place, id, piece] satisfies PieceKey))
       },

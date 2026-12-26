@@ -30,7 +30,7 @@ Everything in achat that lives in memory was looked through. This is what holds 
 ## What still loses something
 
 - Throwing it away: cancelling a change to a message, deleting a recording, taking files out. Going back from the files, which on a phone is easily done by mistake, asks first if there's a caption. A change to a message isn't lost by starting a reply: it moves to the draft.
-- A file over 100 MB isn't kept, and on a device with no room left a smaller one may not be either. It can still be sent as long as achat stays open. If achat closes, its caption is in the text box afterwards.
+- A file over 100 MB isn't kept, and on a device with no room left a smaller one may not be either. It can still be sent as long as achat stays open. If achat closes, its caption is in the text box afterwards. If another app shared it, it's offered again until it has gone out or was taken out.
 - Signing out deletes it, with everything else, and says so first. A forced sign-out doesn't.
 - A private window forgets everything when it's closed.
 - If the browser itself crashes, or the phone's battery runs out, the last few seconds may not have reached the disk.

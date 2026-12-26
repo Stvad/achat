@@ -75,6 +75,19 @@ it('offers shared files for sending there, with the text as their caption', asyn
   expect(page.querySelector('output')!.textContent).toBe('')
 })
 
+it('keeps the first copy of a shared file until it has gone out, if it’s too big for a second one', async () => {
+  kept!.append('files', new File(['1'], 'film.mp4'))
+  vi.spyOn(File.prototype, 'size', 'get').mockReturnValue(200_000_000)
+  await open()
+  await press('Room a')
+  expect(stagingOf(chat).of('a').items.length).toBe(1)
+  expect(page.querySelector('aside')!.textContent, 'it isn’t offered a second time').toBe('')
+  expect(kept, 'achat could close').not.toBeNull()
+  await act(() => stagingOf(chat).send('a'))
+  expect(kept).toBeNull()
+  vi.restoreAllMocks()
+})
+
 it('keeps it until it’s discarded, and says so when nothing is there', async () => {
   kept!.set('text', 'words')
   await open()
