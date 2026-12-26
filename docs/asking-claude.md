@@ -84,10 +84,11 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 1. **Hearing.** Claude's Matrix account is in one unencrypted room. Two push rules of its own make its homeserver call our Worker for a message with `@Claude` in it, and for reactions, which are never pushed otherwise. Nothing has to run all the time.
 2. **Checking.** The call only says where to look. The Worker gets the message itself from the homeserver. Then it checks who wrote it and when, the daily limit, and that it hasn't been dealt with.
 3. **Working.** It starts the scheduled task, whose saved prompt is `worker/claude/task-prompt.md`. How work is started is behind `Builder` (`builder.ts`).
-4. **Talking.** Nothing can call a cloud session, so the session calls us, with a key that opens only its own thread. A hook of Claude Code does that after each step (`scripts/cloud-hook.mjs`): it brings back what was written in the thread. What the session is doing shows in Claude's first answer, which is edited, so it notifies nobody. When it's done, its last words are posted, and it waits an hour for more. None of this depends on the `Builder`.
-5. **Reporting.** The session puts the request's id in its branch name, so its pull request is reported in the request's thread. Any other gets a message of its own (below). GitHub calls the Worker about pull requests, checks and deploys, and the Worker looks up what's true. Its own findings come first in the message; lines that begin with │ are quoted from the pull request, which anyone on the internet can read.
-6. **Merging.** A result carries the commit it describes, what merging that changes, and what the pull request said about itself. Only that is merged, by itself or on a ✅, and only if its checks still pass.
-7. **Going live.** Claude says so when the version that is running contains the change.
+4. **Talking.** Nothing can call a cloud session, so the session calls us, with a key that opens only its own thread. A hook of Claude Code does that after each step (`scripts/cloud-hook.mjs`): it brings back what was written in the thread. What the session is doing comes as replies in the thread, one for each step. They are notices, so they notify nobody. When it's done, its last words are posted, and it waits an hour for more. None of this depends on the `Builder`.
+5. **Checking its work.** The session runs only the quick checks and the browser scenarios that its change concerns. Then it opens a draft, and while GitHub runs all checks, it has the change reviewed. When both are done, it marks the pull request as ready. Until then nobody is asked to approve it.
+6. **Reporting.** The session puts the request's id in its branch name, so its pull request is reported in the request's thread. Any other gets a message of its own (below). GitHub calls the Worker about pull requests, checks and deploys, and the Worker looks up what's true. Its own findings come first in the message; lines that begin with │ are quoted from the pull request, which anyone on the internet can read.
+7. **Merging.** A result carries the commit it describes, what merging that changes, and what the pull request said about itself. Only that is merged, by itself or on a ✅, and only if its checks still pass.
+8. **Going live.** Claude says so when the version that is running contains the change.
 
 | If | Then |
 |---|---|
@@ -98,6 +99,8 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | Apps may show a message in different ways, such as with a spoiler | Claude refuses it. Otherwise it reads what apps display, and nothing else that's in the message |
 | Something we need fails | It's tried again for five minutes. Then Claude says it couldn't, so that later messages don't wait |
 | Anthropic gives no clear answer | It's not tried again, because that could start two sessions. Claude says it doesn't know |
+| A pull request is a draft for three hours, or its checks have no result | Claude says so once. That a request's pull request is a draft, it doesn't say before |
+| GitHub is still preparing a merge, which it does anew whenever `main` has moved | Claude looks again after one minute, then two, then four, for up to an hour |
 | GitHub's call never comes | An hourly check looks, at three pull requests each time, the longest unseen first |
 | Nothing comes of it for 3 hours | Claude says so, with the link: the session may have a question |
 | Something is pushed after the result, or merging would do something else than it says | It isn't merged, and a new result comes |
@@ -114,7 +117,7 @@ When a pull request from a branch of this repository, opened with the owner's ac
 |---|---|
 | Something is pushed after that, or it's a draft again | The message says that it no longer counts. The next result is a new message, because somebody has to look again |
 | Its title or description changes | The same, because that's what was approved. This holds for requests too |
-| The checks fail, or it doesn't fit with `main` | The message that's there says so, or a new one if there's none. Nobody is notified |
+| The checks fail, or it doesn't fit with `main` | The message that's there says so. If there's none, Claude says nothing: it can't reach the session that made it, and nobody else can do anything about it |
 | A ✅ can't merge it ([decision 8](decisions/0008-deploying.md)) | Claude tells the owner to read it and merge it from their computer |
 | It's closed | The message says so |
 
@@ -122,16 +125,30 @@ Claude quotes `## What changed` and `## Not tested` from the description. Withou
 
 ### Each request starts afresh
 
-A new `@Claude …` in the room is always a task of its own, with a new session and thread, whatever else is going on. The session begins by saying what it understood.
+A new `@Claude …` in the room is always a task of its own, with a new session and thread, whatever else is going on. The session begins by saying what it understood, in the first reply there.
 
 To go on with an earlier task, write `@Claude …` in its thread, or answer any message of it from the room that way. While its session is there, it gets that, and in the thread it needs no `@Claude`. After that, a new one starts, in the same thread. We can't wake a session that has ended: Anthropic refuses messages between cloud sessions (tried 2026-12-26).
+
+### When a request's change can't go in
+
+If a request's pull request no longer fits with `main`, or its checks fail on GitHub, that goes to its session and not to whoever asked. In the thread there's only a quiet line.
+
+- If the session is still there, it gets a message from achat itself. It doesn't count as something that somebody wrote, so it changes nothing about who has to approve.
+- If it has ended, another session goes on with the same request, branch and pull request. That doesn't use up one of the day's requests, but there are no more of those starts in a day than requests for one person.
+- It's told again only when the branch has changed or, for a conflict, `main`. And not of a newer `main` while it's still at it.
+- What the session says about it notifies nobody.
+- After three tries, or three hours in which nothing changed, Claude says once that it needs somebody. That's forgotten when the checks pass again, or when somebody writes to the session what to do.
+- A draft that its session has left isn't finished, so nobody else brings it up to date.
+- After a `stop`, nobody works on it. The thread says once, quietly, that it can't go in.
+
+Nobody tells us which pull requests a change to `main` has broken. So after each push to it, Claude looks at all open ones, two each minute.
 
 ### Writing in the thread
 
 | You write | Then |
 |---|---|
 | Text, while its session is there | It reaches the session after what it's doing right now, which can take some minutes. A 👀 on your message says that it has. Changing or deleting the message afterwards doesn't |
-| `stop` | The session ends after what it's doing right now. A pull request that it has opened already then waits for a ✅ |
+| `stop` | The session ends after what it's doing right now. A pull request that is ready then waits for a ✅, and nobody keeps it up to date any more. With one that is still a draft, nothing more happens |
 | Something, when there's a pull request already | It waits for a ✅, because what you wrote may not be in it |
 | Something that answers another person's message, or somebody else writes | Claude leaves it alone. With `@Claude`, what you answer goes along, and the change waits for a ✅ |
 | `@Claude …`, after the session has ended | A new session, which knows what was asked in the thread before, and the latest of what both sides said |

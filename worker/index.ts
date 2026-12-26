@@ -1,5 +1,5 @@
 import type {Answer} from './answer'
-import {CHECK_UP, checkUp, isForClaude, pushed, sessionCalled, webhook, type ClaudeEnv} from './claude/index'
+import {CHECK_UP, checkUp, isForClaude, lookSoon, pushed, sessionCalled, webhook, type ClaudeEnv} from './claude/index'
 import {lost, received, sendPings, subscribe, unsubscribe} from './deliveryTest'
 import {notify} from './matrixPush'
 import {EVERY_MINUTE, forgetDevice, sendDueReminders, syncReminders} from './reminders'
@@ -74,10 +74,15 @@ export default {
     })
   },
 
-  scheduled: ({cron}: {cron: string}, env: Env): Promise<void> => {
+  scheduled: async ({cron}: {cron: string}, env: Env): Promise<void> => {
     switch (cron) {
       case CHECK_UP: return checkUp(env)
-      case EVERY_MINUTE: return sendDueReminders(env.DB, vapidKey(env))
+      case EVERY_MINUTE:
+        try {
+          return void await sendDueReminders(env.DB, vapidKey(env))
+        } finally {
+          await lookSoon(env) // whatever becomes of the reminders
+        }
       default: return sendPings(env.DB, vapidKey(env))
     }
   },
