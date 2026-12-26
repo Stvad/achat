@@ -1,4 +1,4 @@
-import type {RoomListItemView, VectorDiff} from '@/engine/generated/protocol'
+import type {CoreEvent, RoomListItemView, TimelineItemView, VectorDiff} from '@/engine/generated/protocol'
 import type {ChatApi, RoomExtension} from './api'
 import type {ChatCore} from './core'
 import {createPeople} from './people'
@@ -21,14 +21,19 @@ const toExtension = (raw: unknown): RoomExtension[] => {
   return isText(id) && isText(sender) && isText(eventId) ? [{id, eventId, addedBy: sender}] : []
 }
 
-const roomsIn = (diffs: readonly VectorDiff<RoomListItemView>[]) =>
-  new Set(diffs.flatMap(diff => ('values' in diff ? diff.values : 'value' in diff ? [diff.value] : [])).map(({room_id}) => room_id))
+/** How long to wait for the engine to hear of a change made here. */
+const ARRIVES_MS = 10_000
+
+const inDiffs = <Item,>(diffs: readonly VectorDiff<Item>[]) => diffs.flatMap(diff => ('values' in diff ? diff.values : 'value' in diff ? [diff.value] : []) as Item[])
+const hasPointer = (diffs: readonly VectorDiff<TimelineItemView>[]) =>
+  inDiffs(diffs).some(({content}) => content.kind === 'state_event' && content.event_type === POINTER)
 
 export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] => {
   const {engine, changed, rooms, onDispose} = core
   const {room_state, members, messages, timeline} = engine.rpc
   const people = createPeople(core)
-  /** Those of the rooms that someone asked about. */
+  const waiting = new Set<() => void>()
+  /** Those of the rooms that were opened. */
   const known = new Map<string, {list: readonly RoomExtension[]; asked: number; answered: number}>()
 
   const refresh = async (roomId: string) => {
@@ -38,33 +43,47 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     const found = (await room_state.eventsRaw({room_id: roomId, event_type: POINTER})).flatMap(toExtension).sort((a, b) => (a.id < b.id ? -1 : 1))
     if (mine < entry.answered) return
     entry.answered = mine
+    queueMicrotask(() => waiting.forEach(check => check()))
     if (JSON.stringify(found) === JSON.stringify(entry.list)) return
     entry.list = found
     void changed()
   }
   const refreshQuietly = (roomId: string) => void refresh(roomId).catch(error => console.warn('A room’s extensions couldn’t be read', error))
 
-  // The engine has no event for this kind of state, but tells of every change to a room.
+  /** The engine has no event for this kind of state. An open conversation shows it, and the list of rooms tells of
+   *  most other changes. What neither tells of is read when the room opens. */
+  const toldOf = (event: CoreEvent): Iterable<string> => {
+    if (event.type === 'timeline_diff') return hasPointer(event.diffs) ? known.keys() : []
+    return event.type === 'room_list_diff' ? inDiffs<RoomListItemView>(event.diffs).map(({room_id}) => room_id) : []
+  }
   onDispose(engine.onEvent(event => {
-    if (event.type !== 'room_list_diff' || !known.size) return
-    const changedRooms = roomsIn(event.diffs)
-    for (const roomId of known.keys()) if (changedRooms.has(roomId)) refreshQuietly(roomId)
+    for (const roomId of new Set(toldOf(event))) if (known.has(roomId)) refreshQuietly(roomId)
   }))
 
   const needed = async (roomId: string) => {
     const {events, state_default} = await members.powerLevels({room_id: roomId})
     return events[POINTER] ?? state_default
   }
-  const point = async (roomId: string, id: string, content: object) => {
-    await room_state.sendEvent({room_id: roomId, event_type: POINTER, state_key: id, content})
-    await refresh(roomId)
+  /** Null takes it away. Resolves once the engine knows, or the old version would still be offered here. */
+  const point = async (roomId: string, id: string, event: string | null) => {
+    await room_state.sendEvent({room_id: roomId, event_type: POINTER, state_key: id, content: event ? {event} : {}})
+    const arrived = () => (known.get(roomId)?.list.find(extension => extension.id === id)?.eventId ?? null) === event
+    await new Promise<void>(resolve => {
+      const end = () => {
+        clearTimeout(limit)
+        waiting.delete(check)
+        resolve()
+      }
+      const check = () => { if (arrived()) end() }
+      const limit = setTimeout(end, ARRIVES_MS)
+      waiting.add(check)
+      refreshQuietly(roomId)
+    })
   }
 
   return {
-    list: roomId => {
-      if (!known.has(roomId)) refreshQuietly(roomId)
-      return known.get(roomId)?.list ?? NONE
-    },
+    list: roomId => known.get(roomId)?.list ?? NONE,
+    refresh: refreshQuietly,
     load: async (roomId, {eventId, addedBy}) => {
       const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: true})
       const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {source?: unknown} | undefined>}
@@ -77,7 +96,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
         source, writtenBy: nameOf(sender), addedBy: addedBy === sender ? null : nameOf(addedBy),
         mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= level),
         // Where nothing is encrypted, saying so about one message would mean nothing.
-        trustIssue: rooms().find(({room_id}) => room_id === roomId)?.encrypted === false ? null : trustIssueOfSource(found),
+        trustIssue: rooms().find(({room_id}) => room_id === roomId)?.encrypted === false ? null : trustIssueOfSource(found, {strict: true}),
       }
     },
     mayChange: async roomId => {
@@ -93,8 +112,8 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       const length = new TextEncoder().encode(JSON.stringify(content)).length
       if (length > MOST_BYTES) throw new Error(`This is too long to send as a message: ${Math.ceil(length / 1000)} KB, and ${MOST_BYTES / 1000} KB is the most.`)
       const event = await messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content})
-      await point(roomId, id, {event})
+      await point(roomId, id, event)
     },
-    remove: (roomId, id) => point(roomId, id, {}),
+    remove: (roomId, id) => point(roomId, id, null),
   }
 }

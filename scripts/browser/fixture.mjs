@@ -222,7 +222,7 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
   }
   return {
     ...people, homeserver, browserName, app, refuseOnce, refusing, gate, context, page, problems, signIn, unlock,
-    shot: async label => shots && page.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),
+    shot: async (label, of = page) => shots && of.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),
     step: text => console.log(`[${browserName}] ${scenario}: ${text}`),
     /** What the page shows and logged, for a failure. */
     describe: async () => `${await context.pages().at(-1).locator('body').innerText().catch(() => '')}\n${[...problems, ...logged.slice(-20)].join('\n')}`,

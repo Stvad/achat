@@ -9,17 +9,17 @@ const pointer = (id: string, event: unknown = '$1', sender = '@ann:x') => ({type
 const member = (user_id: string, power_level: number) => ({user_id, display_name: user_id.slice(1, 4), power_level, membership: 'join', avatar_url: null})
 const code = {id: 'a', eventId: '$1', addedBy: '@ann:x'}
 
-const start = ({over = {}, level = 50, needed = {}, encrypted = false, event = {}}: {
-  over?: Record<string, (params: never) => unknown>; level?: number; needed?: Record<string, number>; encrypted?: boolean; event?: object
+const start = ({over = {}, level = 50, needed = {}, encrypted = false, event = {}, state = null}: {
+  over?: Record<string, (params: never) => unknown>; level?: number; needed?: Record<string, number>; encrypted?: boolean; event?: object; state?: unknown
 } = {}) => {
-  let state: unknown[] = []
-  const eventsRaw = vi.fn(async () => state)
-  const sendEvent = vi.fn(async () => {})
+  let pointers: unknown[] = []
+  const eventsRaw = vi.fn(async () => pointers)
+  const sendEvent = vi.fn(async ({state_key, content}: {state_key: string; content: {event?: string}}) => { pointers = [{...pointer(state_key), content}] })
   const sendRawEvent = vi.fn(async (sent: {content: {body: string}}) => `$sent-${sent.content.body.length > 0}`)
   const source = {sender: '@ann:x', content: {body: 'Added', 'dev.achat.extension': {source: 'export default 1'}}, ...event}
   const {engine, emit} = fakeEngine({
     room_state: {eventsRaw, sendEvent, ...over}, messages: {sendRawEvent},
-    timeline: {eventSource: async () => ({source: JSON.stringify(source), encrypted: false, encryption: null})},
+    timeline: {eventSource: async () => ({source: JSON.stringify(source), encrypted: state !== null, encryption: JSON.stringify({verification_state_now: state})})},
     members: {
       permissions: async () => ({own_power_level: level}), powerLevels: async () => ({state_default: 50, events: needed}),
       list: async () => [member('@ann:x', 100), member('@bob:x', 50), member('@cat:x', 0)],
@@ -30,18 +30,24 @@ const start = ({over = {}, level = 50, needed = {}, encrypted = false, event = {
   return {
     extensions: createRoomExtensions(core), changed, eventsRaw, sendEvent, sendRawEvent,
     others: (next: unknown[], room = ROOM) => {
-      state = next
+      pointers = next
       emit({type: 'room_list_diff', diffs: [{op: 'set', index: 0, value: {room_id: room}}]})
+    },
+    inConversation: (next: unknown[], item: object = pointed) => {
+      pointers = next
+      emit({type: 'timeline_diff', diffs: [{op: 'push_back', value: item}]})
     },
   }
 }
+const pointed = {content: {kind: 'state_event', event_type: TYPE}}
 const settle = () => new Promise(resolve => setTimeout(resolve))
 
 it('reads once what a room carries, and follows what others change', async () => {
   const {extensions, changed, eventsRaw, others} = start()
   others([pointer('b', '$2'), pointer('a')])
-  expect(eventsRaw, 'nobody asked about this room').not.toHaveBeenCalled()
+  expect(eventsRaw, 'nobody opened this room').not.toHaveBeenCalled()
   expect(extensions.list(ROOM)).toEqual([])
+  extensions.refresh(ROOM)
   await settle()
   const list = extensions.list(ROOM)
   expect(list).toEqual([code, {...code, id: 'b', eventId: '$2'}])
@@ -59,7 +65,7 @@ it.each([[null], [7], [{}], [{...pointer('a'), content: null}], [pointer('a', 5)
   'takes %j from someone else for nothing', async raw => {
     const {extensions, others} = start()
     others([raw])
-    extensions.list(ROOM)
+    extensions.refresh(ROOM)
     await settle()
     expect(extensions.list(ROOM)).toEqual([])
   })
@@ -67,7 +73,7 @@ it.each([[null], [7], [{}], [{...pointer('a'), content: null}], [pointer('a', 5)
 it('keeps the newest answer when an older one is slower', async () => {
   const answers: ((state: unknown[]) => void)[] = []
   const {extensions, others} = start({over: {eventsRaw: () => new Promise(resolve => answers.push(resolve))}})
-  extensions.list(ROOM)
+  extensions.refresh(ROOM)
   others([])
   answers[1]([pointer('new')])
   answers[0]([pointer('old')])
@@ -89,6 +95,12 @@ it('warns about code that isn’t encrypted in a room that is', async () => {
   expect((await start({encrypted: true}).extensions.load(ROOM, code)).trustIssue).toMatchObject({level: 'warning'})
 })
 
+it('says so if you haven’t verified whoever sent the code', async () => {
+  const load = (state: unknown) => start({encrypted: true, state}).extensions.load(ROOM, code)
+  expect((await load({Unverified: 'UnverifiedIdentity'})).trustIssue).toEqual({text: 'You haven’t verified this person', level: 'note'})
+  expect((await load('Verified')).trustIssue).toBeNull()
+})
+
 it.each([[{}], [{content: null}], [{content: {body: 'x'}}], [{content: {'dev.achat.extension': {source: 7}}}]])('has no code when the message is %j', async event => {
   const {extensions} = start({event: {content: {}, ...event}})
   await expect(extensions.load(ROOM, code)).rejects.toThrow('can’t be read')
@@ -108,6 +120,32 @@ it('refuses code that’s too long before sending anything', async () => {
   await expect(extensions.put(ROOM, {name: 'Links', source: 'é'.repeat(23_000)})).rejects.toThrow('too long to send as a message: 47 KB, and 45 KB')
   expect(sendRawEvent).not.toHaveBeenCalled()
   await extensions.put(ROOM, {name: 'Links', source: 'é'.repeat(22_000)})
+})
+
+it('hears of a change from the open conversation alone', async () => {
+  const {extensions, eventsRaw, inConversation} = start()
+  extensions.refresh(ROOM)
+  await settle()
+  inConversation([pointer('a')], {content: {kind: 'state_event', event_type: 'm.room.topic'}})
+  inConversation([pointer('a')], {content: {kind: 'message'}})
+  expect(eventsRaw).toHaveBeenCalledOnce()
+  inConversation([pointer('a')])
+  await settle()
+  expect(extensions.list(ROOM)).toEqual([code])
+})
+
+it('is done adding only once the engine has it', async () => {
+  const {extensions, inConversation} = start({over: {sendEvent: async () => {}}})
+  extensions.refresh(ROOM)
+  let done = false
+  const adding = extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a').then(() => { done = true })
+  await settle()
+  inConversation([pointer('a', '$older')])
+  await settle()
+  expect(done).toBe(false)
+  inConversation([pointer('a', '$sent-true')])
+  await adding
+  expect(extensions.list(ROOM)).toEqual([{...code, eventId: '$sent-true'}])
 })
 
 it('knows who may change it', async () => {

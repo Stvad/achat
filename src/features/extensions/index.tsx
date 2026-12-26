@@ -58,11 +58,11 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       {description && <p>Its author says: “{description}”</p>}
       <p role="status">{state}</p>
       {loaded && <p className="quiet">
-        {loaded.addedBy ? `Written by ${loaded.writtenBy}, and added by ${loaded.addedBy}.` : `Added by ${loaded.writtenBy}.`}
+        {loaded.addedBy ? `Written by ${loaded.writtenBy}, and, as the server says, added by ${loaded.addedBy}.` : `Added by ${loaded.writtenBy}.`}
         {!loaded.mayStillChange && ' By now, not everyone named here may add extensions to this conversation.'}
         {encrypted === false && ' This conversation isn’t encrypted, so its server could have changed this, and the code.'}
       </p>}
-      {loaded?.trustIssue && <p className="error">{loaded.trustIssue.text}</p>}
+      {loaded?.trustIssue && <p className={loaded.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{loaded.trustIssue.text}. Someone else could have made this, the code included.</p>}
       {problem && !source && <p className="error" role="alert">{problem}</p>}
       {isOn && approved && loaded && approved !== loaded.source && <p className="error">The server has other code for this by now. What runs is what you approved, and that’s what is shown here.</p>}
       {source ? <Code source={source} /> : !problem && <p className="quiet">Loading…</p>}

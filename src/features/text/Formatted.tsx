@@ -3,6 +3,15 @@ import {useChat} from '@/app/context'
 import type {Mention} from '@/chat/api'
 import './text.css'
 
+/** How to show words that aren't code or part of a link. */
+export type DrawWords = (text: string) => ReactNode
+const asTheyAre: DrawWords = text => text
+
+interface Look {
+  me: string
+  words: DrawWords
+}
+
 // Senders write this HTML. It's read as data and rebuilt from the elements below, never inserted:
 // what isn't listed here loses its tag and keeps its words, and only the attributes named in
 // `draw` are looked at.
@@ -22,7 +31,7 @@ const parse = (html: string) => {
   return body
 }
 
-const safeLink = (href: string): URL | null => {
+export const safeLink = (href: string): URL | null => {
   try {
     const url = new URL(href)
     return ['http:', 'https:', 'mailto:'].includes(url.protocol) ? url : null
@@ -70,13 +79,21 @@ const misleads = (words: string, {protocol, hostname}: URL) => {
   return REORDERING.test(words) || addresses.some(address => !leadsTo(address, hostname))
 }
 
-const drawAll = (parent: Node, me: string, depth: number): ReactNode[] => [...parent.childNodes].map((node, i) => <Fragment key={i}>{draw(node, me, depth + 1)}</Fragment>)
+/** `words` are what the reader sees of it. If they name another address, it says where it really goes. */
+export const Link = ({url, words, children}: {url: URL; words: string; children: ReactNode}) =>
+  <><a href={url.href} title={url.href} target="_blank" rel="noreferrer noopener">{children}</a>{misleads(words, url) && ` (${url.hostname})`}</>
 
-const draw = (node: Node, me: string, depth: number): ReactNode => {
-  if (node.nodeType === Node.TEXT_NODE || depth > DEEPEST) return node.textContent
+const drawAll = (parent: Node, look: Look, depth: number): ReactNode[] => [...parent.childNodes].map((node, i) => <Fragment key={i}>{draw(node, look, depth + 1)}</Fragment>)
+
+const draw = (node: Node, look: Look, depth: number): ReactNode => {
+  if (node.nodeType === Node.TEXT_NODE) {
+    const text = node.textContent ?? ''
+    return node.parentElement?.closest('a, code, pre') ? text : look.words(text)
+  }
+  if (depth > DEEPEST) return node.textContent
   if (!(node instanceof Element)) return null
   const tag = node.localName
-  const children = () => drawAll(node, me, depth)
+  const children = () => drawAll(node, look, depth)
   if (SAME.has(tag)) return createElement(tag, null, ...children())
   switch (tag) {
     case 'br': return <br />
@@ -90,19 +107,19 @@ const draw = (node: Node, me: string, depth: number): ReactNode => {
     case 'a': {
       const href = node.getAttribute('href') ?? ''
       const user = mentionedUser(href)
-      if (user) return <span className={user === me ? 'mention me' : 'mention'} title={user}>{node.textContent || user}</span>
+      if (user) return <span className={user === look.me ? 'mention me' : 'mention'} title={user}>{node.textContent || user}</span>
       const url = safeLink(href)
       if (!url) return children()
-      return <><a href={url.href} title={url.href} target="_blank" rel="noreferrer noopener">{children()}</a>{/* Says where it really goes. */ misleads(node.textContent, url) && ` (${url.hostname})`}</>
+      return <Link url={url} words={node.textContent}>{children()}</Link>
     }
     default: return children()
   }
 }
 
 /** Text with formatting, from HTML that a sender wrote. */
-export const Formatted = ({html}: {html: string}) => {
+export const Formatted = ({html, words = asTheyAre}: {html: string; words?: DrawWords}) => {
   const {people: {me}} = useChat()
-  return useMemo(() => drawAll(parse(html), me, 0), [html, me])
+  return useMemo(() => drawAll(parse(html), {me, words}, 0), [html, me, words])
 }
 
 /** Who a message's text mentions, by the words that stand for them, so editing it can keep that. */

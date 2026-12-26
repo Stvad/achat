@@ -18,7 +18,7 @@ import {Boundary, Contributions} from './Boundary'
 import {AppProvider, useChatData} from './context'
 import {backgroundFacet, noticesFacet} from './extensionPoints'
 import {forgetExtensions} from './extensions/approvals'
-import {createExtensions} from './extensions/running'
+import {createExtensions, hasRunExtensions} from './extensions/running'
 import {OldVersionBanner} from './OldVersionBanner'
 import {RecoveryBanner} from './RecoveryBanner'
 import {RoomList} from './RoomList'
@@ -166,7 +166,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       started.onEvent(event => {
         if (event.type !== 'session_ended' || isErasing()) return
         if (event.reason === 'lifecycle_failed') show({kind: 'failed', message: 'Something in achat got stuck.'})
-        else findSession(started).then(show, e => show({kind: 'failed', message: (e as Error).message}))
+        else findSession(started).then(next => (next.kind !== 'running' && hasRunExtensions() ? location.reload() : show(next)), e => show({kind: 'failed', message: (e as Error).message}))
       })
       const finishing = unusedCallback.current
       unusedCallback.current = null
@@ -191,6 +191,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       if (isErasing()) return location.reload() // which finishes it
       return setPhase({kind: 'failed', message: ERASING_FAILED})
     }
+    if (hasRunExtensions()) return location.reload()
     setPhase({kind: 'starting'})
     setRound(n => n + 1)
   }

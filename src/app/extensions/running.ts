@@ -25,6 +25,10 @@ interface Run {
   state: ExtensionState
 }
 
+let ranHere = false
+/** Whether this page has run any. Their code stays in it even when they're off, so nobody may sign in here any more. */
+export const hasRunExtensions = () => ranHere
+
 /** Adding this to achat's address starts it without any extension. */
 export const isSafeStart = () => new URLSearchParams(location.search).has('safe')
 
@@ -87,6 +91,7 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
     }
     try {
       watch.begin(key)
+      ranHere = true
       const extension = (await load(run.address)).default
       if (!isWanted()) return
       const links = resolveAppRuntimeSync(extension(OFFERED), {overrides: new Map()}).read(textLinksFacet)
