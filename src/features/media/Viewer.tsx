@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState, type PointerEvent} from 'react'
 import {useChat, useChatData} from '@/app/context'
-import {panelHref, roomHref} from '@/app/route'
+import {panelHref} from '@/app/route'
 import type {Message} from '@/chat/api'
 import {save} from './save'
 import {useBlobUrl} from './useBlobUrl'
@@ -10,7 +10,7 @@ const DOUBLE_TAP = {ms: 300, px: 30, scale: 2.5}
 const SWIPE_PX = 60
 const TAP_PX = 10
 
-const Zoomable = ({url, alt, onSwipe, onClose}: {url: string; alt: string; onSwipe(by: -1 | 1): void; onClose(): void}) => {
+const Zoomable = ({url, alt, onSwipe, onClose, onError}: {url: string; alt: string; onSwipe(by: -1 | 1): void; onClose(): void; onError(): void}) => {
   const stage = useRef<HTMLDivElement>(null)
   const picture = useRef<HTMLImageElement>(null)
   const [view, setView] = useState<View>(FIT)
@@ -68,12 +68,13 @@ const Zoomable = ({url, alt, onSwipe, onClose}: {url: string; alt: string; onSwi
   }
   const onPointerUp = (event: PointerEvent) => {
     if (!fingers.current.delete(event.pointerId) || fingers.current.size) return
-    const {x, y} = push
+    // Not `push`: a quick finger lifts before the last move is rendered.
+    const [x, y] = [event.clientX - start.current.x, event.clientY - start.current.y]
     setPush({x: 0, y: 0})
     if (pinched.current) return void (pinched.current = false)
     if (view.scale === 1 && Math.abs(x) > SWIPE_PX && Math.abs(x) > Math.abs(y)) return onSwipe(x < 0 ? 1 : -1)
     if (view.scale === 1 && y > SWIPE_PX * 1.5) return onClose()
-    if (Math.hypot(event.clientX - start.current.x, event.clientY - start.current.y) > TAP_PX) return
+    if (Math.hypot(x, y) > TAP_PX) return
     const last = lastTap.current
     const double = event.timeStamp - last.at < DOUBLE_TAP.ms && Math.hypot(event.clientX - last.x, event.clientY - last.y) < DOUBLE_TAP.px
     lastTap.current = {at: double ? -Infinity : event.timeStamp, x: event.clientX, y: event.clientY}
@@ -87,7 +88,7 @@ const Zoomable = ({url, alt, onSwipe, onClose}: {url: string; alt: string; onSwi
 
   return (
     <div className="stage" ref={stage} {...{onPointerDown, onPointerMove, onPointerUp, onPointerCancel}}>
-      <img ref={picture} src={url} alt={alt} draggable={false} style={{transform: `translate(${view.x + push.x}px, ${view.y + push.y}px) scale(${view.scale})`}} />
+      <img ref={picture} src={url} alt={alt} draggable={false} onError={onError} style={{transform: `translate(${view.x + push.x}px, ${view.y + push.y}px) scale(${view.scale})`}} />
     </div>
   )
 }
@@ -97,14 +98,15 @@ export const pictureId = ({eventId, id}: Message) => eventId ?? id
 const isPicture = (message: Message) => message.kind === 'm.image'
 
 /** A panel, so the phone's back button closes it. */
-export const Viewer = ({roomId, argument}: {roomId: string; argument: string | null}) => {
+export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: string | null; onClose: () => void}) => {
   const chat = useChat()
   const pictures = useChatData(c => c.messages(roomId).filter(isPicture), [roomId])
   const at = pictures.findIndex(({eventId, id}) => argument !== null && [eventId, id].includes(argument))
   const message = pictures[at] as Message | undefined
   const preview = useBlobUrl(message ? message.id : null, () => chat.attachments.preview(message!))
   const full = useBlobUrl(message ? message.id : null, () => chat.media(message!))
-  const close = () => location.replace(roomHref(roomId))
+  /** Whose full picture this device can't show, such as a HEIC photo on Android. */
+  const [unreadable, setUnreadable] = useState<string | null>(null)
   const go = (by: number) => {
     const next = pictures[at + by]
     // In place of this one, so that going back closes the viewer whatever was looked at.
@@ -113,7 +115,7 @@ export const Viewer = ({roomId, argument}: {roomId: string; argument: string | n
   const keys = useRef<(event: KeyboardEvent) => void>(() => {})
   useEffect(() => {
     keys.current = event => {
-      if (event.key === 'Escape') close()
+      if (event.key === 'Escape') onClose()
       if (event.key === 'ArrowLeft') go(-1)
       if (event.key === 'ArrowRight') go(1)
     }
@@ -124,10 +126,10 @@ export const Viewer = ({roomId, argument}: {roomId: string; argument: string | n
     return () => removeEventListener('keydown', onKey)
   }, [])
   if (!message) return <p className="quiet pad viewer">This picture isn’t loaded. Go back and open it from the conversation.</p>
-  const url = full.url ?? preview.url
+  const url = (unreadable === message.id ? undefined : full.url) ?? preview.url
   return (
     <div className="viewer">
-      {url ? <Zoomable key={message.id} url={url} alt={message.caption ?? message.body} onSwipe={go} onClose={close} />
+      {url ? <Zoomable key={message.id} url={url} alt={message.caption ?? message.body} onSwipe={go} onClose={onClose} onError={() => setUnreadable(message.id)} />
         : <p className="quiet pad">{full.error ?? 'Loading…'}</p>}
       {at > 0 && <button className="viewer-step" data-side="left" aria-label="Previous picture" onClick={() => go(-1)}>‹</button>}
       {at < pictures.length - 1 && <button className="viewer-step" data-side="right" aria-label="Next picture" onClick={() => go(1)}>›</button>}

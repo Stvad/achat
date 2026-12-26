@@ -1,6 +1,6 @@
 // Recording voice messages, with a humming sound in place of the microphone.
 import assert from 'node:assert/strict'
-import {openRoom, until} from './fixture.mjs'
+import {menuOf, openRoom, until} from './fixture.mjs'
 
 export const prepare = context => context.addInitScript(() => {
   MediaDevices.prototype.getUserMedia = async () => {
@@ -12,6 +12,7 @@ export const prepare = context => context.addInitScript(() => {
     wobble.gain.setValueCurveAtTime(Float32Array.from({length: 60}, (_, i) => Math.abs(Math.sin(i / 3)) / 3), 0, 6)
     hum.start()
     window.testStream = out.stream
+    if (window.testSlow) await new Promise(resolve => { window.testAllow = resolve })
     return out.stream
   }
 })
@@ -34,7 +35,9 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   assert.equal(await microphone.isVisible(), false)
   await page.getByRole('button', {name: 'Send', exact: true}).waitFor()
   await shot('text')
-  await page.getByLabel('Message', {exact: true}).fill('')
+  await page.getByLabel('Message', {exact: true}).fill('an old message')
+  await page.getByRole('button', {name: 'Send', exact: true}).click()
+  await until('it to be sent', () => page.locator('.message[data-status=sent]', {hasText: 'an old message'}).count())
 
   await microphone.click()
   await recordedFor(2)
@@ -74,11 +77,28 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   await page.mouse.up()
   step('holding sends on letting go, and sliding away cancels')
 
+  // Held, but let go before the microphone was there.
+  await page.evaluate(() => { window.testSlow = true })
+  await page.mouse.move(x + width / 2, y + height / 2)
+  await page.mouse.down()
+  await page.getByText('Waiting for the microphone').waitFor()
+  await page.waitForTimeout(450) // a hold rather than a tap
+  await page.mouse.up()
+  await page.getByText('Nothing was recorded yet').waitFor()
+  await page.evaluate(() => { window.testSlow = false; window.testAllow() })
+  await until('the microphone to go off', () => page.evaluate(() => window.testStream.getTracks().every(track => track.readyState === 'ended')))
+  step('letting go too early leaves nothing on')
+
   await microphone.press('Enter')
   await recordedFor(1)
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Stop and listen', 'the focus goes along')
   await page.getByRole('link', {name: 'Back to rooms'}).or(page.getByRole('link', {name: '‹'})).first().click()
   await openRoom(page, /Secret plans/)
   await bar.getByRole('button', {name: 'Play'}).waitFor()
+  await (await menuOf(page, 'an old message')).getByRole('button', {name: 'Edit'}).click()
+  assert.equal(await page.getByLabel('Message', {exact: true}).isVisible(), true, 'editing must be possible while a recording waits')
+  await shot('editing-beside')
+  await page.getByRole('button', {name: 'Cancel'}).click()
   await page.getByRole('button', {name: 'Delete recording'}).click()
   await microphone.waitFor()
   assert.equal(received().length, 2)

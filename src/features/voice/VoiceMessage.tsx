@@ -15,7 +15,7 @@ const useAround = (message: Message) => {
   const player = usePlayer()
   const ref = useRef<HTMLDivElement>(null)
   const id = trackId(message)
-  const {status} = message
+  const wanted = message.status === 'sent' && message.attachment!.voice // a sound file can be of any size
   useEffect(() => {
     const root = ref.current!.closest('.timeline')
     const seen = new IntersectionObserver(([entry]) => player.setVisible(id, entry.isIntersecting), {root})
@@ -26,7 +26,7 @@ const useAround = (message: Message) => {
     }
   }, [player, id])
   useEffect(() => {
-    if (status !== 'sent') return
+    if (!wanted) return
     const near = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) return
       near.disconnect()
@@ -36,7 +36,7 @@ const useAround = (message: Message) => {
     return () => near.disconnect()
     // The file of a sent message never changes, but its Message object does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chat, id, status])
+  }, [chat, id, wanted])
   return ref
 }
 

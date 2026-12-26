@@ -63,7 +63,7 @@ export const captureMicrophone = async (): Promise<Capture> => {
   try {
     const context = new AudioContext()
     release.push(() => void context.close())
-    void context.resume()
+    context.resume().catch(() => {}) // closed before it got going
     const analyser = context.createAnalyser()
     context.createMediaStreamSource(stream).connect(analyser)
     const samples = new Float32Array(analyser.fftSize)

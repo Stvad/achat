@@ -208,7 +208,7 @@ const PanelView = ({roomId, panel, argument, onBack}: {roomId: string; panel: st
         <h2>{found?.title ?? 'Nothing here'}</h2>
       </header>
       <Boundary key={`${panel}/${argument}`} fallback={<p className="error pad">This didn’t work. Go back and try again.</p>}>
-        {found && <found.Component roomId={roomId} argument={argument} />}
+        {found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}
       </Boundary>
     </section>
   )

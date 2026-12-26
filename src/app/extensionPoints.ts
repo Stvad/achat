@@ -54,7 +54,8 @@ export const roomBannersFacet = listFacet<RoomBanner>('room-banners')
 export interface Panel {
   id: string
   title: string
-  Component: ComponentType<{roomId: string; argument: string | null}>
+  /** `onClose` goes back to the conversation, as the button at the top does. */
+  Component: ComponentType<{roomId: string; argument: string | null; onClose: () => void}>
 }
 export const panelsFacet = listFacet<Panel>('panels')
 

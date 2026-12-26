@@ -26,8 +26,8 @@ export const Waveform = ({levels, position, duration, onSeek}: {
   const drag = useSidewaysDrag({
     onTap: x => onSeek(at(x)),
     onDrag: ({x}) => setAim(at(x)),
-    onDrop: () => {
-      if (aim !== null) onSeek(aim)
+    onDrop: x => {
+      onSeek(at(x))
       setAim(null)
     },
     onCancel: () => setAim(null),

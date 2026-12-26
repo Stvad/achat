@@ -112,7 +112,7 @@ it('turns the microphone off when recording fails to start', async () => {
   const track = {stop: vi.fn()}
   vi.stubGlobal('navigator', {mediaDevices: {getUserMedia: async () => ({getTracks: () => [track]})}})
   vi.stubGlobal('AudioContext', class {
-    resume() {}
+    async resume() {}
     close() {}
     createAnalyser() { return {fftSize: 8} }
     createMediaStreamSource() { return {connect() {}} }

@@ -59,6 +59,8 @@ export const VoiceRecorder = ({roomId}: {roomId: string}) => {
   const [held, setHeld] = useState<{by: number} | null>(null)
   /** When a finger last did something here, to tell the click it causes from a keyboard's. */
   const touchedAt = useRef(-Infinity)
+  /** Then the focus goes along, because the button that had it disappears. */
+  const byKeyboard = useRef(false)
 
   // Leaving the room stops the microphone and keeps the recording.
   useEffect(() => () => void recorder.finish(roomId), [recorder, roomId])
@@ -75,6 +77,7 @@ export const VoiceRecorder = ({roomId}: {roomId: string}) => {
     onPointerDown: (event: PointerEvent) => {
       if (event.button !== 0 || phase !== 'none' || press.current) return
       touchedAt.current = event.timeStamp
+      byKeyboard.current = false
       press.current = {finger: event.pointerId, at: event.timeStamp, x: event.clientX}
       event.currentTarget.setPointerCapture(event.pointerId)
       setHeld({by: 0})
@@ -104,7 +107,9 @@ export const VoiceRecorder = ({roomId}: {roomId: string}) => {
       else void recorder.finish(roomId)
     },
     onClick: (event: MouseEvent) => {
-      if (event.detail === 0 || event.timeStamp - touchedAt.current > TAP_MS) start()
+      if (event.detail !== 0 && event.timeStamp - touchedAt.current <= TAP_MS) return
+      byKeyboard.current = event.detail === 0
+      start()
     },
     onContextMenu: (event: {preventDefault(): void}) => event.preventDefault(),
   }
@@ -113,6 +118,7 @@ export const VoiceRecorder = ({roomId}: {roomId: string}) => {
   const busy = phase === 'finishing' || phase === 'sending' || phase === 'asking'
   return (
     <>
+      <span className="recorder-status" role="status">{phase === 'recording' ? 'Recording' : phase === 'review' ? 'Recording stopped' : ''}</span>
       {error && <p className="error recorder-error" role="alert">{error}</p>}
       {phase !== 'none' && (
         <div className="recorder" role="group" aria-label="Voice message">
@@ -126,12 +132,12 @@ export const VoiceRecorder = ({roomId}: {roomId: string}) => {
           )}
           {phase === 'review' && <Review recorded={recording.recorded} roomId={roomId} />}
           {busy && <span className="recorder-hint">{phase === 'asking' ? 'Waiting for the microphone…' : phase === 'sending' ? 'Sending…' : ''}</span>}
-          {!held && phase === 'recording' && <button className="recorder-button" aria-label="Stop and listen" onClick={() => void recorder.finish(roomId)}><Icon name="stop" /></button>}
-          {!held && <button className="recorder-button send" aria-label="Send voice message" disabled={busy} onClick={() => void recorder.send(roomId)}><Icon name="send" /></button>}
+          {!held && phase === 'recording' && <button className="recorder-button" aria-label="Stop and listen" autoFocus={byKeyboard.current} onClick={() => void recorder.finish(roomId)}><Icon name="stop" /></button>}
+          {!held && <button className="recorder-button send" aria-label="Send voice message" autoFocus={byKeyboard.current && phase === 'review'} disabled={busy} onClick={() => void recorder.send(roomId)}><Icon name="send" /></button>}
         </div>
       )}
       {(phase === 'none' || held) && (
-        <button className="recorder-button microphone" data-held={!!held} aria-label="Record a voice message" title="Hold to talk, or tap" style={held ? {translate: `${held.by}px`} : undefined} {...microphone}>
+        <button className="recorder-button microphone" data-held={!!held} aria-label="Record a voice message" autoFocus={byKeyboard.current} title="Hold to talk, or tap" style={held ? {translate: `${held.by}px`} : undefined} {...microphone}>
           <Icon name="microphone" />
         </button>
       )}

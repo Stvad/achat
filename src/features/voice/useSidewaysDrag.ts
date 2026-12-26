@@ -8,7 +8,8 @@ export interface Drag {
   onTap?(x: number): void
   /** `by` counts from where the finger went down. */
   onDrag(position: {by: number; x: number}): void
-  onDrop?(): void
+  /** After a last `onDrag` with the place where the finger left. */
+  onDrop?(x: number): void
   /** The browser took over, for example to scroll. */
   onCancel?(): void
 }
@@ -28,6 +29,8 @@ export const useSidewaysDrag = (drag: Drag, {ownsLongPress = false} = {}) => {
     onPointerMove: (event: PointerEvent) => {
       const at = press.current
       if (!at) return
+      // A mouse let go of somewhere else.
+      if (!event.buttons) return void (press.current = null)
       const by = event.clientX - at.x
       if (!at.dragging) {
         if (Math.abs(by) < DRAG_PX) return
@@ -41,7 +44,11 @@ export const useSidewaysDrag = (drag: Drag, {ownsLongPress = false} = {}) => {
       if (!at) return
       press.current = null
       settled.current = true
-      if (at.dragging) drag.onDrop?.()
+      if (at.dragging) {
+        // Here, not from what the last move rendered: a quick finger lifts before that.
+        drag.onDrag({by: event.clientX - at.x, x: event.clientX})
+        drag.onDrop?.(event.clientX)
+      }
       else if (ownsLongPress || event.timeStamp - at.at < LONG_MS) drag.onTap?.(event.clientX)
     },
     onPointerCancel: () => {

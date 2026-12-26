@@ -37,6 +37,7 @@ export interface Player {
 }
 
 const IDLE: Playback = {state: 'idle', position: 0, duration: null, error: ''}
+const UNPLAYABLE = 'This device can’t play this recording.'
 const SKIP_SECONDS = 10
 /** Closer to the end than this, it starts from the beginning. */
 const END_SECONDS = 0.3
@@ -115,7 +116,7 @@ export const createPlayer = (audio: HTMLAudioElement = new Audio()): Player => {
       if ((error as Error).name === 'AbortError') return show(next.id, {state: 'paused'}) // paused before it began
       console.warn('A recording didn’t play', error)
       leave()
-      show(next.id, {error: error instanceof DOMException ? 'This device can’t play this recording.' : (error as Error).message})
+      show(next.id, {error: error instanceof DOMException ? UNPLAYABLE : (error as Error).message})
       tellPhone()
     }
   }
@@ -157,6 +158,13 @@ export const createPlayer = (audio: HTMLAudioElement = new Audio()): Player => {
     })
   }
   audio.addEventListener('ended', goOn)
+  audio.addEventListener('error', () => {
+    // While it's starting, `play` rejects and says so.
+    if (!track || !url || views.get(track.id)?.state === 'loading') return
+    const {id} = track
+    stop()
+    show(id, {error: UNPLAYABLE})
+  })
 
   const on = (action: MediaSessionAction, handler: MediaSessionActionHandler) => {
     try {

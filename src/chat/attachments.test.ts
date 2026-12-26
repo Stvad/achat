@@ -2,7 +2,7 @@ import {expect, it, vi} from 'vitest'
 import type {Engine} from '@/engine/engine'
 import type {TimelineItemContentView} from '@/engine/generated/protocol'
 import type {Message} from './api'
-import {createAttachments, toAttachment} from './attachments'
+import {createAttachments, fetchFile, toAttachment} from './attachments'
 import type {ChatCore} from './core'
 import {fitInside} from './measure'
 
@@ -72,4 +72,13 @@ it('fits a picture inside a square without enlarging or losing it', () => {
   expect(fitInside(4000, 3000, 800)).toEqual({width: 800, height: 600})
   expect(fitInside(20, 10, 800)).toEqual({width: 20, height: 10})
   expect(fitInside(10_000, 3, 800)).toEqual({width: 800, height: 1})
+})
+
+it('never gives a file a type that could run script here, whatever the sender calls it', async () => {
+  for (const mime of ['text/html', 'image/svg+xml', 'application/xhtml+xml']) {
+    const {engine, attachments} = setUp()
+    const message = {kind: 'm.image', content: {source: 'full', mime}, attachment: toAttachment({kind: 'image', filename: 'a', mime} as TimelineItemContentView, null)} as unknown as Message
+    expect((await fetchFile(engine as unknown as Engine, message)).type).toBe('application/octet-stream')
+    expect((await attachments.preview(message))?.type).toBe('application/octet-stream')
+  }
 })

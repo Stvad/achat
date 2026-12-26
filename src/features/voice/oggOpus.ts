@@ -48,7 +48,7 @@ const samplesIn = (packet: Uint8Array): number => {
   const config = packet[0] >> 3
   const ms = config < 12 ? [10, 20, 40, 60][config & 3] : config < 16 ? [10, 20][config & 1] : [2.5, 5, 10, 20][config & 3]
   const code = packet[0] & 3
-  const frames = code === 0 ? 1 : code === 3 ? packet[1] & 0x3f : 2
+  const frames = code === 0 ? 1 : code === 3 ? (packet[1] ?? 0) & 0x3f : 2
   return ms * frames * (RATE / 1000)
 }
 

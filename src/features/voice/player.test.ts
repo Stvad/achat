@@ -182,3 +182,12 @@ it('can be paused while it’s still loading, which isn’t a failure', async ()
   await settle()
   expect(player.of('b')).toMatchObject({state: 'paused', error: ''})
 })
+
+it('says so when a recording breaks partway', async () => {
+  const {audio, player} = setUp()
+  player.toggle(track('a'))
+  await settle()
+  audio.dispatchEvent(new Event('error'))
+  expect(player.of('a')).toMatchObject({state: 'idle', error: 'This device can’t play this recording.'})
+  expect(player.current()).toBeNull()
+})

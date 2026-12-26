@@ -129,6 +129,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await staging.getByRole('button', {name: 'Send', exact: true}).click()
   const pending = page.locator('.message', {has: page.getByRole('progressbar', {name: 'Uploading'})})
   await pending.waitFor()
+  await pending.scrollIntoViewIfNeeded()
   await until('your own picture while it’s on its way', () => pending.locator('img').evaluate(image => image.naturalWidth > 0).catch(() => false))
   await shot('uploading')
   await page.setViewportSize({width: 1200, height: 800})

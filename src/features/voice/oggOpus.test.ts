@@ -25,13 +25,13 @@ const readPages = (ogg: Uint8Array<ArrayBuffer>) => {
   return pages
 }
 
-it.each([{browser: 'Chrome', webm: chrome, packetMs: 60, atLeast: 2}, {browser: 'Safari', webm: safari, packetMs: 2.5, atLeast: 30}])('moves a recording from $browser into Ogg', ({webm, packetMs, atLeast}) => {
+it.each([{browser: 'Chrome', webm: chrome, packetMs: 60, count: 2}, {browser: 'Safari', webm: safari, packetMs: 2.5, count: 45}])('moves a recording from $browser into Ogg', ({webm, packetMs, count}) => {
   const {ogg, durationMs} = webmToOgg(webm)
   const [head, tags, ...sound] = readPages(ogg)
   expect(new TextDecoder().decode(head.packets[0].subarray(0, 8))).toBe('OpusHead')
   expect(new TextDecoder().decode(tags.packets[0].subarray(0, 8))).toBe('OpusTags')
   const packets = sound.flatMap(page => page.packets)
-  expect(packets.length).toBeGreaterThanOrEqual(atLeast)
+  expect(packets.length).toBe(count)
   expect(durationMs).toBe(packets.length * packetMs)
   expect([head.flags, tags.flags, sound.at(-1)!.flags]).toEqual([2, 0, 4])
   expect(sound.at(-1)!.samples).toBe(durationMs * 48)
@@ -73,6 +73,13 @@ it('signs every page with the checksum players insist on', () => {
     expect(written).toBe(crc(page))
     at += length
   }
+})
+
+it('leaves out empty packets, and refuses several packed into one block', () => {
+  expect(webmToOgg(webm([0xfc, 1], [], [0xfc, 1])).durationMs).toBe(40)
+  const laced = webm([0xfc, 1])
+  laced[laced.length - 3] = 0b010
+  expect(() => webmToOgg(laced)).toThrow('doesn’t know')
 })
 
 it('says when there’s nothing in it', () => {
