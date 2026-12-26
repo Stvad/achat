@@ -1,7 +1,8 @@
 import {deleteDatabases} from './databases'
 import type {Engine} from './engine'
+import type {SessionInfo} from './generated/protocol'
 import {forgetPendingOAuth} from './oauth'
-import {eraseOldVersion} from './oldVersion'
+import {eraseOldVersion, ownersOfOldVersion} from './oldVersion'
 import {deleteSearchIndex} from './searchIndex'
 import {forgetUnsavedKey, isKeyUnsaved} from './unsavedKey'
 
@@ -10,6 +11,8 @@ const PREFIX = 'achat'
 /** Saved from the moment the person chose to erase this device until nothing is left. Its value is
  *  different each time: a tab that was frozen meanwhile must not go on with a later one. */
 const ERASING_KEY = 'achat.erasing'
+/** Texts that aren't sent yet (src/chat/drafts.ts). */
+const DRAFTS = 'achat.draft '
 /** The last note whose erasing was finished. */
 const ERASED_KEY = 'achat.erased'
 
@@ -26,8 +29,15 @@ export const isErasing = (): boolean => localStorage.getItem(ERASING_KEY) !== nu
 /** Null if the note can't be saved. Then nothing goes on with it after this page. */
 const noteErasing = (): string | null => {
   const note = String(Math.random())
+  const save = () => localStorage.setItem(ERASING_KEY, note)
   try {
-    localStorage.setItem(ERASING_KEY, note)
+    try {
+      save()
+    } catch {
+      // It's full. The texts go now anyway, and The rest is needed to end things on servers.
+      Object.keys(localStorage).filter(key => key.startsWith(DRAFTS)).forEach(key => localStorage.removeItem(key))
+      save()
+    }
     return note
   } catch (error) {
     console.warn('It can’t be saved that this device is being erased', error)
@@ -78,10 +88,21 @@ export const finishErasing = async (alsoForget: AlsoForget, isMine: IsMine): Pro
   if (note !== null) await erase(alsoForget, note, isMine)
 }
 
+/** Whose messages and keys from other logins are on this device, the same person's included. Erasing takes
+ *  those too. Null if that can't be found out. */
+export const otherLogins = async ({rpc}: Engine, own: SessionInfo): Promise<string[] | null> => {
+  try {
+    const [accounts, old] = await inTime(Promise.all([rpc.session.listAccounts(), ownersOfOldVersion()]))
+    return [...new Set([...accounts.filter(({account_id}) => account_id !== own.account_id).map(({user_id}) => user_id), ...old])]
+  } catch {
+    return null
+  }
+}
+
 /** Whether signing out may delete the only copy of some keys. */
 export const losesKeys = async ({rpc}: Engine, userId: string): Promise<boolean> => {
   try {
-    const {encryption, backup_uploaded: uploaded, has_encrypted_rooms: encrypted} = await rpc.encryption.signOutSafety()
+    const {encryption, backup_uploaded: uploaded, has_encrypted_rooms: encrypted} = await inTime(rpc.encryption.signOutSafety())
     return encrypted && !(uploaded && encryption.recovery === 'enabled' && !isKeyUnsaved(userId))
   } catch {
     return true

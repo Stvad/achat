@@ -83,7 +83,8 @@ const pushFromHomeserver = async phone => {
   const [{path, body}] = calls
   assert.equal(path, '/_matrix/push/v1/notify')
   assert.deepEqual([body.notification.devices[0].data.endpoint, body.notification.devices[0].data.auth], [endpoint, phone.keys.auth])
-  assert.doesNotMatch(JSON.stringify(calls), /the secret text|bob/)
+  // Not only “bob”, which now and then is part of a key or an id.
+  assert.doesNotMatch(JSON.stringify(calls), /the secret text|@bob|"bob[": ]/)
   assert.equal(sent[0].url, endpoint)
   const payload = await decrypt(sent[0].body, phone)
   assert.deepEqual(JSON.parse(payload), {type: 'message', roomId, eventId, unread: 1})
