@@ -1,1 +1,0 @@
-What goes into the private repository `achat-deploy`, which puts approved changes live. This folder only keeps a copy: what's in that repository counts, and nothing copies it there by itself. Setup: `docs/asking-claude.md`. Why it's separate: `docs/decisions/0008-deploying-an-approved-change.md`.

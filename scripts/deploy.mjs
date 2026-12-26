@@ -1,16 +1,19 @@
 #!/usr/bin/env node
-// Publishes the committed code. Phones pick it up the next time the app is opened.
+// Puts the committed code live by hand. Phones pick it up the next time the app is opened.
 import {execFileSync} from 'node:child_process'
-import {cpSync} from 'node:fs'
-import {fetchSpeechModel, SPEECH_DIR, SPEECH_PATH} from './speech-fetch.mjs'
+import {upload} from './upload.mjs'
 
-const run = (command, ...args) => execFileSync(command, args, {stdio: 'inherit'})
-if (execFileSync('git', ['status', '--porcelain'], {encoding: 'utf8'}).trim()) {
-  console.error('Commit first: the version shown in the app is the commit it was built from.')
+const git = (...args) => execFileSync('git', args, {encoding: 'utf8'}).trim()
+const stop = why => {
+  console.error(why)
   process.exit(1)
 }
-run('node', 'scripts/engine-fetch.mjs', '--force') // an engine edited or built here must not go out
-run('node', 'scripts/check.mjs') // also leaves a fresh build in dist/
-await fetchSpeechModel()
-cpSync(SPEECH_DIR, `dist${SPEECH_PATH}`, {recursive: true})
-run('pnpm', 'exec', 'wrangler', 'deploy')
+if (git('status', '--porcelain')) stop('Commit first: the version shown in the app is the commit it was built from.')
+git('fetch', '--quiet', 'origin', 'main')
+// Changes get into main without us, and may be live already.
+if (git('merge-base', 'HEAD', 'origin/main') !== git('rev-parse', 'origin/main')) stop('Merge origin/main first: this would take away what it has and you don’t.')
+
+// Nothing else belongs here: a step only this way of deploying has is missing from the other.
+execFileSync('node', ['scripts/check.mjs'], {stdio: 'inherit'})
+execFileSync('node', ['scripts/release.mjs'], {stdio: 'inherit'})
+await upload()

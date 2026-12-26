@@ -3,15 +3,11 @@
 // database under `wrangler dev`, and stand-ins for GitHub and Anthropic. The cases are in
 // worker/claude/claude.test.ts; this shows that the pieces fit the real servers.
 import assert from 'node:assert/strict'
-import {execFile, execFileSync} from 'node:child_process'
-import {createHmac} from 'node:crypto'
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {createHmac, createVerify, generateKeyPairSync} from 'node:crypto'
 import {createServer} from 'node:http'
-import {tmpdir} from 'node:os'
-import {join} from 'node:path'
-import {promisify} from 'node:util'
 import {createVapidKey} from '../worker/webpush.ts'
 import {client, connect, signIn} from './claude-setup.mjs'
+import {installApp, registerApp} from './github-app.mjs'
 import {freePort, startHomeserver} from './homeserver.mjs'
 import {startWorker, until} from './local-worker.mjs'
 
@@ -20,6 +16,8 @@ const PASSWORD = 'test-password'
 const SECRET = 'webhook-secret'
 const ago = minutes => new Date(Date.now() - minutes * 60_000).toISOString()
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+// As GitHub hands it out, which isn't the format the Worker can read.
+const APP_KEY = generateKeyPairSync('rsa', {modulusLength: 2048, publicKeyEncoding: {type: 'spki', format: 'pem'}, privateKeyEncoding: {type: 'pkcs1', format: 'pem'}})
 const cleanups = []
 const step = text => console.log(`claude-test: ${text}`)
 
@@ -35,45 +33,30 @@ const serve = async handle => {
   return `http://127.0.0.1:${port}`
 }
 
-/** achat's history in small: what's live, and a change on a branch of its own. */
-const createHistory = () => {
-  const folder = mkdtempSync(join(tmpdir(), 'achat-history-'))
-  cleanups.push(() => rmSync(folder, {recursive: true, force: true}))
-  const git = (...args) => execFileSync('git', ['-C', folder, '-c', 'user.name=x', '-c', 'user.email=x@x', '-c', 'commit.gpgsign=false', ...args], {encoding: 'utf8'}).trim()
-  const commit = file => {
-    writeFileSync(join(folder, file), file === 'wrangler.jsonc' ? readFileSync(file) : file)
-    git('add', '-A')
-    git('commit', '-qm', file)
-    return git('rev-parse', 'HEAD')
-  }
-  git('init', '-qb', 'main')
-  const live = commit('wrangler.jsonc')
-  git('checkout', '-qb', 'change')
-  const change = commit('weekday')
-  git('checkout', '-q', 'main')
-  return {folder, live, change, commit, tip: () => git('rev-parse', 'main'), merge: () => git('merge', '-q', '--no-ff', '-m', 'Merge pull request #7', change)}
-}
-
-const startGitHub = async history => {
-  const github = {deploys: [], pull: null, checks: 'in_progress', merges: [], odd: []}
+const startGitHub = async () => {
+  const github = {number: 7, touches: 'src/app/TrustNote.tsx', pull: null, checks: 'in_progress', merges: [], odd: []}
   const repository = '/repos/Stvad/achat/'
   github.url = await serve((request, body) => {
     const path = request.url.startsWith(repository) ? request.url.slice(repository.length) : request.url
-    if (path === '/repos/Stvad/achat-deploy/actions/workflows/deploy.yml/dispatches' && request.headers.authorization === 'Bearer deploy-token') {
-      github.deploys.push(JSON.parse(body))
-      return [204, null]
+    if (path === '/app-manifests/the-code/conversions') return [201, {id: 5, slug: 'achat-claude', pem: APP_KEY.privateKey, webhook_secret: SECRET}]
+    if (path === 'installation' || path === '/app/installations/7/access_tokens') {
+      const [head, claim, signature] = request.headers.authorization.replace('Bearer ', '').split('.')
+      if (!createVerify('RSA-SHA256').update(`${head}.${claim}`).verify(APP_KEY.publicKey, signature, 'base64url')) return [401, {}]
+      return path === 'installation' ? [200, {id: 7}] : [201, {token: 'installation-token'}]
     }
-    if (request.headers.authorization !== 'Bearer github-token') github.odd.push(`${path} without the token`)
-    if (path === 'pulls/7') return [200, github.pull]
-    if (path.startsWith('actions/workflows/check.yml/runs?')) return [200, {workflow_runs: [{status: github.checks, conclusion: 'success', created_at: ago(1), pull_requests: [{number: 7, base: {ref: 'main'}}]}]}]
-    if (path.startsWith('issues/7/events?')) return [200, []]
-    if (path.startsWith('compare/main...')) return [200, {files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}], merge_base_commit: {sha: history.live}}]
+    if (request.headers.authorization !== 'Bearer installation-token') github.odd.push(`${path} without the token`)
+    if (path.startsWith('compare/merge-commit...')) return [200, {status: 'ahead'}]
+    if (path === 'commits/prepared') return [200, {parents: [{sha: 'main'}, {sha: github.pull.head.sha}]}]
+    if (path.startsWith('actions/workflows/deploy.yml/runs?')) return [200, {workflow_runs: [{status: 'completed', conclusion: 'success'}]}]
+    if (path === `pulls/${github.number}`) return [200, {...github.pull, number: github.number}]
+    if (path.startsWith('actions/workflows/check.yml/runs?')) return [200, {workflow_runs: [{status: github.checks, conclusion: 'success', created_at: ago(1), head_repository: {full_name: 'Stvad/achat'}, pull_requests: [{number: github.number, base: {ref: 'main'}}]}]}]
+    if (path.startsWith(`issues/${github.number}/events?`)) return [200, []]
+    if (path === 'compare/main...prepared') return [200, {files: [{filename: github.touches, status: 'modified', additions: 3, deletions: 1, patch: '+ weekday'}], behind_by: 0}]
     if (path.startsWith('contents/?ref=')) return [200, [{name: 'after.png', type: 'file', size: PNG.length}]]
     if (path.startsWith('contents/after.png?ref=')) return [200, PNG]
-    if (path === 'pulls/7/merge' && request.method === 'PUT') {
+    if (path === `pulls/${github.number}/merge` && request.method === 'PUT') {
       github.merges.push(JSON.parse(body))
-      history.merge()
-      Object.assign(github.pull, {state: 'closed', merged_at: 'now'})
+      Object.assign(github.pull, {state: 'closed', merged_at: 'now', merge_commit_sha: 'merge-commit'})
       return [200, {merged: true}]
     }
     github.odd.push(`${request.method} ${path}`)
@@ -84,8 +67,7 @@ const startGitHub = async history => {
 
 const run = async () => {
   const fires = []
-  const history = createHistory()
-  const [homeserver, github, port, vapid] = await Promise.all([startHomeserver("ip_range_whitelist: ['127.0.0.1', '::1']"), startGitHub(history), freePort(), createVapidKey()])
+  const [homeserver, github, port, vapid] = await Promise.all([startHomeserver("ip_range_whitelist: ['127.0.0.1', '::1']"), startGitHub(), freePort(), createVapidKey()])
   cleanups.push(homeserver.stop)
   const task = await serve((request, body) => {
     fires.push({authorization: request.headers.authorization, version: request.headers['anthropic-version'], brief: JSON.parse(JSON.parse(body).text)})
@@ -107,6 +89,20 @@ const run = async () => {
   await assert.rejects(connect({homeserver: homeserver.url, token, claude, room: locked, app}), /encrypted/)
   step('the setup connects Claude’s account to the room, and refuses an encrypted one')
 
+  // Stands in for the person: opens our page, sends its form to GitHub, and is sent back with a code.
+  const agree = async page => {
+    const form = await (await fetch(page)).text()
+    const [, state] = /state=(\w+)/.exec(form)
+    const manifest = JSON.parse(/value="([^"]+)"/.exec(form)[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'))
+    assert.deepEqual([manifest.hook_attributes.url, manifest.default_permissions], [`${app}/claude/github`, {contents: 'write', pull_requests: 'read', actions: 'read'}])
+    await fetch(`${manifest.redirect_url}?code=wrong&state=someone-elses`)
+    await fetch(`${manifest.redirect_url}?code=the-code&state=${state}`)
+  }
+  const {webhookSecret, slug, ...registered} = await registerApp({app, open: agree, api: github.url})
+  const installation = await installApp({...registered, slug, open: () => {}, api: github.url})
+  assert.deepEqual([webhookSecret, slug, installation], [SECRET, 'achat-claude', 7])
+  step('GitHub hands our app’s key to the setup')
+
   let count = 0
   const send = async (from, content, type = 'm.room.message') => (await matrix(from, 'PUT', `${inRoom}/send/${type}/${count++}`, content)).event_id
   const write = (from, body, more) => send(from, {msgtype: 'm.text', body, 'm.mentions': {}, ...more})
@@ -117,13 +113,13 @@ const run = async () => {
 
   // Before the Worker is there, so the homeserver has to keep it and try again.
   await write(owner, 'nobody is addressed here')
-  const idea = await write(friend, 'before the edit')
-  await send(friend, {msgtype: 'm.text', body: '* weekdays!', 'm.new_content': {msgtype: 'm.text', body: 'weekdays!'}, 'm.relates_to': {rel_type: 'm.replace', event_id: idea}})
+  const idea = await write(owner, 'before the edit')
+  await send(owner, {msgtype: 'm.text', body: '* weekdays!', 'm.new_content': {msgtype: 'm.text', body: 'weekdays!'}, 'm.relates_to': {rel_type: 'm.replace', event_id: idea}})
   const asked = await write(owner, '@Claude show them', {'m.relates_to': {'m.in_reply_to': {event_id: idea}}})
   const worker = await startWorker(port, {
     VAPID_PRIVATE_KEY: JSON.stringify(vapid), CLAUDE_MATRIX_TOKEN: token, CLAUDE_TASK_URL: `${task}/fire`, CLAUDE_TASK_TOKEN: 'task-token',
-    CLAUDE_SETTINGS: JSON.stringify({homeserver: homeserver.url, room, claude, owner: '@owner:localhost', friends: ['@friend:localhost']}),
-    GITHUB_TOKEN: 'github-token', GITHUB_WEBHOOK_SECRET: SECRET, GITHUB_API: github.url, DEPLOY_TOKEN: 'deploy-token',
+    CLAUDE_SETTINGS: JSON.stringify({homeserver: homeserver.url, room, claude, owner: '@owner:localhost', friends: ['@friend:localhost'], ownerSkipsApproval: true}),
+    GITHUB_APP: JSON.stringify({...registered, installation}), GITHUB_WEBHOOK_SECRET: webhookSecret, GITHUB_API: github.url,
   })
   cleanups.push(worker.stop)
   await hears('https://claude.ai/code/session_1', asked)
@@ -144,16 +140,16 @@ const run = async () => {
     assert.equal(response.status, 202)
   }
   github.pull = {
-    number: 7, created_at: ago(2), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: true,
+    number: 7, user: {login: 'Stvad'}, created_at: ago(2), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: true, merge_commit_sha: 'prepared',
     body: '## What changed\nDates show the weekday.\n\n## Not tested\nA real iPhone.\n',
-    head: {ref: `claude/ask-${brief.request_id}`, sha: history.change, repo: {full_name: 'Stvad/achat'}}, base: {ref: 'main'},
+    head: {ref: `claude/ask-${brief.request_id}`, sha: 'aaa', repo: {full_name: 'Stvad/achat'}}, base: {ref: 'main'},
   }
   await webhook('pull_request', {pull_request: {number: 7}})
   await hears('when its checks are done', asked)
   github.checks = 'completed'
   await webhook('workflow_run', {workflow_run: {pull_requests: [{number: 7}]}})
   const result = await hears('Dates show the weekday.', asked)
-  assert.match(result.content.body, /^Ready, and the checks passed[^]*✅[^]*│ Not tested: A real iPhone/)
+  assert.match(result.content.body, /^Ready, and the checks passed[^]*✅[^]*because it changes the trust warnings[^]*│ Not tested: A real iPhone/)
   const picture = (await said()).find(({content}) => content.msgtype === 'm.image')
   const [server, media] = picture.content.url.slice('mxc://'.length).split('/')
   const shown = await fetch(`${homeserver.url}/_matrix/client/v1/media/download/${server}/${media}`, {headers: {authorization: `Bearer ${owner}`}})
@@ -165,40 +161,26 @@ const run = async () => {
   await hears('Only an admin’s', asked)
   assert.deepEqual(github.merges, [])
   await approve(owner)
-  await hears('It’s being tested once more', asked)
-  assert.deepEqual(github.merges, [{sha: history.change, merge_method: 'merge'}])
+  await hears('Merged. Next, all checks run once more', asked)
+  assert.deepEqual(github.merges, [{sha: 'aaa', merge_method: 'squash', commit_title: 'Show the weekday (#7)', commit_message: 'Asked for in the group chat.'}])
   step('only the owner’s ✅ merges it, and only that commit')
 
-  // The deploy job's own steps, as deploy/.github/workflows/deploy.yml runs them.
-  let live = history.live
-  const site = await serve(() => [200, Buffer.from(live)])
-  const output = join(history.folder, '.git/output')
-  const job = async (approval, ...args) => {
-    writeFileSync(output, '')
-    await promisify(execFile)('node', ['deploy/deploy.mjs', ...args], {env: {...process.env, APPROVAL: approval, THREAD: asked, MATRIX_TOKEN: token, HOMESERVER: homeserver.url,
-      ROOM: room, CLAUDE: claude, ADMINS: '@owner:localhost', APP: site, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: 'Stvad/achat-deploy', GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1'}})
-    return readFileSync(output, 'utf8')
-  }
-  const decide = ({inputs}) => job(inputs.approval, 'decide', history.folder)
-  await until('the deploy job to be started', () => github.deploys.length)
-  const merged = history.tip()
-  assert.equal(await decide(github.deploys[0]), `thread=${asked}\nsha=${merged}\n`)
-  await job(github.deploys[0].inputs.approval, 'report', '')
-  await hears('Putting it live didn’t work', asked)
-  live = merged
-  await job(github.deploys[0].inputs.approval, 'report', merged)
+  // This Worker serves dist/, version.txt included, so it can tell what it was built from.
+  await webhook('workflow_run', {action: 'completed', workflow_run: {path: '.github/workflows/deploy.yml', pull_requests: []}})
   await hears('It’s live.', asked)
-  step('the deploy job finds the owner’s ✅ and the merge by itself, and says when it’s live')
+  step('Claude says when it’s live')
 
-  history.commit('unasked')
-  assert.equal(await decide(github.deploys[0]), `thread=${asked}\n`)
-  const question = await hears('• unasked', asked)
-  await send(owner, {'m.relates_to': {rel_type: 'm.annotation', event_id: question.event_id, key: '✅'}}, 'm.reaction')
-  await until('the deploy job to be started again', () => github.deploys.length === 2)
-  assert.equal(await decide(github.deploys[1]), `thread=${asked}\nsha=${history.tip()}\n`)
-  step('it asks before putting anything else live, and takes the owner’s ✅ for exactly that')
+  const plain = await write(owner, '@Claude in bold')
+  await until('the second session', () => fires.length === 2)
+  github.touches = 'src/features/text/dates.ts'
+  Object.assign(github.pull, {state: 'open', merged_at: null, merge_commit_sha: 'prepared', created_at: ago(2), head: {...github.pull.head, ref: `claude/ask-${fires[1].brief.request_id}`, sha: 'bbb'}})
+  github.number = 8
+  await webhook('pull_request', {pull_request: {number: 8}})
+  await hears('It merges by itself', plain)
+  await hears('Merged.', plain)
+  assert.equal(github.merges[1].sha, 'bbb')
+  step('a plain request of the owner’s merges without a ✅')
 
-  assert.equal(fires.length, 1)
   assert.deepEqual(github.odd, [])
 }
 
