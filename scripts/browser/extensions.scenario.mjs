@@ -22,7 +22,7 @@ const openBobs = async ({context, app, gate, bob}) => {
 const panelOf = page => page.getByRole('region', {name: 'Extensions'})
 const openPanel = async page => {
   await page.getByRole('main').getByRole('heading').getByRole('link').click()
-  await page.getByRole('link', {name: 'Extensions'}).click()
+  await page.getByRole('link', {name: 'Extensions', exact: true}).click()
   return panelOf(page)
 }
 
