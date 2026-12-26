@@ -35,8 +35,16 @@ it('stays as it is until the tap has arrived', async () => {
   await happen('pointerup')
   expect(shown()).toBe('before') // the browser only now decides what was tapped
   await happen('click')
+  expect(shown()).toBe('before') // nor has it acted on it yet
   await act(() => vi.advanceTimersByTimeAsync(0))
   expect(shown()).toBe('after')
+})
+
+it('notices a press that something keeps to itself', async () => {
+  document.querySelector('p')!.addEventListener('pointerdown', event => event.stopPropagation())
+  await happen('pointerdown')
+  await show('after')
+  expect(shown()).toBe('before')
 })
 
 it('goes on at once when it becomes a scroll', async () => {

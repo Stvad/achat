@@ -6,23 +6,27 @@ import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from './context'
 import {RoomList} from './RoomList'
+import {RoomPicker} from './RoomPicker'
 
 const room = (name: string, lastActivity: number) => ({id: `!${name}:x`, name, lastActivity, unread: 0, mentions: 0, preview: ''}) as RoomSummary
 
-it('leaves the rows where they are during a tap, and moves them after it', async () => {
+it.each([
+  ['the list', <RoomList selected={null} />],
+  ['choosing where something goes', <RoomPicker onPick={() => {}} />],
+])('leaves the rows where they are during a tap, and moves them after it, in %s', async (_, list) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   let rooms = [room('Attic', 3), room('Books', 2), room('Cellar', 1)]
   let version = 0
   let changed = () => {}
   const chat = {
     subscribe: (listener: () => void) => { changed = listener; return () => {} },
-    version: () => version, rooms: () => rooms, drafts: createDevice().reopen(),
+    version: () => version, ready: () => true, rooms: () => rooms, drafts: createDevice().reopen(),
   } as unknown as ChatApi
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
-  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><RoomList selected={null} /></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}>{list}</AppProvider>))
   const names = () => [...page.querySelectorAll('.room-name')].map(name => name.textContent)
-  const books = page.querySelectorAll('a')[1]
+  const books = page.querySelectorAll('.room-name')[1]
 
   await act(async () => void books.dispatchEvent(new Event('pointerdown', {bubbles: true})))
   await act(async () => {
