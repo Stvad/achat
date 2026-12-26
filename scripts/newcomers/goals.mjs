@@ -92,8 +92,8 @@ export const GOALS = {
   },
   'second-device': {
     devices: ['phone', 'computer'],
-    says: () => `You use achat on your phone, and now you want it on your computer too. ${ACCOUNT} You don’t know where your recovery key is. Sign in on the computer and get to a point where you can read your older messages there too. Say what Kim’s new address is, as you read it on the computer.`,
-    worked: async world => orShow(/27 alder/i.test(world.said.answer) && await world.newDevice.page.getByRole('link', {name: /Dinner club.*Same!/s}).count() === 1, world.said.answer),
+    says: () => `You use achat on your phone, and now you want it on your computer too. ${ACCOUNT} You don’t know where your recovery key is. Sign in on the computer and get to a point where you can read your older messages there too. Say what Leo wanted from you almost two weeks ago, as you read it on the computer.`,
+    worked: async world => orShow(/plumber/i.test(world.said.answer) && await world.newDevice.page.getByRole('link', {name: /Dinner club.*Same!/s}).count() === 1, world.said.answer),
   },
   'sign-out': {
     devices: ['phone'],
