@@ -6,6 +6,7 @@
 //   pnpm engine:build --dev   a quick unoptimised build of .local/engine/source as it is now
 import {execFileSync} from 'node:child_process'
 import {chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statfsSync, utimesSync, writeFileSync} from 'node:fs'
+import {constants, setPriority} from 'node:os'
 import {basename, dirname, join} from 'node:path'
 import {
   cachedArchive, GENERATED, inputsHash, LOCAL, LOCK, main, patchFiles, putArchiveInPlace, putInPlace, readJson, sha256,
@@ -28,6 +29,9 @@ const env = {
   RUSTUP_TOOLCHAIN: upstream.rust,
   RUSTUP_AUTO_INSTALL: '0',
   CARGO_TARGET_DIR: targetDir,
+  // A build takes minutes, and left alone it takes every core from whoever is using the machine.
+  CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS ?? '4',
+  BINARYEN_CORES: process.env.CARGO_BUILD_JOBS ?? '4',
   // `ring` has C code, and Apple's clang can't compile for WebAssembly.
   CC_wasm32_unknown_unknown: join(llvm, 'clang'),
   AR_wasm32_unknown_unknown: join(llvm, 'llvm-ar'),
@@ -203,6 +207,7 @@ const packArchive = archive => {
 }
 
 await main(async () => {
+  setPriority(constants.priority.PRIORITY_LOW)
   requireSpace()
   if (!existsSync(env.CC_wasm32_unknown_unknown)) {
     throw new Error(`no clang at ${llvm}. Run \`brew install llvm\`, or set LLVM_BIN to a clang that can compile for WebAssembly.`)

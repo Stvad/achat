@@ -9,7 +9,9 @@ pnpm engine:build --dev  # quick and unoptimised, from .local/engine/source as i
 pnpm engine:publish      # upload the locked bundle, so CI and other machines can fetch it
 ```
 
-Building needs an Apple silicon Mac, `brew install llvm` and about 5 GB. The rest goes into `.local/engine/`, which every checkout shares, so run one build at a time. Downloads are checked against `upstream.json`.
+Building needs an Apple silicon Mac, `brew install llvm` and about 5 GB. The rest goes into `.local/engine/`, which every checkout shares, so run one build at a time. Builds run at low priority with 4 jobs; `CARGO_BUILD_JOBS` changes that. Downloads are checked against `upstream.json`.
+
+Cloudflare refuses files over 25 MiB, and `sable_wasm_bg.wasm` is close to that.
 
 ## Changing the engine
 
