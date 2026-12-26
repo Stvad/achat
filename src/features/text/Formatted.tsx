@@ -78,8 +78,8 @@ const REORDERING = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/
 /** Narrower than a space between words, so nobody sees them in an address. */
 const THIN_SPACES = /[\u2006\u2008-\u200A\u202F\u205F]/g
 
-/** Between two letters, any character may be drawn like a dot, except these: letters, digits, currencies, emoji, and usual punctuation. */
-const NO_DOT = String.raw`[\p{Lu}\p{Ll}\p{Lt}\p{Lo}\p{Sc}\p{Extended_Pictographic}!-\-\/-~\u00A1-\u00BF\u02BB\u02BC\u2010-\u201F\u2030-\u203A\u2044\u2190-\u21FF\u2212\p{scx=Kana}]`
+/** Between two letters, any character may be drawn like a dot, except these: letters, digits, currencies, emoji, and usual punctuation and signs. */
+const NO_DOT = String.raw`[\p{Lu}\p{Ll}\p{Lt}\p{Lo}\p{Sc}\p{Extended_Pictographic}!-\-\/-~\u00A1-\u00BF\u00D7\u00F7\u02B9-\u02BF\u2010-\u201F\u2030-\u203A\u2044\u2190-\u21FF\u2212\u221A\u221E\u2248-\u226B\u266D-\u266F\p{scx=Kana}]`
 /** Other alphabets have digits and punctuation of their own, which are usual there. */
 const LETTER = String.raw`[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\d]`
 const LOOKS_LIKE_ADDRESS = new RegExp(String.raw`https?:\/\/|[\p{L}\p{N}]\p{M}*[.\u3002]\p{M}*\p{L}|${LETTER}\p{Mn}*(?!${NO_DOT})[^\s.\p{Mn}]\p{Mn}*${LETTER}`, 'iu')

@@ -54,6 +54,11 @@ it('says where a link goes when its own address reads as another one from right 
   expect(shown('<a href="https://elpmaxe.knab/">\u202Eelpmaxe.knab</a>')).toMatch(/ \(elpmaxe\.knab\)$/)
 })
 
+it('adds nothing to a size or a sum', () => {
+  for (const words of ['1920\u00D71080', '10\u00F72', 'x\u2264y'])
+    expect(shown(`<a href="https://x.org/">${words}</a>`), words).toMatch(/<\/a>$/)
+})
+
 it('adds nothing to an address at the end of a sentence', () => {
   expect(shown('see <a href="https://x.org/">https://x.org</a>.')).toMatch(/https:\/\/x\.org<\/a>\.$/)
   expect(shown('(<a href="https://x.org/">x.org</a>)!')).toMatch(/x\.org<\/a>\)!$/)

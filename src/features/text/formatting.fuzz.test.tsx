@@ -58,7 +58,7 @@ fuzz('says where a link goes when its words are another address, however they ar
   }))
 
 // Words that name no address, and the one the link leads to, as people write them.
-const word = fc.constantFrom('words', 'l\u2019eau', 'col\u00B7legi', 'wi-fi', 'rock\u2019n\u2019roll', 'and/or', 'main\u2192prod', '2\u00BD', '20\u00B0C', '9:30', '3.5', 'I\u2764\uFE0FNY', 'hi\u{1F600}there', 'wait\u2026what', 'e\u0301te\u0301', 'na\u0308i\u0308ve',
+const word = fc.constantFrom('words', 'l\u2019eau', 'col\u00B7legi', 'wi-fi', 'rock\u2019n\u2019roll', 'and/or', 'main\u2192prod', '2\u00BD', '20\u00B0C', '1920\u00D71080', '10\u00F72', 'x\u2264y', '\u03C0\u22483', '3\u221A2', 'F\u266Fm', 'Qur\u02BEan', 'Ka\u02BFba', '\u043C\u02B9\u044F', '9:30', '3.5', 'I\u2764\uFE0FNY', 'hi\u{1F600}there', 'wait\u2026what', 'e\u0301te\u0301', 'na\u0308i\u0308ve',
   'PDF\u043A\u0430', '\u043F\u02BC\u044F\u0442\u044C', 'GitHub\u306EPR', 'GitHub\u3001PR', '\u30B5\u30FC\u30D0\u30FC', '\uD55C\uAD6D\uC5B4', '\u0662\u0660\u0662\u0664', '\u0635\u0628\u0627\u062D\u060C\u0646\u0648\u0631', '\u05E6\u05D4\u05F4\u05DC', '\u0E15\u0E48\u0E32\u0E07\u0E46\u0E19\u0E32', 'x.org', 'https://x.org/a_b.html', 'X.org')
 const edges = fc.constantFrom(['', ''], ['', ''], ['', '.'], ['', ','], ['(', ')'], ['\u201C', '\u201D'], ['\u00AB\u202F', '\u202F\u00BB'], ['', '\u202F!'], ['', '?!'], ['*', '*'])
 
