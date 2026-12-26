@@ -3,8 +3,8 @@ import {beforeEach, expect, it} from 'vitest'
 import {forgetSkinTone, saveSkinTone, savedSkinTone, TONES, withTone} from './skinTone'
 
 const MARKS = ['🏻', '🏼', '🏽', '🏾', '🏿']
-/** Ones that are too new for this version of Node. */
-const isKnown = ({unicode}: {unicode: string}) => !/🫹|🫺/u.test(unicode)
+/** Too new for this version of Node, or with tones that are too new for many phones. */
+const isKnown = ({unicode}: {unicode: string}) => !/🫹|🫺|👯|🤼/u.test(unicode)
 
 it('gives every emoji the tone that the list of all emoji has for it, and leaves the others alone', () => {
   let toned = 0
@@ -23,6 +23,8 @@ it('changes one tone into another, but nothing about an emoji of two people with
   expect(withTone('👍🏿', null), 'until someone chooses').toBe('👍🏿')
   for (const tone of TONES.keys()) expect(withTone('👩🏻‍🤝‍👨🏿', tone)).toBe('👩🏻‍🤝‍👨🏿')
 })
+
+it('gives none to those that older phones would draw as two pictures', () => expect(['👯', '🤼‍♀️'].map(each => withTone(each, 3))).toEqual(['👯', '🤼‍♀️']))
 
 beforeEach(() => localStorage.clear())
 

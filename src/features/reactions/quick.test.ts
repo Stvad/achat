@@ -1,5 +1,5 @@
 import {beforeEach, expect, it} from 'vitest'
-import {DEFAULTS, forgetQuickReactions, place, quickReactions} from './quick'
+import {DEFAULTS, differInTone, forgetQuickReactions, place, quickReactions} from './quick'
 import {saveSkinTone} from './skinTone'
 
 beforeEach(() => localStorage.clear())
@@ -26,6 +26,11 @@ it('counts an emoji once in all tones, and shows the one used last', () => {
   expect(place(DEFAULTS, ['👍🏽', '👍'])).toEqual(['👍🏽', ...DEFAULTS.slice(1)])
   expect(place(DEFAULTS, ['👍', '👍🏽'])).toEqual(DEFAULTS)
   expect(place(place(DEFAULTS, ['👏']), ['👏🏿', '👏'])).toContain('👏🏿')
+})
+
+it('knows when only the tone is another', () => {
+  expect([differInTone('👍', '👍🏽'), differInTone('👍🏿', '👍🏽')]).toEqual([true, true])
+  expect([differInTone('❤', '❤️'), differInTone('👍', '👏🏽'), differInTone('👍🏽', '👍🏽')]).toEqual([false, false, false])
 })
 
 it('leaves out what isn’t one emoji', () => {

@@ -5,8 +5,12 @@ export const DEFAULTS = ['👍', '❤️', '😂', '😮', '😢', '🙏']
 
 const KEY = 'achat.quick-reactions'
 
-/** The same emoji comes with and without the mark that asks for its coloured form, and in several skin tones. */
-export const bare = (emoji: string) => withTone(emoji, 0).replace(/[\ufe0e\ufe0f]/g, '')
+/** The same emoji comes with and without the mark that asks for its coloured form. */
+const unmarked = (emoji: string) => emoji.replace(/[\ufe0e\ufe0f]/g, '')
+/** And in several skin tones. */
+export const bare = (emoji: string) => unmarked(withTone(emoji, 0))
+/** Whether two are the same but for the tone. */
+export const differInTone = (one: string, other: string) => bare(one) === bare(other) && unmarked(one) !== unmarked(other)
 
 /** Other apps also save words and addresses of pictures. A part of an emoji can be invisible. */
 const isEmoji = (key: unknown): key is string =>

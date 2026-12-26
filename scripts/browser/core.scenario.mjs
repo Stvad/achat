@@ -297,6 +297,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await page.evaluate(async () => (await caches.open('achat-room-names-v1')).put('/rooms', new Response('{}')))
   await page.evaluate(() => localStorage.setItem('achat.quick-reactions', '[]'))
+  await page.evaluate(() => localStorage.setItem('achat.skin-tone', '3'))
   await signOut(page)
   const databases = () => page.evaluate(async () => (await indexedDB.databases()).map(d => d.name))
   // The sign-in screen has a new engine ready, with an empty place for the next session.
@@ -308,6 +309,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   })), 0)
   assert.equal(await page.evaluate(() => caches.has('achat-room-names-v1')), false)
   assert.equal(await page.evaluate(() => localStorage.getItem('achat.quick-reactions')), null)
+  assert.equal(await page.evaluate(() => localStorage.getItem('achat.skin-tone')), null)
   step('signing out leaves no keys or messages behind')
 
   await signIn()

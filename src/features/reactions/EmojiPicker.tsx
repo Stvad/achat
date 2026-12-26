@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useRef, useState} from 'react'
 import {emojiGroups, findEmoji, type Emoji} from './emoji'
 import {savedSkinTone, saveSkinTone, TONES, withTone} from './skinTone'
 
@@ -14,7 +14,7 @@ const Grid = ({emoji, tone, onPick}: {emoji: readonly Emoji[]; tone: number | nu
 const SAMPLE = '✋'
 const Tones = ({tone, onChoose}: {tone: number | null; onChoose: (tone: number) => void}) => (
   <div className="skin-tones" role="group" aria-label="Skin tone">
-    {TONES.map((name, i) => <button key={name} aria-label={name} title={name} aria-pressed={i === (tone ?? 0)} onClick={() => onChoose(i)}>{withTone(SAMPLE, i)}</button>)}
+    {TONES.map((name, i) => <button key={name} aria-label={name} title={name} aria-pressed={i === tone} onClick={() => onChoose(i)}>{withTone(SAMPLE, i)}</button>)}
   </div>
 )
 
@@ -22,6 +22,7 @@ export default function EmojiPicker({frequent, onPick}: {frequent: () => Promise
   const [query, setQuery] = useState('')
   const [tone, setTone] = useState(savedSkinTone)
   const [choosing, setChoosing] = useState(false)
+  const toneButton = useRef<HTMLButtonElement>(null)
   const [used, setUsed] = useState<readonly string[]>([])
   useEffect(() => {
     frequent().then(setUsed, () => {}) // The rest of the picker works without them.
@@ -33,12 +34,13 @@ export default function EmojiPicker({frequent, onPick}: {frequent: () => Promise
     <div className="emoji-picker">
       <div className="emoji-top">
         <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search emoji" aria-label="Search emoji" />
-        <button aria-label="Choose a skin tone" title="Choose a skin tone" aria-expanded={choosing} onClick={() => setChoosing(now => !now)}>{withTone(SAMPLE, tone)}</button>
+        <button ref={toneButton} aria-label={`Skin tone: ${tone === null ? 'not chosen' : TONES[tone]}`} title="Skin tone" aria-expanded={choosing} onClick={() => setChoosing(now => !now)}>{withTone(SAMPLE, tone)}</button>
       </div>
       {choosing && <Tones tone={tone} onChoose={chosen => {
         saveSkinTone(chosen)
         setTone(chosen)
         setChoosing(false)
+        toneButton.current!.focus() // the one that had it is gone
       }} />}
       <div className="emoji-scroll">
         {found?.length === 0 && <p className="quiet pad">Nothing found.</p>}

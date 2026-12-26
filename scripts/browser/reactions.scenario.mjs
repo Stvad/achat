@@ -73,9 +73,10 @@ export const run = async ({page, app, refuseOnce, refusing, alice, bob, roomId, 
 
   const picker = async () => (await menuOf(page, 'I passed the exam')).getByRole('button', {name: 'More emoji'}).click()
   await picker()
-  await page.getByRole('button', {name: 'Choose a skin tone'}).click()
+  await page.getByRole('button', {name: /^Skin tone/}).click()
   await shot('skin-tones')
-  await page.getByRole('group', {name: 'Skin tone'}).getByRole('button', {name: 'Medium', exact: true}).click()
+  await page.getByRole('group', {name: 'Skin tone'}).getByRole('button', {name: 'Medium', exact: true}).press('Enter')
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Skin tone: Medium', 'the keyboard goes on from there')
   await page.getByLabel('Search emoji').fill('waving')
   await page.getByRole('button', {name: 'waving hand'}).filter({hasText: '👋🏽'}).click()
   await until('Bob to see the wave', () => reactions().includes('alice 👋🏽'))
@@ -88,7 +89,14 @@ export const run = async ({page, app, refuseOnce, refusing, alice, bob, roomId, 
   await picker()
   await page.getByRole('button', {name: 'thumbs up', exact: true}).filter({hasText: '👍🏽'}).waitFor()
   await shot('picker-toned')
-  await page.keyboard.press('Escape')
+  // Alice's applause is from before she chose.
+  await page.getByLabel('Search emoji').fill('clapping')
+  await page.getByRole('button', {name: 'clapping hands', exact: true}).click()
+  await until('the applause in that tone, instead of the one before', () => reactions().includes('alice 👏🏽') && !reactions().includes('alice 👏'))
+  await chip('👏🏽').click()
+  await until('it to go', () => !reactions().includes('alice 👏🏽'))
+  await chip('👏').click()
+  await until('the applause without a tone', () => reactions().includes('alice 👏'))
   step('a skin tone chosen once is used for every emoji that has one')
 
   await pressLong(page, chip('👏'))
