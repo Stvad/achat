@@ -93,7 +93,7 @@ It can't import anything, so it's called with what it needs (`src/app/extensions
 | The points by their names, such as `messageActionsFacet` | One that isn't for it says so when it's used |
 | `change(point, id, how)` | Changes what's there under this id, by achat or by another extension. `how` gets it and returns what should be there instead, or `null` for nothing. It's asked once, so it should depend on nothing else |
 | `React` | For components, with `createElement` instead of JSX. Hooks work only in components |
-| `useChatData`, `panelHref` | As in our own features |
+| `useChatData`, `panelHref` | As in our own features. `useChatData` draws again only when what your function gives is something else, so read in there what you show |
 
 It can send something only in what a person started: an action, or an event of its own elements such as `onClick`, until the promise that returns is done. Anywhere else it's refused, and the page about extensions says so. Like the limit to one room, that's a rule for honest code.
 
@@ -142,7 +142,7 @@ Reading a room tells the server that you've read everything up to there, threads
 
 **Going back** from a thread or a panel has to close it, also when someone came in through a link. The browser doesn't say where back leads, so each entry in its history remembers that (`routeBefore`). To replace an address, use `goInstead`, which keeps it.
 
-**What moves by itself holds still during a tap** (`useStill`). A browser gives a tap to what's under the finger when it lifts: if the rows of a list change places in between, it opens the wrong one, or nothing. It covers the room list, the one for choosing where something goes, and the shell's notices about syncing, recovery and new versions. Other notices still move the room list when they appear.
+**What moves by itself holds still during a tap** (`useStill`). A browser gives a tap to what's under the finger when it lifts: if the rows of a list change places in between, it opens the wrong one, or nothing. It covers the room list, the one for choosing where something goes, the shell's notices about syncing, recovery and new versions, and the sections of Settings that appear or change once something is known. Browsers can scroll along when something grows above, but not at the top of a page. Other notices still move the room list when they appear.
 
 ## Notifications
 
