@@ -85,9 +85,7 @@ Now two things go on at the same time. Start the review first, so that waiting f
   - It failed: find the job in the same list, and read `gh api repos/Stvad/achat/actions/jobs/<its id>/logs`, with `--allow-escape-sequences` if it asks for that.
   - It failed, and your change can't be the cause: merge the newest `main`, or push an empty commit, so that it runs again. Say in the description what failed.
 
-Fix what the check found. Of what the review confirms, fix what your change causes or exposes, what keeps it from doing what was asked, and whatever can lose messages or keys or concerns trust, old or new. The rest was wrong before, or would only be nicer. File that as an issue, as `AGENTS.md` describes, and name it under "Details", because another round keeps the person waiting for about five more minutes. Never describe a security hole that isn't fixed in an issue or the pull request, which are public: say in your final words that the owner should look at this session.
-
-Do the fixes in one go, test again as after merging `main`, push, and wait for the new check. Bring the description up to date, and the screenshots if it looks different now.
+Fix what the review confirms and what the check found in one go, test again as after merging `main`, push, and wait for the new check. Bring the description up to date, and the screenshots if it looks different now.
 
 When the newest commit has passed and the review is dealt with, mark the pull request as ready, unless it is already: `gh api -X POST repos/Stvad/achat/pulls/<number>/ccr/ready_for_review`. Make sure that its `draft` is false afterwards. Then end your turn with one sentence on what you did. The chat hears from us what the change does and how its checks went, so don't repeat that.
 

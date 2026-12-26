@@ -27,10 +27,10 @@ The machine was ready after 13 seconds, and thinking took two to five minutes. S
 | **Review meanwhile** | The pull request is a draft while GitHub checks it and other agents review it. Nobody is asked for a ✅ before both are done |
 | **Not the same code twice** | A deploy leaves the checks out if exactly this code has passed them ([decision 8](0008-deploying.md)) |
 | **A faster upload** | The release is built during the checks, and large files are fetched eight at a time |
-| **Only what the change causes** | What the review finds beyond that becomes an issue and doesn't hold it up, unless it's about messages, keys or trust |
 
 - **Going live before the browser test** was the owner's to decide, and they chose to keep waiting. It would save about a minute, and a broken page here can cost keys, not only a reload.
 - **The review by several agents stays**, for small changes too. In #70 it found that a forwarded photo could give away where it was taken, which no test had noticed.
+- **Leaving small flaws for later**, if they were there before the change, was proposed and turned down by the owner. They're fixed in place, as `AGENTS.md` says, even though a second round takes about five minutes.
 - **A ✅ while the checks still run** was planned and dropped. When the review asks for nothing, it should be done soon after the checks: in #117 it took 1.5 minutes longer. So there's little to gain, for more rules in the one place that decides what may merge.
 
 ## Before and after
