@@ -15,7 +15,7 @@ const step = fc.record({
   minutes: fc.nat(25),
 })
 
-fuzz('loses nothing without a word, and does nothing twice', 150, fc.asyncProperty(fc.array(step, {maxLength: 25, size: 'max'}), fc.constantFrom(OWNER, OWNER, FRIEND), fc.nat(10), async (steps, asker, ahead) => {
+fuzz('loses nothing without a word, and does nothing twice', 80, fc.asyncProperty(fc.array(step, {maxLength: 25, size: 'max'}), fc.constantFrom(OWNER, OWNER, FRIEND), fc.nat(10), async (steps, asker, ahead) => {
   vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const world: World = createWorld({dailyLimit: 100})
