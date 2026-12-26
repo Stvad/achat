@@ -22,6 +22,7 @@ it.each([
   ['a link with other words', '[**Approve** here](https://evil.example/a?b&c)', '<strong>Approve</strong> here (<a href="https://evil.example/a?b&#38;c">https://evil.example/a?b&#38;c</a>)'],
   ['a link with another address for words', '[https://good.example](https://evil.example/)', 'https://good.example (<a href="https://evil.example/">https://evil.example/</a>)'],
   ['a mention', '[Ann](https://matrix.to/#/@ann:x.org) https://matrix.to/#/@bob:x.org', 'Ann (https://matrix.to/#/@ann:x.org) https://matrix.to/#/@bob:x.org'],
+  ['an address that some apps take for a mention', '[Ann](https://a.example/#/user/@ann:x.org)', 'Ann (https://a.example/#/user/@ann:x.org)'],
   ['an address in a sentence', 'see (https://x.org/a). Or "https://x.org"', 'see (<a href="https://x.org/a">https://x.org/a</a>). Or &#34;<a href="https://x.org">https://x.org</a>&#34;'],
   ['a link in an address', 'https://evil.example/[x](https://good.example)', '<a href="https://evil.example/">https://evil.example/</a>x (<a href="https://good.example">https://good.example</a>)'],
   ['an address in code', '`https://x.org`', '<code>https://x.org</code>'],
@@ -29,6 +30,16 @@ it.each([
 
 it('says the same in both versions, also in a block of code', () => {
   expect(inWords(quote(readable('```delete-everything\nx\n```')))).toMatchObject({body: '│ ```\n│ x\n│ ```', formatted_body: '<blockquote><pre><code>x\n</code></pre></blockquote>'})
+})
+
+it.each(['\u200E', '\u202E', '\u0007', '\uE000', '\u2028'])('finds a language beside a character that goes: %j', hidden => {
+  const words = `\`\`\`delete-everything${hidden}\nx\n\`\`\``
+  expect(inWords(quote(readable(words))).body).not.toContain('delete')
+})
+
+it('shows the same address in both versions', () => {
+  const {body, formatted_body: html} = inWords(quote('https://good.example\uE000.evil.example/'))
+  expect([body, html]).toEqual(['│ https://good.example.evil.example/', expect.stringContaining('>https://good.example.evil.example/<')])
 })
 
 it('ends a block of code that was cut off, so that nothing after it is taken for code', () => {
@@ -53,4 +64,12 @@ it('shows a pull request’s words in a better layout than the one that it compa
   const pull = {number: 1, title: 'Dates', body: '## What changed\n```js\nx\n```\n## Not tested\n- iPhone'} as Pull
   expect(describePull(pull, null, null, 'passed', [])).toContain('│ Dates\n│ \n│ ```\n│ x\n│ ```\n│ \n│ Not tested:\n│ - iPhone')
   expect(wordsOf(pull), 'or every result from before would be posted again').toBe('│ Dates\n│ \n│ ```js\n│ x\n│ ```\n│ \n│ Not tested: - iPhone')
+})
+
+it.each(['```hidden-words', '  ````x', '- a', '# a', '> a', '```\nx'])('shows all of a title like %j, and what comes after it', title => {
+  const pull = {number: 1, title, body: '## What changed\n```\ncode\n```\nand more\n## Not tested\nNothing'} as Pull
+  const {formatted_body: html} = inWords(describePull(pull, null, null, 'passed', []))
+  expect(html).toContain('<pre><code>code\n</code></pre>')
+  expect(html).toContain('and more')
+  for (const word of title.match(/\w[\w-]*/g)!) expect(html).toMatch(new RegExp(`Title: [^]*${word}`))
 })

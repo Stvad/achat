@@ -32,7 +32,9 @@ const BLOCK = /^([-*+]\s|\d+[.)]\s|`{3}|[>|#])/
 /** What a pull request says about itself, as somebody else's words. Whoever approves it goes by this. */
 const shownWordsOf = (pull: Pull): string => {
   const {title, changed, untested} = partsOf(pull)
-  return quote([title, readable(changed), `Not tested:${BLOCK.test(untested) ? '\n' : ' '}${readable(untested)}`].join('\n\n'))
+  // A title is only a title: it can't begin a block that takes in what comes after it.
+  const heading = BLOCK.test(readable(title).trimStart()) ? `Title: ${title.replace(/\s+/g, ' ')}` : readable(title)
+  return quote([heading, readable(changed), `Not tested:${BLOCK.test(untested) ? '\n' : ' '}${readable(untested)}`].join('\n\n'))
 }
 /** The same, to compare with what an earlier message was about. If this one changes, all of those are outdated. */
 export const wordsOf = (pull: Pull): string => {

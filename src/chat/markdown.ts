@@ -37,10 +37,12 @@ type Shelf = ReturnType<typeof createShelf>
 
 const pattern = (text: string) => new RegExp(`${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'gu')
 
-/** As a link with the address itself for words. Not to a person, which apps would show by a name. */
+/** What apps may show as the name of a person or a room instead: matrix.to, and in some any address like it. */
+const PERMALINK = /^https?:\/\/matrix\.to\b|\/#\/(user|room|group)\//i
+/** As a link with the address itself for words. */
 const spelledOut = (text: string): string => {
   const [address = ''] = /^https?:\/\/\S*[^\s.,;:!?()[\]{}<>'"’”»…*_~`]/.exec(text) ?? []
-  const shown = !address || /^https?:\/\/matrix\.to\b/i.test(address) ? escape(address) : link(address, escape(address))
+  const shown = !address || PERMALINK.test(address) ? escape(address) : link(address, escape(address))
   return shown + escape(text.slice(address.length))
 }
 
