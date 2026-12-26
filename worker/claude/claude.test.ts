@@ -207,12 +207,25 @@ describe('asking', () => {
     expect(world.briefs).toHaveLength(1)
   })
 
-  it.each([[FRIEND, 'owner'], [ADMIN, 'owner'], [STRANGER, 'my list']])('politely refuses %s and starts nothing', async (sender, why) => {
+  it.each([FRIEND, ADMIN, STRANGER])('refuses %s invited by someone else', async sender => {
+    world.invited.set(sender, FRIEND)
     const {id} = await world.write(sender, '@Claude show the weekday')
     await world.push(id)
     expect(world.briefs).toEqual([])
     expect(world.sent).toHaveLength(1)
-    expect(world.last().body).toContain(why)
+    expect(world.last().body).toContain('invited by the owner')
+  })
+
+  it('does not accept a refused request replayed after an owner invitation', async () => {
+    world.invited.set(STRANGER, ADMIN)
+    const {id} = await world.write(STRANGER, '@Claude show the weekday')
+    pass(1)
+    world.joinedAt = Date.now()
+    world.invited.set(STRANGER, OWNER)
+    await world.push(id)
+    expect(world.briefs).toEqual([])
+    await world.write(STRANGER, '@Claude show dates')
+    expect(world.briefs).toHaveLength(1)
   })
 
   it('believes the homeserver, not the push, about the message and its room', async () => {
@@ -595,6 +608,27 @@ describe('merging without a ✅', () => {
     await world.openPull(over)
     await world.finishChecks('success')
   }
+
+  it('accepts an unlisted invitee but still requires an admin to merge', async () => {
+    world.invited.set(STRANGER, OWNER)
+    await world.write(STRANGER, '@Claude show the weekday')
+    expect(world.briefs).toHaveLength(1)
+    await goThrough(PLAIN)
+    const result = world.last().id
+    await world.react(STRANGER, result)
+    expect(world.merges).toEqual([])
+    await world.react(ADMIN, result)
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('keeps a concurrent owner branch under review while an invited session can write to it', async () => {
+    world.invited.set(FRIEND, OWNER)
+    await world.write(FRIEND, '@Claude show the month')
+    await world.write(OWNER, '@Claude show the weekday')
+    await goThrough(PLAIN)
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain('can reach this one’s branch')
+  })
 
   it('merges the owner’s request by itself when it changes nothing sensitive', async () => {
     await world.write(OWNER, '@Claude show the weekday')

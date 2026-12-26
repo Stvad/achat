@@ -418,3 +418,14 @@ it('starts on a ✅ that comes too late, too', async () => {
   expect(world.merges).toEqual([])
   expect(await news()).toHaveLength(1)
 })
+
+it.each([true, false])('checks the invitation again before a repair (still joined: %s)', async joined => {
+  world = createWorld()
+  vi.stubGlobal('fetch', world.fakeFetch)
+  world.invited.set(FRIEND, OWNER)
+  await world.write(FRIEND, '@Claude show the weekday')
+  await world.openPull()
+  if (!joined) world.invited.delete(FRIEND)
+  await conflict()
+  expect(await news()).toHaveLength(joined ? 1 : 0)
+})

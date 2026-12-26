@@ -1,5 +1,5 @@
 // From a message to a running session.
-import {say, tellAsker, threadOf, type Desk} from './desk'
+import {mayAsk, say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
 import {hasLink, parseRequest, seenText, type Request} from './request'
 import {A_LINK, OTHERS_WORDS, type Run, type Runs} from './runs'
@@ -128,22 +128,24 @@ export const goOn = async (desk: Desk, run: Run, pull: number, now: string): Pro
 }
 
 export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promise<void> => {
-  const {settings, matrix, builder, runs, now} = desk
+  const {settings, matrix, runs, now} = desk
   const request = await resuming(desk, event, asked)
   const {addressed, answers, thread, text} = request
   const refuse = async (why: string, occasion = 'refusal'): Promise<void> => void await say(desk, thread, `${occasion}-${event.id}`, why, [event.sender])
-  const role = settings.people.get(event.sender)
+  const owner = event.sender === settings.owner
   // Only those that were asked for before this was written: anyone can have us look at an old message again.
-  const earlier = (await runs.inThread(thread)).filter(run => (run.asked_at ?? run.created_at) <= event.sentAt)
+  const history = await runs.inThread(thread)
+  const earlier = history.filter(run => (run.asked_at ?? run.created_at) <= event.sentAt)
+  if (!owner && history.some(run => run.asker !== event.sender))
+    return addressed ? refuse('Please start your own request with @Claude in the room. Only the requester and the owner can steer this thread.') : undefined
   if (!addressed) {
     // Then it's for a session that's there, or about its change, from somebody who could have asked for it, and not said to somebody else.
-    if (!earlier.some(run => run.ended_at === null || isPending(run)) || !role || !builder.worksFor(role)) return
+    if (!earlier.some(run => run.ended_at === null || isPending(run))) return
     const answered = answers === null ? null : await matrix.event(answers)
     if (answered && ![event.sender, settings.claude].includes(answered.sender)) return
   }
-  if (!role) return refuse('Sorry, I only take requests from people on my list. An admin can add you.')
-  if (!builder.worksFor(role))
-    return refuse('Thanks! For now I can only build what achat’s owner asks for. That will change. Until then, ask them to pass it on by replying to your message with @Claude.')
+  if (!await mayAsk(desk, event.sender, event.sentAt))
+    return addressed ? refuse('I take requests from the owner and current members invited by the owner.') : undefined
 
   // First of all, whatever becomes of it: it may be an objection to a change that would go in by itself.
   await runs.written(thread, event.id, event.sentAt)
@@ -164,7 +166,7 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   const {texts, isClear, lookBecause, missing} = await read(desk, event, thread, request.refersTo)
   if (text === null || !isClear) return refuse(UNCLEAR)
   const claimed = await runs.claim({
-    event_id: event.id, thread_id: thread, asker: event.sender, request: text, asked_at: event.sentAt, look_because: lookBecause,
+    event_id: event.id, thread_id: thread, asker: event.sender, request: text, asked_at: event.sentAt, look_because: owner ? lookBecause : OTHERS_WORDS,
   }, settings.dailyLimit, now)
   if (!claimed) {
     if (await runs.byEvent(event.id)) return // the same message, a moment ago

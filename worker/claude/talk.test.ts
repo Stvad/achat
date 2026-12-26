@@ -602,3 +602,22 @@ describe('the key', () => {
     expect(world.sent).toHaveLength(1)
   })
 })
+
+it('lets an invitee steer only their own session and only while still a member', async () => {
+  world.invited.set(FRIEND, OWNER)
+  await add(FRIEND, 'stop')
+  await add(FRIEND, 'in red')
+  expect(await world.session()).toEqual(NOTHING)
+  thread = (await world.write(FRIEND, '@Claude show dates')).id
+  await add(FRIEND, 'in blue')
+  world.invited.delete(FRIEND)
+  await add(FRIEND, 'in green')
+  expect(texts(await world.session())).toEqual(['in blue'])
+})
+
+it('rejects an older request pushed into another person’s newer thread', async () => {
+  world.invited.set(FRIEND, OWNER)
+  pass(-1)
+  await add(FRIEND, '@Claude change dates')
+  expect(world.briefs).toHaveLength(1)
+})
