@@ -235,11 +235,11 @@ export const createThreadNews = (core: ChatCore, {since, readHere, changed}: {
       return settled()
     },
     /** The last message in each thread that has something new. */
-    newest: (roomId: string): {threadId: string; eventId: string; at: number}[] => {
+    newest: (roomId: string): {threadId: string; eventId: string; at: number; notifying: number}[] => {
       const threads = news.get(roomId)
       if (!threads?.size) return []
       return [...Map.groupBy(repliesIn(roomId), ({threadId}) => threadId)].filter(([threadId]) => threads.has(threadId))
-        .map(([, replies]) => replies.reduce((last, reply) => (reply.at >= last.at ? reply : last)))
+        .map(([threadId, replies]) => ({...replies.reduce((last, reply) => (reply.at >= last.at ? reply : last)), notifying: threads.get(threadId)!.notifying}))
     },
     /** The same summary with what's new in its threads. The same object as long as nothing changes. */
     addTo: (room: RoomSummary): RoomSummary => {

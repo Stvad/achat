@@ -35,6 +35,7 @@ export const toRoom = (room: RoomListItemView): RoomSummary => ({
   picture: room.display_avatar_url,
   topic: room.topic_preview ?? '',
   unread: room.counts.notifying,
+  unreadInRoom: room.counts.notifying, // src/chat/threadNews.ts adds the others to `unread`
   mentions: room.counts.highlight,
   quietNews: room.unread > 0, // `counts` leaves out what the room's setting silences
   markedUnread: room.counts.marked,

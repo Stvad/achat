@@ -35,6 +35,12 @@ it('formats the text of a file like any other, and tells who is mentioned', asyn
   expect(edit).toHaveBeenLastCalledWith(expect.objectContaining({media_caption: true, body: ''}))
 })
 
+it('tells who is mentioned in a transcript', async () => {
+  const {edit, changes} = withItem({kind: 'audio', caption: null})
+  await changes.addCaption(message, {body: '@Ann, 2 *times* 3', mentions: [{userId: '@ann:x', text: '@Ann'}]})
+  expect(edit).toHaveBeenCalledExactlyOnceWith({room_id: '!r:x', event_id: '$x', body: '@Ann, 2 *times* 3', mentions: ['@ann:x'], media_caption: true})
+})
+
 it('adds a transcript as it is, because nobody typed it', async () => {
   const {edit, changes} = withItem({kind: 'audio', caption: null})
   await changes.addCaption(message, {body: '2 *times* 3'})
