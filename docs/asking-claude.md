@@ -166,13 +166,20 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | The pull request was pointed at another branch before | Its earlier checks don't count. It needs a new push |
 | Putting it live fails, or nothing puts it live for 3 hours | Claude says so, with the link. GitHub → Actions → Deploy → Run workflow tries again |
 
-Not there yet: undoing by asking.
+### Undoing
+
+“@Claude undo that” in the thread makes a pull request that takes the change back. Whoever asked for the change can write that, and the owner. Others ask in the room, without answering a message of that thread. It's a request like any other, with the same approval. As an answer to one of Claude's messages, it means the change that the message is about, and otherwise the latest of the thread. If that isn't merged, there's nothing to take back, and Claude says so.
+
+- The session keeps what others have built since, and says what it couldn't take back. `worker/claude/task-prompt.md` says how. Tried once on a real change that later work had built on, by an agent with those instructions, not yet from the chat.
+- It takes as long as any request. A bad change that can't wait is quicker to undo on GitHub ([decision 8](decisions/0008-deploying.md)).
+- Not taken back: what was stored meanwhile, applied migrations, the engine, and what made achat safer.
 
 ### Pictures
 
-A picture reaches the session if `@Claude …` is its caption, if a message with `@Claude` answers it, if it's the first message of the thread, or if it's sent in the thread while the session is there. It needs no words then. It has to be sent as a picture, not as a file. The database keeps only its Matrix address, under a number. The session asks the Worker for that number with its key (`scripts/cloud-hook.mjs`), and the Worker gets the picture from the homeserver and passes it through.
+A picture reaches the session if `@Claude …` is its caption, if a message with `@Claude` answers it, if it's the first message of the thread, or if it's sent in the thread while the session is there. It needs no words then. The database keeps only its Matrix address, under a number. The session asks the Worker for that number with its key (`scripts/cloud-hook.mjs`), and the Worker gets the picture from the homeserver and passes it through.
 
-- achat puts the caption under the last of several pictures, and each is a message of its own. So with `@Claude …` as the caption, only the last one goes along. Send the others in the thread.
+- **Several with one caption** all go along. achat sends each as a message of its own, with the caption under the last and what they answer in the first. So Claude also takes the pictures without a caption that the same person sent right before, up to five minutes earlier and with no other message of theirs in between, and says how many it has. One that's missing can be sent in the thread. Pictures sent in the room after the request, or before one without a picture, don't go along.
+- **A picture sent as a file** goes along too, if it says that it's one of the kinds below. For other files, and videos, Claude says that whoever builds the change won't see them.
 - What's written in a picture isn't checked by anything, so a change that a picture led to always waits for a ✅, like one with somebody else's words.
 - PNG, JPEG, GIF and WebP. If the session can't open one, it says so.
 - The session runs that script from the repository. Only pictures sent in the thread while it's at work need the machine's own copy, which can be two days old: with one from before pictures, the session hears just “(a picture)”.

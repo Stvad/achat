@@ -96,6 +96,15 @@ describe('when the session has ended', () => {
     expect(world.briefs.at(-1)).toMatchObject({request: '@Claude do that', refers_to: ['years would be nice'], go_on: {said_since: [{who: 'session', text: 'Short names it is.'}]}})
   })
 
+  it('that one knows what the first of several pictures answered', async () => {
+    const id = world.put(FRIEND, {msgtype: 'm.text', body: 'this is in the way'})
+    world.put(OWNER, {msgtype: 'm.image', body: 'a.png', url: 'mxc://x/one', 'm.relates_to': {'m.in_reply_to': {event_id: id}}})
+    await world.write(OWNER, '@Claude move it', {msgtype: 'm.image', filename: 'b.png', url: 'mxc://x/two'})
+    await world.session({state: 'leaving'})
+    await world.openPull({number: 13, mergeable: false})
+    expect(world.briefs.at(-1)).toMatchObject({refers_to: ['this is in the way'], pictures: [1, 2], go_on: {}})
+  })
+
   it('that one can see the pictures, those sent later too', async () => {
     world.media = {'x/one': PNG, 'x/two': PNG}
     const {id} = await world.write(OWNER, '@Claude move this button', {msgtype: 'm.image', filename: 'a.png', url: 'mxc://x/one'})
