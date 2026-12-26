@@ -1,17 +1,18 @@
 import {expect, it, vi} from 'vitest'
 import type {OutgoingAttachment} from '@/chat/api'
+import {createDevice} from '@/chat/drafts.testing'
 import {createStaging} from './staging'
 
 const file = (name: string) => new File([name], name)
-const setUp = (send: (sent: OutgoingAttachment) => Promise<void> = async () => {}) => {
+const setUp = (send: (sent: OutgoingAttachment) => Promise<void> = async () => {}, device = createDevice()) => {
   const sent: [string, string | undefined][] = []
   const has = async ({size}: Blob) => size === 'from Paris'.length
   const staging = createStaging({attachments: {location: {has}, send: vi.fn(async (_roomId: string, attachment: OutgoingAttachment) => {
     await send(attachment)
     sent.push([attachment.file.name, attachment.caption])
-  })} as never})
+  })} as never, drafts: device.reopen()})
   const names = (roomId = '!a') => staging.of(roomId).items.map(({file: {name}}) => name)
-  return {staging, sent, names}
+  return {staging, sent, names, device}
 }
 
 it('sends files in order, with the caption under the last', async () => {
@@ -102,4 +103,62 @@ it('keeps a caption that came with files added while others go out', async () =>
   expect(sent).toEqual([['one', 'first']])
   expect(names()).toEqual(['two'])
   expect(staging.of('!a').caption).toBe('second')
+})
+
+/** achat was closed without a word, and opened again. */
+const reopened = async (device: ReturnType<typeof createDevice>) => {
+  const again = setUp(undefined, device)
+  await new Promise(resolve => setTimeout(resolve))
+  return again
+}
+
+it('brings back files and their caption after achat closed, before those added since', async () => {
+  const {staging, device} = setUp()
+  staging.add('!a', [file('one'), file('from Paris')])
+  staging.setCaption('!a', 'look')
+  staging.add('!b', [file('elsewhere')])
+  await new Promise(resolve => setTimeout(resolve))
+  const again = setUp(undefined, device)
+  again.staging.add('!a', [file('new')])
+  again.staging.setCaption('!a', 'and this')
+  await vi.waitFor(() => expect(again.names()).toEqual(['one', 'from Paris', 'new']))
+  expect(again.names('!b')).toEqual(['elsewhere'])
+  expect(again.staging.of('!a').caption).toBe('and this\nlook')
+  await vi.waitFor(() => expect(again.staging.of('!a').items.map(({hasPlace}) => hasPlace)).toEqual([false, true, false]))
+})
+
+it('keeps a file on the device until it’s sent, and not after', async () => {
+  const {staging, device} = setUp(async ({file: {name}}) => { if (name === 'big') throw new Error('too large') })
+  staging.add('!a', [file('one'), file('big')])
+  staging.setCaption('!a', 'look')
+  await new Promise(resolve => setTimeout(resolve))
+  await staging.send('!a')
+  const again = await reopened(device)
+  expect(again.names()).toEqual(['big'])
+  expect(again.staging.of('!a').caption).toBe('look')
+  await again.staging.send('!a')
+  expect(device.isEmpty()).toBe(true)
+})
+
+it('doesn’t bring back what was taken out', async () => {
+  const {staging, device} = setUp()
+  staging.add('!a', [file('one'), file('two')])
+  staging.setCaption('!a', 'look')
+  staging.remove('!a', staging.of('!a').items[0].id)
+  await new Promise(resolve => setTimeout(resolve))
+  staging.clear('!a')
+  staging.add('!a', [file('three')])
+  staging.clear('!a') // while it's still being read
+  expect((await reopened(device)).names()).toEqual([])
+  expect(device.isEmpty()).toBe(true)
+})
+
+it('doesn’t lose a caption whose file couldn’t be kept', async () => {
+  const device = createDevice()
+  device.reopen().save('caption', '!a', 'look')
+  const {staging} = await reopened(device)
+  expect(staging.of('!a')).toMatchObject({items: [], caption: 'look'})
+  expect((await reopened(device)).staging.of('!a').caption, 'until someone takes it').toBe('look')
+  staging.setCaption('!a', '')
+  expect(device.isEmpty()).toBe(true)
 })

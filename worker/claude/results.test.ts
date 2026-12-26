@@ -119,11 +119,11 @@ describe('after a new push', () => {
     await world.react(OWNER, first)
     await world.finishChecks('success')
     expect(world.merges).toEqual([])
-    expect(inRoom()).toHaveLength(2)
+    const [, {id: second}] = inRoom()
     expect(world.shown(first)).toMatch(/newer/)
     await world.react(OWNER, first)
     expect(world.merges).toEqual([])
-    await world.react(OWNER, world.last().id)
+    await world.react(OWNER, second)
     expect(world.merges).toEqual([{sha: 'bbb', number: '12'}])
   })
 

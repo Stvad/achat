@@ -86,11 +86,14 @@ export const pushed = async (env: ClaudeEnv, body: Record<string, unknown>): Pro
     console.error('Claude couldn’t handle a message', error)
     if (!event || desk.now - event.sentAt < 5 * MINUTE) return 502
     // The homeserver would try for a day, and keep everything said later waiting behind this.
-    await desk.matrix.send(`claude-trouble-${event.id}`, {
+    return desk.matrix.send(`claude-trouble-${event.id}`, {
       msgtype: 'm.text', 'm.mentions': {user_ids: [event.sender]},
       body: `Sorry, I couldn’t handle your last ${event.type === 'm.reaction' ? '✅' : 'message'}: something I need isn’t answering. Please try again later. If it goes on, one of my tokens may have run out.`,
-    }).catch(() => {})
-    return 200
+    }).then(() => 200, failure => {
+      // Nobody has heard of it yet, so once more, but not for ever.
+      console.error('Claude couldn’t even say so', failure)
+      return desk.now - event!.sentAt < HOUR ? 502 : 200
+    })
   }
 }
 
@@ -147,8 +150,9 @@ export const checkUp = async (env: ClaudeEnv): Promise<void> => {
   await attempt(reportLost(desk))
   // First, because we may ask others only so much each time, and people wait for this.
   for (const number of await desk.proposals.onTheirWay(desk.now)) await attempt(seeIfLive(desk, number))
+  await attempt(desk.github.tidy(desk.now))
   const recent = await attempt(worthALook(desk))
-  for (const number of recent?.numbers ?? []) await attempt(lookAt(desk, number, {attempts: 1}))
+  for (const number of recent?.numbers ?? []) await attempt(lookAt(desk, number))
   await Promise.all((await desk.runs.open(desk.now)).map(async run => {
     const current = await attempt(answer(desk, run)) ?? run
     await attempt(catchUp(desk, current, recent?.requests ?? null))

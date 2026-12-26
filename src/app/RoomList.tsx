@@ -3,7 +3,7 @@ import type {RoomSummary} from '@/chat/api'
 import {ActionSheet} from './ActionSheet'
 import {arrangeRooms} from './arrangeRooms'
 import {Contributions} from './Boundary'
-import {useChat, useChatData, useFacet} from './context'
+import {useChat, useChatData, useDraft, useFacet} from './context'
 import {formatWhen} from './dates'
 import {pickActions, roomFiltersFacet, roomListButtonsFacet, roomMenuFacet, searchSectionsFacet} from './extensionPoints'
 import {useHoldLink} from './holdLink'
@@ -22,6 +22,8 @@ const Badge = ({room}: {room: RoomSummary}) => {
 const RoomRow = memo(({room, selected, onMenu}: {room: RoomSummary; selected: boolean; onMenu: (roomId: string) => void}) => {
   const hasMenu = pickActions(useFacet(roomMenuFacet), room, useChat()).length > 0
   const hold = useHoldLink(hasMenu ? () => onMenu(room.id) : null)
+  // Someone may think it was sent, for example if the phone closed achat right then.
+  const draft = useDraft(room.id).text.trim()
   return (
     <li className={room.unread > 0 || room.markedUnread ? 'unread' : undefined}>
       <a href={roomHref(room.id)} aria-current={selected ? 'page' : undefined} draggable={false} {...hold}>
@@ -32,7 +34,7 @@ const RoomRow = memo(({room, selected, onMenu}: {room: RoomSummary; selected: bo
           {room.notify === 'none' && <span role="img" aria-label="Notifications off"><MutedIcon /></span>}
           <time>{formatWhen(room.lastActivity)}</time>
         </span>
-        <span className="preview">{room.invited ? 'You’re invited' : room.preview}</span>
+        <span className="preview">{room.invited ? 'You’re invited' : draft && !selected ? <><b>Draft:</b> {draft}</> : room.preview}</span>
         {room.invited ? <span className="badge">New</span> : <Badge room={room} />}
       </a>
       {hasMenu && <button className="more" aria-label={`Options for ${room.name}`} onClick={() => onMenu(room.id)}>⋯</button>}

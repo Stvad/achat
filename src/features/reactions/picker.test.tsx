@@ -1,0 +1,60 @@
+import {act} from 'react'
+import {createRoot} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import type {ChatApi, Message} from '@/chat/api'
+
+const chat = {subscribe: () => () => {}, version: () => 0, reactions: {recent: () => null, frequent: async () => [], canReact: () => true}} as unknown as ChatApi
+const message = {roomId: '!r', reactions: []} as unknown as Message
+const loaded = vi.fn()
+
+/** With fresh modules, because what was loaded once stays. */
+const open = async () => {
+  const [{AppProvider}, points, {resolveFacetRuntimeSync}, {reactionsFeature}] =
+    await Promise.all([import('@/app/context'), import('@/app/extensionPoints'), import('@/facets/facet.js'), import('.')])
+  return {AppProvider, ...points, runtime: resolveFacetRuntimeSync(reactionsFeature)}
+}
+const askForMore = async () => {
+  const {AppProvider, messageMenuTopFacet, runtime} = await open()
+  const [{Component}] = runtime.read(messageMenuTopFacet)
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Component message={message} close={() => {}} /></AppProvider>))
+  await act(async () => page.querySelector<HTMLButtonElement>('[aria-label="More emoji"]')!.click())
+  await vi.waitFor(async () => {
+    await act(async () => {})
+    expect(page.textContent).not.toContain('Loading')
+  })
+  const text = page.textContent
+  await act(async () => root.unmount())
+  return text
+}
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.resetModules()
+  loaded.mockClear()
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.doUnmock('./EmojiPicker')
+})
+
+it('says so when the list of emoji is gone from the server, because a newer version is there', async () => {
+  vi.doMock('./EmojiPicker', () => { throw new Error('Failed to fetch dynamically imported module') })
+  expect(await askForMore()).toContain('couldn’t be loaded')
+})
+
+it('gets the list soon after the start, before anyone asks for it', async () => {
+  vi.doMock('./EmojiPicker', () => {
+    loaded()
+    return {default: () => null}
+  })
+  const {backgroundFacet, runtime} = await open()
+  vi.useFakeTimers()
+  const endings = runtime.read(backgroundFacet).map(({start}) => start(chat))
+  await vi.advanceTimersByTimeAsync(10_000)
+  vi.useRealTimers()
+  await vi.waitFor(() => expect(loaded).toHaveBeenCalled())
+  endings.forEach(end => end())
+})
