@@ -23,6 +23,7 @@ code:
 - `worker/` and `src/features/pushTestDevice.ts` import nothing from the rest of the app or from React.
 - new behaviour goes in as a feature through a facet unless it's part of the shell. If there's no extension point for it, adding one is part of the work.
 - everything in `message.content` was written by the sender. Validate types before use, and never render it as HTML.
+- what a person typed, picked or recorded is kept with `chat.drafts` until it's sent or thrown away. Add each new kind to `scripts/browser/drafts.scenario.mjs` and decision 12.
 - `src/facets` is copied from Knowledge Medium. Don't edit it here (`docs/architecture.md`).
 
 comments:

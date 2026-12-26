@@ -52,6 +52,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `messageActionsFacet` | An entry in the menu a message opens on a long press or right-click. With a `swipeIcon`, swiping the message does it too |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
 | `composerActionsFacet` | A control beside the text box |
+| `composerModesFacet` | How the text box sends in a mode such as replying |
 | `composerSuggestersFacet` | What to offer while writing, such as names after an @ |
 | `roomStatusFacet` | A line above the text box, such as who is typing |
 | `roomActionsFacet` | A control in the room's header |
@@ -65,7 +66,13 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `noticesFacet` | A question or warning above the room list |
 | `sidePanelItemsFacet` | A setting below the room list |
 
-An action can put the text box in a mode (`ComposerMode`), such as editing: it brings its own text and its own way to send, and the person's draft comes back afterwards.
+An action can put the text box in a mode (`ComposerMode`), such as editing: it can bring its own text, `composerModesFacet` says how it's sent, and the person's draft comes back afterwards.
+
+## What isn't sent yet
+
+Whatever a person typed, picked or recorded is kept with `chat.drafts` until it's sent or thrown away, because a page can end at any moment without warning ([decision 12](decisions/0012-keeping-what-isnt-sent.md) lists all of it). `useKept` does that for a form. Text is in `localStorage`, files and recordings in the database `achat-drafts`, both by account. Signing out deletes them.
+
+Only the tab that has the engine writes there. One that was frozen while another took its place stops (`closeDrafts`), or it would write over what's newer.
 
 ## Reading a conversation
 
@@ -118,7 +125,7 @@ The engine keeps an index of message text on the device, because no server can s
 - **Formatted text** arrives as HTML that the sender wrote. `src/features/text/Formatted.tsx` reads it as data and rebuilds it from a list of known elements. A link whose words name another address says where it goes.
 - **A name that two people in a room share** is shown with the Matrix id, because anyone can take any name.
 
-The session token, the encryption keys, decrypted messages and recently opened files sit in browser storage unencrypted, as in other web clients. Whoever has the unlocked device has the messages.
+The session token, the encryption keys, decrypted messages, recently opened files and what isn't sent yet sit in browser storage unencrypted, as in other web clients. Whoever has the unlocked device has the messages.
 
 ## What the engine does unasked
 

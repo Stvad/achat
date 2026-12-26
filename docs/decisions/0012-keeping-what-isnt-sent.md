@@ -1,0 +1,38 @@
+# 12. Keeping what isn't sent yet
+
+2026-12-26. **Built.** The owner asked that nothing a person puts into achat gets lost. Not tried on real phones.
+
+A page can end at any moment, without a chance to save: the phone needs the memory, someone swipes achat away, another app shares something into it, or a new version is loaded. So whatever a person typed, picked or recorded is on the device from then on, until it's sent or thrown away. `chat.drafts` (`src/chat/drafts.ts`) is the one place for it.
+
+## What there is
+
+Everything in achat that lives in memory was looked through. This is what holds something a person put in.
+
+| What | Kept | What brings it back |
+|---|---|---|
+| Text, and whom it mentions | Yes, with every letter | Opening the room. The room list shows "Draft:" |
+| The message being answered or changed, and the draft beside it | Yes | The same |
+| Text between pressing Send and the engine having it | Yes | It's in the text box again. If it had got out after all, it's there twice |
+| Photos and files that were picked, and their caption | Yes, a moment later | Opening the room shows them, ready to send |
+| A voice recording, finished or not | Yes, every second | Opening the room, to listen to and send. The last second may be missing |
+| A new group's name and people, a room's name and topic | Yes | Opening the same screen |
+| Messages, files, changes and reactions the engine has | By the engine | They go out by themselves once achat is open. Refused ones stay, to try again |
+| A new picture for a room | No | Choosing it again |
+| Words in a search box, an address to join | No | Typing them again |
+| Password, recovery key | Never. They aren't written down anywhere | |
+
+## What still loses something
+
+- Throwing it away: cancelling a change to a message, deleting a recording, taking files out. Going back from the files, which on a phone is easily done by mistake, asks first if there's a caption.
+- A device with no room left keeps text but maybe not a large video. It can still be sent as long as achat stays open.
+- Signing out deletes it, with everything else, and says so first. A forced sign-out doesn't.
+- A private window forgets everything when it's closed.
+- If the browser itself crashes, or the phone's battery runs out, the last few seconds may not have reached the disk.
+
+## Choices
+
+- **Two kinds of storage.** Text goes to `localStorage`, because that is done when the call returns. IndexedDB takes a moment, and a page that ends just then loses it. But only IndexedDB can hold files.
+- **A mode of the text box is only data**, and `composerModesFacet` says how to send it. It used to bring a function along, which can't be kept.
+- **Better twice than not at all.** Whether a message got to the engine can't be known if achat ended in between.
+- **Not encrypted**, like the message store beside it ([security boundaries](../architecture.md#security-boundaries)).
+- **Rejected: keeping drafts in the account**, to go on writing on another device. The server would learn when and where someone is writing, though not what. It can be added later.

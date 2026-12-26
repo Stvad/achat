@@ -10,6 +10,8 @@
 - [x] Shows edits and reactions
 - [x] Installs as an app, opens offline, notices new versions
 - [ ] Confirmed on a real iPhone and a real Android phone
+- [x] Keeps what isn't sent yet when achat closes ([how](decisions/0012-keeping-what-isnt-sent.md))
+- [ ] Confirmed on a real iPhone and a real Android phone, with a recording and a large video
 - [x] Notifications about new messages (below)
 - [ ] Confirmed that they arrive on real phones
 - [ ] On the iPhone, check that the room header stays visible while the keyboard is open
