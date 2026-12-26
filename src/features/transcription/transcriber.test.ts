@@ -108,12 +108,31 @@ it('rests when told to, but not while it works', async () => {
   expect(models[0].dispose).toHaveBeenCalledOnce()
 })
 
+it('drops a model that was still opening when it was stopped, before saying it has ended', async () => {
+  const model = fakeModel()
+  let opened: (model: SpeechModel) => void = () => {}
+  const transcriber = createTranscriber({open: () => new Promise(resolve => (opened = resolve)), onLoaded})
+  const result = transcriber.run('a', load)
+  await vi.advanceTimersByTimeAsync(0)
+  const ended = vi.fn()
+  void transcriber.stop().then(ended)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(ended).not.toHaveBeenCalled()
+  opened(model)
+  expect(await result).toBeNull()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(ended).toHaveBeenCalledOnce()
+  expect(model.prepare).not.toHaveBeenCalled()
+  expect(model.dispose).toHaveBeenCalledOnce()
+  expect(onLoaded).toHaveBeenLastCalledWith(false)
+})
+
 it('starts nothing after it was stopped', async () => {
   const transcriber = create()
   const first = transcriber.run('a', load)
   const second = transcriber.run('b', load)
   await first
-  transcriber.stop()
+  void transcriber.stop()
   expect(await second).toBeNull()
   expect(await transcriber.download()).toBe(false)
   expect(models[0].dispose).toHaveBeenCalled()

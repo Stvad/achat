@@ -23,8 +23,9 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 
 /** For signing out. The transcripts themselves go with the other databases. */
 export const forgetTranscriptions = async (): Promise<void> => {
-  current?.transcriber.stop()
+  const ended = current?.transcriber.stop()
   device.forget()
+  await ended
   await removeDecodedSound()
 }
 

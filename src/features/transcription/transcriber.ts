@@ -28,8 +28,8 @@ export interface Transcriber {
   download(): Promise<boolean>
   /** Frees the memory now, unless it's working. */
   rest(): void
-  /** For good. What's still running ends as failed. */
-  stop(): void
+  /** For good. What's still running ends as failed, and then this resolves. */
+  stop(): Promise<void>
 }
 
 /** The model takes hundreds of megabytes of memory, which a phone may want back. */
@@ -67,11 +67,15 @@ export const createTranscriber = ({open, onLoaded}: {
   }
 
   const useModel = async (id: string, mayDownload: boolean, act: (ready: SpeechModel) => Promise<string>): Promise<string | null> => {
-    if (stopped) throw new Error('Signed out.')
+    const goOn = () => {
+      if (stopped) throw new Error('Signed out.')
+    }
+    goOn()
     clearTimeout(idle)
     try {
       onLoaded(true)
       model ??= await open()
+      goOn() // later, `free` ends whatever the model is doing
       if (!(await model.prepare(mayDownload, fraction => set(id, {phase: 'downloading', fraction})))) {
         set(id, {phase: 'needs-download'})
         return null
@@ -121,6 +125,7 @@ export const createTranscriber = ({open, onLoaded}: {
     stop: () => {
       stopped = true
       free()
+      return line.then(() => {})
     },
   }
 }
