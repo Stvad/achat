@@ -56,7 +56,7 @@ curl -fsSL https://raw.githubusercontent.com/Stvad/achat/main/scripts/cloud-setu
 
 | Field | What to put |
 |---|---|
-| Prompt | The text below, which sends the session to `worker/claude/task-prompt.md` on `main`. So nobody has to paste that again when it changes. It also means that an admin's ✅ can merge a change to it, which counts from the next session on |
+| Prompt | The text below, which sends the session to `worker/claude/task-prompt.md` on `main`. So nobody has to paste that again when it changes. A change to it counts from the next session on. No ✅ can merge one |
 | Trigger | API. Copy the Fire URL and the token, which is shown once |
 | Repository | Only achat |
 | Cloud environment | "achat" |
@@ -93,6 +93,26 @@ It asks for the room, the task and who may do what. The room's id is in Element,
 **Try it.** Write `@Claude` and something small.
 
 To turn it off, pause the scheduled task. To change who may approve, or to let your plain requests merge without a ✅: `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered.
+
+## Merging with a fingerprint
+
+Some changes no ✅ can merge, such as those to the server part. For them, and for all others too, there's a button that only the owner's fingerprint, face or code presses ([decision 15](decisions/0015-merging-with-a-passkey.md)).
+
+**Let a device in**, in the main folder of the repository on the Mac:
+
+```bash
+pnpm merge:device
+```
+
+1. It shows a QR code. Point the phone's camera at it within ten minutes, and open the link.
+2. Tap "Make a passkey" and confirm with your finger, face or code. On Android, keep it in Google's Password Manager: then Chrome on the Mac has it too, if it's signed in to the same Google account. If not, run the command again and open the link that's below the QR code on the Mac.
+3. Claude writes in the chat that a new device can merge.
+
+**Merge:** tap the link in Claude's message, read what it changes, tap "Merge", and confirm. Claude writes in the thread that you approved it with your passkey.
+
+- **Only on that page** is it right to confirm. If achat asks for your fingerprint anywhere else, say no.
+- **If Claude reports a merge or a device that wasn't you:** cancel the deploy on GitHub, take out all devices with `pnpm merge:device --remove`, and revert the change.
+- **A lost phone:** `pnpm merge:device --remove` on the Mac, or "Devices that may merge" on the page.
 
 ## Who can read the chat
 
@@ -165,7 +185,7 @@ When a pull request from a branch of this repository, opened with the owner's ac
 | Its title or description changes | The same, because that's what was approved. This holds for requests too |
 | The checks fail, or it doesn't fit with `main` | The message that's there says so. If there's none, Claude says nothing: it can't reach the session that made it, and nobody else can do anything about it |
 | It changes the checks themselves | Claude says so, and only the owner's own ✅ merges it |
-| A ✅ can't merge it ([decision 8](decisions/0008-deploying.md)) | Claude tells the owner to read it and merge it from their computer |
+| A ✅ can't merge it ([decision 8](decisions/0008-deploying.md)) | Claude gives the owner a link to [merge it with their fingerprint](#merging-with-a-fingerprint), or says that it needs their computer |
 | It's closed | The message says so |
 
 Claude quotes `## What changed` and `## Not tested` from the description. Without the first, it takes what comes before the first heading. If there's a link to the session, Claude passes that on when something has to be fixed.

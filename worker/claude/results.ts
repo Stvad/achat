@@ -225,7 +225,7 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   const merged = soFar === 'passed' && pull.isOurs ? await github.changes(pull) : null
   const [state, changes] = merged === 'conflict' ? ['conflict' as const, null] : [soFar, merged]
   const words = await sha256(wordsOf(pull))
-  const canBeMerged = changes && JSON.stringify(foundOf(pull, changes, words))
+  const canBeMerged = changes && JSON.stringify(foundOf(pull, changes, words, found.proposal.seen_at!))
   if (found.proposal.found !== canBeMerged) found.proposal = await proposals.update(found.proposal, {found: canBeMerged})
   if (!state) return run ? announce(desk, found, pull) : seeIfOutdated(desk, found.proposal, pull)
   if (!pull.isOurs) throw new Error('A request’s pull request goes somewhere else')

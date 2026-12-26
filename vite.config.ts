@@ -44,8 +44,17 @@ const versionFile: Plugin = {
   },
 }
 
+/** The page on which the owner merges, apart from the app and exactly as it was written (merge/serve.ts). */
+const mergePage: Plugin = {
+  name: 'merge-page',
+  generateBundle() {
+    for (const [from, to] of [['index.html', 'page.txt'], ['page.js', 'page.js'], ['page.css', 'page.css']])
+      this.emitFile({type: 'asset', fileName: `merge/${to}`, source: readFileSync(`merge/page/${from}`, 'utf8')})
+  },
+}
+
 export default defineConfig({
-  plugins: [react(), speechModel, licenses, versionFile],
+  plugins: [react(), speechModel, licenses, versionFile, mergePage],
   resolve: {alias: {'@': fileURLToPath(new URL('./src', import.meta.url))}},
   define: {__APP_VERSION__: JSON.stringify(version('--short')), __SPEECH_MODEL__: JSON.stringify(`${SPEECH_PATH}/manifest.json`)},
   // The desktop app assigns PORT. An exact port, because vite would otherwise move to the next

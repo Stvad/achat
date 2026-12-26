@@ -20,7 +20,7 @@ const ready = async (over: object = {}) => {
 const shown = async (number = 12) => (await button().show(number))!
 const read = async () => (await shown()).approve!
 const press = async (approved?: Approved) => button().merge(approved ?? await read(), 'iPhone')
-const passkeyWords = () => world.bodies().filter(body => body.includes('passkey'))
+const passkeyWords = () => world.bodies().filter(body => /passkey|fingerprint/.test(body))
 
 beforeEach(async () => {
   vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})
@@ -39,7 +39,7 @@ describe('what the page shows', () => {
     const {approve} = await shown()
     expect(await shown()).toEqual({
       view: {state: 'open', change: {
-        commit: 'aaa', version: `aaa-${approve!.changes}-${approve!.words}`,
+        commit: 'aaa', since: Date.now(), version: `aaa-${approve!.changes}-${approve!.words}`,
         title: 'Show the weekday', what: 'Dates show the weekday.', notTested: 'A real iPhone.', problem: null,
         files: [{path: 'scripts/upload.mjs', added: 1, removed: 2}, {path: 'src/app/dates.ts', added: 3, removed: 1}], parts: ['the tools that test, build and deploy'],
       }},
@@ -247,13 +247,13 @@ describe('what Claude says about it', () => {
   }
 
   it('is where the button is, for all that it can merge', async () => {
-    expect((await finishWith(SERVER)).body).toMatch(/The owner has to read it, and can merge it with a passkey: https:\/\/merge\.example\/12$/)
+    expect((await finishWith(SERVER)).body).toMatch(/The owner merges it with their fingerprint: https:\/\/merge\.example\/12$/)
     await world.react(OWNER, world.last().id)
     expect(world.last().body).toContain('https://merge.example/12\n')
   })
 
   it('is that too for what a ✅ can merge', async () => {
-    expect((await finishWith([{filename: 'src/app/dates.ts', additions: 3, deletions: 1}])).body).toMatch(/Or the owner merges it with a passkey: https:\/\/merge\.example\/12$/)
+    expect((await finishWith([{filename: 'src/app/dates.ts', additions: 3, deletions: 1}])).body).toMatch(/Or the owner merges it with their fingerprint: https:\/\/merge\.example\/12$/)
   })
 
   it('is the computer for a workflow, or as long as there’s no page', async () => {
