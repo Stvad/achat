@@ -158,6 +158,9 @@ const run = async () => {
   cleanups.push(() => browser.close())
   const context = await browser.newContext()
   await context.grantPermissions(['notifications'], {origin: url})
+  /** What the Worker says to each report from the service worker. */
+  const answers = []
+  context.on('response', response => { if (response.url() === `${url}/push/test/received`) answers.push(response.status()) })
   const page = await context.newPage()
   await page.goto(url)
   await page.evaluate(async () => { await navigator.serviceWorker.ready })
@@ -170,42 +173,54 @@ const run = async () => {
   await devtools.send('ServiceWorker.enable')
   const registrationId = await registered
   const deliver = data => devtools.send('ServiceWorker.deliverPushMessage', {origin: url, registrationId, data})
-  const shown = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(({body}) => body))
+  // Chromium's own record of what it displayed: getNotifications() sometimes leaves out one that is on screen.
+  const [shown, closed] = [[], []]
+  devtools.on('BackgroundService.backgroundServiceEventReceived', ({backgroundServiceEvent: {eventName, eventMetadata}}) => {
+    const notification = Object.fromEntries(eventMetadata.map(({key, value}) => [key, value]))
+    if (eventName === 'Notification displayed') shown.push(notification)
+    if (eventName === 'Notification closed') closed.push(notification)
+  })
+  await devtools.send('BackgroundService.startObserving', {service: 'notifications'})
+  await devtools.send('BackgroundService.setRecording', {service: 'notifications', shouldRecord: true})
+  const nextShown = async what => {
+    await until(what, () => shown.length)
+    const {Title: title, Body: body} = shown.shift()
+    return {title, body}
+  }
   const waitingReports = () => page.evaluate(async () => (await (await caches.open('achat-push-reports-v1')).keys()).length)
 
   await deliver(payload)
-  await until('the notification', async () => (await shown()).some(body => /^Test notification, sent at/.test(body)))
-  await until('the report to be sent', async () => sql('SELECT received_at FROM push_test_pings')[0].received_at)
-  assert.equal(await waitingReports(), 0)
+  assert.match((await nextShown('the notification')).body, /^Test notification, sent at/)
+  await until('the report to be sent', () => answers.length)
+  assert.deepEqual(answers, [204])
+  assert.ok(sql('SELECT received_at FROM push_test_pings')[0].received_at)
+  await until('the sent report to be forgotten', async () => (await waitingReports()) === 0)
   await deliver('not json')
-  await until('a notification for a push nobody understands', async () => (await shown()).includes('Something new.'))
+  assert.equal((await nextShown('a notification for a push nobody understands')).body, 'Something new.')
   step('the service worker shows it and reports it')
 
   await page.evaluate(async roomId => {
     const names = await caches.open('achat-room-names-v1')
     await names.put('/room-names', new Response(JSON.stringify({[roomId]: 'Dinner plans'})))
   }, fromHomeserver.roomId)
-  const notified = () => page.evaluate(async tag => (await (await navigator.serviceWorker.ready).getNotifications({tag})).map(({title, body}) => [title, body]), fromHomeserver.roomId)
   // With the app closed, because the service worker takes the notification down again when it's open.
   await page.goto('about:blank')
   await deliver(fromHomeserver.payload)
+  assert.deepEqual(await nextShown('the message notification'), {title: 'Dinner plans', body: 'New message'})
   await page.goto(url)
-  await until('the message notification', async () => (await notified()).length)
-  assert.deepEqual(await notified(), [['Dinner plans', 'New message']])
-  await page.evaluate(async tag => (await (await navigator.serviceWorker.ready).getNotifications({tag})).forEach(shown => shown.close()), fromHomeserver.roomId)
   step('a message is announced under the room’s name, which only the phone knows')
 
   const [second] = await cron()
   await context.setOffline(true)
   await deliver(await decrypt(second.body, phone))
-  // The service worker writes the report once it has shown the notification. The browser's own list of
-  // those can go empty after a few seconds when the machine is busy, so it isn't counted here.
+  assert.match((await nextShown('the second notification')).body, /^Test notification, sent at/)
   await until('the report to be kept', async () => (await waitingReports()) === 1)
   assert.equal(report().arrived, 1)
   await context.setOffline(false)
   await page.evaluate(async () => (await navigator.serviceWorker.ready).active.postMessage('send-push-reports'))
   await until('the kept report to be sent', async () => (await waitingReports()) === 0)
   step('a report made offline is kept and sent later')
+  assert.deepEqual(closed, [], 'a notification was taken down with the app closed')
 
   service.status = 410
   assert.equal((await cron()).length, 1)
