@@ -17,23 +17,30 @@ achat asks for it when you sign in on a new device. It brings back your encrypte
 Whoever has it can read them, so don't share it with anyone.
 `
 
+const FILE = 'achat recovery key.txt'
+
 /** Shows a new recovery key, the only time it can be shown, until they prove that they saved it. */
 export const SaveKey = ({me, recoveryKey, onSaved}: {me: Me; recoveryKey: string; onSaved: () => void}) => {
   const [checking, setChecking] = useState(false)
   const userId = me.session.user_id
   const [typed, setTyped] = useState('')
-  const [copied, setCopied] = useState(false)
+  /** What to do next, after a way that itself shows nothing. */
+  const [next, setNext] = useState('')
   // Apart, because a phone's share sheet or password manager may never say that it's done.
   const keeping = useAttempt()
   const {busy, error, attempt} = useAttempt()
 
   const keep = (act: () => Promise<void>) => () => {
-    setCopied(false)
+    setNext('')
     void keeping.attempt(act)
   }
   const copy = keep(async () => {
     await navigator.clipboard.writeText(recoveryKey)
-    setCopied(true)
+    setNext('Copied. Now paste it somewhere safe.')
+  })
+  const download = keep(async () => {
+    const how = await save(new Blob([fileText(userId, recoveryKey)], {type: 'text/plain'}), FILE)
+    if (how === 'downloaded') setNext(`“${FILE}” is in your downloads. If this device gets lost, so does that, so keep a copy somewhere else.`)
   })
   const check = (event: FormEvent) => {
     event.preventDefault()
@@ -64,9 +71,9 @@ export const SaveKey = ({me, recoveryKey, onSaved}: {me: Me; recoveryKey: string
       <div className="recovery-ways">
         {hasPasswordManager() && <button className="secondary" onClick={keep(() => offerToPasswordManager(userId, recoveryKey))}>Password manager</button>}
         <button className="secondary" onClick={copy}>Copy</button>
-        <button className="secondary" onClick={keep(() => save(new Blob([fileText(userId, recoveryKey)], {type: 'text/plain'}), 'achat recovery key.txt'))}>Save as a file</button>
+        <button className="secondary" onClick={download}>Save as a file</button>
       </div>
-      <p role="status">{copied && 'Copied. Now paste it somewhere safe.'}</p>
+      <p role="status">{next}</p>
       {keeping.error && <p className="error" role="alert">That didn’t work. Try another way.</p>}
       <button className="primary" onClick={() => setChecking(true)}>I saved it</button>
     </div>
