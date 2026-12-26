@@ -381,6 +381,22 @@ describe('Settings', () => {
     expect(reachable('.settings-link')).toBe(true)
   })
 
+  it('stays as it is during a tap when notifications turn out to have stopped', async () => {
+    wantNotifications()
+    needsTap = true
+    useBrowser({onLine: false})
+    await open('#/screen/settings')
+    expect(section('Notifications')).toContain('Notifications are on.')
+    const happen = (type: string) => act(async () => void page.dispatchEvent(new Event(type, {bubbles: true})))
+    await happen('pointerdown')
+    useBrowser()
+    await act(async () => void dispatchEvent(new Event('online')))
+    await settle()
+    expect(section('Notifications')).toContain('Notifications are on.')
+    await happen('pointercancel')
+    expect(section('Notifications')).toContain('Notifications stopped working')
+  })
+
   it('has no heading for what this browser can’t do', async () => {
     useBrowser({serviceWorker: undefined})
     Reflect.deleteProperty(navigator, 'serviceWorker')
