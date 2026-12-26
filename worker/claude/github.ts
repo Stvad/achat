@@ -131,7 +131,7 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
         read(`actions/workflows/${CHECKS}/runs?event=pull_request&head_sha=${sha}&per_page=20`).then(fields),
         read(`issues/${number}/events?per_page=100`).then(list),
       ])
-      const since = events.filter(({event}) => event === 'base_ref_changed').map(event => text(event.created_at)).reduce((a, b) => (a > b ? a : b), createdAt)
+      const since = events.filter(({event}) => event === 'base_ref_changed' || event === 'automatic_base_change_succeeded').map(event => text(event.created_at)).reduce((a, b) => (a > b ? a : b), createdAt)
       // They come oldest first, so with a full page the latest change of base may be missing.
       if (events.length >= 100) return {state: 'running', url: ''}
       const latest = list(runs).find(run => {

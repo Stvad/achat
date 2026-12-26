@@ -208,7 +208,11 @@ describe('the key that deploys', () => {
   it('lets no change say by itself that it was checked', () => {
     expect(jobs.same).toContain('          ref: ${{ github.event.before }}\n')
     expect(commandsOf('same')).toEqual(['node scripts/already-checked.mjs "$BEFORE" "$GITHUB_SHA"'])
+    expect(jobs.same).toContain('\n      same: ${{ steps.same.outputs.same }}\n')
+    expect(jobs.same).toContain('          BEFORE: ${{ github.event.before }}\n')
     expect(jobs.same).not.toMatch(/secrets\.|pnpm|write/)
+    // Or it would run what a ✅ in the chat can change.
+    expect(readFileSync('scripts/already-checked.mjs', 'utf8').match(/from '.*'/g)).toEqual(["from 'node:fs'"])
     const steps = jobs.upload.split(/^ {6}- /m)
     expect(steps.at(-1)).toMatch(/^if: steps\.newer\.outputs\.yes == 'true'\n/)
     expect(steps.filter(step => step.includes('secrets.'))).toEqual([steps.at(-1)])

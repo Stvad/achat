@@ -1,4 +1,9 @@
 // @vitest-environment node
+import {spawn} from 'node:child_process'
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {createServer} from 'node:http'
+import {tmpdir} from 'node:os'
+import {join, resolve} from 'node:path'
 import {beforeEach, describe, expect, it} from 'vitest'
 import {whyCheckAgain} from './already-checked.mjs'
 
@@ -7,14 +12,16 @@ let github
 beforeEach(() => {
   github = {
     'git/commits/merged': {message: 'Bigger emoji (#7)\n\nAsked for in the group chat.', tree: {sha: 'tree'}, parents: [{sha: 'before'}]},
-    'pulls/7': {number: 7, merged: true, merge_commit_sha: 'merged', created_at: '2026-12-26T07:00:00Z', head: {sha: 'head', repo: {full_name: 'Stvad/achat'}}, base: {ref: 'main'}},
+    'pulls/7': {number: 7, merge_commit_sha: 'merged', head: {sha: 'head', ref: 'claude/emoji', repo: {full_name: 'Stvad/achat'}}, base: {ref: 'main'}},
     'git/commits/head': {tree: {sha: 'tree'}},
     'compare/before...head': {status: 'ahead', files: [{filename: 'src/features/emoji.css', status: 'modified'}, {filename: 'scripts/browser/emoji.scenario.mjs', status: 'added'}]},
     'issues/7/events?per_page=100': [{event: 'merged'}],
-    'actions/workflows/check.yml/runs?event=pull_request&head_sha=head&per_page=100': {workflow_runs: [run()]},
+    'pulls?state=all&head=Stvad:claude%2Femoji&per_page=100': [{number: 7}],
+    'actions/workflows/check.yml/runs?event=pull_request&head_sha=head&per_page=100': list(run()),
   }
 })
-const run = over => ({status: 'completed', conclusion: 'success', created_at: '2026-12-26T07:01:00Z', head_repository: {full_name: 'Stvad/achat'}, ...over})
+const run = over => ({conclusion: 'success', head_branch: 'claude/emoji', head_repository: {full_name: 'Stvad/achat'}, ...over})
+const list = (...runs) => ({total_count: runs.length, workflow_runs: runs})
 const RUNS = 'actions/workflows/check.yml/runs?event=pull_request&head_sha=head&per_page=100'
 const read = async path => {
   if (!(path in github)) throw new Error(`GitHub answered 404 for ${path}`)
@@ -39,20 +46,53 @@ describe('a deploy checks again', () => {
     ['more happened with it than GitHub shows at once', () => (github['issues/7/events?per_page=100'] = Array(100).fill({event: 'labeled'}))],
     ['its branch is in somebody else’s copy', () => (github['pulls/7'].head.repo = {full_name: 'someone/achat'})],
     ['that copy is gone', () => (github['pulls/7'].head.repo = null)],
-    ['it was never checked', () => (github[RUNS].workflow_runs = [])],
-    ['only an earlier pull request of the same commit was checked', () => (github[RUNS].workflow_runs = [run({created_at: '2026-12-26T06:00:00Z'})])],
-    ['its checks failed', () => (github[RUNS].workflow_runs = [run({conclusion: 'failure'})])],
-    ['its checks were cancelled', () => (github[RUNS].workflow_runs = [run({conclusion: 'cancelled'})])],
-    ['its checks still run', () => (github[RUNS].workflow_runs = [run({status: 'in_progress', conclusion: null})])],
-    ['it passed once and failed once', () => github[RUNS].workflow_runs.push(run({conclusion: 'failure'}))],
+    ['it was never checked', () => (github[RUNS] = list())],
+    ['GitHub pointed it at another branch by itself', () => github['issues/7/events?per_page=100'].push({event: 'automatic_base_change_succeeded'})],
+    ['its branch had another pull request too', () => github['pulls?state=all&head=Stvad:claude%2Femoji&per_page=100'].push({number: 8})],
+    ['the commit was checked for another branch too', () => (github[RUNS] = list(run(), run({head_branch: 'claude/other'})))],
+    ['the commit was checked for somebody else’s copy too', () => (github[RUNS] = list(run(), run({head_repository: {full_name: 'someone/achat'}})))],
+    ['there are more runs than GitHub shows at once', () => (github[RUNS].total_count = 101)],
+    ['its checks failed', () => (github[RUNS] = list(run({conclusion: 'failure'})))],
+    ['its checks were cancelled', () => (github[RUNS] = list(run({conclusion: 'cancelled'})))],
+    ['its checks still run', () => (github[RUNS] = list(run({conclusion: null})))],
+    ['it passed once and failed once', () => (github[RUNS] = list(run(), run({conclusion: 'failure'})))],
     ['it changes how checks run', () => github['compare/before...head'].files.push({filename: '.github/workflows/check.yml', status: 'modified'})],
-    ['it changes a script that checks', () => github['compare/before...head'].files.push({filename: 'scripts/check.mjs', status: 'modified'})],
-    ['it moves such a script away', () => github['compare/before...head'].files.push({filename: 'src/app/x.ts', previous_filename: 'scripts/check.mjs', status: 'renamed'})],
+    ['it moves such a file away', () => github['compare/before...head'].files.push({filename: 'docs/x.yml', previous_filename: '.github/workflows/check.yml', status: 'renamed'})],
     ['it changes more files than GitHub lists', () => (github['compare/before...head'].files = Array(300).fill({filename: 'src/app/x.ts', status: 'modified'}))],
     ['GitHub doesn’t answer', () => delete github['pulls/7']],
     ['GitHub answers something unexpected', () => (github[RUNS] = {})],
   ])('when %s', async (_, change) => {
     change()
     expect(await why()).toEqual(expect.any(String))
+  })
+})
+
+// The script itself, because what it writes is what counts.
+describe('the script', () => {
+  const says = async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'achat-checked-'))
+    const output = join(folder, 'output')
+    writeFileSync(output, '')
+    const server = createServer((request, response) => {
+      const found = github[request.url.replace('/repos/Stvad/achat/', '')]
+      response.writeHead(found && request.headers.authorization === 'Bearer key' ? 200 : 404).end(JSON.stringify(found ?? {}))
+    })
+    await new Promise(done => server.listen(0, '127.0.0.1', done))
+    try {
+      const child = spawn('node', [resolve('scripts/already-checked.mjs'), 'before', 'merged'], {stdio: 'ignore',
+        env: {...process.env, GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`, GH_TOKEN: 'key', GITHUB_OUTPUT: output}})
+      const code = await new Promise(done => child.on('close', done))
+      return {code, wrote: readFileSync(output, 'utf8')}
+    } finally {
+      server.close()
+      rmSync(folder, {recursive: true})
+    }
+  }
+  it('says so when exactly this code has passed', async () => {
+    expect(await says()).toEqual({code: 0, wrote: 'same=true\n'})
+  })
+  it('says nothing otherwise', async () => {
+    github[RUNS] = list(run({conclusion: 'failure'}))
+    expect(await says()).toEqual({code: 0, wrote: ''})
   })
 })
