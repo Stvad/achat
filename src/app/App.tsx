@@ -8,6 +8,7 @@ import {claimTab, isTabFree, type Claim} from '@/engine/soleTab'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
 import {forgetNotifications} from '@/features/messagePush'
+import {forgetReminderPushes} from '@/features/reminderPush'
 import {forgetShared} from '@/features/shareTarget/shared'
 import {forgetTranscriptions} from '@/features/transcription/useTranscription'
 import {startBackground} from './background'
@@ -86,7 +87,7 @@ const Waiting = ({what}: {what: string}) => {
 }
 
 /** Forgets what features keep outside the engine's databases. */
-const outsideEngine = [forgetPutOff, forgetNotifications, forgetShared, forgetTranscriptions]
+const outsideEngine = [forgetPutOff, forgetNotifications, forgetReminderPushes, forgetShared, forgetTranscriptions]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 
 type Phase =
@@ -105,7 +106,10 @@ const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
   }
   // After a forced sign-out the engine keeps the account's messages and keys.
   const ended = (await engine.rpc.session.listAccounts()).find(account => account.needs_reauth)
-  return ended && !error ? {kind: 'rejected', engine, userId: ended.user_id} : {kind: 'signed-out', engine, error}
+  if (!ended || error) return {kind: 'signed-out', engine, error}
+  // Our own server doesn't know about it, and would go on. Signing in again brings them back.
+  void forgetReminderPushes().catch(e => console.warn('Reminders may still arrive', e))
+  return {kind: 'rejected', engine, userId: ended.user_id}
 }
 
 export const App = ({callback}: {callback: OAuthCallback | null}) => {

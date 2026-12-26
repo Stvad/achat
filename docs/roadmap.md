@@ -52,6 +52,7 @@ The engine already does nearly all of this, so it's mostly interface. Done: edit
 - **Voice and media:** done, but not tried on real phones ([decision 6](decisions/0006-voice-and-media.md) says what to check).
 - **Locations:** done, but not tried on real phones ([decision 10](decisions/0010-locations.md)). Left out: sharing live from achat, and pictures of maps.
 - **Rooms and people:** done, except changing roles, banning, managing spaces, and choosing a picture for yourself.
+- **Reminders:** done, but not tried on real phones ([decision 11](decisions/0011-reminders.md) says what to check). They need the recovery key.
 - **Trust:** done: setting up recovery. Verifying a person or a device and seeing your devices come after.
 - **Voice transcription:** version 1 works on the device, in English ([decision 5](decisions/0005-voice-transcription.md)). The model's own demo runs on an iPhone; achat with it hasn't been tried on a phone.
 
