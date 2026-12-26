@@ -27,11 +27,14 @@ export const follow = (geolocation: Geolocation | undefined, tell: (whereabouts:
     return () => {}
   }
   let known = false
+  let latest: number
   let problem: string | null = null
   let watch: number
   let silence: ReturnType<typeof setTimeout> | undefined
   const look = () => {
-    watch = geolocation.watchPosition(({coords: {latitude, longitude, accuracy}}) => {
+    watch = geolocation.watchPosition(({coords: {latitude, longitude, accuracy}, timestamp}) => {
+      if (timestamp === latest) return // the last one once more, out of a memory
+      latest = timestamp
       known = true
       problem = null
       tell({place: {latitude, longitude, accuracy}, problem})
@@ -39,10 +42,9 @@ export const follow = (geolocation: Geolocation | undefined, tell: (whereabouts:
       silence = setTimeout(askAgain, SILENCE_MS)
     }, error => {
       problem = reason(error)
-      if (error.code === DENIED) clearTimeout(silence)
-      // Any other that got lost on the way doesn't make the last one wrong yet.
-      else if (known) return
-      known = false
+      // One that got lost on the way doesn't make the last one wrong yet.
+      if (known && error.code !== DENIED) return
+      clearTimeout(silence)
       tell({place: null, problem})
     }, {enableHighAccuracy: true, timeout: TIMEOUT_MS, maximumAge: 0})
   }

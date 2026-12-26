@@ -13,6 +13,7 @@ let page: HTMLElement
 let shared: SharedPlace
 let encrypted: boolean
 let send: ReturnType<typeof vi.fn>
+let fixes = 0
 const geolocation = {watchPosition: vi.fn(), clearWatch: vi.fn()}
 
 const render = (element: React.ReactNode) => {
@@ -21,7 +22,7 @@ const render = (element: React.ReactNode) => {
 }
 const press = (name: string) => act(async () => [...page.querySelectorAll('button')].find(button => (button.getAttribute('aria-label') ?? button.textContent) === name)!.click())
 /** What the device answers, as often as it does. */
-const found = (coords: object) => act(async () => geolocation.watchPosition.mock.lastCall![0]({coords}))
+const found = (coords: object, timestamp = ++fixes) => act(async () => geolocation.watchPosition.mock.lastCall![0]({coords, timestamp}))
 const failed = (code: number) => act(async () => geolocation.watchPosition.mock.lastCall![1]({code}))
 const turn = (state: 'visible' | 'hidden') => act(async () => {
   Object.defineProperty(document, 'visibilityState', {configurable: true, value: state})
@@ -142,10 +143,22 @@ it('forgets a place when the device goes silent, and takes the next one', async 
   expect(sendButton().disabled).toBe(false)
   await wait(31)
   expect(page.textContent).toContain('Finding where you are…')
+  await failed(3)
+  expect(page.textContent).toContain('Check that location is turned on')
+})
+
+it('isn’t fooled by a device that answers with the old place again', async () => {
+  geolocation.watchPosition.mockImplementation(tell => { setTimeout(tell, 1000, {coords: BRIDGE, timestamp: 1}); return 7 })
+  await render(<Sharing />)
+  await press('Open')
+  await wait(1)
+  expect(sendButton().disabled).toBe(false)
+  await wait(31)
+  expect(sendButton().disabled).toBe(true)
 })
 
 it('keeps the place of someone who stands still, by asking again when the device is silent', async () => {
-  geolocation.watchPosition.mockImplementation(tell => { setTimeout(tell, 1000, {coords: BRIDGE}); return 7 })
+  geolocation.watchPosition.mockImplementation(tell => { setTimeout(tell, 1000, {coords: BRIDGE, timestamp: ++fixes}); return 7 })
   await render(<Sharing />)
   await press('Open')
   await wait(1)
