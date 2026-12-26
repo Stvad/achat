@@ -28,6 +28,7 @@ import {goInstead, RECOVERY, roomListHref, SETTINGS, useRoute} from './route'
 import {ScreenView} from './ScreenView'
 import {Settings, SettingsLink} from './Settings'
 import {SignIn, type PasswordSignIn} from './SignIn'
+import {useStill} from './still'
 import {mayInterrupt, stayOpen} from './stayOpen'
 import {SyncNotice} from './SyncNotice'
 import {useUpdateReady} from './updates'
@@ -37,7 +38,7 @@ const Rooms = ({selected}: {selected: string | null}) =>
 
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
   const {screen, roomId: selected, threadId, panel, argument} = useRoute()
-  const updateReady = useUpdateReady()
+  const updateReady = useStill(useUpdateReady())
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
   const me = useMemo(() => ({engine, session}), [engine, session])
   const runtime = useMemo(() => resolveAppRuntimeSync(features, {overrides: new Map()}), [])

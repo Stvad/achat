@@ -22,6 +22,10 @@ const page = async request => {
   return Promise.race([fresh.catch(() => cached), timeout])
 }
 
+/** For the offer to reload (src/app/updates.ts). Told from here because this sees every part that's asked
+ *  for, also those that a package or a worker loads by itself. */
+const tellMissing = async () => (await self.clients.matchAll({type: 'window'})).forEach(open => open.postMessage('part-missing'))
+
 const asset = async request => {
   const cache = await caches.open(CACHE)
   const cached = await cache.match(request)
@@ -29,7 +33,8 @@ const asset = async request => {
   // For a file that a deploy took away, the server answers with the app's page. Keeping that, here or
   // in the browser's own cache, would break the file for good if another deploy brings it back.
   const response = await fetch(request, {cache: 'no-cache'})
-  if (response.ok && !response.headers.get('content-type')?.startsWith('text/html')) void cache.put(request, response.clone())
+  if (response.headers.get('content-type')?.startsWith('text/html')) void tellMissing()
+  else if (response.ok) void cache.put(request, response.clone())
   return response
 }
 

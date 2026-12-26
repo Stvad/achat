@@ -191,7 +191,7 @@ const run = async () => {
   github.checks = 'completed'
   await webhook('workflow_run', {workflow_run: {pull_requests: [{number: 7}]}})
   const result = await hears('Dates show the weekday.', asked)
-  assert.match(result.content.body, /^Ready, and the checks passed[^]*✅[^]*because it changes the trust warnings[^]*│ Not tested: A real iPhone/)
+  assert.match(result.content.body, /^The pull request is ready for review[^]*│ Not tested: A real iPhone[^]*The checks passed[^]*✅[^]*because it changes the trust warnings/)
   const picture = (await said()).find(({content}) => content.msgtype === 'm.image')
   const [server, media] = picture.content.url.slice('mxc://'.length).split('/')
   const shown = await fetch(`${homeserver.url}/_matrix/client/v1/media/download/${server}/${media}`, {headers: {authorization: `Bearer ${owner}`}})

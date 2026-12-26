@@ -47,7 +47,7 @@ export const run = async ({browserName, page, context, app, alice, bob, roomId, 
   await shot('dragging')
   assert.equal(await page.locator('.speed-readout b').innerText(), '2.2×')
   await page.mouse.up()
-  assert.equal(await page.locator('.speed-readout').count(), 0)
+  await page.locator('.speed-readout').waitFor({state: 'detached'})
   assert.deepEqual(await speedNow(), ['2.2×', 2.2], 'letting go must not count as a tap')
   await speed.click()
   assert.deepEqual(await speedNow(), ['3×', 3])
