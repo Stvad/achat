@@ -40,12 +40,12 @@ export type Merge = 'merged' | 'changed' | 'refused'
 
 export interface GitHub {
   pull(number: number): Promise<Pull | null>
-  /** The newest from a branch, open or not. */
-  latestPull(branch: string): Promise<number | null>
+  /** Those that something happened with lately, open or not, the latest first. Whether they have conflicts isn't in there. */
+  recentPulls(): Promise<Pull[]>
   checks(pull: Pull): Promise<Checks>
   /** What merging would change on the main branch as it is now. Null while GitHub is working that out. */
   changes(pull: Pull): Promise<Changes | null>
-  merge(pull: Pull): Promise<Merge>
+  merge(pull: Pull, words: string): Promise<Merge>
   /** Whether `sha` has everything that `earlier` had. */
   contains(sha: string, earlier: string): Promise<boolean>
   /** The latest deploy, if it's over and didn't work. */
@@ -103,10 +103,7 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
       const found = await find(`pulls/${number}`)
       return found === null ? null : toPull(fields(found))
     },
-    latestPull: async branch => {
-      const query = `state=all&base=${BASE_BRANCH}&head=${OWNER}:${encodeURIComponent(branch)}&sort=created&direction=desc&per_page=10`
-      return list(await read(`pulls?${query}`)).map(toPull).find(({isOurs}) => isOurs)?.number ?? null
-    },
+    recentPulls: async () => list(await read(`pulls?state=all&base=${BASE_BRANCH}&sort=updated&direction=desc&per_page=50`)).map(toPull),
     // The workflow's own runs, not commit statuses: anyone who can push can set those. They test the
     // commit merged into the base of that moment, which a run doesn't record: `pull_requests` says how
     // things are now. So only runs since this pull request last got a base count.
@@ -144,12 +141,12 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
         complete: files.length < LISTED_FILES,
       }
     },
-    merge: async ({number, title, sha}) => {
+    merge: async ({number, title, sha}, words) => {
       const response = await call(`pulls/${number}/merge`, {
         // `sha` makes GitHub refuse if anything was pushed since. As one commit, so that no session's own
         // commits become part of the main branch: they could mislead a later comparison. And in our
         // words, because GitHub obeys some in there, such as [skip ci].
-        method: 'PUT', body: JSON.stringify({sha, merge_method: 'squash', commit_title: `${title.replaceAll('[', '(')} (#${number})`, commit_message: 'Asked for in the group chat.'}),
+        method: 'PUT', body: JSON.stringify({sha, merge_method: 'squash', commit_title: `${title.replaceAll('[', '(')} (#${number})`, commit_message: words}),
       })
       if (response.ok) return 'merged'
       if (response.status === 409) return 'changed'

@@ -2,7 +2,7 @@
 
 > **Status:** step 1 of [decision 7](decisions/0007-changing-achat-by-asking.md). Built and tested against a local Synapse, with stand-ins for GitHub and Anthropic. Not yet set up with real accounts.
 
-In one group chat, the owner writes `@Claude …`. Claude answers in a thread, where the work can be followed and steered while it goes on, and then says what the change does. An admin's ✅ on that message merges it. Later, the owner's plain requests can merge without one. What's merged goes live by itself, and Claude says when. [Decision 8](decisions/0008-deploying.md) has the rules and the reasons.
+In one group chat, the owner writes `@Claude …`. Claude answers in a thread, where the work can be followed and steered while it goes on, and then says what the change does. An admin's ✅ on that message merges it. Later, the owner's plain requests can merge without one. Pull requests that started elsewhere, such as in a cloud session, are posted there for a ✅ too. What's merged goes live by itself, and Claude says when. [Decision 8](decisions/0008-deploying.md) has the rules and the reasons.
 
 ## Setting it up
 
@@ -85,8 +85,8 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 2. **Checking.** The call only says where to look. The Worker gets the message itself from the homeserver. Then it checks who wrote it and when, the daily limit, and that it hasn't been dealt with.
 3. **Working.** It starts the scheduled task, whose saved prompt is `worker/claude/task-prompt.md`. How work is started is behind `Builder` (`builder.ts`).
 4. **Talking.** Nothing can call a cloud session, so the session calls us, with a key that opens only its own thread. A hook of Claude Code does that after each step (`scripts/cloud-hook.mjs`): it brings back what was written in the thread. What the session is doing shows in Claude's first answer, which is edited, so it notifies nobody. When it's done, its last words are posted, and it waits an hour for more. None of this depends on the `Builder`.
-5. **Reporting.** The session puts the request's id in its branch name. GitHub calls the Worker about pull requests, checks and deploys, and the Worker looks up what's true. Its own findings come first in the message; lines that begin with │ are quoted from the pull request, which anyone on the internet can read.
-6. **Merging.** A result carries the commit it describes, and what that was compared with. Only that is merged, by itself or on a ✅, and only if its checks still pass.
+5. **Reporting.** The session puts the request's id in its branch name, so its pull request is reported in the request's thread. Any other gets a message of its own (below). GitHub calls the Worker about pull requests, checks and deploys, and the Worker looks up what's true. Its own findings come first in the message; lines that begin with │ are quoted from the pull request, which anyone on the internet can read.
+6. **Merging.** A result carries the commit it describes, what merging that changes, and what the pull request said about itself. Only that is merged, by itself or on a ✅, and only if its checks still pass.
 7. **Going live.** Claude says so when the version that is running contains the change.
 
 | If | Then |
@@ -96,13 +96,27 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | Apps may show a message in different ways, such as with a spoiler | Claude refuses it. Otherwise it reads what apps display, and nothing else that's in the message |
 | Something we need fails | It's tried again for five minutes. Then Claude says it couldn't, so that later messages don't wait |
 | Anthropic gives no clear answer | It's not tried again, because that could start two sessions. Claude says it doesn't know |
-| GitHub's call never comes | An hourly check looks |
+| GitHub's call never comes | An hourly check looks, at three pull requests each time, the longest unseen first |
 | Nothing comes of it for 3 hours | Claude says so, with the link: the session may have a question |
 | Something is pushed after the result, or merging would do something else than it says | It isn't merged, and a new result comes |
 | The pull request was pointed at another branch before | Its earlier checks don't count. It needs a new push |
 | Putting it live fails, or nothing puts it live for 3 hours | Claude says so, with the link. GitHub → Actions → Deploy → Run workflow tries again |
 
 Not there yet: pictures in a request (Claude says so), undoing by asking, requests by friends.
+
+### Pull requests that started elsewhere
+
+When a pull request from a branch of this repository, opened with the owner's account, is ready and its checks have passed, Claude posts it in the room: what changed, what isn't tested, its size, and the link. It never merges by itself. An admin's ✅ on the message merges it, and Claude says in a thread there when it's live. Drafts, forks and other people's never show up.
+
+| If | Then |
+|---|---|
+| Something is pushed after that, or it's a draft again | The message says that it no longer counts. The next result is a new message, because somebody has to look again |
+| Its title or description changes | The same, because that's what was approved. This holds for requests too |
+| The checks fail, or it doesn't fit with `main` | The message that's there says so, or a new one if there's none. Nobody is notified |
+| A ✅ can't merge it ([decision 8](decisions/0008-deploying.md)) | Claude tells the owner to read it and merge it from their computer |
+| It's closed | The message says so |
+
+Claude quotes `## What changed` and `## Not tested` from the description. Without the first, it takes what comes before the first heading. If there's a link to the session, Claude passes that on when something has to be fixed.
 
 ### Writing in the thread
 
