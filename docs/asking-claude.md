@@ -77,6 +77,25 @@ It asks for the room, the task and who may do what. Then it opens GitHub twice: 
 
 To turn it off, pause the scheduled task. To change who may ask or approve, or to let your plain requests merge without a ✅: `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered.
 
+## Who can read the chat
+
+Tell friends this before they join. The room isn't encrypted, so what's written there can be read by:
+
+- everybody in the room, and whoever runs their homeservers;
+- Claude's account, and so our Worker at Cloudflare. It keeps the text of requests, of answers in their threads, and of what sessions said;
+- the cloud sessions at Anthropic, which get the request, what it refers to, and what's written in its thread;
+- if the owner turns it on, **the owner's own Claude sessions on their Mac**. They can read everything in this room, back to when Claude joined or further if the room allows that, with names, reactions and results. What they read goes to Anthropic like the rest of such a session.
+
+To let the sessions on this Mac read it, run this once, in the main folder of the repository:
+
+```bash
+pnpm chat:read --new-key
+```
+
+It makes a key, keeps it in the Mac's Keychain, hands it to Cloudflare, and never shows it. Any program that runs under your account on this Mac can use it. Run it again for a new key, after which the old one no longer works. To end it for good: `pnpm exec wrangler secret delete CLAUDE_READ_KEY`.
+
+After that, `pnpm chat:read` prints the last day. `--since 2h` prints less or more, and `--thread 70` only what's about pull request 70. The key opens one address of the Worker, which only reads, and only this room. Without the right key, the Worker answers as if there were no such address. Pictures are mentioned but not shown.
+
 ## How it works
 
 The code is in `worker/claude/`, and `index.ts` there is the way in.

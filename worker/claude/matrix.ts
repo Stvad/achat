@@ -15,6 +15,9 @@ export interface MatrixEvent {
 export interface Matrix {
   /** Null when Claude can't see such an event, or it was deleted. */
   event(id: string): Promise<MatrixEvent | null>
+  /** A page of messages and reactions, the newest first, and where the next older one begins: null at the
+   *  beginning of the room. Deleted ones have no content, and an edit is there as well as what it changed. */
+  messages(from: string | null): Promise<{events: MatrixEvent[]; older: string | null}>
   /** Repeating a `txn` within a day sends nothing new and returns the first message's id. */
   send(txn: string, content: Fields): Promise<string>
   react(txn: string, id: string, key: string): Promise<void>
@@ -22,6 +25,16 @@ export interface Matrix {
 }
 
 const TIMEOUT = 20_000
+const PAGE = '100'
+
+const parseEvent = ({event_id: id, sender, type, origin_server_ts: sentAt, content, unsigned}: Fields): MatrixEvent | null => {
+  if (typeof id !== 'string' || typeof sender !== 'string' || typeof type !== 'string' || typeof sentAt !== 'number') return null
+  const original = fields(content)
+  // The server sends the first version, with the last edit beside it. People see only the latter.
+  const edit = fields(fields(fields(unsigned)['m.relations'])['m.replace'])
+  const {'m.new_content': edited} = fields(edit.content)
+  return {id, sender, type, sentAt, content: edited ? {...fields(edited), 'm.relates_to': original['m.relates_to']} : original}
+}
 
 export const connectMatrix = (homeserver: string, room: string, token: string): Matrix => {
   const call = async (method: string, path: string, body?: BodyInit, type = 'application/json') => {
@@ -44,13 +57,17 @@ export const connectMatrix = (homeserver: string, room: string, token: string): 
       const {response, answer} = await call('GET', `${inRoom}/event/${encodeURIComponent(id)}`)
       if (response.status === 404 || response.status === 403) return null
       if (!response.ok) throw failure('show a message', response.status, answer)
-      const {event_id: eventId, sender, type, origin_server_ts: sentAt, unsigned} = answer
-      if (eventId !== id || typeof sender !== 'string' || typeof type !== 'string' || typeof sentAt !== 'number') return null
-      const original = fields(answer.content)
-      // The server sends the first version, with the last edit beside it. People see only the latter.
-      const edit = fields(fields(fields(unsigned)['m.relations'])['m.replace'])
-      const {'m.new_content': edited} = fields(edit.content)
-      return {id, sender, type, sentAt, content: edited ? {...fields(edited), 'm.relates_to': original['m.relates_to']} : original}
+      const event = parseEvent(answer)
+      return event?.id === id ? event : null
+    },
+    messages: async from => {
+      const query = new URLSearchParams({dir: 'b', limit: PAGE, filter: JSON.stringify({types: ['m.room.message', 'm.reaction']}), ...(from && {from})})
+      const {response, answer} = await call('GET', `${inRoom}/messages?${query}`)
+      if (!response.ok || !Array.isArray(answer.chunk)) throw failure('show the room', response.status, answer)
+      return {
+        events: answer.chunk.map(event => parseEvent(fields(event))).filter(event => event !== null),
+        older: typeof answer.end === 'string' ? answer.end : null,
+      }
     },
     send: (txn, content) => put('m.room.message', txn, content),
     react: async (txn, id, key) => void await put('m.reaction', txn, {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key}}),

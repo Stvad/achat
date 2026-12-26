@@ -1,5 +1,5 @@
 import type {Answer} from './answer'
-import {CHECK_UP, checkUp, isForClaude, lookSoon, pushed, sessionCalled, webhook, type ClaudeEnv} from './claude/index'
+import {CHECK_UP, checkUp, isForClaude, lookSoon, pushed, roomRead, sessionCalled, webhook, type ClaudeEnv} from './claude/index'
 import {lost, received, sendPings, subscribe, unsubscribe} from './deliveryTest'
 import {notify} from './matrixPush'
 import {EVERY_MINUTE, forgetDevice, sendDueReminders, syncReminders} from './reminders'
@@ -34,8 +34,9 @@ const readBody = async (request: Request, most = MAX_BODY): Promise<Record<strin
   }
 }
 
-const answer = async (request: Request, env: Env, context: Context, {origin, pathname}: URL): Promise<Answer> => {
+const answer = async (request: Request, env: Env, context: Context, {origin, pathname, searchParams}: URL): Promise<Answer> => {
   if (request.method === 'GET' && pathname === '/push/key') return {status: 200, body: {publicKey: vapidPublicKey(vapidKey(env))}}
+  if (request.method === 'GET' && pathname === '/claude/room') return roomRead(env, request, searchParams.get('from'))
   if (request.method !== 'POST') return {status: 404}
   if (pathname === '/_matrix/push/v1/notify') {
     const body = await readBody(request)

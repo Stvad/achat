@@ -52,7 +52,7 @@ export const connect = async ({homeserver, token, claude, room, app}) => {
   return roomId
 }
 
-const giveToCloudflare = secrets => execFileSync('node_modules/.bin/wrangler', ['secret', 'bulk'], {input: JSON.stringify(secrets), stdio: ['pipe', 'inherit', 'inherit']})
+export const giveToCloudflare = secrets => execFileSync('node_modules/.bin/wrangler', ['secret', 'bulk'], {input: JSON.stringify(secrets), stdio: ['pipe', 'inherit', 'inherit']})
 
 const askPeople = async ({ask}, connection) => {
   const owner = await ask('Your own Matrix id')
