@@ -126,6 +126,14 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
 
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await openRoom(page, /Long thread/)
+  await inRoom('what a thread is about').getByRole('link', {name: `${LONG} replies in a thread`}).click()
+  await thread.locator('.unread-line').waitFor()
+  // What it's about may count as read by now, because it was on screen in the room.
+  assert.match(await thread.locator('.unread-line').evaluate(line => line.nextElementSibling.innerText), /what a thread is about|detail \d\./)
+  await back()
+  await thread.waitFor({state: 'detached'})
+  step('a thread never opened before begins where you are in the room')
+
   await inRoom('meanwhile 29.').waitFor()
   const place = () => inRoom('meanwhile 2.').evaluate(element => Math.round(element.getBoundingClientRect().top))
   await inRoom('meanwhile 2.').evaluate(element => element.scrollIntoView({block: 'start'}))
@@ -133,8 +141,6 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   const before = await place()
   await openThread(longRoom, longRoot)
   await rowIn(thread, `detail ${LONG - 1}.`).waitFor()
-  await thread.locator('.unread-line').waitFor()
-  assert.match(await thread.locator('.unread-line').evaluate(line => line.nextElementSibling.innerText), /detail \d\./, 'what it’s about was read in the room, and nothing after that')
   await until('all of the thread, a page at a time', async () => {
     await thread.locator('.timeline').evaluate(element => { element.scrollTop = 0 })
     return await rowIn(thread, 'what a thread is about').count()
