@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {readdirSync, readFileSync} from 'node:fs'
 import {expect, it} from 'vitest'
-import {approverOf} from './touched'
+import {approverOf, sensitiveParts} from './touched'
 
 const change = (path: string) => ({files: [{path, removed: 0, isNew: false, lines: []}], complete: true}) as unknown as Parameters<typeof approverOf>[0]
 const scripts = readdirSync('scripts').filter(name => /\.(mjs|sh)$/.test(name))
@@ -26,4 +26,9 @@ it('lets it merge these scripts, and no others', () => {
     'check.mjs', 'check.test.mjs', 'browser-test.mjs', 'claude-test.mjs', 'crowd.mjs', 'fuzz.mjs', 'homeserver.mjs', 'local-worker.mjs', 'mutate.mjs', 'push-test.mjs', 'quick.mjs', 'tasks.mjs', 'styles.test.mjs', 'service-worker.test.mjs',
     'crowd.test.mjs', 'fuzz.test.mjs', 'homeserver.test.mjs',
   ].sort())
+})
+
+it.each(['shared/markdown.ts', 'shared/deeper/new.ts'])('counts what the Worker shares with the app as the server part: %s', path => {
+  expect(sensitiveParts(change(path))).toEqual(['the server part, which also decides who may approve'])
+  expect(approverOf(change(path))).toBe('admin')
 })

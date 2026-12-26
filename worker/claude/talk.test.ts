@@ -132,6 +132,15 @@ describe('a message in the thread', () => {
     expect(world.rows('SELECT look_because FROM claude_runs')).toMatchObject([{look_because: expect.stringContaining('a link')}])
   })
 
+  it('reads Claude’s own formatted message as its plain words, and a link in it is no reason to wait', async () => {
+    await world.session({said: {id: 'one', text: 'Two ways:\n- **short**, see [this](https://a.x)\n- long'}})
+    const {id, content} = world.last()
+    expect(content.formatted_body).toBe('<p>The session says:</p><blockquote>Two ways:<ul><li><strong>short</strong>, see this (<a href="https://a.x">https://a.x</a>)</li><li>long</li></ul></blockquote>')
+    await add(OWNER, 'the first', {is_falling_back: false, 'm.in_reply_to': {event_id: id}})
+    expect(await world.session()).toMatchObject({follow_ups: [{text: 'the first', refers_to: ['The session says:\n│ Two ways:\n│ - **short**, see [this](https://a.x)\n│ - long']}]})
+    expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: null}])
+  })
+
   it('makes other changes wait too when it brings somebody else’s words, however old its request is', async () => {
     world = createWorld({ownerSkipsApproval: true})
     vi.stubGlobal('fetch', world.fakeFetch)

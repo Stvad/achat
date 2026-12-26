@@ -1,7 +1,7 @@
 // From a message to a running session.
 import {mayAsk, say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
-import {hasLink, parseRequest, pictureOf, seenText, WORDLESS, type Request} from './request'
+import {hasLink, parseRequest, pictureOf, seenText, textOf, WORDLESS, type Request} from './request'
 import {A_LINK, A_PICTURE, OTHERS_WORDS, type Run, type Runs} from './runs'
 import {createKey, isListening, isPending, isStop, mayCallAgain, picturesBy, stop} from './talk'
 
@@ -61,7 +61,9 @@ export const answer = async (desk: Desk, run: Run, note = ''): Promise<Run> => {
 /** What the asker answers or continues, as people see it. A text is null if that may differ between apps. */
 const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: string, ids: string[]) => {
   const messages = (await Promise.all(ids.map(id => matrix.event(id)))).filter(other => other !== null)
-  const texts = messages.map(({type, content}) => (type === 'm.room.message' ? seenText(content, settings.claude) : '')).filter(text => text !== null)
+  // Claude's own say the same in both versions, the addresses of links included.
+  const textIn = ({type, sender, content}: MatrixEvent) => (type !== 'm.room.message' ? '' : sender === settings.claude ? textOf(content) : seenText(content, settings.claude))
+  const texts = messages.map(textIn).filter(text => text !== null)
   // Claude's own messages quote pull requests, so what came into the thread they're in counts as well. And
   // about one that nobody asked for here, there's no telling whose words are in it.
   const own = messages.filter(({sender}) => sender === settings.claude)
@@ -72,7 +74,7 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const before = [...await runs.inThread(thread), ...quoted.flat()]
   const bringsOthersWords = isElsewhere || messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
     || before.some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS)
-  const bringsLink = [event, ...messages].some(({content}) => hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)
+  const bringsLink = [event, ...messages].some(({sender, content}) => sender !== settings.claude && hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)
   const bringsPicture = pictures.length > 0 || before.some(({look_because: because}) => because === A_PICTURE)
   return {
     texts, isClear: texts.length === messages.length, pictures,
