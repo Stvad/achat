@@ -134,7 +134,7 @@ label input { color: var(--ink); font-size: 1rem; }
 
 .shell > nav, .shell > main { position: relative; }
 .panel { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
-.panel > :not(.bar, .timeline-frame, .composer) { overflow-y: auto; }
+.panel > :not(.bar, .room-banners, .timeline-frame, .composer) { overflow-y: auto; }
 .panel .back { display: grid; }
 /* There the room list and the gear are beside it, and lead back. */
 @media (min-width: 701px) { .shell > main > .screen .back { display: none; } }

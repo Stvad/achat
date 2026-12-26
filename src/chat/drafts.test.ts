@@ -54,3 +54,21 @@ it('takes it that something would be lost when the browser can’t tell', async 
   expect(await asked).toBe(true)
   vi.useRealTimers()
 })
+
+it('tells where files wait, until the last one there has gone', () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {}) // there's no database here
+  const {files} = createDrafts('@me:x')
+  const heard = vi.fn()
+  files.subscribe(heard)
+  void files.keep('files', '!a $thread', 1, 'photo')
+  void files.keep('recording', '!a $thread', 2, 'first second')
+  void files.keep('recording', '!a $thread', 2, 'and the next', 1)
+  expect([...files.places()]).toEqual(['!a $thread'])
+  expect(files.places()).toBe(files.places())
+  void files.drop('files', '!a $thread', 1)
+  expect([...files.places()]).toEqual(['!a $thread'])
+  void files.drop('recording', '!a $thread', 2)
+  expect([...files.places()]).toEqual([])
+  expect(heard).toHaveBeenCalledTimes(2)
+  vi.restoreAllMocks()
+})

@@ -35,7 +35,7 @@ const RoomRow = memo(({room, selected, onMenu}: {room: RoomSummary; selected: bo
           {room.notify === 'none' && <span role="img" aria-label="Notifications off"><MutedIcon /></span>}
           <time>{formatWhen(room.lastActivity)}</time>
         </span>
-        <span className="preview">{room.invited ? 'You’re invited' : draft && !selected ? <><b>Draft:</b> {draft}</> : draftInThread && !selected ? <><b>Draft in a thread:</b> {draftInThread}</> : room.preview}</span>
+        <span className="preview">{room.invited ? 'You’re invited' : draft && !selected ? <><b>Draft:</b> {draft}</> : draftInThread !== undefined && !selected ? <><b>Draft in a thread{draftInThread && ':'}</b> {draftInThread}</> : room.preview}</span>
         {room.invited ? <span className="badge">New</span> : <Badge room={room} />}
       </a>
       {hasMenu && <button className="more" aria-label={`Options for ${room.name}`} onClick={() => onMenu(room.id)}>⋯</button>}
