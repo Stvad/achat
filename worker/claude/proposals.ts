@@ -39,11 +39,8 @@ export const connectProposals = (db: Database) => {
     },
     /** Makes `message` the one about it, and returns it. */
     movedTo: async (number: number, message: string): Promise<string> => (await first('UPDATE claude_proposals SET message_id = ? WHERE number = ? RETURNING *', message, number))!.message_id!,
-    /** What we know of these, and the latest pull request of the request that each came from. */
-    among: (numbers: number[]) => all<Pick<Proposal, 'number' | 'state' | 'looked_at'> & {latest: number | null}>(`
-      SELECT number, state, looked_at, (SELECT max(number) FROM claude_proposals WHERE run_id = p.run_id) AS latest
-      FROM claude_proposals p WHERE number IN (SELECT value FROM json_each(?))
-    `, JSON.stringify(numbers)),
+    /** Those that we know of among these. */
+    among: (numbers: number[]) => all<Proposal>('SELECT * FROM claude_proposals WHERE number IN (SELECT value FROM json_each(?))', JSON.stringify(numbers)),
     /** Merged lately, and not known to be live. */
     onTheirWay: async (now: number) => (await all<{number: number}>('SELECT number FROM claude_proposals WHERE merged_at > ? AND live_at IS NULL ORDER BY merged_at LIMIT 5', now - 7 * DAY)).map(({number}) => number),
   }

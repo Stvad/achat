@@ -62,7 +62,7 @@ self.addEventListener('fetch', event => {
 // notification, so every push shows one, whatever is in it and whatever else fails.
 //
 // Three kinds arrive: new messages (worker/matrixPush.ts), reminders (worker/reminders.ts) and the
-// delivery test's pings (docs/roadmap.md, Notifications). The test's reports of what arrived are
+// delivery test's pings (docs/notification-test.md). The test's reports of what arrived are
 // stored first and deleted once the server has them, so none is lost offline.
 const REPORTS = 'achat-push-reports-v1'
 

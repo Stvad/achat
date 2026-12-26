@@ -16,27 +16,11 @@ permissions:
 jobs:
   check:
     if: vars.DEPLOY == 'on' && github.ref == 'refs/heads/main' && github.run_attempt == 1
-    # A newer change contains this one, so there's no need to finish.
+    # One at a time, and of those that wait GitHub keeps the newest. The one that runs isn't cancelled,
+    # or a row of merges would keep everything from going live.
     concurrency:
       group: deploy-check
-      cancel-in-progress: true
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 26
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm engine:fetch
-        env:
-          GH_TOKEN: ${{ github.token }} # reads this public repository, nothing else
-      - run: pnpm exec playwright install --with-deps chromium webkit
-      - run: pnpm check
+    uses: ./.github/workflows/check.yml
 
   # On a machine of its own, because tests can do anything where they run, and nobody may have read them.
   build:
@@ -83,11 +67,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - id: newest
+          fetch-depth: 0 # to see what came before what
+      # The newest always does, so that it can replace an app that's too broken to say what it is.
+      - id: newer
         run: |
           newest=$(git ls-remote origin refs/heads/main | cut -f1)
           [ -n "$newest" ]
-          if [ "$newest" = "$GITHUB_SHA" ]; then echo yes=true >> "$GITHUB_OUTPUT"; else echo "There is something newer, which has its own run."; fi
+          live=$(curl --silent --max-time 60 "https://achat.vlad-ccc.workers.dev/version.txt?$GITHUB_RUN_ID" || true)
+          [[ "$live" =~ ^[0-9a-f]{40}$ ]] || live=unknown
+          if [ "$newest" = "$GITHUB_SHA" ] || git merge-base --is-ancestor "$live" "$GITHUB_SHA"
+          then echo yes=true >> "$GITHUB_OUTPUT"
+          else echo "What's live isn't part of this one, so it would take something away."; fi
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -100,7 +90,7 @@ jobs:
           path: release # and not over the files here, which run beside the key
       # The first line, because GitHub obeys commands in a log wherever they are in a line, and Wrangler
       # prints the names of files.
-      - if: steps.newest.outputs.yes == 'true'
+      - if: steps.newer.outputs.yes == 'true'
         run: |
           echo "::stop-commands::$(openssl rand -hex 32)"
           mv release/dist release/out .

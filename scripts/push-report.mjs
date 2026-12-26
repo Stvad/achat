@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// What the notification test has found so far. docs/roadmap.md says how to read it.
+// What the notification test has found so far. docs/notification-test.md says how to read it.
 //   pnpm push:report [--local [--persist-to <dir>]] [--json]
 import {execFileSync} from 'node:child_process'
 import {parseArgs} from 'node:util'
