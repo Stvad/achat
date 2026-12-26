@@ -232,7 +232,9 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   const page = await context.newPage()
   const problems = []
   const logged = []
-  page.on('pageerror', error => cutOff(error) || problems.push(`page error: ${error.message}`))
+  // WebKit also logs like that when its storage process ended, although the app handles it. What nobody handles has another name.
+  const isLogged = ({name}) => name === 'Cache API operation failed'
+  page.on('pageerror', error => cutOff(error) || isLogged(error) || problems.push(`page error: ${error.message}`))
   // Taking a screenshot injects a style that WebKit reports as blocked.
   // The engine also looks up the server's name, which here is plain "localhost" and no server at all.
   if (!shots) page.on('console', message => /Content.Security.Policy|Refused to/i.test(message.text())
