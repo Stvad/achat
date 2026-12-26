@@ -53,13 +53,10 @@ it('lets one be changed or switched off, and the next one change the result', ()
 })
 
 it('leaves alone what is fixed', () => {
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   const layers = start()
-  layers.set('one', yours, {contributions: [messageActionsFacet.of(action('warn', 'nothing to see'))], changes: [change('warn', () => null)]})
+  layers.set('one', yours, {contributions: [{...messageActionsFacet.of(action('warn', 'nothing to see')), tell}], changes: [change('warn', () => null)]})
   expect(labels(layers)).toEqual(['copy', 'warn', 'late'])
-  expect(warn).toHaveBeenCalled()
-  expect(tell).toHaveBeenCalledWith('“warn” can’t be changed.')
-  warn.mockRestore()
+  expect(tell.mock.calls).toEqual([['“warn” can’t be replaced.'], ['“warn” can’t be changed.']])
 })
 
 it('keeps what was there when a change fails, or makes something achat can’t use', () => {
@@ -172,6 +169,19 @@ it('forgets what an extension brought before when it brings something else', () 
   expect(labels(layers)).toContain('pin')
   layers.set('one', theirs, {contributions: [noticesFacet.of({id: 'n', Component: () => null})], changes: []})
   expect(labels(layers)).not.toContain('pin')
+})
+
+it('tells an extension when another one has the same id, but not when it takes the place of achat’s', () => {
+  const layers = start()
+  const adding = (key: string, tell: Change['tell']) => layers.set(key, theirs, {contributions: ['pin', 'copy'].map(id => ({...messageActionsFacet.of(action(id, key)), tell})), changes: []})
+  const [first, second] = [vi.fn(), vi.fn()]
+  adding('a', first)
+  labels(layers)
+  expect(first).not.toHaveBeenCalled()
+  adding('b', second)
+  labels(layers)
+  expect(first.mock.calls.flat()).toEqual(['Another extension adds “pin” too, and that one counts.', 'Another extension adds “copy” too, and that one counts.'])
+  expect(second).not.toHaveBeenCalled()
 })
 
 it('gives the same list until something changes, and says when', () => {

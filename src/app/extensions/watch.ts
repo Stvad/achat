@@ -19,8 +19,9 @@ export const takeStuck = (): string[] => {
 export const forgetNote = () => localStorage.removeItem(NOTE)
 
 export const createWatch = () => {
-  const running = new Set<string>()
-  const write = () => (running.size ? localStorage.setItem(NOTE, JSON.stringify([...running])) : forgetNote())
+  /** One for each time, because the same extension can be loading twice: switched off and on again meanwhile. */
+  const running = new Map<symbol, string>()
+  const write = () => (running.size ? localStorage.setItem(NOTE, JSON.stringify([...new Set(running.values())])) : forgetNote())
   const forget = () => {
     running.clear()
     write()
@@ -30,17 +31,23 @@ export const createWatch = () => {
   document.addEventListener('visibilitychange', onHidden)
   addEventListener('pagehide', forget)
   return {
-    /** Throws if the note can't be written: then its code mustn't run. */
-    begin: (key: string) => {
-      running.add(key)
-      write()
-    },
-    end: (key: string) => {
-      running.delete(key)
+    /** Returns what to call when its code came back. Throws if the note can't be written: then its code mustn't run. */
+    begin: (key: string): (() => void) => {
+      const time = Symbol(key)
+      running.set(time, key)
       try {
         write()
-      } catch {
-        forgetNote() // with what's still loading, which then isn't watched
+      } catch (error) {
+        running.delete(time)
+        throw error
+      }
+      return () => {
+        if (!running.delete(time)) return
+        try {
+          write()
+        } catch {
+          forgetNote() // with what's still loading, which then isn't watched
+        }
       }
     },
     dispose: () => {

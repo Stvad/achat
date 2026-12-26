@@ -58,7 +58,7 @@ export const bring = (extension: Extension, kind: Kind, guard: ExtensionGuard, t
   const found = resolveAppRuntimeSync(extension(offer(kind, guard)), {overrides: new Map()})
   const contributions = Object.entries(POINTS).filter(([, point]) => isOpen(point, kind)).flatMap(([name, point]) => found.contributions(point).map(contribution => {
     try {
-      return {...contribution, value: point.check(contribution.value, guard)}
+      return {...contribution, tell, value: point.check(contribution.value, guard)}
     } catch (error) {
       throw new Error(`${name}: ${(error as Error).message}`, {cause: error})
     }

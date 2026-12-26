@@ -285,6 +285,22 @@ it('writes the note before any of its code runs, and not at all means not runnin
   expect(page.state()).toBe('failed')
 })
 
+it('goes on watching one that was switched off and on again while it loaded', async () => {
+  const loads: (() => void)[] = []
+  load.mockImplementation(() => new Promise(resolve => loads.push(() => resolve({default: programs.good as never}))))
+  const {extensions} = start()
+  extensions.follow(ROOM, [one()])
+  await extensions.turnOn(ROOM, one(), 'good')
+  extensions.turnOff(ROOM, one())
+  await extensions.turnOn(ROOM, one(), 'good')
+  loads[0]()
+  await settle()
+  expect(localStorage.getItem(NOTE)).toContain('links')
+  loads[1]()
+  await settle()
+  expect(localStorage.getItem(NOTE)).toBeNull()
+})
+
 it('leaves no note when achat is put away or ends while one loads, nor starts it then', async () => {
   await running()
   const dispose = () => pages.at(-1)!.dispose()

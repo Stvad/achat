@@ -47,11 +47,11 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
 
   /** Runs its code with a note of it, in case it never comes back. */
   const watched = (key: string) => <Answer>(act: () => Answer): Answer => {
+    const cameBack = watch.begin(key)
     try {
-      watch.begin(key)
       return act()
     } finally {
-      watch.end(key)
+      cameBack()
     }
   }
 
@@ -67,12 +67,14 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
       if (isWanted()) layers.drop(key)
       become(state)
     })
+    let cameBack = () => {}
     try {
-      watch.begin(key)
+      cameBack = watch.begin(key)
       ran.add(key)
       const extension = (await load(run.address)).default
       if (!isWanted()) return
-      watch.begin(key) // again, in case achat was put away meanwhile
+      cameBack()
+      cameBack = watch.begin(key) // again, in case achat was put away meanwhile
       const {kind, rooms} = run.reach
       const guard = createGuard({
         onlyIn: kind === 'room' ? rooms![0] : null, watched: watched(key),
@@ -89,7 +91,7 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
       console.warn('An extension couldn’t be started', error)
       become({kind: 'failed', why: String(error)})
     } finally {
-      watch.end(key)
+      cameBack()
     }
   }
 
