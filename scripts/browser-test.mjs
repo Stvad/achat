@@ -11,7 +11,7 @@ import * as playwright from 'playwright'
 import {startHomeserver} from './homeserver.mjs'
 import {setUp} from './browser/fixture.mjs'
 
-const [AT_ONCE, LIMIT_S] = process.env.CI ? [2, 480] : [4, 90]
+const [AT_ONCE, LIMIT_S] = process.env.CI ? [2, 480] : [4, 150]
 const {values: {only, shots}, positionals} = parseArgs({allowPositionals: true, options: {shots: {type: 'string'}, only: {type: 'string'}}})
 const browserNames = positionals.length ? positionals : ['chromium', 'webkit']
 const scenarios = readdirSync(new URL('browser/', import.meta.url)).flatMap(file => /^(.+)\.scenario\.mjs$/.exec(file)?.[1] ?? [])
@@ -57,8 +57,9 @@ const attempt = async ({browserName, scenario}) => {
   }
 }
 
-// The longest first, so it isn't left for the end.
-const queue = scenarios.sort((a, b) => Number(b === 'core') - Number(a === 'core')).flatMap(scenario => browserNames.map(browserName => ({browserName, scenario})))
+// The longest first, so they aren't left for the end.
+const LONGEST = ['replies', 'reading', 'core']
+const queue = scenarios.sort((a, b) => LONGEST.indexOf(b) - LONGEST.indexOf(a)).flatMap(scenario => browserNames.map(browserName => ({browserName, scenario})))
 const results = []
 await Promise.all(Array.from({length: AT_ONCE}, async () => {
   for (let next = queue.shift(); next; next = queue.shift()) {

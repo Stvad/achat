@@ -22,8 +22,11 @@ const d1 = (...args) => execFileSync('pnpm', ['exec', 'wrangler', 'd1', ...args,
 const sql = command => JSON.parse(d1('execute', 'DB', '--json', '--command', command))[0].results
 const report = () => JSON.parse(execFileSync('node', ['scripts/push-report.mjs', ...local, '--json'], {env, encoding: 'utf8'}))[0]
 
+/** CI machines are slow, and the browser tests run at the same time. */
+const PATIENCE = process.env.CI ? 4 : 1
+const LIMIT_S = 60 * PATIENCE
 const until = async (what, check, ms = 15_000) => {
-  const deadline = Date.now() + ms
+  const deadline = Date.now() + ms * PATIENCE
   for (;;) {
     const value = await check()
     if (value) return value
@@ -217,9 +220,9 @@ const cleanUp = async () => {
   for (const cleanup of cleanups.reverse()) await cleanup()
 }
 setTimeout(() => {
-  console.log('push-test: FAIL (took over 60s)')
+  console.log(`push-test: FAIL (took over ${LIMIT_S}s)`)
   void cleanUp().finally(() => process.exit(1))
-}, 60_000).unref()
+}, LIMIT_S * 1000).unref()
 const error = await run().then(() => null, e => e)
 if (error) console.error(error)
 await cleanUp()
