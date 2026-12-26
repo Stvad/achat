@@ -1,11 +1,12 @@
+import type {OutgoingText} from '@/chat/api'
+
 /** What the text box is for right now, when that isn't a new message: a reply, an edit. */
 export interface ComposerMode {
-  id: string
   /** Shown above the text box, next to a button that cancels. */
   label: string
   /** Text to start from. The person's own draft comes back afterwards. */
   text?: string
-  send(text: string): Promise<void>
+  send(text: OutgoingText): Promise<void>
 }
 
 export interface Draft {
@@ -26,17 +27,14 @@ export interface Composers {
   finish(roomId: string, how?: {sent?: boolean}): void
 }
 
-const EMPTY_DRAFT: Draft = {text: '', mode: null}
-const EMPTY: Entry = {...EMPTY_DRAFT, aside: null}
+const EMPTY: Entry = {text: '', mode: null, aside: null}
 
 export const createComposers = (): Composers => {
   const entries = new Map<string, Entry>()
-  const drafts = new Map<string, Draft>()
   const listeners = new Set<() => void>()
   const get = (roomId: string) => entries.get(roomId) ?? EMPTY
   const set = (roomId: string, entry: Entry) => {
     entries.set(roomId, entry)
-    drafts.set(roomId, {text: entry.text, mode: entry.mode})
     listeners.forEach(listener => listener())
   }
   return {
@@ -44,7 +42,7 @@ export const createComposers = (): Composers => {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    read: roomId => drafts.get(roomId) ?? EMPTY_DRAFT,
+    read: get,
     setText: (roomId, text) => set(roomId, {...get(roomId), text}),
     start: (roomId, mode) => {
       const {text, aside} = get(roomId)

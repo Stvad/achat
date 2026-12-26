@@ -3,13 +3,13 @@ import type {MessageShieldView, SendStateView, TimelineItemView} from '@/engine/
 import {toMessage, toTrustIssue} from './engineChat'
 
 const item = (over: object) => ({
-  id: 'x', sender: '@b:x', sender_name: 'Bea', is_own: false, timestamp: 5, reactions: [], shield: null, send_state: null,
+  id: 'x', event_id: '$x', sender: '@b:x', sender_name: 'Bea', is_own: false, timestamp: 5, reactions: [], shield: null, send_state: null,
   content: {kind: 'message', msgtype: 'text', body: 'hi', edited: false}, ...over,
 }) as unknown as TimelineItemView
 const read = (over: object) => toMessage(item(over), '!r:x', '@me:x')
 
 it('takes over messages and leaves out what isn’t one', () => {
-  expect(read({})).toMatchObject({kind: 'm.text', body: 'hi', senderName: 'Bea', status: 'sent', roomId: '!r:x'})
+  expect(read({})).toMatchObject({kind: 'm.text', body: 'hi', senderName: 'Bea', status: 'sent', roomId: '!r:x', id: 'x', eventId: '$x'})
   expect(read({sender_name: null})?.senderName).toBe('@b:x')
   expect(read({content: {kind: 'image', filename: 'a.png', edited: false}})).toMatchObject({kind: 'm.image', body: 'a.png'})
   expect(read({content: {kind: 'membership'}})).toBeNull()

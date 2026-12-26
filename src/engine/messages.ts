@@ -1,4 +1,4 @@
-import type {CoreEvent} from './generated/protocol'
+import type {CoreEvent, SendAttachmentRequest} from './generated/protocol'
 
 export type EngineRequest =
   | {kind: 'call'; method: string; params: unknown}
@@ -6,12 +6,8 @@ export type EngineRequest =
   | {kind: 'attachment'; details: AttachmentDetails; bytes: Uint8Array<ArrayBuffer>}
   | {kind: 'shutdown'}
 
-/** The engine's own names for these. */
-export interface AttachmentDetails {
-  room_id: string
-  filename: string
-  mime: string
-}
+/** The engine fills in whatever is left out. */
+export type AttachmentDetails = Pick<SendAttachmentRequest, 'room_id' | 'filename' | 'mime'> & Partial<SendAttachmentRequest>
 
 export type EngineReply =
   | {id: number; value: unknown}

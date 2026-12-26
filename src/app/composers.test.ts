@@ -7,26 +7,26 @@ it('keeps a draft for each room', () => {
   const composers = createComposers()
   composers.setText('a', 'half a thought')
   expect(composers.read('a').text).toBe('half a thought')
-  expect(composers.read('b')).toEqual({text: '', mode: null})
+  expect(composers.read('b')).toMatchObject({text: '', mode: null})
 })
 
 it('puts the draft aside while a mode brings its own text, then gives it back', () => {
   const composers = createComposers()
   composers.setText('a', 'half a thought')
-  composers.start('a', {id: 'edit', label: 'Editing', text: 'old words', send})
-  composers.start('a', {id: 'edit', label: 'Editing', text: 'other words', send})
+  composers.start('a', {label: 'Editing', text: 'old words', send})
+  composers.start('a', {label: 'Editing', text: 'other words', send})
   expect(composers.read('a').text).toBe('other words')
   composers.finish('a')
-  expect(composers.read('a')).toEqual({text: 'half a thought', mode: null})
+  expect(composers.read('a')).toMatchObject({text: 'half a thought', mode: null})
 })
 
 it('goes on with what is typed when a mode brings no text, and starts empty after sending', () => {
   const composers = createComposers()
   composers.setText('a', 'half a thought')
-  composers.start('a', {id: 'reply', label: 'Replying', send})
+  composers.start('a', {label: 'Replying', send})
   expect(composers.read('a').text).toBe('half a thought')
   composers.finish('a', {sent: true})
-  expect(composers.read('a')).toEqual({text: '', mode: null})
+  expect(composers.read('a')).toMatchObject({text: '', mode: null})
 })
 
 it('tells listeners about each change', () => {

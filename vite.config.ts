@@ -19,8 +19,6 @@ export default defineConfig({
   // The desktop app assigns PORT. An exact port, because vite would otherwise move to the next
   // free one and leave a session reading another worktree's app.
   server: {port: Number(process.env.PORT) || 5273, strictPort: true},
-  // The crypto package finds its .wasm through import.meta.url, which pre-bundling breaks.
-  optimizeDeps: {exclude: ['@matrix-org/matrix-sdk-crypto-wasm']},
-  build: {target: 'es2023', chunkSizeWarningLimit: 2000},
+  build: {target: 'es2023'},
   test: {environment: 'happy-dom', include: ['{src,worker,scripts}/**/*.test.{ts,tsx,mjs}']},
 })

@@ -5,7 +5,7 @@ import {features} from '@/features'
 import {messageRenderersFacet, pickRenderer} from './extensionPoints'
 
 const message = (over: Partial<Message>): Message => ({
-  id: '$1', roomId: '!a:x', senderId: '@b:x', senderName: 'b', mine: false, sentAt: 0, kind: 'm.text', body: '', edited: false,
+  id: '1', eventId: '$1', roomId: '!a:x', senderId: '@b:x', senderName: 'b', mine: false, sentAt: 0, kind: 'm.text', body: '', edited: false,
   reactions: [], status: 'sent', trustIssue: null, content: {}, ...over,
 })
 const rendererFor = (m: Message, extra: Parameters<typeof resolveFacetRuntimeSync>[0] = []) =>

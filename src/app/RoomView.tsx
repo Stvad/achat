@@ -178,7 +178,7 @@ const Composer = ({roomId}: {roomId: string}) => {
     if (!body) return
     composers.finish(roomId, {sent: true})
     setError('')
-    const sent = mode ? mode.send(body) : chat.sendText(roomId, body)
+    const sent = mode ? mode.send({body}) : chat.sendText(roomId, {body})
     sent.catch(() => {
       setError('That didn’t send. Your text is back in the box.')
       if (composers.read(roomId).text) return
