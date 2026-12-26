@@ -13,6 +13,7 @@ export const Sheet = ({label, above, onClose, children}: {label: string; above?:
     <dialog className="sheet" ref={dialog} onClose={onClose} aria-label={label} data-above={above && ''}
       style={above && {'--sheet-left': `${above.left}px`, '--sheet-bottom': `${innerHeight - above.top}px`} as CSSProperties}
       onPointerDownCapture={e => { pressed.current = e.target }}
+      onMouseDownCapture={e => { if (!pressed.current) e.preventDefault() }} // or that button would get the focus
       onClickCapture={e => {
         const byKeyboard = e.detail === 0
         if (!pressed.current && !byKeyboard) e.stopPropagation()

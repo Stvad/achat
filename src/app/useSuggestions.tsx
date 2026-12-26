@@ -21,12 +21,19 @@ export const useSuggestions = (roomId: string, cursor: number, moveTo: (cursor: 
 
   useEffect(() => {
     let stale = false
-    const found = suggesters.map(suggester => ({suggester, match: suggester.trigger.exec(before)})).findLast(({match}) => match)
-    const suggesting = found ? found.suggester.suggest(found.match!, roomId, chat) : Promise.resolve([])
-    suggesting.catch(() => []).then(suggestions => {
+    /** The last one that has something to offer. */
+    const find = async (): Promise<Offer | null> => {
+      for (const {trigger, suggest} of suggesters.toReversed()) {
+        const match = trigger.exec(before)
+        const suggestions = match ? await suggest(match, roomId, chat).catch(() => []) : []
+        if (stale || suggestions.length) return match && {before, from: match.index, suggestions}
+      }
+      return null
+    }
+    void find().then(found => {
       if (stale) return
       setMarked(0)
-      setOffer(suggestions.length ? {before, from: found!.match!.index, suggestions} : null)
+      setOffer(found)
     })
     return () => { stale = true }
   }, [chat, roomId, suggesters, before])
