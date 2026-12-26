@@ -51,7 +51,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
     const [hearAgain, letHistoryThrough] = [hold(gate, 'syncsHeld'), hold(gate, 'held')]
     await busy(name)
     hearAgain()
-    await openRoom(page, new RegExp(name))
+    await openRoom(page, new RegExp(`${name}[^]*news 79\\.`)) // it comes in parts
     await until('it to stop waiting for old messages', opensAtNewest)
     assert.equal(await line.count(), 0)
     await meanwhile()
@@ -65,7 +65,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   step('found later, it goes there')
 
   await findsItLate('Answered room', () => box.click())
-  assert.ok(await opensAtNewest(), 'somebody has begun to answer')
+  await until('the end to be on screen, where somebody has begun to answer', opensAtNewest)
   await back()
   step('but it only draws the line for somebody who has begun to answer')
 
