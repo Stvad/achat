@@ -9,9 +9,11 @@
   --on-accent: light-dark(#fffefa, #12211c);
   --mine: light-dark(#dcebe3, #24403a);
   --error: light-dark(#a3341f, #f0a08e);
+  /* Not `::-webkit-scrollbar`: with that, a Mac shows one all the time, also where they'd float and fade. */
+  scrollbar-color: color-mix(in srgb, var(--quiet) 55%, transparent) transparent;
   font: 16px/1.45 system-ui, sans-serif;
 }
-* { box-sizing: border-box; margin: 0; }
+* { box-sizing: border-box; margin: 0; scrollbar-width: thin; }
 html, body, #root { height: 100%; overscroll-behavior: none; }
 body { background: var(--bg); color: var(--ink); }
 /* 16px stops iOS from zooming in when a field gets focus. */
