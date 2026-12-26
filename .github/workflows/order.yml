@@ -22,4 +22,4 @@ jobs:
         with:
           browser: ${{ matrix.browser }}
       - run: pnpm build
-      - run: for i in 1 2 3; do pnpm test:browser webkit --part 3/3; done || true
+      - run: for i in 1 2 3; do pnpm test:browser webkit --part 2/3; done || true
