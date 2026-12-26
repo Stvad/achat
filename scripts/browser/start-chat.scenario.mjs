@@ -1,8 +1,8 @@
 // Starting, joining, declining and leaving conversations, and a room's details.
 import assert from 'node:assert/strict'
-import {plainText, until} from './fixture.mjs'
+import {hold, plainText, until} from './fixture.mjs'
 
-export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const invite = async (name, topic) => (await bob.createRoom({name, topic, invite: [alice.getUserId()]})).room_id
   const lake = await invite('Lake house', 'Who brings the boat?')
   // A room can claim to replace any other, so what happens to this one must not happen to that one.
@@ -58,13 +58,13 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   assert.equal(await page.getByRole('region', {name: 'New chat'}).count(), 0, 'back must lead to the list')
   step('a new direct chat is encrypted, and back leads to the list')
 
+  const hearAgain = hold(gate, 'syncsHeld') // so achat doesn't know yet that he left
   await bob.leave(direct.roomId)
-  await page.goto(`${app}/#/room/${encodeURIComponent(direct.roomId)}`)
-  await page.getByRole('heading', {name: /^Empty Room/}).waitFor() // achat has to know that he left
   await page.goto(`${app}/#/screen/join/${encodeURIComponent(`https://matrix.to/#/${bobId}`)}`)
   await page.getByRole('button', {name: 'Send a message'}).click()
   await box.waitFor()
   await until('Bob to be asked back', () => bob.getRoom(direct.roomId).getMyMembership() === 'invite')
+  hearAgain()
   step('writing to someone who left the chat asks them back into it')
 
   await page.goto(`${app}/#/`)
