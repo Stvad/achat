@@ -15,7 +15,7 @@
 .upload progress { flex: 1; min-width: 6rem; height: 6px; accent-color: var(--accent); }
 
 /* The whole window, also beside the room list, and dark in either theme. */
-.panel:has(.viewer) { position: fixed; z-index: 3; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); color-scheme: dark; --ink: #e9e7e1; --quiet: #a5a79f; --line: #303336; --panel: #1f2123; background: #101112; color: var(--ink); }
+.panel:has(.viewer) { position: fixed; z-index: 3; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); color-scheme: dark; --ink: #e9e7e1; --error: #f0a08e; --quiet: #a5a79f; --line: #303336; --panel: #1f2123; background: #101112; color: var(--ink); }
 .panel:has(.viewer) .back { color: var(--ink); }
 .panel > .viewer { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .stage { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; touch-action: none; cursor: zoom-in; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }

@@ -132,6 +132,8 @@ export const Viewer = ({roomId, argument}: {roomId: string; argument: string | n
       <footer>
         <span className="viewer-about">
           {message.caption && <span>{message.caption}</span>}
+          {/* The shell's own label is in the conversation, which this covers, and swiping gets here without passing it. */}
+          {message.trustIssue && message.trustIssue.level !== 'sign' && <span className={`trust ${message.trustIssue.level}`}>{message.trustIssue.text}</span>}
           <small className="quiet">{message.senderName}, {new Date(message.sentAt).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}</small>
         </span>
         <button className="chip" disabled={!full.blob} onClick={() => void save(full.blob!, message.attachment?.filename ?? 'picture')}>Save</button>

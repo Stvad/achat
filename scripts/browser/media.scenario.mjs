@@ -90,9 +90,16 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await until('the picture before', () => shown.evaluate(image => image.naturalWidth === 1600))
   await page.keyboard.press('ArrowRight')
   await until('the next one', () => shown.evaluate(image => image.naturalWidth === 900))
+  assert.equal(await viewer.locator('.trust').count(), 0)
+  await fetch(`${bob.baseUrl}/_matrix/client/v3/rooms/${roomId}/send/m.room.message/forged`, {method: 'PUT', headers: {Authorization: `Bearer ${bob.getAccessToken()}`},
+    body: JSON.stringify({msgtype: 'm.image', body: 'forged.jpg', url, info: {w: 1600, h: 1200, mimetype: 'image/jpeg'}})})
+  await until('a picture in the clear', async () => (await pictures.count()) === 4)
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await viewer.getByText('Not encrypted').waitFor()
   await page.goBack()
   await viewer.waitFor({state: 'detached'})
-  step('the viewer zooms, swipes between pictures, and closes with the back button')
+  step('the viewer zooms, swipes between pictures, warns like the conversation, and closes with the back button')
 
   await page.getByLabel('Message', {exact: true}).focus()
   const give = (type, target) => page.evaluate(async ([type, target, base64]) => {
@@ -113,7 +120,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await staging.getByRole('img', {name: 'drop.jpg'}).waitFor()
   await page.keyboard.press('Escape')
   await staging.waitFor({state: 'hidden'})
-  assert.equal(received('m.image').length, 3)
+  assert.equal(received('m.image').length, 4)
   step('pictures can be pasted and dropped, and nothing goes out without asking')
 
   const letUpload = hold(gate, 'uploadsHeld')
