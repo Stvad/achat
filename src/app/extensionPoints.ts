@@ -1,5 +1,5 @@
 import type {ComponentType} from 'react'
-import type {ChatApi, Message} from '@/chat/api'
+import type {ChatApi, Message, RoomSummary} from '@/chat/api'
 import {dedupById, defineFacet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
 
@@ -47,6 +47,8 @@ export const roomActionsFacet = listFacet<RoomAction>('room-actions')
 export interface Panel {
   id: string
   title: string
+  /** Opens when the room's name in the header is tapped. The last one that says so wins. */
+  aboutRoom?: boolean
   Component: ComponentType<{roomId: string; argument: string | null}>
 }
 export const panelsFacet = listFacet<Panel>('panels')
@@ -57,6 +59,52 @@ export interface ComposerAction {
   Component: ComponentType<{roomId: string}>
 }
 export const composerActionsFacet = listFacet<ComposerAction>('composer-actions')
+
+/** Ways to narrow the room list, offered above it. One is active at a time. */
+export interface RoomFilters {
+  id: string
+  /** Read again on every change, so the choices can depend on what's there. */
+  choices(chat: ChatApi): readonly RoomFilter[]
+}
+export interface RoomFilter {
+  id: string
+  label: string
+  matches(room: RoomSummary): boolean
+}
+export const roomFiltersFacet = listFacet<RoomFilters>('room-filters')
+
+/** More results under the rooms that match, while someone types in the search box above the list. */
+export interface SearchSection {
+  id: string
+  Component: ComponentType<{query: string}>
+}
+export const searchSectionsFacet = listFacet<SearchSection>('search-sections')
+
+/** A screen over the room list, with its own address (`screenHref`), so the back button closes it. */
+export interface Screen {
+  id: string
+  title: string
+  Component: ComponentType<{argument: string | null}>
+}
+export const screensFacet = listFacet<Screen>('screens')
+
+/** A button floating over the bottom of the room list, where a thumb reaches. */
+export interface RoomListButton {
+  id: string
+  Component: ComponentType
+}
+export const roomListButtonsFacet = listFacet<RoomListButton>('room-list-buttons')
+
+/** Something to do with a room, in the menu it opens in the room list. */
+export interface RoomMenuItem {
+  id: string
+  label(room: RoomSummary): string
+  destructive?: boolean
+  applies?(room: RoomSummary, chat: ChatApi): boolean
+  /** If it rejects, the menu shows the reason. */
+  run(room: RoomSummary, chat: ChatApi): void | Promise<void>
+}
+export const roomMenuFacet = listFacet<RoomMenuItem>('room-menu')
 
 /** Something to tell or ask the person, above the room list. Render nothing when there's nothing. */
 export interface Notice {

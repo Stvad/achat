@@ -2,8 +2,14 @@ import type {SableCore} from './generated/sable_wasm.js'
 
 /** Where the search worker keeps its files, and nothing else does. It chooses the name itself. */
 const FOLDER = '.opfs-sahpool'
+const ON_DISK = 'achat.search-index-on-disk'
 const CLOSED_MS = 5000
 const RETRY_MS = 100
+
+/** Remembers that the index goes to disk here. In a private window it can't, and only stays in memory. */
+export const noteSearchIndex = () => {
+  navigator.storage?.getDirectory?.().then(() => localStorage.setItem(ON_DISK, 'yes'), () => {})
+}
 
 /** Without the index the engine can search only unencrypted rooms, on the server. */
 export const attachSearchIndex = (core: SableCore) => {
@@ -16,15 +22,15 @@ export const attachSearchIndex = (core: SableCore) => {
 
 /** Deletes the index, which has the text of messages in it. Rejects if it may still be there. */
 export const deleteSearchIndex = async (): Promise<void> => {
-  // Some browsers have no such storage, or none in a private window. Then the index was only in memory.
-  const root = await navigator.storage?.getDirectory?.().catch(() => null)
-  if (!root) return
+  if (!localStorage.getItem(ON_DISK)) return
   const deadline = Date.now() + CLOSED_MS
   for (;;) {
     try {
-      return await root.removeEntry(FOLDER, {recursive: true})
+      const root = await navigator.storage.getDirectory()
+      await root.removeEntry(FOLDER, {recursive: true})
+      return localStorage.removeItem(ON_DISK)
     } catch (error) {
-      if ((error as DOMException).name === 'NotFoundError') return
+      if ((error as DOMException).name === 'NotFoundError') return localStorage.removeItem(ON_DISK)
       // The worker that had it open ends a moment after the engine does.
       if (Date.now() > deadline) throw error
       await new Promise(resolve => setTimeout(resolve, RETRY_MS))

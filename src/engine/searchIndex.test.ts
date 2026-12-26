@@ -1,9 +1,17 @@
-import {afterEach, expect, it, vi} from 'vitest'
-import {deleteSearchIndex} from './searchIndex'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {deleteSearchIndex, noteSearchIndex} from './searchIndex'
 
 const failure = (name: string) => Object.assign(new Error(name), {name})
 const storage = (removeEntry: () => Promise<void>) =>
   vi.stubGlobal('navigator', {storage: {getDirectory: async () => ({removeEntry})}})
+const noStorage = () => vi.stubGlobal('navigator', {storage: {getDirectory: async () => { throw failure('UnknownError') }}})
+
+beforeEach(async () => {
+  localStorage.clear()
+  storage(async () => {})
+  noteSearchIndex()
+  await vi.waitUntil(() => localStorage.length > 0)
+})
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -20,8 +28,17 @@ it('waits for the worker that has the index open, and is done when there is none
 
 it('says so when messages may be left behind', async () => {
   vi.useFakeTimers()
-  storage(async () => { throw failure('NoModificationAllowedError') })
-  const deleted = expect(deleteSearchIndex()).rejects.toThrow('NoModificationAllowedError')
-  await vi.runAllTimersAsync()
-  await deleted
+  for (const prepare of [() => storage(async () => { throw failure('UnknownError') }), noStorage]) {
+    prepare()
+    const deleted = expect(deleteSearchIndex()).rejects.toThrow('UnknownError')
+    await vi.runAllTimersAsync()
+    await deleted
+  }
+})
+
+it('has nothing to delete in a private window, where the index never reached the disk', async () => {
+  localStorage.clear()
+  noStorage()
+  noteSearchIndex()
+  await deleteSearchIndex()
 })

@@ -33,9 +33,10 @@ export default tseslint.config(
     // Features are written against the same surface extensions will get. If one needs
     // something that isn't here, add it to the chat API or an extension point.
     files: ['src/features/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
     rules: only(
-      '^(?!react$|\\./|@/chat/api$|@/app/(context|extensionPoints|route)$|@/facets/)',
-      'Features may import only react, each other, @/chat/api, @/app/context, @/app/extensionPoints, @/app/route and @/facets.',
+      '^(?!react$|\\./|@/chat/api$|@/app/(context|extensionPoints|route|Picture|ActionSheet)$|@/facets/)',
+      'Features may import only react, each other, @/chat/api, @/app/context, @/app/extensionPoints, @/app/route, @/app/Picture, @/app/ActionSheet and @/facets.',
     ),
   },
   {

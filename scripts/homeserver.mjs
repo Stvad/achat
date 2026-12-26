@@ -44,6 +44,7 @@ rc_message: ${unlimited}
 rc_registration: ${unlimited}
 rc_joins: {local: ${unlimited}}
 rc_invites: {per_room: ${unlimited}, per_user: ${unlimited}, per_issuer: ${unlimited}}
+background_updates: {sleep_enabled: false}
 rc_login: {address: ${unlimited}, account: ${unlimited}, failed_attempts: ${unlimited}}
 ${extraConfig}
 `)
@@ -56,12 +57,16 @@ ${extraConfig}
     server.kill()
     rmSync(dir, {recursive: true, force: true})
   }
+  const file = join(dir, 'homeserver.log')
+  // A new Synapse first fills its own tables. Until then it answers a sync with an error once an
+  // invitation was declined, and its user directory finds nobody.
+  const isReady = async () => existsSync(file) && readFileSync(file, 'utf8').includes('No more background updates to do')
+    && fetch(`${url}/_matrix/client/versions`).then(r => r.ok, () => false)
   for (let i = 0; i < 120; i++) {
     if (server.exitCode !== null) break
-    if (await fetch(`${url}/_matrix/client/versions`).then(r => r.ok, () => false)) return {url, stop}
+    if (await isReady()) return {url, stop}
     await new Promise(resolve => setTimeout(resolve, 250))
   }
-  const file = join(dir, 'homeserver.log')
   if (existsSync(file)) log += readFileSync(file, 'utf8')
   stop()
   throw new Error(`Synapse didn’t start:\n${log.slice(-3000)}`)

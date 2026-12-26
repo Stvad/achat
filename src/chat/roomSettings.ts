@@ -1,0 +1,26 @@
+import type {ChatApi} from './api'
+import type {ChatCore} from './core'
+import {toSquarePicture} from './shrink'
+
+export const createRoomSettings = ({engine}: ChatCore): ChatApi['roomSettings'] => {
+  const {rpc} = engine
+  return {
+    allowed: async roomId => {
+      const permissions = await rpc.members.permissions({room_id: roomId})
+      return {
+        invite: permissions.can_invite,
+        change: permissions.can_change_settings,
+        remove: person => permissions.can_kick && !person.me && person.level < permissions.own_power_level,
+      }
+    },
+    rename: async (roomId, name) => {
+      await rpc.room_state.setName({room_id: roomId, name: name || null})
+    },
+    setTopic: async (roomId, topic) => {
+      await rpc.room_state.setTopic({room_id: roomId, topic})
+    },
+    setPicture: async (roomId, picture) => {
+      await rpc.room_state.setAvatar({room_id: roomId, url: picture && (await engine.upload(await toSquarePicture(picture)))})
+    },
+  }
+}

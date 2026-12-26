@@ -8,9 +8,15 @@ import type {ChatCore} from './core'
 import {applyDiffs} from './diffs'
 import {follow, type Followed} from './follow'
 import {safeMimeType} from './mimeType'
+import {createJoining} from './joining'
 import {createNotifications} from './notifications'
 import {createOutbox, reasonNotSent} from './outbox'
 import {createPeople} from './people'
+import {createPictures} from './pictures'
+import {createMarks, isShown, toRoom} from './rooms'
+import {createRoomSettings} from './roomSettings'
+import {createSearch} from './search'
+import {createSpaces} from './spaces'
 
 const NOTIFY_MS = 200
 const PAGE = 40
@@ -80,20 +86,6 @@ export const toMessage = (item: TimelineItemView, roomId: string, me: string): M
   }
 }
 
-const toRoom = (room: RoomListItemView): RoomSummary => ({
-  id: room.room_id,
-  name: room.display_name,
-  encrypted: !!room.encrypted,
-  invited: room.state === 'invited',
-  unread: room.counts.notifying,
-  lastActivity: room.latest_event?.timestamp ?? 0,
-  preview: room.latest_event?.body ?? '',
-})
-
-/** Rooms that were replaced stay: the engine doesn't say whether we're in the new one, and hiding
- *  the old one could hide its history for good. */
-const isShown = (room: RoomListItemView) => (room.state === 'joined' || room.state === 'invited') && room.room_kind !== 'space'
-
 interface OpenRoom {
   items: TimelineItemView[]
   /** `items` as the chat API has them, until they change. */
@@ -115,6 +107,7 @@ const remembered = <From extends object, To>(convert: (from: From) => To) => {
 export const createEngineChat = (engine: Engine, session: {userId: string; deviceId: string}): ChatApi & {dispose(): void} => {
   const {rpc} = engine
   const listeners = new Set<() => void>()
+  const endings: (() => void)[] = []
   let version = 0
   let scheduled: ReturnType<typeof setTimeout> | undefined
   let notifiedAt = 0
@@ -185,7 +178,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }
 
   const core: ChatCore = {
-    engine, changed, ...session,
+    engine, changed, ...session, rooms: () => rooms, onDispose: act => endings.push(act),
     item: ({roomId, id}) => open.get(roomId)?.items.find(item => item.id === id) ?? null,
   }
 
@@ -224,9 +217,6 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     markRead: async roomId => {
       await rpc.timeline.markRead({room_id: roomId})
     },
-    join: async roomId => {
-      await rpc.rooms.join({address: roomId, via: []})
-    },
     media: async message => {
       const {source, mime} = message.content as {source?: unknown; mime?: string | null}
       if (typeof source !== 'string') throw new Error('This message has no file.')
@@ -234,7 +224,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
     outbox: createOutbox(core),
     changes: createChanges(core),
+    marks: createMarks(core),
+    pictures: createPictures(core),
     people: createPeople(core),
+    joining: createJoining(core),
+    roomSettings: createRoomSettings(core),
+    search: createSearch(core),
+    spaces: createSpaces(core),
     notifications: createNotifications(core),
     dispose: () => {
       stopListening()
@@ -242,6 +238,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       open.forEach(({timeline}) => timeline.stop())
       clearTimeout(scheduled)
       listeners.clear()
+      endings.forEach(act => act())
     },
   }
 }

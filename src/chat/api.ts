@@ -10,10 +10,28 @@ export interface RoomSummary {
   name: string
   encrypted: boolean
   invited: boolean
+  /** A conversation with one person rather than a group. */
+  direct: boolean
+  /** The other person in a direct chat. */
+  personId: string | null
+  /** For `pictures.url`. */
+  picture: string | null
+  topic: string
+  /** Messages this person wants to be told about, mentions included. */
   unread: number
+  mentions: number
+  /** Something new was said, including what `notify` keeps quiet. */
+  quietNews: boolean
+  /** By hand, to come back to. */
+  markedUnread: boolean
+  notify: NotifyMode
+  favourite: boolean
+  lowPriority: boolean
   lastActivity: number
   preview: string
 }
+
+export type NotifyMode = 'all' | 'mentions' | 'none'
 
 export interface Reaction {
   key: string
@@ -60,6 +78,64 @@ export interface Person {
   id: string
   name: string
   me: boolean
+  /** For `pictures.url`. */
+  picture: string | null
+}
+
+export interface RoomPerson extends Person {
+  role: 'admin' | 'moderator' | null
+  /** What the role comes from: the higher, the more they may do. */
+  level: number
+  /** Asked to join, but hasn't yet. */
+  invited: boolean
+}
+
+export type Address =
+  | {kind: 'person'; id: string}
+  /** `via` are servers that know the room. */
+  | {kind: 'room'; address: string; via: string[]; messageId: string | null}
+export type RoomAddress = Extract<Address, {kind: 'room'}>
+
+export interface RoomPreview {
+  id: string
+  name: string
+  topic: string
+  picture: string | null
+  /** Null when the server doesn't say, like the next one. */
+  people: number | null
+  encrypted: boolean | null
+  /** `maybe`: only an invitation, or being in some other room, lets you in. */
+  access: 'joined' | 'open' | 'maybe'
+}
+
+export interface Invitation {
+  from: Person | null
+  /** Whether you share a room with whoever sent it. */
+  known: boolean
+  reason: string
+  topic: string
+}
+
+export interface FoundMessage {
+  /** The server's id for it. */
+  id: string
+  roomId: string
+  roomName: string
+  senderName: string
+  body: string
+  sentAt: number
+  /** The words of `body` that matched. */
+  matched: readonly string[]
+}
+
+/** How much of the history a search covers. `still-reading`: older messages are being fetched.
+ *  `some-unreadable`: part of it couldn't be fetched or decrypted. `full`: only the newest are kept. */
+export type SearchReach = 'everything' | 'still-reading' | 'some-unreadable' | 'full'
+
+export interface Space {
+  id: string
+  name: string
+  roomIds: ReadonlySet<string>
 }
 
 export interface ChatApi {
@@ -80,7 +156,6 @@ export interface ChatApi {
   sendText(roomId: string, text: OutgoingText): Promise<void>
   sendFile(roomId: string, file: File): Promise<void>
   markRead(roomId: string): Promise<void>
-  join(roomId: string): Promise<void>
   media(message: Message): Promise<Blob>
   /** Your messages that haven't been sent (src/chat/outbox.ts). */
   outbox: {
@@ -98,9 +173,66 @@ export interface ChatApi {
     /** For everyone, and for good. */
     delete(message: Message): Promise<void>
   }
+  /** How this person keeps their own list, on all their devices (src/chat/rooms.ts). */
+  marks: {
+    unread(roomId: string): Promise<void>
+    favourite(roomId: string, on: boolean): Promise<void>
+    lowPriority(roomId: string, on: boolean): Promise<void>
+    /** `default` is whatever the account does for rooms without a setting of their own. */
+    notify(roomId: string, mode: NotifyMode | 'default'): Promise<void>
+  }
+  /** Pictures of rooms and people (src/chat/pictures.ts). */
+  pictures: {
+    /** An address for an image element. The same picture gives the same one. */
+    url(picture: string): Promise<string>
+  }
   /** src/chat/people.ts */
   people: {
-    inRoom(roomId: string): Promise<Person[]>
+    /** Those with the most say first, then those who haven't joined yet. */
+    inRoom(roomId: string): Promise<RoomPerson[]>
+    /** Calls back when someone joins, leaves or changes. Returns how to stop. */
+    watch(roomId: string, changed: () => void): () => void
+    /** Everyone you have a direct chat with. */
+    known(): Person[]
+    /** Asks the server. It knows people you share a room with, and those who are listed publicly. */
+    find(text: string): Promise<Person[]>
+    profile(personId: string): Promise<Person>
+    invite(roomId: string, personId: string): Promise<void>
+    remove(roomId: string, personId: string): Promise<void>
+  }
+  /** Starting, joining and leaving conversations (src/chat/joining.ts). Those that open one give its room id. */
+  joining: {
+    /** The person or room in a Matrix id, a room's address or a matrix.to link. */
+    addressIn(text: string): Address | null
+    /** The chat you already have with this person, or a new encrypted one. */
+    direct(personId: string): Promise<string>
+    group(details: {name: string; people: readonly string[]; encrypted: boolean}): Promise<string>
+    invitation(roomId: string): Promise<Invitation>
+    look(address: RoomAddress): Promise<RoomPreview>
+    /** Also accepts an invitation. */
+    join(address: Pick<RoomAddress, 'address' | 'via'>): Promise<string>
+    /** Also declines an invitation. */
+    leave(roomId: string): Promise<void>
+  }
+  /** What a room is like for everyone in it (src/chat/roomSettings.ts). */
+  roomSettings: {
+    /** What this person may do there. */
+    allowed(roomId: string): Promise<{invite: boolean; change: boolean; remove(person: RoomPerson): boolean}>
+    rename(roomId: string, name: string): Promise<void>
+    setTopic(roomId: string, topic: string): Promise<void>
+    /** Null removes it. */
+    setPicture(roomId: string, picture: File | null): Promise<void>
+  }
+  /** Looks through messages on this device, encrypted ones too (src/chat/search.ts). */
+  search: {
+    /** Newest first. */
+    messages(text: string, options?: {roomId?: string; skip?: number}): Promise<{found: FoundMessage[]; more: boolean}>
+    /** Null until it's known. */
+    reach(): SearchReach | null
+  }
+  /** Groups of rooms (src/chat/spaces.ts). */
+  spaces: {
+    list(): Space[]
   }
   /** Asks the homeserver to push to this device through Web Push (worker/matrixPush.ts). */
   notifications: {
