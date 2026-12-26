@@ -14,20 +14,38 @@ export type Outcome = 'passed' | 'look' | 'failed' | 'conflict' | 'running' | 'a
 export const linkTo = (number: number) => `https://github.com/${REPOSITORY}/pull/${number}`
 
 const sum = ({files}: Changes, key: 'added' | 'removed') => files.reduce((total, file) => total + file[key], 0)
-const withoutComments = (body: string) => body.replaceAll('\r', '').replace(/<!--[^]*?(-->|$)/g, '')
+/** What begins a block of code, or could end it. */
+const FENCE = /^( {0,3})(`{3,}(?=[^`]*$)|~{3,})([^]*)$/
 
-/** The text under a heading of the description, without pictures and hidden comments. Without a heading,
- *  what comes before the first. */
+/** The text under a heading of the description, wherever there is one. Without a heading, what comes before the
+ *  first. Nothing is left out: it goes on where GitHub may not show the next heading as one, such as in code. */
 const sectionOf = (body: string, heading?: string): string => {
-  const [beginning, ...sections] = withoutComments(body).split(/^## +/m)
-  const section = heading === undefined ? `\n${beginning}` : sections.find(text => text.split('\n', 1)[0].trim().toLowerCase() === heading.toLowerCase())
-  const text = section?.slice(section.indexOf('\n') + 1).replace(/!\[[^\]]*\]\([^)]*\)/g, '').trim() ?? ''
-  return text.length > MAX_SECTION ? `${text.slice(0, MAX_SECTION)} …` : text
+  let [isIn, code, isClear] = [!heading, '', true]
+  return body.replace(/\r\n?/g, '\n').split('\n').filter(line => {
+    const [, indent, fence, more = ''] = FENCE.exec(line) ?? []
+    if (code) {
+      if (fence?.startsWith(code) && /^[ \t]*$/.test(more)) code = ''
+      return isIn
+    }
+    // In a list or not, and where HTML ends: only a whole reader of Markdown could tell what's a heading after that.
+    if (indent || /^ {0,3}<[a-z!?/]/i.test(line)) isClear = false
+    else if (fence && isClear) code = fence
+    const title = /^ {0,3}#{1,6}\s+([^]*)$/.exec(line)?.[1].replace(/[\s*_:#]+/g, ' ').trim().toLowerCase()
+    const isHeading = heading !== undefined && !!title?.startsWith(heading)
+    if (isHeading) isIn = true
+    else if (isClear && line.startsWith('## ')) isIn = false
+    return isIn && !(isHeading && title === heading)
+  }).join('\n').trim()
 }
 
-export const partsOf = ({title, body}: Pull) => ({
-  title, changed: sectionOf(body, 'What changed') || sectionOf(body) || '(nothing about what changed)', untested: sectionOf(body, 'Not tested') || '(it doesn’t say)',
+const wholePartsOf = ({title, body}: Pull) => ({
+  title, changed: sectionOf(body, 'what changed') || sectionOf(body) || '(nothing about what changed)', untested: sectionOf(body, 'not tested') || '(it doesn’t say)',
 })
+const short = (text: string) => (text.length > MAX_SECTION ? `${text.slice(0, MAX_SECTION)} …` : text)
+export const partsOf = (pull: Pull) => {
+  const {title, changed, untested} = wholePartsOf(pull)
+  return {title, changed: short(changed), untested: short(untested)}
+}
 /** Begins with something that needs a line of its own: a list, code, a quote, a table or a heading. */
 const BLOCK = /^([-*+]\s|\d+[.)]\s|`{3}|[>|#])/
 /** A title is only a title: it can't begin a block that takes in what comes after it. */
@@ -37,15 +55,15 @@ const shownWordsOf = (pull: Pull): string => {
   const {changed, untested} = partsOf(pull)
   return quote([titleOf(pull), readable(changed), `Not tested:${BLOCK.test(untested) ? '\n' : ' '}${readable(untested)}`].join('\n\n'))
 }
-/** The same, to compare with what an earlier message was about. If this one changes, all of those are outdated. */
+/** The same without any cut, to compare with what an earlier message was about. If this one changes, all of those are outdated. */
 export const wordsOf = (pull: Pull): string => {
-  const {title, changed, untested} = partsOf(pull)
+  const {title, changed, untested} = wholePartsOf(pull)
   return quote([title, changed, `Not tested: ${untested}`].join('\n\n'))
 }
 
 /** For a pull request without a request, whoever made it may have said where. */
 const sessionOf = ({body}: Pull, run: Run | null): string | null =>
-  run ? run.session_url : /https:\/\/claude\.ai\/code\/session_\w{1,64}\b/.exec(withoutComments(body))?.[0] ?? null
+  run ? run.session_url : /https:\/\/claude\.ai\/code\/session_\w{1,64}\b/.exec(body)?.[0] ?? null
 
 /** What to do with one that no ✅ can merge. */
 export const readAndMerge = (button: string | null | undefined): string =>
