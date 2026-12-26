@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The parts of public/sw.js that scripts/push-test.mjs can't reach in a real browser.
 import {createHash} from 'node:crypto'
-import {readFileSync} from 'node:fs'
+import {existsSync, readFileSync} from 'node:fs'
 import {describe, expect, it, vi} from 'vitest'
 import {readShared} from '../src/features/shareTarget/shared.ts'
 
@@ -244,4 +244,14 @@ it('doesn’t offer an earlier share as if it were one that couldn’t be kept',
   const answer = await share(app, {text: 'too large'}, () => Promise.reject(new Error('no space')))
   expect(answer.status).toBe(303)
   expect(app.stored.size).toBe(0)
+})
+
+it.each([
+  ['a message', message], ['a reminder', reminder], ['a test', {data: {json: () => ping}}], ['anything else', {data: null}],
+])('shows achat’s own icons on a notification for %s, not Android’s bell', async (_, push) => {
+  const {fire, showNotification} = start()
+  await fire('push', push)
+  const [, {icon, badge}] = showNotification.mock.calls[0]
+  expect([icon, badge]).toEqual(['/icon-192.png', '/badge-96.png'])
+  expect([icon, badge].filter(path => !existsSync(`public${path}`))).toEqual([])
 })
