@@ -25,8 +25,6 @@ export interface Run {
   live_at: number | null
   deploy_failed_at: number | null
   key_hash: string | null
-  /** JSON, a list of texts. */
-  steps: string
   asked_at: number | null
   active_at: number | null
   said_at: number | null

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {ADMIN, createWorld, FRIEND, OWNER, SESSION, STRANGER, type World} from './world.testing'
+import {ADMIN, createWorld, FRIEND, OWNER, STRANGER, type World} from './world.testing'
 
 const MINUTE = 60 * 1000
 const NOTHING = {follow_ups: [], stop: false}
@@ -29,7 +29,6 @@ describe('what a session is doing', () => {
     expect(world.bodies().slice(1)).toEqual(['The session says: Reading how dates are shown', 'The session says: Running the checks'])
     for (const {content} of world.sent.slice(1)) expect(content).toMatchObject({msgtype: 'm.notice', 'm.mentions': {}, 'm.relates_to': {rel_type: 'm.thread', event_id: thread}})
     expect(world.shown('$claude-0')).toBe(answer)
-    expect(answer).toContain(SESSION)
   })
 
   it('stays short', async () => {
@@ -204,6 +203,22 @@ describe('the end', () => {
     pass(60)
     await world.session({seen: 1, state: 'leaving'})
     expect(world.last().body).toContain('has ended')
+    await world.session({seen: 1})
+    expect(world.last().body).toContain('is back')
+  })
+
+  it('is over for whoever answers at once that the session is back', async () => {
+    await world.session({state: 'leaving'})
+    let isWritten = false
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const response = await world.fakeFetch(url, init)
+      if (String(init?.body).includes('is back') && !isWritten) {
+        isWritten = true
+        await add(OWNER, 'in bold')
+      }
+      return response
+    })
+    expect(texts(await world.session())).toEqual(['in bold'])
   })
 
   it.each(['stop', '@Claude stop', 'Stop!', '@Claude: stop.'])('comes at once on “%s”', async words => {

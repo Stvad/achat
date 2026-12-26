@@ -2,7 +2,7 @@
 // any two things it does (scripts/cloud-hook.mjs): it says what it's doing, and gets what was
 // written in the thread meanwhile. It works for any builder whose sessions can make a web request.
 import {hex, sha256} from './hash'
-import {quote, say, sayQuietly, tellAsker, type Desk} from './desk'
+import {quote, say, tellAsker, type Desk} from './desk'
 import {LINK, withoutInvisible} from './request'
 import type {Run} from './runs'
 
@@ -53,9 +53,9 @@ export interface Reply {
   stop: boolean
 }
 
-/** Says how a session is getting on. Only what the call is really about may fail it, and this isn't. */
+/** Says how a session is getting on, in a notice, which notifies nobody. Only what the call is really about may fail it, and this isn't. */
 const mention = async (desk: Desk, run: Run, occasion: string, body: string): Promise<void> => {
-  await sayQuietly(desk, run.thread_id, `${run.id}-${occasion}`, body).catch(error => console.error('Couldn’t say how a session is getting on', error))
+  await say(desk, run.thread_id, `${run.id}-${occasion}`, body, [], {msgtype: 'm.notice'}).catch(error => console.error('Couldn’t say how a session is getting on', error))
 }
 
 const line = (value: unknown, max: number) => {
@@ -89,10 +89,10 @@ export const hear = async (desk: Desk, {key, seen, doing, said, state}: Record<s
     return {follow_ups: [], stop: canAct}
   }
   const step = line(doing, MAX_STEP)
+  await runs.heard(run, now) // before saying that it's back, so that an answer to that reaches it
   // Somebody can wake it on Anthropic's page after it ended.
-  if (run.ended_at !== null && state !== 'leaving') await mention(desk, run, `back-${run.ended_at}`, 'The session is back. What you write here reaches it again.')
+  if (run.ended_at !== null && state !== 'leaving') await mention(desk, run, `back-${run.ended_at}`, 'The session is back.')
   if (step) await mention(desk, run, `step-${await runs.addStep(run, step)}`, `The session says: ${step}`)
-  await runs.heard(run, now)
   if (!canAct) return nothing
 
   for (const {event_id: event} of await runs.taken(run, Number.isSafeInteger(seen) ? seen as number : 0, now)) await matrix.react(`claude-seen-${event}`, event, '👀').catch(() => {})
