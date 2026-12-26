@@ -11,6 +11,8 @@ export interface PushTarget {
 const RECORD_SIZE = 4096
 const HEADER_SIZE = 86
 const PADDING_AND_TAG = 17
+/** Bytes that fit in one push. */
+export const MAX_PAYLOAD = RECORD_SIZE - HEADER_SIZE - PADDING_AND_TAG
 const CURVE = {name: 'ECDH', namedCurve: 'P-256'}
 const SIGNING = {name: 'ECDSA', namedCurve: 'P-256'}
 
@@ -35,7 +37,7 @@ const newSender = () => crypto.subtle.generateKey(CURVE, false, ['deriveBits']) 
 export const encrypt = async (
   payload: Bytes, keys: PushTarget['keys'], fixed?: {salt: Bytes; sender: CryptoKeyPair},
 ): Promise<Bytes> => {
-  if (payload.length > RECORD_SIZE - HEADER_SIZE - PADDING_AND_TAG) throw new Error('The push payload is too long')
+  if (payload.length > MAX_PAYLOAD) throw new Error('The push payload is too long')
   const salt = fixed?.salt ?? crypto.getRandomValues(new Uint8Array(16))
   const sender = fixed?.sender ?? await newSender()
   const senderPublic = new Uint8Array(await crypto.subtle.exportKey('raw', sender.publicKey) as ArrayBuffer)
