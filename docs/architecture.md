@@ -96,7 +96,7 @@ The engine reads each room's whole history in the background, for its search ind
 
 Every push is sent as urgent, whatever priority the homeserver gives it: Synapse gives ordinary messages in unencrypted groups a low one, and Android may keep anything less than urgent until the phone wakes up.
 
-On Android that isn't enough. Chrome (read in the source of version 160) passes each push to its service worker through a scheduled job, and while the phone lies unused (Doze) Android runs those only for apps that are free of battery optimization. So a notification can wait until someone picks up the phone, unless Chrome's battery use is set to "Unrestricted" in Android's settings. A web app can't change that or find out.
+On Android that isn't enough. Chrome (read in the source of version 160) passes each push to its service worker through a scheduled job. While the phone lies unused (Doze), Android runs those only now and then, except for apps free of battery optimization. So a notification can wait for an hour or more, or until someone picks up the phone, unless Chrome's battery use is set to "Unrestricted" in Android's settings. As far as we know, a web app can't change that or find out.
 
 A browser gives an app one subscription, so everything that sends notifications shares it through `src/features/pushSubscription.ts`. When the push service reports a subscription dead, the gateway tells the homeserver to forget it, and the app notices at its next start and gets a new one.
 

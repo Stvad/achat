@@ -90,9 +90,9 @@ const pushFromHomeserver = async phone => {
   const {room_id: group} = await matrix('POST', 'createRoom', {preset: 'trusted_private_chat', invite: ['@alice:localhost', '@carol:localhost']}, bob)
   for (const member of [alice, carol]) await matrix('POST', `join/${encodeURIComponent(group)}`, {}, member)
   const {event_id: toGroup} = await matrix('PUT', `rooms/${encodeURIComponent(group)}/send/m.room.message/2`, {msgtype: 'm.text', body: 'to all of you'}, bob)
-  const called = () => calls.findIndex(({body}) => body.notification.event_id === toGroup)
-  await until('the homeserver to push for the group', () => called() >= 0 && sent.length === calls.length)
-  assert.deepEqual([calls[0], calls[called()]].map(({body}) => body.notification.prio), ['high', 'low'])
+  const called = () => calls.find(({body}) => body.notification.event_id === toGroup)
+  await until('the homeserver to push for the group', () => called() && sent.length === calls.length)
+  assert.deepEqual([calls[0], called()].map(({body}) => body.notification.prio), ['high', 'low'])
   assert.deepEqual(new Set(sent.map(({urgency}) => urgency)), new Set(['high']))
   step('a message in a group is as urgent as one between two, though the homeserver says it isn’t')
   return {payload, roomId}

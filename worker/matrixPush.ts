@@ -32,15 +32,14 @@ export const notify = async (
 
   const {unread} = fields(counts)
   const message: MessagePush = {type: 'message', roomId, unread: Number.isSafeInteger(unread) ? unread as number : 1}
-  // Not by the homeserver's `prio`: Synapse calls a message in an unencrypted group low, and a
-  // sleeping phone gets nothing below high until it wakes up.
-  const urgency = 'high'
   const outcomes = await Promise.all(devices.map(async device => {
     const {pushkey, data} = fields(device)
     const {endpoint, auth} = fields(data)
     const target = await parseTarget({endpoint, keys: {p256dh: pushkey, auth}})
     const status = target && await sendPush(target, JSON.stringify(message), {
-      vapid, subject: appOrigin, ttlSeconds: WEEK, urgency, fetcher,
+      // Not the homeserver's `prio`: Synapse calls an ordinary message in an unencrypted group low,
+      // and a sleeping phone may hold anything below high until it wakes up.
+      vapid, subject: appOrigin, ttlSeconds: WEEK, urgency: 'high', fetcher,
     })
     return {pushkey, status}
   }))
