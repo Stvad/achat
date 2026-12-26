@@ -10,7 +10,10 @@ const box = (type: string, content: string) => {
   new DataView(bytes.buffer).setUint32(0, bytes.length)
   return bytes
 }
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
 
 it.each([{type: 'image/jpeg', bytes: jpeg}, {type: 'image/heic', bytes: heic}])('takes the place out of a photo and leaves the rest ($type)', async ({type, bytes}) => {
   const before = photo(bytes, type)
@@ -273,7 +276,7 @@ it('goes by a choice at once, says when it couldn’t be saved, and saves it lat
   expect([await location.isKept('!a'), await location.isKept('!b')]).toEqual([false, true])
   server.offline = false
   await location.isKept('!a')
-  await vi.waitFor(() => expect(server.content).toEqual({keep: false}))
+  await vi.waitFor(() => expect(server.content).toMatchObject({keep: false}))
 })
 
 it('follows a later choice made on another device', async () => {
@@ -293,7 +296,6 @@ it('stops keeping places once another device said so, even if nothing was sent i
   // Later it came back, and then the other device changed it. Here it was never asked for meanwhile.
   vi.advanceTimersByTime(60_000)
   expect(await location.isKept('!a')).toBe(false)
-  vi.useRealTimers()
 })
 
 it('ends with the last of several quick choices', async () => {
@@ -309,7 +311,7 @@ it('ends with the last of several quick choices', async () => {
   const others = [false, true, false].map(keep => location.keep('!a', keep))
   answerFirst()
   await Promise.all([first, ...others])
-  expect(server.content).toEqual({keep: false})
+  expect(server.content).toMatchObject({keep: false})
   expect(state.setAccountData, 'those in between would only come back later').toHaveBeenCalledTimes(2)
 })
 
@@ -352,4 +354,94 @@ it('doesn’t undo what another device said since by saving a choice twice', asy
   await chosen
   await new Promise(resolve => setTimeout(resolve))
   expect(server.content).toEqual({keep: false})
+})
+
+/** The server, and the engine that hears of what it has only with `sync`. Without a number it's everything so far. */
+const setUpBehind = (saved: unknown = null) => {
+  const sent: unknown[] = [saved]
+  let synced = 1
+  const server = {
+    sent,
+    isAnswerLost: false,
+    sync: (upTo = sent.length) => { synced = upTo },
+  }
+  const state = {
+    accountData: async () => sent[synced - 1],
+    setAccountData: async ({content}: {content: unknown}) => {
+      sent.push(content)
+      if (server.isAnswerLost) throw new Error('offline')
+    },
+  }
+  return {server, location: createLocation({engine: {rpc: {room_state: state}}} as unknown as ChatCore)}
+}
+
+it('leaves the place out after a quick yes and no, however late the yes comes back', async () => {
+  const {location, server} = setUpBehind()
+  await location.keep('!a', true)
+  await location.keep('!a', false)
+  // As on a phone that was locked right after.
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 600_000)
+  expect(await location.isKept('!a')).toBe(false)
+  server.sync(2)
+  expect(await location.isKept('!a')).toBe(false)
+  server.sync()
+  expect(await location.isKept('!a')).toBe(false)
+})
+
+it.each([
+  {before: 'nothing', saved: null},
+  {before: 'an earlier no', saved: {keep: false, id: 'earlier'}},
+])('leaves the place out at once when another device says no after a yes here (before it was $before)', async ({saved}) => {
+  const {location, server} = setUpBehind(saved)
+  await location.keep('!a', true)
+  expect(await location.isKept('!a')).toBe(true)
+  server.sent.push({keep: false, id: 'elsewhere'})
+  server.sync()
+  expect(await location.isKept('!a')).toBe(false)
+})
+
+it('follows a later no from another device even when a yes here seemed not to be saved, and leaves that no alone', async () => {
+  const {location, server} = setUpBehind()
+  server.isAnswerLost = true
+  await expect(location.keep('!a', true)).rejects.toThrow('offline')
+  expect(await location.isKept('!a')).toBe(true)
+  server.isAnswerLost = false
+  server.sent.push({keep: false, id: 'elsewhere'})
+  server.sync()
+  expect(await location.isKept('!a')).toBe(false)
+  await new Promise(resolve => setTimeout(resolve))
+  expect(server.sent.at(-1)).toEqual({keep: false, id: 'elsewhere'})
+})
+
+it('doesn’t count a yes for longer because the clock went back', async () => {
+  const {location} = setUpBehind()
+  await location.keep('!a', true)
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 3_600_000)
+  expect(await location.isKept('!a')).toBe(false)
+})
+
+it('goes by a yes after a quick no although only the no has come back', async () => {
+  const {location, server} = setUpBehind()
+  await location.keep('!a', false)
+  await location.keep('!a', true)
+  server.sync(2)
+  expect(await location.isKept('!a')).toBe(true)
+})
+
+it('goes by what was chosen while the engine was still looking', async () => {
+  const {location, state} = setUp()
+  await location.keep('!a', true)
+  let answer = () => {}
+  state.accountData.mockImplementationOnce(() => new Promise(resolve => (answer = () => resolve({keep: true}))))
+  const kept = location.isKept('!a')
+  await location.keep('!a', false)
+  answer()
+  expect(await kept).toBe(false)
+})
+
+it('leaves the place out while the engine can’t say what other devices chose', async () => {
+  const {location, state} = setUp()
+  state.accountData.mockRejectedValue(new Error('closed'))
+  await location.keep('!a', true)
+  expect(await location.isKept('!a')).toBe(false)
 })
