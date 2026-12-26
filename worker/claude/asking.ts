@@ -1,24 +1,28 @@
 // From a message to a running session.
 import {say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
-import {LINK, seenText, type Request} from './request'
-import {OTHERS_WORDS, type Run, type Runs} from './runs'
+import {LINK, pictureOf, seenText, type Request} from './request'
+import {OTHERS_WORDS, PICTURE, spreads, type Run, type Runs} from './runs'
 import {createKey, isListening, isPending, isStop, mayCallAgain, stop} from './talk'
 
 const MINUTE = 60 * 1000
+
+const optional = (pictures: number[]) => (pictures.length ? {pictures} : {})
 
 /** What the session gets. JSON without `<`, so that no message can pretend to be another part of it,
  *  or to end the block that Anthropic puts around it.
  *  The saved prompt explains the fields (worker/claude/task-prompt.md). */
 const writeBrief = async (runs: Runs, run: Run, referred: string[], key: string): Promise<string> => {
   const earlier = (await runs.inThread(run.thread_id)).filter(({id}) => id !== run.id)
+  const pictures = async (of: Run) => optional(await runs.picturesFor(of))
   return JSON.stringify({
     chat_key: key, // first, because the hook in the session takes the first one it finds
     request_id: run.id,
     request: run.request,
     refers_to: referred.filter(Boolean),
+    ...await pictures(run),
     earlier_requests_in_this_thread: await Promise.all(earlier.map(async other =>
-      ({request: other.request, state: other.state, pull_request: other.pull_number, written_later: (await runs.followUps(other)).map(({text}) => text)}))),
+      ({request: other.request, state: other.state, pull_request: other.pull_number, written_later: (await runs.followUps(other)).map(({text}) => text).filter(Boolean), ...await pictures(other)}))),
   }, null, 2).replaceAll('<', '\\u003c')
 }
 
@@ -58,12 +62,15 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const own = messages.filter(({sender}) => sender === settings.claude)
   const quoted = await Promise.all(own.map(message => runs.inThread(threadOf(message))))
   const isElsewhere = own.some(message => threadOf(message) === message.id) // only those are outside of threads
+  const pictures = [event, ...messages].map(({content}) => pictureOf(content))
+  const bringsOthersWords = isElsewhere || messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
+      || [...await runs.inThread(thread), ...quoted.flat()].some(({asker, look_because: because}) => asker !== event.sender || spreads(because))
   return {
     texts, isClear: texts.length === messages.length,
-    bringsOthersWords: isElsewhere || messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
-      || [...await runs.inThread(thread), ...quoted.flat()].some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS),
+    pictures: [...new Set(pictures.filter(url => url !== null))],
+    lookBecause: bringsOthersWords ? OTHERS_WORDS : pictures.some(url => url !== null) ? PICTURE : null,
     missing: [
-      ...([event, ...messages].some(({content}) => content.msgtype === 'm.image') ? ['I can’t pass on pictures yet, so whoever builds this only sees your words.'] : []),
+      ...([event, ...messages].some(({content}, i) => content.msgtype === 'm.image' && !pictures[i]) ? ['I can’t open the picture, so whoever builds this only sees your words.'] : []),
       ...(texts.some(text => text.includes(LINK)) || seenText(event.content)?.includes(LINK) ? ['I can’t read links and mentions, nor the words they’re under. If they matter, ask again with those words written out.'] : []),
     ],
   }
@@ -76,14 +83,15 @@ const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, a
   const {runs} = desk
   const reply = (occasion: string, words: string) => say(desk, thread, `${occasion}-${event.id}`, words, [event.sender])
   // The session got the thread's first message when it started.
-  const {texts, isClear, bringsOthersWords, missing} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers])
+  const {texts, isClear, pictures, lookBecause, missing} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers])
   if (text === null || !isClear) {
     await reply('refusal', UNCLEAR)
     return true
   }
   if (missing.length) await reply('note', missing.join('\n'))
-  if (!text) return true
-  if (bringsOthersWords) await runs.update(run, {look_because: OTHERS_WORDS}) // before the session can get them
+  if (!text && !pictures.length) return true
+  if (lookBecause) await runs.update(run, {look_because: lookBecause}) // before the session can get them
+  await runs.addPictures(run, event.id, pictures)
   return runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt})
 }
 
@@ -119,14 +127,15 @@ export const ask = async (desk: Desk, event: MatrixEvent, request: Request): Pro
   if (!addressed) return running && refuse('My session here has just ended. To go on, write “@Claude …”, which starts a new one.')
 
   // Before claiming, because a failure after that can't be tried again: a session may have started.
-  const {texts, isClear, bringsOthersWords, missing} = await read(desk, event, thread, request.refersTo)
+  const {texts, isClear, pictures, lookBecause, missing} = await read(desk, event, thread, request.refersTo)
   if (text === null || !isClear) return refuse(UNCLEAR)
   const claimed = await runs.claim({
-    event_id: event.id, thread_id: thread, asker: event.sender, request: text, asked_at: event.sentAt, look_because: bringsOthersWords ? OTHERS_WORDS : null,
+    event_id: event.id, thread_id: thread, asker: event.sender, request: text, asked_at: event.sentAt, look_because: lookBecause,
   }, settings.dailyLimit, now)
   if (!claimed) {
     if (await runs.byEvent(event.id)) return // the same message, a moment ago
     return refuse(`That’s all for today: I take ${settings.dailyLimit} requests a day from each person. Please ask again tomorrow.`)
   }
+  await runs.addPictures(claimed, event.id, pictures)
   await answer(desk, await start(desk, claimed, texts), missing.map(note => `\n${note}`).join(''))
 }

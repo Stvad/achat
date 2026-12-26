@@ -47,6 +47,9 @@ const newId = () => crypto.randomUUID().replace('-', '').slice(0, 12)
 
 /** The reason to wait that spreads: a session that got somebody else's words can reach every branch. */
 export const OTHERS_WORDS = 'the request brings in somebody else’s words'
+/** Spreads too: nobody reads for us what's written in a picture. */
+export const PICTURE = 'a picture came with the request, and somebody else’s words may be in it'
+export const spreads = (because: string | null): boolean => because === OTHERS_WORDS || because === PICTURE
 
 export const connectRuns = (db: Database) => {
   type Value = string | number | null
@@ -63,10 +66,10 @@ export const connectRuns = (db: Database) => {
     open: (now: number) => all(
       "SELECT * FROM claude_requests WHERE answered_at IS NULL OR (state = 'working' AND pull_number IS NULL AND created_at > ?)", now - 7 * DAY),
 
-    /** Whether another request with somebody else's words is being worked on, or something happened with it today:
+    /** Whether another request with somebody else's words, or a picture, is being worked on, or something happened with it today:
      *  its session can write to every branch as long as it's there. */
     othersWordsAbout: async (id: string | null, now: number) => await first(
-      "SELECT 1 AS found FROM claude_requests WHERE look_because = ? AND id IS NOT ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", OTHERS_WORDS, id, now - DAY) !== null,
+      "SELECT 1 AS found FROM claude_requests WHERE look_because IN (?, ?) AND id IS NOT ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", OTHERS_WORDS, PICTURE, id, now - DAY) !== null,
 
     /** Null if that message already has a run, or its author has no requests left today. One statement,
      *  so two pushes for one message can't both get a run, nor two messages the last place. */
@@ -128,6 +131,15 @@ export const connectRuns = (db: Database) => {
       SELECT f.*, r.thread_id FROM claude_follow_ups f JOIN claude_runs r ON r.id = f.run_id
       WHERE f.settled_at IS NULL AND f.written_at < ?1 AND max(r.created_at, coalesce(r.heard_at, 0)) < ?1 ORDER BY f.id
     `, since),
+    /** Before the session can hear of them. If the message went to another session first, which had just ended, they move. */
+    addPictures: async ({id}: Run, eventId: string, urls: string[]): Promise<void> => {
+      for (const url of urls) await run('INSERT INTO claude_pictures (run_id, event_id, url) VALUES (?, ?, ?) ON CONFLICT (event_id, url) DO UPDATE SET run_id = excluded.run_id', id, eventId, url)
+    },
+    picturesFor: async ({id}: Run) => (await all<{id: number}>('SELECT id FROM claude_pictures WHERE run_id = ? ORDER BY id', id)).map(picture => picture.id),
+    picturesWith: async (eventId: string) => (await all<{id: number}>('SELECT id FROM claude_pictures WHERE event_id = ? ORDER BY id', eventId)).map(picture => picture.id),
+    /** Null unless it was meant for a session in the same thread. */
+    pictureUrl: async ({thread_id: thread}: Run, id: number) => (await first<{url: string}>(
+      'SELECT p.url FROM claude_pictures p JOIN claude_runs r ON r.id = p.run_id WHERE p.id = ? AND r.thread_id = ?', id, thread))?.url ?? null,
     giveUp: (id: number, now: number) => run('UPDATE claude_follow_ups SET settled_at = ?, was_lost = 1 WHERE id = ?', now, id),
   }
 }

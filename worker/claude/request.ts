@@ -76,6 +76,11 @@ export const seenText = (content: Fields): string | null => {
   return display(html)?.replace(INVISIBLE, '').trim().slice(0, MAX_TEXT) || null
 }
 
+const PICTURE = /^mxc:\/\/[a-z0-9][a-z0-9.:-]*\/[\w-]+$/i // nothing that could lead to another address
+/** Where a message's picture is, or null if it has none that we can get. */
+export const pictureOf = ({msgtype, url}: Fields): string | null =>
+  msgtype === 'm.image' && typeof url === 'string' && PICTURE.test(url) ? url : null
+
 export interface Request {
   /** Null if we can't be sure that people see the same. */
   text: string | null

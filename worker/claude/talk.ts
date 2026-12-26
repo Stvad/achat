@@ -50,7 +50,8 @@ export const stop = async ({runs, now}: Desk, earlier: Run[]): Promise<string | 
 }
 
 export interface Reply {
-  follow_ups: {id: number; text: string; refers_to: string[]}[]
+  /** `pictures`, if there are any, are what `picture` below takes. */
+  follow_ups: {id: number; text: string; refers_to: string[]; pictures?: number[]}[]
   stop: boolean
 }
 
@@ -80,11 +81,23 @@ const postWords = async (desk: Desk, run: Run, said: unknown): Promise<void> => 
   await desk.runs.update(run, {said_at: desk.now})
 }
 
+const runOf = async ({runs, now}: Desk, key: unknown): Promise<Run | null> => {
+  const run = typeof key === 'string' ? await runs.byKey(await sha256(key)) : null
+  return run && now - run.created_at <= KEY_LASTS ? run : null
+}
+
+/** A picture that was sent in the session's thread for it. Null if its key is wrong or too old, or there's no such picture. */
+export const picture = async (desk: Desk, {key, picture: id}: Record<string, unknown>): Promise<ReadableStream | null> => {
+  const run = Number.isSafeInteger(id) ? await runOf(desk, key) : null
+  const url = run && await desk.runs.pictureUrl(run, id as number)
+  return url ? desk.matrix.download(url) : null
+}
+
 /** A session called. `report` can be anything. Null if its key is wrong or too old. */
 export const hear = async (desk: Desk, {key, seen, doing, said, state}: Record<string, unknown>): Promise<Reply | null> => {
   const {runs, matrix, now} = desk
-  let run = typeof key === 'string' ? await runs.byKey(await sha256(key)) : null
-  if (!run || now - run.created_at > KEY_LASTS) return null
+  let run = await runOf(desk, key)
+  if (!run) return null
   await postWords(desk, run, said)
 
   const nothing = {follow_ups: [], stop: false}
@@ -108,13 +121,19 @@ export const hear = async (desk: Desk, {key, seen, doing, said, state}: Record<s
     return nothing
   }
   const waiting = await runs.waiting(run)
-  return {follow_ups: waiting.map(({id, text, refers_to: others}) => ({id, text, refers_to: JSON.parse(others) as string[]})), stop: false}
+  return {
+    follow_ups: await Promise.all(waiting.map(async ({id, event_id: event, text, refers_to: others}) => {
+      const pictures = await runs.picturesWith(event)
+      return {id, text, refers_to: JSON.parse(others) as string[], ...(pictures.length && {pictures})}
+    })),
+    stop: false,
+  }
 }
 
 /** Says so when a session went away without what was written for it. */
 export const reportLost = async (desk: Desk): Promise<void> => {
   for (const {id, thread_id: thread, event_id: event, sender, text} of await desk.runs.lost(desk.now - SILENCE)) {
-    await say(desk, thread, `lost-${event}`, `“${line(text, 60)}” didn’t reach the session, which has gone silent. To have it done, ask again with @Claude, which starts a new one.`, [sender])
+    await say(desk, thread, `lost-${event}`, `${text ? `“${line(text, 60)}”` : 'Your picture'} didn’t reach the session, which has gone silent. To have it done, ask again with @Claude, which starts a new one.`, [sender])
     await desk.runs.giveUp(id, desk.now)
   }
 }

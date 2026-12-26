@@ -1,4 +1,4 @@
-import {CHECK_UP, checkUp, isForClaude, pushed, sessionCalled, webhook, type ClaudeEnv} from './claude/index'
+import {CHECK_UP, checkUp, isForClaude, pictureWanted, pushed, sessionCalled, webhook, type ClaudeEnv} from './claude/index'
 import {lost, received, sendPings, subscribe, unsubscribe, type Answer} from './deliveryTest'
 import {notify} from './matrixPush'
 import {vapidPublicKey} from './webpush'
@@ -29,7 +29,7 @@ const readBody = async (request: Request): Promise<Record<string, unknown> | nul
   }
 }
 
-const answer = async (request: Request, env: Env, context: Context, {origin, pathname}: URL): Promise<Answer> => {
+const answer = async (request: Request, env: Env, context: Context, {origin, pathname}: URL): Promise<Answer & {file?: ReadableStream}> => {
   if (request.method === 'GET' && pathname === '/push/key') return {status: 200, body: {publicKey: vapidPublicKey(vapidKey(env))}}
   if (request.method !== 'POST') return {status: 404}
   if (pathname === '/_matrix/push/v1/notify') {
@@ -43,6 +43,7 @@ const answer = async (request: Request, env: Env, context: Context, {origin, pat
   }
   if (pathname === '/claude/github') return {status: await webhook(env, request, work => context.waitUntil(work))}
   if (pathname === '/claude/session') return sessionCalled(env, request)
+  if (pathname === '/claude/picture') return pictureWanted(env, request)
   // Browsers always send Origin with a POST, so another site can't act through someone's browser.
   if (request.headers.get('origin') !== origin) return {status: 403}
   const body = await readBody(request)
@@ -60,10 +61,11 @@ export default {
   async fetch(request: Request, env: Env, context: Context = {waitUntil: () => {}}): Promise<Response> {
     const url = new URL(request.url)
     if (!/^\/(push|_matrix\/push|claude)\//.test(url.pathname)) return env.ASSETS.fetch(request)
-    const {status, body} = await answer(request, env, context, url)
-    return new Response(body ? JSON.stringify(body) : null, {
+    const {status, body, file} = await answer(request, env, context, url)
+    return new Response(file ?? (body ? JSON.stringify(body) : null), {
       status,
-      headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'},
+      // Never a file's own type: a page from this address could read the app's keys.
+      headers: {'Content-Type': file ? 'application/octet-stream' : 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'},
     })
   },
 

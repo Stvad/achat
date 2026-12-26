@@ -177,9 +177,38 @@ describe('asking', () => {
     expect(world.last().body).not.toContain('can’t read links')
   })
 
-  it('says that pictures aren’t passed on', async () => {
-    await world.write(OWNER, '@Claude move this button', {msgtype: 'm.image', filename: 'screen.png'})
-    expect(world.last().body).toContain('pictures')
+  it('passes on the pictures of a request and of what it answers, and only to its own session', async () => {
+    world.media = {'x/one': PNG, 'x/two': PNG.slice(0, 9)}
+    const {id} = await world.write(FRIEND, 'like.png', {msgtype: 'm.image', url: 'mxc://x/two'})
+    await world.write(OWNER, '@Claude move this button', {msgtype: 'm.image', filename: 'screen.png', url: 'mxc://x/one', 'm.relates_to': {'m.in_reply_to': {event_id: id}}})
+    expect(world.briefs[0]).toMatchObject({request: '@Claude move this button', refers_to: [], pictures: [1, 2]})
+    expect(world.last().body).not.toContain('picture')
+    const response = await world.picture(1)
+    expect([response.status, response.headers.get('content-type'), response.headers.get('x-content-type-options')]).toEqual([200, 'application/octet-stream', 'nosniff'])
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(PNG)
+    expect(new Uint8Array(await (await world.picture(2)).arrayBuffer())).toEqual(PNG.slice(0, 9))
+    for (const [picture, key] of [[3], ['1'], [null], [1, 'f'.repeat(64)], [1, 7]] as [unknown, unknown?][]) expect((await world.picture(picture, key)).status).toBe(404)
+    await world.write(OWNER, '@Claude something else')
+    expect(world.briefs[1]).not.toHaveProperty('pictures')
+    expect((await world.picture(1)).status).toBe(404)
+    vi.setSystemTime(Date.now() + 4 * 24 * 60 * 60 * 1000)
+    expect((await world.picture(1, world.briefs[0].chat_key)).status).toBe(404)
+  })
+
+  it('tells a session when the picture is gone, and when the homeserver only fails', async () => {
+    await world.write(OWNER, '@Claude move this button', {msgtype: 'm.image', filename: 'screen.png', url: 'mxc://x/gone'})
+    expect((await world.picture(1)).status).toBe(404)
+    vi.stubGlobal('fetch', async () => new Response(null, {status: 500}))
+    expect((await world.picture(1)).status).toBe(502)
+  })
+
+  it.each([
+    ['is encrypted', {file: {url: 'mxc://x/one'}}], ['has no address', {}], ['leads elsewhere', {url: 'https://evil.x/one'}],
+    ['leads to another call', {url: 'mxc://../../client/v3/account'}], ['leads up', {url: 'mxc://../one'}], ['has more after it', {url: 'mxc://x/one?a=b'}], ['isn’t text', {url: ['mxc://x/one']}],
+  ])('says so if the picture %s', async (_, more) => {
+    await world.write(OWNER, '@Claude move this button', {msgtype: 'm.image', filename: 'screen.png', ...more})
+    expect(world.briefs[0]).not.toHaveProperty('pictures')
+    expect(world.last().body).toContain('can’t open the picture')
   })
 
   it.each([
