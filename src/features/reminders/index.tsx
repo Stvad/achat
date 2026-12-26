@@ -99,15 +99,15 @@ const Remind = ({roomId, argument: eventId, onClose}: {roomId: string; argument:
 }
 
 /** On a message that has one. */
-const Mark = ({message: {roomId, eventId}}: {message: Message}) => {
+const Mark = ({message: {roomId, eventId, threadId}}: {message: Message}) => {
   const reminder = useReminderOf(roomId, eventId)
-  return reminder && eventId ? <a className="reminder-mark" href={panelHref(roomId, PANEL, eventId)}>⏰ {formatDue(reminder.at, Date.now())}</a> : null
+  return reminder && eventId ? <a className="reminder-mark" href={panelHref(roomId, PANEL, eventId, threadId)}>⏰ {formatDue(reminder.at, Date.now())}</a> : null
 }
 
 export const remindersFeature = [
   messageActionsFacet.of({
     id: 'remind', label: 'Remind me', applies: (message, chat) => chat.reminders.canRemind(message),
-    run: ({roomId, eventId}) => { location.hash = panelHref(roomId, PANEL, eventId!) },
+    run: ({roomId, eventId, threadId}) => { location.hash = panelHref(roomId, PANEL, eventId!, threadId) },
   }),
   panelsFacet.of({id: PANEL, title: 'Remind me', Component: Remind}),
   messageExtrasFacet.of({id: 'reminder', place: 'below', Component: Mark}),

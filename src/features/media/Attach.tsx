@@ -34,14 +34,17 @@ const KeepPlace = ({roomId, disabled}: {roomId: string; disabled: boolean}) => {
 const filesIn = (data: DataTransfer | null) => [...(data?.files ?? [])]
 const holdsFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files')
 const touch = matchMedia('(pointer: coarse)')
+const CONVERSATIONS = '.conversation, .thread'
 
 /** Files chosen, pasted or dropped are shown first, with room for a caption. */
 export const Attach = ({roomId}: {roomId: string}) => {
   const staging = stagingOf(useChat())
   const {items, caption, sending, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
-  const [dropping, setDropping] = useState(false)
+  /** Where to say so, while files are held over it. */
+  const [dropping, setDropping] = useState<DOMRect | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const sendButton = useRef<HTMLButtonElement>(null)
+  const control = useRef<HTMLLabelElement>(null)
   const open = items.length > 0
   useEffect(() => {
     if (!open) dialog.current?.close()
@@ -60,7 +63,13 @@ export const Attach = ({roomId}: {roomId: string}) => {
   }, [composers, staging, roomId, open, caption])
 
   useEffect(() => {
+    /** A thread can be open beside its room. What happens outside both is meant for the thread, which was opened last. */
+    const isHere = ({target}: Event) => {
+      const at = target instanceof Element ? target.closest(CONVERSATIONS) : null
+      return (at ?? [...document.querySelectorAll(CONVERSATIONS)].at(-1)) === control.current!.closest(CONVERSATIONS)
+    }
     const onPaste = (event: ClipboardEvent) => {
+      if (!isHere(event)) return
       // Copied text can come with a picture of itself, for example from a word processor.
       if (event.clipboardData?.types.includes('text/plain')) return
       const files = filesIn(event.clipboardData)
@@ -71,14 +80,14 @@ export const Attach = ({roomId}: {roomId: string}) => {
     const onDragOver = (event: DragEvent) => {
       if (!holdsFiles(event)) return
       event.preventDefault() // or the browser opens the file in place of the app
-      setDropping(true)
+      setDropping(isHere(event) ? control.current!.closest(CONVERSATIONS)!.getBoundingClientRect() : null)
     }
-    const onDragLeave = (event: DragEvent) => !event.relatedTarget && setDropping(false)
+    const onDragLeave = (event: DragEvent) => !event.relatedTarget && setDropping(null)
     const onDrop = (event: DragEvent) => {
       if (!holdsFiles(event)) return
       event.preventDefault()
-      setDropping(false)
-      void staging.add(roomId, filesIn(event.dataTransfer))
+      setDropping(null)
+      if (isHere(event)) void staging.add(roomId, filesIn(event.dataTransfer))
     }
     document.addEventListener('paste', onPaste)
     document.addEventListener('dragover', onDragOver)
@@ -101,14 +110,14 @@ export const Attach = ({roomId}: {roomId: string}) => {
   }
   return (
     <>
-      <label className="icon-button" title="Send photos or files">
+      <label className="icon-button" title="Send photos or files" ref={control}>
         +
         <input type="file" multiple aria-label="Attach a file" onChange={event => {
           void staging.add(roomId, [...(event.target.files ?? [])])
           event.target.value = ''
         }} />
       </label>
-      {dropping && <div className="drop-here" aria-hidden>Drop to send</div>}
+      {dropping && <div className="drop-here" style={{top: dropping.top, left: dropping.left, width: dropping.width, height: dropping.height}} aria-hidden>Drop to send</div>}
       <dialog className="sheet staging" ref={dialog} aria-label="Send files" onCancel={event => {
         // Closing follows from having no files. The dialog's own `close` event comes late, when others may have been chosen.
         event.preventDefault()

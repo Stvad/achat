@@ -39,12 +39,20 @@ export const say = ({matrix}: Desk, thread: string, txn: string, body: string, n
   // Not m.notice, the usual type for programs: it doesn't notify anyone.
   matrix.send(`claude-${txn}`, {msgtype: 'm.text', body, 'm.mentions': notify.length ? {user_ids: notify} : {}, ...inThread(thread), ...more})
 
+/** Says something in passing, in a notice, which notifies nobody. That's never worth failing anything else for. */
+export const mention = async (desk: Desk, run: Run, occasion: string, body: string): Promise<void> => {
+  await say(desk, run.thread_id, `${run.id}-${occasion}`, body, [], {msgtype: 'm.notice'}).catch(error => console.error('Couldn’t say something in passing', error))
+}
+
 /** Changes what one of Claude's messages says. Its reactions and place stay, and nobody is notified. */
 export const showInstead = ({matrix}: Desk, id: string, txn: string, body: string): Promise<string> =>
   matrix.send(`claude-${txn}`, {
     msgtype: 'm.text', body: `* ${body}`, 'm.mentions': {},
     'm.new_content': {msgtype: 'm.text', body, 'm.mentions': {}}, 'm.relates_to': {rel_type: 'm.replace', event_id: id},
   })
+
+export const mayAsk = async ({settings, matrix}: Desk, person: string, at: number): Promise<boolean> =>
+  person === settings.owner || matrix.invitedBy(person, settings.owner, at)
 
 export const everyone = ({settings}: Desk, may: (role: Role) => boolean): string[] => [...settings.people].filter(([, role]) => may(role)).map(([id]) => id)
 
