@@ -157,8 +157,9 @@ const scenario = async (name, homeserver) => {
     const context = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
     // Chromium alone, because the others offer no push here. No real push service is reachable from a test.
     if (name === 'chromium') {
-      await context.grantPermissions(['notifications'], {origin: app})
       await context.addInitScript(() => {
+        Object.defineProperty(Notification, 'permission', {get: () => 'granted'})
+        Notification.requestPermission = async () => 'granted'
         const current = () => {
           const key = localStorage.getItem('test.push-key')
           return key && {
@@ -305,9 +306,11 @@ const scenario = async (name, homeserver) => {
     if (name === 'chromium') {
       const pushers = async () => (await (await fetch(`${homeserver}/_matrix/client/v3/pushers`, {headers: {Authorization: `Bearer ${gate.token}`}})).json()).pushers
         .map(({kind, app_id, pushkey, data}) => ({kind, app_id, pushkey, data}))
-      // What worker/matrixPush.ts reads.
+      // worker/matrixPush.ts reads `endpoint` and `auth`. The engine adds the rest; docs/architecture.md says who learns it.
+      const userId = alice.getUserId()
       const expected = [{kind: 'http', app_id: 'dev.achat.web', pushkey: 'key-1',
-        data: {url: `${app.replace('http:', 'https:')}/_matrix/push/v1/notify`, format: 'event_id_only', endpoint: 'https://push.example/device', auth: 'auth-secret'}}]
+        data: {url: `${app.replace('http:', 'https:')}/_matrix/push/v1/notify`, format: 'event_id_only', endpoint: 'https://push.example/device', auth: 'auth-secret',
+          p256dh: 'key-1', user_id: userId, default_payload: {user_id: userId}}}]
       await page.getByRole('link', {name: 'Back to rooms'}).click()
       await page.getByRole('button', {name: 'Turn on'}).first().click()
       await page.getByText('Notifications are on.').waitFor()
