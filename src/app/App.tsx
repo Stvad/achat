@@ -1,4 +1,5 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
+import {forgetDrafts, hasDrafts} from '@/chat/drafts'
 import {createEngineChat} from '@/chat/engineChat'
 import {finishErasing, isErasing, losesKeys, signOut, wipe} from '@/engine/device'
 import {startEngine, type Engine} from '@/engine/engine'
@@ -8,6 +9,7 @@ import {claimTab, isTabFree, type Claim} from '@/engine/soleTab'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
 import {forgetNotifications} from '@/features/messagePush'
+import {forgetQuickReactions} from '@/features/reactions/quick'
 import {forgetReminderPushes} from '@/features/reminderPush'
 import {forgetShared} from '@/features/shareTarget/shared'
 import {forgetTranscriptions} from '@/features/transcription/useTranscription'
@@ -42,8 +44,9 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
     }
   }, [runtime, chat])
   const askToSignOut = async () => {
-    const warning = await losesKeys(engine) ? ' Some keys may exist only here. Without them you can never read those messages again.' : ''
-    if (confirm(`Sign out and delete this device’s messages and keys?${warning}`)) onSignOut()
+    const [keys, unsent] = await Promise.all([losesKeys(engine), hasDrafts()])
+    const warnings = [keys && ' Some keys may exist only here. Without them you can never read those messages again.', unsent && ' What you started writing and haven’t sent is deleted too.']
+    if (confirm(`Sign out and delete this device’s messages and keys?${warnings.filter(Boolean).join('')}`)) onSignOut()
   }
   return (
     <AppProvider chat={chat} runtime={runtime}>
@@ -87,7 +90,7 @@ const Waiting = ({what}: {what: string}) => {
 }
 
 /** Forgets what features keep outside the engine's databases. */
-const outsideEngine = [forgetNotifications, forgetReminderPushes, forgetShared, forgetTranscriptions]
+const outsideEngine = [forgetDrafts, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetTranscriptions]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 
 type Phase =
@@ -217,7 +220,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
           <p>The server says this device was signed out. Your messages and keys are still here.</p>
           <button className="primary" onClick={() => setPhase({kind: 'signed-out', engine: phase.engine})}>Sign in again</button>
           <small className="quiet">As {phase.userId}, to keep them.</small>
-          <button className="chip" onClick={() => confirm('Delete the messages and keys on this device? Keys that aren’t in your backup are lost for good.') && void startOver(wipe, phase.engine)}>Erase them instead</button>
+          <button className="chip" onClick={() => confirm('Delete the messages and keys on this device? Keys that aren’t in your backup are lost for good, and so is what you haven’t sent.') && void startOver(wipe, phase.engine)}>Erase them instead</button>
         </main>
       )
     case 'running':
