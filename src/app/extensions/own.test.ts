@@ -81,6 +81,25 @@ it('runs nothing from a list that arrives while it saves its own', async () => {
   expect(account.server.lists.at(-1), 'nor does it write over it').toEqual(list)
 })
 
+it('doesn’t tell other devices to run what the person hasn’t decided about', async () => {
+  const {phone, tablet} = await sharing()
+  const list = account.server.lists.at(-1)!
+  const unknown = {...list.items[0], id: 'zero'}
+  const {own, runs} = await phone.open()
+  own.setRooms('one', [ROOM])
+  await settle()
+  account.server.shows = {...list, items: [...list.items, unknown]} // older than what the phone has
+  await account.tell()
+  expect([runs(ROOM), own.state('zero').kind]).toEqual([['code'], 'new'])
+  expect(account.server.lists.at(-1)!.items.map(({id}) => id)).toEqual(['one'])
+  const second = await tablet.open()
+  expect(second.own.list().map(({id}) => id)).toEqual(['one'])
+  const third = await phone.open()
+  third.own.turnOn('zero', unknown.hash)
+  await settle()
+  expect((await tablet.open()).own.list().map(({id}) => id).sort()).toEqual(['one', 'zero'])
+})
+
 it('asks before it runs anything, also after it saw a list where nothing was left', async () => {
   const phone = await account.createDevice().open()
   await phone.own.put(put('code'), 'one')
