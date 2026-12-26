@@ -83,6 +83,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     githubError: null as number | null,
     /** When the pull request was last given another base. */
     retargetedAt: null as string | null,
+    retargetedBy: 'base_ref_changed',
     /** Events before that one. GitHub sends the first hundred. */
     otherEvents: 0,
     checksStartedAt: null as string | null,
@@ -146,7 +147,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   const github = (method: string, path: string, init: RequestInit) => {
     const {pull} = world
     if (world.githubError) return json({}, world.githubError)
-    if (/^issues\/\d+\/events\?/.test(path)) return json([...Array.from({length: world.otherEvents}, () => ({event: 'labeled', created_at: '2026-12-25T00:00:00Z'})), ...world.retargetedAt ? [{event: 'base_ref_changed', created_at: world.retargetedAt}] : []].slice(0, 100))
+    if (/^issues\/\d+\/events\?/.test(path)) return json([...Array.from({length: world.otherEvents}, () => ({event: 'labeled', created_at: '2026-12-25T00:00:00Z'})), ...world.retargetedAt ? [{event: world.retargetedBy, created_at: world.retargetedAt}] : []].slice(0, 100))
     if (path.startsWith('pulls?')) return json([...world.strangers, ...world.others, ...pull ? [{...pull, mergeable: undefined}] : []])
     if (path.startsWith('actions/workflows/deploy.yml/runs?')) {
       const {contains = true, ...run} = world.deploy ?? {}
