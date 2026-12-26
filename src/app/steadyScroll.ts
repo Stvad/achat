@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 
 const NEAR_BOTTOM_PX = 80
-/** Enough to see that something comes before. */
+/** Enough to see that something comes before, below the day that stays at the top. */
 const TOP_GAP_PX = 60
 
 /** The messages' rows, and which of them is the first to end below `y`. Rows are in order, so few need measuring. */
@@ -47,8 +47,12 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
   /** Whether there's more below. */
   const [away, setAway] = useState(false)
   const goal = useRef<Goal | null>(null)
-  /** Where the view was when it last matched what's remembered. */
-  const restedAt = useRef<number | null>(null)
+  /** Where the view was when it last matched what's remembered, what was below it, and its height. */
+  const rested = useRef<{top: number; below: number; height: number} | null>(null)
+  const rest = useCallback(() => {
+    const el = scroller.current!
+    rested.current = {top: el.scrollTop, below: belowOf(el), height: el.clientHeight}
+  }, [scroller])
 
   const remember = useCallback(() => {
     // The browser moved the view because the rows were gone. Nobody scrolled.
@@ -63,20 +67,35 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
       if (top > bottom) break
       held.current.push({element: rows[i], top: top - edge})
     }
-    restedAt.current = el.scrollTop
+    rest()
     setAway(!atBottom.current)
-  }, [scroller, isLost])
+  }, [scroller, isLost, rest])
   /** For scroll events. They come a moment after the view was moved from here, and by then something may have grown:
    *  remembering that would take it for somebody scrolling away. */
   const onScroll = useCallback(() => {
-    if (restedAt.current !== null && Math.abs(scroller.current!.scrollTop - restedAt.current) < 1) return
+    if (rested.current && Math.abs(scroller.current!.scrollTop - rested.current.top) < 1) return
     goal.current = null
     remember()
   }, [scroller, remember])
 
+  /** Counts a scroll whose event is still to come, or what's drawn before it would undo the scroll. */
+  const catchUp = useCallback(() => {
+    if (!rested.current || isLost()) return false
+    const el = scroller.current!
+    const up = rested.current.top - el.scrollTop
+    // The browser moves the view up by itself too: to the end, when there's less below or the view gets taller.
+    // Something new may already be below that.
+    if (Math.abs(up) < 1 || (up > 0 && belowOf(el) < 1) || el.clientHeight !== rested.current.height) return false
+    goal.current = null
+    atBottom.current = rested.current.below + up < NEAR_BOTTOM_PX
+    held.current = held.current.map(({element, top}) => ({element, top: top + up}))
+    return true
+  }, [scroller, isLost])
+
   const settle = useCallback(() => {
     const el = scroller.current
     if (!el) return // the observer below can still report once while the conversation closes
+    const scrolled = catchUp()
     if (isLost()) {
       const known = held.current.find(({element}) => element.dataset.event)
       if (known) setLost(now => now ?? {eventId: known.element.dataset.event!, top: known.top})
@@ -94,9 +113,9 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     // Writing scrollTop stops an iPhone's momentum scrolling, so only when it matters.
     if (Math.abs(shift) >= 1) el.scrollTop += shift
     // The browser itself moves the view to the end when it gets taller or messages go.
-    if (goal.current || belowOf(el) < 1) remember()
-    else restedAt.current = el.scrollTop
-  }, [scroller, isLost, remember])
+    if (scrolled || goal.current || belowOf(el) < 1) remember()
+    else rest()
+  }, [scroller, isLost, remember, rest, catchUp])
 
   useLayoutEffect(settle, [settle, content])
   useEffect(() => {
@@ -111,13 +130,14 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
   const letGo = useCallback(() => {
     held.current = []
     goal.current = null
+    rested.current = null // whatever was scrolled before doesn't count any more
     setLost(null)
   }, [])
   /** Puts a row in the middle, near the top, or so far from it, and stays there. */
   const goTo = useCallback((row: HTMLElement, where: 'middle' | 'top' | number) => {
     const el = scroller.current!
     const {height} = row.getBoundingClientRect()
-    const space = where === 'middle' ? Math.max(0, (el.clientHeight - height) / 2) : where === 'top' ? TOP_GAP_PX : where
+    const space = where === 'middle' ? Math.max(TOP_GAP_PX, (el.clientHeight - height) / 2) : where === 'top' ? TOP_GAP_PX : where
     letGo()
     goal.current = {element: row, space, height: el.clientHeight, last: lastRow(el)}
     settle()
