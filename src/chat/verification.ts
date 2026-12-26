@@ -74,6 +74,7 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
       // Whatever is called off by now, and not what may follow because this one is left.
       await calledOff
       if (mine !== flow) return
+      if (deviceId && !hasKeys) throw new Error('The keys are gone from this device')
       mine.sending = encryption.requestVerification({user_id: userId, device_id: deviceId})
       const id = await mine.sending
       heard.add(id)
@@ -82,6 +83,7 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
       if (mine !== flow) return
       if (CROSSED.test(String(error))) {
         if (deviceId && !again) return ask(deviceId, true)
+        mine.sending = undefined
         if (joining) return show(mine, {step: 'waiting', asked: false}) // the other one asks again
       }
       flow = null

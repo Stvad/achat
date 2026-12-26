@@ -339,3 +339,34 @@ it('doesn’t ask again once it lacks the keys', async () => {
   await hear('theirs', CALLED_OFF)
   expect(calls).toEqual(['request PHONE'])
 })
+
+it.each(['emoji on the screen', 'done'])('lets a request that it never heard of change nothing: %s', async when => {
+  const {verification, calls, hear} = await device(HOLDS)
+  await verification.start('PHONE')
+  await hear('mine1', EMOJI)
+  if (when === 'done') await hear('mine1', {phase: 'done'})
+  const shown = verification.current()
+  await hear('unheard', CALLED_OFF)
+  expect(verification.current()).toEqual(shown)
+  expect(calls).toEqual(['request PHONE'])
+})
+
+it('says that it failed when asking once more does', async () => {
+  const {verification, encryption, hear} = await device(HOLDS)
+  await verification.start('PHONE')
+  encryption.requestVerification.mockRejectedValue(new Error('offline'))
+  await hear('theirs', CALLED_OFF)
+  expect(verification.current()).toEqual({step: 'ended', why: 'failed'})
+})
+
+it('doesn’t ask once more if the keys went while the engine refused', async () => {
+  const {verification, calls, encryption, emit} = await device(HOLDS)
+  let refuse: (error: Error) => void = () => {}
+  encryption.requestVerification.mockReturnValueOnce(new Promise((_, reject) => { refuse = reject }))
+  const started = verification.start('PHONE')
+  await settle()
+  emit({type: 'encryption_status', status: NEEDS})
+  refuse(REFUSED)
+  await expect(started).rejects.toThrow('can’t be asked right now')
+  expect(calls).toEqual([])
+})
