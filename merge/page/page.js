@@ -112,8 +112,15 @@ const showDevices = () => {
   const ask = button('Show them', async () => draw(await sign((await call('open', {devices: true})).challenge)))
   const draw = ({devices, invite}) => {
     if (!devices.length) return show(make('h1', {}, 'Devices that may merge'), make('p', {}, 'This one no longer may.'))
+    // What there is to sign lasts five minutes.
+    const shownAt = Date.now()
+    const signInTime = async challenge => {
+      if (Date.now() - shownAt < 4 * MINUTE) return sign(challenge)
+      showDevices()
+      throw new Error('This was open for too long. Please show them again.')
+    }
     const add = button('Let another device in', async () => {
-      const {link} = await sign(invite)
+      const {link} = await signInTime(invite)
       const copy = button('Copy the link', async () => {
         await navigator.clipboard.writeText(link)
         say('Copied.')
@@ -122,7 +129,7 @@ const showDevices = () => {
     })
     show(make('h1', {}, 'Devices that may merge'), make('ul', {className: 'devices'}, ...devices.map(({name, at, isThis, remove}) =>
       make('li', {}, `${name}${isThis ? ', the one you just used' : ''}, since ${new Date(at).toLocaleDateString()}`, button('Remove', async () => {
-        if (confirm(`Remove ${name}? It can’t merge any more then.`)) draw(await sign(remove))
+        if (confirm(`Remove ${name}? It can’t merge any more then.`)) draw(await signInTime(remove))
       })))), add)
   }
   show(make('h1', {}, 'Devices that may merge'), make('p', {}, 'Use your passkey to see them.'), ask)
