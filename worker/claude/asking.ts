@@ -39,10 +39,12 @@ const start = async ({builder, runs}: Desk, run: Run, referred: string[]): Promi
   return runs.update(run, outcome.started ? {state: 'working', session_url: outcome.sessionUrl} : {state: 'failed', problem: outcome.problem})
 }
 
+const QUOTED = 'What’s quoted here are the session’s own words, which I haven’t checked.'
+
 const answerFor = ({state, problem, session_url: sessionUrl}: Run, isFirst: boolean): string => {
   if (state === 'failed') return `I couldn’t start: ${problem}`
-  if (!sessionUrl) return 'I don’t know whether anyone is working on this: I tried to start, but got no clear answer. If no pull request shows up here in an hour, please ask again.'
-  return `On it, in a new session${isFirst ? '' : ' that knows what was said here before'}. You can watch here: ${sessionUrl}\nWrite in this thread to add or ask something, or “stop” to stop me. I’ll say so here when there’s something to look at.`
+  if (!sessionUrl) return `I don’t know whether anyone is working on this: I tried to start, but got no clear answer. If no pull request shows up here in an hour, please ask again. ${QUOTED}`
+  return `On it, in a new session${isFirst ? '' : ' that knows what was said here before'}. You can watch here: ${sessionUrl}\nWrite in this thread to add or ask something, or “stop” to stop me. I’ll say so here when there’s something to look at.\n${QUOTED}`
 }
 
 /** Gives the first answer, unless that has happened, and returns the run as it is then. Safe to repeat. */
