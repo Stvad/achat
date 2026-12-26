@@ -1,6 +1,6 @@
 # 18. Everything in achat can be changed from inside
 
-2026-12-26. **Proposed.** What's built is in [the architecture](../architecture.md#extension-points). The rest of this file is the plan, in order.
+2026-12-26. **Proposed.** What's built is in [the architecture](../architecture.md#extension-points). The rest of this file is the plan, in order. The owner still has to answer three questions, marked below with (?).
 
 [Decision 7](0007-changing-achat-by-asking.md) says who a change is for and how one travels. This one says what can be changed, and what every feature has to do for that.
 
@@ -50,10 +50,14 @@ These limits keep honest code from doing harm by accident. They don't stop code 
 | Acts | In that room, once it's open | Everywhere, or in rooms you name | Everywhere |
 | Points | `room` | `room` and `person` | All |
 | Gets | That room's messages and people | `ChatApi` | Everything |
-| Sends messages | Only when you tap or press something | The same | |
-| On | When you've agreed to exactly this code, on each device | When you've agreed to it on one of your devices | After review, tests and an approval |
+| Sends messages (?) | Only when you tap or press something | The same | |
+| On | When you've agreed to exactly this code, on each device. Perhaps once for all of them (?) | When you've agreed to it on one of your devices | After review, tests and an approval |
+
+What it gets and when it may send are rules for honest code, like the closed points. Until there's a sandbox, nothing enforces them against code that means harm.
 
 **A personal one** is kept in the account's data, encrypted with the key that the recovery key unlocks, as reminders are. The server can't read it or make one up. So agreeing once counts for all your devices, and so does switching it off. The server could bring back an older state. Each device remembers the number of the newest one it saw and takes nothing older. A device that hasn't been unlocked runs none.
+
+Each device also has its own copy, of the list and of the code that was agreed to. So extensions start at once, and without a connection. If the account's data is lost, can't be read any more, or was replaced by another app with something that isn't such a list, a device goes on with its copy, and the page about extensions says so and offers to save it to the account again. It never takes a missing list for "all switched off". New devices have no extensions until then.
 
 **Moving up.** The file is the same everywhere. "Offer it to this conversation" puts it into the room, where each person is asked. "Suggest it for everyone" sends it to the group chat as a request to Claude, who makes it part of achat.
 
@@ -61,7 +65,7 @@ These limits keep honest code from doing harm by accident. They don't stop code 
 
 You switch it on, tap something, and achat says what that is ("Reactions, under a message"). You say what should be different and for whom. It shows exactly what will be sent: your words, the names of the points under your finger, and achat's version. Never a message, a name or a picture, unless you add one.
 
-The smallest version uses what's there: the request goes into the group chat, a cloud session works on it, and the answer comes back in its thread. For "everyone" that's a pull request, as today. For "me" or "this conversation" it's an extension, with a button to look at it and turn it on.
+The smallest version uses what's there: the request goes into the group chat (?), a cloud session works on it, and the answer comes back in its thread. For "everyone" that's a pull request, as today. For "me" or "this conversation" it's an extension, with a button to look at it and turn it on.
 
 ## Sandbox
 
@@ -79,7 +83,9 @@ What you build is made of contributions, and somebody can change each without yo
 4. What it does is a function in the contribution, not code inside a component, so that something else can do it too: a shortcut, a command, another button.
 5. It asks for data where data is enough. A component is for what only a component can do.
 
-The first is checked by types and a test. The others are for review.
+The first is to be checked by types and a test, with step 1 below. The others are for review.
+
+If you need a point and can't add it yourself, open an issue with the label "extension point": what you want to build, and what has to be changeable there.
 
 ## Order
 
