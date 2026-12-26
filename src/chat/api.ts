@@ -355,7 +355,8 @@ export interface ChatApi {
     /** Does nothing when you don't share it. Lasts a few seconds, so repeat it. */
     setTyping(roomId: string, typing: boolean): Promise<void>
     sharing(): Sharing
-    share(change: Partial<Sharing>): Promise<void>
+    /** Says whether the choice could be saved. If not, it lasts until achat starts again. */
+    share(change: Partial<Sharing>): Promise<boolean>
   }
   /** src/chat/threads.ts */
   threads: {

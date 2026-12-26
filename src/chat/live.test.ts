@@ -130,5 +130,26 @@ it('says so once it’s all there', async () => {
   await pass(100)
   expect([isLive(), changed.mock.calls.length]).toEqual([true, 1])
   hear(false)
+  expect([isLive(), changed.mock.calls.length]).toEqual([false, 2])
+})
+
+it('starts over after the device was asleep', async () => {
+  const {isLive, look, answer, hear, add} = await setUp()
+  hear(true)
+  for (let i = 0; i < 5; i++) {
+    await pass(30_000) // no news, but an answer
+    expect(isLive()).toBe(true)
+    hear(true)
+  }
+  vi.setSystemTime(Date.now() + 3_600_000)
   expect(isLive()).toBe(false)
+  expect(await look()).toBe(true)
+  await pass(5000)
+  expect(answer()).toBeUndefined()
+  hear(true)
+  add('one')
+  await pass(500)
+  expect(answer()).toBe(true)
+  await pass(500)
+  expect(isLive()).toBe(true)
 })

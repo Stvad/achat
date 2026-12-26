@@ -247,6 +247,21 @@ describe('without Settings open', () => {
     await vi.waitFor(() => expect(closed).toContain('!b:x'))
   })
 
+  it('has the number of unread messages again after notifications were off', async () => {
+    const counts: number[] = []
+    vi.stubGlobal('navigator', {...navigator, setAppBadge: async (count: number) => { counts.push(count) }})
+    chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 1}]
+    wantNotifications()
+    await open()
+    await vi.waitFor(() => expect(counts).toEqual([1]))
+    const {turnOffMessagePush, turnOnMessagePush} = await import('@/features/messagePush')
+    const registrar = {session: 'D1', register: async () => {}, unregister: async () => {}, isRegistered: async () => true}
+    await act(() => turnOffMessagePush(registrar))
+    expect(counts).toEqual([1, 0])
+    await act(() => turnOnMessagePush(registrar))
+    await vi.waitFor(() => expect(counts).toEqual([1, 0, 1]))
+  })
+
   it('takes down in the background only what it knew to be unread, and the rest once someone looks', async () => {
     const closed: string[] = []
     const look = (state: string) => act(async () => {
