@@ -8,7 +8,7 @@ import type {Desk} from './desk'
 import {connectGitHub, isDeploy, isPushToMain, isSigned, pullsIn} from './github'
 import {connectMatrix, fields, type MatrixEvent} from './matrix'
 import {isSame} from './hash'
-import {readRoom, type Page} from './reading'
+import {readPicture, readRoom} from './reading'
 import {parseApproval, parseRequest} from './request'
 import {approve, catchUp, look, seeIfLive, worthALook} from './results'
 import {connectProposals} from './proposals'
@@ -153,18 +153,21 @@ export const pictureWanted = async (env: ClaudeEnv, request: Request) => {
 }
 
 /** The owner's own Claude sessions read along. Without the right key, the answer is the one for an address that isn't there. */
-export const roomRead = async (env: ClaudeEnv, request: Request, from: string | null): Promise<{status: number; body?: Page}> => {
+const readAlong = async <T>(env: ClaudeEnv, request: Request, read: (desk: Desk) => Promise<T | null>): Promise<{status: number; body?: T}> => {
   const {CLAUDE_READ_KEY: key = ''} = env
   const [, given = ''] = /^Bearer (.+)$/.exec(request.headers.get('authorization') ?? '') ?? []
   const desk = key.length >= MIN_READ_KEY && await isSame(given, key) ? openDesk(env) : null
   if (!desk) return {status: 404}
   try {
-    return {status: 200, body: await readRoom(desk, from)}
+    const body = await read(desk)
+    return body ? {status: 200, body} : {status: 404}
   } catch (error) {
     console.error('Claude couldn’t read the room', error)
     return {status: 502}
   }
 }
+export const roomRead = (env: ClaudeEnv, request: Request, from: string | null) => readAlong(env, request, desk => readRoom(desk, from))
+export const roomPicture = (env: ClaudeEnv, request: Request, message: string) => readAlong(env, request, desk => readPicture(desk, message))
 
 export const checkUp = async (env: ClaudeEnv): Promise<void> => {
   const desk = openDesk(env)
