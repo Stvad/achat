@@ -16,3 +16,9 @@ it.each([
   ['a link the text doesn’t mention', 'the map', '<a href="https://x.org/map">the map</a>'],
   ['a heading', 'Plan', '<h2>Plan</h2>'],
 ])('warns about %s', (_, body, html) => expect(loses(body, html)).toBe(true))
+
+it('goes by the text of a file, not its name', () => {
+  const withFile = (html: string) => losesFormatting({body: 'photo.jpg', caption: '**look**', content: {html}} as unknown as Message)
+  expect(withFile('<strong>look</strong>')).toBe(false)
+  expect(withFile('<span data-mx-spoiler>look</span>')).toBe(true)
+})

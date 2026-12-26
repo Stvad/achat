@@ -248,9 +248,9 @@ export interface ChatApi {
     canCaption(message: Message): boolean
     /** Changes the text sent with a file, or adds some. Null takes it away. */
     setCaption(message: Message, text: OutgoingText | null): Promise<void>
-    /** The same, but leaves alone what someone may have written meanwhile. False if the message
-     *  has text by now, was deleted, or isn't loaded any more. */
-    addCaption(message: Message, text: OutgoingText): Promise<boolean>
+    /** Adds text that nobody typed, so nothing in it is Markdown. Leaves alone what someone may have
+     *  written meanwhile: false if the message has text by now, was deleted, or isn't loaded any more. */
+    addCaption(message: Message, text: Pick<OutgoingText, 'body'>): Promise<boolean>
     canDelete(message: Message): boolean
     /** For everyone, and for good. */
     delete(message: Message): Promise<void>

@@ -20,5 +20,5 @@ const shapeOf = (html: string): string[] =>
 
 /** Whether editing a message here would drop formatting, because its plain text doesn't say it all.
  *  Another app's hidden words, for example, would be there for everyone to read. */
-export const losesFormatting = ({body, content: {html}}: Message): boolean =>
-  typeof html === 'string' && shapeOf(html).join() !== shapeOf(toHtml(body) ?? '').join()
+export const losesFormatting = ({body, caption, content: {html}}: Message): boolean =>
+  typeof html === 'string' && shapeOf(html).join() !== shapeOf(toHtml(caption ?? body) ?? '').join()

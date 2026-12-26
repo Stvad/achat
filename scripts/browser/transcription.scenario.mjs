@@ -71,7 +71,7 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   assert.match(content.body, words)
   assert.ok(content['org.matrix.msc3245.voice'] && content.url, 'it must still be a voice message')
   assert.equal(content['org.matrix.msc1767.audio']?.duration, 8000)
-  await until('it to show as text of the message', async () => (await message(1).locator('p.text:not(.transcript)').count()) === 1)
+  await until('it to show as text of the message', async () => (await message(1).locator('.text:not(.transcript)').count()) === 1)
   await shot('attached')
   step('that of your own message goes to everyone')
 
