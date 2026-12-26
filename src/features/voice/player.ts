@@ -94,8 +94,8 @@ export const createPlayer = (audio: HTMLAudioElement = new Audio()): Player => {
     const turn = ++started
     track = next
     show(next.id, {state: 'loading', error: ''})
-    // An iPhone allows sound only from a tap, and loading may outlast it. Asking now, with nothing
-    // to play yet, allows this element for good.
+    // Safari may allow sound only while a tap is fresh, and loading can outlast it. Asking now, with
+    // nothing to play yet, allows this element for good.
     audio.play().catch(() => {})
     try {
       const file = await next.load()
@@ -112,12 +112,20 @@ export const createPlayer = (audio: HTMLAudioElement = new Audio()): Player => {
       void next.next?.()?.load().catch(() => {}) // so there's no gap, and no need for the network in a pocket
     } catch (error) {
       if (turn !== started) return
+      if ((error as Error).name === 'AbortError') return show(next.id, {state: 'paused'}) // paused before it began
+      console.warn('A recording didn’t play', error)
       leave()
       show(next.id, {error: error instanceof DOMException ? 'This device can’t play this recording.' : (error as Error).message})
       tellPhone()
     }
   }
 
+  const stop = () => {
+    started++
+    leave()
+    tellPhone()
+  }
+  const pause = () => (url ? audio.pause() : stop())
   const resume = () => void audio.play().catch(() => {})
   const seek = (id: string, seconds: number) => {
     const duration = views.get(id)?.duration
@@ -176,9 +184,8 @@ export const createPlayer = (audio: HTMLAudioElement = new Audio()): Player => {
         if (duration && position > duration - END_SECONDS) views.set(wanted.id, {...views.get(wanted.id)!, position: 0})
         return void start(wanted)
       }
-      if (!url) return
-      if (audio.paused) resume()
-      else audio.pause()
+      if (url && audio.paused) resume()
+      else pause()
     },
     seek,
     speed: () => speed,
@@ -188,12 +195,8 @@ export const createPlayer = (audio: HTMLAudioElement = new Audio()): Player => {
       applySpeed()
       listeners.forEach(listener => listener())
     },
-    pause: () => audio.pause(),
-    stop: () => {
-      started++
-      leave()
-      tellPhone()
-    },
+    pause,
+    stop,
     setVisible: (id, isVisible) => {
       if (isVisible === visible.has(id)) return
       if (isVisible) visible.add(id)

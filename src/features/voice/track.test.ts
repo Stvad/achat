@@ -2,7 +2,7 @@ import {expect, it} from 'vitest'
 import type {Message} from '@/chat/api'
 import {nextVoice} from './track'
 
-const message = (id: string, over: object = {}) => ({id, mine: false, status: 'sent', attachment: {voice: true}, ...over}) as unknown as Message
+const message = (id: string, over: object = {}) => ({id, mine: false, status: 'sent', trustIssue: null, attachment: {voice: true}, ...over}) as unknown as Message
 const text = (id: string) => message(id, {attachment: null})
 const next = (list: Message[], after = list[0]) => nextVoice(list, after)?.id ?? null
 
@@ -16,4 +16,11 @@ it('doesn’t go on from my own, or from or to a sound file', () => {
   expect(next([message('a', {mine: true}), message('b')])).toBeNull()
   expect(next([message('song', {attachment: {voice: false}}), message('b')])).toBeNull()
   expect(next([message('a'), message('song', {attachment: {voice: false}})])).toBeNull()
+})
+
+it('stops before a message with a warning, rather than playing it or skipping past it', () => {
+  const issue = (level: string) => message('b', {trustIssue: {text: '', level}})
+  expect(next([message('a'), issue('warning'), message('c')])).toBeNull()
+  expect(next([message('a'), issue('note'), message('c')])).toBeNull()
+  expect(next([message('a'), issue('sign'), message('c')])).toBe('b')
 })

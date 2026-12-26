@@ -169,3 +169,16 @@ it('stops for good, even while loading', async () => {
   expect(player.current()).toBeNull()
   expect(audio.src).toBe('')
 })
+
+it('can be paused while it’s still loading, which isn’t a failure', async () => {
+  const {audio, player} = setUp()
+  player.toggle(track('a'))
+  player.toggle(track('a'))
+  await settle()
+  expect(player.of('a')).toMatchObject({state: 'idle', error: ''})
+  expect(audio.src).toBe('')
+  audio.play = () => Promise.reject(new DOMException('interrupted', 'AbortError'))
+  player.toggle(track('b'))
+  await settle()
+  expect(player.of('b')).toMatchObject({state: 'paused', error: ''})
+})
