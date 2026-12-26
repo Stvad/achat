@@ -24,7 +24,7 @@ const sectionOf = (body: string, heading?: string): string => {
   return text.length > MAX_SECTION ? `${text.slice(0, MAX_SECTION)} …` : text
 }
 
-const partsOf = ({title, body}: Pull) => ({
+export const partsOf = ({title, body}: Pull) => ({
   title, changed: sectionOf(body, 'What changed') || sectionOf(body) || '(nothing about what changed)', untested: sectionOf(body, 'Not tested') || '(it doesn’t say)',
 })
 /** Begins with something that needs a line of its own: a list, code, a quote, a table or a heading. */
@@ -46,17 +46,23 @@ export const wordsOf = (pull: Pull): string => {
 const sessionOf = ({body}: Pull, run: Run | null): string | null =>
   run ? run.session_url : /https:\/\/claude\.ai\/code\/session_\w{1,64}\b/.exec(withoutComments(body))?.[0] ?? null
 
+/** What to do with one that no ✅ can merge. */
+export const readAndMerge = (button: string | null | undefined): string =>
+  button ? `The owner has to read it, and can merge it with a passkey: ${button}` : 'Somebody has to read it and merge it from the owner’s computer.'
+
 /** Our own findings come first, and only then what the pull request says about itself. `next`: what to do
- *  about one that can't go in, if we know better than to ask its session. */
-export const describe = (pull: Pull, run: Run | null, changes: Changes | null, outcome: Outcome, reasons: string[], next?: string): string => {
+ *  about one that can't go in, if we know better than to ask its session. `button`: where the owner can
+ *  merge it with a passkey, if there. */
+export const describe = (pull: Pull, run: Run | null, changes: Changes | null, outcome: Outcome, reasons: string[], {next, button}: {next?: string; button?: string | null} = {}): string => {
   const session = sessionOf(pull, run)
   const ask = (what: string, otherwise: string) => next ?? (session ? `Open the session (${session}) and ask ${what}.` : `Whoever made it has to ${otherwise}.`)
   const size = !changes ? '' : changes.complete ? `${changes.count} ${changes.count === 1 ? 'file' : 'files'}, +${sum(changes, 'added')} −${sum(changes, 'removed')} lines.\n` : '300 files or more.\n'
   return [
     outcome === 'failed' ? `This can’t go in: its checks failed. ${ask('for a fix', 'fix it')}`
       : outcome === 'conflict' ? `This can’t go in: it doesn’t fit with other changes made since. ${ask('to bring it up to date', 'bring it up to date')}`
-      : outcome === 'look' ? 'The checks passed, but a ✅ here can’t merge it: it changes how it’s deployed or what others’ code it runs, files I have no rule for, or too many to list. Somebody has to read it and merge it from the owner’s computer.'
-      : reasons.length ? `Ready, and the checks passed. It waits for ${changes && approverOf(changes) === 'owner' ? 'the owner' : 'an admin'} to put a ✅ on this message, because ${reasons.join(', and because ')}.`
+      : outcome === 'look' && changes?.complete && !changes.isOnPage ? `The checks passed, but merging it changes something that its page on GitHub may not show, so nobody can approve it like this. ${ask('to merge the newest main branch into it', 'merge the newest main branch into it')}`
+      : outcome === 'look' ? 'The checks passed, but a ✅ here can’t merge it: it changes how it’s deployed or what others’ code it runs, files I have no rule for, or too many to list. ' + readAndMerge(button)
+      : reasons.length ? `Ready, and the checks passed. It waits for ${changes && approverOf(changes) === 'owner' ? 'the owner' : 'an admin'} to put a ✅ on this message, because ${reasons.join(', and because ')}.${button ? ` Or the owner merges it with a passkey: ${button}` : ''}`
       : 'The checks passed. It merges by itself, because the owner asked for it and it changes nothing that needs a second look.',
     `${size}${linkTo(pull.number)}`,
     `What the pull request says:\n${shownWordsOf(pull)}`,

@@ -28,6 +28,8 @@ export interface ClaudeEnv {
   GITHUB_WEBHOOK_SECRET?: string
   /** Lets who has it read the room. Without it nobody can. */
   CLAUDE_READ_KEY?: string
+  /** The address of the page for merging with a passkey. */
+  MERGE_PAGE?: string
   /** Another address for GitHub, for tests. */
   GITHUB_API?: string
 }
@@ -40,7 +42,7 @@ const MAX_REPORT = 32_000
 const MIN_READ_KEY = 32
 
 /** Null until all secrets are set: without them the feature is off. */
-const openDesk = (env: ClaudeEnv): Desk | null => {
+export const openDesk = (env: ClaudeEnv): Desk | null => {
   const {CLAUDE_SETTINGS: json, CLAUDE_MATRIX_TOKEN: matrixToken, CLAUDE_TASK_URL: taskUrl, CLAUDE_TASK_TOKEN: taskToken, GITHUB_APP: app} = env
   if (!json || !matrixToken || !taskUrl || !taskToken || !app) return null
   const settings = parseSettings(json)
@@ -54,6 +56,7 @@ const openDesk = (env: ClaudeEnv): Desk | null => {
       const version = (await (await env.ASSETS.fetch(new Request('https://achat/version.txt'))).text()).trim()
       return /^[0-9a-f]{40}$/.test(version) ? version : null
     },
+    mergePage: env.MERGE_PAGE || null,
     runs: connectRuns(env.DB),
     proposals: connectProposals(env.DB),
     now: Date.now(),
