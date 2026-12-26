@@ -20,7 +20,7 @@ Each chat can be set to do this on a tap or automatically. For received messages
 
 ## On the device
 
-Nothing leaves the encrypted chat: no company, no key, no bill. It runs on the owner's iPad; the open question is the iPhone, which has less memory.
+Nothing leaves the encrypted chat: no company, no key, no bill. It runs on the owner's M1 iPad. The open question is phones: that iPad has a laptop's chip, so it says little about them.
 
 Errors per 100 words of English, lower is better:
 
@@ -36,9 +36,9 @@ So probably good enough, though the best paid service may be clearly better. The
 | | [parakeet.wgsl](https://github.com/narcotic-sh/parakeet.wgsl) | [Earshot](https://github.com/rjwittams/earshot) (Cohere Nano) |
 |---|---|---|
 | **For** | An npm package without dependencies. Reads Ogg Opus | Smaller, works without WebGPU, one first-hand report from an iPhone |
-| **Against** | Needs WebGPU. Says nothing about phones or memory; not yet tried on an iPhone | An app, not a package: we'd copy its engine. Loads a runtime from another site, which our Content-Security-Policy blocks |
+| **Against** | Needs WebGPU. Says nothing about phones or memory; not yet tried on one | An app, not a package: we'd copy its engine. Loads a runtime from another site, which our Content-Security-Policy blocks |
 | **Speed on a Mac**, by its author | An hour in 8 seconds (M5 Max) | 25 seconds in 0.3 (M4) |
-| **Speed on the owner's iPad** | 17 minutes in 24 seconds, so about 1.4 for a one-minute message | not tried |
+| **Speed on the owner's iPad** (M1) | 17 minutes in 24 seconds, so about 1.4 for a one-minute message | not tried |
 | **Licence** | MIT; model CC BY 4.0 | Apache 2.0, model too |
 
 If both work, use parakeet.wgsl. Its model comes in files small enough to deploy with the app. Nano's would need Cloudflare R2 and a route in the Worker, or splitting. Either way we host the files ourselves and the app checks their hashes.
@@ -50,7 +50,7 @@ If both work, use parakeet.wgsl. Its model comes in files small enough to deploy
 - **Huge recordings.** A small file can hold hours of silence, and the length it states is written by its sender. Automatic limits file size and decoded length.
 - **Audio on disk.** parakeet.wgsl briefly writes decoded audio to the browser's storage. Check that nothing stays behind.
 
-If the iPhone can't do it, your laptop's achat can add the text later. Failing that, audio would go to a company, which needs its own permission for each chat.
+If a phone can't do it, achat on your iPad or laptop can add the text later. That also covers friends whose phones are weaker than yours. Failing that, audio would go to a company, which needs its own permission for each chat.
 
 ## Cleaning up with Claude
 
@@ -95,7 +95,7 @@ A feature like the others. Text on a received message goes below it (`messageExt
 
 ## Trying it
 
-parakeet.wgsl's demo worked on the owner's iPad on 2026-12-25, by itself, without our engine beside it. Next, open [it](https://parakeet.narcotic.sh/) and, if it fails, [Earshot](https://huggingface.co/spaces/rjwittams/earshot) on the iPhone, with a recording made for the test, never a real message. Both say the audio stays on the device; we didn't check. If one survives, build it into a development version beside our engine and watch the memory. No keys are needed.
+parakeet.wgsl's demo worked on the owner's M1 iPad on 2026-12-25, by itself, without our engine beside it. Next, open [it](https://parakeet.narcotic.sh/) and, if it fails, [Earshot](https://huggingface.co/spaces/rjwittams/earshot) on the owner's phone, with a recording made for the test, never a real message. Both say the audio stays on the device; we didn't check. If one survives, build it into a development version beside our engine and watch the memory. No keys are needed.
 
 ## Sources
 
