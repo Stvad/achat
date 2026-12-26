@@ -33,13 +33,14 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
   let asker: string | null = null
   /** Requests that this device knew of while they were open, its own included. */
   const heard = new Set<string>()
-  /** The engine calls off both of two requests that are open at once, so the next one waits for this. */
+  /** The engine calls off both of two requests that are open at once, so the next one waits until all before are. */
   let calledOff: Promise<unknown> = Promise.resolve()
 
   const callOff = (id: string | Promise<string>, mismatch = false) => {
-    calledOff = Promise.resolve(id).then(flow_id => encryption.cancelVerification({user_id: userId, flow_id, mismatch}))
+    const now = Promise.resolve(id).then(flow_id => encryption.cancelVerification({user_id: userId, flow_id, mismatch}))
       .catch(error => console.warn('A comparison wasn’t called off', error))
-    return calledOff
+    calledOff = Promise.all([calledOff, now])
+    return now
   }
   const show = (of: Flow, now: Comparison) => {
     if (of !== flow) return

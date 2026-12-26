@@ -271,6 +271,21 @@ it('asks again only after a request that was still on its way is called off', as
   expect(calls).toEqual(['cancel slow', 'request PHONE'])
 })
 
+it('asks again only after everything before is called off, not just the last of it', async () => {
+  const {verification, calls, encryption, hearRequest} = await device(NEEDS)
+  let answer: (id: string) => void = () => {}
+  encryption.requestVerification.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+  void verification.join()
+  await settle()
+  await hearRequest('theirs')
+  const again = verification.join()
+  await settle()
+  expect(calls).toEqual(['accept theirs', 'cancel theirs'])
+  answer('slow')
+  await again
+  expect(calls).toEqual(['accept theirs', 'cancel theirs', 'cancel slow', 'request'])
+})
+
 it('lets nothing take the place of emoji that are on the screen', async () => {
   const {verification, calls, hear, hearRequest} = await device(NEEDS)
   await hearRequest('theirs')
