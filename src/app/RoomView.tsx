@@ -1,7 +1,7 @@
 import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent} from 'react'
 import {Boundary, Contributions} from './Boundary'
 import {useChat, useChatData, useComposers, useDraft, useFacet, useJump} from './context'
-import {composerActionsFacet, panelsFacet, roomActionsFacet, roomBannersFacet, roomStatusFacet} from './extensionPoints'
+import {composerActionsFacet, composerModesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, roomStatusFacet} from './extensionPoints'
 import {Invitation} from './Invitation'
 import {messageIn, panelHref, roomHref} from './route'
 import {Timeline} from './Timeline'
@@ -12,8 +12,9 @@ const touch = matchMedia('(pointer: coarse)')
 const Composer = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const actions = useFacet(composerActionsFacet)
+  const modes = useFacet(composerModesFacet)
   const composers = useComposers()
-  const {text, mode, mentions} = useDraft(roomId)
+  const {text, mode} = useDraft(roomId)
   const [error, setError] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
@@ -29,16 +30,11 @@ const Composer = ({roomId}: {roomId: string}) => {
   }, [moveTo])
   const suggestions = useSuggestions(roomId, cursor, setMoveTo)
   const send = () => {
-    const body = text.trim()
-    if (!body) return
-    composers.finish(roomId, {sent: true})
     setError('')
-    const outgoing = {body, mentions}
-    const sent = mode ? mode.send(outgoing) : chat.sendText(roomId, outgoing)
-    sent.catch(() => {
-      setError('That didn’t send. Your text is back in the box.')
-      composers.restore(roomId, outgoing, mode)
-    })
+    composers.send(roomId, async (outgoing, about) => {
+      if (!about) return chat.sendText(roomId, outgoing)
+      await modes.find(({id}) => id === about.id)!.send(outgoing, about.message, chat)
+    }).catch(() => setError('That didn’t send. Your text is back in the box.'))
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing || suggestions.onKey(event)) return

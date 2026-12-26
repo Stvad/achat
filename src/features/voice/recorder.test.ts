@@ -1,14 +1,16 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {OutgoingAttachment} from '@/chat/api'
+import {createDevice} from '@/chat/drafts.testing'
 import {captureMicrophone, createRecorder, type Capture} from './recorder'
 import {chrome} from './recordings.testing'
 
-const setUp = ({send = async () => {}, capture}: {send?: (roomId: string, sent: OutgoingAttachment) => Promise<void>; capture?: () => Promise<Capture>} = {}) => {
+const setUp = ({send = async () => {}, capture, device = createDevice()}: {send?: (roomId: string, sent: OutgoingAttachment) => Promise<void>; capture?: () => Promise<Capture>; device?: ReturnType<typeof createDevice>} = {}) => {
   let ended = () => {}
-  const microphone = {level: () => 0.5, stop: vi.fn(async () => new Blob([chrome])), cancel: vi.fn(), onEnded: (listener: () => void) => void (ended = listener)}
+  let hear: (piece: Blob) => void = () => {}
+  const microphone = {level: () => 0.5, stop: vi.fn(async () => new Blob([chrome])), cancel: vi.fn(), onEnded: (listener: () => void) => void (ended = listener), onPiece: (listener: (piece: Blob) => void) => void (hear = listener)}
   const sent = vi.fn(send)
-  const recorder = createRecorder({attachments: {send: sent} as never}, capture ?? (async () => microphone))
-  return {recorder, microphone, sent, interrupt: () => ended()}
+  const recorder = createRecorder({attachments: {send: sent} as never, drafts: device.reopen()}, capture ?? (async () => microphone))
+  return {recorder, microphone, sent, device, interrupt: () => ended(), hear: (piece: Uint8Array<ArrayBuffer>) => hear(new Blob([piece]))}
 }
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
@@ -58,9 +60,9 @@ it('keeps the first room’s recording when another is started elsewhere', async
 
 it('gives the microphone only to the last room that asked for it', async () => {
   const answers: (() => void)[] = []
-  const microphones: {level(): number; stop(): Promise<Blob>; cancel(): void; onEnded(): void; on: boolean}[] = []
+  const microphones: {level(): number; stop(): Promise<Blob>; cancel(): void; onEnded(): void; onPiece(): void; on: boolean}[] = []
   const {recorder} = setUp({capture: () => new Promise(resolve => answers.push(() => {
-    const microphone = {level: () => 0, stop: async () => new Blob(), cancel: () => { microphone.on = false }, onEnded: () => {}, on: true}
+    const microphone = {level: () => 0, stop: async () => new Blob(), cancel: () => { microphone.on = false }, onEnded: () => {}, onPiece: () => {}, on: true}
     microphones.push(microphone)
     resolve(microphone)
   }))})
@@ -153,4 +155,59 @@ it('can answer a message, which goes on being answered while the recording can�
   await recorder.send('!a', question, answered)
   expect(sent).toHaveBeenCalledWith('!a', expect.objectContaining({replyTo: question}))
   expect(answered).toHaveBeenCalledTimes(1)
+})
+
+/** achat was closed without a word, and opened again. */
+const reopened = async (device: ReturnType<typeof createDevice>) => {
+  const again = setUp({device})
+  await vi.advanceTimersByTimeAsync(0)
+  return again
+}
+
+it('brings back a recording that was cut off by achat closing, up to the last piece', async () => {
+  const {recorder, hear, device} = setUp()
+  await recorder.start('!a')
+  vi.advanceTimersByTime(200)
+  hear(chrome.slice(0, 500))
+  vi.advanceTimersByTime(100)
+  hear(chrome.slice(500))
+  await vi.advanceTimersByTimeAsync(0)
+  const {recorder: next, sent} = await reopened(device)
+  expect(next.of('!a')).toMatchObject({phase: 'review', recorded: {waveform: [1, 1, 1]}})
+  await next.send('!a')
+  expect(sent.mock.calls[0][1].file.type).toBe('audio/ogg')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(device.isEmpty(), 'or it would come back once more').toBe(true)
+})
+
+it('keeps a recording on the device until it’s sent, also while that fails', async () => {
+  const {recorder, hear, device} = setUp({send: () => Promise.reject(new Error('no room'))})
+  await recorder.start('!a')
+  hear(chrome)
+  await vi.advanceTimersByTimeAsync(0)
+  await recorder.send('!a')
+  expect((await reopened(device)).recorder.of('!a').phase).toBe('review')
+})
+
+it('doesn’t bring back what was thrown away, whenever that was', async () => {
+  const {recorder, hear, device, microphone} = setUp()
+  await recorder.start('!a')
+  hear(chrome)
+  recorder.discard('!a') // the piece is still being read
+  await recorder.start('!b')
+  hear(chrome)
+  await vi.advanceTimersByTimeAsync(0)
+  await recorder.finish('!b')
+  recorder.discard('!b')
+  await recorder.start('!c')
+  hear(chrome)
+  await vi.advanceTimersByTimeAsync(0)
+  let deliver: (webm: Blob) => void = () => {}
+  microphone.stop.mockImplementation(() => new Promise(resolve => (deliver = resolve)))
+  const finishing = recorder.finish('!c')
+  recorder.discard('!c')
+  deliver(new Blob([chrome]))
+  await finishing
+  await vi.advanceTimersByTimeAsync(0)
+  expect(device.isEmpty()).toBe(true)
 })

@@ -1,6 +1,8 @@
 import type {Attachment, Attachments} from './attachments'
+import type {Drafts} from './drafts'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
+export type {Drafts} from './drafts'
 
 /**
  * The chat domain: what every part of achat above the Matrix layer talks to.
@@ -238,6 +240,8 @@ export interface ChatApi {
     sharing(): Sharing
     share(change: Partial<Sharing>): Promise<void>
   }
+  /** src/chat/drafts.ts */
+  drafts: Drafts
   /** src/chat/replies.ts */
   replies: {
     canReply(message: Message): boolean

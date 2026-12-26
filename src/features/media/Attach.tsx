@@ -114,7 +114,8 @@ export const Attach = ({roomId}: {roomId: string}) => {
       <dialog className="sheet staging" ref={dialog} aria-label="Send files" onCancel={event => {
         // Closing follows from having no files. The dialog's own `close` event comes late, when others may have been chosen.
         event.preventDefault()
-        if (!sending) staging.clear(roomId)
+        // On a phone it's the back button, which is easily pressed by mistake.
+        if (!sending && (!caption.trim() || confirm('Throw away what you wrote here?'))) staging.clear(roomId)
       }}>
         <ul>
           {items.map(item => (

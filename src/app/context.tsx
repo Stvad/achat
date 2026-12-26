@@ -1,4 +1,4 @@
-import {createContext, useCallback, useContext, useMemo, useSyncExternalStore, type ReactNode} from 'react'
+import {createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore, type ReactNode} from 'react'
 import type {ChatApi, Message} from '@/chat/api'
 import type {Facet, FacetRuntime} from '@/facets/facet.js'
 import {createComposers, type Composers, type Draft} from './composers'
@@ -8,7 +8,7 @@ import {roomHref} from './route'
 const Context = createContext<{chat: ChatApi; runtime: FacetRuntime; composers: Composers; jumps: Jumps} | null>(null)
 
 export const AppProvider = ({chat, runtime, children}: {chat: ChatApi; runtime: FacetRuntime; children: ReactNode}) => {
-  const value = useMemo(() => ({chat, runtime, composers: createComposers(), jumps: createJumps()}), [chat, runtime])
+  const value = useMemo(() => ({chat, runtime, composers: createComposers(chat.drafts), jumps: createJumps()}), [chat, runtime])
   return <Context value={value}>{children}</Context>
 }
 
@@ -58,4 +58,18 @@ export const useChatData = <T,>(select: (chat: ChatApi) => T, deps: readonly unk
   const version = useSyncExternalStore(chat.subscribe, chat.version)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   return useMemo(() => select(chat), [chat, version, ...deps])
+}
+
+/** Like `useState`, for what someone fills in: it's still there after achat was closed. Null when there's
+ *  nothing, which is also how to forget it. `check` says whether what was kept still fits. */
+export const useKept = <T,>(part: string, place: string, check: (value: Partial<T>) => boolean): [T | null, (value: T | null) => void] => {
+  const {drafts} = useChat()
+  const [value, setValue] = useState(() => {
+    const kept = drafts.saved(part).get(place) as Partial<T> | undefined
+    return kept && check(kept) ? kept as T : null
+  })
+  return [value, useCallback((next: T | null) => {
+    setValue(next)
+    drafts.save(part, place, next)
+  }, [drafts, part, place])]
 }

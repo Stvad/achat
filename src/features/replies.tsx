@@ -1,6 +1,6 @@
 import {useEffect} from 'react'
 import {useChat, useJump} from '@/app/context'
-import {messageActionsFacet, messageExtrasFacet} from '@/app/extensionPoints'
+import {composerModesFacet, messageActionsFacet, messageExtrasFacet} from '@/app/extensionPoints'
 import type {Message, TrustIssue} from '@/chat/api'
 import './replies.css'
 
@@ -36,9 +36,11 @@ export const repliesFeature = [
   messageExtrasFacet.of({id: 'quoted-message', place: 'top', Component: QuotedMessage}),
   messageActionsFacet.of({
     id: 'reply', label: 'Reply', swipeIcon: '↩', applies: (message, chat) => chat.replies.canReply(message),
-    run: (message, {chat, compose}) => compose({
+    run: (message, {compose}) => compose({
+      id: 'reply', message,
       label: message.mine ? 'Replying to yourself' : `Replying to ${message.senderName}`, quote: message.caption ?? message.body,
-      replyTo: message, send: text => chat.sendText(message.roomId, {...text, replyTo: message}),
+      replyTo: message,
     }),
   }),
+  composerModesFacet.of({id: 'reply', send: (text, message, chat) => chat.sendText(message.roomId, {...text, replyTo: message})}),
 ]

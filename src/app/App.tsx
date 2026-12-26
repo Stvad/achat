@@ -1,4 +1,5 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
+import {closeDrafts, forgetDrafts, hasDrafts} from '@/chat/drafts'
 import {createEngineChat} from '@/chat/engineChat'
 import {finishErasing, isErasing, losesKeys, signOut, wipe} from '@/engine/device'
 import {startEngine, type Engine} from '@/engine/engine'
@@ -32,8 +33,9 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   useEffect(() => () => chat.dispose(), [chat])
   const runtime = useMemo(() => resolveAppRuntimeSync(features, {overrides: new Map()}), [])
   const askToSignOut = async () => {
-    const warning = await losesKeys(engine) ? ' Some keys may exist only here. Without them you can never read those messages again.' : ''
-    if (confirm(`Sign out and delete this device’s messages and keys?${warning}`)) onSignOut()
+    const [keys, unsent] = await Promise.all([losesKeys(engine), hasDrafts()])
+    const warnings = [keys && ' Some keys may exist only here. Without them you can never read those messages again.', unsent && ' What you started writing and haven’t sent is deleted too.']
+    if (confirm(`Sign out and delete this device’s messages and keys?${warnings.filter(Boolean).join('')}`)) onSignOut()
   }
   return (
     <AppProvider chat={chat} runtime={runtime}>
@@ -75,7 +77,7 @@ const Waiting = ({what}: {what: string}) => {
 }
 
 /** Forgets what features keep outside the engine's databases. */
-const outsideEngine = [forgetNotifications, forgetTranscriptions]
+const outsideEngine = [forgetNotifications, forgetTranscriptions, forgetDrafts]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 
 type Phase =
@@ -127,6 +129,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       if (!wanted && round === 0 && !(await isTabFree())) return show({kind: 'elsewhere'})
       mine = claim.current = await claimTab(tooLate => {
         show({kind: 'taken-over'})
+        if (tooLate) closeDrafts()
         return stop(tooLate)
       })
       if (stopped) return mine.release()
