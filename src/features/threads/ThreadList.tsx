@@ -5,12 +5,13 @@ import {threadHref} from '@/app/route'
 import type {Message, ThreadPage, ThreadSummary} from '@/chat/api'
 import {QuoteWarning} from '../replies'
 import {useAttempt} from '../useAttempt'
+import {LastReply, Participants} from './Preview'
+import {wordsOf} from './words'
 
 type Start = Message & {thread: ThreadSummary}
 
-const WORDS: Partial<Record<string, string>> = {deleted: 'A message that was deleted', undecryptable: 'A message that can’t be decrypted yet', unsupported: 'Something achat can’t show yet'}
-
-const ThreadRow = ({start: {roomId, eventId, senderName, kind, body, caption, trustIssue, thread}}: {start: Start}) => {
+const ThreadRow = ({start}: {start: Start}) => {
+  const {roomId, eventId, senderName, attachment, trustIssue, thread} = start
   const isNew = useChatData(chat => chat.threads.unread(roomId, eventId!) > 0, [roomId, eventId])
   const hasDraft = useThreadDrafts(roomId).has(eventId!)
   return (
@@ -18,8 +19,9 @@ const ThreadRow = ({start: {roomId, eventId, senderName, kind, body, caption, tr
       <a href={threadHref(roomId, eventId!)}>
         <span className="thread-sender">{senderName}{trustIssue && <QuoteWarning issue={trustIssue} />}</span>
         <time className="quiet">{formatWhen(thread.lastAt)}</time>
-        <span className="thread-about">{WORDS[kind] ?? (caption || body)}</span>
-        <span className="quiet">{thread.replies === 1 ? '1 reply' : `${thread.replies} replies`}{hasDraft && <b> · Draft</b>}</span>
+        <span className="thread-about">{wordsOf({...start, voice: attachment?.voice})}</span>
+        {thread.last && <LastReply last={thread.last} />}
+        <span className="quiet thread-count"><Participants people={thread.people} />{thread.replies === 1 ? '1 reply' : `${thread.replies} replies`}{hasDraft && <b> · Draft</b>}</span>
         {thread.failed ? <span className="error">Not sent</span> : isNew && <span className="badge">New</span>}
       </a>
     </li>

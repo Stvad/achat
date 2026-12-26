@@ -85,7 +85,7 @@ The engine reads each room's whole history in the background, for its search ind
 
 ### Threads
 
-As in Slack ([decision 13](decisions/0013-threads.md)): what's said in a thread shows only there. In the room, the message it's about says how many replies there are, when the last one came, and how many are new. A thread is a level of the address between the room and a panel (`threadHref`). It opens beside its room where there's space for both (`beside.ts`), and over it otherwise. The ways in are a feature (`src/features/threads`).
+As in Slack ([decision 13](decisions/0013-threads.md)): what's said in a thread shows only there. In the room, the message it's about says who wrote in it, how many replies there are, how many are new, and when the last one came, with its first words. A thread is a level of the address between the room and a panel (`threadHref`). It opens beside its room where there's space for both (`beside.ts`), and over it otherwise. The ways in are a feature (`src/features/threads`).
 
 Inside a thread, `useChat` gives a chat object that is limited to it (`chat.threads.in`, `src/chat/threads.ts`): for that room, `messages`, `history` and `reading` are about the thread, what's sent goes into it, and what isn't sent yet is kept apart from the room's (`drafts`). So the timeline, the text box, panels and whatever features put beside them are the ones from the room. A new way to send something has to be added to that object, or it would go to the room. A panel about a message needs the message's `threadId` in its address (`panelHref`). `useWholeChat` always gives the usual one, for what exists once for each sign-in, such as the voice player.
 

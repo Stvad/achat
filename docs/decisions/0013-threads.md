@@ -2,7 +2,7 @@
 
 > **Status:** decided 2026-12-26 by the owner, who wants them to feel like Slack. Nested threads: maybe later. What Slack does is from knowing it, not checked again.
 
-What's said in a thread shows only in the thread. That tidies the room, and makes it possible to miss a reply. So this is where each case goes:
+What's said in a thread shows only in the thread, apart from the start of its last message, under the one it's about, with the pictures of who wrote there. That tidies the room, and makes it possible to miss a reply. So this is where each case goes:
 
 | Case | What achat does | Slack |
 |---|---|---|
@@ -20,4 +20,4 @@ What's said in a thread shows only in the thread. That tidies the room, and make
 
 **Rejected:** showing replies in the room too, marked. That was the first version. Nobody could miss a reply, but every thread filled the room as if it weren't one.
 
-**Left out:** "also send to the room" (Matrix has no such thing, so it would be two messages), one list for the threads of all rooms, following or muting a single thread, and pictures of who answered.
+**Left out:** "also send to the room" (Matrix has no such thing, so it would be two messages), one list for the threads of all rooms, and following or muting a single thread.
