@@ -53,8 +53,8 @@ it('sends a place, also as an answer in a thread', async () => {
   const {engine} = fakeEngine({messages: {sendLocation}})
   const places = createPlaces({engine, item: () => item('q', {thread_root: '$root'})} as unknown as ChatCore)
   const place = {latitude: 1, longitude: 2, accuracy: null}
-  await places.send('!r:x', place)
+  await places.send('!r:x', {place})
   expect(sendLocation).toHaveBeenLastCalledWith({room_id: '!r:x', geo_uri: 'geo:1.00000,2.00000', body: expect.stringContaining('geo:1.00000,2.00000')})
-  await places.send('!r:x', place, {eventId: '$q', inThread: true, mine: false, senderId: '@b:x'} as Message)
+  await places.send('!r:x', {place, replyTo: {eventId: '$q', inThread: true, mine: false, senderId: '@b:x'} as Message})
   expect(sendLocation).toHaveBeenLastCalledWith(expect.objectContaining({in_reply_to: '$q', thread_root: '$root'}))
 })

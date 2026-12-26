@@ -24,7 +24,7 @@ export interface Places {
   /** Null for a message that isn't about a place. */
   of(message: Message): SharedPlace | null
   /** Resolves once it's in line to be sent. */
-  send(roomId: string, place: Place, replyTo?: Message): Promise<void>
+  send(roomId: string, outgoing: {place: Place; replyTo?: Message}): Promise<void>
 }
 
 /** About a metre. More digits would only claim more than any phone knows. */
@@ -71,7 +71,7 @@ export const toSharedPlace = (content: TimelineItemContentView, now = Date.now()
 
 export const createPlaces = (core: ChatCore): Places => ({
   of: ({content}) => toSharedPlace(content as TimelineItemContentView),
-  send: async (roomId, place, replyTo) => {
+  send: async (roomId, {place, replyTo}) => {
     const uri = toGeoUri(place)
     const {in_reply_to, thread_root} = answerTo(core, replyTo)
     // For apps that can't show a location.

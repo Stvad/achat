@@ -95,7 +95,7 @@ it('sends the best place it knows, and stops asking the device', async () => {
   await failed(3)
   expect(page.textContent).toContain('within 12 m')
   await press('Send location')
-  expect(send).toHaveBeenCalledExactlyOnceWith('!r:x', BRIDGE, undefined)
+  expect(send).toHaveBeenCalledExactlyOnceWith('!r:x', {place: BRIDGE, replyTo: undefined})
   expect(page.querySelector('dialog')).toBeNull()
   expect(geolocation.clearWatch).toHaveBeenCalledWith(7)
 })
@@ -137,7 +137,7 @@ it('answers a message with a place, and is done answering then', async () => {
   await press('Send your location')
   await found(BRIDGE)
   await press('Send location')
-  expect(send).toHaveBeenCalledWith('!r:x', BRIDGE, question)
+  expect(send).toHaveBeenCalledWith('!r:x', {place: BRIDGE, replyTo: question})
   expect(page.querySelector('output')!.textContent).toBe('')
 })
 

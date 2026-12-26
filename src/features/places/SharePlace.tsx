@@ -23,7 +23,7 @@ const Whereabouts = ({roomId, close}: {roomId: string; close: () => void}) => {
       <div className="share-place-actions">
         <button className="chip" disabled={busy} onClick={close}>Cancel</button>
         <button className="primary" disabled={!place || busy} onClick={() => void attempt(async () => {
-          await chat.places.send(roomId, place!, replyTo)
+          await chat.places.send(roomId, {place: place!, replyTo})
           answered()
           close()
         })}>{busy ? 'Sending…' : 'Send location'}</button>
