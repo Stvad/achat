@@ -2,7 +2,7 @@
 // folder that is deleted on stop. Installed once into .local/ with uv.
 import {execFileSync, spawn} from 'node:child_process'
 import {randomBytes} from 'node:crypto'
-import {existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:net'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -65,12 +65,14 @@ const install = () => {
   }
 }
 
+const DATABASE = 'homeserver.db'
+const MEDIA = 'media'
 const unlimited = {per_second: 1000, burst_count: 1000}
 const settings = port => ({
   server_name: 'localhost',
   listeners: [{port, type: 'http', bind_addresses: ['127.0.0.1'], resources: [{names: ['client', 'media']}]}],
-  database: {name: 'sqlite3', args: {database: 'homeserver.db'}},
-  media_store_path: 'media',
+  database: {name: 'sqlite3', args: {database: DATABASE}},
+  media_store_path: MEDIA,
   signing_key: `ed25519 a_test ${randomBytes(32).toString('base64').replace('=', '')}`,
   log_config: 'log.yaml',
   macaroon_secret_key: 'test',
@@ -113,27 +115,38 @@ ${code}`, ...args], {cwd: dir, stdio: 'pipe'})
   return child
 }
 
-/** `more` is added to its settings. */
-export const startHomeserver = async (more = {}) => {
+const CONFIG = 'homeserver.yaml'
+
+/** `more` is added to its settings. `from` is a folder that `save` made: it begins with a copy of what's in there. */
+export const startHomeserver = async (more = {}, {from} = {}) => {
   install()
   const dir = mkdtempSync(join(tmpdir(), 'achat-synapse-'))
   const port = await freePort()
+  if (from) cpSync(from, dir, {recursive: true})
+  const before = from && {signing_key: JSON.parse(readFileSync(join(from, CONFIG), 'utf8')).signing_key}
   // JSON is YAML too.
-  writeFileSync(join(dir, 'homeserver.yaml'), JSON.stringify({...settings(port), ...more}))
+  writeFileSync(join(dir, CONFIG), JSON.stringify({...settings(port), ...before, ...more}))
   writeFileSync(join(dir, 'log.yaml'), JSON.stringify(LOG))
-  const server = runInFolder(join(process.cwd(), VENV, 'bin/python'), dir, 'from synapse.app.homeserver import main; main()', ['--config-path', 'homeserver.yaml'])
+  const server = runInFolder(join(process.cwd(), VENV, 'bin/python'), dir, 'from synapse.app.homeserver import main; main()', ['--config-path', CONFIG])
   let log = ''
   server.stdout.on('data', chunk => (log += chunk))
   server.stderr.on('data', chunk => (log += chunk))
   const url = `http://localhost:${port}`
   const stop = () => server.stdin.end()
+  /** Copies all it has into `folder`, while it goes on. */
+  const save = folder => {
+    mkdirSync(folder, {recursive: true})
+    execFileSync(join(VENV, 'bin/python'), ['-c', 'import sqlite3, sys; sqlite3.connect(sys.argv[1]).backup(sqlite3.connect(sys.argv[2]))', join(dir, DATABASE), join(folder, DATABASE)])
+    if (existsSync(join(dir, MEDIA))) cpSync(join(dir, MEDIA), join(folder, MEDIA), {recursive: true})
+    cpSync(join(dir, CONFIG), join(folder, CONFIG))
+  }
   // A new Synapse first fills its own tables. Until then it answers a sync with an error once an
   // invitation was declined, and its user directory finds nobody.
   const isReady = () => log.includes('No more background updates to do') && fetch(`${url}/_matrix/client/versions`, {signal: AbortSignal.timeout(5000)}).then(r => r.ok, () => false)
   let ended = false
   server.once('exit', () => { ended = true })
   for (const deadline = Date.now() + 60_000; Date.now() < deadline && !ended;) {
-    if (await isReady()) return {url, stop}
+    if (await isReady()) return {url, stop, save}
     await new Promise(resolve => setTimeout(resolve, 100))
   }
   stop()
