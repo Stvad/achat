@@ -275,10 +275,11 @@ it('ends with the last of several quick choices', async () => {
     server.content = content
     return null
   })
-  const choices = [true, false, true, false].map(keep => location.keep('!a', keep))
+  const first = location.keep('!a', true)
   await vi.waitFor(() => expect(state.setAccountData).toHaveBeenCalled())
+  const others = [false, true, false].map(keep => location.keep('!a', keep))
   answerFirst()
-  await Promise.all(choices)
+  await Promise.all([first, ...others])
   expect(server.content).toEqual({keep: false})
   expect(state.setAccountData, 'those in between would only come back later').toHaveBeenCalledTimes(2)
 })
