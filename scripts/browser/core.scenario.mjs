@@ -79,10 +79,16 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.getByRole('link', {name: /Secret plans/}).click()
   await page.getByRole('listitem').getByText('written before achat existed').waitFor()
   step('the recovery key unlocks them')
+  assert.equal((await oldVersionLeft()).length, 3, 'nothing may be erased without asking')
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await shot('old-version')
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', {name: 'Delete the old copy'}).click()
   await until('the old version’s data to go', async () => (await oldVersionLeft()).length === 0)
+  await page.getByRole('link', {name: /Secret plans/}).click()
   const whoami = await fetch(`${homeserver}/_matrix/client/v3/account/whoami`, {headers: {Authorization: `Bearer ${old.access_token}`}})
   assert.equal(whoami.status, 401, 'the old session must end')
-  step('then the old version’s login, messages and keys are gone')
+  step('the old version’s login, messages and keys go once you say so')
 
   const restored = page.getByRole('listitem').filter({hasText: 'written before achat existed'})
   const sign = restored.getByRole('button', {name: /^Restored from backup/})
@@ -126,6 +132,26 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   const sent = await until('Bob to get the file', () => bob.getRoom(roomId).getLiveTimeline().getEvents()
     .find(e => e.getContent().msgtype === 'm.image'))
   assert.ok(sent.getContent().file?.key && !sent.getContent().url, 'the file must be encrypted')
+  // From Bob, because our own file can come from this device's cache. Encrypted by hand as in
+  // https://spec.matrix.org/latest/client-server-api/#sending-encrypted-attachments
+  const secret = await crypto.subtle.generateKey({name: 'AES-CTR', length: 256}, true, ['encrypt', 'decrypt'])
+  const iv = new Uint8Array(16)
+  const encrypted = await crypto.subtle.encrypt({name: 'AES-CTR', counter: iv, length: 64}, secret, Buffer.from('<script>alert(1)</script>'))
+  const base64 = bytes => Buffer.from(bytes).toString('base64').replace(/=+$/, '')
+  const {content_uri: url} = await bob.uploadContent(new Blob([encrypted]), {type: 'application/octet-stream'})
+  const file = {v: 'v2', url, key: await crypto.subtle.exportKey('jwk', secret), iv: base64(iv), hashes: {sha256: base64(await crypto.subtle.digest('SHA-256', encrypted))}}
+  await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.file', body: 'page.html', filename: 'page.html', file, info: {mimetype: 'text/html'}})
+  await page.evaluate(() => {
+    const real = URL.createObjectURL
+    URL.createObjectURL = blob => {
+      window.lastBlob = blob
+      return real.call(URL, blob)
+    }
+  })
+  await page.getByRole('button', {name: 'Save page.html'}).click()
+  await until('the file to arrive', () => page.evaluate(() => !!window.lastBlob))
+  assert.deepEqual(await page.evaluate(async () => [window.lastBlob.type, await window.lastBlob.text()]),
+    ['application/octet-stream', '<script>alert(1)</script>'], 'a sender must not choose a type that can run script')
   step('files are sent encrypted, and decrypt')
 
   await page.getByLabel('Attach a file').setInputFiles({name: 'note.wav', mimeType: 'audio/wav', buffer: secondOfSilence()})
@@ -272,10 +298,37 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   step('signing out leaves no keys or messages behind')
 
   await signIn()
-  assert.equal((await post(`${homeserver}/_matrix/client/v3/logout`, gate.token)).status, 200)
-  await page.getByText('this device was signed out').waitFor()
-  assert.notDeepEqual(await databases(), [], 'nothing may be erased without asking')
-  await page.getByRole('button', {name: 'Erase messages'}).click()
+  await page.getByRole('link', {name: /Secret plans/}).click()
+  await bob.sendTextMessage(roomId, 'read before the forced sign-out')
+  await page.getByRole('listitem').getByText('read before the forced sign-out').waitFor()
+  const accountStores = async () => (await databases()).filter(name => name.startsWith('achat-account'))
+  const forceSignOut = async () => {
+    await page.getByRole('link', {name: 'Back to rooms'}).click()
+    const stores = await accountStores()
+    assert.notDeepEqual(stores, [])
+    assert.equal((await post(`${homeserver}/_matrix/client/v3/logout`, gate.token)).status, 200)
+    await page.getByText('this device was signed out').waitFor()
+    assert.deepEqual(await accountStores(), stores, 'nothing may be erased without asking')
+  }
+  await forceSignOut()
+  await page.reload()
+  await page.getByText('Your messages and keys are still here').waitFor()
+  await shot('forced-sign-out')
+  await page.getByRole('button', {name: 'Sign in again'}).click()
   await signIn()
-  step('a forced sign-out asks before erasing, then lets you back in')
+  await page.getByRole('link', {name: /Secret plans/}).click()
+  await page.getByRole('listitem').getByText('read before the forced sign-out').waitFor()
+  step('after a forced sign-out, signing in again keeps your messages and keys')
+
+  await forceSignOut()
+  page.once('dialog', dialog => dialog.dismiss())
+  await page.getByRole('button', {name: 'Erase them instead'}).click()
+  assert.notDeepEqual(await accountStores(), [], 'nothing may be erased without asking')
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', {name: 'Erase them instead'}).click()
+  await signIn()
+  await page.goto(`${app}/#state=stale&code=abc`)
+  await page.reload()
+  await page.getByRole('link', {name: /Secret plans/}).waitFor()
+  step('erasing asks first, and an old sign-in link doesn’t get in the way')
 }

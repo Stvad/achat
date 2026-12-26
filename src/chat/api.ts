@@ -36,9 +36,13 @@ export interface Message {
   senderName: string
   mine: boolean
   sentAt: number
-  /** Matrix msgtype (`m.text`, `m.image`, `m.audio`…), `m.sticker`, `gallery` or `undecryptable`. */
+  /** Matrix msgtype (`m.text`, `m.image`, `m.audio`…), `m.sticker`, `gallery`, `undecryptable`, or
+   *  `unsupported` for something achat can't show, with the engine's name for it as the body. */
   kind: string
+  /** The text, or a file's name. */
   body: string
+  /** What the sender wrote with a file. */
+  caption: string | null
   edited: boolean
   reactions: readonly Reaction[]
   /** `waiting`: a try failed, for example offline, and it will be tried again. `failed`: it won't. */

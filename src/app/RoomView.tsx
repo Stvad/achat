@@ -1,42 +1,35 @@
-import {Component, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject} from 'react'
+import {memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject} from 'react'
 import type {Message} from '@/chat/api'
+import {Boundary, Contributions} from './Boundary'
 import {useChat, useChatData, useComposers, useDraft, useFacet} from './context'
 import {formatDay, formatTime} from './dates'
 import {
-  composerActionsFacet, messageActionsFacet, messageExtrasFacet, messageRenderersFacet, panelsFacet, pickRenderer, roomActionsFacet, type MessageExtra,
+  composerActionsFacet, messageActionsFacet, messageExtrasFacet, messageRenderersFacet, panelsFacet, pickActions, pickRenderer, roomActionsFacet,
+  type MessageExtra,
 } from './extensionPoints'
 import {MessageMenu, useHold} from './MessageMenu'
 import {roomHref} from './route'
 import {TrustNote} from './TrustNote'
 
-/** One broken renderer must not take the conversation down with it. */
-class RenderBoundary extends Component<{fallback: ReactNode; children: ReactNode}, {failed: boolean}> {
-  state = {failed: false}
-  static getDerivedStateFromError = () => ({failed: true})
-  render = () => (this.state.failed ? this.props.fallback : this.props.children)
-}
-
 const Extras = ({message, place}: {message: Message; place: MessageExtra['place']}) =>
-  useFacet(messageExtrasFacet).filter(extra => extra.place === place).map(({id, Component}) => (
-    <RenderBoundary key={id} fallback={null}><Component message={message} /></RenderBoundary>
-  ))
+  <Contributions items={useFacet(messageExtrasFacet).filter(extra => extra.place === place)} props={{message}} />
 
 const STATUS: Partial<Record<Message['status'], string>> = {sending: 'Sending…', waiting: 'Not sent yet. Trying again…', failed: 'Not sent'}
 
 const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup: boolean}) => {
   const chat = useChat()
   const renderer = pickRenderer(useFacet(messageRenderersFacet), message)
-  const actions = useFacet(messageActionsFacet).filter(action => action.applies?.(message, chat) ?? true)
+  const actions = pickActions(useFacet(messageActionsFacet), message, chat)
   const [menu, setMenu] = useState(false)
-  const hold = useHold(() => actions.length > 0 && setMenu(true))
+  const hold = useHold(actions.length > 0 ? () => setMenu(true) : null)
   return (
     <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}`} data-status={message.status}>
       {startsGroup && !message.mine && <span className="sender">{message.senderName}</span>}
-      <div className="bubble" {...hold}>
+      <div className="bubble" data-menu={actions.length > 0 || undefined} {...hold}>
         <Extras message={message} place="top" />
-        <RenderBoundary key={renderer?.id} fallback={<p className="text">{message.body}</p>}>
+        <Boundary key={renderer?.id} fallback={<p className="text">{message.body}</p>}>
           {renderer && <renderer.Component message={message} />}
-        </RenderBoundary>
+        </Boundary>
         <Extras message={message} place="bottom" />
         {message.trustIssue && <TrustNote issue={message.trustIssue} />}
         <span className="meta">
@@ -91,7 +84,7 @@ const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, content: un
   return {atBottom, onScroll: remember}
 }
 
-const Timeline = ({roomId}: {roomId: string}) => {
+const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) => {
   const chat = useChat()
   const messages = useChatData(c => c.messages(roomId), [roomId])
   const scroller = useRef<HTMLDivElement>(null)
@@ -133,11 +126,11 @@ const Timeline = ({roomId}: {roomId: string}) => {
 
   const lastId = messages.at(-1)?.id
   useEffect(() => {
-    const read = () => document.visibilityState === 'visible' && atBottom.current && void chat.markRead(roomId).catch(() => {})
+    const read = () => !covered && document.visibilityState === 'visible' && atBottom.current && void chat.markRead(roomId).catch(() => {})
     read()
     document.addEventListener('visibilitychange', read)
     return () => document.removeEventListener('visibilitychange', read)
-  }, [chat, roomId, lastId, atBottom])
+  }, [chat, roomId, lastId, atBottom, covered])
 
   return (
     <div className="timeline" ref={scroller} onScroll={onScroll}>
@@ -181,15 +174,14 @@ const Composer = ({roomId}: {roomId: string}) => {
     const sent = mode ? mode.send({body}) : chat.sendText(roomId, {body})
     sent.catch(() => {
       setError('That didn’t send. Your text is back in the box.')
-      if (composers.read(roomId).text) return
-      if (mode) composers.start(roomId, {...mode, text: body})
-      else composers.setText(roomId, body)
+      composers.restore(roomId, body, mode)
     })
   }
   const onKeyDown = (event: KeyboardEvent) => {
-    // On phones Enter makes a new line, as in every other phone chat app.
+    if (event.nativeEvent.isComposing) return
     if (event.key === 'Escape' && mode) return composers.finish(roomId)
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || touch.matches) return
+    // On phones Enter makes a new line, as in every other phone chat app.
+    if (event.key !== 'Enter' || event.shiftKey || touch.matches) return
     event.preventDefault()
     send()
   }
@@ -197,31 +189,49 @@ const Composer = ({roomId}: {roomId: string}) => {
     <footer className="composer">
       {error && <p className="error" role="alert">{error}</p>}
       {mode && <p className="mode"><span>{mode.label}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
-      {actions.map(({id, Component}) => <Component key={id} roomId={roomId} />)}
+      <Contributions items={actions} props={{roomId}} />
       <textarea ref={box} rows={1} value={text} onChange={e => composers.setText(roomId, e.target.value)} onKeyDown={onKeyDown} placeholder="Message" aria-label="Message" enterKeyHint={touch.matches ? 'enter' : 'send'} />
       <button className="primary" onClick={send} disabled={!text.trim()}>Send</button>
     </footer>
   )
 }
 
-const PanelView = ({roomId, panel, argument}: {roomId: string; panel: string; argument: string | null}) => {
+const PanelView = ({roomId, panel, argument, onBack}: {roomId: string; panel: string; argument: string | null; onBack: () => void}) => {
   const found = useFacet(panelsFacet).find(({id}) => id === panel)
   return (
     <section className="panel" aria-label={found?.title}>
       <header className="bar">
-        <a href={roomHref(roomId)} className="icon-button back" aria-label="Back to the conversation">‹</a>
+        <button className="icon-button back" aria-label="Back to the conversation" onClick={onBack}>‹</button>
         <h2>{found?.title ?? 'Nothing here'}</h2>
       </header>
-      <RenderBoundary key={`${panel}/${argument}`} fallback={<p className="error pad">This didn’t work. Go back and try again.</p>}>
+      <Boundary key={`${panel}/${argument}`} fallback={<p className="error pad">This didn’t work. Go back and try again.</p>}>
         {found && <found.Component roomId={roomId} argument={argument} />}
-      </RenderBoundary>
+      </Boundary>
     </section>
+  )
+}
+
+const Invitation = ({roomId}: {roomId: string}) => {
+  const chat = useChat()
+  const [error, setError] = useState('')
+  return (
+    <div className="gate">
+      <p>You’re invited to this room.</p>
+      <button className="primary" onClick={() => void chat.join(roomId).catch((e: Error) => setError(e.message))}>Join</button>
+      {error && <p className="error" role="alert">{error}</p>}
+    </div>
   )
 }
 
 export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: string | null; argument: string | null}) => {
   const roomActions = useFacet(roomActionsFacet)
   const room = useChatData(c => c.room(roomId), [roomId])
+  /** Whether the entry before this one in the history is the room itself. */
+  const [cameFromRoom, setCameFromRoom] = useState(!panel)
+  useEffect(() => {
+    if (!panel) setCameFromRoom(true)
+  }, [panel])
+  const closePanel = () => (cameFromRoom ? history.back() : location.replace(roomHref(roomId)))
   if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href="#/">All rooms</a></p>
   return (
     <>
@@ -229,11 +239,10 @@ export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: stri
         <a href="#/" className="icon-button back" aria-label="Back to rooms">‹</a>
         <h2>{room.name}</h2>
         <span className="quiet">{room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
-        {roomActions.map(({id, Component}) => <Component key={id} roomId={roomId} />)}
+        <Contributions items={roomActions} props={{roomId}} />
       </header>
-      <Timeline roomId={roomId} />
-      {!room.invited && <Composer roomId={roomId} />}
-      {panel && <PanelView roomId={roomId} panel={panel} argument={argument} />}
+      {room.invited ? <Invitation roomId={roomId} /> : <><Timeline roomId={roomId} covered={!!panel} /><Composer roomId={roomId} /></>}
+      {panel && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={closePanel} />}
     </>
   )
 }

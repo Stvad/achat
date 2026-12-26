@@ -6,19 +6,24 @@ import type {MessageAction} from './extensionPoints'
 const HOLD_MS = 450
 const MOVED_PX = 10
 
+/** Things that have a use of their own for being pressed. */
+const CONTROLS = 'a, button, input, audio, video'
+
 /** Props for an element that opens something when held, or right-clicked with a mouse. iPhones
- *  send no `contextmenu` for a long press, hence the timer. */
-export const useHold = (onHold: () => void) => {
+ *  send no `contextmenu` for a long press, hence the timer. With null, the browser's own menu
+ *  opens as usual. */
+export const useHold = (onHold: (() => void) | null) => {
   const press = useRef<{timer: ReturnType<typeof setTimeout>; x: number; y: number} | null>(null)
   const cancel = () => {
     clearTimeout(press.current?.timer)
     press.current = null
   }
   useEffect(() => cancel, [])
+  if (!onHold) return {}
   return {
     onPointerDown: (event: PointerEvent) => {
       cancel()
-      if (event.pointerType === 'mouse') return
+      if (event.pointerType === 'mouse' || (event.target as Element).closest(CONTROLS)) return
       press.current = {x: event.clientX, y: event.clientY, timer: setTimeout(onHold, HOLD_MS)}
     },
     onPointerMove: ({clientX, clientY}: PointerEvent) => {
@@ -27,8 +32,8 @@ export const useHold = (onHold: () => void) => {
     onPointerUp: cancel,
     onPointerCancel: cancel,
     onContextMenu: (event: {preventDefault(): void; target: EventTarget}) => {
-      // The browser's own menu is more use on a link or on selected text.
-      if ((event.target as Element).closest('a') || getSelection()?.toString()) return
+      // The browser's own menu is more use there, or on selected text.
+      if ((event.target as Element).closest(CONTROLS) || getSelection()?.toString()) return
       event.preventDefault()
       onHold()
     },
@@ -40,19 +45,26 @@ export const MessageMenu = ({message, actions, onClose}: {message: Message; acti
   const composers = useComposers()
   const dialog = useRef<HTMLDialogElement>(null)
   const [error, setError] = useState('')
+  /** Whether the press began on the backdrop. Lifting the finger that opened the menu ends there too. */
+  const pressed = useRef(false)
   useEffect(() => dialog.current?.showModal(), [])
 
   const run = async (action: MessageAction) => {
     setError('')
     try {
-      await action.run(message, {chat, compose: mode => composers.start(message.roomId, mode)})
+      await action.run(message, {chat, compose: mode => {
+        dialog.current?.close() // first, because the text box can't take the focus while it's open
+        composers.start(message.roomId, mode)
+      }})
       dialog.current?.close()
     } catch (e) {
       setError((e as Error).message)
     }
   }
   return (
-    <dialog className="sheet" ref={dialog} onClose={onClose} aria-label="Message options" onClick={e => e.target === e.currentTarget && e.currentTarget.close()}>
+    <dialog className="sheet" ref={dialog} onClose={onClose} aria-label="Message options"
+      onPointerDown={e => { pressed.current = e.target === e.currentTarget }}
+      onClick={e => pressed.current && e.target === e.currentTarget && e.currentTarget.close()}>
       <ul>
         {actions.map(action => (
           <li key={action.id}><button className={action.destructive ? 'destructive' : undefined} onClick={() => void run(action)}>{action.label}</button></li>

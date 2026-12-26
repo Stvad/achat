@@ -4,7 +4,7 @@ import {useMemo, useSyncExternalStore} from 'react'
 // room id is ever sent to the host serving the app.
 const PREFIX = '#/room/'
 export const roomHref = (roomId: string) => PREFIX + encodeURIComponent(roomId)
-/** Opens a panel (`panelsFacet`) over a room. `argument` is up to the panel, such as a message id. */
+/** Opens a panel (`panelsFacet`) over a room. `argument` is up to the panel, such as a message's `eventId`. */
 export const panelHref = (roomId: string, panel: string, argument?: string) =>
   [roomHref(roomId), panel, ...(argument === undefined ? [] : [argument])].map((part, i) => (i ? encodeURIComponent(part) : part)).join('/')
 

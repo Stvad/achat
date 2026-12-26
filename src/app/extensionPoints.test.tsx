@@ -1,12 +1,12 @@
 import {describe, expect, it} from 'vitest'
-import type {Message} from '@/chat/api'
+import type {ChatApi, Message} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {features} from '@/features'
-import {messageRenderersFacet, pickRenderer} from './extensionPoints'
+import {messageActionsFacet, messageRenderersFacet, pickActions, pickRenderer} from './extensionPoints'
 
 const message = (over: Partial<Message>): Message => ({
   id: '1', eventId: '$1', roomId: '!a:x', senderId: '@b:x', senderName: 'b', mine: false, sentAt: 0, kind: 'm.text', body: '', edited: false,
-  reactions: [], status: 'sent', trustIssue: null, content: {}, ...over,
+  caption: null, reactions: [], status: 'sent', trustIssue: null, content: {}, ...over,
 })
 const rendererFor = (m: Message, extra: Parameters<typeof resolveFacetRuntimeSync>[0] = []) =>
   pickRenderer(resolveFacetRuntimeSync([features, extra]).read(messageRenderersFacet), m)?.id
@@ -26,4 +26,17 @@ describe('message renderers', () => {
     expect(rendererFor(message({roomId: '!special:x', kind: 'm.audio'}), custom)).toBe('audio')
     expect(rendererFor(message({}), custom)).toBe('text')
   })
+})
+
+it('leaves out a contribution that can’t judge a message, instead of failing', () => {
+  const broken = () => { throw new Error('unexpected content') }
+  const runtime = resolveFacetRuntimeSync([features,
+    messageRenderersFacet.of({id: 'broken', matches: broken, Component: () => null}),
+    messageActionsFacet.of({id: 'broken', label: 'Broken', applies: broken, run: () => {}}),
+    messageActionsFacet.of({id: 'fine', label: 'Fine', run: () => {}}),
+  ])
+  const theirs = message({kind: 'm.image'})
+  expect(pickRenderer(runtime.read(messageRenderersFacet), theirs)?.id).toBe('image')
+  const chat = {changes: {canEdit: () => false, canDelete: () => false}} as unknown as ChatApi
+  expect(pickActions(runtime.read(messageActionsFacet), theirs, chat).map(({id}) => id)).toEqual(['fine'])
 })

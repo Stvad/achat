@@ -72,5 +72,18 @@ export interface SidePanelItem {
 }
 export const sidePanelItemsFacet = listFacet<SidePanelItem>('side-panel-items')
 
+/** Messages are written by others, so a feature can meet content it didn't expect. */
+const judge = (check: () => boolean): boolean => {
+  try {
+    return check()
+  } catch (error) {
+    console.warn('A feature couldn’t judge a message', error)
+    return false
+  }
+}
+
 export const pickRenderer = (renderers: readonly MessageRenderer[], message: Message): MessageRenderer | undefined =>
-  renderers.findLast(renderer => renderer.matches(message))
+  renderers.findLast(renderer => judge(() => renderer.matches(message)))
+
+export const pickActions = (actions: readonly MessageAction[], message: Message, chat: ChatApi): readonly MessageAction[] =>
+  actions.filter(action => judge(() => action.applies?.(message, chat) ?? true))

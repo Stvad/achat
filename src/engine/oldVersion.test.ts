@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {eraseOldVersion, retireOldVersion} from './oldVersion'
+import {eraseOldVersion, hasOldVersion, retireOldVersion} from './oldVersion'
 
 const ME = '@me:example.org'
 const session = {homeserverUrl: 'https://hs.example', userId: ME, deviceId: 'OLD', accessToken: 'access', refreshToken: 'refresh', oauthClientId: 'client'}
@@ -85,6 +85,15 @@ describe('retiring what the matrix-js-sdk version left', () => {
     expect(databases).toHaveLength(3)
     expect(requests).toEqual([])
     expect(localStorage.getItem('achat.session')).not.toBeNull()
+  })
+
+  it('knows whether this account left anything', async () => {
+    expect(await hasOldVersion(ME)).toBe(true)
+    expect(await hasOldVersion('@someone-else:example.org')).toBe(false)
+    databases = ['achat-session']
+    expect(await hasOldVersion(ME)).toBe(false)
+    save(session)
+    expect(await hasOldVersion(ME)).toBe(true)
   })
 
   it('makes no request when there is nothing to retire', async () => {

@@ -1,17 +1,17 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {useEffect, useMemo, useRef, useState} from 'react'
 import {createEngineChat} from '@/chat/engineChat'
-import {signOut, wipe} from '@/engine/device'
+import {losesKeys, signOut, wipe} from '@/engine/device'
 import {startEngine, type Engine} from '@/engine/engine'
 import type {SessionInfo} from '@/engine/generated/protocol'
 import {completeOAuth, type OAuthCallback} from '@/engine/oauth'
-import {retireOldVersion} from '@/engine/oldVersion'
-import {watchEncryptionStatus} from '@/engine/recovery'
 import {claimTab, isTabFree} from '@/engine/soleTab'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
 import {forgetNotifications} from '@/features/messagePush'
+import {Boundary, Contributions} from './Boundary'
 import {AppProvider, useChatData} from './context'
 import {noticesFacet, sidePanelItemsFacet} from './extensionPoints'
+import {OldVersionBanner} from './OldVersionBanner'
 import {RecoveryBanner} from './RecoveryBanner'
 import {RoomList} from './RoomList'
 import {RoomView} from './RoomView'
@@ -27,25 +27,27 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const updateReady = useUpdateReady()
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
   useEffect(() => () => chat.dispose(), [chat])
-  useEffect(() => watchEncryptionStatus(engine, status => {
-    if (status === 'ready') retireOldVersion(session.user_id).catch(e => console.warn('The old version’s data stays for now', e))
-  }), [engine, session])
   const runtime = useMemo(() => resolveAppRuntimeSync(features, {overrides: new Map()}), [])
+  const askToSignOut = async () => {
+    const warning = await losesKeys(engine) ? ' Some keys may exist only here. Without them you can never read those messages again.' : ''
+    if (confirm(`Sign out and delete this device’s messages and keys?${warning}`)) onSignOut()
+  }
   return (
     <AppProvider chat={chat} runtime={runtime}>
       <div className="shell" data-view={selected ? 'room' : 'list'}>
         <nav>
           <header className="bar"><h1>achat</h1>
-            <button className="chip" onClick={() => confirm('Sign out and delete this device’s messages and keys?') && onSignOut()}>Sign out</button>
+            <button className="chip" onClick={() => void askToSignOut()}>Sign out</button>
           </header>
           {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
           <RecoveryBanner engine={engine} />
-          {runtime.read(noticesFacet).map(({id, Component}) => <Component key={id} />)}
+          <OldVersionBanner engine={engine} userId={session.user_id} />
+          <Contributions items={runtime.read(noticesFacet)} props={{}} />
           <Rooms selected={selected} />
-          {runtime.read(sidePanelItemsFacet).map(({id, Component}) => <Component key={id} />)}
+          <Contributions items={runtime.read(sidePanelItemsFacet)} props={{}} />
           <small className="quiet pad">{session.user_id} · {__APP_VERSION__}</small>
         </nav>
-        <main>{selected ? <RoomView key={selected} roomId={selected} panel={panel} argument={argument} /> : <p className="quiet pad">Pick a room.</p>}</main>
+        <main>{selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href="#/">All rooms</a></p>}><RoomView roomId={selected} panel={panel} argument={argument} /></Boundary> : <p className="quiet pad">Pick a room.</p>}</main>
       </div>
     </AppProvider>
   )
@@ -55,8 +57,20 @@ type Phase =
   | {kind: 'elsewhere' | 'starting' | 'taken-over'}
   | {kind: 'signed-out'; engine: Engine; error?: string}
   | {kind: 'running'; engine: Engine; session: SessionInfo}
-  | {kind: 'rejected'; engine: Engine}
+  | {kind: 'rejected'; engine: Engine; userId: string}
   | {kind: 'failed'; message: string}
+
+/** Where a started engine leaves the person: in their account, or at a way into one. */
+const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
+  const session = await engine.rpc.session.restore()
+  if (session) {
+    void navigator.storage?.persist?.() // ask the browser not to evict the encryption keys
+    return {kind: 'running', engine, session}
+  }
+  // After a forced sign-out the engine keeps the account's messages and keys.
+  const ended = (await engine.rpc.session.listAccounts()).find(account => account.needs_reauth)
+  return ended && !error ? {kind: 'rejected', engine, userId: ended.user_id} : {kind: 'signed-out', engine, error}
+}
 
 export const App = ({callback}: {callback: OAuthCallback | null}) => {
   const [phase, setPhase] = useState<Phase>({kind: 'starting'})
@@ -68,53 +82,44 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   /** Resolves once this tab's previous engine has let go of everything. */
   const previousEnded = useRef(Promise.resolve())
 
-  const showSession = useCallback(async (engine: Engine) => {
-    const session = await engine.rpc.session.restore()
-    if (!session) return setPhase({kind: 'signed-out', engine})
-    void navigator.storage?.persist?.() // ask the browser not to evict the encryption keys
-    setPhase(session.needs_reauth ? {kind: 'rejected', engine} : {kind: 'running', engine, session})
-  }, [])
 
   useEffect(() => {
     let engine: Engine | null = null
     let release: (() => void) | null = null
     let stopped = false
+    const show = (next: Phase) => {
+      if (!stopped) setPhase(next)
+    }
     const stop = () => {
       stopped = true
       // Only once the engine has finished writing may another one start, here or in another tab.
-      previousEnded.current = (engine?.stop() ?? Promise.resolve()).then(() => release?.())
+      return previousEnded.current = (engine?.stop() ?? Promise.resolve()).then(() => release?.())
     }
     const run = async () => {
       await previousEnded.current
       // After signing out this tab goes on, whoever else is waiting.
-      if (!wanted && round === 0 && !(await isTabFree())) return setPhase({kind: 'elsewhere'})
+      if (!wanted && round === 0 && !(await isTabFree())) return show({kind: 'elsewhere'})
       release = await claimTab(() => {
-        stop()
-        setPhase({kind: 'taken-over'})
+        show({kind: 'taken-over'})
+        return stop()
       })
       if (stopped) return release()
       const started = engine = startEngine()
-      started.onCrash(message => {
-        if (!stopped) setPhase({kind: 'failed', message})
-      })
+      started.onCrash(message => show({kind: 'failed', message}))
       // Nothing is wiped here: the server can be wrong, and this may be the only copy of some keys.
       started.onEvent(event => {
-        if (event.type === 'session_ended' && event.reason === 'token_rejected' && !stopped) setPhase({kind: 'rejected', engine: started})
+        if (event.type !== 'session_ended') return
+        if (event.reason === 'lifecycle_failed') show({kind: 'failed', message: 'Something in achat got stuck.'})
+        else findSession(started).then(show, e => show({kind: 'failed', message: (e as Error).message}))
       })
       const finishing = unusedCallback.current
       unusedCallback.current = null
-      if (finishing) {
-        try {
-          await started.rpc.auth.adoptOauthSession(await completeOAuth(finishing))
-        } catch (e) {
-          return setPhase({kind: 'signed-out', engine: started, error: (e as Error).message})
-        }
-      }
-      if (!stopped) await showSession(started)
+      const error = finishing && await completeOAuth(finishing).then(started.rpc.auth.adoptOauthSession).then(() => null, (e: Error) => e.message)
+      if (!stopped) show(await findSession(started, error ?? undefined))
     }
-    run().catch(e => !stopped && setPhase({kind: 'failed', message: (e as Error).message}))
-    return stop
-  }, [wanted, round, showSession])
+    run().catch(e => show({kind: 'failed', message: (e as Error).message}))
+    return () => void stop()
+  }, [wanted, round])
 
   const startOver = async (erased: Promise<void>) => {
     forgetNotifications().catch(e => console.warn('Notifications not cleared', e))
@@ -141,16 +146,17 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       const {engine} = phase
       const signIn = async ({homeserver, user, password}: PasswordSignIn) => {
         await engine.rpc.auth.login({homeserver, identifier: {kind: 'user', user}, password, device_display_name: 'achat'})
-        await showSession(engine)
+        setPhase(await findSession(engine))
       }
       return <SignIn initialError={phase.error} onPassword={signIn} />
     }
     case 'rejected':
       return (
         <main className="gate">
-          <p>The server says this device was signed out.</p>
-          <button className="primary" onClick={() => location.reload()}>Try again</button>
-          <button className="chip" onClick={() => void startOver(wipe(phase.engine))}>Erase messages and keys here, then sign in</button>
+          <p>The server says this device was signed out. Your messages and keys are still here.</p>
+          <button className="primary" onClick={() => setPhase({kind: 'signed-out', engine: phase.engine})}>Sign in again</button>
+          <small className="quiet">As {phase.userId}, to keep them.</small>
+          <button className="chip" onClick={() => confirm('Delete the messages and keys on this device? Keys that aren’t in your backup are lost for good.') && void startOver(wipe(phase.engine))}>Erase them instead</button>
         </main>
       )
     case 'running':

@@ -9,6 +9,9 @@ const SESSION_DB = 'achat-session'
 
 const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMessage(reply, {transfer})
 
+/** The latest change to the saved session, so that shutting down can wait for it. */
+let saving: Promise<unknown> = Promise.resolve()
+
 const session = async <T>(mode: IDBTransactionMode, act: (store: IDBObjectStore) => IDBRequest<T>): Promise<T | null> => {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const open = indexedDB.open(SESSION_DB, 1)
@@ -18,7 +21,7 @@ const session = async <T>(mode: IDBTransactionMode, act: (store: IDBObjectStore)
   })
   try {
     return await new Promise<T | null>((resolve, reject) => {
-      const transaction = db.transaction('session', mode)
+      const transaction = db.transaction('session', mode, {durability: 'strict'})
       const request = act(transaction.objectStore('session'))
       // On the transaction, not the request: a saved session must really be on disk, because
       // refresh tokens work once and an unsaved one signs the device out.
@@ -39,7 +42,7 @@ const engine = init().then(() => {
     // The engine reuses this memory, so copy it before anything asynchronous.
     (bytes: Uint8Array) => {
       const copy = Uint8Array.from(bytes)
-      return session('readwrite', store => store.put(copy, 'current'))
+      return saving = session('readwrite', store => store.put(copy, 'current'))
     },
     () => session('readwrite', store => store.delete('current')),
     true,
@@ -64,6 +67,7 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
       return {value: null}
     case 'shutdown':
       await core.shutdown()
+      await saving
       return {value: null}
   }
 }

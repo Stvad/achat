@@ -1,9 +1,13 @@
 import {messageActionsFacet} from '@/app/extensionPoints'
+import type {Message} from '@/chat/api'
+
+const WRITTEN = ['m.text', 'm.notice', 'm.emote', 'm.location']
+const textOf = ({kind, body, caption}: Message) => caption ?? (WRITTEN.includes(kind) ? body : '')
 
 export const messageActionsFeature = [
   messageActionsFacet.of({
-    id: 'copy', label: 'Copy text', applies: message => message.kind === 'm.text',
-    run: message => navigator.clipboard.writeText(message.body),
+    id: 'copy', label: 'Copy text', applies: message => textOf(message) !== '',
+    run: message => navigator.clipboard.writeText(textOf(message)),
   }),
   messageActionsFacet.of({
     id: 'edit', label: 'Edit', applies: (message, chat) => chat.changes.canEdit(message),
