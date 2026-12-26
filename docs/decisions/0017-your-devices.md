@@ -24,7 +24,7 @@ Rejected: accepting requests, as Element does, with a question that says who ask
 Seen while trying it on the test server:
 
 - Only the side that asked may begin the comparison. If both do at the same moment, the engine calls off both.
-- The engine also calls off two requests that are open at once. So achat takes back the new device's request, and waits for that, before it sends its own.
+- The engine also calls off two requests that are open at once. So achat takes back the new device's request, and waits for that, before it sends its own. If both devices ask at the same moment anyway, the one with the keys asks once more by itself. The signs of that aren't exact: rarely it asks again after a "No", or reads a crossing as a "No". Then "Try again" helps.
 - Element doesn't have the key for reminders, so it can't pass it on. Then Settings asks for the recovery key once. Between two achats it comes along.
 - Whoever is signed in to the account can stop every comparison by sending requests, because the engine calls off both of two. The recovery key works all the same.
 - Two new devices that wait at the same time can take up each other's request. That ends in "That didn't finish", since neither has keys.

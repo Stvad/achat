@@ -154,7 +154,7 @@ it('counts what others wrote in a thread since this device shows them apart, unt
 
 it('adds what’s new in threads to the room’s own count, also in a room that wasn’t opened', async () => {
   const {chat} = await setUp({inbox: [notified('$one', 2), notified('$two', 4), notified('$three', 5, {highlight: true}), notified('$mine', 6, {sender: '@me:x'}), notified('$aside', 7, {thread_root: null})]}, false)
-  await vi.waitFor(() => expect(chat.rooms()[0]).toMatchObject({unread: 1 + 2, mentions: 1, quietNews: true}))
+  await vi.waitFor(() => expect(chat.rooms()[0]).toMatchObject({unread: 1 + 2, unreadInRoom: 1, mentions: 1, quietNews: true}))
   expect(chat.room(ROOM)).toBe(chat.rooms()[0])
 })
 
@@ -162,6 +162,7 @@ it('doesn’t count in the room list what a room keeps quiet', async () => {
   const {chat} = await setUp(both)
   await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
   expect(chat.room(ROOM)).toMatchObject({unread: 1, quietNews: true})
+  expect(chat.threads.news(ROOM)).toMatchObject([{threadId: ROOT, notifying: 0}])
 })
 
 it('begins to count anew when someone signs in', async () => {

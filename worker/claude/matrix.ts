@@ -19,6 +19,8 @@ export interface Matrix {
   invitedBy(person: string, inviter: string, at: number): Promise<boolean>
   /** Null when Claude can't see such an event, or it was deleted. */
   event(id: string): Promise<MatrixEvent | null>
+  /** The id of a person's first edit of a message, in the order in which the homeserver got them. */
+  firstEdit(id: string, by: string): Promise<string | null>
   /** A page of messages and reactions, the newest first, and where the next older one begins: null at the
    *  beginning of the room. Deleted ones have no content, and an edit is there as well as what it changed. */
   messages(from: string | null): Promise<{events: MatrixEvent[]; older: string | null}>
@@ -87,6 +89,12 @@ export const connectMatrix = (homeserver: string, room: string, token: string): 
     event: async id => {
       const event = await rawEvent(id)
       return event && parseEvent(event)
+    },
+    firstEdit: async (id, by) => {
+      const {response, answer} = await call('GET', `client/v1/rooms/${encodeURIComponent(room)}/relations/${encodeURIComponent(id)}/m.replace?dir=f&limit=${PAGE}`)
+      if (!response.ok || !Array.isArray(answer.chunk)) throw failure('show the edits of a message', response.status, answer)
+      const first = answer.chunk.map(fields).find(({sender}) => sender === by) // anyone can send one, but it doesn't show
+      return typeof first?.event_id === 'string' ? first.event_id : null
     },
     messages: async from => {
       const query = new URLSearchParams({dir: 'b', limit: PAGE, filter: JSON.stringify({types: ['m.room.message', 'm.reaction']}), ...(from && {from})})

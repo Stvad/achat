@@ -16,6 +16,7 @@ import {approve, catchUp, look, seeIfLive, worthALook} from './results'
 import {connectProposals} from './proposals'
 import {connectRuns} from './runs'
 import {APP_ID, parseSettings} from './settings'
+import {withFirstWords} from './spoken'
 import {hear, picture, reportLost} from './talk'
 
 export interface ClaudeEnv {
@@ -79,8 +80,9 @@ export const isForClaude = (body: Record<string, unknown>): boolean => {
 const handle = async (desk: Desk, event: MatrixEvent): Promise<void> => {
   const approved = parseApproval(event)
   if (approved) return approve(desk, event, approved)
-  const request = parseRequest(event, desk.settings.claude)
-  if (request) await ask(desk, event, request)
+  const message = event.content.msgtype === 'm.audio' ? await withFirstWords(desk, event) : event
+  const request = message && parseRequest(message, desk.settings.claude)
+  if (request) await ask(desk, message, request)
 }
 
 /** The homeserver pushed something. Anyone can call this, so it only says where to look: who wrote

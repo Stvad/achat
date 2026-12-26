@@ -172,13 +172,25 @@ export const rememberRooms = async (rooms: readonly KnownRoom[]): Promise<void> 
   await cache.put('/rooms', Response.json(Object.fromEntries(rooms.map(({id, name, personId, encrypted}) => [id, {name, person: personId, encrypted}]))))
 }
 
-/** Those for messages carry a room's id. Reminders (reminderPush.ts) stay until they're dealt with. */
+/** Those for messages begin with a room's id (`tagOf` in public/sw.js). Reminders (reminderPush.ts) stay until they're dealt with. */
 const isAboutMessages = (tag: string) => tag.startsWith('!')
 
-/** Takes down notifications for rooms with nothing left to read, wherever they were read. */
-export const clearReadNotifications = async (rooms: readonly {id: string; unread: number}[]): Promise<void> => {
-  const unread = new Set(rooms.filter(room => room.unread > 0).map(room => room.id))
-  await closeNotifications(tag => isAboutMessages(tag) && !unread.has(tag))
+export interface ReadRoom {
+  id: string
+  unread: number
+  unreadInRoom: number
+  /** Those with something to be told about. */
+  threads: readonly string[]
+}
+/** Where something is unread, by the tag of its notification. */
+export const unreadPlaces = (rooms: readonly ReadRoom[]): ReadonlySet<string> => new Set(rooms.flatMap(({id, unread, unreadInRoom, threads}) =>
+  [...(unread > 0 ? [id] : []), ...(unreadInRoom > 0 ? [`${id} room`] : []), ...threads.map(threadId => `${id} ${threadId}`)]))
+
+/** Takes down notifications for rooms and threads with nothing left to read, wherever they were read. With
+ *  `before`, only where something was unread by then: the app may not have heard yet of what others announce. */
+export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?: ReadonlySet<string>): Promise<void> => {
+  const unread = unreadPlaces(rooms)
+  await closeNotifications(tag => isAboutMessages(tag) && !unread.has(tag) && (!before || before.has(tag)))
   await navigator.setAppBadge?.(rooms.reduce((total, room) => total + room.unread, 0))
 }
 

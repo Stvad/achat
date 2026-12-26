@@ -15,10 +15,10 @@ export const createChanges = ({engine, item}: ChatCore): ChatApi['changes'] => {
     setCaption: async (message, text) => {
       await messages.edit({room_id: message.roomId, event_id: eventIdOf(message), ...toOutgoing(text ?? {body: ''}), media_caption: true})
     },
-    addCaption: async (message, {body}) => {
+    addCaption: async (message, {body, mentions}) => {
       const now = item(message)?.content
       if (!now || !('caption' in now) || now.caption !== null) return false
-      await messages.edit({room_id: message.roomId, event_id: eventIdOf(message), body, media_caption: true})
+      await messages.edit({room_id: message.roomId, event_id: eventIdOf(message), body, media_caption: true, ...(mentions && {mentions: mentions.map(({userId}) => userId)})})
       return true
     },
     canDelete: message => message.mine && message.status === 'sent' && message.kind !== 'deleted',

@@ -83,6 +83,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     requested: [] as string[],
     /** Set it to have the homeserver answer everything with this error. */
     homeserverError: null as number | null,
+    /** The homeserver can't say which edits a message has. */
+    failsRelations: false,
     /** Set it to have GitHub answer everything with this error. */
     githubError: null as number | null,
     /** When the pull request was last given another base. */
@@ -111,6 +113,11 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const id = `$invite-${person}`
       if (path === `client/v3/rooms/${ROOM}/event/${id}`) return json({type: 'm.room.member', state_key: person, sender, event_id: id, content: {membership: 'invite'}})
     }
+    const [, edited] = /^client\/v1\/rooms\/.+\/relations\/(.+)\/m\.replace\?dir=f&/.exec(path) ?? []
+    if (edited) return world.failsRelations ? json({errcode: 'M_UNKNOWN'}, 500) : json({chunk: [...events].map(([id, event]) => ({...event, event_id: id})).filter(({content}) => {
+      const {rel_type: relation, event_id: target} = (content['m.relates_to'] ?? {}) as {rel_type?: string; event_id?: string}
+      return relation === 'm.replace' && target === edited
+    })})
     const [, eventId] = /\/event\/(.+)$/.exec(path) ?? []
     if (eventId) {
       const event = events.get(eventId)
@@ -278,6 +285,14 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     const id = put(sender, {msgtype: 'm.text', body, ...more})
     return {id, status: await push(id)}
   }
+  /** Someone changes a message, and the homeserver pushes that. As there, only an edit by its sender shows. */
+  const edit = async (sender: string, target: string, content: Content) => {
+    const edited = {'m.new_content': content, ...content, 'm.relates_to': {rel_type: 'm.replace', event_id: target}}
+    const id = put(sender, edited)
+    const event = events.get(target)
+    if (event?.sender === sender) event.unsigned = {'m.relations': {'m.replace': {content: edited, origin_server_ts: Date.now()}}}
+    return {id, status: await push(id)}
+  }
   const react = async (sender: string, target: string, key = '✅') => {
     const id = put(sender, {'m.relates_to': {rel_type: 'm.annotation', event_id: target, key}}, 'm.reaction')
     return {id, status: await push(id)}
@@ -316,7 +331,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const edit = (unsigned as {'m.relations': {'m.replace': {content: {'m.new_content': Content}}}} | undefined)?.['m.relations']['m.replace'].content['m.new_content']
       return String((edit ?? content).body)
     },
-    env, fakeFetch, post, session, picture, push, put, write, react, webhook, openPull, finishChecks, runId,
+    env, fakeFetch, post, session, picture, push, put, write, edit, react, webhook, openPull, finishChecks, runId,
     checkUp: () => worker.scheduled({cron: '7 * * * *'}, env),
     /** What happens every minute. */
     nextMinute: () => {
