@@ -1,6 +1,6 @@
 // Being shared to from another app. A form stands in for the phone's share sheet, by what the manifest says.
 import assert from 'node:assert/strict'
-import {openRoom, until} from './fixture.mjs'
+import {openRoom, signOut, until} from './fixture.mjs'
 import {jpeg as fromParis} from '../../src/chat/photos.testing.ts'
 
 const share = (page, texts, files = []) => page.evaluate(async ([texts, files]) => {
@@ -68,9 +68,7 @@ export const run = async ({page, app, browserName, bob, roomId, signIn, unlock, 
   await share(page, {text: 'still here when signing out'})
   await screen.getByText('still here when signing out').waitFor()
   await screen.getByRole('link', {name: 'Back to rooms'}).click()
-  page.once('dialog', dialog => dialog.accept())
-  await page.getByRole('button', {name: 'Sign out'}).click()
-  await page.getByLabel('Server').waitFor()
+  await signOut(page)
   assert.equal(await isKept(), false)
   step('discarding it or signing out leaves nothing behind')
 }

@@ -1,6 +1,6 @@
 // Signing in, reading, sending, history, notifications and signing out.
 import assert from 'node:assert/strict'
-import {encryption, PASSWORD, plainText, post, until} from './fixture.mjs'
+import {encryption, openSettings, PASSWORD, plainText, post, signOut, until} from './fixture.mjs'
 
 // Chromium alone, because the others offer no push here. No real push service is reachable from a test.
 export const prepare = async (context, {browserName}) => {
@@ -44,7 +44,6 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
     ...(localStorage.getItem('achat.session') ? ['session'] : []),
     ...(await indexedDB.databases()).map(d => d.name).filter(name => /achat-(sync|crypto):/.test(name)),
   ])
-  assert.match(await page.getByRole('link', {name: 'Source code'}).getAttribute('href'), /^https:\/\/github\.com\/Stvad\/achat\/tree\/[0-9a-f]{7,}$/)
   await page.getByLabel('Server').fill(gate.url)
   await page.getByRole('button', {name: 'Continue'}).click()
   await page.getByLabel('Username').fill(me)
@@ -59,9 +58,19 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
     await shot('ask')
     await page.getByRole('button', {name: 'Not now'}).click()
     await ask.waitFor({state: 'detached'})
-    await page.getByText('Notifications are off.').waitFor()
+    await (await openSettings(page)).getByText('Notifications are off.').waitFor()
+    await page.goBack()
     step('asks once about notifications')
   } else step('has no push, so the question is not tested here')
+  const settings = await openSettings(page)
+  assert.match(await settings.getByRole('link', {name: 'Source code'}).getAttribute('href'), /^https:\/\/github\.com\/Stvad\/achat\/tree\/[0-9a-f]{7,}$/)
+  await shot('settings')
+  await page.emulateMedia({colorScheme: 'dark'})
+  await shot('settings-dark')
+  await page.emulateMedia({colorScheme: null})
+  await page.goBack()
+  await settings.waitFor({state: 'detached'})
+  step('Settings offers the source of this version, and going back closes it')
 
   await page.getByRole('link', {name: /Secret plans/}).click()
   await page.getByText('Can’t decrypt this yet').waitFor()
@@ -185,16 +194,20 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
       data: {url: `${app.replace('http:', 'https:')}/_matrix/push/v1/notify`, format: 'event_id_only', endpoint: 'https://push.example/device', auth: 'auth-secret',
         p256dh: 'key-1', user_id: userId, default_payload: {user_id: userId}}}]
     await page.getByRole('link', {name: 'Back to rooms'}).click()
-    await page.getByRole('button', {name: 'Turn on'}).first().click()
+    await openSettings(page)
+    await page.getByRole('button', {name: 'Turn on'}).click()
     await page.getByText('Notifications are on.').waitFor()
     assert.deepEqual(await pushers(), expected)
+    await page.goBack()
     gate.pushersSet = 0
     await page.reload()
     await until('it to register again', () => gate.pushersSet > 0)
     assert.deepEqual(await pushers(), expected, 'a subscription that still works must be kept')
-    await page.getByRole('button', {name: 'Turn off'}).first().click()
+    await openSettings(page)
+    await page.getByRole('button', {name: 'Turn off'}).click()
     await page.getByText('Notifications are off.').waitFor()
     assert.deepEqual(await pushers(), [])
+    await page.goBack()
     step('notifications are registered with the server, kept, and turned off')
     await page.getByRole('link', {name: /Secret plans/}).click()
   }
@@ -288,9 +301,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
 
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await page.evaluate(async () => (await caches.open('achat-room-names-v1')).put('/room-names', new Response('{}')))
-  page.once('dialog', dialog => dialog.accept())
-  await page.getByRole('button', {name: 'Sign out'}).click()
-  await page.getByLabel('Server').waitFor()
+  await signOut(page)
   const databases = () => page.evaluate(async () => (await indexedDB.databases()).map(d => d.name))
   // The sign-in screen has a new engine ready, with an empty place for the next session.
   assert.deepEqual(await databases(), ['achat-session'])

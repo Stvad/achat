@@ -1,6 +1,6 @@
 // Finding messages, in all conversations and in one, encrypted ones included.
 import assert from 'node:assert/strict'
-import {encryption, keysInBackup, onScreen, openRoom, post, until} from './fixture.mjs'
+import {encryption, keysInBackup, onScreen, openRoom, post, signOut, until} from './fixture.mjs'
 
 export const run = async ({page, app, refuseOnce, refusing, gate, browserName, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const {room_id: other} = await bob.createRoom({name: 'Lake house', invite: [alice.getUserId()], initial_state: [encryption]})
@@ -139,9 +139,7 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   await unlock()
   // A file that is written to while it's being read can't be read.
   await until('a new index', () => filesWith('paddle').catch(() => 0), 30_000)
-  page.once('dialog', dialog => dialog.accept())
-  await page.getByRole('button', {name: 'Sign out'}).click()
-  await page.getByLabel('Server').waitFor()
+  await signOut(page)
   assert.equal(await filesWith('paddle'), 0, 'no message may be left in the index')
   step('so does signing out')
 }

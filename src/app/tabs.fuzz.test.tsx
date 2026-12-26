@@ -7,6 +7,7 @@ import type {EngineReply, EngineRequest} from '@/engine/messages'
 import {fuzz} from '@/fuzz.testing'
 import {App} from './App'
 import {Browser, type Page, type Runner} from './browser.testing'
+import {settingsHref} from './route'
 
 // Several tabs of the real app, with the engine's worker and the browser replaced. Whatever the
 // person, the browser and the server do, and in whatever order, a login that nobody asked to erase
@@ -100,6 +101,7 @@ class World {
       },
     })
     this.browser.install()
+    location.hash = settingsHref // where signing out is, in every tab
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const world = this
     vi.stubGlobal('Worker', class extends FakeEngine { constructor() { super(world) } })
