@@ -69,6 +69,7 @@ describe('a signature', () => {
   it('doesn’t count for anything but what was signed', async () => {
     const [one, other] = [await device.sign(CHALLENGE), await device.sign(toBytes('another'))]
     expect(await readSigned(PLACE, passkey, {...one, clientData: other.clientData})).toBeNull()
+    expect(await readSigned(PLACE, passkey, {...one, id: 'b3RoZXI'})).toBeNull()
     expect(await readSigned(PLACE, passkey, {...one, signature: other.signature})).toBeNull()
   })
 
@@ -80,8 +81,12 @@ describe('a signature', () => {
     }
     const answer = await device.sign(CHALLENGE)
     const signature = fromBase64Url(answer.signature)!
-    for (const wrong of [signature.slice(1), signature.slice(0, -1), Uint8Array.of(...signature, 0), Uint8Array.of(), Uint8Array.of(0x30, 0), Uint8Array.of(0x30, 4, 2, 0, 2, 0)])
+    for (const wrong of [signature.slice(1), signature.slice(0, -1), Uint8Array.of(...signature, 0), Uint8Array.of(), Uint8Array.of(0x30, 0), Uint8Array.of(0x30, 4, 2, 0, 2, 0),
+      Uint8Array.of(0x31, ...signature.slice(1)), Uint8Array.of(0x30, signature[1] + 1, ...signature.slice(2)), Uint8Array.of(0x30, signature[1], 3, ...signature.slice(3)),
+      Uint8Array.of(0x30, signature[1] + 1, ...signature.slice(2), 0), Uint8Array.of(0x30, 38, 2, 33, ...Array<number>(33).fill(1), 2, 1, 1)])
       expect(await readSigned(PLACE, passkey, {...answer, signature: toBase64Url(wrong)})).toBeNull()
+    // A letter more or less than needed, or another last one for the same bytes.
+    for (const wrong of [`${answer.signature}=`, `${answer.signature}A`.slice(0, 1) + '+', `${toBase64Url(Uint8Array.of(1))[0]}R`]) expect(fromBase64Url(wrong)).toBeNull()
   })
 
   it.each([{}, {clientData: 5}, {clientData: 'bnVsbA'}, {clientData: 'e30'}, {clientData: '*'}, {authenticatorData: ''}, {authenticatorData: 'AAAA'}, {signature: null}])('that is something else counts for nothing: %j', async over => {
@@ -99,6 +104,16 @@ describe('a new passkey', () => {
     ['that is cut off', {key: [0xa5, 1, 2]}],
   ])('isn’t taken %s', async (_, over) => {
     expect(await readNew(PLACE, await device.create(CHALLENGE, over))).toBeNull()
+  })
+
+  it('isn’t taken if its key is spelled in another way', async () => {
+    const start = 37 + 18 + 20
+    const answer = await device.create(CHALLENGE)
+    for (const at of [0, 4, 9, 10 + 32, 12 + 32]) {
+      const bytes = fromBase64Url(answer.authenticatorData)!
+      bytes[start + at] ^= 1
+      expect([at, await readNew(PLACE, {...answer, authenticatorData: toBase64Url(bytes)})]).toEqual([at, null])
+    }
   })
 
   it('isn’t taken under another’s name', async () => {
