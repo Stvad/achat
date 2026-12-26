@@ -30,7 +30,7 @@ To change the last patch instead, write `git diff HEAD~1` over it.
 
 The build refuses to touch the source while it has changes that no patch contains.
 
-The library is next to it, in `.local/engine/matrix-rust-sdk`, and changing it goes the same way: `git -C .local/engine/matrix-rust-sdk diff`, into `engine/patches/matrix-rust-sdk/`. Begin such a patch with why it's there and when it can go. Cargo gets our copy through options (`withOurLibrary` in `scripts/engine-build.mjs`), so Sable's own files stay as they are.
+The library is next to it, in `.local/engine/matrix-rust-sdk`, and changing it goes the same way: `git -C .local/engine/matrix-rust-sdk diff`, into `engine/patches/matrix-rust-sdk/`. Begin such a patch with why it's there and when it can go, and keep that when you change it. Cargo gets our copy through options (`withOurLibrary` in `scripts/engine-build.mjs`), so Sable's own files stay as they are.
 
 ## Moving to a newer upstream
 

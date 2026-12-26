@@ -10,7 +10,7 @@ Ours; not in matrix-rust-sdk, nor in Sable's copy of it, on 26 December 2026. It
 those changes. The first step of scripts/browser/sync-trouble.scenario.mjs tells: it fails without this.
 
 The list of pinned messages has the same mistake (caches/pinned_events/mod.rs). It isn't changed here,
-because Sable's core never opens that list.
+because Sable's core opens that list only in `rooms.open`, which achat doesn't call.
 
 diff --git a/crates/matrix-sdk/src/event_cache/caches/thread/mod.rs b/crates/matrix-sdk/src/event_cache/caches/thread/mod.rs
 index 6f596b8..81fe81d 100644

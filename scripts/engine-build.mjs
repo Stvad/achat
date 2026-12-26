@@ -43,8 +43,8 @@ const env = {
 
 const run = (command, args, options) => execFileSync(command, args, {stdio: 'inherit', env, ...options})
 /** Our options go after the command: cargo forgets any `--config` before it when there's one after it too. */
-const cargo = ([command, ...args], extraEnv = {}) =>
-  run(join(local, 'cargo/bin/cargo'), [command, ...withOurLibrary(), ...args], {cwd: source, env: {...env, ...extraEnv}})
+const cargo = ([command, ...args], extraEnv = {}, options = {}) =>
+  run(join(local, 'cargo/bin/cargo'), [command, ...withOurLibrary(), ...args], {cwd: source, env: {...env, ...extraEnv}, ...options})
 const step = async (name, work) => {
   console.log(`engine: ${name}`)
   const started = performance.now()
@@ -185,9 +185,23 @@ const prepare = (checkout, {repository, commit}, patches) => {
   }
 }
 
+/** A development build takes what's there as it is. */
 const prepareSources = () => {
-  prepare(source, upstream, patchFiles(PATCHES))
-  prepare(library, upstream.library, patchFiles(LIBRARY_PATCHES))
+  if (!dev || !existsSync(library)) prepare(library, upstream.library, patchFiles(LIBRARY_PATCHES))
+  if (!dev || !existsSync(source)) prepare(source, upstream, patchFiles(PATCHES))
+}
+
+/** Or our patches would be left out, and nothing would say so. */
+const checkLibrary = () => {
+  try {
+    git(library, ['merge-base', '--is-ancestor', upstream.library.commit, 'HEAD'])
+  } catch {
+    throw new Error(`${LOCAL}/${basename(library)} isn’t at ${upstream.library.commit}, which engine/upstream.json names.`)
+  }
+  const used = cargo(['tree', '--locked', '-p', 'sable-wasm', '--target', target, '--prefix', 'none', '--format', '{p}'], {},
+    {encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit']}).split('\n').filter(name => name.startsWith('matrix-sdk'))
+  const others = used.filter(name => !name.includes(library))
+  if (!used.length || others.length) throw new Error(`the engine would be built without our matrix-rust-sdk: ${others[0] ?? 'it isn’t used'}`)
 }
 
 const checkRustVersion = () => {
@@ -254,7 +268,8 @@ await main(async () => {
     await installRust()
     return [await unpackedTool('wasm-bindgen'), await unpackedTool('binaryen')]
   })
-  if (!dev || !existsSync(source) || !existsSync(library)) await step('getting the source', prepareSources)
+  await step('getting the source', prepareSources)
+  checkLibrary()
   checkRustVersion()
   if (dev || patchFiles(PATCHES).length) await step(dev ? 'generating protocol.ts' : 'checking protocol.ts', syncTypes)
   const compiled = await step('compiling', compile)
