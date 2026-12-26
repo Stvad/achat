@@ -84,11 +84,10 @@ ElevenLabs keeps data on ordinary accounts for "as long as necessary", and train
 
 ## How it plugs in
 
-A feature like the others. Text on a received message goes below it (`messageExtrasFacet`), and settings are a panel opened from the room's header (`panelsFacet`, `roomActionsFacet`). Still missing:
+A feature like the others. Text on a received message goes below it (`messageExtrasFacet`), and settings are a panel opened from the room's header (`panelsFacet`, `roomActionsFacet`). Save under `message.eventId`; `message.id` doesn't outlive the app being open. Still missing:
 
 - **Voice recording and captions,** both on the roadmap. Without recording in achat there's nothing to attach to, except voice messages you sent from Element.
 - **Adding a caption to a sent message.** `changes.edit` covers text only. The engine can edit captions; its tests cover images, not audio.
-- **An id to save under.** `message.id` belongs to the engine's current view and may not survive a restart. The chat API has to offer the event id.
 - **Whether an audio message is a voice message, and its length.** The engine knows both.
 - **Hearing that a message was deleted.** Today it just disappears.
 - **Only for Claude:** `identityToken()`. The engine has the call.
