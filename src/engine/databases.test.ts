@@ -13,3 +13,22 @@ it('waits for a database that is still open, and doesn’t call it deleted if it
   await vi.advanceTimersByTimeAsync(20_000)
   expect(await result).toContain('open')
 })
+
+it('tries once more when the browser’s storage fails', async () => {
+  let failures = 1
+  const deleted: string[] = []
+  vi.stubGlobal('indexedDB', {databases: async () => [{name: 'a'}], deleteDatabase: (name: string) => {
+    const request: {onsuccess?: () => void; onerror?: () => void; error?: Error} = {}
+    queueMicrotask(() => {
+      if (failures-- > 0) return Object.assign(request, {error: new Error('internal error')}).onerror?.()
+      deleted.push(name)
+      request.onsuccess?.()
+    })
+    return request
+  }})
+  await deleteDatabases(() => true)
+  expect(deleted).toEqual(['a'])
+
+  failures = 2
+  await expect(deleteDatabases(() => true)).rejects.toThrow('internal error')
+})
