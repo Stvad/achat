@@ -167,6 +167,17 @@ describe('when Claude is done', () => {
     expect((await stop()).answer).toMatchObject({decision: 'block'})
   })
 
+  it('says that it leaves until that gets through, but not for ever', async () => {
+    await begin()
+    answers = [503, 'late', NOTHING]
+    expect((await stop({}, {ACHAT_WAIT_MS: '-1', ACHAT_HURRY_S: '5'})).answer).toBeNull()
+    expect(reports.map(({state}) => state)).toEqual(['leaving', 'leaving'])
+    reports = []
+    answers = [503, 503]
+    await stop({}, {ACHAT_WAIT_MS: '-1', ACHAT_LEAVE_MS: '-1'})
+    expect(reports).toHaveLength(1)
+  })
+
   it('stops waiting when told to stop', async () => {
     await begin()
     answers = [NOTHING, {follow_ups: [], stop: true}]

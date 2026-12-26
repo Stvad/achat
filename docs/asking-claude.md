@@ -161,7 +161,7 @@ Nobody tells us which pull requests a change to `main` has broken. So after each
 | `stop` | The session ends after what it's doing right now. A pull request that is ready then waits for a ✅, and nobody keeps it up to date any more. With one that is still a draft, nothing more happens |
 | Something, when there's a pull request already | It waits for a ✅, because what you wrote may not be in it |
 | Something that answers another person's message, or somebody else writes | Claude leaves it alone. With `@Claude`, what you answer goes along, and the change waits for a ✅ |
-| Text, after the session has ended | If its pull request isn't merged yet, Claude says that it takes an `@Claude` to go on |
+| Text, after the session has ended | Claude says once that it takes an `@Claude` to go on, unless the change is merged or closed, or somebody said `stop` |
 | `@Claude …`, after the session has ended | A new session, which knows what was asked in the thread before, and the latest of what both sides said |
 | Something the session didn't get before it went silent | Claude says so, within an hour and a half |
 

@@ -19,6 +19,8 @@ const PAUSE = Number(process.env.ACHAT_PAUSE_MS ?? 5000)
 /** How long a session that's done waits for more. Anthropic ends one that has been silent for 24 minutes
  *  (measured on 2026-12-26, 13 times), and then nobody would say in the chat that it's gone. */
 const WAIT = Number(process.env.ACHAT_WAIT_MS ?? 20 * 60_000)
+/** And how long it then tries to say that it leaves. */
+const LEAVE = Number(process.env.ACHAT_LEAVE_MS ?? 3 * 60_000)
 /** Between two steps nobody should wait long for us, nor again right after that. */
 const HURRY_S = Number(process.env.ACHAT_HURRY_S ?? 8)
 const BACK_OFF = 60_000
@@ -148,10 +150,10 @@ const whenDone = async (key, {last_assistant_message: message, background_tasks:
       if (reply.stop) return print(STOPPED)
       const news = takeNews(key, reply)
       if (news) return print({decision: 'block', reason: news})
+      if (isLast) return
     } catch (error) {
-      if (error instanceof Unwelcome) return
+      if (error instanceof Unwelcome || Date.now() > deadline + LEAVE) return
     }
-    if (isLast) return
     await pause()
   }
 }

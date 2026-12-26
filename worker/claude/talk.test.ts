@@ -213,6 +213,39 @@ describe('the end', () => {
     expect(world.briefs[1]).toMatchObject({request: '@Claude in bold', earlier_requests_in_this_thread: [{request: '@Claude show the weekday', said_since: []}]})
   })
 
+  it('is said again after a session that came back, but not when nothing is left to do', async () => {
+    const notes = () => world.bodies().filter(body => body.includes('so nobody has read that')).length
+    for (const count of [1, 2]) {
+      await world.session()
+      pass(1)
+      await world.session({state: 'leaving'})
+      for (const words of ['yes', 'thanks']) await add(OWNER, words)
+      expect(notes()).toBe(count)
+      pass(1)
+    }
+    await world.openPull()
+    await world.finishChecks('success')
+    await world.react(OWNER, world.last().id)
+    expect(world.merges).toHaveLength(1)
+    // One that never said that it leaves.
+    await world.session()
+    pass(4 * 60)
+    await add(OWNER, 'thanks!')
+    expect(notes()).toBe(2)
+  })
+
+  it('is said to each person who writes', async () => {
+    world = createWorld()
+    vi.stubGlobal('fetch', world.fakeFetch)
+    world.invited.set(FRIEND, OWNER)
+    thread = (await world.write(FRIEND, '@Claude show the weekday')).id
+    await world.session({state: 'leaving'})
+    for (const who of [FRIEND, OWNER]) {
+      await add(who, 'in blue')
+      expect(world.last()).toMatchObject({body: expect.stringContaining('so nobody has read that'), content: {'m.mentions': {user_ids: [who]}}})
+    }
+  })
+
   it('isn’t brought up again after somebody’s “stop”', async () => {
     await add(OWNER, 'stop')
     await world.session()
