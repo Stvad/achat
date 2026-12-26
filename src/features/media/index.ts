@@ -1,6 +1,8 @@
-import {composerActionsFacet, messageActionsFacet, messageExtrasFacet, messageRenderersFacet, panelsFacet} from '@/app/extensionPoints'
+import {composerActionsFacet, messageActionsFacet, messageExtrasFacet, messageRenderersFacet, panelsFacet, plusMenuFacet, type PlusItem} from '@/app/extensionPoints'
 import type {Message} from '@/chat/api'
 import {Attach} from './Attach'
+import {FileIcon, PhotoIcon} from './icons'
+import {stagingOf} from './staging'
 import {canForward, FORWARD, Forward, openForward} from './Forward'
 import {FileMessage, Picture, Upload, Video} from './Picture'
 import {save} from '@/app/save'
@@ -8,6 +10,9 @@ import {Viewer} from './Viewer'
 import './media.css'
 
 const kind = (...kinds: string[]) => (message: Message) => kinds.includes(message.kind)
+
+const attach = (id: string, label: string, Icon: PlusItem['Icon'], accept: string) =>
+  plusMenuFacet.of({id, label, Icon, accept, onFiles: (files, roomId, chat) => void stagingOf(chat).add(roomId, files)})
 
 export const mediaFeature = [
   messageRenderersFacet.of({id: 'image', matches: kind('m.image', 'm.sticker'), Component: Picture}),
@@ -21,5 +26,8 @@ export const mediaFeature = [
   messageActionsFacet.of({id: 'forward', label: 'Forward', applies: canForward, run: openForward}),
   panelsFacet.of({id: FORWARD, title: 'Forward to', Component: Forward}),
   panelsFacet.of({id: 'photo', title: 'Photo', Component: Viewer}),
+  // A phone shows its own pictures at once for these, and asks which app to take them from for any file.
+  attach('photos', 'Photos and videos', PhotoIcon, 'image/*,video/*'),
+  attach('files', 'File', FileIcon, ''),
   composerActionsFacet.of({id: 'attach-file', Component: Attach}),
 ]

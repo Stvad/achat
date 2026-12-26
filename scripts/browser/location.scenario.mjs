@@ -1,6 +1,6 @@
 // Sending where you are, and places that others send.
 import assert from 'node:assert/strict'
-import {menuOf, openRoom, until} from './fixture.mjs'
+import {chooseLocation, menuOf, openRoom, until} from './fixture.mjs'
 
 const BRIDGE = {latitude: 37.8199, longitude: -122.4783, accuracy: 12}
 
@@ -23,7 +23,24 @@ export const run = async ({browserName, context, page, app, gate, alice, bob, ro
   await unlock()
   await openRoom(page, /Secret plans/)
 
-  await page.getByRole('button', {name: 'Send your location'}).click()
+  const plus = page.getByRole('button', {name: 'Photos, files and more'})
+  const menu = page.getByRole('dialog', {name: 'Send', exact: true})
+  await plus.click()
+  await menu.getByLabel('Photos and videos').waitFor({state: 'attached'})
+  await shot('plus')
+  await page.setViewportSize({width: 1280, height: 800})
+  await page.keyboard.press('Escape')
+  await menu.waitFor({state: 'detached'})
+  await plus.click()
+  const [above, below] = await Promise.all([menu.boundingBox(), plus.boundingBox()])
+  assert.ok(above.y + above.height <= below.y && Math.abs(above.x - below.x) < 3, 'on a computer the menu opens at the plus')
+  await shot('plus-wide')
+  await page.emulateMedia({colorScheme: 'dark'})
+  await shot('plus-wide-dark')
+  await page.emulateMedia({colorScheme: null})
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({width: 390, height: 844})
+  await chooseLocation(page)
   const sheet = page.getByRole('dialog', {name: 'Send your location'})
   await sheet.getByText('Found you within 12 m').waitFor()
   await shot('found')
@@ -36,7 +53,7 @@ export const run = async ({browserName, context, page, app, gate, alice, bob, ro
   step('where you are goes out encrypted, the way other apps read it')
 
   gate.sendsToForbid = 1
-  await page.getByRole('button', {name: 'Send your location'}).click()
+  await chooseLocation(page)
   await sheet.getByRole('button', {name: 'Send location'}).click()
   const failed = page.locator('.message[data-status=failed]')
   await failed.getByRole('button', {name: 'Not sent'}).click()
@@ -65,7 +82,6 @@ export const run = async ({browserName, context, page, app, gate, alice, bob, ro
   }
   await (await menuOf(page, '51.50070')).getByRole('button', {name: 'Reply', exact: true}).click()
   await page.getByLabel('Message', {exact: true}).fill('on my way')
-  assert.equal(await page.getByRole('button', {name: 'Send your location'}).count(), 0, 'the text needs the room')
   await page.getByRole('button', {name: 'Send', exact: true}).click()
   await page.locator('.message', {hasText: 'on my way'}).locator('.quote', {hasText: /Location$/}).waitFor()
   step('a location from Element opens in Google Maps, and can be answered')

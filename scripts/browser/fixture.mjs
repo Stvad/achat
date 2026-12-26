@@ -270,6 +270,17 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
 
+const openPlus = where => where.getByRole('button', {name: 'Photos, files and more'}).click()
+/** `where` is the page, or the thread beside its room. */
+export const chooseFiles = async (where, files, kind = 'File') => {
+  await openPlus(where)
+  await where.getByLabel(kind, {exact: true}).setInputFiles(files)
+}
+export const chooseLocation = async where => {
+  await openPlus(where)
+  await where.getByRole('button', {name: 'Your location'}).click()
+}
+
 export const openSettings = async page => {
   await page.getByRole('link', {name: 'Settings', exact: true}).click()
   return page.getByRole('region', {name: 'Settings', exact: true})
