@@ -8,7 +8,7 @@ export const useNames = (roomId: string, {wanted = true} = {}): (ids: readonly s
   const chat = useChat()
   const [names, setNames] = useState(NOBODY)
   useEffect(() => {
-    if (wanted) chat.people.inRoom(roomId).then(people => setNames(new Map(people.map(({id, name, me}) => [id, me ? 'You' : /^\s*you\s*$/i.test(name) ? `${name} (${id})` : name]))), () => {}) // Ids will do.
+    if (wanted) chat.people.inRoom(roomId).then(people => setNames(new Map(people.map(({id, name, me}) => [id, me ? 'You' : name]))), () => {}) // Ids will do.
   }, [chat, roomId, wanted])
   return ids => ids.map(id => names.get(id) ?? id).join(', ')
 }
