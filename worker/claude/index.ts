@@ -9,6 +9,7 @@ import {connectGitHub, isDeploy, isSigned, pullsIn} from './github'
 import {connectMatrix, fields, type MatrixEvent} from './matrix'
 import {parseApproval, parseRequest} from './request'
 import {approve, catchUp, lookAt, seeIfLive} from './results'
+import {connectProposals} from './proposals'
 import {connectRuns} from './runs'
 import {APP_ID, parseSettings} from './settings'
 import {hear, reportLost, type Reply} from './talk'
@@ -49,6 +50,7 @@ const openDesk = (env: ClaudeEnv): Desk | null => {
       return /^[0-9a-f]{40}$/.test(version) ? version : null
     },
     runs: connectRuns(env.DB),
+    proposals: connectProposals(env.DB),
     now: Date.now(),
   }
 }
@@ -104,7 +106,7 @@ export const webhook = async (env: ClaudeEnv, request: Request, later: (work: Pr
   const event = request.headers.get('x-github-event')
   const attempt = (work: Promise<unknown>) => later(work.catch(error => console.error('Claude couldn’t follow a webhook', error)))
   for (const number of pullsIn(event, payload)) attempt(lookAt(desk, number))
-  if (isDeploy(event, payload)) for (const run of await desk.runs.open(desk.now)) attempt(seeIfLive(desk, run))
+  if (isDeploy(event, payload)) for (const proposal of await desk.proposals.onTheirWay(desk.now)) attempt(seeIfLive(desk, proposal))
   return 202
 }
 
@@ -140,6 +142,6 @@ export const checkUp = async (env: ClaudeEnv): Promise<void> => {
   await Promise.all(open.map(async run => {
     const current = await attempt(answer(desk, run)) ?? run
     await attempt(catchUp(desk, current))
-    await attempt(seeIfLive(desk, current))
   }))
+  for (const proposal of await desk.proposals.onTheirWay(desk.now)) await attempt(seeIfLive(desk, proposal))
 }
