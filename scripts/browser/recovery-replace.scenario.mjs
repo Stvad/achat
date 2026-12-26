@@ -1,7 +1,7 @@
 // A lost recovery key: with another device still signed in, and without one, approved on the
 // server's own page as on matrix.org. The test server has no such page, so the gate plays its part.
 import assert from 'node:assert/strict'
-import {menuOf, openRoom, openSettings, PASSWORD, post} from './fixture.mjs'
+import {isBesideRooms, menuOf, openRoom, openSettings, PASSWORD, post} from './fixture.mjs'
 import {confirmSaved, isUnlocked, isUpload, keysOnServer, newDevice, openRecovery, shownKey, unlockWith} from './newcomer.mjs'
 
 const APPROVE = 'https://account.example/?action=org.matrix.cross_signing_reset'
@@ -30,8 +30,7 @@ export const run = async world => {
   await openRecovery(phone.page)
   await shot('ready', phone.page)
   await phone.page.setViewportSize({width: 1280, height: 800})
-  const [list, screen] = await Promise.all([phone.page.locator('nav').boundingBox(), phone.page.getByRole('region', {name: 'Recovery', exact: true}).boundingBox()])
-  assert.ok(screen.x >= list.x + list.width, 'on a computer it has its place beside the rooms')
+  await isBesideRooms(phone.page, 'Recovery')
   await shot('ready-wide', phone.page)
   await phone.page.emulateMedia({colorScheme: 'dark'})
   await shot('ready-wide-dark', phone.page)

@@ -271,6 +271,12 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
 
+/** On a computer, a screen of the shell has the place of a conversation. Waited for, because both are drawn again for the new size. */
+export const isBesideRooms = (page, screen) => until('it to have its place beside the rooms', async () => {
+  const [list, beside] = await Promise.all([page.locator('nav').boundingBox(), page.getByRole('region', {name: screen, exact: true}).boundingBox()])
+  return list && beside && beside.x >= list.x + list.width && beside.width > list.width
+})
+
 export const openSettings = async page => {
   await page.getByRole('link', {name: 'Settings', exact: true}).click()
   return page.getByRole('region', {name: 'Settings', exact: true})
