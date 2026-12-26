@@ -19,7 +19,7 @@ const device = ({show = 'message', rooms = ROOMS, windows = [], decryptMessage =
   const history = []
   const listeners = {}
   const self = {
-    addEventListener: (type, listener) => (listeners[type] = listener), navigator: {}, clients: {matchAll: async () => windows},
+    addEventListener: (type, listener) => (listeners[type] = listener), navigator: {}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
     registration: {
       showNotification: async (title, {body, tag, data, silent}) => {
         await before(tag)
