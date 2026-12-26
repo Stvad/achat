@@ -1,0 +1,54 @@
+# The engine
+
+achat's Matrix engine is [Sable](https://git.sable.moe/SableClient/sable-next)'s Rust core, compiled to WebAssembly. Our fork is a pinned upstream commit (`upstream.json`) plus `patches/`, applied in name order. The built bundle isn't in git: `lock.json` names it by a hash of its inputs, and it's stored on a GitHub release of this repo.
+
+```bash
+pnpm engine:fetch        # put the locked bundle in src/engine/generated/; silent when it's there
+pnpm engine:build        # build it from source and update lock.json
+pnpm engine:build --dev  # quick and unoptimised, from .local/engine/source as it is now
+pnpm engine:publish      # upload the locked bundle, so CI and other machines can fetch it
+```
+
+Building needs an Apple silicon Mac, `brew install llvm` and about 5 GB. The rest goes into `.local/engine/`, which every checkout shares, so run one build at a time. Downloads are checked against `upstream.json`.
+
+## Changing the engine
+
+1. Run `pnpm engine:build` once, so that `.local/engine/source` holds upstream plus our patches.
+2. Edit it there, and try it with `pnpm engine:build --dev`. That also regenerates `protocol.ts`, the types TypeScript sees.
+3. Save the change as the next patch. Take the generated `protocol.ts` with it.
+
+   ```bash
+   git -C .local/engine/source add --intent-to-add .
+   git -C .local/engine/source diff > engine/patches/0002-what-it-does.patch
+   ```
+
+4. `pnpm engine:build`, commit the patch and `lock.json`, then `pnpm engine:publish`. CI fails until it's published.
+
+To change the last patch instead, write `git diff HEAD~1` over it.
+
+The build refuses to touch the source while it has changes that no patch contains.
+
+## Moving to a newer upstream
+
+Put the new commit in `upstream.json`, and the Rust and wasm-bindgen versions it uses (`rust-toolchain.toml`, `Cargo.lock`; its `.mise/mise.lock` has checksums to compare). Then `pnpm engine:build`. If a patch no longer applies:
+
+```bash
+cd .local/engine/source
+git checkout --detach <new commit>
+git apply --3way <checkout>/engine/patches/0001-….patch   # fix the conflicts
+git diff HEAD > <checkout>/engine/patches/0001-….patch
+```
+
+Commit in the source before going on to the next patch. Never resolve `protocol.ts` by hand: `pnpm engine:build --dev` writes it.
+
+Upstream's stores can change between commits. Try the new engine on a test account that the old one signed in, before anyone's phone gets it.
+
+## License
+
+Sable is copyright its contributors and licensed under the GNU Affero General Public License, version 3 or later. The text is in the bundle, as `LICENSE`. Upstream names no single copyright holder.
+
+achat contains Sable's code, so the app as a whole is under the same terms:
+
+- Everyone we give it to, which includes everyone who opens the web app, may have the source of the version they got: this repo at that commit, with `engine/`. Because we changed the engine, the app itself has to offer that somewhere visible (section 13).
+- They may share it and change it. Nothing has to be public, and nothing is owed to people who never got the app.
+- Upstream's part is at the commit in `upstream.json`. If their server goes away, we still owe it: `.local/engine/source` has a copy.

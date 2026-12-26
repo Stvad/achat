@@ -1,0 +1,67 @@
+import {execFileSync, spawnSync} from 'node:child_process'
+import {chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {afterEach, beforeEach, expect, test} from 'vitest'
+import {sha256} from './engine-bundle.mjs'
+
+let root
+const at = (...path) => join(root, ...path)
+const script = join(process.cwd(), 'scripts/engine-fetch.mjs')
+const fetchEngine = () => spawnSync(process.execPath, [script], {cwd: root, encoding: 'utf8', env: {...process.env, PATH: `${at('bin')}:${process.env.PATH}`}})
+const engine = () => readFileSync(at('src/engine/generated/sable_wasm.js'), 'utf8')
+
+/** Stands in for the GitHub CLI: `release download … --dir <dir>` copies the published archive. */
+const publish = archive => {
+  writeFileSync(at('bin/gh'), `#!/bin/sh\nfor last; do :; done\ncp '${archive}' "$last/engine-$(cat '${at('hash')}').tar.gz"\n`)
+  chmodSync(at('bin/gh'), 0o755)
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'achat-engine-'))
+  for (const dir of ['bin', 'content', 'engine/patches', 'scripts']) mkdirSync(at(dir), {recursive: true})
+  writeFileSync(at('engine/upstream.json'), '{}')
+  writeFileSync(at('scripts/engine-build.mjs'), '')
+  writeFileSync(at('content/sable_wasm.js'), 'the engine')
+  execFileSync('tar', ['-czf', at('archive.tar.gz'), '-C', at('content'), 'sable_wasm.js'])
+  const hash = /now describe (\w+)/.exec(fetchEngine().stderr)[1]
+  writeFileSync(at('hash'), hash)
+  writeFileSync(at('engine/lock.json'), JSON.stringify({hash, sha256: sha256(at('archive.tar.gz'))}))
+  publish(at('archive.tar.gz'))
+})
+afterEach(() => rmSync(root, {recursive: true, force: true}))
+
+test('downloads the locked engine once, then is silent and needs no network', () => {
+  expect(fetchEngine().stdout).toContain('from its release')
+  expect(engine()).toBe('the engine')
+
+  rmSync(at('bin/gh'))
+  expect(fetchEngine()).toMatchObject({status: 0, stdout: '', stderr: ''})
+
+  rmSync(at('src/engine/generated'), {recursive: true})
+  expect(fetchEngine().stdout).toContain('from the local cache')
+  expect(engine()).toBe('the engine')
+})
+
+test('replaces a bundle that isn’t the locked one', () => {
+  mkdirSync(at('src/engine/generated'), {recursive: true})
+  writeFileSync(at('src/engine/generated/.bundle'), 'dev')
+  fetchEngine()
+  expect(engine()).toBe('the engine')
+})
+
+test('refuses a download that doesn’t match the lock, and leaves nothing behind', () => {
+  copyFileSync(at('archive.tar.gz'), at('tampered.tar.gz'))
+  writeFileSync(at('tampered.tar.gz'), 'x', {flag: 'a'})
+  publish(at('tampered.tar.gz'))
+  expect(fetchEngine()).toMatchObject({status: 1, stderr: expect.stringContaining('Not using it')})
+  expect(existsSync(at('src/engine/generated'))).toBe(false)
+
+  publish(at('archive.tar.gz'))
+  expect(fetchEngine().status).toBe(0)
+})
+
+test('refuses a lock made from other inputs', () => {
+  writeFileSync(at('engine/patches/0001-change.patch'), 'a change')
+  expect(fetchEngine()).toMatchObject({status: 1, stderr: expect.stringContaining('pnpm engine:build')})
+})

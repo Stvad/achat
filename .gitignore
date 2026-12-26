@@ -6,3 +6,4 @@ dist/
 .env*
 .dev.vars
 .vapid-private-key
+src/engine/generated*/

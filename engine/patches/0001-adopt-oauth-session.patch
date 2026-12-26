@@ -1,0 +1,167 @@
+diff --git a/crates/sable-core/src/api/auth.rs b/crates/sable-core/src/api/auth.rs
+index 063978d..2850521 100644
+--- a/crates/sable-core/src/api/auth.rs
++++ b/crates/sable-core/src/api/auth.rs
+@@ -21,6 +21,7 @@ domain! {
+     reset_password,
+     start_oidc_login,
+     complete_oidc_login,
++    adopt_oauth_session,
+     start_sso_login,
+     complete_sso_login,
+     start_qr_login,
+@@ -269,6 +270,28 @@ impl Handler for CompleteOidcLoginParams {
+     }
+ }
+ 
++#[derive(Deserialize)]
++#[cfg_attr(feature = "typegen", derive(specta::Type), specta(inline))]
++pub struct AdoptOauthSessionParams {
++    pub homeserver: String,
++    pub redirect_uri: String,
++    pub client_id: String,
++    pub user_id: String,
++    pub device_id: String,
++    pub access_token: String,
++    pub refresh_token: Option<String>,
++}
++
++impl Handler for AdoptOauthSessionParams {
++    type Ok = String;
++
++    async fn run(self, core: &Arc<Core>) -> Result<String, RpcError> {
++        core.adopt_oauth_session(self)
++            .await
++            .map(|user_id| user_id.to_string())
++    }
++}
++
+ #[derive(Debug, Deserialize)]
+ #[cfg_attr(feature = "typegen", derive(specta::Type), specta(inline))]
+ pub struct StartSsoLoginParams {
+diff --git a/crates/sable-core/src/auth.rs b/crates/sable-core/src/auth.rs
+index 23f0574..9bc74db 100644
+--- a/crates/sable-core/src/auth.rs
++++ b/crates/sable-core/src/auth.rs
+@@ -1,3 +1,4 @@
++use crate::api::auth::AdoptOauthSessionParams;
+ use crate::api::auth::AuthIntent;
+ use crate::api::auth::CompleteOidcLoginParams;
+ use crate::api::auth::CompleteSsoLoginParams;
+@@ -9,12 +10,15 @@ use std::sync::Arc;
+ use std::sync::atomic::Ordering;
+ 
+ use matrix_sdk::authentication::oauth::error::OAuthDiscoveryError;
++use matrix_sdk::authentication::oauth::{OAuthSession, UserSession};
+ use matrix_sdk::ruma::OwnedUserId;
+ use matrix_sdk::ruma::api::client::session::get_login_types::v3::LoginType;
+ use matrix_sdk::ruma::api::client::uiaa::{
+     EmailUserIdentifier, MatrixUserIdentifier, UserIdentifier,
+ };
++use matrix_sdk::store::RoomLoadSettings;
+ use matrix_sdk::utils::UrlOrQuery;
++use matrix_sdk::{SessionMeta, SessionTokens};
+ use std::collections::HashMap;
+ 
+ use tokio::sync::Mutex;
+@@ -547,6 +551,64 @@ impl Core {
+         Ok(user_id)
+     }
+ 
++    /// Signs in with tokens the page got from the authorization server itself. A pending
++    /// `start_oidc_login` lives in memory, so it doesn't survive a sign-in that leaves the page.
++    pub(crate) async fn adopt_oauth_session(
++        self: &Arc<Self>,
++        AdoptOauthSessionParams {
++            homeserver,
++            redirect_uri,
++            client_id,
++            user_id,
++            device_id,
++            access_token,
++            refresh_token,
++        }: AdoptOauthSessionParams,
++    ) -> Result<OwnedUserId, RpcError> {
++        let redirect_uri =
++            Url::parse(&redirect_uri).or_failed(self, "adopt_oauth_session_redirect_uri")?;
++        let user_id: OwnedUserId = user_id.parse().or_failed(self, "adopt_oauth_session_user")?;
++        let (account_id, account_store_id) = self.authentication_store(None).await?;
++        let client = self
++            .login_client(&account_store_id, &homeserver, None)
++            .await?;
++        let session = OAuthSession {
++            client_id: matrix_sdk::authentication::oauth::ClientId::new(client_id),
++            user: UserSession {
++                meta: SessionMeta {
++                    user_id: user_id.clone(),
++                    device_id: device_id.into(),
++                },
++                tokens: SessionTokens {
++                    access_token,
++                    refresh_token,
++                },
++            },
++        };
++        client
++            .oauth()
++            .restore_session(session.clone(), RoomLoadSettings::default())
++            .await
++            .map_err(|error| self.rpc_error("adopt_oauth_session", &error))?;
++        let endpoint = client.homeserver();
++        self.finish_sign_in(
++            client,
++            account_id,
++            &account_store_id,
++            PersistedSession {
++                oauth_issuer: None,
++                oauth_redirect_uri: Some(session::registration_redirect_uri(&redirect_uri)),
++                resolved_homeserver: Some(endpoint),
++                homeserver,
++                credentials: Credentials::oauth(session),
++            },
++            None,
++        )
++        .await?;
++        tracing::info!(operation = "adopt_oauth_session", "OAuth login completed");
++        Ok(user_id)
++    }
++
+     pub(crate) async fn start_sso_login(
+         self: &Arc<Self>,
+         StartSsoLoginParams {
+diff --git a/src/generated/protocol.ts b/src/generated/protocol.ts
+index 86d860e..4d47d3a 100644
+--- a/src/generated/protocol.ts
++++ b/src/generated/protocol.ts
+@@ -2815,6 +2815,15 @@ export type Rpc = {
+ }) => Promise<string>;
+     completeOidcLogin: (params: {
+ 	callback_url: string,
++}) => Promise<string>;
++    adoptOauthSession: (params: {
++	homeserver: string,
++	redirect_uri: string,
++	client_id: string,
++	user_id: string,
++	device_id: string,
++	access_token: string,
++	refresh_token?: string | null,
+ }) => Promise<string>;
+     startSsoLogin: (params: {
+ 	reauth_account_id?: string | null,
+@@ -4285,6 +4294,7 @@ export type RpcMethods = {
+   'auth.reset_password': Rpc['auth']['resetPassword'];
+   'auth.start_oidc_login': Rpc['auth']['startOidcLogin'];
+   'auth.complete_oidc_login': Rpc['auth']['completeOidcLogin'];
++  'auth.adopt_oauth_session': Rpc['auth']['adoptOauthSession'];
+   'auth.start_sso_login': Rpc['auth']['startSsoLogin'];
+   'auth.complete_sso_login': Rpc['auth']['completeSsoLogin'];
+   'auth.start_qr_login': Rpc['auth']['startQrLogin'];
+@@ -4662,6 +4672,7 @@ export function createRpc(call: RpcCall): Rpc {
+       resetPassword: (params) => call('auth.reset_password', params) as ReturnType<Rpc['auth']['resetPassword']>,
+       startOidcLogin: (params) => call('auth.start_oidc_login', params) as ReturnType<Rpc['auth']['startOidcLogin']>,
+       completeOidcLogin: (params) => call('auth.complete_oidc_login', params) as ReturnType<Rpc['auth']['completeOidcLogin']>,
++      adoptOauthSession: (params) => call('auth.adopt_oauth_session', params) as ReturnType<Rpc['auth']['adoptOauthSession']>,
+       startSsoLogin: (params) => call('auth.start_sso_login', params) as ReturnType<Rpc['auth']['startSsoLogin']>,
+       completeSsoLogin: (params) => call('auth.complete_sso_login', params) as ReturnType<Rpc['auth']['completeSsoLogin']>,
+       startQrLogin: (params) => call('auth.start_qr_login', params) as ReturnType<Rpc['auth']['startQrLogin']>,

@@ -1,0 +1,22 @@
+{
+  "repository": "https://git.sable.moe/SableClient/sable-next.git",
+  "commit": "01df5ca414149ce02074d4cfac7f2f33b04a576f",
+  "rust": "1.100.1",
+  "tools": {
+    "rustup": {
+      "version": "1.29.4",
+      "url": "https://static.rust-lang.org/rustup/archive/1.29.4/aarch64-apple-darwin/rustup-init",
+      "sha256": "217d1f3386b158fa54c14e234bf59b060abfb955d511e2603e94ace0467796f8"
+    },
+    "wasm-bindgen": {
+      "version": "0.2.130",
+      "url": "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-aarch64-apple-darwin.tar.gz",
+      "sha256": "b90ddb9357f584b1af897d58ad77e4cce2b48fc17e2a967bc249a87f72809444"
+    },
+    "binaryen": {
+      "version": "133",
+      "url": "https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-arm64-macos.tar.gz",
+      "sha256": "ad66da82ac13f163e424b1643f16c6dfcccc98b5966296b43e52d3cab04f84a8"
+    }
+  }
+}
