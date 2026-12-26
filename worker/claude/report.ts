@@ -29,7 +29,7 @@ const layOut = ({title, body}: Pull, afterNotTested: string): string => quote([
   `Not tested:${afterNotTested}${sectionOf(body, 'Not tested') || '(it doesn’t say)'}`,
 ].join('\n\n'))
 /** What a pull request says about itself, as somebody else's words. Whoever approves it goes by this. */
-const shownWordsOf = (pull: Pull) => layOut(pull, '\n') // a list has to begin on a line of its own
+const shownWordsOf = (pull: Pull) => layOut(pull, /^([-*+]|\d+[.)])\s/.test(sectionOf(pull.body, 'Not tested')) ? '\n' : ' ') // a list begins on a line of its own
 /** The same, to compare with what an earlier message was about. Another layout would make all of those outdated. */
 export const wordsOf = (pull: Pull) => layOut(pull, ' ')
 
