@@ -594,7 +594,7 @@ describe('approving', () => {
   })
 
   it.each([
-    ...['.github/workflows/check.yml', 'package.json', 'pnpm-lock.yaml', '.npmrc', 'wrangler.jsonc', 'postcss.config.js', 'tsconfig.app.json', 'eslint-rules/.hidden.js',
+    ...['.github/workflows/check.yml', 'package.json', 'pnpm-lock.yaml', '.npmrc', 'wrangler.jsonc', 'postcss.config.js', 'vite.config.ts', 'tsconfig.app.json', 'eslint-rules/.hidden.js',
       'scripts/upload.mjs', 'scripts/already-checked.mjs', 'scripts/already-checked.test.mjs', 'scripts/release.mjs', 'scripts/deploy.mjs', 'scripts/engine-fetch.mjs', 'scripts/cloud-hook.mjs', 'scripts/chat-read.mjs', 'scripts/new.mjs', 'scripts/check.mjs.sh']
       .map((filename): [string, World['files']] => [filename, [{filename, additions: 1, deletions: 1}]]),
     ['more files than GitHub lists', Array.from({length: 300}, (_, i) => ({filename: `src/${i}.ts`, additions: 1, deletions: 0}))],
@@ -710,7 +710,7 @@ describe('merging without a ✅', () => {
     ['the service worker', 'public/sw.js'], ['the service worker', 'src/app/updates.ts'],
     ['the documents', 'AGENTS.md'], ['the documents', '.claude/settings.json'], ['the documents', 'src/features/CLAUDE.md'], ['the documents', 'src/app/agents.md'],
     ['the documents', 'src/chat/CLAUDE.local.md'], ['the documents', 'docs/.claude/skills/x/SKILL.md'], ['the documents', 'docs/asking-claude.md'], ['the documents', 'docs/architecture.md'],
-    ['the checks themselves', 'scripts/check.mjs'], ['the tools', 'scripts/browser/fixture.mjs'], ['the checks themselves', 'vite.config.ts'], ['the tools', 'src/chat/engine.testing.ts'],
+    ['the checks themselves', 'scripts/check.mjs'], ['the tools', 'scripts/browser/fixture.mjs'], ['the checks themselves', 'vitest.config.ts'], ['the tools', 'src/chat/engine.testing.ts'],
     ['how features plug in', 'src/facets/facet.ts'], ['the app’s icons', 'public/icon.svg'],
   ])('waits for someone when it changes %s: %s', async (words, filename) => {
     await world.write(OWNER, '@Claude show the weekday')
