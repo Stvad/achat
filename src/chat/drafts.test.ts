@@ -74,7 +74,7 @@ it('tells where files wait, until the last one there has gone', () => {
 })
 
 it('knows after a restart where files wait, but not of one that was dropped meanwhile', async () => {
-  let answer = (_keys: unknown[][]) => {}
+  let answer: (keys: unknown[][]) => void = () => {}
   const later = (result: unknown) => {
     const request = {result, onsuccess: () => {}}
     queueMicrotask(() => request.onsuccess())
