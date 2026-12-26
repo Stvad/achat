@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 
 const NEAR_BOTTOM_PX = 80
-/** Enough to see that something comes before. */
+/** Enough to see that something comes before, below the day that stays at the top. */
 const TOP_GAP_PX = 60
 
 /** The messages' rows, and which of them is the first to end below `y`. Rows are in order, so few need measuring. */
@@ -117,7 +117,7 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
   const goTo = useCallback((row: HTMLElement, where: 'middle' | 'top' | number) => {
     const el = scroller.current!
     const {height} = row.getBoundingClientRect()
-    const space = where === 'middle' ? Math.max(0, (el.clientHeight - height) / 2) : where === 'top' ? TOP_GAP_PX : where
+    const space = where === 'middle' ? Math.max(TOP_GAP_PX, (el.clientHeight - height) / 2) : where === 'top' ? TOP_GAP_PX : where
     letGo()
     goal.current = {element: row, space, height: el.clientHeight, last: lastRow(el)}
     settle()

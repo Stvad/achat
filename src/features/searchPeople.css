@@ -1,7 +1,6 @@
-.found-people h3 { padding: .5rem 1rem 0; color: var(--quiet); font-size: .8rem; }
+.found-people h3 { padding: .9rem 1rem .2rem; color: var(--quiet); font-size: .85rem; }
 .found-people li { display: grid; grid-template-columns: auto 1fr; gap: .2rem .75rem; padding: .4rem 1rem; }
 .found-people .picture { grid-row: span 3; }
-.found-people .name { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.found-people small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.found-people .places { display: flex; flex-wrap: wrap; gap: .4rem; }
+.found-people .places { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; min-width: 0; }
+.found-people .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .found-people .error { grid-column: 2; }

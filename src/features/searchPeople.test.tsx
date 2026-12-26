@@ -11,7 +11,7 @@ const person = (name: string, roomIds: string[]): Acquaintance => ({id: `@${name
 const ROOMS: Record<string, object> = {'!dinner': {id: '!dinner', name: 'Dinner club', personId: null}, '!ann': {id: '!ann', name: 'Ann', personId: '@Ann:x'}}
 const direct = vi.fn(async () => '!new')
 const chat = {
-  subscribe: () => () => {}, version: () => 0, room: (id: string) => ROOMS[id],
+  subscribe: () => () => {}, version: () => 0, ready: () => true, room: (id: string) => ROOMS[id],
   people: {met: async () => [person('Ann', ['!ann', '!dinner']), person('Kim', ['!dinner', '!left'])]},
   joining: {direct},
 } as unknown as ChatApi
@@ -35,10 +35,20 @@ const search = async (query: string) => {
 }
 
 it('says in which conversations somebody is, and leads to one with only them', async () => {
-  expect(await search('kim')).toEqual([['Kim', '@Kim:x', 'Dinner club', 'Private chat']])
+  expect(await search('kim')).toEqual([['Kim', '@Kim:x', 'Dinner club', 'Start a private chat']])
   await act(async () => page.querySelector('button')!.click())
   expect(direct).toHaveBeenCalledWith('@Kim:x')
   expect(location.hash).toContain('!new')
   expect(await search('ann'), 'a chat with only them is named after them already').toEqual([['Ann', '@Ann:x', 'Dinner club', 'Private chat']])
   expect(await search('nobody')).toEqual([])
+})
+
+it('leaves somebody alone who has gone elsewhere before the chat was there', async () => {
+  let answer: (roomId: string) => void
+  direct.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+  await search('kim')
+  await act(async () => page.querySelector('button')!.click())
+  location.hash = '#/elsewhere'
+  await act(async () => answer!('!late'))
+  expect(location.hash).toBe('#/elsewhere')
 })
