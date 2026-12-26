@@ -319,7 +319,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.getByRole('link', {name: /Secret plans/}).click()
   await bob.sendTextMessage(roomId, 'read before the forced sign-out')
   await page.getByRole('listitem').getByText('read before the forced sign-out').waitFor()
-  const accountStores = async () => (await databases()).filter(name => name.startsWith('achat-account'))
+  const accountStores = async () => (await databases()).filter(name => name.startsWith('achat-account')).sort()
   const forceSignOut = async () => {
     await page.getByRole('link', {name: 'Back to rooms'}).click()
     const stores = await accountStores()

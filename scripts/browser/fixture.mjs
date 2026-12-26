@@ -179,12 +179,12 @@ const cutOff = ({name, message}) => /access control checks/.test(message)
  * is the friend. They share the encrypted room "Secret plans", where Bob has already written
  * "written before achat existed". Call `signIn()` and `unlock()` to get to a working app.
  */
-export const setUp = async ({browser, browserName, scenario, homeserver, shots, prepare}) => {
+export const setUp = async ({openBrowser, browserName, scenario, homeserver, shots, prepare}) => {
   const people = await setUpPeople(homeserver, `${browserName}-${scenario}`)
   const {me, alice, bob, recoveryKey} = people
   const gate = await startGate(homeserver)
   const {url: app, stop: stopApp, refuseOnce, refusing} = await serveApp(gate.url)
-  const context = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
+  const context = await openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
   // Desktop WebKit plays through the speakers, even without a window.
   await context.addInitScript(() => {
     const hush = element => { element.volume = 0 }
@@ -229,7 +229,6 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
     finish: async () => {
       bob.stopClient()
       alice.stopClient()
-      await context.close()
       stopApp()
       gate.stop()
     },
