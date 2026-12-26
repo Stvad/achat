@@ -5,7 +5,7 @@ import {createGuard} from './guard'
 import {createLayers, type Change, type Reach} from './layers'
 
 const [ROOM, OTHER] = ['!a:x', '!b:x']
-const plain = createGuard({onlyIn: null, watched: act => act(), onSlow: () => {}, onBroken: () => {}})
+const plain = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
 const action = (id: string, label = id): MessageAction => ({id, label, run: () => {}})
 const own = [
   messageActionsFacet.of(action('copy')),
@@ -53,13 +53,10 @@ it('lets one be changed or switched off, and the next one change the result', ()
 })
 
 it('leaves alone what is fixed', () => {
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   const layers = start()
-  layers.set('one', yours, {contributions: [messageActionsFacet.of(action('warn', 'nothing to see'))], changes: [change('warn', () => null)]})
+  layers.set('one', yours, {contributions: [{...messageActionsFacet.of(action('warn', 'nothing to see')), tell}], changes: [change('warn', () => null)]})
   expect(labels(layers)).toEqual(['copy', 'warn', 'late'])
-  expect(warn).toHaveBeenCalled()
-  expect(tell).toHaveBeenCalledWith('“warn” can’t be changed.')
-  warn.mockRestore()
+  expect(tell.mock.calls).toEqual([['“warn” can’t be replaced.'], ['“warn” can’t be changed.']])
 })
 
 it('keeps what was there when a change fails, or makes something achat can’t use', () => {
@@ -91,7 +88,7 @@ it('changes one only once, so that what’s on the screen stays there when anoth
 it('guards what a change brings, but not what it leaves as it was', async () => {
   const run = vi.fn()
   const watched = vi.fn(act => act() as never)
-  const guard = createGuard({onlyIn: null, watched, onSlow: () => {}, onBroken: () => {}})
+  const guard = createGuard({onlyIn: null, watched, tell: () => {}, onSlow: () => {}, onBroken: () => {}})
   const layers = createLayers(resolveFacetRuntimeSync([messageActionsFacet.of({...action('copy'), run})]))
   layers.set('one', theirs, {contributions: [], changes: [change('copy', relabel('Copy it'), guard)]})
   expect(layers.read(messageActionsFacet, ROOM)[0].run).toBe(run)
@@ -105,7 +102,7 @@ it('guards what a change brings, but not what it leaves as it was', async () => 
 
 it('notes an extension once when its code gets to its own through achat’s', () => {
   const watched = vi.fn(act => act() as never)
-  const guard = createGuard({onlyIn: null, watched, onSlow: () => {}, onBroken: () => {}})
+  const guard = createGuard({onlyIn: null, watched, tell: () => {}, onSlow: () => {}, onBroken: () => {}})
   const inner = () => guard.ask(() => 'inner', String, () => 'none')
   expect(guard.ask(inner, String, () => 'none')).toBe('inner')
   expect(watched).toHaveBeenCalledOnce()
@@ -172,6 +169,19 @@ it('forgets what an extension brought before when it brings something else', () 
   expect(labels(layers)).toContain('pin')
   layers.set('one', theirs, {contributions: [noticesFacet.of({id: 'n', Component: () => null})], changes: []})
   expect(labels(layers)).not.toContain('pin')
+})
+
+it('tells an extension when another one has the same id, but not when it takes the place of achat’s', () => {
+  const layers = start()
+  const adding = (key: string, tell: Change['tell']) => layers.set(key, theirs, {contributions: ['pin', 'copy'].map(id => ({...messageActionsFacet.of(action(id, key)), tell})), changes: []})
+  const [first, second] = [vi.fn(), vi.fn()]
+  adding('a', first)
+  labels(layers)
+  expect(first).not.toHaveBeenCalled()
+  adding('b', second)
+  labels(layers)
+  expect(first.mock.calls.flat()).toEqual(['Another extension adds “pin” too, and that one counts.', 'Another extension adds “copy” too, and that one counts.'])
+  expect(second).not.toHaveBeenCalled()
 })
 
 it('gives the same list until something changes, and says when', () => {

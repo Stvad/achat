@@ -1,264 +1,292 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi, OwnExtension} from '@/chat/api'
-import {hashOf} from '@/chat/hash'
-import {resolveFacetRuntimeSync} from '@/facets/facet.js'
-import {textLinksFacet} from '../extensionPoints'
 import {forgetExtensions} from './approvals'
-import {createExtensions} from './running'
+import {createAccount} from './own.testing'
 
 const [ROOM, OTHER] = ['!a:x', '!b:x']
-const settle = () => new Promise(resolve => setTimeout(resolve, 5))
-
-/** The account's list, which every device reads. `version` null: there's none. */
-let account: {id: string; revision: number; list: OwnExtension[]} | null
-let codes: Map<string, string>
-let online: boolean
-let listeners: Set<() => void>
-const tell = async () => { listeners.forEach(listener => listener()); await settle() }
-
-const save = async (change: (list: readonly OwnExtension[]) => OwnExtension[]) => {
-  if (!online) throw new Error('You’re offline.')
-  account = {id: account?.id ?? crypto.randomUUID(), revision: (account?.revision ?? 0) + 1, list: change(account?.list ?? [])}
-}
-const chat = {
-  subscribe: (listener: () => void) => (listeners.add(listener), () => listeners.delete(listener)),
-  ownExtensions: {
-    list: () => account?.list ?? [], version: () => account && {id: account.id, revision: account.revision},
-    load: async ({id, hash}: OwnExtension) => {
-      const source = codes.get(id)
-      if (source === undefined || await hashOf(source) !== hash) throw new Error('hasn’t arrived')
-      return source
-    },
-    put: async ({name, source, rooms}, id = 'one') => {
-      const hash = await hashOf(source)
-      await save(list => [...list.filter(each => each.id !== id), {id, name, hash, on: true, rooms}])
-      codes.set(id, source)
-    },
-    change: (id, change) => save(list => list.map(each => (each.id === id ? {...each, ...change} : each))),
-    remove: id => save(list => list.filter(each => each.id !== id)), dropUnreadable: async () => {},
-    saveAgain: async (extensions, {id, revision}) => {
-      extensions.forEach(each => codes.set(each.id, each.source))
-      account = {id, revision: Math.max(revision, account?.revision ?? 0) + 1, list: extensions.map(({id, name, hash, on, rooms}) => ({id, name, hash, on, rooms}))}
-    },
-  },
-} satisfies Pick<ChatApi, 'ownExtensions' | 'subscribe'>
-
-const loaded = vi.fn()
-/** Ends the page that is open. Only one is at a time, because a device's storage has to be in place for it. */
-let close = () => {}
-/** A device has its own storage. */
-const createDevice = () => {
-  const [stored, kept] = [new Map<string, string>(), new Map<string, string>()]
-  return {
-    kept, stored,
-    start: async ({safe = false, connected = true, stuckIn = null as string | null} = {}) => {
-      close()
-      if (stuckIn) stored.set('achat.extensions-running', JSON.stringify([stuckIn]))
-      vi.stubGlobal('localStorage', new Proxy({}, {
-        ownKeys: () => [...stored.keys()], getOwnPropertyDescriptor: () => ({enumerable: true, configurable: true}),
-        get: (_, name) => ({getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)})[name as 'getItem'],
-      }))
-      vi.stubGlobal('caches', {
-        open: async () => ({put: async (key: string, value: Response) => void kept.set(key, await value.text()), match: async (key: string) => (kept.has(key) ? new Response(kept.get(key)) : undefined), delete: async (key: string) => kept.delete(key)}),
-        delete: async () => kept.clear(),
-      })
-      const extensions = createExtensions({runtime: resolveFacetRuntimeSync([]), userId: '@me:x', safe, load: async address => {
-        const source = kept.get(address)!
-        loaded(source)
-        return {default: ({textLinksFacet: points}) => points.of({id: source, find: () => []})}
-      }})
-      const disconnect = extensions.connect(connected ? chat : {...chat, ownExtensions: {...chat.ownExtensions, list: () => null, version: () => null}})
-      close = () => {
-        disconnect()
-        extensions.dispose()
-      }
-      await settle()
-      return {extensions, own: extensions.own, runs: (roomId: string | null = null) => extensions.layers.read(textLinksFacet, roomId).map(({id}) => id)}
-    },
-  }
-}
 const put = (source: string, rooms: readonly string[] | null = null) => ({name: source, source, rooms})
+let account: ReturnType<typeof createAccount>
+const settle = () => account.settle()
 
 beforeEach(() => {
-  account = null
-  codes = new Map()
-  online = true
-  listeners = new Set()
-  loaded.mockClear()
+  account = createAccount()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 afterEach(() => {
-  close()
-  close = () => {}
+  account.close()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
+const agree = async ({own}: Awaited<ReturnType<ReturnType<typeof account.createDevice>['open']>>) => {
+  const asked = own.asking()!
+  await own.accept(asked, new Set(asked.items.map(({id}) => id)))
+  await settle()
+}
+/** Two devices that share a list with one extension, `one`. */
+const sharing = async () => {
+  const [phone, tablet] = [account.createDevice(), account.createDevice()]
+  await (await phone.open()).own.put(put('code'), 'one')
+  await settle()
+  await agree(await tablet.open())
+  return {phone, tablet}
+}
 
 it('runs what the person turned on, everywhere or only in the rooms they named', async () => {
-  const {own, runs} = await createDevice().start()
-  await own.put(put('all'))
+  const {own, runs} = await account.createDevice().open()
+  await own.put(put('all'), 'one')
   await own.put(put('here', [ROOM]), 'two')
   await settle()
   expect([runs(), runs(ROOM), runs(OTHER)]).toEqual([['all'], ['all', 'here'], ['all']])
-  await own.setRooms('two', [OTHER])
+  own.setRooms('two', [OTHER])
   await settle()
   expect([runs(ROOM), runs(OTHER)]).toEqual([['all'], ['all', 'here']])
-  expect(own.state('one').kind).toBe('on')
+  expect(own.isUntold()).toBe(false)
 })
 
-it('starts from its own copy, before the account is there', async () => {
-  const device = createDevice()
-  await (await device.start()).own.put(put('code'))
-  expect((await device.start({connected: false})).runs()).toEqual(['code'])
-})
-
-it('runs nothing from another device until the person has seen it', async () => {
-  await (await createDevice().start()).own.put(put('code'))
-  loaded.mockClear()
-  const {own, runs} = await createDevice().start()
-  expect(own.asking()?.map(({name}) => name)).toEqual(['code'])
-  expect(own.list()).toEqual([])
-  expect(loaded).not.toHaveBeenCalled()
-  await expect(own.put(put('mine'), 'two')).rejects.toThrow('Look first')
-  await own.accept(own.asking()!)
+it('starts from its own copy, without a connection', async () => {
+  const device = account.createDevice()
+  await (await device.open()).own.put(put('code'), 'one')
   await settle()
-  expect([own.asking(), runs()]).toEqual([null, ['code']])
+  account.server.online = false
+  expect((await device.open()).runs()).toEqual(['code'])
 })
 
-it('takes a yes only for what was shown', async () => {
-  await (await createDevice().start()).own.put(put('code'))
-  const {own, runs} = await createDevice().start()
-  const shown = own.asking()!
-  await chat.ownExtensions.put(put('better'), 'one')
-  await expect(own.accept(shown)).rejects.toThrow('changed meanwhile')
-  expect([runs(), own.list()]).toEqual([[], []])
-})
-
-it('asks also after it has seen a list with nothing in it, or nothing on', async () => {
-  const phone = await createDevice().start()
-  await phone.own.put(put('code'))
-  await chat.ownExtensions.change('one', {on: false})
-  const {own, runs} = await createDevice().start()
-  await chat.ownExtensions.change('one', {on: true})
-  await tell()
-  expect([own.asking()?.length, runs()]).toEqual([1, []])
-})
-
-it('follows what another device decides, at once', async () => {
-  const [phone, tablet] = [createDevice(), createDevice()]
-  await (await phone.start()).own.put(put('code'))
-  const {own, runs} = await tablet.start()
-  await own.accept(own.asking()!)
-  await chat.ownExtensions.change('one', {on: false})
-  await tell()
-  expect([runs(), own.state('one').kind]).toEqual([[], 'off'])
-  await chat.ownExtensions.put(put('better'), 'one')
-  await tell()
-  expect(runs()).toEqual(['better'])
-  expect([...tablet.kept.values()], 'nothing is left of the old one').toEqual(['better'])
-})
-
-it('takes nothing older than what it had, which only the server could bring', async () => {
-  const device = createDevice()
-  const {own, runs} = await device.start()
-  await own.put(put('code'))
-  const before = structuredClone(account)
-  await own.turnOff('one')
-  account = before
-  await tell()
-  expect([runs(), own.state('one').kind]).toEqual([[], 'off'])
-  const next = await device.start()
-  expect([next.runs(), next.own.asking()]).toEqual([[], null])
-  expect(next.own.isBehind()).toBe(true)
-  await expect(next.own.put(put('more'), 'two'), 'it would bring back the old list').rejects.toThrow('doesn’t have what this device has')
-  expect(account).toEqual(before)
-  await next.own.saveAgain()
-  expect([next.own.isBehind(), account!.list[0].on, account!.id]).toEqual([false, false, before!.id])
-  await next.own.put(put('more'), 'two')
+it('runs nothing from another device until the person has seen it, and then what they saw', async () => {
+  await (await account.createDevice().open()).own.put(put('code'), 'one')
   await settle()
-  expect(next.runs()).toEqual(['more'])
-})
-
-it('goes on with its copy when the account lost the list, and can save it again', async () => {
-  const device = createDevice()
-  const first = await device.start()
-  await first.own.put(put('code'))
-  await first.own.put(put('other'), 'two')
-  await first.own.turnOff('two')
-  account = null
-  codes.clear()
-  const {own, runs} = await device.start()
-  expect([runs(), own.isBehind()]).toEqual([['code'], true])
-  await own.saveAgain()
-  expect([runs(), own.isBehind()]).toEqual([['code'], false])
-  expect(account!.list.map(({name, on}) => [name, on])).toEqual([['code', true], ['other', false]])
-})
-
-it('turns one off here without a connection, and says that the others don’t know', async () => {
-  const device = createDevice()
-  const {own, runs} = await device.start()
-  await own.put(put('code'))
-  online = false
-  await expect(own.turnOff('one')).rejects.toThrow('off on this device')
-  expect([runs(), own.state('one').kind]).toEqual([[], 'off'])
-  // Another device changes something else about it, not knowing.
-  online = true
-  await chat.ownExtensions.put(put('better'), 'one')
-  online = false
-  await tell()
-  expect((await device.start()).runs()).toEqual([])
-  online = true
-  await chat.ownExtensions.change('one', {rooms: [ROOM]})
-  await tell()
-  expect([account!.list[0].on, own.state('one').kind], 'now they know').toEqual([false, 'off'])
-  const next = await device.start()
-  await next.own.turnOn('one')
+  const tablet = account.createDevice()
+  const {own, runs} = await tablet.open()
+  const asked = own.asking()!
+  expect(asked.items.map(({name}) => name)).toEqual(['code'])
+  await own.put(put('mine'), 'two')
   await settle()
-  expect(next.runs(ROOM)).toEqual(['better'])
+  expect([runs(), [...tablet.ran], own.asking()], 'its own runs, and nothing else').toEqual([['mine'], ['mine'], asked])
+  await expect(own.accept({...asked, revision: 0}, new Set(['one']))).rejects.toThrow('changed meanwhile')
+  expect(runs()).toEqual(['mine'])
+  await agree({own} as never)
+  expect([runs(), own.asking(), own.isUntold()], 'both are kept').toEqual([['code', 'mine'], null, false])
 })
 
-it('waits for code that hasn’t arrived, and runs no other in its place', async () => {
-  const {own, runs} = await createDevice().start()
-  await own.put(put('code'))
-  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
-  const soon = async () => { for (let i = 0; i < 50; i++) await new Promise(resolve => setImmediate(resolve)) }
-  try {
-    await chat.ownExtensions.put(put('better'), 'one')
-    codes.set('one', 'something else')
-    listeners.forEach(listener => listener())
-    await soon()
-    expect([runs(), own.state('one').kind]).toEqual([[], 'missing'])
-    codes.set('one', 'better')
-    vi.advanceTimersByTime(6000)
-    await soon()
-    expect(runs()).toEqual(['better'])
-  } finally {
-    vi.useRealTimers()
-  }
+it('runs nothing from a list that arrives while it saves its own', async () => {
+  await (await account.createDevice().open()).own.put(put('code'), 'one')
+  await settle()
+  const list = account.server.lists.at(-1)!
+  account.server.lists.push(null)
+  const tablet = account.createDevice()
+  const {own, runs} = await tablet.open()
+  account.server.meanwhile = async () => { account.server.lists.push(list) }
+  await own.put(put('mine'), 'two')
+  await settle()
+  expect([runs(), [...tablet.ran], own.asking()?.items.map(({id}) => id)]).toEqual([['mine'], ['mine'], ['one']])
+  expect(account.server.lists.at(-1), 'nor does it write over it').toEqual(list)
 })
 
-it('leaves off one that achat got stuck with, on that device, until the person turns it on again', async () => {
-  const device = createDevice()
-  await (await device.start()).own.put(put('code'))
-  const {own, runs} = await device.start({stuckIn: 'own one'})
-  expect([runs(), own.state('one').kind, account!.list[0].on]).toEqual([[], 'stuck', true])
-  await own.turnOn('one')
+it('asks before it runs anything, also after it saw a list where nothing was left', async () => {
+  const phone = await account.createDevice().open()
+  await phone.own.put(put('code'), 'one')
+  await settle()
+  const old = account.server.lists.at(-1)!
+  phone.own.remove('one')
+  await settle()
+  const empty = account.server.lists.at(-1)!
+  const tablet = account.createDevice()
+  const {own, runs} = await tablet.open()
+  await own.put(put('mine'), 'two')
+  await settle()
+  account.server.shows = {...old, revision: empty.revision + 1}
+  await account.tell()
+  expect([runs(), [...tablet.ran], own.asking()?.items.map(({id}) => id)]).toEqual([['mine'], ['mine'], ['one']])
+})
+
+it('puts code back into the account that got lost there, and gets back what the browser lost', async () => {
+  const device = account.createDevice()
+  await (await device.open()).own.put(put('code'), 'one')
+  await settle()
+  account.server.code.clear()
+  await device.open()
+  await settle()
+  expect([...account.server.code.values()]).toEqual(['code'])
+  device.kept.clear()
+  expect((await device.open()).runs()).toEqual(['code'])
+})
+
+it('doesn’t try again and again when the server refuses', async () => {
+  const update = vi.spyOn(account.chat.ownExtensions, 'update').mockRejectedValue(new Error('too large'))
+  const {own} = await account.createDevice().open()
+  await own.put(put('code'), 'one')
+  for (let i = 0; i < 10; i++) await account.tell()
+  expect(update).toHaveBeenCalledOnce()
+  update.mockRestore()
+  dispatchEvent(new Event('online'))
+  await settle()
+  expect(own.isUntold()).toBe(false)
+})
+
+it('names no code in the account that isn’t there, when more is decided while it saves', async () => {
+  const {own} = await account.createDevice().open()
+  account.server.meanwhile = () => own.put(put('second'), 'two')
+  await own.put(put('first'), 'one')
+  await settle()
+  const hashes = account.server.lists.flatMap(list => list?.items.map(({hash}) => hash) ?? [])
+  expect(hashes).toHaveLength(2)
+  expect(hashes.filter(hash => !account.server.code.has(hash))).toEqual([])
+})
+
+it('leaves off one whose code couldn’t be shown, until it has been', async () => {
+  await (await account.createDevice().open()).own.put(put('code'), 'one')
+  await settle()
+  const [[hash, source]] = account.server.code
+  account.server.code.clear()
+  const {own, runs} = await account.createDevice().open()
+  await own.accept(own.asking()!, new Set())
+  account.server.code.set(hash, source)
+  await account.tell()
+  own.setRooms('one', null) // anything that makes it look again
+  await settle()
+  expect([runs(), own.state('one').kind]).toEqual([[], 'new'])
+  expect(() => own.turnOn('one', 'something else')).toThrow('changed meanwhile')
+  own.turnOn('one', hash)
   await settle()
   expect(runs()).toEqual(['code'])
 })
 
-it('runs none in a safe start, and can turn one off there', async () => {
-  const device = createDevice()
-  await (await device.start()).own.put(put('code'))
-  const {own, runs} = await device.start({safe: true})
-  expect([runs(), own.state('one').kind]).toEqual([[], 'safe'])
-  await own.turnOff('one')
-  expect((await device.start()).runs()).toEqual([])
+it('follows what another device decides, and leaves nothing of the old code', async () => {
+  const {phone, tablet} = await sharing()
+  const first = await phone.open()
+  first.own.turnOff('one')
+  await settle()
+  expect((await tablet.open()).runs()).toEqual([])
+  await (await phone.open()).own.put(put('better'), 'one')
+  await settle()
+  const {runs} = await tablet.open()
+  expect([runs(), [...tablet.kept.values()]]).toEqual([['better'], ['better']])
+  await phone.open()
+  expect([...account.server.code.values()]).toEqual(['better'])
 })
 
-it('leaves nothing on the device after signing out', async () => {
-  const device = createDevice()
-  await (await device.start()).own.put(put('code'))
+it('takes nothing back that was switched off or removed, when the server shows an older list', async () => {
+  const device = account.createDevice()
+  const {own, runs} = await device.open()
+  await own.put(put('code'), 'one')
+  await own.put(put('other'), 'two')
+  await settle()
+  const old = account.server.lists.at(-1)!
+  own.turnOff('one')
+  own.remove('two')
+  await settle()
+  account.server.shows = old
+  await account.tell()
+  expect(runs()).toEqual([])
+  expect(account.server.lists.at(-1)!.items.map(({on, removed}) => [on, removed]), 'and puts it right').toEqual([[false, false], [false, true]])
+  expect((await device.open()).runs()).toEqual([])
+})
+
+it('takes nothing it doesn’t know from an older list', async () => {
+  const {phone, tablet} = await sharing()
+  const {own} = await phone.open()
+  await own.put(put('gone'), 'two')
+  await settle()
+  const old = account.server.lists.at(-1)!
+  account.server.lists.push({...old, revision: old.revision + 1, items: old.items.filter(({id}) => id === 'one')})
+  await tablet.open()
+  account.server.shows = old
+  await account.tell()
+  expect([...tablet.ran]).toEqual(['code'])
+})
+
+it('puts its copy into the account when that lost the list', async () => {
+  const device = account.createDevice()
+  const {own} = await device.open()
+  await own.put(put('code'), 'one')
+  await own.put(put('off'), 'two')
+  own.turnOff('two')
+  await settle()
+  account.server.lists.push(null)
+  account.server.code.clear()
+  expect((await device.open()).runs()).toEqual(['code'])
+  expect(account.server.lists.at(-1)!.items.map(({name, on}) => [name, on])).toEqual([['code', true], ['off', false]])
+  expect([...account.server.code.values()].sort()).toEqual(['code', 'off'])
+})
+
+it('switches off without a connection, and tells the others as soon as there is one', async () => {
+  const {phone, tablet} = await sharing()
+  account.server.online = false
+  const {own, runs} = await phone.open()
+  own.turnOff('one')
+  await settle()
+  expect([runs(), own.isUntold()]).toEqual([[], true])
+  account.server.online = true
+  const second = await tablet.open()
+  second.own.setRooms('one', [ROOM]) // not knowing
+  await settle()
+  expect(second.runs(ROOM)).toEqual(['code'])
+  const back = await phone.open()
+  expect([back.runs(ROOM), back.own.isUntold()]).toEqual([[], false])
+  expect((await tablet.open()).runs(ROOM)).toEqual([])
+})
+
+it('looks again for what’s missing, less and less often', async () => {
+  const {phone, tablet} = await sharing()
+  await (await phone.open()).own.put(put('better'), 'one')
+  await settle()
+  const all = new Map(account.server.code)
+  account.server.code.clear()
+  const load = vi.spyOn(account.chat.ownExtensions, 'load')
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  const {own, runs} = await tablet.open()
+  expect([runs(), own.state('one').kind]).toEqual([[], 'missing'])
+  for (let i = 0; i < 40; i++) {
+    vi.advanceTimersByTime(60_000)
+    await settle()
+  }
+  expect(load.mock.calls.length).toBeLessThan(15)
+  all.forEach((source, hash) => account.server.code.set(hash, source))
+  vi.advanceTimersByTime(600_000)
+  await settle()
+  expect(runs()).toEqual(['better'])
+})
+
+it('leaves off one that achat got stuck with, on that device, until the person turns it on again', async () => {
+  const device = account.createDevice()
+  const first = await device.open()
+  await first.own.put(put('code'), 'one')
+  await first.own.put(put('fine'), 'two')
+  await settle()
+  const {own, runs} = await device.open({stuckIn: 'own one'})
+  expect([runs(), own.state('one').kind, account.server.lists.at(-1)!.items[0].on]).toEqual([['fine'], 'stuck', true])
+  own.turnOn('one')
+  await settle()
+  expect(runs()).toEqual(['code', 'fine'])
+})
+
+it('runs none in a safe start, and can turn one off there', async () => {
+  const device = account.createDevice()
+  await (await device.open()).own.put(put('code'), 'one')
+  const {own, runs} = await device.open({safe: true})
+  expect([runs(), own.state('one').kind]).toEqual([[], 'safe'])
+  own.turnOff('one')
+  expect((await device.open()).runs()).toEqual([])
+})
+
+it('switches off also when the device can’t keep it, and says so', async () => {
+  const {own, runs} = await account.createDevice().open()
+  await own.put(put('code'), 'one')
+  await settle()
+  vi.stubGlobal('localStorage', {getItem: () => null, setItem: () => { throw new Error('full') }, removeItem: () => {}})
+  expect(() => own.turnOff('one')).toThrow('full')
+  await settle()
+  expect([runs(), account.server.lists.at(-1)!.items[0].on]).toEqual([[], false])
+})
+
+it('leaves nothing on the device after signing out, whatever was still going on', async () => {
+  const device = account.createDevice()
+  const {own} = await device.open()
+  await own.put(put('code'), 'one')
+  const late = own.put(put('late'), 'two')
+  account.close()
   await forgetExtensions()
+  await expect(late).rejects.toThrow('closed')
+  expect(() => own.turnOff('one')).toThrow('closed')
+  await settle()
   expect([device.kept.size, [...device.stored.keys()]]).toEqual([0, []])
 })

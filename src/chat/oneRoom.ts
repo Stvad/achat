@@ -50,5 +50,31 @@ export const onlyRoom = (chat: ChatApi, roomId: string): RoomChat => {
   return only
 }
 
+/** What others would see, or what can't be taken back, by the part of the chat it's in. */
+export const SEEN_BY_OTHERS = {
+  attachments: ['send'], places: ['send'], reactions: ['toggle'], outbox: ['retry'], changes: ['edit', 'setCaption', 'addCaption', 'delete'], people: ['invite', 'remove'],
+  joining: ['direct', 'group', 'join', 'leave'], roomSettings: ['rename', 'setTopic', 'setPicture'], roomExtensions: ['put', 'remove'],
+} satisfies {[Part in keyof ChatApi]?: readonly (keyof ChatApi[Part])[]}
+
+type Act = (...given: unknown[]) => Promise<unknown>
+type Pass = <Answer>(send: () => Promise<Answer>) => Promise<Answer>
+
+/** The same, but whatever others would see goes through `pass`, which can refuse it. */
+export const onlyByTap = <Chat extends ChatApi | RoomChat>(chat: Chat, pass: Pass): Chat => {
+  const checked = (act: Act): Act => async (...given) => pass(() => act(...given))
+  const parts = Object.entries(SEEN_BY_OTHERS).flatMap(([part, acts]) => {
+    const all = (chat as unknown as Record<string, Record<string, Act> | undefined>)[part]
+    return all ? [[part, {...all, ...Object.fromEntries(acts.filter(name => all[name]).map(name => [name, checked(all[name])]))}]] : []
+  })
+  const sendText: ChatApi['sendText'] = async (roomId, text) => {
+    if (typeof text?.body !== 'string' || !text.body.trim()) throw new Error('A message needs words in its “body”.')
+    return pass(() => chat.sendText(roomId, text))
+  }
+  const limited = {...chat, ...Object.fromEntries(parts), sendText} as Chat
+  if ('threads' in limited) limited.threads = {...limited.threads, in: (roomId, threadId) => onlyByTap((chat as ChatApi).threads.in(roomId, threadId), pass)}
+  wholes.set(limited, wholeOf(chat))
+  return limited
+}
+
 /** For achat's own code that an extension calls with what it got. */
 export const wholeOf = (chat: ChatApi | RoomChat): ChatApi => wholes.get(chat) ?? chat as ChatApi

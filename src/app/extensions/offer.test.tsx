@@ -5,8 +5,10 @@ import type {ChatApi, Message, RoomExtension} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Contributions} from '../Boundary'
+import {roomHref} from '../route'
+import {useShortcuts} from '../shortcuts'
 import {AppProvider, RoomProvider, useFacet} from '../context'
-import {composerSuggestersFacet, messageActionsFacet, messageExtrasFacet, messageRenderersFacet, pickRenderer} from '../extensionPoints'
+import {composerSuggestersFacet, messageActionsFacet, messageExtrasFacet, messageRenderersFacet, pickRenderer, shortcutsFacet, type ShortcutPlace} from '../extensionPoints'
 import {createGuard} from './guard'
 import {bring, type Extension} from './offer'
 import {createExtensions} from './running'
@@ -15,7 +17,7 @@ const [ROOM, OTHER] = ['!a:x', '!b:x']
 const EXTENSION: RoomExtension = {id: 'one', eventId: '$1', addedBy: '@bob:x'}
 const settle = () => act(() => new Promise(resolve => setTimeout(resolve, 5)))
 const message = {id: '1', eventId: '$m', senderId: '@bob:x', roomId: ROOM, kind: 'm.text', body: 'hello'} as Message
-const sent = vi.fn(async () => {})
+const sent = vi.fn(async (..._: unknown[]) => {}) // eslint-disable-line @typescript-eslint/no-unused-vars
 const listeners = new Set<() => void>()
 let version = 0
 let said: string[] = []
@@ -115,7 +117,8 @@ it('notes which one is drawing, in case it never comes back', async () => {
   }}))
   await show()
   expect(noted[0]).toContain(EXTENSION.id)
-  expect(localStorage.getItem('achat.extensions-running')).toBeNull()
+  await settle()
+  expect(JSON.parse(localStorage.getItem('achat.extensions-running')!)).toMatchObject({running: []})
 })
 
 it('survives an effect that can’t end, and says so', async () => {
@@ -172,10 +175,17 @@ it('takes what an extension says for a yes as JavaScript does, but no promise', 
 })
 
 it('opens to a person’s own what’s open to a room’s, and more, but not what’s closed', () => {
-  const guard = createGuard({onlyIn: null, watched: act => act(), onSlow: () => {}, onBroken: () => {}})
+  const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
   const bringing = (extension: Extension) => bring(extension, 'person', guard, () => {}).contributions.length
   expect(bringing(({noticesFacet, roomStatusFacet}) => [noticesFacet, roomStatusFacet].map(point => point.of({id: 'x', Component: () => null})))).toBe(2)
   expect(() => bringing(({unlockWaysFacet}) => unlockWaysFacet.of({id: 'x', label: '', href: '', applies: () => true}))).toThrow('No extension can use')
+})
+
+it('tells a person when what they limited to a conversation works only everywhere', () => {
+  const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+  const tell = vi.fn()
+  bring(({noticesFacet, roomStatusFacet}) => [noticesFacet, roomStatusFacet].map(point => point.of({id: 'x', Component: () => null})), 'person', guard, tell, [ROOM])
+  expect(tell.mock.calls).toEqual([[expect.stringContaining('noticesFacet has an effect only in all of achat')]])
 })
 
 it('says on its page what has no effect', async () => {
@@ -202,6 +212,79 @@ it('gives a room’s extension only that room, and achat’s own code everything
   expect(got).toHaveBeenCalledTimes(3)
   for (const [theirs] of got.mock.calls) expect(Object.keys(theirs as object)).not.toContain('drafts')
   expect(sent).toHaveBeenCalledWith(ROOM, {body: 'hi'})
+})
+
+it('sends only what the person asked for, by a tap or while that goes on', async () => {
+  const tried: string[] = []
+  const {show, state, extensions} = await start(({messageExtrasFacet: extras, messageActionsFacet: actions, React, useChatData}) => [
+    extras.of({id: 'x', place: 'below', Component: () => {
+      const theirs = useChatData(c => c, [])
+      const send = (words: string) => theirs.sendText(ROOM, {body: words}).catch(error => tried.push((error as Error).message))
+      React.useEffect(() => void send('by itself'), []) // eslint-disable-line react-hooks/exhaustive-deps
+      return React.createElement('button', {onClick: async () => {
+        await send('pressed')
+        await new Promise(resolve => setTimeout(resolve, 20))
+        await send('and later')
+        void new Promise(resolve => setTimeout(resolve, 20)).then(() => send('when that’s over'))
+      }}, 'Send')
+    }}),
+    actions.of({id: 'x/later', label: '', run: async (_, app) => {
+      await new Promise(resolve => setTimeout(resolve, 20))
+      await app.chat.sendText(ROOM, {body: 'chosen'})
+    }}),
+  ])
+  await show()
+  await settle()
+  expect(tried).toEqual([expect.stringContaining('only in what an action')])
+  expect(state()).toEqual({kind: 'on', problems: [expect.stringContaining('tried to send something by itself')]})
+  await act(async () => page.querySelector('button')!.click())
+  await act(() => new Promise(resolve => setTimeout(resolve, 60)))
+  expect(tried).toHaveLength(2)
+  await extensions.layers.read(messageActionsFacet, ROOM).at(-1)!.run(message, {chat, compose: () => {}})
+  expect(sent.mock.calls.map(([, words]) => (words as {body: string}).body)).toEqual(['pressed', 'and later', 'chosen'])
+})
+
+it('keeps a hook in the wrong place from breaking what’s drawn', async () => {
+  /* eslint-disable react-hooks/rules-of-hooks -- the mistake it's about */
+  const {show} = await start(({messageRenderersFacet: renderers, React, useChatData}) => [
+    renderers.of({id: 'x/one', matches: () => React.useState(true)[0], Component: () => 'theirs'}),
+    renderers.of({id: 'x/two', matches: () => useChatData(() => true, []), Component: () => 'theirs'}),
+  ])
+  /* eslint-enable react-hooks/rules-of-hooks */
+  await show()
+  await show()
+  expect(page.innerHTML).toBe('<p>hello</p>')
+})
+
+it('lets a room’s extension change a shortcut that leads out of the room, without getting there itself', async () => {
+  const [open, got] = [vi.fn(), vi.fn()]
+  const leave = shortcutsFacet.of({id: 'leave', label: 'Leave', keys: 'Mod+L', run: place => place.open(`#/${place.rooms.length}`)})
+  const {extensions} = await start(({shortcutsFacet: shortcuts, change}) => change(shortcuts, 'leave', original => ({...original, run: (place: ShortcutPlace) => {
+    got(Object.keys(place))
+    return original.run(place)
+  }})), resolveFacetRuntimeSync(leave))
+  const [changed] = extensions.layers.read(shortcutsFacet, ROOM)
+  await changed.run({chat, wholeChat: chat, rooms: [ROOM, OTHER], open, show: () => {}, compose: () => {}, write: () => {}, roomId: ROOM, threadId: null, message: null, writing: null})
+  expect(open).toHaveBeenCalledWith('#/2')
+  for (const outside of ['open', 'rooms', 'show', 'wholeChat']) expect(got.mock.lastCall![0]).not.toContain(outside)
+})
+
+it('lets a room’s extension switch off a shortcut and give a message action keys, in that room', async () => {
+  let found: readonly string[] = []
+  const Keys = () => { found = useShortcuts().map(({id}) => id); return null }
+  const base = resolveFacetRuntimeSync([
+    shortcutsFacet.of({id: 'one', label: 'One', keys: 'Mod+O', run: () => {}}), shortcutsFacet.of({id: 'out', label: 'Out', keys: 'Mod+L', always: true, fixed: 'room', run: () => {}}),
+  ])
+  const {show} = await start(({shortcutsFacet: shortcuts, messageActionsFacet: actions, change}) => [
+    change(shortcuts, 'one', () => null), change(shortcuts, 'out', () => null), actions.of({id: 'x/wave', label: 'Wave', keys: 'w', run: () => {}}),
+  ], base)
+  for (const [address, ids] of [[ROOM, ['out', 'x/wave']], [OTHER, ['out', 'one']]] as const) {
+    vi.stubGlobal('location', {hash: roomHref(address), search: ''})
+    await act(async () => root.unmount())
+    root = createRoot(page)
+    await show(Keys)
+    expect(found).toEqual(ids)
+  }
 })
 
 it('tells the person where it’s from when something they asked for fails', async () => {

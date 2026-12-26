@@ -21,6 +21,8 @@ interface Run extends Wanted {
   state: RunState
 }
 
+const SETTLED_MS = 3000
+
 /** Those whose code this page has run. It stays in the page even when they're off. */
 const ran = new Set<string>()
 /** Nobody may sign in on a page where this is true. */
@@ -47,11 +49,11 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
 
   /** Runs its code with a note of it, in case it never comes back. */
   const watched = (key: string) => <Answer>(act: () => Answer): Answer => {
+    const cameBack = watch.begin(key)
     try {
-      watch.begin(key)
       return act()
     } finally {
-      watch.end(key)
+      cameBack()
     }
   }
 
@@ -67,29 +69,35 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
       if (isWanted()) layers.drop(key)
       become(state)
     })
+    let cameBack = () => {}
     try {
-      watch.begin(key)
+      cameBack = watch.begin(key)
       ran.add(key)
       const extension = (await load(run.address)).default
       if (!isWanted()) return
-      watch.begin(key) // again, in case achat was put away meanwhile
+      cameBack()
+      cameBack = watch.begin(key) // again, in case achat was put away meanwhile
       const {kind, rooms} = run.reach
-      const guard = createGuard({
-        onlyIn: kind === 'room' ? rooms![0] : null, watched: watched(key),
-        onSlow: () => end({kind: 'slow'}), onBroken: error => end({kind: 'broken', why: String(error)}),
-      })
       const problems: string[] = []
-      layers.set(key, run.reach, bring(extension, kind, guard, problem => {
+      const tell = (problem: string) => {
         if (problems.includes(problem)) return
         problems.push(problem)
         queueMicrotask(() => { if (run.state.kind === 'on') become({kind: 'on', problems: [...problems]}) }) // React may be drawing
-      }))
+      }
+      const guard = createGuard({
+        onlyIn: kind === 'room' ? rooms![0] : null, isOn: isWanted, watched: watched(key), tell,
+        onSlow: () => end({kind: 'slow'}), onBroken: error => end({kind: 'broken', why: String(error)}),
+      })
+      layers.set(key, run.reach, bring(extension, kind, guard, tell, rooms))
       become({kind: 'on', problems})
+      // It can also hang in something it began here. If achat still answers after a while, it didn't.
+      const settled = watch.begin(key, 'started')
+      setTimeout(settled, SETTLED_MS)
     } catch (error) {
       console.warn('An extension couldn’t be started', error)
       become({kind: 'failed', why: String(error)})
     } finally {
-      watch.end(key)
+      cameBack()
     }
   }
 
@@ -101,7 +109,6 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
       return () => void listeners.delete(listener)
     },
     version: () => version,
-    changed,
     /** Runs exactly these of a group, by their keys, and leaves alone those that already run like this. */
     run: (group: string, wanted: ReadonlyMap<string, Wanted>) => {
       const isSame = (run: Run, {address, reach}: Wanted) => run.address === address && JSON.stringify(run.reach) === JSON.stringify(reach)

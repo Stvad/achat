@@ -5,39 +5,28 @@ import {ThreadProvider, useChat, useChatData, useExtensions, useFacet, useJump} 
 import {Conversation} from './Conversation'
 import {panelsFacet, roomActionsFacet, roomBannersFacet} from './extensionPoints'
 import {Invitation} from './Invitation'
-import {useTheme} from './theme'
-import {arrivedIn, goInstead, messageIn, panelHref, roomListHref, routeBefore, threadHref} from './route'
+import {wayBack} from './leave'
+import {arrivedIn, goInstead, messageIn, panelHref, roomListHref, threadHref} from './route'
+import {useKeyboardFocus} from './shortcuts/focus'
+import {hasColours, useTheme} from './theme'
 
 /** A page over the conversation, with a button that goes back. */
-const Over = ({title, className = '', leave = '‹', onBack, children}: {title: string | undefined; className?: string; leave?: string; onBack: () => void; children: ReactNode}) => (
-  <section className={`panel ${className}`} aria-label={title}>
-    <header className="bar">
-      <button className="icon-button back" aria-label="Back to the conversation" onClick={onBack}>{leave}</button>
-      <h2>{title ?? 'Nothing here'}</h2>
-    </header>
-    <Boundary fallback={<p className="error pad">This didn’t work. Go back and try again.</p>}>{children}</Boundary>
-  </section>
-)
+const Over = ({title, className = '', leave = '‹', onBack, children}: {title: string | undefined; className?: string; leave?: string; onBack: () => void; children: ReactNode}) => {
+  const section = useKeyboardFocus()
+  return (
+    <section className={`panel ${className}`} aria-label={title} ref={section}>
+      <header className="bar">
+        <button className="icon-button back" aria-label="Back to the conversation" onClick={onBack}>{leave}</button>
+        <h2>{title ?? 'Nothing here'}</h2>
+      </header>
+      <Boundary fallback={<p className="error pad">This didn’t work. Go back and try again.</p>}>{children}</Boundary>
+    </section>
+  )
+}
 
 const PanelView = ({roomId, panel, argument, onBack}: {roomId: string; panel: string; argument: string | null; onBack: () => void}) => {
   const found = useFacet(panelsFacet).find(({id}) => id === panel)
   return <Over key={`${panel}/${argument}`} title={found?.title} onBack={onBack}>{found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}</Over>
-}
-
-/** Goes back from a panel or a thread, or to what's under it if this is where someone came in. */
-const wayBack = (roomId: string, threadId: string | null) => {
-  const leaveTo = (to: string, isBefore: boolean) => (isBefore ? history.back() : goInstead(to))
-  return {
-    fromPanel: () => {
-      const before = routeBefore()
-      leaveTo(threadHref(roomId, threadId), before.roomId === roomId && before.threadId === threadId && before.panel === null)
-    },
-    /** To the room, or to a list of threads. Not to another thread that was open beside it. */
-    fromThread: () => {
-      const before = routeBefore()
-      leaveTo(threadHref(roomId, null), before.roomId === roomId && before.threadId === null)
-    },
-  }
 }
 
 export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; threadId: string | null; panel: string | null; argument: string | null}) => {
@@ -68,12 +57,12 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
   const panelView = panel && !leadsOn && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={way.fromPanel} />
   const roomBanners = <div className="room-banners"><Contributions items={banners} props={{roomId}} /></div>
   return (
-    <div className="room" style={theme} data-beside={(beside && threadId !== null) || undefined}>
+    <div className="room" style={theme} data-themed={hasColours(theme) || undefined} data-beside={(beside && threadId !== null) || undefined}>
       <section className="conversation" inert={isUnder}>
         <header className="bar">
           <a href={roomListHref} className="icon-button back" aria-label="Back to rooms">‹</a>
           <h2>{about && !room.invited ? <a href={panelHref(roomId, about.id)}>{room.name}</a> : room.name}</h2>
-          <span className="quiet">{room.encrypted === null ? '' : room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
+          <span className="quiet encryption">{room.encrypted === null ? '' : room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
           <Contributions items={roomActions} props={{roomId}} />
         </header>
         {roomBanners}

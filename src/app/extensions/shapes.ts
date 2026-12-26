@@ -7,11 +7,13 @@ export class ExtensionError extends Error {}
 export interface Guard {
   /** Its answer, or `otherwise` if it throws, or answers with something that `check` refuses. */
   ask<Answer>(act: () => unknown, check: (answer: unknown) => Answer, otherwise: () => Answer): Answer
-  /** Rejects with an `ExtensionError` if it doesn't work. */
-  act(act: () => unknown): Promise<unknown>
+  /** Rejects with an `ExtensionError` if it doesn't work. `byPerson` where they asked for it, so that it may send. */
+  act(act: () => unknown, byPerson: boolean): Promise<unknown>
   component<Props extends object>(Component: ComponentType<Props>): ComponentType<Props>
-  /** What it's called with: only what it may have. */
-  limit(given: readonly unknown[]): unknown[]
+  /** The room that it's limited to. Null for a person's own. */
+  onlyIn: string | null
+  /** What it's called with: only what it may have. `more` takes away more, for what only one point gives. */
+  limit(given: readonly unknown[], more?: (each: unknown) => unknown): unknown[]
   /** A copy of what's there, for the extension to change. Its functions can be called with what the extension got. */
   hand<Item extends object>(original: Item): Item
 }
@@ -40,6 +42,11 @@ export const yes: Check<boolean> = value => {
 /** For the answer of a function that isn't asked for one. */
 export const ignored: Check<void> = () => undefined
 
+/** For what only achat itself may say. An extension that changes something can leave it as it is. */
+export const onlyOurs = <Value>(value: unknown, _: Guard, before?: unknown): Value | undefined => {
+  if (value !== undefined && value !== before) throw new Error('is only for achat itself')
+  return value as Value | undefined
+}
 export const maybe = <Value>(check: Check<Value>): Check<Value | undefined> => (value, guard, before) => (value === undefined ? undefined : check(value, guard, before))
 /** Without the items that are no use, so that one mistake doesn't cost all the others. */
 export const list = <Item>(check: Check<Item>): Check<readonly Item[]> => (value, guard) => {
@@ -69,7 +76,7 @@ export const asks = <Given extends unknown[], Answer>(answer: Check<Answer>, oth
 /** A function that does something because the person wants it. They see it when it fails. */
 export const acts: Check<(...given: never[]) => Promise<void>> = (value, guard) => {
   const act = code(value, guard)
-  return async (...given) => void await guard.act(() => act(...guard.limit(given)))
+  return async (...given) => void await guard.act(() => act(...guard.limit(given)), true)
 }
 const LONGEST_FIND_MS = 5000
 /** A function that finds something out and may take a moment. */
@@ -79,7 +86,7 @@ export const finds = <Given extends unknown[], Answer>(answer: Check<Answer>): C
     let timer: ReturnType<typeof setTimeout> | undefined
     const tooLate = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new ExtensionError('That took too long.')), LONGEST_FIND_MS) })
     try {
-      return answer(await Promise.race([guard.act(() => find(...guard.limit(given))), tooLate]), guard)
+      return answer(await Promise.race([guard.act(() => find(...guard.limit(given)), false), tooLate]), guard)
     } finally {
       clearTimeout(timer)
     }

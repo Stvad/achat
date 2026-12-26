@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react'
 import type {ExtensionState} from '@/app/context'
 import {countLines, seen} from './code'
 
@@ -27,11 +28,21 @@ export const WORDS = {
 }
 export const OFF = ['new', 'changed', 'off', 'stuck']
 
+/** Words that aren't achat's. */
+export const Claim = ({title, children}: {title: string; children: ReactNode}) => <figure className="claim"><figcaption>{title}</figcaption><blockquote>{children}</blockquote></figure>
+
+export const StillRuns = () => <p>What it started can go on until achat is opened again. <button className="chip" onClick={() => location.reload()}>Open again now</button></p>
+
+export const NO_NAME = 'This has no name. An extension begins with a comment that has its @name and @description.'
+export const CodeField = ({source, onChange}: {source: string; onChange: (source: string) => void}) => (
+  <label>Its code<textarea rows={6} value={source} onChange={e => onChange(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>
+)
+
 /** What the extension did wrong, if anything. */
 export const Notes = ({state}: {state: ExtensionState}) => {
-  if (state.kind === 'failed' || state.kind === 'broken') return <figure className="claim"><figcaption>What went wrong</figcaption><blockquote><Theirs text={state.why.slice(0, MOST_OF_ERROR)} /></blockquote></figure>
+  if (state.kind === 'failed' || state.kind === 'broken') return <Claim title="What went wrong"><Theirs text={state.why.slice(0, MOST_OF_ERROR)} /></Claim>
   if (state.kind !== 'on' || !state.problems.length) return null
-  return <figure className="claim"><figcaption>What has no effect</figcaption><blockquote>{state.problems.map(problem => <p key={problem}><Theirs text={problem} /></p>)}</blockquote></figure>
+  return <Claim title="What has no effect">{state.problems.map(problem => <p key={problem}><Theirs text={problem} /></p>)}</Claim>
 }
 
 export const SafeStart = ({safe}: {safe: boolean}) => (safe

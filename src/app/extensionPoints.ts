@@ -2,7 +2,8 @@ import type {ComponentType} from 'react'
 import type {ChatApi, Mention, Message, OutgoingText, RoomSummary} from '@/chat/api'
 import {dedupById, defineFacet, type Facet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
-import {acts, asks, component, either, exactly, finds, flag, ignored, list, maybe, number, pattern, shape, text, word, yes, type Check, type Shape} from './extensions/shapes'
+import {acts, asks, component, either, exactly, finds, flag, ignored, list, maybe, number, onlyOurs, pattern, shape, text, word, yes, type Check, type Shape} from './extensions/shapes'
+import type {Keys} from './shortcuts/keys'
 
 /** Who may contribute, besides achat: extensions of rooms and personal ones, only personal ones, or none. */
 export type OpenTo = 'room' | 'person' | 'none'
@@ -22,14 +23,11 @@ const point = <Item extends {id: string}>(id: string, openTo: OpenTo, check: Che
 /** Extensions can't replace, change or switch off a contribution with this. For what keeps someone's keys or account
  *  safe, shows whether to trust something, or isn't only about the room it's shown in. */
 export interface Fixed {
-  fixed?: true
-}
-const notFixed: Check<true | undefined> = value => {
-  if (value !== undefined) throw new Error('is only for achat itself')
-  return undefined
+  /** `room`: only those of a room can't. */
+  fixed?: true | 'room'
 }
 const listFacet = <Item extends {id: string}>(id: string, openTo: OpenTo, parts: Omit<Shape<Item & Fixed>, 'id' | 'fixed'>) =>
-  point<Item & Fixed>(id, openTo, exactly({...parts, id: text, fixed: notFixed} as Shape<Item & Fixed>))
+  point<Item & Fixed>(id, openTo, exactly({...parts, id: text, fixed: onlyOurs} as Shape<Item & Fixed>))
 
 /** Draws the inside of a message. The last matching contribution wins, unless one that's `fixed` matches, so an extension
  *  registered later can take over a kind, or only one room's messages of that kind. */
@@ -72,12 +70,20 @@ export interface MessageAction {
   /** Makes swiping the message to the right do this too, showing this character meanwhile. With
    *  several, the last one that applies wins. */
   swipeIcon?: string
+  /** Do this to the message that has the focus. As with a `Shortcut` of the same id, `shortcutKeysFacet` can change them. */
+  keys?: Keys | readonly Keys[]
   applies?(message: Message, chat: ChatApi): boolean
   /** If it rejects, the menu shows the reason. */
   run(message: Message, app: {chat: ChatApi; compose(mode: ComposerMode): void}): void | Promise<void>
 }
+/** A list of its own, so that nobody can change it later. */
+const someKeys: Check<readonly Keys[]> = value => {
+  const all = typeof value === 'string' ? [value] : value
+  if (!Array.isArray(all) || !all.every(each => typeof each === 'string')) throw new Error('should be keys, such as “Mod+K”, or a list of them')
+  return [...all] as Keys[]
+}
 export const messageActionsFacet = listFacet<MessageAction>('message-actions', 'room', {
-  label: text, destructive: maybe(flag), swipeIcon: maybe(text), applies: maybe(asks(yes, false)), run: acts,
+  label: text, destructive: maybe(flag), swipeIcon: maybe(text), keys: maybe(someKeys), applies: maybe(asks(yes, false)), run: acts,
 })
 
 const isMessage: Check<Message> = value => {
@@ -149,7 +155,7 @@ export type PlusItem = {id: string; label: string; Icon: ComponentType} & (
   | {Component: ComponentType<{roomId: string; onClose: () => void}>}
 )
 type FixedItem<Part extends string> = Extract<PlusItem, Record<Part, unknown>> & Fixed
-const plusItem = {id: text, label: text, Icon: component, fixed: notFixed}
+const plusItem = {id: text, label: text, Icon: component, fixed: onlyOurs}
 export const plusMenuFacet = point<PlusItem & Fixed>('plus-menu', 'room', either('accept',
   exactly<FixedItem<'accept'>>({...plusItem, accept: text, onFiles: acts}),
   exactly<FixedItem<'Component'>>({...plusItem, Component: component})))
@@ -196,7 +202,8 @@ export const roomFiltersFacet = listFacet<RoomFilters>('room-filters', 'person',
   choices: asks(list(shape<RoomFilter>({id: text, label: text, matches: asks(yes, false)})), []),
 })
 
-/** More results under the rooms that match, while someone types in the search box above the list. */
+/** More results under the rooms that match, while someone types in the search box above the list, or in ⌘K. While they're
+ *  still those for other words, they have to be in something with `aria-busy`, so that Enter doesn't take one of them. */
 export interface SearchSection {
   id: string
   Component: ComponentType<{query: string}>
@@ -281,6 +288,84 @@ export interface BackgroundWork {
   start(chat: ChatApi): () => void
 }
 export const backgroundFacet = listFacet<BackgroundWork>('background', 'person', {start: asks(asks<[], void>(ignored, undefined), () => {})})
+
+/** The text box, while someone writes in it. */
+export interface Writing {
+  text: string
+  /** What's selected. The same where only the cursor is. */
+  start: number
+  end: number
+  /** The `ComposerMode` it's in. */
+  mode: string | null
+  /** Undo takes it back, as if it had been typed. */
+  change(next: {text: string; start: number; end: number}): void
+}
+
+/** Where keys were pressed, and what can be done from there. */
+export interface ShortcutPlace {
+  /** Of the conversation that was used last. In a thread, it's the thread's. */
+  chat: ChatApi
+  /** For what isn't about that conversation. */
+  wholeChat: ChatApi
+  roomId: string | null
+  threadId: string | null
+  /** The message that has the focus. */
+  message: Message | null
+  writing: Writing | null
+  /** The conversations as the list shows them. */
+  rooms: readonly string[]
+  /** Goes to an address (`src/app/route.ts`), with the focus where someone would write or choose there. */
+  open(href: string): void
+  /** Opens a sheet. */
+  show(sheet: {label: string; wide?: boolean; Component: ComponentType<{close: () => void}>}): void
+  compose(mode: ComposerMode): void
+  /** Puts words where the cursor is in the text box. */
+  write(text: string): void
+}
+
+/** The headings in the list of all shortcuts, in this order. */
+export const SHORTCUT_GROUPS = ['Getting around', 'On a message', 'Writing', 'Reading'] as const
+
+/** Something that keys do. */
+export interface Shortcut {
+  id: string
+  /** What it does, for the list of all shortcuts. */
+  label: string
+  group?: typeof SHORTCUT_GROUPS[number]
+  keys: Keys | readonly Keys[]
+  /** Anywhere, if it isn't said. `conversation`: only with one open that the person is in. `writing`: only while its text box has the focus.
+   *  `message`: only while a message has it. Nowhere else can the keys be a letter alone. */
+  where?: 'conversation' | 'writing' | 'message'
+  /** Goes first, and no extension of a room can take its keys. Make it `fixed` for rooms, too. For getting around, which has to work the same in every room. */
+  always?: boolean
+  /** False keeps it out of the list of shortcuts, where another one speaks for it. */
+  listed?: boolean
+  /** Goes on for as long as the keys are held. */
+  repeats?: boolean
+  /** Otherwise the keys do what they'd do without this. */
+  applies?(place: ShortcutPlace): boolean
+  /** If it rejects, the person sees the reason. */
+  run(place: ShortcutPlace): void | Promise<void>
+}
+/** What it's called with. One of a room doesn't get what leads out of there, and what it shows is guarded like the rest. */
+const inPlace = <Value,>(check: Check<Value>): Check<Value> => (value, guard, before) => check(value, {...guard, limit: given => guard.limit(given, each => {
+  const {wholeChat, rooms, open, show, ...here} = each as ShortcutPlace
+  if (guard.onlyIn !== null) return here
+  return {...here, wholeChat, rooms, open, show: sheet => show({...sheet, Component: guard.component(sheet.Component)})} satisfies ShortcutPlace
+})}, before)
+const somewhere = maybe(word<NonNullable<Shortcut['where']>>('conversation', 'writing', 'message'))
+export const shortcutsFacet = listFacet<Shortcut>('shortcuts', 'room', {
+  label: text, group: maybe(word(...SHORTCUT_GROUPS)), keys: someKeys, repeats: maybe(flag), always: onlyOurs, listed: onlyOurs,
+  where: (value, guard) => somewhere(value, guard) ?? (guard.onlyIn === null ? undefined : 'conversation'),
+  applies: maybe(inPlace(asks(yes, false))), run: inPlace(acts),
+})
+
+/** Other keys for a shortcut, or for a message action, by its id. An empty list turns it off. */
+export interface ShortcutKeys {
+  id: string
+  keys: Keys | readonly Keys[]
+}
+export const shortcutKeysFacet = listFacet<ShortcutKeys>('shortcut-keys', 'room', {keys: someKeys})
 
 /** Messages are written by others, so a feature can meet content it didn't expect. */
 const judge = (check: () => boolean): boolean => {

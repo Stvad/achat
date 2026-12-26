@@ -224,16 +224,30 @@ export interface RoomExtension {
   addedBy: string
 }
 
-/** A small program that changes achat for one person, on all of their devices. */
+/** A small program that changes achat for one person, on all of their devices. Two devices can change it without
+ *  knowing of each other, so it counts its changes (src/app/extensions/merge.ts). */
 export interface OwnExtension {
   id: string
   /** As its author calls it. */
   name: string
   /** SHA-256 of exactly the code that the person agreed to. */
   hash: string
-  on: boolean
   /** Only in these rooms. Null for everywhere. */
   rooms: readonly string[] | null
+  /** Stays in the list, so that a device that doesn't know yet can't bring it back. */
+  removed: boolean
+  /** How often any of the above changed. */
+  changes: number
+  on: boolean
+  /** How often it was switched on or off. */
+  switches: number
+}
+export interface OwnExtensionList {
+  /** Random, and stays the same. */
+  id: string
+  /** Goes up with every change, on any device. */
+  revision: number
+  items: readonly OwnExtension[]
 }
 
 export interface ExtensionCode {
@@ -342,6 +356,8 @@ export interface ChatApi {
     /** Whether there may be messages before the ones loaded. Can turn true again: after a gap in
      *  syncing, the room starts over with its newest messages. */
     hasOlder(roomId: string): boolean
+    /** Whether the page being loaded has to wait, because the server refused for now. */
+    isHeldUp(roomId: string): boolean
     /** Loads one page, which may contain nothing visible. */
     loadOlder(roomId: string): Promise<void>
     /** Loads back to a message, given the server's id, and answers with the message's own id.
@@ -542,19 +558,16 @@ export interface ChatApi {
   }
   /** Extensions that are only this person's (src/chat/ownExtensions.ts). To the chat they're only text, too. */
   ownExtensions: {
-    /** Null while they can't be read, for example before the history is unlocked. */
-    list(): readonly OwnExtension[] | null
-    /** Goes up with every change, on any device, for the same list. Null while there's none. */
-    version(): {id: string; revision: number} | null
-    /** The code. Rejects if it isn't exactly what the person agreed to. */
-    load(extension: OwnExtension): Promise<string>
-    /** Saves code that the person agreed to. With the `id` of one that's there, it takes its place. */
-    put(extension: {name: string; source: string; rooms: readonly string[] | null}, id?: string): Promise<void>
-    change(id: string, change: Partial<Pick<OwnExtension, 'on' | 'rooms'>>): Promise<void>
-    remove(id: string): Promise<void>
-    /** Puts these in the place of the account's list, when that was lost or is older than what this device last had,
-     *  which is `after`. All devices take it for the next version. */
-    saveAgain(extensions: readonly (OwnExtension & {source: string})[], after: {id: string; revision: number}): Promise<void>
+    /** Undefined while it can't be read, for example before the history is unlocked. Null when there's none. */
+    list(): OwnExtensionList | null | undefined
+    /** `make` gets what the account has right now, and returns what to put in its place. Null changes nothing. */
+    update(make: (now: OwnExtensionList | null) => OwnExtensionList | null): Promise<void>
+    /** Code by its hash. Rejects if it isn't there. */
+    load(hash: string): Promise<string>
+    /** Saves code, before a list names it. */
+    save(source: string): Promise<void>
+    /** For code that no list names any more. */
+    forget(hash: string): Promise<void>
     /** Like `reminders.dropUnreadable`. */
     dropUnreadable(): Promise<void>
   }

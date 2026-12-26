@@ -33,8 +33,10 @@ import {Settings, SettingsLink} from './Settings'
 import {SignIn, type PasswordSignIn} from './SignIn'
 import {useStill} from './still'
 import {mayInterrupt, stayOpen} from './stayOpen'
+import {Shortcuts} from './shortcuts'
+import {shellShortcuts} from './shortcuts/shell'
 import {SyncNotice} from './SyncNotice'
-import {useTheme} from './theme'
+import {hasColours, useTheme} from './theme'
 import {useUpdateReady} from './updates'
 
 const Rooms = ({selected}: {selected: string | null}) =>
@@ -44,22 +46,33 @@ const Rooms = ({selected}: {selected: string | null}) =>
 const Themed = () => {
   const theme = useTheme()
   useEffect(() => {
+    if (!hasColours(theme)) return
     const {style} = document.documentElement
+    document.documentElement.dataset.themed = ''
     const colours = Object.entries(theme)
     colours.forEach(([name, colour]) => style.setProperty(name, colour))
-    return () => colours.forEach(([name]) => style.removeProperty(name))
+    return () => {
+      colours.forEach(([name]) => style.removeProperty(name))
+      delete document.documentElement.dataset.themed
+    }
   }, [theme])
   return null
 }
 
 const Notices = () => <Contributions items={useFacet(noticesFacet)} props={{}} />
 
+/** An installed achat has no address bar, so this may be the only way to start without extensions. */
+const Broken = () => (
+  <p className="error pad">Something in achat broke. <button className="chip" onClick={() => location.reload()}>Open it again</button>{' '}
+    {hasRunExtensions() && <a className="chip" href="/?safe">Without extensions</a>}</p>
+)
+
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
   const {screen, roomId: selected, threadId, panel, argument} = useRoute()
   const updateReady = useStill(useUpdateReady())
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
   const me = useMemo(() => ({engine, session}), [engine, session])
-  const runtime = useMemo(() => resolveAppRuntimeSync(features, {overrides: new Map()}), [])
+  const runtime = useMemo(() => resolveAppRuntimeSync([features, shellShortcuts], {overrides: new Map()}), [])
   const extensions = useMemo(() => createExtensions({runtime, userId: session.user_id}), [runtime, session])
   useEffect(() => extensions.dispose, [extensions])
   useEffect(() => {
@@ -84,6 +97,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
       <div className="shell" data-view={selected || own ? 'main' : 'list'}>
         <SyncNotice engine={engine} />
         <nav>
+          <Boundary fallback={<Broken />}>
           <div className="under-screen" inert={!!screen && !own}>
             <header className="bar"><h1>achat</h1><SettingsLink open={screen === SETTINGS} /></header>
             {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
@@ -93,15 +107,17 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
             <Rooms selected={selected} />
           </div>
           {screen && !own && <ScreenView key={screen} screen={screen} argument={argument} />}
+          </Boundary>
         </nav>
         <main>
           {/* For what breaks while the room below is being left. Its own boundary goes with it. */}
-          <Boundary fallback={<p className="error pad">Something in achat broke. <button className="chip" onClick={() => location.reload()}>Open it again</button></p>}>
+          <Boundary fallback={<Broken />}>
           {own ?? (selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomProvider value={selected}><RoomView roomId={selected} threadId={threadId} panel={panel} argument={argument} /></RoomProvider></Boundary>
             : <p className="quiet pad">Pick a room.</p>)}
           </Boundary>
         </main>
       </div>
+      <Boundary fallback={null}><Shortcuts /></Boundary>
     </AppProvider>
   )
 }

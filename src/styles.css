@@ -166,3 +166,8 @@ label.switch input { flex: none; width: 1.35rem; height: 1.35rem; accent-color: 
   .shell > nav { border: 0; padding-bottom: env(safe-area-inset-bottom); }
   .back { display: grid; }
 }
+
+/* Whether to trust something has to be readable whatever colours an extension brings, so nothing here may come from a theme. */
+[data-themed] :is(.trust, .trust-sign, .quote-sign, .encryption) { padding: .1rem .35rem; border-radius: 6px; background: light-dark(#fffefa, #1f2123); color: light-dark(#55574f, #b4b6af); stroke: currentColor; }
+[data-themed] .trust.warning { color: light-dark(#a3341f, #f0a08e); }
+[data-themed] .trust-sign svg { stroke: currentColor; }

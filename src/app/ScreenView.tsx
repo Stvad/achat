@@ -3,9 +3,10 @@ import {Boundary} from './Boundary'
 import {useFacet} from './context'
 import {screensFacet} from './extensionPoints'
 import {roomListHref} from './route'
+import {useKeyboardFocus} from './shortcuts/focus'
 
 export const ScreenFrame = ({title, children}: {title: string; children: ReactNode}) => (
-  <section className="panel screen" aria-label={title}>
+  <section className="panel screen" aria-label={title} ref={useKeyboardFocus()}>
     <header className="bar">
       <a href={roomListHref} className="icon-button back" aria-label="Back to rooms">‹</a>
       <h2>{title}</h2>

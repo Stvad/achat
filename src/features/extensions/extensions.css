@@ -1,6 +1,11 @@
 .extensions { display: grid; gap: 1.2rem; padding: 1rem 1rem 2rem; max-width: 44rem; overflow-wrap: anywhere; }
 .extensions > * { min-width: 0; }
 .extensions section, .extensions form { display: grid; gap: .75rem; min-width: 0; }
+.extensions .asked { display: grid; gap: 1.2rem; min-width: 0; padding: .8rem 1rem; border-radius: 10px; background: var(--mine); }
+/* Without its own look, Safari ignores the height. */
+.extensions select { appearance: none; min-height: 44px; min-width: 0; padding: 0 .75rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); font: inherit; }
+/* Mostly it's told a moment later. */
+.extensions .untold { animation: appear .2s 3s backwards; }
 .extensions section { padding-bottom: 1.2rem; border-bottom: 1px solid var(--line); }
 .extensions .quiet, .extensions figcaption { font-size: .85rem; }
 .extensions [role=status] { font-weight: 600; }

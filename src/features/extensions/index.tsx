@@ -6,7 +6,7 @@ import type {ExtensionCode, RoomExtension} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
 import {readClaims} from './code'
 import {OwnExtensions, OwnNotice, OwnSetting, SCREEN} from './Own'
-import {Code, Notes, OFF, SafeStart, WORDS} from './Shown'
+import {Claim, Code, CodeField, NO_NAME, Notes, OFF, SafeStart, StillRuns, WORDS} from './Shown'
 import './extensions.css'
 
 const PANEL = 'extensions'
@@ -56,10 +56,10 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   return (
     <section>
       <h3>{name ? `“${name}”` : source === null ? 'An extension' : 'An extension without a name'}</h3>
-      {description && <figure className="claim"><figcaption>What its author says</figcaption><blockquote>{description}</blockquote></figure>}
+      {description && <Claim title="What its author says">{description}</Claim>}
       {!hasNewer && <p role="status">{WORDS[state.kind]}</p>}
       <Notes state={state} />
-      {!isOn && extensions.hasRun(roomId, extension) && <p>What it started can go on until achat is opened again. <button className="chip" onClick={() => location.reload()}>Open again now</button></p>}
+      {!isOn && extensions.hasRun(roomId, extension) && <StillRuns />}
       {shown && <p className="quiet">
         {shown.code.addedBy ? `Written by ${shown.code.writtenBy} and, as the server says, added by ${shown.code.addedBy}.` : `Added by ${shown.code.writtenBy}.`}
         {!shown.code.mayStillChange && ' By now, not everyone named here may add extensions to this conversation.'}
@@ -104,7 +104,7 @@ const Add = ({roomId, unsent: {source, replacing}, onChange, onDone}: {roomId: s
   const {busy, error, attempt} = useAttempt()
   const add = () => attempt(async () => {
     const {name} = readClaims(source)
-    if (!name) throw new Error('This has no name. An extension begins with a comment that has its @name and @description.')
+    if (!name) throw new Error(NO_NAME)
     await chat.roomExtensions.put(roomId, {name, source}, replacing ?? undefined)
     onDone()
   })
@@ -114,7 +114,7 @@ const Add = ({roomId, unsent: {source, replacing}, onChange, onDone}: {roomId: s
       void add()
     }}>
       <h3>{replacing ? 'A new version' : 'Add an extension'}</h3>
-      <label>Its code<textarea rows={6} value={source} onChange={e => onChange({source: e.target.value, replacing})} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>
+      <CodeField source={source} onChange={changed => onChange({source: changed, replacing})} />
       <p className="quiet">This sends the code to the conversation as a message. It runs for nobody until they turn it on themselves, you included.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
