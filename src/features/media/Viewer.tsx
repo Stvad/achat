@@ -2,6 +2,7 @@ import {useEffect, useRef, useState, type PointerEvent} from 'react'
 import {useChat, useChatData} from '@/app/context'
 import {goInstead, panelHref} from '@/app/route'
 import type {Message} from '@/chat/api'
+import {canForward, openForward} from './Forward'
 import {save} from './save'
 import {useBlobUrl} from './useBlobUrl'
 import {FIT, keepInside, zoomAt, type View} from './zoom'
@@ -136,6 +137,7 @@ export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: s
           {message.trustIssue && message.trustIssue.level !== 'sign' && <span className={`trust ${message.trustIssue.level}`}>{message.trustIssue.text}</span>}
           <small className="quiet">{message.senderName}, {new Date(message.sentAt).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}</small>
         </span>
+        {canForward(message) && <button className="chip" onClick={() => openForward(message)}>Forward</button>}
         <button className="chip" disabled={!full.blob} onClick={() => void save(full.blob!, message.attachment!.filename)}>Save</button>
       </footer>
     </div>
