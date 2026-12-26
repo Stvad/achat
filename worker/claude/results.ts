@@ -123,7 +123,11 @@ const merge = async (desk: Desk, found: Case, pull: Pull, device: string | null 
   // Asked again, because GitHub also refuses what somebody else, or we a moment ago, have merged.
   const after = await desk.github.pull(pull.number)
   if (after?.state === 'merged') await finish(desk, found, after)
-  else if (outcome !== 'merged') return outcome
+  else if (outcome !== 'merged') {
+    // Only its own: another approval of the same commit may be on its way.
+    if (device !== null) await desk.proposals.sign(pull.number, pull.sha, null)
+    return outcome
+  }
   return null
 }
 

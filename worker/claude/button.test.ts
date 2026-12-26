@@ -201,7 +201,7 @@ describe('a signature', () => {
     expect(world.last().body).toMatch(/^Merged\. /)
   })
 
-  it('that GitHub refused is still named if that commit is merged after all, so that none is ever kept quiet', async () => {
+  it('that GitHub refused isn’t named when the same commit is merged later, with a ✅ or on GitHub', async () => {
     await ready()
     const id = world.last().id
     for (const [status, why] of [[409, 'has changed'], [405, 'refused']] as const) {
@@ -210,6 +210,30 @@ describe('a signature', () => {
     }
     await world.react(ADMIN, id)
     expect(world.merges).toHaveLength(1)
+    expect(world.last().body).toMatch(/^Merged\. /)
+
+    await ready({number: 20, ...elsewhere})
+    world.mergeAnswers = [405]
+    await press((await shown(20)).approve!)
+    Object.assign(world.pull!, MERGED)
+    await world.webhook('pull_request', {pull_request: {number: 20}})
+    expect(world.last().body).toMatch(/^Merged\. /)
+  })
+
+  it('is named also if a ✅ for the same commit is refused at that moment', async () => {
+    await ready()
+    const [id, approved] = [world.last().id, await read()]
+    let isFirst = true
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/pulls/12/merge') && isFirst) {
+        isFirst = false
+        world.mergeAnswers = [405]
+        await world.react(ADMIN, id)
+        expect(world.last().body).toContain('GitHub refused')
+      }
+      return world.fakeFetch(url, init)
+    })
+    expect(await press(approved)).toBeNull()
     expect(world.last().body).toContain('approved with their passkey')
   })
 })

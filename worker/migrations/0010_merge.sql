@@ -13,5 +13,5 @@ CREATE TABLE merge_used (once TEXT PRIMARY KEY, until INTEGER NOT NULL) STRICT;
 CREATE TABLE merge_secret (secret TEXT NOT NULL) STRICT;
 INSERT INTO merge_secret VALUES (hex(randomblob(32)));
 ALTER TABLE claude_proposals ADD COLUMN found TEXT;     -- what the last look found that somebody could merge, as JSON: `Found` in found.ts
-ALTER TABLE claude_proposals ADD COLUMN signed_by TEXT; -- the device on which the owner signed …
-ALTER TABLE claude_proposals ADD COLUMN signed_sha TEXT; -- … this commit
+ALTER TABLE claude_proposals ADD COLUMN signed_by TEXT; -- the device whose signature merges it …
+ALTER TABLE claude_proposals ADD COLUMN signed_sha TEXT; -- … and the commit it signed
