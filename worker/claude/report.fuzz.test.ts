@@ -26,7 +26,7 @@ const intricate = fc.constantFrom(
   '- ```\n  @\n  ```', '- @\n\n  ```\n@\n\n```\n@\n## @\n@\n```',
 )
 const section = (blocks: fc.Arbitrary<string>) => fc.record({
-  heading: fc.constantFrom('## What changed', '## What changed', '## Not tested', '## Not tested', '## What changed ##', '## **Not tested:**', '##   what changed', '## What changed for @', '## How it works', '## Tested'), blocks: fc.array(blocks, {minLength: 1, maxLength: 4}),
+  heading: fc.constantFrom('## What changed', '## What changed', '## Not tested', '## Not tested', '## What changed ##', '## **Not tested:**', '##   what changed', '## What changed for @', '## 🎉 What changed', '## 2. What changed', '## [Not tested](https://x.org) by @', '## How it works', '## Tested'), blocks: fc.array(blocks, {minLength: 1, maxLength: 4}),
 })
 const isAsked = (heading: string) => /what changed|not tested/i.test(heading)
 /** The description, and the words in it: those that whoever approves has to see, and the others. */

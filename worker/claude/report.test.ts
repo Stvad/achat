@@ -16,6 +16,8 @@ group('what whoever approves gets to read', () => {
     ['a heading in a block of code', '## What changed\n```\n## Not tested\nan example\n```\nIt works.\n\n## Not tested\nA phone.', '```\n## Not tested\nan example\n```\nIt works.', 'A phone.'],
     ['the same heading twice', '## What changed\nOne.\n\n## Not tested\nA phone.\n\n## What changed\nTwo.', 'One.\n\nTwo.', 'A phone.'],
     ['a heading with marks around it', '## What changed ##\nOne.\n\n## **Not tested:**\nA phone.', 'One.', 'A phone.'],
+    ['more than words in a heading', '## 🎉 What changed\nOne.\n\n## How\nTwo.\n\n## `Not tested`\nA phone.', 'One.', 'A phone.'],
+    ['a link for a heading', '## What changed\nOne.\n\n## How\nTwo.\n\n## [What changed](https://x.org) as well\nThree.', 'One.\n\n## [What changed](https://x.org) as well\nThree.', '(it doesn’t say)'],
     ['a comment and a picture', '## What changed\nOne.\n<!-- a remark -->\n![Before](https://x.org/a.png)\n\n## Other\nTwo.', 'One.\n<!-- a remark -->\n![Before](https://x.org/a.png)\n\n## Other\nTwo.', '(it doesn’t say)'],
     ['other parts, which stay out', '## Why\nThree.\n\n## What changed\nOne.\n\n## How\nTwo.\n\n## Not tested\nA phone.', 'One.', 'A phone.'],
   ])('has all of both parts with %s', (_, body, changed, untested) => expect(partsOf(pull(body))).toMatchObject({changed, untested}))

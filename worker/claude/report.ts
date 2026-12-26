@@ -30,8 +30,8 @@ const sectionOf = (body: string, heading?: string): string => {
     // In a list or not, and where HTML ends: only a whole reader of Markdown could tell what's a heading after that.
     if (indent || /^ {0,3}<[a-z!?/]/i.test(line)) isClear = false
     else if (fence && isClear) code = fence
-    const title = /^ {0,3}#{1,6}\s+([^]*)$/.exec(line)?.[1].replace(/[\s*_:#]+/g, ' ').trim().toLowerCase()
-    const isHeading = heading !== undefined && !!title?.startsWith(heading)
+    const title = /^ {0,3}#{1,6}\s+([^]*)$/.exec(line)?.[1].replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase()
+    const isHeading = heading !== undefined && !!title?.includes(heading)
     if (isHeading) isIn = true
     else if (isClear && line.startsWith('## ')) isIn = false
     return isIn && !(isHeading && title === heading)
