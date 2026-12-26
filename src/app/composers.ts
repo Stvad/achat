@@ -38,7 +38,7 @@ export interface Composers {
   start(roomId: string, mode: ComposerMode): void
   /** Ends the mode. After sending, the text box is emptied too. */
   finish(roomId: string, how?: {sent?: boolean}): void
-  /** Puts back text that didn't send, with its mode. What was typed since stays too. */
+  /** Puts back text that didn't send, with its mode, or adds some from elsewhere. What was typed since stays too. */
   restore(roomId: string, text: OutgoingText, mode: ComposerMode | null): void
 }
 

@@ -1,5 +1,5 @@
 import type {Answer} from './answer'
-import {CHECK_UP, checkUp, isForClaude, pushed, webhook, type ClaudeEnv} from './claude/index'
+import {CHECK_UP, checkUp, isForClaude, pushed, sessionCalled, webhook, type ClaudeEnv} from './claude/index'
 import {lost, received, sendPings, subscribe, unsubscribe} from './deliveryTest'
 import {notify} from './matrixPush'
 import {EVERY_MINUTE, forgetDevice, sendDueReminders, syncReminders} from './reminders'
@@ -47,6 +47,7 @@ const answer = async (request: Request, env: Env, context: Context, {origin, pat
     return {status: await work, body: {rejected: []}}
   }
   if (pathname === '/claude/github') return {status: await webhook(env, request, work => context.waitUntil(work))}
+  if (pathname === '/claude/session') return sessionCalled(env, request)
   // Browsers always send Origin with a POST, so another site can't act through someone's browser.
   if (request.headers.get('origin') !== origin) return {status: 403}
   const body = await readBody(request, pathname === REMINDERS ? MAX_REMINDERS : MAX_BODY)

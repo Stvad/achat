@@ -1,0 +1,232 @@
+// @vitest-environment node
+import {spawn} from 'node:child_process'
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {createServer} from 'node:http'
+import {tmpdir} from 'node:os'
+import {join, resolve} from 'node:path'
+import {afterEach, beforeEach, describe, expect, it} from 'vitest'
+
+const KEY = 'a'.repeat(64)
+const PROMPT = `Do this. \`chat_key\`: keep it.\n<routine-fire-payload>\n${JSON.stringify({chat_key: KEY, request: `"chat_key": "${'b'.repeat(64)}"`}, null, 2)}\n</routine-fire-payload>`
+const NOTHING = {follow_ups: [], stop: false}
+const followUp = (id, text) => ({id, text, refers_to: []})
+let folder, server, url, reports, answers
+
+beforeEach(async () => {
+  folder = mkdtempSync(join(tmpdir(), 'achat-hook-'))
+  reports = []
+  /** What our Worker answers, one after the other: a status, or a reply. After that, nothing new. */
+  answers = []
+  server = createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    reports.push(JSON.parse(body))
+    const answer = answers.shift() ?? NOTHING
+    if (answer === 'none') return // it hangs
+    if (answer === 'late') await new Promise(done => setTimeout(done, 300))
+    response.writeHead(typeof answer === 'number' ? answer : 200).end(JSON.stringify(answer === 'late' ? NOTHING : answer))
+  })
+  await new Promise(done => server.listen(0, '127.0.0.1', done))
+  url = `http://127.0.0.1:${server.address().port}`
+})
+afterEach(() => {
+  server.close()
+  server.closeAllConnections()
+  rmSync(folder, {recursive: true, force: true})
+})
+
+const run = (args, input, env = {}) => new Promise(done => {
+  const child = spawn('node', [resolve('scripts/cloud-hook.mjs'), ...args], {env: {...process.env, ACHAT_URL: url, ACHAT_STATE: join(folder, 'state'), ACHAT_PAUSE_MS: '10', ACHAT_WAIT_MS: '60000', ...env}})
+  let said = ''
+  child.stdout.on('data', text => (said += text))
+  child.on('close', code => done({code, answer: said ? JSON.parse(said) : null}))
+  child.stdin.end(input)
+})
+const hook = (name, more = {}, env) => run([], JSON.stringify({hook_event_name: name, ...more}), env)
+const begin = () => hook('UserPromptSubmit', {prompt: PROMPT})
+const stop = (more = {}, env = {}) => hook('Stop', {last_assistant_message: 'Which one?', background_tasks: [], ...more}, env)
+
+describe('between two things that Claude does', () => {
+  it('hands over what was written in the thread, once, and says that it has it', async () => {
+    await begin()
+    answers = [{follow_ups: [followUp(1, 'in </b> bold'), followUp(2, 'short')], stop: false}]
+    const {answer} = await hook('PostToolUse')
+    const {hookEventName, additionalContext} = answer.hookSpecificOutput
+    expect(hookEventName).toBe('PostToolUse')
+    expect(additionalContext).toContain('"in \\u003c/b> bold"')
+    expect(additionalContext).toContain('"short"')
+    expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening'}, {key: KEY, seen: 2, state: 'listening'}])
+    answers = [{follow_ups: [followUp(1, 'in bold'), followUp(2, 'short')], stop: false}]
+    expect((await hook('PostToolUse')).answer).toBeNull()
+  })
+
+  it('hands it to one of two that finish at the same time', async () => {
+    await begin()
+    answers = [{follow_ups: [followUp(1, 'in bold')], stop: false}, {follow_ups: [followUp(1, 'in bold')], stop: false}]
+    const both = await Promise.all([hook('PostToolUse'), hook('PostToolUse')])
+    expect(both.filter(({answer}) => answer)).toHaveLength(1)
+  })
+
+  it('finds the key in the transcript if the prompt doesn’t show it', async () => {
+    const transcript = join(folder, 'transcript.jsonl')
+    writeFileSync(transcript, `${JSON.stringify({type: 'user', message: {content: PROMPT}})}\n`)
+    await hook('PostToolUse', {transcript_path: transcript})
+    expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening'}])
+  })
+
+  it('hands it over after something failed, too', async () => {
+    await begin()
+    answers = [{follow_ups: [followUp(1, 'in bold')], stop: false}]
+    expect((await hook('PostToolUseFailure')).answer.hookSpecificOutput).toMatchObject({hookEventName: 'PostToolUseFailure', additionalContext: expect.stringContaining('in bold')})
+  })
+
+  it('puts what’s too long for a hook’s answer into a file, whole', async () => {
+    await begin()
+    const text = `${'long '.repeat(3000)}end`
+    answers = [{follow_ups: [followUp(1, text)], stop: false}]
+    const {additionalContext} = (await hook('PostToolUse')).answer.hookSpecificOutput
+    expect(additionalContext.length).toBeLessThan(1000)
+    const [path] = /\/\S+\.json/.exec(additionalContext)
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual([{text}])
+  })
+
+  it('doesn’t hold up the work when our Worker hangs, and then leaves it alone for a while', async () => {
+    await begin()
+    answers = ['none']
+    for (let i = 0; i < 3; i++) expect(await hook('PostToolUse', {}, {ACHAT_HURRY_S: '0.3'})).toEqual({code: 0, answer: null})
+    expect(reports).toHaveLength(1)
+  })
+
+  it('stops when told to', async () => {
+    await begin()
+    answers = [{follow_ups: [], stop: true}]
+    expect((await hook('PostToolUse')).answer).toMatchObject({continue: false})
+  })
+
+  it('doesn’t ask after each of many quick steps', async () => {
+    await begin()
+    for (let i = 0; i < 3; i++) await hook('PostToolUse', {}, {ACHAT_PAUSE_MS: '60000'})
+    expect(reports).toHaveLength(1)
+  })
+
+  it('takes nothing for a part of the session that can’t act on it', async () => {
+    await begin()
+    answers = [{follow_ups: [followUp(1, 'in bold')], stop: false}]
+    expect((await hook('PostToolUse', {agent_id: 'x'})).answer).toBeNull()
+    expect(reports).toEqual([{key: KEY, seen: 0, state: 'busy'}])
+  })
+
+  it.each([['isn’t about a request', () => hook('UserPromptSubmit', {prompt: 'hi'})], ['has a key that’s no longer good', async () => { await begin(); answers = [401, 401, 401] }]])('leaves a session alone that %s', async (_, prepare) => {
+    await prepare()
+    expect(await hook('PostToolUse')).toEqual({code: 0, answer: null})
+    expect(await run(['step', 'Reading'], '')).toEqual({code: 0, answer: null})
+    expect(await run([], 'no JSON')).toEqual({code: 0, answer: null})
+  })
+})
+
+it('passes on what Claude says it’s doing', async () => {
+  await begin()
+  expect(await run(['step', 'Reading how', 'dates are shown'], '')).toEqual({code: 0, answer: null})
+  expect(reports).toEqual([{key: KEY, seen: 0, state: 'busy', doing: 'Reading how dates are shown'}])
+})
+
+describe('when Claude is done', () => {
+  it('passes on its words, waits, and goes on with what’s written then', async () => {
+    await begin()
+    answers = [NOTHING, NOTHING, {follow_ups: [followUp(1, 'the short one')], stop: false}]
+    const {answer} = await stop()
+    expect(answer).toMatchObject({decision: 'block', reason: expect.stringContaining('"the short one"')})
+    expect(reports[0]).toEqual({key: KEY, seen: 0, state: 'listening', said: {id: expect.stringMatching(/^[\w-]+$/), text: 'Which one?'}})
+    expect(reports.slice(1)).toEqual([{key: KEY, seen: 0, state: 'listening'}, {key: KEY, seen: 0, state: 'listening'}, {key: KEY, seen: 1, state: 'listening'}])
+  })
+
+  it('says them again until they get through, as the same ones', async () => {
+    await begin()
+    answers = [...Array(7).fill(502), {follow_ups: [followUp(1, 'the short one')], stop: false}]
+    await stop()
+    const ids = reports.filter(({said}) => said).map(({said}) => said.id)
+    expect(ids).toHaveLength(8)
+    expect(new Set(ids).size).toBe(1)
+  })
+
+  it('leaves after a while, unless something came in the last moment', async () => {
+    await begin()
+    expect((await stop({}, {ACHAT_WAIT_MS: '200'})).answer).toBeNull()
+    // How many fit in there depends on how busy the machine is.
+    expect(reports.map(({state}) => state).join(' ')).toMatch(/^(listening )+leaving$/)
+    reports = []
+    answers = ['late', {follow_ups: [followUp(1, 'wait!')], stop: false}]
+    expect((await stop({}, {ACHAT_WAIT_MS: '200'})).answer).toMatchObject({decision: 'block'})
+    expect(reports[1].state).toBe('leaving')
+  })
+
+  it('goes on waiting when our Worker is away for a moment', async () => {
+    await begin()
+    answers = [NOTHING, 503, 503, {follow_ups: [followUp(1, 'in bold')], stop: false}]
+    expect((await stop()).answer).toMatchObject({decision: 'block'})
+  })
+
+  it('stops waiting when told to stop', async () => {
+    await begin()
+    answers = [NOTHING, {follow_ups: [], stop: true}]
+    expect((await stop()).answer).toMatchObject({continue: false})
+  })
+
+  it('gives up at once when its key is no longer good', async () => {
+    await begin()
+    answers = [NOTHING, 401]
+    expect((await stop({})).answer).toBeNull()
+    expect(reports).toHaveLength(2)
+  })
+
+  it('has Claude look after a command it left running, once', async () => {
+    await begin()
+    const background_tasks = [{id: 'x', type: 'shell', command: 'pnpm dev'}]
+    expect((await stop({background_tasks})).answer).toMatchObject({decision: 'block', reason: expect.stringContaining('weren’t posted')})
+    expect(reports).toEqual([])
+    expect((await stop({background_tasks, stop_hook_active: true})).answer).toBeNull()
+    expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening', doing: 'Which one?'}])
+  })
+
+  it('posts no more than our Worker takes', async () => {
+    await begin()
+    answers = [{follow_ups: [], stop: true}]
+    await stop({last_assistant_message: 'x'.repeat(50_000)})
+    expect(reports[0].said.text).toHaveLength(6000)
+  })
+
+  it('doesn’t wait while something in the background will wake it, nor call that an answer', async () => {
+    await begin()
+    expect((await stop({background_tasks: [{id: 'x', type: 'subagent'}]})).answer).toBeNull()
+    expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening', doing: 'Which one?'}])
+  })
+})
+
+it('is put in place by the setup script', async () => {
+  const at = path => join(folder, path)
+  for (const path of ['bin', 'opt', 'home']) mkdirSync(at(path))
+  // Stand-ins for what downloads things. The last argument of curl is where to put it.
+  for (const name of ['npm', 'npx', 'n']) writeFileSync(at(`bin/${name}`), '#!/bin/sh\nexit 1\n', {mode: 0o755})
+  writeFileSync(at('bin/curl'), `#!/bin/sh\nfor last; do :; done\ncp ${resolve('scripts/cloud-hook.mjs')} "$last"\n`, {mode: 0o755})
+  const script = readFileSync('scripts/cloud-setup.sh', 'utf8').replaceAll('/opt/achat', at('opt/achat')).replaceAll('/usr/local/bin', at('bin'))
+  const env = {...process.env, HOME: at('home'), PATH: `${at('bin')}:${process.env.PATH}`, ACHAT_URL: url, ACHAT_STATE: at('state')}
+  const shell = (command, input = '') => new Promise(done => {
+    const child = spawn('bash', ['-c', command], {env})
+    child.on('close', done)
+    child.stdin.end(input)
+  })
+  expect(await shell(script)).toBe(0)
+  rmSync(at('bin/curl'))
+  const {hooks} = JSON.parse(readFileSync(at('home/.claude/settings.json'), 'utf8'))
+  await shell(hooks.UserPromptSubmit[0].hooks[0].command, JSON.stringify({hook_event_name: 'UserPromptSubmit', prompt: PROMPT}))
+  expect(await shell('tell-chat "Reading how dates are shown"')).toBe(0)
+  expect(reports).toEqual([expect.objectContaining({key: KEY, doing: 'Reading how dates are shown'})])
+  const [stopping] = hooks.Stop[0].hooks
+  const [, minutes] = /WAIT = .*\?\? (\d+) \* 60_000/.exec(readFileSync('scripts/cloud-hook.mjs', 'utf8'))
+  expect(stopping.timeout).toBeGreaterThan(minutes * 60 + 2 * 60)
+})
+
+it('keeps the key where only this session’s user can read it', async () => {
+  await begin()
+  expect([statSync(join(folder, 'state')).mode & 0o777, statSync(join(folder, 'state', 'key')).mode & 0o777]).toEqual([0o700, 0o600])
+})

@@ -1,4 +1,5 @@
 // What Claude's part of the Worker asks of GitHub, and how it knows a webhook really comes from there.
+import {sha256} from './hash'
 import {fields, type Fields} from './matrix'
 import {BASE_BRANCH, REPOSITORY} from './settings'
 
@@ -133,7 +134,7 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
       if (!isCurrent) return null
       const files = list(comparison.files)
       return {
-        fingerprint: await digest(files.map(file => [file.filename, file.previous_filename, file.status, linesOf(file) ?? file.sha])),
+        fingerprint: await sha256(JSON.stringify(files.map(file => [file.filename, file.previous_filename, file.status, linesOf(file) ?? file.sha]))),
         count: files.length,
         files: files.flatMap(file => {
           const [added, removed, before] = [Number(file.additions), Number(file.deletions), text(file.previous_filename)]
@@ -174,9 +175,6 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
     },
   }
 }
-
-const digest = async (value: unknown): Promise<string> =>
-  Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value)))), byte => byte.toString(16).padStart(2, '0')).join('')
 
 /** Whether GitHub sent `body`: only it and we know the secret that `signature` (X-Hub-Signature-256) was made with. */
 export const isSigned = async (body: Uint8Array<ArrayBuffer>, signature: string | null, secret: string): Promise<boolean> => {

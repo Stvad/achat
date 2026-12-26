@@ -7,6 +7,8 @@ const TYPED = /(?<![\w.+-])@claude(?!\w|[.-]\w)/i
 // Characters that nothing shows. Whole sentences can be written in some of them.
 const INVISIBLE = /[^\P{C}\n\t]|[\u{FE00}-\u{FE0E}\u{E0100}-\u{E01EF}\u{115F}\u{1160}\u{3164}\u{FFA0}]/gu
 
+export const withoutInvisible = (text: string) => text.replace(INVISIBLE, '')
+
 /** The part of a message that apps show as text. For a picture or a file that's its caption: without
  *  one, `body` is only the file's name, which many don't show. Nothing for kinds we don't know. */
 const shownBody = ({msgtype, body, filename}: Fields): string => {
@@ -17,7 +19,7 @@ const shownBody = ({msgtype, body, filename}: Fields): string => {
 
 /** The new words of a message, without the copy of an answered message that older clients put before them. */
 export const textOf = (content: Fields): string => {
-  const text = shownBody(content).replace(INVISIBLE, '')
+  const text = withoutInvisible(shownBody(content))
   return (isAnswer(content) ? text.replace(/^(> .*\n)+\n?/, '') : text).trim().slice(0, MAX_TEXT)
 }
 
@@ -79,7 +81,11 @@ export interface Request {
   text: string | null
   /** The first message of the thread it was written in, or itself: answers go to that thread. */
   thread: string
-  /** Messages it refers to, which the asker may expect Claude to have read. */
+  /** Whether Claude is mentioned. Without that, it's only for a session that is at work in that thread. */
+  addressed: boolean
+  /** The message it answers, if it was written as an answer. */
+  answers: string | null
+  /** That one and the first of the thread, which the asker may expect Claude to have read. */
   refersTo: string[]
 }
 
@@ -88,13 +94,17 @@ export const parseRequest = ({id, type, content}: MatrixEvent, claude: string): 
   if (type !== 'm.room.message' || !(content.msgtype === 'm.text' || content.msgtype === 'm.image')) return null
   // An edit is a message of its own, so a corrected typo would ask again. And a message that relates
   // to another in any way but a thread can't have a thread to answer in.
-  if ((relation !== undefined && relation !== 'm.thread') || !addresses(content, claude)) return null
+  if (relation !== undefined && relation !== 'm.thread') return null
   const root = relation === 'm.thread' && typeof related === 'string' ? related : null
+  const addressed = addresses(content, claude)
+  if (!addressed && !root) return null
   const {event_id: answeredId} = fields(answered)
   const reply = typeof answeredId === 'string' && !(root && isFallback === true) ? answeredId : null
   return {
     text: seenText(content),
     thread: root ?? id,
+    addressed,
+    answers: reply,
     refersTo: [...new Set([root, reply].filter(other => other !== null))],
   }
 }
