@@ -10,7 +10,7 @@ import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createVapidKey} from '../worker/webpush.ts'
-import {fetchRoom, report} from './chat-read.mjs'
+import {fetchRoom, report, savePictures} from './chat-read.mjs'
 import {client, connect, signIn} from './claude-setup.mjs'
 import {installApp, registerApp} from './github-app.mjs'
 import {freePort, startHomeserver} from './homeserver.mjs'
@@ -270,7 +270,12 @@ const run = async () => {
   assert.match(about, /━━ #7 ━━\n.* owner {2}\(answers owner, .*\)\n│ @Claude show them\n[^]*✅ member @friend:localhost, ✅ owner/)
   assert.ok(!about.includes('in bold\n│'), 'only the thread that was asked for')
   await assert.rejects(fetchRoom({app: worker.url, key: `${READ_KEY}x`, since: 0}), /doesn’t know/)
-  step('who has the key can read the room, as people see it')
+  const pictures = await savePictures({app: worker.url, key: READ_KEY, folder: state}, read, {since: 0})
+  const {path} = pictures.get(illustrated)
+  assert.deepEqual(readFileSync(path), PNG)
+  assert.ok([...pictures.values()].every(picture => picture.path), 'Claude’s own pictures too')
+  assert.ok(report(read, {since: 0, pictures}).includes(`(a picture: ${path})\n│ @Claude move this button`))
+  step('who has the key can read the room, as people see it, with its pictures')
 
   assert.deepEqual(github.odd, [])
 }
