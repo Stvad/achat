@@ -1,6 +1,6 @@
 // A set-up that stopped in the middle must not be a dead end.
 import assert from 'node:assert/strict'
-import {device, PASSWORD, until} from './fixture.mjs'
+import {device, PASSWORD} from './fixture.mjs'
 import {confirmSaved, isUnlocked, isUpload, keysOnServer, makeKey, newDevice, openSetUp, register, openRecovery, shownKey, unlockWith} from './newcomer.mjs'
 
 const givePassword = async page => {
@@ -28,16 +28,15 @@ export const run = async world => {
   assert.equal((await keysOnServer(homeserver, fay.id, first.token)).identity, identity)
   step('finishes with the same identity what stopped half-way')
 
-  // Another app turns the backup off, which deletes it. The engine notices when it starts, and sometimes sooner.
+  // Another app turns the backup off, which deletes it. The engine lets go of it only when it starts.
   const other = await device(homeserver, fay.user)
   await other.getCrypto().disableKeyStorage()
   other.stopClient()
   await first.page.getByRole('link', {name: 'Done'}).click()
   await openRecovery(first.page)
-  const noticed = first.page.getByRole('button', {name: 'Make my recovery key'})
-  const unaware = first.page.getByRole('button', {name: 'Make a new recovery key'})
-  await until('achat to notice, or to say what to do', async () => await noticed.count()
-    || await unaware.click({timeout: 1000}).then(() => first.page.getByText('open it again').or(noticed).first().waitFor().then(() => true), () => false))
+  // Which one it shows depends on how much of this the engine has heard. Either leads to the same advice.
+  await first.page.getByRole('button', {name: /^Make (my|a new) recovery key$/}).click()
+  await first.page.getByText('open it again').waitFor()
   await first.page.reload()
   await makeKey(first.page)
   await confirmSaved(first.page, await shownKey(first.page))
