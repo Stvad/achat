@@ -215,7 +215,7 @@ const compose = ({roomId, eventId, sender, ...push}, {room, text, show = 'nothin
   const {lines: earlier = [], arrived, ids = [arrived]} = last?.show === show ? last : {}
   // The homeserver sends one again if it didn't hear that it arrived.
   const isRepeated = ids.includes(eventId)
-  const lines = isRepeated ? earlier : words.addLine(earlier, {who, text: show === 'message' && who ? text : undefined})
+  const lines = isRepeated ? earlier : words.addMessage(earlier, {who, text: show === 'message' && who ? text : undefined})
   const others = lines.some(line => line.who !== who)
   // A direct chat is usually called what the other person is. The name alone doesn't show that: in a
   // group anyone can take the group's, and then write "Ann: I quit".
