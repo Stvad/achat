@@ -56,6 +56,22 @@ it('keeps the first room’s recording when another is started elsewhere', async
   expect([recorder.of('!a').phase, recorder.of('!b').phase]).toEqual(['review', 'recording'])
 })
 
+it('gives the microphone only to the last room that asked for it', async () => {
+  const answers: (() => void)[] = []
+  const microphones: {level(): number; stop(): Promise<Blob>; cancel(): void; onEnded(): void; on: boolean}[] = []
+  const {recorder} = setUp({capture: () => new Promise(resolve => answers.push(() => {
+    const microphone = {level: () => 0, stop: async () => new Blob(), cancel: () => { microphone.on = false }, onEnded: () => {}, on: true}
+    microphones.push(microphone)
+    resolve(microphone)
+  }))})
+  void recorder.start('!a')
+  void recorder.start('!b')
+  answers.forEach(answer => answer())
+  await vi.waitFor(() => expect(recorder.of('!b').phase).toBe('recording'))
+  expect(recorder.of('!a').phase).toBe('none')
+  expect(microphones.map(({on}) => on)).toEqual([false, true])
+})
+
 it('throws it away only when asked, and lets go of the microphone', async () => {
   const {recorder, microphone} = setUp()
   await recorder.start('!a')
