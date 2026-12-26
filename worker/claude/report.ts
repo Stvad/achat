@@ -1,0 +1,52 @@
+// What Claude says about a pull request in the chat.
+import {quote} from './desk'
+import type {Changes, Pull} from './github'
+import type {Run} from './runs'
+import {REPOSITORY} from './settings'
+
+const MAX_SECTION = 1200
+
+/** `look`: the checks passed, but that says too little for a ✅ in the chat to be enough. */
+export type Outcome = 'passed' | 'look' | 'failed' | 'conflict'
+
+export const linkTo = (number: number) => `https://github.com/${REPOSITORY}/pull/${number}`
+
+const sum = ({files}: Changes, key: 'added' | 'removed') => files.reduce((total, file) => total + file[key], 0)
+const withoutComments = (body: string) => body.replaceAll('\r', '').replace(/<!--[^]*?(-->|$)/g, '')
+
+/** The text under a heading of the description, without pictures and hidden comments. Without a heading,
+ *  what comes before the first. */
+const sectionOf = (body: string, heading?: string): string => {
+  const [beginning, ...sections] = withoutComments(body).split(/^## +/m)
+  const section = heading === undefined ? `\n${beginning}` : sections.find(text => text.split('\n', 1)[0].trim().toLowerCase() === heading.toLowerCase())
+  const text = section?.slice(section.indexOf('\n') + 1).replace(/!\[[^\]]*\]\([^)]*\)/g, '').trim() ?? ''
+  return text.length > MAX_SECTION ? `${text.slice(0, MAX_SECTION)} …` : text
+}
+
+/** What a pull request says about itself, as somebody else's words. Whoever approves it goes by this. */
+export const wordsOf = ({title, body}: Pull): string => quote([
+  title,
+  sectionOf(body, 'What changed') || sectionOf(body) || '(nothing about what changed)',
+  `Not tested: ${sectionOf(body, 'Not tested') || '(it doesn’t say)'}`,
+].join('\n\n'))
+
+/** For a pull request without a request, whoever made it may have said where. */
+const sessionOf = ({body}: Pull, run: Run | null): string | null =>
+  run ? run.session_url : /https:\/\/claude\.ai\/code\/session_\w{1,64}\b/.exec(withoutComments(body))?.[0] ?? null
+
+/** Our own findings come first, and only then what the pull request says about itself. */
+export const describe = (pull: Pull, run: Run | null, changes: Changes | null, outcome: Outcome, reasons: string[]): string => {
+  const session = sessionOf(pull, run)
+  const next = (ask: string, otherwise: string) =>
+    session ? `Open the session (${session}) and ask ${ask}.` : run ? `Open the session and ask ${ask}.` : `Whoever made it has to ${otherwise}.`
+  const size = !changes ? '' : changes.complete ? `${changes.count} ${changes.count === 1 ? 'file' : 'files'}, +${sum(changes, 'added')} −${sum(changes, 'removed')} lines.\n` : '300 files or more.\n'
+  return [
+    outcome === 'failed' ? `This can’t go in: its checks failed. ${next('for a fix', 'fix it')}`
+      : outcome === 'conflict' ? `This can’t go in: it doesn’t fit with other changes made since. ${next('to bring it up to date', 'bring it up to date')}`
+      : outcome === 'look' ? 'The checks passed, but a ✅ here can’t merge it: it changes the checks themselves, files I have no rule for, or too many to list. Somebody has to read it and merge it from the owner’s computer.'
+      : reasons.length ? `Ready, and the checks passed. It waits for an admin to put a ✅ on this message, because ${reasons.join(', and because ')}.`
+      : 'The checks passed. It merges by itself, because the owner asked for it and it changes nothing that needs a second look.',
+    `${size}${linkTo(pull.number)}`,
+    `What the pull request says:\n${wordsOf(pull)}`,
+  ].join('\n\n')
+}

@@ -1,6 +1,6 @@
 // Where a conversation opens, who has seen what, and who is typing.
 import assert from 'node:assert/strict'
-import {openRoom, plainText, until} from './fixture.mjs'
+import {openRoom, openSettings, plainText, until} from './fixture.mjs'
 
 export const run = async ({page, app, gate, homeserver, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const {room_id: busyRoom} = await alice.createRoom({name: 'Busy room', invite: [bob.getUserId()]})
@@ -15,9 +15,10 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await page.goto(app)
   await signIn()
   await unlock()
-  await page.getByText('What others see').click()
+  await openSettings(page)
   assert.ok(await page.getByLabel(/How far you’ve read/).isChecked())
   assert.ok(await page.getByLabel(/That you’re typing/).isChecked())
+  await page.goBack()
 
   const text = body => page.locator('.message .text', {hasText: body})
   const line = page.locator('.unread-line')
@@ -96,9 +97,11 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   step('both sides see what was read and who is typing')
 
   await back()
+  await openSettings(page)
   await page.getByLabel(/How far you’ve read/).uncheck()
   await page.getByLabel(/That you’re typing/).uncheck()
   await shot('sharing')
+  await page.goBack()
   await page.reload()
   await openRoom(page, /Secret plans/)
   await box.fill('a secret thought')

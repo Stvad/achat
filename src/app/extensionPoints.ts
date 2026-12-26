@@ -158,12 +158,22 @@ export interface Notice {
 }
 export const noticesFacet = listFacet<Notice>('notices')
 
-/** Something at the bottom of the room list panel, for the app as a whole rather than a room. */
-export interface SidePanelItem {
+/** A part of the Settings screen, for the app as a whole rather than a room. */
+export interface Setting {
   id: string
+  /** A `SettingsSection`, or null where the setting doesn't apply. It's there only while Settings is
+   *  open: what has to go on without that belongs in `backgroundFacet`. */
   Component: ComponentType
 }
-export const sidePanelItemsFacet = listFacet<SidePanelItem>('side-panel-items')
+export const settingsFacet = listFacet<Setting>('settings')
+
+/** Work that goes on for as long as someone is signed in, whatever is on the screen. */
+export interface BackgroundWork {
+  id: string
+  /** Returns what ends it. */
+  start(chat: ChatApi): () => void
+}
+export const backgroundFacet = listFacet<BackgroundWork>('background')
 
 /** Messages are written by others, so a feature can meet content it didn't expect. */
 const judge = (check: () => boolean): boolean => {

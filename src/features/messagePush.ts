@@ -1,6 +1,6 @@
 // Notifications about new messages, on this device. No UI framework, so it works under any interface.
 import {
-  askPermission, exclusively, holdSubscription, newSubscription, onSubscriptionReplaced, pushManager, pushSupport, releaseSubscription,
+  askPermission, closeNotifications, exclusively, holdSubscription, newSubscription, onSubscriptionReplaced, pushManager, pushSupport, releaseSubscription,
 } from './pushSubscription'
 
 /** The part of the chat API this needs. */
@@ -12,8 +12,9 @@ export interface Registrar {
 }
 
 export type MessagePushState =
-  | {kind: 'unsupported' | 'needs-home-screen' | 'on' | 'blocked'}
-  | {kind: 'off'; asked: boolean}
+  | {kind: 'unsupported' | 'on' | 'blocked'}
+  /** `asked` once someone has answered, or been told what it needs. */
+  | {kind: 'off' | 'needs-home-screen'; asked: boolean}
   /** Wanted, but it couldn't be set up again without the person's help. */
   | {kind: 'broken'}
 
@@ -33,8 +34,9 @@ const load = (): Saved | null => {
 
 const readState = (): MessagePushState => {
   const support = pushSupport()
-  if (support !== 'ok') return {kind: support}
   const saved = load()
+  if (support === 'needs-home-screen') return {kind: support, asked: !!saved}
+  if (support !== 'ok') return {kind: support}
   if (!saved?.wanted) return {kind: 'off', asked: !!saved}
   return {kind: Notification.permission === 'granted' ? 'on' : 'blocked'}
 }
@@ -122,8 +124,8 @@ export const rememberRoomNames = async (rooms: readonly {id: string; name: strin
 /** Takes down notifications for rooms with nothing left to read, wherever they were read. */
 export const clearReadNotifications = async (rooms: readonly {id: string; unread: number}[]): Promise<void> => {
   const unread = new Set(rooms.filter(room => room.unread > 0).map(room => room.id))
-  const shown = await (await navigator.serviceWorker.getRegistration())?.getNotifications() ?? []
-  shown.filter(({tag}) => tag && !unread.has(tag)).forEach(notification => notification.close())
+  // Those for messages carry a room's id. Reminders (reminderPush.ts) stay until they're dealt with.
+  await closeNotifications(tag => tag.startsWith('!') && !unread.has(tag))
   await navigator.setAppBadge?.(rooms.reduce((total, room) => total + room.unread, 0))
 }
 
