@@ -26,6 +26,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   const events = new Map<string, {sender: string; type: string; content: Content; origin_server_ts: number; unsigned?: object}>()
   const byTxn = new Map<string, {id: string; at: number}>()
   const world = {
+    joinedAt: 0,
+    invited: new Map<string, string>(),
     rows,
     events,
     sent: [] as Sent[],
@@ -44,6 +46,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     otherRuns: [] as object[],
     files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}] as File[],
     screenshots: {} as Record<string, Uint8Array<ArrayBuffer>>,
+    /** What the homeserver keeps, by the address after mxc://. */
+    media: {} as Record<string, Uint8Array<ArrayBuffer>>,
     mergeStatus: 200,
     titles: [] as string[],
     /** Answers before `mergeStatus` applies, such as for something else merged in the same moment. */
@@ -82,6 +86,13 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
 
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {status})
   const homeserver = (method: string, path: string, init: RequestInit) => {
+    if (path === `client/v3/rooms/${ROOM}/members?membership=join`) return json({chunk: [...world.invited.keys()].map(person => ({
+      type: 'm.room.member', state_key: person, sender: person, origin_server_ts: world.joinedAt, content: {membership: 'join'}, unsigned: {replaces_state: `$invite-${person}`},
+    }))})
+    for (const [person, sender] of world.invited) {
+      const id = `$invite-${person}`
+      if (path === `client/v3/rooms/${ROOM}/event/${id}`) return json({type: 'm.room.member', state_key: person, sender, event_id: id, content: {membership: 'invite'}})
+    }
     const [, eventId] = /\/event\/(.+)$/.exec(path) ?? []
     if (eventId) {
       const event = events.get(eventId)
@@ -114,6 +125,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       events.set(id, {sender: CLAUDE, type: 'm.room.message', content, origin_server_ts: Date.now()})
       return json({event_id: id})
     }
+    const [, address] = /^client\/v1\/media\/download\/(.+)$/.exec(path) ?? []
+    if (address) return address in world.media ? new Response(world.media[address], {headers: {'content-type': 'text/html'}}) : json({errcode: 'M_NOT_FOUND'}, 404)
     if (path.endsWith('/upload')) return json({content_uri: 'mxc://x/picture'})
     throw new Error(`Not faked: ${method} ${path}`)
   }
@@ -227,6 +240,9 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     return response.ok ? response.json() : response.status
   }
 
+  /** The session of the latest request asks for a picture. */
+  const picture = (id: unknown, key = world.briefs.at(-1)!.chat_key) => post('/claude/picture', JSON.stringify({key, picture: id}))
+
   let count = 0
   const push = async (id: string, room = ROOM, over: object = {}) => {
     const response = await post('/_matrix/push/v1/notify', JSON.stringify({notification: {event_id: id, room_id: room, devices: [{app_id: APP_ID, pushkey: 'achat'}]}}), {}, over)
@@ -281,7 +297,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const edit = (unsigned as {'m.relations': {'m.replace': {content: {'m.new_content': Content}}}} | undefined)?.['m.relations']['m.replace'].content['m.new_content']
       return String((edit ?? content).body)
     },
-    env, fakeFetch, post, session, push, put, write, react, webhook, openPull, finishChecks, runId,
+    env, fakeFetch, post, session, picture, push, put, write, react, webhook, openPull, finishChecks, runId,
     checkUp: () => worker.scheduled({cron: '7 * * * *'}, env),
     /** What happens every minute. */
     nextMinute: () => {

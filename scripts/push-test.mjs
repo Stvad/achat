@@ -49,7 +49,7 @@ const pushFromHomeserver = async phone => {
     const body = JSON.parse(Buffer.concat(chunks).toString())
     calls.push({path: request.url, body})
     const answer = await notify(body, vapid, 'https://achat.example', async (url, init) => {
-      sent.push({url, body: init.body})
+      sent.push({url, body: init.body, urgency: init.headers.Urgency})
       return new Response(null, {status: 201})
     })
     response.writeHead(answer.status, {'content-type': 'application/json'}).end(JSON.stringify(answer.body))
@@ -66,7 +66,7 @@ const pushFromHomeserver = async phone => {
     return response.json()
   }
   const register = async username => (await matrix('POST', 'register', {username, password: 'test-password', auth: {type: 'm.login.dummy'}})).access_token
-  const [alice, bob] = await Promise.all([register('alice'), register('bob')])
+  const [alice, bob, carol] = await Promise.all(['alice', 'bob', 'carol'].map(register))
   const {room_id: roomId} = await matrix('POST', 'createRoom', {preset: 'trusted_private_chat', is_direct: true, invite: ['@alice:localhost']}, bob)
   await matrix('POST', `join/${encodeURIComponent(roomId)}`, {}, alice)
   // As `notifications.register` in src/chat/matrixChat.ts does.
@@ -86,6 +86,15 @@ const pushFromHomeserver = async phone => {
   const payload = await decrypt(sent[0].body, phone)
   assert.deepEqual(JSON.parse(payload), {type: 'message', roomId, eventId, unread: 1})
   step('a real homeserver’s push reaches the phone, without who wrote it or what they said')
+
+  const {room_id: group} = await matrix('POST', 'createRoom', {preset: 'trusted_private_chat', invite: ['@alice:localhost', '@carol:localhost']}, bob)
+  for (const member of [alice, carol]) await matrix('POST', `join/${encodeURIComponent(group)}`, {}, member)
+  const {event_id: toGroup} = await matrix('PUT', `rooms/${encodeURIComponent(group)}/send/m.room.message/2`, {msgtype: 'm.text', body: 'to all of you'}, bob)
+  const called = () => calls.find(({body}) => body.notification.event_id === toGroup)
+  await until('the homeserver to push for the group', () => called() && sent.length === calls.length)
+  assert.deepEqual([calls[0], called()].map(({body}) => body.notification.prio), ['high', 'low'])
+  assert.deepEqual(new Set(sent.map(({urgency}) => urgency)), new Set(['high']))
+  step('a message in a group is as urgent as one between two, though the homeserver says it isn’t')
   return {payload, roomId}
 }
 

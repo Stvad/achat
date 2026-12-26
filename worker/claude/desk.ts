@@ -51,6 +51,9 @@ export const showInstead = ({matrix}: Desk, id: string, txn: string, body: strin
     'm.new_content': {msgtype: 'm.text', body, 'm.mentions': {}}, 'm.relates_to': {rel_type: 'm.replace', event_id: id},
   })
 
+export const mayAsk = async ({settings, matrix}: Desk, person: string, at: number): Promise<boolean> =>
+  person === settings.owner || matrix.invitedBy(person, settings.owner, at)
+
 export const everyone = ({settings}: Desk, may: (role: Role) => boolean): string[] => [...settings.people].filter(([, role]) => may(role)).map(([id]) => id)
 
 export const tellAsker = (desk: Desk, run: Run, occasion: string, body: string, alsoNotify: string[] = [], more?: Fields): Promise<string> =>

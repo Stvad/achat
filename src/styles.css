@@ -131,6 +131,8 @@ label input { color: var(--ink); font-size: 1rem; }
 .panel .back { display: grid; }
 /* There the room list and the gear are beside it, and lead back. */
 @media (min-width: 701px) { .shell > main > .screen .back { display: none; } }
+/* As wide as is good to read, in the middle. */
+.shell > main > .screen > :not(.bar) { flex: 1; padding-inline: max(1rem, 50% - 20rem); padding-bottom: calc(1.5rem + env(safe-area-inset-bottom)); }
 
 /* A thread is over its room, or beside it where there's space (`beside.ts`). Panels go over both. */
 .room { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }

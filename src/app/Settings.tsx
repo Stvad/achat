@@ -1,6 +1,8 @@
-import {Contributions} from './Boundary'
+import type {Me} from '@/engine/recovery'
+import {Boundary, Contributions} from './Boundary'
 import {useFacet} from './context'
 import {settingsFacet} from './extensionPoints'
+import {RecoverySetting} from './recovery/RecoverySetting'
 import {roomListHref, settingsHref} from './route'
 import {ScreenFrame} from './ScreenView'
 import './settings.css'
@@ -17,12 +19,13 @@ export const SettingsLink = ({open}: {open: boolean}) => (
 )
 
 /** Not in `screensFacet`, because signing out has to work whatever the features do. */
-export const Settings = ({userId, onSignOut}: {userId: string; onSignOut: () => void}) => (
+export const Settings = ({me, onSignOut}: {me: Me; onSignOut: () => void}) => (
   <ScreenFrame title="Settings">
     <div className="settings">
+      <Boundary fallback={null}><RecoverySetting me={me} /></Boundary>
       <Contributions items={useFacet(settingsFacet)} props={{}} />
       <SettingsSection title="Account">
-        <p className="account">{userId}</p>
+        <p className="account">{me.session.user_id}</p>
         <button className="secondary" onClick={onSignOut}>Sign out</button>
       </SettingsSection>
       <SettingsSection title="About">

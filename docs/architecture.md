@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `dates`, `extensionPoints`, `gestures`, `route`, `Picture`, `RoomPicker`, `SettingsSection`, `Sheet` and `ActionSheet` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `Picture`, `RoomPicker`, `SettingsSection`, `Sheet` and `ActionSheet` in `src/app` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -110,6 +110,10 @@ Reading a room tells the server that you've read everything up to there, threads
 | Our gateway | The push address, your Matrix user id, room id, event id and unread count, while passing them on. It stores nothing and doesn't use the user id; Sable's core includes it |
 | Google, Apple or Mozilla | That this device got something from achat, when, and how big. The content is encrypted |
 
+Every push is sent as urgent, whatever priority the homeserver gives it: Synapse gives ordinary messages in unencrypted groups a low one, and Android may keep anything less than urgent until the phone wakes up.
+
+On Android that isn't enough. Chrome (read in the source of version 160) passes each push to its service worker through a scheduled job. While the phone lies unused (Doze), Android runs those only now and then, except for apps free of battery optimization. So a notification can wait for an hour or more, or until someone picks up the phone, unless Chrome's battery use is set to "Unrestricted" in Android's settings. As far as we know, a web app can't change that or find out.
+
 A browser gives an app one subscription, so everything that sends notifications shares it through `src/features/pushSubscription.ts`. When the push service reports a subscription dead, the gateway tells the homeserver to forget it, and the app notices at its next start and gets a new one.
 
 ### Reminders
@@ -153,7 +157,8 @@ The engine keeps an index of message text on the device, because no server can s
 - **Its own origin.** Browsers isolate storage by origin, so anything served from the same one could read the keys. Nothing else may be hosted beside achat, previews included.
 - **Content-Security-Policy** (`public/_headers`). Scripts only from this origin; network access only to matrix.org. Supporting another homeserver means adding it there.
 - **Files** are never shown with a sender-chosen type that can run script (`safeMimeType`).
-- **The recovery key** is held in memory only while an unlock runs.
+- **The recovery key** is held in memory only while an unlock runs, or while a new one is on the screen. It goes to the clipboard, a file or the password manager only on a tap. `localStorage` notes that one was made and nobody has shown yet that they saved it, never the key.
+- **An account's keys are never replaced by setting up** ([decision 14](decisions/0014-recovery-keys.md)). `src/engine/recovery.ts` is the only place that makes any. For this it asks the server directly, with the engine's token.
 - **One tab at a time** (`src/engine/soleTab.ts`). Refresh tokens work once, so two running clients would sign the device out, and both would write to one encryption store. A tab asks the one that has the engine to hand over, and takes its place unasked only if it's silent for 7 seconds, or still hasn't handed over after 30. A frozen tab is silent, and so is one with an open `confirm`, whose worker goes on. So the workers have a lock of their own: a new engine ends the one before, whatever its page is doing.
 - **The push Worker** sends only to the push services of Google, Apple and Mozilla (`parseTarget`), so it can't be used to make requests elsewhere. Another site can't make changes to the delivery test or reminders through someone's browser. Anyone may call the Matrix gateway, as the protocol requires, but without a device's subscription that does nothing.
 - **Trust labels** sit in the shell's message row, outside the replaceable renderer, so a customization can't hide that a message wasn't encrypted or its sender can't be confirmed. Messages whose keys came from the server backup get only a small shield that explains itself when tapped, because that's true of all history on a new device. It matters because a dishonest homeserver could add keys to the backup and forge old messages.
@@ -177,4 +182,4 @@ It does more than matrix-js-sdk did. What a person or server might notice:
 - Unlocking with the recovery key adds an encrypted `dev.zirco.msc4483.account_data.key` to the account, which protects Sable's own settings.
 - It knows the addresses of some services, for link previews, GIFs and widgets. achat uses none of them, and the Content-Security-Policy blocks them.
 
-Our patches turn two things off: creating encryption keys and a backup for an account that has none (nobody would know the only key was on this device), and adding a "dehydrated" device to the account that receives keys while you're offline.
+Our patches turn two things off: creating encryption keys and a backup for an account that has none (nobody would know the only key was on this device; achat does it when the person asks), and adding a "dehydrated" device to the account that receives keys while you're offline.

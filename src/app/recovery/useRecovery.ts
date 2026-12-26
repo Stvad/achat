@@ -1,0 +1,38 @@
+import {useEffect, useState, useSyncExternalStore} from 'react'
+import {EngineError} from '@/engine/engine'
+import {watchEncryptionStatus, type EncryptionStatus, type Me} from '@/engine/recovery'
+import {isKeyUnsaved, watchUnsavedKey} from '@/engine/unsavedKey'
+
+/** `unsaved`: it all works, but nobody has shown that they have the recovery key. */
+export type RecoveryState = EncryptionStatus | 'unsaved'
+
+/** Null while the engine is still finding out. */
+export const useRecovery = ({engine, session}: Me): RecoveryState | null => {
+  const [status, setStatus] = useState<EncryptionStatus | null>(null)
+  useEffect(() => watchEncryptionStatus(engine, setStatus), [engine])
+  const unsaved = useSyncExternalStore(watchUnsavedKey, () => isKeyUnsaved(session.user_id))
+  return status === 'ready' && unsaved ? 'unsaved' : status
+}
+
+/** What to tell the person. The engine's own words are for the log. */
+const inWords = (error: unknown) =>
+  error instanceof Error && !(error instanceof EngineError || error instanceof TypeError || error instanceof DOMException)
+    ? error.message : 'That didn’t work. Check your connection and try again.'
+
+/** Runs something that can fail, and keeps the reason. */
+export const useAttempt = () => {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const attempt = async (act: () => Promise<void>) => {
+    setBusy(true)
+    setError('')
+    try {
+      await act()
+    } catch (e) {
+      console.warn('Recovery', e)
+      setError(inWords(e))
+    }
+    setBusy(false)
+  }
+  return {busy, error, attempt}
+}
