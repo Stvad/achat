@@ -1,6 +1,6 @@
-import {expect, it} from 'vitest'
-import type {Message} from '@/chat/api'
-import {nextVoice, trackId} from './track'
+import {expect, it, vi} from 'vitest'
+import type {ChatApi, Message} from '@/chat/api'
+import {nextVoice, renameOnceSent, trackId, trackOf} from './track'
 
 const message = (id: string, over: object = {}) => ({id, eventId: `$${id}`, roomId: '!r', senderId: '@bea', mine: false, status: 'sent', trustIssue: null, attachment: {voice: true}, ...over}) as unknown as Message
 const text = (id: string) => message(id, {attachment: null})
@@ -39,4 +39,65 @@ it('tells messages in different rooms apart, though their ids count from zero in
 it('finds its place again after the room was opened anew and the ids start over', () => {
   const [played, anew] = [message('12', {eventId: '$played'}), message('3', {eventId: '$played'})]
   expect(next([anew, message('4'), message('12')], played)).toBe('4')
+})
+
+/** A chat whose files can be somewhere else than a message says. */
+const chatWith = (shown: Message, there: string) => {
+  const listeners = new Set<() => void>()
+  const now = {shown}
+  const media = vi.fn(async ({content: {source}}: Message) => {
+    if (source !== there) throw new Error('unavailable')
+    return new Blob(['sound'])
+  })
+  const chat = {media, messages: () => [now.shown], subscribe: (listener: () => void) => {
+    listeners.add(listener)
+    return () => listeners.delete(listener)
+  }} as unknown as ChatApi
+  return {chat, media, listeners, show: (message: Message) => {
+    now.shown = message
+    listeners.forEach(listener => listener())
+  }}
+}
+const sending = message('12', {eventId: null, content: {source: 'here'}})
+const sent = message('12', {content: {source: 'server'}})
+
+it('finds the sound of a message that was sent just when it was to play', async () => {
+  const late = chatWith(sending, 'server')
+  const loading = trackOf(late.chat, sending).load()
+  await vi.waitFor(() => expect(late.listeners.size).toBe(1))
+  late.show(sending) // something else changed
+  late.show(sent)
+  expect((await loading).size).toBe(5)
+  expect(late.listeners.size).toBe(0)
+  expect((await trackOf(chatWith(sent, 'server').chat, sending).load()).size).toBe(5)
+})
+
+it('gives a message its new name once it was sent, and then stops looking', () => {
+  const [{chat, listeners, show}, rename] = [chatWith(sending, 'here'), vi.fn()]
+  renameOnceSent(chat, sending, {rename})
+  show(sending)
+  expect(rename).not.toHaveBeenCalled()
+  show(sent)
+  show(sent)
+  expect(rename.mock.calls).toEqual([['!r 12', '!r $12']])
+  expect(listeners.size).toBe(0)
+  // Thrown away before it was sent.
+  const gone = chatWith(sending, 'here')
+  renameOnceSent(gone.chat, sending, {rename})
+  gone.show(message('13'))
+  expect(gone.listeners.size).toBe(0)
+  expect(rename).toHaveBeenCalledTimes(1)
+})
+
+it('says what’s wrong with a sound that isn’t there, at once if it was sent and soon if not', async () => {
+  const {chat, media} = chatWith(sent, 'nowhere')
+  await expect(trackOf(chat, sent).load()).rejects.toThrow('unavailable')
+  expect(media).toHaveBeenCalledTimes(1)
+  vi.useFakeTimers()
+  const {chat: other, listeners} = chatWith(sending, 'nowhere')
+  const failing = expect(trackOf(other, sending).load()).rejects.toThrow('unavailable')
+  await vi.runAllTimersAsync()
+  await failing
+  expect(listeners.size).toBe(0)
+  vi.useRealTimers()
 })

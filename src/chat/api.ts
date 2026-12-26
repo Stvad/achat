@@ -179,6 +179,11 @@ export interface Person {
   picture: string | null
 }
 
+export interface Acquaintance extends Person {
+  /** The latest first. */
+  roomIds: readonly string[]
+}
+
 export interface RoomPerson extends Person {
   role: 'admin' | 'moderator' | null
   /** What the role comes from: the higher, the more they may do. */
@@ -464,6 +469,8 @@ export interface ChatApi {
     watch(roomId: string, changed: () => void): () => void
     /** Everyone you have a direct chat with. */
     known(): Promise<Person[]>
+    /** Who is in your latest conversations, apart from very big ones, and in which. */
+    met(): Promise<Acquaintance[]>
     /** Asks the server. It knows people you share a room with, and those who are listed publicly. */
     find(text: string): Promise<Person[]>
     profile(personId: string): Promise<Person>
