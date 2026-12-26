@@ -51,7 +51,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | Extension point | What it adds |
 |---|---|
 | `messageRenderersFacet` | How one kind of message looks |
-| `textLinksFacet` | What becomes a link in the text of messages, such as #12. The only one that extensions of rooms get so far |
+| `textLinksFacet` | What becomes a link in the text of messages, such as #12 |
 | `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions |
 | `messageActionsFacet` | An entry in the menu a message opens on a long press or right-click. With a `swipeIcon`, swiping the message does it too |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
@@ -73,29 +73,46 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `unlockWaysFacet` | A way to unlock a new device without the recovery key, offered wherever that key is asked for |
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
 
+**Adding a point.** Each says who may use it: extensions of rooms and personal ones (`room`), only personal ones (`person`), or none. It also says what each part of a contribution has to be (`src/app/extensions/shapes.ts`), with what stands in when an extension's function fails. Nothing else is needed for extensions to use it. Read it with `useFacet`, which inside a room includes what the room's extensions contribute. `useRoomFacet` is for something about a room that isn't shown inside it. An extension can't replace, change or switch off a contribution that is `fixed`. [Decision 18](decisions/0018-everything-can-be-changed.md) has the reasons.
+
 An action can put the text box in a mode (`ComposerMode`), such as editing: it can bring its own text, `composerModesFacet` says how it's sent, and the person's draft comes back afterwards.
 
 ## Extensions that a room carries
 
-An extension is one plain JavaScript file that isn't part of achat, such as `extensions/github-issues.js`. A comment at its start has its `@name` and `@description`. It exports a function that gets extension points and returns contributions, as a feature does. [Decision 7](decisions/0007-changing-achat-by-asking.md) has the reasons.
+An extension is one plain JavaScript file that isn't part of achat, such as `extensions/github-issues.js`. A comment at its start has its `@name` and `@description`. It exports a function that returns contributions, as a feature does. `extensions/example.js` shows each way. [Decision 7](decisions/0007-changing-achat-by-asking.md) has the reasons.
 
 1. **In the room** (`src/chat/roomExtensions.ts`). Someone who may change the room's settings pastes the code on the page "Extensions", which the room's own page links to. The code goes into the room as a message, encrypted where the room is, of at most 45 KB. A state event `dev.achat.room.extension` names that message. A new version is another message.
 2. **The decision** (`src/app/extensions/approvals.ts`). Each person sees the code and turns it on, on each device. That keeps their own copy, and only the copy ever runs. When the room names another message, the old code stops and the new one asks.
 3. **Running** (`src/app/extensions/running.ts`). The copy is in the browser's cache storage. The service worker answers `/extension/<random>/<hash>.js` from there and nowhere else, if the code matches the hash. So the Content-Security-Policy stays as it is. `pnpm dev` has no service worker, so there they don't run.
-4. **Only there.** One starts when its room opens, never before. What it contributes is read with `useRoomFacet`, for its room.
+4. **Only there.** One starts when its room opens, never before. What it contributes counts in its room (`src/app/extensions/layers.ts`), and the chat it's given has only that room (`src/chat/oneRoom.ts`).
+
+It can't import anything, so it's called with what it needs (`src/app/extensions/offer.ts`):
+
+| | |
+|---|---|
+| The points by their names, such as `messageActionsFacet` | One that isn't for it says so when it's used |
+| `change(point, id, how)` | Changes what's there under this id, by achat or by another extension. `how` gets it and returns what should be there instead, or `null` for nothing. It's asked once, so it should depend on nothing else |
+| `React` | For components, with `createElement` instead of JSX. Hooks work only in components |
+| `useChatData`, `panelHref` | As in our own features |
+
+It can send something only in what a person started: an action, or an event of its own elements such as `onClick`, until the promise that returns is done. Anywhere else it's refused, and the page about extensions says so. Like the limit to one room, that's a rule for honest code.
+
+Of two contributions with the same id, the later one takes the place of the earlier: first achat's, then the room's, then the person's own. Changes are made after everything of the same kind is added. So its own ids should begin with its name.
 
 When one doesn't work, messages show as if it weren't there:
 
 | It | Then |
 |---|---|
 | throws, or can't be loaded | Nothing of it shows, and the page says so if it couldn't be started |
-| takes over 200 ms for a line, twice | It's off until achat starts again |
-| never comes back | Only the next start helps, and it's off there. A note names it before each call and is taken away after (`src/app/extensions/watch.ts`) |
-| hangs in something it started itself, such as a timer | Adding `?safe` to achat's address starts without any |
+| contributes something achat can't use | It isn't started, and the page says which part is wrong |
+| can't draw something, or fails in an effect | It's off until achat starts again, and what it replaced is back |
+| fails in a function that it changed | achat's own answers instead, if it was a question, such as whether an action applies. If it was to do something, the person sees that it failed |
+| changes something that isn't there, or is `fixed` | That has no effect, and the page says so |
+| takes over 200 ms for an answer, such as the links in a line, twice | It's off until achat starts again |
+| never comes back | Only the next start helps, and it's off there. A note names it while its code runs (`src/app/extensions/watch.ts`) |
+| hangs in something it started itself, such as a timer | The same, if that was within three seconds. Later, adding `?safe` to achat's address starts without any |
 
 The engine misses changes to this kind of state in a gap in syncing, for example while a phone slept, and goes on giving what it had until achat starts again. So after a gap, achat asks the server instead, for the room on the screen. The server can only give all of the room's state, which in a very big room can be megabytes.
-
-To offer extensions another extension point: add it to `OFFERED` in `running.ts`, guard what it calls, and read it with `useRoomFacet`.
 
 ## What isn't sent yet
 
@@ -205,7 +222,7 @@ The engine keeps an index of message text on the device, because no server can s
 - **One tab at a time** (`src/engine/soleTab.ts`). Refresh tokens work once, so two running clients would sign the device out, and both would write to one encryption store. A tab asks the one that has the engine to hand over, and takes its place unasked only if it's silent for 7 seconds, or still hasn't handed over after 30. A frozen tab is silent, and so is one with an open `confirm`, whose worker goes on. So the workers have a lock of their own: a new engine ends the one before, whatever its page is doing.
 - **The push Worker** sends only to the push services of Google, Apple and Mozilla (`parseTarget`), so it can't be used to make requests elsewhere. Another site can't make changes to the delivery test or reminders through someone's browser. Anyone may call the Matrix gateway, as the protocol requires, but without a device's subscription that does nothing.
 - **Trust labels** sit in the shell's message row, outside the replaceable renderer, so a customization can't hide that a message wasn't encrypted or its sender can't be confirmed. Messages whose keys came from the server backup get only a small shield that explains itself when tapped, because that's true of all history on a new device. It matters because a dishonest homeserver could add keys to the backup and forge old messages.
-- **Extensions of rooms run in the page** and can reach what achat can, keys included. Only what they contribute is limited to their room. So they're for code by people you trust, and the page says so before it's turned on, with all of the code, hidden characters made visible. In a room that isn't encrypted, the server could offer other code, but only what someone turned on runs. Code that ran stays in the page until achat is loaded again, so nobody signs in on such a page. That can't hold against code that means harm: once turned on, it could change what achat keeps on the device.
+- **Extensions of rooms run in the page** and can reach what achat can, keys included. Only what they contribute, and the chat they're given, is limited to their room. So they're for code by people you trust, and the page says so before it's turned on, with all of the code, hidden characters made visible. In a room that isn't encrypted, the server could offer other code, but only what someone turned on runs. Code that ran stays in the page until achat is loaded again, so nobody signs in on such a page. That can't hold against code that means harm: once turned on, it could change what achat keeps on the device.
 - **Erasing goes on until it's done** (`src/engine/device.ts`). A database can't be deleted while something has it open, such as an engine that is slow to end. achat then reloads itself and erases the rest before it starts an engine. A note in `localStorage` says so, from the moment someone signs out until all of it is gone. Only the tab that has the engine writes one, and each is different. A tab erases only while its own note is there, because one that was frozen meanwhile could otherwise erase a new login, or take away the note of a later erasing. In Safari the process that keeps the databases also keeps the note, and passes on the messages by which React draws. If it ends over the erasing, the note can be lost and the page never changes again. So a tab that still has its place writes the note anew, and a page that can't draw any more is loaded again.
 - **A forced sign-out erases nothing by itself.** The device may hold the only copy of some keys, so the person chooses. Signing in again as the same person keeps them. The engine does throw away the login itself, so even a server's mistake means signing in again. The cost: signing a lost phone out remotely doesn't wipe it. Reminders go on ringing there until achat is opened on another of the person's devices.
 
