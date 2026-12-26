@@ -305,7 +305,7 @@ describe('reporting', () => {
   })
 
   it.each([
-    ['another branch', {base: {ref: 'main'}}],
+    ['another branch', {base: {ref: 'old-app'}}],
     ['a fork', {head: {ref: 'PLACE', sha: 'aaa', repo: {full_name: 'x/achat'}}}],
   ])('ignores a pull request that only looks like ours: %s', async (_, over) => {
     if ('head' in over) over.head!.ref = `claude/ask-${world.runId()}`
@@ -384,8 +384,8 @@ describe('approving', () => {
   })
 
   it.each([
-    ['another pull request’s', [{number: 13, base: {ref: 'rust-engine'}}]],
-    ['one that is also for another base', [{number: 12, base: {ref: 'rust-engine'}}, {number: 13, base: {ref: 'claude/doctored'}}]],
+    ['another pull request’s', [{number: 13, base: {ref: 'main'}}]],
+    ['one that is also for another base', [{number: 12, base: {ref: 'main'}}, {number: 13, base: {ref: 'claude/doctored'}}]],
   ])('doesn’t take %s checks for its own', async (_, pulls) => {
     world.checks = 'failure'
     world.otherRuns = [{status: 'completed', conclusion: 'success', created_at: '2027', pull_requests: pulls}]
@@ -438,7 +438,7 @@ describe('approving', () => {
   })
 
   it('doesn’t merge into another branch than the one it was made for', async () => {
-    world.pull!.base.ref = 'main'
+    world.pull!.base.ref = 'old-app'
     await world.react(OWNER, result)
     expect(world.merges).toEqual([])
   })
