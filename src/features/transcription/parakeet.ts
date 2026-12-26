@@ -29,8 +29,13 @@ const watchDecodedSound = async (maxSeconds: number, onTooMuch: () => void) => {
   return () => clearInterval(timer)
 }
 
-/** Whether the model takes up space on this device. */
-export const isDownloaded = async (): Promise<boolean> => (await (await import('parakeet.wgsl')).getModelCacheInfo()).assetCount > 0
+export const DOWNLOAD_MB = 405
+/** How much of the model is on this device. Each of its files is kept as it arrives, so ending the
+ *  app during the download leaves a part. */
+export const downloaded = async (): Promise<'nothing' | 'part' | 'all'> => {
+  const {assetCount, sizeBytes} = await (await import('parakeet.wgsl')).getModelCacheInfo()
+  return sizeBytes >= DOWNLOAD_MB * 1e6 ? 'all' : assetCount ? 'part' : 'nothing'
+}
 export const removeDownload = async (): Promise<void> => (await import('parakeet.wgsl')).deleteCachedModels()
 
 export const openParakeet = async (): Promise<SpeechModel> => {
