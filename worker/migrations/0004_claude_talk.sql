@@ -19,7 +19,7 @@ CREATE TABLE claude_follow_ups (
   sender TEXT NOT NULL,
   text TEXT NOT NULL,
   refers_to TEXT NOT NULL,   -- JSON: the texts of the messages it answers
-  created_at INTEGER NOT NULL,
+  written_at INTEGER NOT NULL, -- by the homeserver's clock, as in claude_runs
   settled_at INTEGER,        -- the session has it, or never will, and whoever wrote it knows
   was_lost INTEGER NOT NULL DEFAULT 0 -- 1 if it never will
 ) STRICT;

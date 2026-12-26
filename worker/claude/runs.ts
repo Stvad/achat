@@ -45,6 +45,7 @@ interface FollowUp {
   text: string
   /** JSON, a list of texts. */
   refers_to: string
+  written_at: number
 }
 // The first 12 digits of a UUID are random.
 const newId = () => crypto.randomUUID().replace('-', '').slice(0, 12)
@@ -109,11 +110,11 @@ export const connectRuns = (db: Database) => {
     hasFollowUp: async (eventId: string) => await first('SELECT 1 AS found FROM claude_follow_ups WHERE event_id = ?', eventId) !== null,
     /** False if the session ended a moment ago. One statement, and so is `end`: what's written while
      *  a session is leaving either reaches it, or is known not to. */
-    addFollowUp: async ({id}: Run, {event_id: event, sender, text, refers_to: others}: Omit<FollowUp, 'id'>, now: number): Promise<boolean> => await first(`
-      INSERT INTO claude_follow_ups (run_id, event_id, sender, text, refers_to, created_at)
+    addFollowUp: async ({id}: Run, {event_id: event, sender, text, refers_to: others, written_at: at}: Omit<FollowUp, 'id'>): Promise<boolean> => await first(`
+      INSERT INTO claude_follow_ups (run_id, event_id, sender, text, refers_to, written_at)
       SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM claude_runs WHERE id = ?1 AND ended_at IS NULL AND stop_at IS NULL)
       ON CONFLICT (event_id) DO UPDATE SET run_id = run_id RETURNING id
-    `, id, event, sender, text, others, now) !== null,
+    `, id, event, sender, text, others, at) !== null,
     followUps: ({id}: Run) => all<FollowUp>('SELECT * FROM claude_follow_ups WHERE run_id = ? ORDER BY id', id),
     waiting: ({id}: Run) => all<FollowUp>('SELECT * FROM claude_follow_ups WHERE run_id = ? AND settled_at IS NULL ORDER BY id', id),
     /** The session has all up to `seen`. Returns those that are news. */
@@ -123,15 +124,16 @@ export const connectRuns = (db: Database) => {
     written: (thread: string, eventId: string, at: number) => run(
       'UPDATE claude_runs SET written_at = max(coalesce(written_at, 0), ?1) WHERE thread_id = ?2 AND event_id != ?3 AND coalesce(asked_at, created_at) <= ?1', at, thread, eventId),
     /** Whether something was written that a pull request opened at `since` may not have in it: it came
-     *  later, or never reached the session. */
+     *  later, or the last thing isn't known to have reached this session, whatever kept it from that. */
     hasNews: async ({id}: Run, since: number) => await first(`
       SELECT 1 AS found FROM claude_runs WHERE id = ?1
-      AND (written_at > ?2 OR EXISTS (SELECT 1 FROM claude_follow_ups WHERE run_id = ?1 AND (settled_at IS NULL OR was_lost)))
+      AND (written_at > ?2 OR EXISTS (SELECT 1 FROM claude_follow_ups WHERE run_id = ?1 AND (settled_at IS NULL OR was_lost))
+        OR (written_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM claude_follow_ups WHERE run_id = ?1 AND claude_follow_ups.written_at = claude_runs.written_at)))
     `, id, since) !== null,
     /** Follow-ups for sessions that haven't called since `since`. */
     lost: (since: number) => all<FollowUp & {thread_id: string}>(`
       SELECT f.*, r.thread_id FROM claude_follow_ups f JOIN claude_runs r ON r.id = f.run_id
-      WHERE f.settled_at IS NULL AND f.created_at < ?1 AND max(r.created_at, coalesce(r.heard_at, 0)) < ?1 ORDER BY f.id
+      WHERE f.settled_at IS NULL AND f.written_at < ?1 AND max(r.created_at, coalesce(r.heard_at, 0)) < ?1 ORDER BY f.id
     `, since),
     giveUp: (id: number, now: number) => run('UPDATE claude_follow_ups SET settled_at = ?, was_lost = 1 WHERE id = ?', now, id),
   }

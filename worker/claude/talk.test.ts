@@ -356,6 +356,8 @@ describe('a change that could merge by itself', () => {
       pass(1)
       await world.openPull()
     }, 'told to stop'],
+    ['what was written before the pull request couldn’t be read', async () => { await world.write(OWNER, 'no!', {...inThread(), format: 'org.matrix.custom.html', formatted_body: '<span data-mx-spoiler>no!</span>'}); pass(1); await world.openPull() }, 'was written'],
+    ['its session had ended before that, and opens it later', async () => { await world.session({state: 'leaving'}); await add(OWNER, 'not like that'); pass(1); await world.openPull() }, 'was written'],
     ['what was written couldn’t be read', async () => { await world.openPull(); pass(1); await world.write(OWNER, 'no!', {...inThread(), format: 'org.matrix.custom.html', formatted_body: '<span data-mx-spoiler>no!</span>'}) }, 'was written'],
     ['what was asked was over the limit', async () => { await world.openPull(); await world.session({state: 'leaving'}); pass(1); world.env.CLAUDE_SETTINGS = world.env.CLAUDE_SETTINGS.replace('"dailyLimit":3', '"dailyLimit":1'); await add(OWNER, '@Claude undo that') }, 'was written'],
     ['its session ended while something was on its way', async () => {

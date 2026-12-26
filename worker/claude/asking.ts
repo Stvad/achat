@@ -70,7 +70,7 @@ const UNCLEAR = 'Apps may show this message, or one it refers to, in different w
 
 /** Hands a message to the session at work in its thread. False if that has just ended. */
 const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, answers}: Request): Promise<boolean> => {
-  const {runs, now} = desk
+  const {runs} = desk
   const reply = (occasion: string, words: string) => say(desk, thread, `${occasion}-${event.id}`, words, [event.sender])
   // The session got the thread's first message when it started.
   const {texts, isClear, bringsOthersWords, missing} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers])
@@ -81,7 +81,7 @@ const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, a
   if (missing.length) await reply('note', missing.join('\n'))
   if (!text) return true
   if (bringsOthersWords) await runs.update(run, {look_because: OTHERS_WORDS}) // before the session can get them
-  return runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text, refers_to: JSON.stringify(texts.filter(Boolean))}, now)
+  return runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt})
 }
 
 export const ask = async (desk: Desk, event: MatrixEvent, request: Request): Promise<void> => {
