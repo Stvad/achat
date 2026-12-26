@@ -1,22 +1,33 @@
 #!/usr/bin/env node
 // Drives the built app in real browsers against a throwaway Matrix server, with another
 // Matrix client on the far end, so encryption is tested for real rather than mocked.
-//   node scripts/browser-test.mjs [chromium|webkit]... [--only <scenario>] [--shots <dir>]
+//   node scripts/browser-test.mjs [chromium|webkit]... [--only <scenario>]... [--part 1/2] [--shots <dir>]
 // A scenario is a file scripts/browser/<name>.scenario.mjs that exports `run`, and `prepare` if it
 // has to change the browser before the page opens. Each gets its own people, room and page.
 import assert from 'node:assert/strict'
 import {readdirSync} from 'node:fs'
+import {setTimeout as sleep} from 'node:timers/promises'
 import {parseArgs} from 'node:util'
 import * as playwright from 'playwright'
+import {runCrowd} from './crowd.mjs'
 import {startHomeserver} from './homeserver.mjs'
 import {setUp} from './browser/fixture.mjs'
 
-const [AT_ONCE, LIMIT_S] = process.env.CI ? [2, 660] : [4, 300]
-const {values: {only, shots}, positionals} = parseArgs({allowPositionals: true, options: {shots: {type: 'string'}, only: {type: 'string'}}})
+const {values: {only, part, shots}, positionals} = parseArgs({allowPositionals: true, options: {
+  only: {type: 'string', multiple: true}, part: {type: 'string', default: '1/1'}, shots: {type: 'string'},
+}})
 const browserNames = positionals.length ? positionals : ['chromium', 'webkit']
-const scenarios = readdirSync(new URL('browser/', import.meta.url)).flatMap(file => /^(.+)\.scenario\.mjs$/.exec(file)?.[1] ?? [])
-  .filter(name => !only || name === only)
-if (!scenarios.length) throw new Error(`There is no scenario called ${only}.`)
+const all = readdirSync(new URL('browser/', import.meta.url)).flatMap(file => /^(.+)\.scenario\.mjs$/.exec(file)?.[1] ?? [])
+const unknown = only?.find(name => !all.includes(name))
+if (unknown) throw new Error(`There is no scenario called ${unknown}.`)
+const [nth, parts] = part.split('/').map(Number)
+
+// The longest first, so they aren't left for the end, nor all in one part.
+const LONGEST = ['replies', 'message-actions', 'reading', 'core', 'search']
+const wanted = (only ?? all).sort((a, b) => LONGEST.indexOf(b) - LONGEST.indexOf(a))
+  .flatMap(scenario => browserNames.map(browserName => ({browserName, scenario})))
+  .filter((_, i) => i % parts === nth - 1)
+if (!wanted.length) throw new Error('That’s nothing to test.')
 
 // The SDK also logs through a global logger that ignores the one it's given.
 for (const method of ['log', 'debug', 'info', 'warn', 'trace']) {
@@ -24,27 +35,45 @@ for (const method of ['log', 'debug', 'info', 'warn', 'trace']) {
   console[method] = (...args) => typeof args[0] === 'string' && /^(\[(chromium|webkit)\]|browser-test:)/.test(args[0]) && original(...args)
 }
 
-const homeserver = await startHomeserver()
+// A homeserver is one process that uses one processor, which a few scenarios keep busy.
+const PER_HOMESERVER = 3
+const homeservers = new Set()
+const withHomeserver = async use => {
+  let homeserver = [...homeservers].find(({users}) => users < PER_HOMESERVER)
+  if (!homeserver) {
+    homeservers.add(homeserver = {users: 0, started: startHomeserver()})
+    homeserver.started.catch(() => homeservers.delete(homeserver)) // or all others would get it too
+  }
+  homeserver.users++
+  try {
+    return await use(await homeserver.started)
+  } finally {
+    homeserver.users--
+  }
+}
+
 // A browser for each scenario: when WebKit's storage fails, it fails for every page of that browser.
 const browsers = new Set()
 const stop = async () => {
   await Promise.all([...browsers].map(browser => browser.close()))
-  homeserver.stop()
+  await Promise.allSettled([...homeservers].map(async ({started}) => (await started).stop()))
 }
-setTimeout(() => {
-  console.log(`browser-test: FAIL (took over ${LIMIT_S}s)`)
-  void stop().finally(() => process.exit(1))
-}, LIMIT_S * 1000).unref()
 
-const attempt = async ({browserName, scenario}) => {
+// For each scenario and not for all, or it would have to grow with every new one.
+const LIMIT_S = 240
+const inTime = (work, seconds = LIMIT_S) => Promise.race([work, sleep(seconds * 1000).then(() => { throw new Error(`It took over ${seconds}s.`) })])
+
+const attempt = async ({browserName, scenario}, homeserver) => {
+  const started = performance.now()
   const {run, prepare} = await import(`./browser/${scenario}.scenario.mjs`)
   const browser = await playwright[browserName].launch(process.env.REAL_SPEECH ? {channel: browserName} : {}) // the usual one has no graphics chip
   browsers.add(browser)
   const world = await setUp({browser, browserName, scenario, homeserver: homeserver.url, shots,
     prepare: context => prepare?.(context, {browserName})})
   try {
-    await run(world)
+    await inTime(run(world))
     assert.deepEqual(world.problems, [])
+    console.log(`browser-test: ${browserName} ${scenario} passed (${((performance.now() - started) / 1000).toFixed(1)}s)`)
     return true
   } catch (error) {
     console.error(`[${browserName}] ${scenario} FAILED`, error, `\nThe page said:\n${await world.describe()}`)
@@ -57,19 +86,11 @@ const attempt = async ({browserName, scenario}) => {
   }
 }
 
-// The longest first, so they aren't left for the end.
-const LONGEST = ['replies', 'reading', 'core']
-const queue = scenarios.sort((a, b) => LONGEST.indexOf(b) - LONGEST.indexOf(a)).flatMap(scenario => browserNames.map(browserName => ({browserName, scenario})))
-const results = []
-await Promise.all(Array.from({length: AT_ONCE}, async () => {
-  for (let next = queue.shift(); next; next = queue.shift()) {
-    results.push(await attempt(next).catch(error => {
-      console.error('browser-test: a scenario could not start', error)
-      return false
-    }))
-  }
-}))
-await stop()
-const passed = results.every(Boolean)
+const results = await runCrowd(wanted.map(which => () => withHomeserver(homeserver => inTime(attempt(which, homeserver), LIMIT_S + 60)).catch(error => {
+  console.error('browser-test: a scenario could not start', error)
+  return false
+})))
+await inTime(stop(), 10).catch(console.error) // a browser that doesn't close ends with us
+const passed = results.length === wanted.length && results.every(Boolean)
 console.log(passed ? 'browser-test: PASS' : 'browser-test: FAIL')
 process.exit(passed ? 0 : 1)

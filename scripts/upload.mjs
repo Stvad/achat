@@ -7,7 +7,7 @@ import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, r
 import {tmpdir} from 'node:os'
 import {dirname, join, resolve} from 'node:path'
 
-const APP = 'https://achat.vlad-ccc.workers.dev'
+export const APP = 'https://achat.vlad-ccc.workers.dev'
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 const get = async url => {
