@@ -2,15 +2,15 @@ import fc from 'fast-check'
 import {expect} from 'vitest'
 import {addressIn} from '@/chat/address'
 import {fuzz} from '@/fuzz.testing'
-import {panelHref, readRoute, roomHref, screenHref} from './route'
+import {panelHref, readRoute, screenHref, threadHref} from './route'
 
 const words = fc.string({unit: 'binary', maxLength: 12})
 const some = fc.string({unit: 'binary', minLength: 1, maxLength: 12})
 
-fuzz('every link to a room, panel or screen leads back to it', 200, fc.property(some, some, some, (room, name, argument) => {
-  expect(readRoute(roomHref(room))).toEqual({screen: null, roomId: room, panel: null, argument: null})
-  expect(readRoute(panelHref(room, name, argument))).toEqual({screen: null, roomId: room, panel: name, argument})
-  expect(readRoute(screenHref(name, argument))).toEqual({screen: name, roomId: null, panel: null, argument})
+fuzz('every link to a room, thread, panel or screen leads back to it', 200, fc.property(some, some, some, fc.option(some), (room, name, argument, threadId) => {
+  expect(readRoute(threadHref(room, threadId))).toEqual({screen: null, roomId: room, threadId, panel: null, argument: null})
+  expect(readRoute(panelHref(room, name, argument, threadId))).toEqual({screen: null, roomId: room, threadId, panel: name, argument})
+  expect(readRoute(screenHref(name, argument))).toEqual({screen: name, roomId: null, threadId: null, panel: null, argument})
 }))
 
 fuzz('any address of the app leads somewhere, and never both to a room and a screen', 300, fc.property(

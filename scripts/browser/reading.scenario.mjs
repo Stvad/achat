@@ -1,6 +1,6 @@
 // Where a conversation opens, who has seen what, and who is typing.
 import assert from 'node:assert/strict'
-import {openRoom, openSettings, plainText, until} from './fixture.mjs'
+import {openRoom, openSettings, plainText, receiptsIn, until} from './fixture.mjs'
 
 export const run = async ({page, app, gate, homeserver, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const {room_id: busyRoom} = await alice.createRoom({name: 'Busy room', invite: [bob.getUserId()]})
@@ -107,15 +107,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await box.fill('a secret thought')
   const {event_id: lastId} = await bob.sendTextMessage(roomId, 'still there?')
   await text('still there?').waitFor()
-  let asked = 0
-  const readPrivately = async () => {
-    // Synapse gives the same answer to the same first sync for two minutes, so each one asks for something else.
-    const filter = encodeURIComponent(JSON.stringify({room: {timeline: {limit: ++asked}}}))
-    const sync = await (await fetch(`${homeserver}/_matrix/client/v3/sync?filter=${filter}`, {headers: {Authorization: `Bearer ${alice.getAccessToken()}`}})).json()
-    const receipts = sync.rooms.join[roomId].ephemeral.events.find(({type}) => type === 'm.receipt')?.content ?? {}
-    return !!receipts[lastId]?.['m.read.private']?.[alice.getUserId()]
-  }
-  await until('it to count as read for her', readPrivately)
+  await until('it to count as read for her', async () => (await receiptsIn(alice, roomId))[lastId]?.['m.read.private']?.[alice.getUserId()])
   assert.equal(receiptOf(bob, alice.getUserId(), roomId), answerId, 'Bob must not learn that she read it')
   assert.equal(bob.getRoom(roomId).getMember(alice.getUserId()).typing, false)
   step('turned off, nobody is told, also after a restart')

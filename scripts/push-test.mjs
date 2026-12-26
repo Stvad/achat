@@ -75,7 +75,7 @@ const pushFromHomeserver = async phone => {
     kind: 'http', app_id: 'dev.achat.web', pushkey: phone.keys.p256dh, app_display_name: 'achat', device_display_name: 'achat', lang: 'en',
     data: {url: `http://127.0.0.1:${port}/_matrix/push/v1/notify`, format: 'event_id_only', endpoint, auth: phone.keys.auth},
   }, alice)
-  await matrix('PUT', `rooms/${encodeURIComponent(roomId)}/send/m.room.message/1`, {msgtype: 'm.text', body: 'the secret text'}, bob)
+  const {event_id: eventId} = await matrix('PUT', `rooms/${encodeURIComponent(roomId)}/send/m.room.message/1`, {msgtype: 'm.text', body: 'the secret text'}, bob)
   await until('the homeserver to push', () => sent.length)
 
   const [{path, body}] = calls
@@ -84,7 +84,7 @@ const pushFromHomeserver = async phone => {
   assert.doesNotMatch(JSON.stringify(calls), /the secret text|bob/)
   assert.equal(sent[0].url, endpoint)
   const payload = await decrypt(sent[0].body, phone)
-  assert.deepEqual(JSON.parse(payload), {type: 'message', roomId, unread: 1})
+  assert.deepEqual(JSON.parse(payload), {type: 'message', roomId, eventId, unread: 1})
   step('a real homeserver’s push reaches the phone, without who wrote it or what they said')
 
   const {room_id: group} = await matrix('POST', 'createRoom', {preset: 'trusted_private_chat', invite: ['@alice:localhost', '@carol:localhost']}, bob)

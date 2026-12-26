@@ -5,14 +5,14 @@ import {appToken, parseApp} from './app'
 import {answer, ask} from './asking'
 import {cloudSessions} from './builder'
 import type {Desk} from './desk'
-import {connectGitHub, isDeploy, isSigned, pullsIn} from './github'
+import {connectGitHub, isDeploy, isPushToMain, isSigned, pullsIn} from './github'
 import {connectMatrix, fields, type MatrixEvent} from './matrix'
 import {parseApproval, parseRequest} from './request'
-import {approve, catchUp, lookAt, seeIfLive, worthALook} from './results'
+import {approve, catchUp, look, seeIfLive, worthALook} from './results'
 import {connectProposals} from './proposals'
 import {connectRuns} from './runs'
 import {APP_ID, parseSettings} from './settings'
-import {hear, reportLost, type Reply} from './talk'
+import {hear, picture, reportLost} from './talk'
 
 export interface ClaudeEnv {
   DB: Database
@@ -108,13 +108,16 @@ export const webhook = async (env: ClaudeEnv, request: Request, later: (work: Pr
   const payload: unknown = JSON.parse(new TextDecoder().decode(body))
   const event = request.headers.get('x-github-event')
   const attempt = (work: Promise<unknown>) => later(work.catch(error => console.error('Claude couldn’t follow a webhook', error)))
-  for (const number of pullsIn(event, payload)) attempt(lookAt(desk, number))
+  for (const number of pullsIn(event, payload)) attempt(look(desk, number))
+  // Nobody tells us which pull requests no longer fit then. A few at a time, `lookSoon` finds out.
+  if (isPushToMain(event, payload)) await desk.proposals.lookAtAll(desk.now)
   if (isDeploy(event, payload)) for (const number of await desk.proposals.onTheirWay(desk.now)) attempt(seeIfLive(desk, number))
   return 202
 }
 
-/** A session calls about its request. Anyone can call this: its key says which one, and that it may. */
-export const sessionCalled = async (env: ClaudeEnv, request: Request): Promise<{status: number; body?: Reply}> => {
+/** A session calls about its request. Anyone can call this: its key says which one, and that it may.
+ *  `act` returns null if it may not. */
+const called = async <T>(env: ClaudeEnv, request: Request, act: (desk: Desk, report: Record<string, unknown>) => Promise<T | null>): Promise<{status: number; body?: T}> => {
   const desk = openDesk(env)
   if (!desk) return {status: 503}
   if (Number(request.headers.get('content-length')) > MAX_REPORT) return {status: 400}
@@ -127,12 +130,18 @@ export const sessionCalled = async (env: ClaudeEnv, request: Request): Promise<{
     return {status: 400}
   }
   try {
-    const reply = await hear(desk, report)
-    return reply ? {status: 200, body: reply} : {status: 401}
+    const body = await act(desk, report)
+    return body ? {status: 200, body} : {status: 401}
   } catch (error) {
     console.error('Claude couldn’t listen to a session', error)
     return {status: 502} // so that it says it again
   }
+}
+
+export const sessionCalled = (env: ClaudeEnv, request: Request) => called(env, request, hear)
+export const pictureWanted = async (env: ClaudeEnv, request: Request) => {
+  const answer = await called(env, request, picture)
+  return answer.status === 401 ? {status: 404} : answer
 }
 
 export const checkUp = async (env: ClaudeEnv): Promise<void> => {
@@ -145,9 +154,20 @@ export const checkUp = async (env: ClaudeEnv): Promise<void> => {
   for (const number of await desk.proposals.onTheirWay(desk.now)) await attempt(seeIfLive(desk, number))
   await attempt(desk.github.tidy(desk.now))
   const recent = await attempt(worthALook(desk))
-  for (const number of recent?.numbers ?? []) await attempt(lookAt(desk, number))
+  for (const number of recent?.numbers ?? []) await attempt(look(desk, number))
   await Promise.all((await desk.runs.open(desk.now)).map(async run => {
     const current = await attempt(answer(desk, run)) ?? run
     await attempt(catchUp(desk, current, recent?.requests ?? null))
   }))
+}
+
+/** How many pull requests to look at in a minute. Reminders are sent by the same call, and share its limit. */
+const SOON = 2
+
+/** Every minute: looks at pull requests that a push to the main branch may have changed, or that couldn't be looked at before. */
+export const lookSoon = async (env: ClaudeEnv): Promise<void> => {
+  const desk = openDesk(env)
+  if (!desk) return
+  for (const number of await desk.proposals.due(desk.now, SOON))
+    await look(desk, number).catch(error => console.error('Claude couldn’t look at a pull request yet', error))
 }

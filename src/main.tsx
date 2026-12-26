@@ -6,7 +6,7 @@ import {parseOAuthCallback} from '@/engine/oauth'
 
 const callback = parseOAuthCallback(location.hash)
 // Take the one-time code out of the address bar and history before anything else runs.
-if (callback) history.replaceState(null, '', '/')
+if (callback) history.replaceState({}, '', '/')
 
 followNotificationTaps()
 followMatrixLinks()

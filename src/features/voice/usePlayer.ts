@@ -1,5 +1,5 @@
 import {useCallback, useSyncExternalStore} from 'react'
-import {useChat} from '@/app/context'
+import {useWholeChat} from '@/app/context'
 import type {ChatApi} from '@/chat/api'
 import {createPlayer, type Playback, type Player} from './player'
 
@@ -7,7 +7,7 @@ import {createPlayer, type Playback, type Player} from './player'
 const players = new WeakMap<ChatApi, Player>()
 
 export const usePlayer = (): Player => {
-  const chat = useChat()
+  const chat = useWholeChat()
   if (!players.has(chat)) players.set(chat, createPlayer())
   return players.get(chat)!
 }
