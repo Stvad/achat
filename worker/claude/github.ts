@@ -15,6 +15,7 @@ export interface Pull {
   draft: boolean
   state: 'open' | 'closed' | 'merged'
   mergeCommit: string
+  /** As far as GitHub knows. It doesn't always look again when the main branch has moved. */
   conflicts: boolean
   createdAt: string
 }
@@ -43,11 +44,13 @@ export interface GitHub {
   /** Those that something happened with lately, open or not, the latest first. Whether they have conflicts isn't in there. */
   recentPulls(): Promise<Pull[]>
   checks(pull: Pull): Promise<Checks>
-  /** What merging would change on the main branch as it is now. Null while GitHub is working that out. */
-  changes(pull: Pull): Promise<Changes | null>
+  /** What merging would change on the main branch as it is now. */
+  changes(pull: Pull): Promise<Changes | 'conflict'>
   merge(pull: Pull, words: string): Promise<Merge>
   /** Whether `sha` has everything that `earlier` had. */
   contains(sha: string, earlier: string): Promise<boolean>
+  /** Removes what's left of `changes` that were cut off. */
+  tidy(now: number): Promise<void>
   /** The latest deploy, if it's over and didn't work. */
   failedDeploy(): Promise<{sha: string; url: string} | null>
   screenshots(branch: string): Promise<{name: string; file: Uint8Array<ArrayBuffer>}[]>
@@ -60,6 +63,8 @@ const MAX_SCREENSHOT = 3_000_000
 const CHECKS = 'check.yml'
 const DEPLOY = 'deploy.yml'
 const [OWNER] = REPOSITORY.split('/')
+const PREVIEWS = 'claude-preview/'
+const MANY_MINUTES = 15 * 60 * 1000
 
 const list = (value: unknown): Fields[] => (Array.isArray(value) ? value.map(fields) : [])
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
@@ -96,6 +101,13 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
   }
   const read = async (path: string): Promise<unknown> => await find(path) ?? Promise.reject(failure(path, 404))
 
+  const contains = async (sha: string, earlier: string) => ['ahead', 'identical'].includes(text(fields(await find(`compare/${earlier}...${sha}`)).status))
+  const write = async (method: string, path: string, body?: object, also: number[] = []): Promise<Response> => {
+    const response = await call(path, {method, body: body && JSON.stringify(body)})
+    if (!response.ok && !also.includes(response.status)) throw failure(path, response.status)
+    return response
+  }
+
   let failedDeploy: ReturnType<GitHub['failedDeploy']> | undefined // the same for every request
 
   return {
@@ -122,23 +134,35 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
       if (latest?.status !== 'completed') return 'running'
       return latest.conclusion === 'success' ? 'passed' : 'failed'
     },
-    // From the merge that GitHub has prepared, not by comparing branches: branches can have a history
-    // that makes such a comparison leave out part of what a merge brings.
-    changes: async ({sha, mergeCommit}) => {
-      if (!mergeCommit) return null
-      const [prepared, comparison] = await Promise.all([find(`commits/${mergeCommit}`), find(`compare/${BASE_BRANCH}...${mergeCommit}`)]).then(answers => answers.map(fields))
-      const isCurrent = list(prepared.parents)[1]?.sha === sha && comparison.behind_by === 0
-      if (!isCurrent) return null
-      const files = list(comparison.files)
-      return {
-        fingerprint: await sha256(JSON.stringify(files.map(file => [file.filename, file.previous_filename, file.status, linesOf(file) ?? file.sha]))),
-        count: files.length,
-        files: files.flatMap(file => {
-          const [added, removed, before] = [Number(file.additions), Number(file.deletions), text(file.previous_filename)]
-          const change = {path: text(file.filename), added, removed, isNew: file.status === 'added' || before !== '', lines: linesOf(file)}
-          return before ? [{path: before, added: 0, removed: 1, isNew: false, lines: []}, change] : [change]
-        }),
-        complete: files.length < LISTED_FILES,
+    // From a merge that we make for this, not by comparing branches: branches can have a history that makes
+    // such a comparison leave out part of what a merge brings. GitHub prepares one too, but goes on showing
+    // an old one after the main branch has moved (measured 2026-12-26), and then there was no result, and
+    // no way to approve.
+    changes: async ({number, sha}) => {
+      const main = text(fields(await read(`commits/${BASE_BRANCH}`)).sha)
+      // One for each look, because several come at once. When it was made is for `tidy`.
+      const branch = `${PREVIEWS}${number}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`
+      await write('POST', 'git/refs', {ref: `refs/heads/${branch}`, sha: main})
+      try {
+        const merged = await write('POST', 'merges', {base: branch, head: sha, commit_message: `See what #${number} would change`}, [204, 409])
+        if (merged.status === 409) return 'conflict'
+        const isInMain = merged.status === 204 && await contains(main, sha)
+        const {sha: preview, parents} = isInMain ? {sha: main, parents: [{sha: main}, {sha}]} : fields(await merged.json().catch(() => null))
+        // Any session can push to that branch.
+        if (list(parents).map(parent => parent.sha).join() !== [main, sha].join()) throw new Error('Something else got into the preview of a merge')
+        const files = list(fields(await read(`compare/${main}...${text(preview)}`)).files)
+        return {
+          fingerprint: await sha256(JSON.stringify(files.map(file => [file.filename, file.previous_filename, file.status, linesOf(file) ?? file.sha]))),
+          count: files.length,
+          files: files.flatMap(file => {
+            const [added, removed, before] = [Number(file.additions), Number(file.deletions), text(file.previous_filename)]
+            const change = {path: text(file.filename), added, removed, isNew: file.status === 'added' || before !== '', lines: linesOf(file)}
+            return before ? [{path: before, added: 0, removed: 1, isNew: false, lines: []}, change] : [change]
+          }),
+          complete: files.length < LISTED_FILES,
+        }
+      } finally {
+        await write('DELETE', `git/refs/heads/${branch}`).catch(() => {}) // `tidy` does it then
       }
     },
     merge: async ({number, title, sha}, words) => {
@@ -153,7 +177,11 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
       if ([403, 405, 422].includes(response.status)) return 'refused'
       throw failure('merge', response.status)
     },
-    contains: async (sha, earlier) => ['ahead', 'identical'].includes(text(fields(await find(`compare/${earlier}...${sha}`)).status)),
+    contains,
+    tidy: async now => {
+      const old = list(await read(`git/matching-refs/heads/${PREVIEWS}`)).map(({ref}) => text(ref)).filter(ref => now - Number(/-(\d{13})-/.exec(ref)?.[1]) > MANY_MINUTES)
+      for (const ref of old.slice(0, 5)) await write('DELETE', `git/${ref}`)
+    },
     failedDeploy: () => (failedDeploy ??= (async () => {
       const {workflow_runs: runs} = fields(await read(`actions/workflows/${DEPLOY}/runs?branch=${BASE_BRANCH}&per_page=1`))
       const [latest] = list(runs)

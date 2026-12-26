@@ -21,11 +21,12 @@ beforeEach(async () => {
   folder = mkdtempSync(join(tmpdir(), 'achat-upload-'))
   pages = {}
   asked = []
-  server = createServer((request, response) => {
+  server = createServer(async (request, response) => {
     const path = request.url.split('?')[0]
     asked.push(`${request.method} ${path}`)
+    const page = typeof pages[path] === 'function' ? await pages[path]() : pages[path]
     const deployed = join(folder, 'live', path)
-    const found = pages[path] ?? (path.startsWith('/source/') || !existsSync(deployed) ? null : readFileSync(deployed))
+    const found = page ?? (path.startsWith('/source/') || !existsSync(deployed) ? null : readFileSync(deployed))
     response.writeHead(found === null && path.startsWith('/source/') ? 404 : 200, {'content-type': found === null ? 'text/html' : 'application/octet-stream'})
     response.end(request.method === 'HEAD' ? undefined : found ?? '<html>')
   })
@@ -60,6 +61,19 @@ describe('uploading a release', () => {
     expect([live('speech/x/a.bin'), live('speech/x/b.bin'), live('version.txt')]).toEqual(['aaa', 'bbb', 'new\n'])
     expect(asked).not.toContain('GET /source/speech/x/a.bin')
     expect(readFileSync(join(folder, 'arguments'), 'utf8')).toBe('d1 migrations apply DB --remote --config wrangler.jsonc\ndeploy out/index.js --no-bundle --config wrangler.jsonc\n')
+  })
+
+  it('gets the large files at the same time', async () => {
+    release(file('speech/a.bin', 'aaa'), file('speech/b.bin', 'bbb'))
+    const both = Promise.withResolvers()
+    let count = 0
+    const onceBothAreAskedFor = text => () => {
+      if (++count === 2) both.resolve()
+      return both.promise.then(() => text)
+    }
+    Object.assign(pages, {'/speech/a.bin': onceBothAreAskedFor('aaa'), '/speech/b.bin': onceBothAreAskedFor('bbb')})
+    expect(await upload()).toMatchObject({code: 0})
+    expect([live('speech/a.bin'), live('speech/b.bin')]).toEqual(['aaa', 'bbb'])
   })
 
   // It obeys files that it finds: a .env can have it send the key that deploys to another address.
@@ -99,6 +113,14 @@ describe('uploading a release', () => {
     release()
     put('wrangler.jsonc', readFileSync('wrangler.jsonc'))
     expect((await upload()).code).toBe(0)
+  })
+
+  it('says what each address answered when nobody has a file', async () => {
+    release(file('speech/a.bin', 'aaa'))
+    pages['/speech/a.bin'] = 'something else'
+    const {said} = await upload()
+    expect(said).toContain(`${url}/speech/a.bin has something else`)
+    expect(said).toContain(`${url}/source/speech/a.bin answered 404`)
   })
 
   it('doesn’t download what’s here already', async () => {
@@ -147,7 +169,8 @@ describe('the key that deploys', () => {
   })
 
   it('uploads nothing that a test could have changed', () => {
-    expect(jobs.build).toContain('needs: check')
+    expect(jobs.upload).toContain('\n    needs: [check, build]\n')
+    expect(jobs.build).not.toContain('needs:') // on its own machine
     expect(commandsOf('build').join()).not.toMatch(/check|test|vitest/)
     expect(readFileSync('scripts/release.mjs', 'utf8')).not.toMatch(/run\(.*(check|test)/)
     expect(jobs.upload).toMatch(/download-artifact.*\n +with:\n +artifact-ids: \$\{\{ needs\.build\.outputs\.release \}\}[^\n]*\n +path: release\b/)
@@ -165,8 +188,8 @@ describe('the key that deploys', () => {
 
   it('brings back no older version: not on a re-run, and not when there is something newer', () => {
     // Exactly this, because `always()` in there would go on after a failed check.
-    for (const job of ['build', 'upload']) expect(jobs[job]).toContain('\n    if: github.run_attempt == 1\n')
-    expect(jobs.check).toContain("\n    if: vars.DEPLOY == 'on' && github.ref == 'refs/heads/main' && github.run_attempt == 1\n")
+    expect(jobs.upload).toContain('\n    if: github.run_attempt == 1\n')
+    for (const job of ['check', 'build']) expect(jobs[job]).toContain("\n    if: vars.DEPLOY == 'on' && github.ref == 'refs/heads/main' && github.run_attempt == 1\n")
     const steps = jobs.upload.split(/^ {6}- /m)
     expect(steps.at(-1)).toMatch(/^if: steps\.newer\.outputs\.yes == 'true'\n/)
     expect(steps.filter(step => step.includes('secrets.'))).toEqual([steps.at(-1)])

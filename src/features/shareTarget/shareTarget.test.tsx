@@ -2,6 +2,7 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {ChatApi, RoomSummary} from '@/chat/api'
+import {createDevice} from '@/chat/drafts.testing'
 
 const room = (id: string, more: Partial<RoomSummary> = {}) => ({id, name: `Room ${id}`, encrypted: true, invited: false, preview: 'hello', lastActivity: 0, ...more}) as RoomSummary
 const sendText = vi.fn()
@@ -35,6 +36,7 @@ const press = (name: string, within = 'section') => act(async () => {
 })
 
 beforeEach(() => {
+  Object.assign(chat, {drafts: createDevice().reopen()})
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('caches', {match: async () => kept && {formData: async () => kept}, delete: async () => { kept = null }})
   kept = new FormData()
