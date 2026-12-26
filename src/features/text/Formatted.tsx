@@ -150,6 +150,12 @@ const linesOf = (body: Node) => {
     }
     if (!(node instanceof Element)) return
     const isLink = node.localName === 'a'
+    const user = isLink && mentionedUser(node.getAttribute('href') ?? '')
+    if (user) { // drawn in one piece, whatever is in it
+      if (!closed) line.open += SOMETHING
+      line.seen += node.textContent || user
+      return
+    }
     const closes = isLink || node.localName === 'code' || node.localName === 'pre'
     const isLine = LINE.has(node.localName)
     if (isLine) begin()

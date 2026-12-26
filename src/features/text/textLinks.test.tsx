@@ -87,6 +87,12 @@ it.each([
   ['<a href="https://matrix.to/#/@bob:x.org">Bob #1</a>', '<span class="mention" title="@bob:x.org">Bob #1</span>'],
 ])('of %j makes %j', (html, drawn) => expect(renderToStaticMarkup(<Formatted html={html} find={finding(LINKS)} />)).toBe(drawn))
 
+it('judges a mention in a link as it’s drawn, in one piece', () => {
+  const drawn = renderToStaticMarkup(<Formatted html={'<a href="https://evil.example/"><table><tr><td><a href="https://matrix.to/#/@bob:x.org">y.<br>org</a></td></tr></table></a>'} />)
+  expect(drawn).toContain('y.org')
+  expect(drawn).toContain('(evil.example)')
+})
+
 it('shows an extension where code and links are, but not what’s in them', () => {
   const asked: string[] = []
   const find = (text: string) => { asked.push(text); return [] }
