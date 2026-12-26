@@ -69,8 +69,9 @@ export const pushed = async (env: ClaudeEnv, body: Record<string, unknown>): Pro
   let event: MatrixEvent | null = null
   try {
     event = await desk.matrix.event(eventId)
-    // Too old for a push that's only late, so somebody dug it up.
-    if (!event || event.sender === desk.settings.claude || desk.now - event.sentAt > 25 * HOUR) return 200
+    // Too old for a push that's only late, so somebody dug it up. The homeserver also remembers for a
+    // day what we said, so within that time nothing is said twice.
+    if (!event || event.sender === desk.settings.claude || desk.now - event.sentAt > 24 * HOUR) return 200
     await handle(desk, event)
     return 200
   } catch (error) {

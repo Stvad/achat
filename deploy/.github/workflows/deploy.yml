@@ -44,7 +44,10 @@ jobs:
         with:
           node-version: 26
       - id: decide
-        run: node deploy.mjs decide achat
+        # The first line: names of commits and files must not be taken for commands (log.mjs).
+        run: |
+          echo "::stop-commands::$(openssl rand -hex 32)"
+          node deploy.mjs decide achat
         env:
           APPROVAL: ${{ inputs.approval }}
           MATRIX_TOKEN: ${{ secrets.MATRIX_TOKEN }}
@@ -60,30 +63,44 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - run: '[[ "$SHA" =~ ^[0-9a-f]{40}$ ]]'
+        env:
+          SHA: ${{ needs.decide.outputs.sha }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Stvad/achat
           ref: ${{ needs.decide.outputs.sha }}
+          path: achat
           token: ${{ secrets.ACHAT_TOKEN }}
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium webkit
-      # Everything a release needs is in there. A step added here would be missing when deploying by hand.
-      - run: pnpm release
+      # The last step with a key. From here on, code from achat runs on this machine.
+      - run: node engine.mjs achat
         env:
           GH_TOKEN: ${{ secrets.ACHAT_TOKEN }}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: achat/package.json
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - run: pnpm install --frozen-lockfile
+        working-directory: achat
+      - run: pnpm exec playwright install --with-deps chromium webkit
+        working-directory: achat
+      # Everything a release needs is in there. A step added here would be missing when deploying by hand.
+      - run: pnpm release
+        working-directory: achat
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: achat
           path: |
-            dist/
-            out/index.js
-            out/downloads.json
+            achat/dist/
+            achat/out/index.js
+            achat/out/downloads.json
           if-no-files-found: error
           retention-days: 1 # the free plan has 500 MB for everything
 
@@ -110,6 +127,7 @@ jobs:
           path: built
       # Our own settings beside achat's files, so nothing achat brings along decides what runs here.
       - run: |
+          echo "::stop-commands::$(openssl rand -hex 32)"
           mkdir site
           cp own/wrangler.jsonc site/
           cp -R built/dist built/out site/
@@ -132,7 +150,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
-      - run: node deploy.mjs report ${{ needs.upload.result }}
+      - run: |
+          echo "::stop-commands::$(openssl rand -hex 32)"
+          node deploy.mjs report ${{ needs.upload.result }}
         env:
           THREAD: ${{ needs.decide.outputs.thread }}
           MATRIX_TOKEN: ${{ secrets.MATRIX_TOKEN }}

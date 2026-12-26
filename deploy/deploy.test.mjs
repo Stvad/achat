@@ -1,11 +1,12 @@
 // @vitest-environment node
-import {execFileSync} from 'node:child_process'
-import {mkdtempSync, rmSync, writeFileSync, mkdirSync} from 'node:fs'
+import {execFileSync, spawn} from 'node:child_process'
+import {cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync} from 'node:fs'
+import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
 import {afterEach, beforeEach, describe, expect, it} from 'vitest'
 import {RESULT} from '../worker/claude/results'
-import {decide, readApprovals} from './deploy.mjs'
+import {COPIED, decide, readApprovals} from './deploy.mjs'
 
 const OWN = {'wrangler.jsonc': '{"name": "achat"}\n', 'deploy/upload.mjs': 'upload()\n'}
 let folder
@@ -181,5 +182,46 @@ describe('reading approvals', () => {
     ['one on a message edited later', reaction(), message(), message({event_id: '$edit', content: {...content, 'm.relates_to': {rel_type: 'm.replace', event_id: '$message'}}})],
   ])('doesn’t take %s', (_, first, second, ...more) => {
     expect(read(first, second, ...more)).toEqual([])
+  })
+})
+
+describe('text that others chose', () => {
+  const ORDER = `##[set-output name=sha]${'a'.repeat(40)}`
+  /** Runs the job's own command against a homeserver that answers `history`, and returns its log and outputs. */
+  const run = async history => {
+    const own = mkdtempSync(join(tmpdir(), 'achat-own-'))
+    const server = createServer((request, response) => response.end(request.url.startsWith('/version.txt') ? live : request.method === 'PUT' ? '{"event_id": "$said"}' : history))
+    await new Promise(done => server.listen(0, '127.0.0.1', done))
+    try {
+      cpSync('deploy', own, {recursive: true})
+      cpSync('wrangler.jsonc', join(own, 'wrangler.jsonc'))
+      const url = `http://127.0.0.1:${server.address().port}`
+      const child = spawn('node', ['deploy.mjs', 'decide', folder], {cwd: own, env: {...process.env, APP: url, HOMESERVER: url, ROOM: '!room:x', CLAUDE: '@claude:x',
+        ADMINS: '@owner:x', MATRIX_TOKEN: 'x', APPROVAL: '$x', GITHUB_OUTPUT: join(own, 'output')}})
+      let log = ''
+      for (const stream of [child.stdout, child.stderr]) stream.on('data', text => (log += text))
+      const code = await new Promise(done => child.on('close', done))
+      return {code, log, outputs: Object.fromEntries(readFileSync(join(own, 'output'), 'utf8').trim().split('\n').map(line => line.split(/=(.*)/s)))}
+    } finally {
+      server.close()
+      rmSync(own, {recursive: true, force: true})
+    }
+  }
+
+  it('doesn’t reach the log from the name of a commit, where it would be taken for a command', async () => {
+    for (const path of COPIED) write(`deploy/${path}`, readFileSync(`deploy/${path}`))
+    write('wrangler.jsonc', readFileSync('wrangler.jsonc'))
+    live = commit('a.txt', 'live')
+    commit('b.txt', '1', `Tidy up ${ORDER}`)
+    const {code, log, outputs} = await run('{"chunk": []}')
+    expect({code, log: log.trim(), outputs}).toEqual({code: 0, log: 'Decided: ask', outputs: {sha: '', thread: ''}})
+  })
+
+  it('doesn’t reach the log in an error, and leaves nothing approved', async () => {
+    const {code, log, outputs} = await run(ORDER)
+    expect(code).toBe(1)
+    expect(log).toContain('Failed')
+    expect(log).not.toContain('##[')
+    expect(outputs).toEqual({sha: '', thread: ''})
   })
 })

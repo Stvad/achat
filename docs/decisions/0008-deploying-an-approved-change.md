@@ -24,6 +24,8 @@ Deploying by hand is the same two steps, `pnpm release` and `deploy/upload.mjs`,
 
 It leaves these to a deploy by hand: changes to the database (`worker/migrations`), to `wrangler.jsonc`, which says how achat runs on Cloudflare, and to `deploy/` itself, of which `achat-deploy` has only a copy.
 
+Names of commits and files are chosen by whoever pushes, and GitHub's runner obeys commands it finds in a log. So the scripts log no such text, the workflow turns those commands off, and the build goes on only with something that looks like a commit. The one key the build needs, for downloading the engine, is used before any of achat's code runs.
+
 ## What remains
 
 - matrix.org could forge a ✅, because the room isn't encrypted. If that's ever too much trust, the approval has to come from the app, signed with a key on the owner's phone.

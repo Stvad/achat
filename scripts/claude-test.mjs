@@ -183,12 +183,12 @@ const run = async () => {
     writeFileSync(output, '')
     await promisify(execFile)('node', ['deploy.mjs', ...args], {cwd: own, env: {...process.env, APPROVAL: approval, THREAD: asked, MATRIX_TOKEN: token, HOMESERVER: homeserver.url,
       ROOM: room, CLAUDE: claude, ADMINS: '@owner:localhost', APP: site, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: 'Stvad/achat-deploy', GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1'}})
-    return readFileSync(output, 'utf8')
+    return Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map(line => line.split(/=(.*)/s)))
   }
   const decide = ({inputs}) => job(inputs.approval, 'decide', history.folder)
   await until('the deploy job to be started', () => github.deploys.length)
   const merged = history.tip()
-  assert.equal(await decide(github.deploys[0]), `thread=${asked}\nsha=${merged}\n`)
+  assert.deepEqual(await decide(github.deploys[0]), {thread: asked, sha: merged})
   await job(github.deploys[0].inputs.approval, 'report', 'failure')
   await hears('Putting it live didn’t work', asked)
   live = merged
@@ -197,11 +197,11 @@ const run = async () => {
   step('the deploy job finds the owner’s ✅ and the merge by itself, and says when it’s live')
 
   history.commit('unasked')
-  assert.equal(await decide(github.deploys[0]), `thread=${asked}\n`)
+  assert.deepEqual(await decide(github.deploys[0]), {thread: asked, sha: ''})
   const question = await hears('• unasked', asked)
   await send(owner, {'m.relates_to': {rel_type: 'm.annotation', event_id: question.event_id, key: '✅'}}, 'm.reaction')
   await until('the deploy job to be started again', () => github.deploys.length === 2)
-  assert.equal(await decide(github.deploys[1]), `thread=${asked}\nsha=${history.tip()}\n`)
+  assert.deepEqual(await decide(github.deploys[1]), {thread: asked, sha: history.tip()})
   step('it asks before putting anything else live, and takes the owner’s ✅ for exactly that')
 
   assert.equal(fires.length, 1)

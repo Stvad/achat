@@ -169,7 +169,14 @@ export const approve = async (desk: Desk, reaction: MatrixEvent, target: string)
   const thread = threadOf(message)
   const reply = async (text: string): Promise<void> => void await say(desk, thread, `approval-${reaction.id}`, text, [reaction.sender])
   const putLive = async (): Promise<void> => {
-    if (deployer) await reply(await deployer.start(reaction.id)
+    if (!deployer || !await runs.claimDeploy(reaction.id, desk.now)) return
+    let started = false
+    try {
+      started = await deployer.start(reaction.id)
+    } finally {
+      if (!started) await runs.releaseDeploy(reaction.id)
+    }
+    await reply(started
       ? 'It’s being tested once more and then put live, which takes some minutes. I’ll say here when it’s done.'
       : 'I couldn’t start putting it live. My token for that may have run out.')
   }

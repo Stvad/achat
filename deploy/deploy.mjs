@@ -5,6 +5,7 @@
 //   node deploy.mjs report <success or not>   says how it went
 import {execFileSync} from 'node:child_process'
 import {appendFileSync, readFileSync} from 'node:fs'
+import {log, main} from './log.mjs'
 
 const RESULT = 'dev.achat.result' // on Claude's message about a change (worker/claude/results.ts)
 const QUESTION = 'dev.achat.deploy' // on ours, about everything that would go live
@@ -75,13 +76,13 @@ const question = (changes, from, to) => [
 
 /** This repository's files, by where achat has the originals. A step added there and not here would
  *  be missing from every deploy. */
-export const COPIED = ['.github/workflows/deploy.yml', 'deploy.mjs', 'upload.mjs', 'package.json', 'package-lock.json']
+export const COPIED = ['.github/workflows/deploy.yml', 'deploy.mjs', 'engine.mjs', 'log.mjs', 'upload.mjs', 'package.json', 'package-lock.json']
 const readOwn = () => Object.fromEntries([['wrangler.jsonc', 'wrangler.jsonc'], ...COPIED.map(name => [`deploy/${name}`, name])]
   .map(([original, copy]) => [original, readFileSync(copy, 'utf8')]))
 
 /** What to do about putting `branch` live: `{sha}`, `{say}`, `{ask}`, or `{live}` when it is already. */
 export const decide = ({folder, branch, live, approved, own}) => {
-  const git = (...args) => execFileSync('git', ['-C', folder, ...args], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']}).trimEnd()
+  const git = (...args) => execFileSync('git', ['-C', folder, ...args], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 2 ** 28}).trimEnd()
   const to = git('rev-parse', branch)
   if (live === to) return {live}
   // The branch's own line: each commit is a merged change, or something put there directly.
@@ -122,7 +123,7 @@ const liveVersion = async app => {
   return SHA.test(version) ? version : null
 }
 
-const main = async ([command, argument]) => {
+const run = async ([command, argument]) => {
   const {env} = process
   const matrix = connect(env)
 
@@ -130,18 +131,22 @@ const main = async ([command, argument]) => {
     : matrix.say(`failed-${env.GITHUB_RUN_ID}`, 'Putting it live didn’t work, or not completely. To try again, take your ✅ away and put it on again. '
       + `The owner can see what went wrong: https://github.com/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`, env.THREAD)
 
+  const output = (name, value) => appendFileSync(env.GITHUB_OUTPUT, `${name}=${value}\n`)
+  // Before anything can go wrong: what's set in this file wins over anything set through the log.
+  output('sha', '')
+  output('thread', '')
   const events = await matrix.history()
   const find = id => events.find(event => event.event_id === id)
   const {rel_type: relation, event_id: root} = relationOf(find(relationOf(find(env.APPROVAL)).event_id))
   const thread = relation === 'm.thread' && /^\$[\w+/=.:-]+$/.test(root) ? root : ''
-  appendFileSync(env.GITHUB_OUTPUT, `thread=${thread}\n`)
+  output('thread', thread)
 
   const decision = decide({folder: argument, branch: 'HEAD', live: await liveVersion(env.APP), approved: readApprovals(events, env), own: readOwn()})
-  console.log(decision)
-  if (decision.sha) appendFileSync(env.GITHUB_OUTPUT, `sha=${decision.sha}\n`)
+  log(`Decided: ${Object.keys(decision)[0]}`)
+  if (decision.sha) output('sha', decision.sha)
   if (decision.live) await matrix.say(`live-${env.GITHUB_RUN_ID}`, LIVE, thread)
   if (decision.say) await matrix.say(`no-${env.GITHUB_RUN_ID}`, decision.say, thread)
   if (decision.ask) await matrix.say(`ask-${env.GITHUB_RUN_ID}`, decision.ask, thread, {[QUESTION]: true})
 }
 
-if (import.meta.main) await main(process.argv.slice(2))
+if (import.meta.main) await main(() => run(process.argv.slice(2)))

@@ -97,10 +97,10 @@ describe('findMissing', () => {
 describe('the two ways of deploying', () => {
   const workflow = readFileSync('deploy/.github/workflows/deploy.yml', 'utf8')
   const jobs = Object.fromEntries(workflow.split(/^ {2}(?=\w+:$)/m).slice(1).map(job => [job.split(':', 1)[0], job]))
-  const commandsOf = job => [...jobs[job].matchAll(/^ +- run: (?:\|\n((?: {10}.*\n)+)|(.*)\n)/gm)].map(([, block, line]) => (block ?? line).trim())
+  const commandsOf = job => [...jobs[job].matchAll(/^ {6}(?:- | {2})run: (?:\|\n((?: {10}.*\n)+)|(.*)\n)/gm)].map(([, block, line]) => (block ?? line).trim())
 
   it('consist of the same two steps', () => {
-    expect(commandsOf('build')).toEqual(['pnpm install --frozen-lockfile', 'pnpm exec playwright install --with-deps chromium webkit', 'pnpm release'])
+    expect(commandsOf('build').slice(2)).toEqual(['pnpm install --frozen-lockfile', 'pnpm exec playwright install --with-deps chromium webkit', 'pnpm release'])
     expect(commandsOf('upload').join('\n')).toMatch(/upload\.mjs \S+wrangler "\$APP"$/)
     expect(JSON.parse(readFileSync('package.json', 'utf8')).scripts.release).toBe('node scripts/release.mjs')
     const [, afterCheck] = readFileSync('scripts/deploy.mjs', 'utf8').split('\n}\n')
@@ -108,6 +108,21 @@ describe('the two ways of deploying', () => {
       "execFileSync('node', ['scripts/release.mjs'], {stdio: 'inherit'})",
       expect.stringMatching(/^await upload\('node_modules\/\.bin\/wrangler', 'https:[^']+'\)$/),
     ])
+  })
+
+  it('goes on only with a commit, and lets no code from achat see a key', () => {
+    const steps = jobs.build.split(/^ {6}- /m).slice(1)
+    expect(steps[0]).toContain('"$SHA" =~ ^[0-9a-f]{40}$')
+    const engine = steps.findIndex(step => step.startsWith('run: node engine.mjs achat'))
+    expect(steps.findLastIndex(step => step.includes('secrets.'))).toBe(engine)
+    expect(steps.slice(0, engine).filter(step => step.startsWith('run:'))).toHaveLength(1)
+  })
+
+  it('turns off commands in the log wherever text from others could be in it', () => {
+    for (const [job, script] of [['decide', 'deploy.mjs decide'], ['upload', 'upload.mjs'], ['report', 'deploy.mjs report']]) {
+      const command = commandsOf(job).find(text => text.includes(script))
+      expect(command).toMatch(/^echo "::stop-commands::\$\(openssl rand -hex 32\)"\n/)
+    }
   })
 
   it('notice when the copy in achat-deploy is behind, whichever file it is', () => {

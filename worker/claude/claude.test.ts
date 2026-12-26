@@ -530,6 +530,23 @@ describe('putting live', () => {
     expect(world.merges).toHaveLength(1)
   })
 
+  it('starts one deploy for a ✅, however often somebody has it looked at again', async () => {
+    const {id} = await world.react(OWNER, result)
+    await Promise.all([world.push(id), world.push(id)])
+    pass(23)
+    await world.push(id)
+    expect(world.deploys).toEqual([id])
+    expect(world.sent).toHaveLength(5)
+  })
+
+  it('tries the same ✅ again when it may not have started one', async () => {
+    world.deployStatus = 401
+    const {id} = await world.react(OWNER, result)
+    world.deployStatus = 204
+    await world.push(id)
+    expect(world.deploys).toEqual([id])
+  })
+
   it('says so when it may not start a deploy', async () => {
     world.deployStatus = 401
     await world.react(OWNER, result)

@@ -6,6 +6,7 @@ import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs'
 import {dirname, join} from 'node:path'
+import {main} from './log.mjs'
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 const get = async url => {
@@ -57,4 +58,4 @@ export const upload = async (wrangler, app) => {
   }
 }
 
-if (import.meta.main) await upload(process.argv[2], process.argv[3])
+if (import.meta.main) await main(() => upload(process.argv[2], process.argv[3]))

@@ -47,6 +47,13 @@ export const connectRuns = (db: Database) => {
       ON CONFLICT (event_id) DO NOTHING RETURNING *
     `).bind(newId(), run.event_id, run.thread_id, run.asker, run.request, now, now - DAY, dailyLimit).first<Run>(),
 
+    /** False if a deploy was started for that ✅ before. One statement, so two pushes can't both start one. */
+    claimDeploy: async (approval: string, now: number) => await db
+      .prepare('INSERT INTO claude_deploys (approval, started_at) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING approval').bind(approval, now).first() !== null,
+    releaseDeploy: async (approval: string) => {
+      await db.prepare('DELETE FROM claude_deploys WHERE approval = ?').bind(approval).run()
+    },
+
     update: async (run: Run, change: Partial<Omit<Run, 'id'>>): Promise<Run> => {
       const names = Object.keys(change) as (keyof typeof change)[]
       await db.prepare(`UPDATE claude_runs SET ${names.map(name => `${name} = ?`).join(', ')} WHERE id = ?`)
