@@ -68,7 +68,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     live: '' as string,
     contained: [] as string[],
     /** The latest run of the deploy workflow. `contains`: whether it has the merged change. */
-    deploy: null as null | {status?: string; conclusion: string | null; contains?: boolean},
+    deploy: null as null | {status?: string; conclusion: string | null; contains?: boolean; sha?: string},
     /** The commit of the main branch. */
     main: 'main-0',
     /** Merging `pull` into it now has a conflict, whether or not GitHub has noticed. */
@@ -171,8 +171,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (/^issues\/\d+\/events\?/.test(path)) return json([...Array.from({length: world.otherEvents}, () => ({event: 'labeled', created_at: '2026-12-25T00:00:00Z'})), ...world.retargetedAt ? [{event: world.retargetedBy, created_at: world.retargetedAt}] : []].slice(0, 100))
     if (path.startsWith('pulls?')) return json([...world.strangers, ...world.others, ...pull ? [{...pull, mergeable: undefined}] : []])
     if (path.startsWith('actions/workflows/deploy.yml/runs?')) {
-      const {contains = true, ...run} = world.deploy ?? {}
-      return json({workflow_runs: world.deploy ? [{status: 'completed', ...run, head_sha: contains ? 'deployed' : 'before', html_url: 'https://github.com/deploy/1'}] : []})
+      const {contains = true, sha = contains ? 'deployed' : 'before', ...run} = world.deploy ?? {}
+      return json({workflow_runs: world.deploy ? [{status: 'completed', ...run, head_sha: sha, html_url: 'https://github.com/deploy/1'}] : []})
     }
     if (path === 'compare/merge-commit...deployed') return json({status: 'ahead'})
     if (path === 'compare/merge-commit...before') return json({status: 'behind'})
