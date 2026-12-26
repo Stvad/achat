@@ -41,6 +41,8 @@ Each from one request, so these are examples and not averages.
 |---|---|---|
 | Message to pull request | 39.5 min | 2.6 min |
 | Message to asking for a ✅ | not recorded | 11.8 min |
-| Merge to live | 4.4 min | it waits for its ✅ |
+| Merge to live | 4.4 min | 4.3 min, with all checks run again |
 
 The second is the smaller change of the two: a few lines of layout, against a new behaviour of the quick reactions. The first round of checks and review was over after 6.5 minutes. The other five were for a second round, about very long names, most of which had been a flaw before.
+
+The way from merge to live isn't quicker yet in this example. #117 was merged by hand and not by a ✅, and a deploy leaves the checks out only after a ✅. They took 2.6 of the 4.3 minutes, and 0.7 more went by until GitHub had a machine for the upload. Without the checks it should be under two minutes, but no deploy has shown that yet.
