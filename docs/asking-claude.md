@@ -92,7 +92,7 @@ It asks for the room, the task and who may do what. The room's id is in Element,
 
 **Try it.** Write `@Claude` and something small.
 
-To turn it off, pause the scheduled task. To change who may approve, or to let your plain requests merge without a ✅: `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered. After moving Claude to another room that way, it can take up to an hour until it hears what's said there.
+To turn it off, pause the scheduled task. To change who may approve, or to let your plain requests merge without a ✅: `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered. Before moving Claude to another room that way, merge or close its open pull requests and wait until they're live: it can't answer in the old room's threads any more. After that, it can take up to an hour until it hears what's said there.
 
 ## Merging with a fingerprint
 
@@ -144,7 +144,7 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 5. **Checking its work.** The session runs only the quick checks and the browser scenarios that its change concerns. It has the change reviewed as soon as it's committed, within three minutes unless it touches something delicate. Meanwhile it looks at it in a browser and opens a draft, for which GitHub runs all checks. When the review is done and its findings are fixed, it marks the pull request as ready, even if the checks still run. Until then nobody is asked to approve it.
 6. **Reporting.** The session puts the request's id in its branch name, so its pull request is reported in the request's thread. Any other gets a message of its own (below). GitHub calls the Worker about pull requests, checks and deploys, and the Worker looks up what's true. The message begins with what happened, then says what the change is, and ends with its size, the link, and who can merge it and why. Lines that begin with │ are quoted from the pull request, which anyone on the internet can read; all others are Claude's own findings. Apps that show formatting show them as a quotation, with lists, bold and code (`worker/claude/words.ts`). Both versions say the same, and a link always shows its address.
 7. **Merging.** A result carries the commit it describes, what merging that changes, and what the pull request said about itself. Only that is merged, by itself or on a ✅, and only if its checks still pass. For a request, Claude asks for the ✅ as soon as nothing but the checks can still change what becomes of it (`worker/claude/early.ts`), and merges once they've passed.
-8. **Going live.** Claude says so when the version that is running contains the change.
+8. **Going live.** Claude says so when the version that is running contains the change. It looks when GitHub says that a deploy is over, and for three hours after the merge also every minute, because that one call can come while the version before still answers, or get lost.
 
 | If | Then |
 |---|---|
@@ -166,13 +166,20 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | The pull request was pointed at another branch before | Its earlier checks don't count. It needs a new push |
 | Putting it live fails, or nothing puts it live for 3 hours | Claude says so, with the link. GitHub → Actions → Deploy → Run workflow tries again |
 
-Not there yet: undoing by asking.
+### Undoing
+
+“@Claude undo that” in the thread makes a pull request that takes the change back. Whoever asked for the change can write that, and the owner. Others ask in the room, without answering a message of that thread. It's a request like any other, with the same approval. As an answer to one of Claude's messages, it means the change that the message is about, and otherwise the latest of the thread. If that isn't merged, there's nothing to take back, and Claude says so.
+
+- The session keeps what others have built since, and says what it couldn't take back. `worker/claude/task-prompt.md` says how. Tried once on a real change that later work had built on, by an agent with those instructions, not yet from the chat.
+- It takes as long as any request. A bad change that can't wait is quicker to undo on GitHub ([decision 8](decisions/0008-deploying.md)).
+- Not taken back: what was stored meanwhile, applied migrations, the engine, and what made achat safer.
 
 ### Pictures
 
-A picture reaches the session if `@Claude …` is its caption, if a message with `@Claude` answers it, if it's the first message of the thread, or if it's sent in the thread while the session is there. It needs no words then. It has to be sent as a picture, not as a file. The database keeps only its Matrix address, under a number. The session asks the Worker for that number with its key (`scripts/cloud-hook.mjs`), and the Worker gets the picture from the homeserver and passes it through.
+A picture reaches the session if `@Claude …` is its caption, if a message with `@Claude` answers it, if it's the first message of the thread, or if it's sent in the thread while the session is there. It needs no words then. The database keeps only its Matrix address, under a number. The session asks the Worker for that number with its key (`scripts/cloud-hook.mjs`), and the Worker gets the picture from the homeserver and passes it through.
 
-- achat puts the caption under the last of several pictures, and each is a message of its own. So with `@Claude …` as the caption, only the last one goes along. Send the others in the thread.
+- **Several with one caption** all go along. achat sends each as a message of its own, with the caption under the last and what they answer in the first. So Claude also takes the pictures without a caption that the same person sent right before, up to five minutes earlier and with no other message of theirs in between, and says how many it has. One that's missing can be sent in the thread. Pictures sent in the room after the request, or before one without a picture, don't go along.
+- **A picture sent as a file** goes along too, if it says that it's one of the kinds below. For other files, and videos, Claude says that whoever builds the change won't see them.
 - What's written in a picture isn't checked by anything, so a change that a picture led to always waits for a ✅, like one with somebody else's words.
 - PNG, JPEG, GIF and WebP. If the session can't open one, it says so.
 - The session runs that script from the repository. Only pictures sent in the thread while it's at work need the machine's own copy, which can be two days old: with one from before pictures, the session hears just “(a picture)”.

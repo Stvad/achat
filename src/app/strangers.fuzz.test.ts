@@ -83,7 +83,7 @@ fuzz('makes a message of anything the engine calls one, says who sent it, and ca
     expect(message).toBeNull()
     return
   }
-  for (const format of [formatTime, formatDay, formatWhen]) expect(typeof format(message!.sentAt)).toBe('string')
+  for (const format of [formatTime, formatDay, formatWhen]) expect(typeof format(message!.sentAt, Date.now())).toBe('string')
   expect(message!.senderId).toBe(given.sender)
   expect(message!.senderName).not.toBe('')
   if (given.sender_name_ambiguous) expect(message!.senderName).toContain(given.sender)
