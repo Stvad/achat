@@ -1,17 +1,41 @@
-import type {ChatApi} from './api'
+import type {ChatApi, Power, Role, RoomPerson} from './api'
 import type {ChatCore} from './core'
+import {LEVEL} from './people'
 import {toSquarePicture} from './shrink'
+
+/** Whoever made a room of a newer kind may do everything there, for good. The engine says so with a level that's higher than any real one. */
+const isForGood = ({level}: RoomPerson) => level > Number.MAX_SAFE_INTEGER
 
 export const createRoomSettings = ({engine}: ChatCore): ChatApi['roomSettings'] => {
   const {rpc} = engine
   return {
     allowed: async roomId => {
       const permissions = await rpc.members.permissions({room_id: roomId})
+      const own = permissions.own_power_level
+      const isBelow = (person: RoomPerson) => !person.me && person.level < own
       return {
         invite: permissions.can_invite,
         change: permissions.can_change_settings,
-        remove: person => permissions.can_kick && !person.me && person.level < permissions.own_power_level,
+        remove: person => permissions.can_kick && isBelow(person) && !person.banned,
+        ban: person => permissions.can_ban && isBelow(person) && !person.banned,
+        unban: person => person.banned && permissions.can_ban && permissions.can_kick && isBelow(person),
+        roles: person => {
+          if (!permissions.can_change_power_levels || person.banned || isForGood(person) || !(person.me || isBelow(person))) return []
+          return (Object.keys(LEVEL) as Role[]).filter(role => role !== (person.role ?? 'member') && (person.me ? LEVEL[role] < own : LEVEL[role] <= own))
+        },
+        canTakeBack: role => LEVEL[role] < own,
       }
+    },
+    powers: async roomId => {
+      const levels = await rpc.members.powerLevels({room_id: roomId})
+      const toSend = (type: string) => levels.events[type] ?? levels.state_default
+      const needed: Record<Power, number> = {
+        remove: levels.kick, ban: Math.max(levels.ban, levels.kick), delete: levels.redact, change: toSend('m.room.name'), roles: toSend('m.room.power_levels'),
+      }
+      return who => (Object.keys(needed) as Power[]).filter(power => (typeof who === 'string' ? LEVEL[who] : who.level) >= needed[power])
+    },
+    setRole: async (roomId, personId, role) => {
+      await rpc.members.setUserPowerLevel({room_id: roomId, user_id: personId, power_level: LEVEL[role]})
     },
     newcomersReadHistory: async roomId => ['shared', 'world_readable'].includes(await rpc.room_state.historyVisibility({room_id: roomId})),
     rename: async (roomId, name) => {
