@@ -6,19 +6,23 @@ import {OTHERS_WORDS, type Run, type Runs} from './runs'
 import {createKey, isListening, isPending, isStop, mayCallAgain, stop} from './talk'
 
 const MINUTE = 60 * 1000
+/** Of what was said before, in characters. The latest matters most. */
+const MAX_SAID = 16_000
 
 /** What the session gets. JSON without `<`, so that no message can pretend to be another part of it,
  *  or to end the block that Anthropic puts around it.
  *  The saved prompt explains the fields (worker/claude/task-prompt.md). */
 const writeBrief = async (runs: Runs, run: Run, referred: string[], key: string): Promise<string> => {
   const earlier = (await runs.inThread(run.thread_id)).filter(({id}) => id !== run.id)
+  let left = MAX_SAID
+  const said = (await Promise.all(earlier.map(runs.conversation))).reverse()
+    .map(all => all.reverse().filter(({text}) => (left -= text.length) >= 0).reverse()).reverse()
   return JSON.stringify({
     chat_key: key, // first, because the hook in the session takes the first one it finds
     request_id: run.id,
     request: run.request,
     refers_to: referred.filter(Boolean),
-    earlier_requests_in_this_thread: await Promise.all(earlier.map(async other =>
-      ({request: other.request, state: other.state, pull_request: other.pull_number, written_later: (await runs.followUps(other)).map(({text}) => text)}))),
+    earlier_requests_in_this_thread: earlier.map(({request, state, pull_number: pull}, i) => ({request, state, pull_request: pull, said_since: said[i]})),
   }, null, 2).replaceAll('<', '\\u003c')
 }
 
@@ -30,10 +34,10 @@ const start = async ({builder, runs}: Desk, run: Run, referred: string[]): Promi
   return runs.update(run, outcome.started ? {state: 'working', session_url: outcome.sessionUrl} : {state: 'failed', problem: outcome.problem})
 }
 
-const answerFor = ({state, problem, session_url: sessionUrl}: Run): string => {
+const answerFor = ({state, problem, session_url: sessionUrl}: Run, isFirst: boolean): string => {
   if (state === 'failed') return `I couldn’t start: ${problem}`
   if (!sessionUrl) return 'I tried to start, but got no clear answer, so I don’t know whether anyone is working on this. If no pull request shows up here in an hour, please ask again.'
-  return `On it. You can watch here: ${sessionUrl}\nWrite in this thread to add or ask something, or “stop” to stop me. I’ll say so here when there’s something to look at.`
+  return `On it, in a new session${isFirst ? '' : ' that knows what was said here before'}. You can watch here: ${sessionUrl}\nWrite in this thread to add or ask something, or “stop” to stop me. I’ll say so here when there’s something to look at.`
 }
 
 /** Gives the first answer, unless that has happened, and returns the run as it is then. Safe to repeat. */
@@ -44,7 +48,7 @@ export const answer = async (desk: Desk, run: Run, note = ''): Promise<Run> => {
     if (desk.now - run.created_at < 5 * MINUTE) return run
     run = await desk.runs.update(run, {state: 'working'})
   }
-  const text = answerFor(run) + note
+  const text = answerFor(run, (await desk.runs.inThread(run.thread_id)).length === 1) + note
   const id = await tellAsker(desk, run, 'answer', text)
   return desk.runs.update(run, {answered_at: desk.now, answer_id: id, answer: text})
 }
@@ -87,8 +91,16 @@ const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, a
   return runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt})
 }
 
-export const ask = async (desk: Desk, event: MatrixEvent, request: Request): Promise<void> => {
+/** A message in the room that answers something in the thread of an earlier task goes on with that one. */
+const resuming = async ({matrix, runs}: Desk, event: MatrixEvent, request: Request): Promise<Request> => {
+  const answered = request.thread === event.id && request.answers !== null ? await matrix.event(request.answers) : null
+  const thread = answered && threadOf(answered)
+  return thread && (await runs.inThread(thread)).length ? {...request, thread} : request
+}
+
+export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promise<void> => {
   const {settings, matrix, builder, runs, now} = desk
+  const request = await resuming(desk, event, asked)
   const {addressed, answers, thread, text} = request
   const refuse = async (why: string, occasion = 'refusal'): Promise<void> => void await say(desk, thread, `${occasion}-${event.id}`, why, [event.sender])
   const role = settings.people.get(event.sender)

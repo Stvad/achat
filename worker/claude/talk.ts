@@ -74,9 +74,10 @@ const line = (value: unknown, max: number) => {
 const postWords = async (desk: Desk, run: Run, said: unknown): Promise<void> => {
   const {id, text} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return
-  const words = quote(withoutInvisible(text.slice(0, MAX_SAID)))
-  if (words === quote('')) return
-  await tellAsker(desk, run, `said-${id}`, `The session says:\n${words}`)
+  const words = withoutInvisible(text.slice(0, MAX_SAID)).trim()
+  if (!words) return
+  await tellAsker(desk, run, `said-${id}`, `The session says:\n${quote(words)}`)
+  await desk.runs.keepWords(run, id, words, desk.now)
   await desk.runs.update(run, {said_at: desk.now})
 }
 

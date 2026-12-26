@@ -110,7 +110,13 @@ export const connectRuns = (db: Database) => {
       SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM claude_runs WHERE id = ?1 AND ended_at IS NULL AND stop_at IS NULL)
       ON CONFLICT (event_id) DO UPDATE SET run_id = run_id RETURNING id
     `, id, event, sender, text, others, at) !== null,
-    followUps: ({id}: Run) => all<FollowUp>('SELECT * FROM claude_follow_ups WHERE run_id = ? ORDER BY id', id),
+    keepWords: ({id}: Run, saidId: string, text: string, now: number) => run(
+      'INSERT INTO claude_said (run_id, said_id, text, said_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', id, saidId, text, now),
+    /** What was said between a session and whoever wrote to it, also what it no longer got. */
+    conversation: ({id}: Run) => all<{who: 'they' | 'session'; text: string}>(`
+      SELECT who, text FROM (SELECT 'they' AS who, text, written_at AS at FROM claude_follow_ups WHERE run_id = ?1
+        UNION ALL SELECT 'session', text, said_at FROM claude_said WHERE run_id = ?1) ORDER BY at
+    `, id),
     waiting: ({id}: Run) => all<FollowUp>('SELECT * FROM claude_follow_ups WHERE run_id = ? AND settled_at IS NULL ORDER BY id', id),
     /** The session has all up to `seen`. Returns those that are news. */
     taken: ({id}: Run, seen: number, now: number) => all<FollowUp>(
