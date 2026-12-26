@@ -3,6 +3,7 @@ import type {Message} from './api'
 import {toAttachment} from './attachments'
 import {nameOf} from './names'
 import {reasonNotSent} from './outbox'
+import {placeName} from './places'
 import {toReactions} from './reactions'
 import {possibleTime} from './time'
 import {toTrustIssue} from './trust'
@@ -16,7 +17,8 @@ const describe = ({row, content}: TimelineItemView): Pick<Message, 'kind' | 'bod
     case 'audio':
     case 'file': return {kind: `m.${content.kind}`, body: content.filename}
     case 'sticker': return {kind: 'm.sticker', body: content.body}
-    case 'location': return {kind: 'm.location', body: content.body}
+    case 'location': return {kind: 'm.location', body: placeName(content.body)}
+    case 'live_location': return {kind: 'live-location', body: 'Live location'}
     case 'gallery': return {kind: 'gallery', body: content.body}
     case 'unable_to_decrypt': return {kind: 'undecryptable', body: ''}
     case 'redacted': return null

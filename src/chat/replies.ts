@@ -3,6 +3,7 @@ import type {ChatApi, Message, Quote} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import {tellApart} from './lookalike'
 import type {OwnMessage} from './message'
+import {placeName} from './places'
 import {toTrustIssue, trustIssueOfSource} from './trust'
 
 type Original = Omit<Quote, 'id'>
@@ -26,8 +27,9 @@ export const answerTo = (core: ChatCore, message: Message | undefined, mentions:
 
 /** What an event says when it's looked up by itself. The sender wrote it, so nothing about its shape is certain. */
 export const readSource = (source: string): {sender: string; text: string} | null => {
-  const {sender, content} = JSON.parse(source) as {sender?: unknown; content?: {body?: unknown; 'm.relates_to'?: {'m.in_reply_to'?: unknown}} | null}
+  const {sender, content} = JSON.parse(source) as {sender?: unknown; content?: {msgtype?: unknown; body?: unknown; 'm.relates_to'?: {'m.in_reply_to'?: unknown}} | null}
   if (typeof sender !== 'string' || typeof content?.body !== 'string') return null
+  if (content.msgtype === 'm.location') return {sender, text: placeName(content.body)}
   return {sender, text: content['m.relates_to']?.['m.in_reply_to'] ? withoutFallback(content.body) : content.body}
 }
 

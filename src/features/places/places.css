@@ -1,0 +1,13 @@
+.pin-icon { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.place { display: flex; gap: .6rem; padding: .2rem 0; color: inherit; text-decoration: none; }
+.place > .pin-icon { width: 30px; height: 30px; margin-top: .1rem; color: var(--accent); }
+.place-about { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.place-about small { color: var(--quiet); }
+.place-open { margin-top: .2rem; color: var(--accent); font-size: .9rem; text-decoration: underline; }
+/* A recording takes up the whole row. */
+.composer:has(.recorder) .share-place-button { display: none; }
+.share-place { display: grid; gap: .6rem; padding: .75rem 1.25rem; }
+.share-place-actions { display: flex; justify-content: space-between; margin-top: .5rem; }
+.sheet .share-place-actions button { width: auto; }
+.sheet .share-place-actions .chip { padding: 0 1rem; border: 1px solid var(--line); }
+.sheet .share-place-actions .primary { padding: 0 1.25rem; background: var(--accent); }

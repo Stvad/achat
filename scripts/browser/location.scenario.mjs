@@ -1,0 +1,73 @@
+// Sending where you are, and places that others send.
+import assert from 'node:assert/strict'
+import {menuOf, openRoom, until} from './fixture.mjs'
+
+const BRIDGE = {latitude: 37.8199, longitude: -122.4783, accuracy: 12}
+
+export const prepare = async context => {
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation(BRIDGE)
+}
+
+const mapsLink = query => `a[href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}"]`
+
+export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
+  // Before there's anything to look at, so that what follows is all the page asked for.
+  const outside = []
+  page.on('request', request => /google/.test(request.url()) && outside.push(request.url()))
+  const BEACON_INFO = 'org.matrix.msc3672.beacon_info'
+  const {room_id: liveRoom} = await alice.createRoom({name: 'On the way', invite: [bob.getUserId()], power_level_content_override: {events: {[BEACON_INFO]: 0}}})
+  await bob.joinRoom(liveRoom)
+  await page.goto(app)
+  await signIn()
+  await unlock()
+  await openRoom(page, /Secret plans/)
+
+  await page.getByRole('button', {name: 'Send your location'}).click()
+  const sheet = page.getByRole('dialog', {name: 'Send your location'})
+  await sheet.getByText('Found you within 12 m').waitFor()
+  await shot('found')
+  await sheet.getByRole('button', {name: 'Send location'}).click()
+  await sheet.waitFor({state: 'detached'})
+  await page.locator('.message.mine').locator(mapsLink('37.81990,-122.47830')).waitFor()
+  const received = await until('Bob to get the location', () => bob.getRoom(roomId).getLiveTimeline().getEvents().find(e => e.getContent().msgtype === 'm.location'))
+  assert.equal(received.getWireType(), 'm.room.encrypted')
+  assert.equal(received.getContent().geo_uri, 'geo:37.81990,-122.47830;u=12')
+  step('where you are goes out encrypted, the way other apps read it')
+
+  // What Element Web sends (makeLocationContent in matrix-js-sdk).
+  const uri = 'geo:51.5007,-0.1246;u=35'
+  await bob.sendEvent(roomId, 'm.room.message', {
+    msgtype: 'm.location', body: `Location was shared at ${uri}`, geo_uri: uri, 'org.matrix.msc3488.location': {uri}, 'org.matrix.msc3488.asset': {type: 'm.pin'}, 'org.matrix.msc3488.ts': Date.now(),
+  })
+  const theirs = page.locator('.message', {has: page.locator(mapsLink('51.50070,-0.12460'))})
+  await theirs.getByText('within 35 m').waitFor()
+  await shot('received')
+  await (await menuOf(page, '51.50070')).getByRole('button', {name: 'Reply'}).click()
+  await page.getByLabel('Message', {exact: true}).fill('on my way')
+  assert.equal(await page.getByRole('button', {name: 'Send your location'}).count(), 0, 'the text needs the room')
+  await page.getByRole('button', {name: 'Send', exact: true}).click()
+  await page.locator('.message', {hasText: 'on my way'}).locator('.quote', {hasText: /Location$/}).waitFor()
+  step('a location from Element opens in Google Maps, and can be answered')
+
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await openRoom(page, /On the way/)
+  const started = Date.now()
+  const info = {live: true, timeout: 3_600_000, 'org.matrix.msc3488.ts': started, 'org.matrix.msc3488.asset': {type: 'm.self'}}
+  const {event_id: beacon} = await bob.sendStateEvent(liveRoom, BEACON_INFO, info, bob.getUserId())
+  const move = (place, ts) => bob.sendEvent(liveRoom, 'org.matrix.msc3672.beacon', {
+    'm.relates_to': {rel_type: 'm.reference', event_id: beacon}, 'org.matrix.msc3488.location': {uri: `geo:${place};u=5`}, 'org.matrix.msc3488.ts': ts,
+  })
+  const live = page.locator('.message', {hasText: 'Live location'})
+  await live.waitFor()
+  await move('48.8584,2.2945', started + 1000)
+  await live.locator(mapsLink('48.85840,2.29450')).waitFor()
+  await move('48.8606,2.3376', started + 2000)
+  await live.locator(mapsLink('48.86060,2.33760')).waitFor()
+  await live.getByText(/^Until /).waitFor()
+  await shot('live')
+  await bob.sendStateEvent(liveRoom, BEACON_INFO, {...info, live: false}, bob.getUserId())
+  await page.getByText(/^Sharing has ended/).waitFor()
+  step('a live location moves along, and ends')
+  assert.deepEqual(outside, [], 'nobody may learn of a place because it was looked at')
+}
