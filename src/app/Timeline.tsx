@@ -18,8 +18,8 @@ const useOlderPages = (scroller: RefObject<Element | null>, marker: RefObject<El
   useEffect(() => {
     if (!more || error) return
     let asked = false
-    const observer = new IntersectionObserver(async ([entry]) => {
-      if (!entry.isIntersecting || asked) return
+    const observer = new IntersectionObserver(async entries => {
+      if (!entries.at(-1)!.isIntersecting || asked) return // as in `useNearView`
       asked = true
       try {
         await latest.current()
