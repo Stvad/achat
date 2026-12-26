@@ -12,7 +12,7 @@ import {approve, catchUp, lookAt, seeIfLive, worthALook} from './results'
 import {connectProposals} from './proposals'
 import {connectRuns} from './runs'
 import {APP_ID, parseSettings} from './settings'
-import {hear, picture, reportLost, type Reply} from './talk'
+import {hear, picture, reportLost} from './talk'
 
 export interface ClaudeEnv {
   DB: Database
@@ -112,7 +112,7 @@ export const webhook = async (env: ClaudeEnv, request: Request, later: (work: Pr
 
 /** A session calls about its request. Anyone can call this: its key says which one, and that it may.
  *  `act` returns null if it may not. */
-const called = async <T>(env: ClaudeEnv, request: Request, act: (desk: Desk, report: Record<string, unknown>) => Promise<T | null>): Promise<{status: number; result?: T}> => {
+const called = async <T>(env: ClaudeEnv, request: Request, act: (desk: Desk, report: Record<string, unknown>) => Promise<T | null>): Promise<{status: number; body?: T}> => {
   const desk = openDesk(env)
   if (!desk) return {status: 503}
   if (Number(request.headers.get('content-length')) > MAX_REPORT) return {status: 400}
@@ -125,21 +125,18 @@ const called = async <T>(env: ClaudeEnv, request: Request, act: (desk: Desk, rep
     return {status: 400}
   }
   try {
-    const result = await act(desk, report)
-    return result ? {status: 200, result} : {status: 401}
+    const body = await act(desk, report)
+    return body ? {status: 200, body} : {status: 401}
   } catch (error) {
     console.error('Claude couldn’t listen to a session', error)
     return {status: 502} // so that it says it again
   }
 }
 
-export const sessionCalled = async (env: ClaudeEnv, request: Request): Promise<{status: number; body?: Reply}> => {
-  const {status, result} = await called(env, request, hear)
-  return {status, body: result}
-}
-export const pictureWanted = async (env: ClaudeEnv, request: Request): Promise<{status: number; file?: ReadableStream}> => {
-  const {status, result} = await called(env, request, picture)
-  return {status: status === 401 ? 404 : status, file: result}
+export const sessionCalled = (env: ClaudeEnv, request: Request) => called(env, request, hear)
+export const pictureWanted = async (env: ClaudeEnv, request: Request) => {
+  const answer = await called(env, request, picture)
+  return answer.status === 401 ? {status: 404} : answer
 }
 
 export const checkUp = async (env: ClaudeEnv): Promise<void> => {

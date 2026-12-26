@@ -216,7 +216,7 @@ describe('a picture', () => {
 
   it.each([['is gone', 404, 'it isn’t there'], ['can’t be had now', 502, 'the answer was 502'], ['is something else', Buffer.from('<svg>'), 'a kind that you can’t look at']])('that %s is said to be missing', async (_, given, why) => {
     await begin()
-    answers = [given]
+    answers = [given, given]
     const {code, answer} = await run(['picture', '3'], '')
     expect(code).toBe(1)
     expect(answer).toContain(why)
@@ -226,6 +226,13 @@ describe('a picture', () => {
     expect((await run(['picture', '3'], '')).answer).toContain('no key')
     await begin()
     expect((await run(['picture', '3'], '', {ACHAT_URL: 'http://127.0.0.1:1'})).answer).toContain('nobody answered')
+  })
+
+  it('can be asked for twice at once, and after a failure', async () => {
+    await begin()
+    answers = [502, Buffer.from('GIF89a'), Buffer.from('GIF89a')]
+    const both = await Promise.all([run(['picture', '3'], ''), run(['picture', '3'], '')])
+    expect(both.map(({code}) => code)).toEqual([0, 0])
   })
 
   it('that was written in the thread comes with how to get it', async () => {

@@ -81,6 +81,12 @@ const postWords = async (desk: Desk, run: Run, said: unknown): Promise<void> => 
   await desk.runs.update(run, {said_at: desk.now})
 }
 
+/** The numbers of the pictures that some messages brought, as a session gets them: nothing at all if there are none. */
+export const picturesBy = (all: {id: number; event_id: string}[]) => (events: string[]): {pictures?: number[]} => {
+  const pictures = all.filter(({event_id: event}) => events.includes(event)).map(({id}) => id)
+  return pictures.length ? {pictures} : {}
+}
+
 const runOf = async ({runs, now}: Desk, key: unknown): Promise<Run | null> => {
   const run = typeof key === 'string' ? await runs.byKey(await sha256(key)) : null
   return run && now - run.created_at <= KEY_LASTS ? run : null
@@ -121,19 +127,14 @@ export const hear = async (desk: Desk, {key, seen, doing, said, state}: Record<s
     return nothing
   }
   const waiting = await runs.waiting(run)
-  return {
-    follow_ups: await Promise.all(waiting.map(async ({id, event_id: event, text, refers_to: others}) => {
-      const pictures = await runs.picturesWith(event)
-      return {id, text, refers_to: JSON.parse(others) as string[], ...(pictures.length && {pictures})}
-    })),
-    stop: false,
-  }
+  const picturesOf = waiting.length ? picturesBy(await runs.pictures(run.thread_id)) : null
+  return {follow_ups: waiting.map(({id, event_id: event, text, refers_to: others}) => ({id, text, refers_to: JSON.parse(others) as string[], ...picturesOf?.([event])})), stop: false}
 }
 
 /** Says so when a session went away without what was written for it. */
 export const reportLost = async (desk: Desk): Promise<void> => {
   for (const {id, thread_id: thread, event_id: event, sender, text} of await desk.runs.lost(desk.now - SILENCE)) {
-    await say(desk, thread, `lost-${event}`, `${text ? `“${line(text, 60)}”` : 'Your picture'} didn’t reach the session, which has gone silent. To have it done, ask again with @Claude, which starts a new one.`, [sender])
+    await say(desk, thread, `lost-${event}`, `“${line(text, 60)}” didn’t reach the session, which has gone silent. To have it done, ask again with @Claude, which starts a new one.`, [sender])
     await desk.runs.giveUp(id, desk.now)
   }
 }

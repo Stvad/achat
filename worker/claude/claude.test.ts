@@ -195,6 +195,18 @@ describe('asking', () => {
     expect((await world.picture(1, world.briefs[0].chat_key)).status).toBe(404)
   })
 
+  it('starts a session after all if the database was away when the picture was noted', async () => {
+    const {prepare} = world.env.DB
+    const away = vi.spyOn(world.env.DB, 'prepare').mockImplementation(sql => {
+      if (sql.includes('INTO claude_pictures')) throw new Error('The database is away')
+      return prepare(sql)
+    })
+    const {id, status} = await world.write(OWNER, '@Claude move this button', {msgtype: 'm.image', filename: 'screen.png', url: 'mxc://x/one'})
+    away.mockRestore()
+    expect([status, await world.push(id)]).toEqual([502, 200])
+    expect(world.briefs).toMatchObject([{pictures: [1]}])
+  })
+
   it('tells a session when the picture is gone, and when the homeserver only fails', async () => {
     await world.write(OWNER, '@Claude move this button', {msgtype: 'm.image', filename: 'screen.png', url: 'mxc://x/gone'})
     expect((await world.picture(1)).status).toBe(404)

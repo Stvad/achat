@@ -42,30 +42,34 @@ const findKey = ({prompt = '', transcript_path: transcript}) => {
 
 class Unwelcome extends Error {}
 /** With curl, because in these machines the way out is a proxy, which Node doesn't use by itself.
- *  Throws if it doesn't get through, and `Unwelcome` if the key is no longer good. */
+ *  Throws if it doesn't get through. */
+const post = (path, body, seconds, ...options) => {
+  const output = execFileSync('curl', ['--silent', '--max-time', String(seconds), ...options, '--write-out', '\n%{http_code}', '--header', 'content-type: application/json', '--data-binary', '@-', `${achat}/claude/${path}`],
+    {input: JSON.stringify(body), encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore']})
+  const end = output.lastIndexOf('\n')
+  return {status: output.slice(end + 1), text: output.slice(0, end)}
+}
+/** Throws `Unwelcome` if the key is no longer good. */
 const call = (key, report, seconds = 30) => {
   const seen = Math.max(0, ...readdirSync(folder).map(name => Number(/^told-(\d+)$/.exec(name)?.[1] ?? 0)))
-  const output = execFileSync('curl', ['--silent', '--max-time', String(seconds), '--write-out', '\n%{http_code}', '--header', 'content-type: application/json', '--data-binary', '@-', `${achat}/claude/session`],
-    {input: JSON.stringify({key, seen, ...report}), encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore']})
-  const end = output.lastIndexOf('\n')
-  const status = output.slice(end + 1)
+  const {status, text} = post('session', {key, seen, ...report}, seconds)
   if (status !== '200') throw new (status === '401' ? Unwelcome : Error)(status)
-  return JSON.parse(output.slice(0, end))
+  return JSON.parse(text)
 }
 
 /** By how a file begins, because its sender chose everything that's said about it. */
 const KINDS = {png: /^\x89PNG/, jpg: /^\xff\xd8\xff/, gif: /^GIF8/, webp: /^RIFF[^]{4}WEBP/}
 /** Saves a picture and returns where. Throws if it can't, saying why. */
 const savePicture = (key, id) => {
-  const path = file(`picture-${id}`)
-  const status = execFileSync('curl', ['--silent', '--max-time', '90', '--max-filesize', '50M', '--output', path, '--write-out', '%{http_code}', '--header', 'content-type: application/json', '--data-binary', '@-', `${achat}/claude/picture`],
-    {input: JSON.stringify({key, picture: id}), encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore']})
+  const arriving = file(`arriving-${randomUUID()}`) // the same one may be asked for twice at once
+  const {status} = post('picture', {key, picture: id}, 90, '--retry', '1', '--max-filesize', '50M', '--output', arriving)
   if (status !== '200') throw new Error(status === '404' ? 'it isn’t there' : `the answer was ${status}`)
-  const start = readFileSync(path).toString('latin1', 0, 12)
+  const start = readFileSync(arriving).toString('latin1', 0, 12)
   const [kind] = Object.entries(KINDS).find(([, beginning]) => beginning.test(start)) ?? []
   if (!kind) throw new Error('it’s of a kind that you can’t look at')
-  renameSync(path, `${path}.${kind}`)
-  return `${path}.${kind}`
+  const path = file(`picture-${id}.${kind}`)
+  renameSync(arriving, path)
+  return path
 }
 const callBetweenSteps = (key, report) => {
   if (isYounger('away', BACK_OFF)) throw new Error('It didn’t answer a moment ago')

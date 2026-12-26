@@ -29,7 +29,7 @@ const readBody = async (request: Request): Promise<Record<string, unknown> | nul
   }
 }
 
-const answer = async (request: Request, env: Env, context: Context, {origin, pathname}: URL): Promise<Answer & {file?: ReadableStream}> => {
+const answer = async (request: Request, env: Env, context: Context, {origin, pathname}: URL): Promise<Answer> => {
   if (request.method === 'GET' && pathname === '/push/key') return {status: 200, body: {publicKey: vapidPublicKey(vapidKey(env))}}
   if (request.method !== 'POST') return {status: 404}
   if (pathname === '/_matrix/push/v1/notify') {
@@ -61,11 +61,12 @@ export default {
   async fetch(request: Request, env: Env, context: Context = {waitUntil: () => {}}): Promise<Response> {
     const url = new URL(request.url)
     if (!/^\/(push|_matrix\/push|claude)\//.test(url.pathname)) return env.ASSETS.fetch(request)
-    const {status, body, file} = await answer(request, env, context, url)
-    return new Response(file ?? (body ? JSON.stringify(body) : null), {
+    const {status, body} = await answer(request, env, context, url)
+    const isFile = body instanceof ReadableStream
+    return new Response(isFile ? body : body ? JSON.stringify(body) : null, {
       status,
       // Never a file's own type: a page from this address could read the app's keys.
-      headers: {'Content-Type': file ? 'application/octet-stream' : 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'},
+      headers: {'Content-Type': isFile ? 'application/octet-stream' : 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'},
     })
   },
 

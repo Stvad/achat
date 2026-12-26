@@ -171,11 +171,11 @@ describe('a message in the thread', () => {
     world.media = {'x/one': PNG}
     await world.write(OWNER, 'a.png', {...inThread(), msgtype: 'm.image', url: 'mxc://x/one'})
     expect(world.sent).toHaveLength(1)
-    expect(await world.session()).toEqual({follow_ups: [{id: 1, text: '', refers_to: [], pictures: [1]}], stop: false})
+    expect(await world.session()).toEqual({follow_ups: [{id: 1, text: '(a picture)', refers_to: [], pictures: [1]}], stop: false})
     expect((await world.picture(1)).status).toBe(200)
     await world.session({seen: 1, state: 'leaving'})
     await add(OWNER, '@Claude and in green')
-    expect(world.briefs[1]).toMatchObject({earlier_requests_in_this_thread: [{written_later: [], pictures: [1]}]})
+    expect(world.briefs[1]).toMatchObject({earlier_requests_in_this_thread: [{written_later: ['(a picture)'], pictures: [1]}]})
     expect((await world.picture(1)).status).toBe(200)
   })
 
@@ -183,7 +183,7 @@ describe('a message in the thread', () => {
     await world.write(OWNER, 'a.png', {...inThread(), msgtype: 'm.image', url: 'mxc://x/one'})
     pass(60)
     await world.checkUp()
-    expect(world.last().body).toContain('Your picture didn’t reach the session')
+    expect(world.last().body).toContain('“(a picture)” didn’t reach the session')
   })
 })
 

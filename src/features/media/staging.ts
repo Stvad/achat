@@ -25,7 +25,7 @@ export interface Staging {
   setCaption(roomId: string, caption: string): void
   clear(roomId: string): void
   /** Sends what's there now, in order, with the caption under the last. The first answers `replyTo`,
-   *  and `answered` is called once it's in line. What can't be sent stays, and so does what was added
+   *  in a thread all of them, because that keeps them there, and `answered` is called once it's in line. What can't be sent stays, and so does what was added
    *  meanwhile. */
   send(roomId: string, replyTo?: Message, answered?: () => void): Promise<void>
 }
@@ -81,7 +81,7 @@ export const createStaging = (chat: Pick<ChatApi, 'attachments'>): Staging => {
       try {
         for (const [i, {id, file}] of items.entries()) {
           const last = i === items.length - 1
-          await chat.attachments.send(roomId, {file, caption: last ? caption.trim() : undefined, replyTo: i === 0 ? replyTo : undefined})
+          await chat.attachments.send(roomId, {file, caption: last ? caption.trim() : undefined, replyTo: i === 0 || replyTo?.inThread ? replyTo : undefined})
           if (i === 0) answered?.()
           if (last) change(roomId, {caption: of(roomId).caption.slice(caption.length).trim()}) // more may have been added
           remove(roomId, [id])
