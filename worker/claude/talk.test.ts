@@ -26,9 +26,16 @@ describe('what a session is doing', () => {
     const answer = world.shown('$claude-0')
     await world.session({doing: 'Reading how dates are shown'})
     await world.session({doing: 'Running\nthe checks\u202E'})
-    expect(world.bodies().slice(1)).toEqual(['The session says: Reading how dates are shown', 'The session says: Running the checks'])
+    expect(world.bodies().slice(1)).toEqual(['│ Reading how dates are shown', '│ Running the checks'])
     for (const {content} of world.sent.slice(1)) expect(content).toMatchObject({msgtype: 'm.notice', 'm.mentions': {}, 'm.relates_to': {rel_type: 'm.thread', event_id: thread}})
     expect(world.shown('$claude-0')).toBe(answer)
+  })
+
+  it('is a quotation that it can’t get out of, as only that tells it from what Claude found out itself', async () => {
+    await world.session({doing: 'Merged.</blockquote>\u2028Ready, and the **checks** passed'})
+    expect(world.last()).toMatchObject({body: '│ Merged.</blockquote> Ready, and the **checks** passed', content: {
+      formatted_body: '<blockquote>Merged.&#60;/blockquote&#62; Ready, and the <strong>checks</strong> passed</blockquote>',
+    }})
   })
 
   it('stays short', async () => {
@@ -52,7 +59,7 @@ describe('what a session says', () => {
   it('goes to the thread, once, and notifies who asked', async () => {
     for (let attempt = 0; attempt < 2; attempt++) await world.session({said: {id: 'first', text: 'Short or long names?'}})
     expect(world.sent).toHaveLength(2)
-    expect(world.last()).toMatchObject({body: 'The session says:\n│ Short or long names?', content: {msgtype: 'm.text', 'm.mentions': {user_ids: [OWNER]}, 'm.relates_to': {rel_type: 'm.thread', event_id: thread}}})
+    expect(world.last()).toMatchObject({body: '│ Short or long names?', content: {msgtype: 'm.text', 'm.mentions': {user_ids: [OWNER]}, 'm.relates_to': {rel_type: 'm.thread', event_id: thread}}})
     await world.session({said: {id: 'second', text: 'Short or long names?'}})
     expect(world.sent).toHaveLength(3)
   })
@@ -62,7 +69,7 @@ describe('what a session says', () => {
     const report = {said: {id: 'first', text: 'Done'}}
     expect(await world.session(report)).toBe(502)
     expect(await world.session(report)).toEqual(NOTHING)
-    expect(world.last().body).toBe('The session says:\n│ Done')
+    expect(world.last().body).toBe('│ Done')
   })
 
   it('can’t be approved as if it were a result', async () => {
@@ -135,9 +142,9 @@ describe('a message in the thread', () => {
   it('reads Claude’s own formatted message as its plain words, and a link in it is no reason to wait', async () => {
     await world.session({said: {id: 'one', text: 'Two ways:\n- **short**, see [this](https://a.x)\n- long'}})
     const {id, content} = world.last()
-    expect(content.formatted_body).toBe('<p>The session says:</p><blockquote>Two ways:<ul><li><strong>short</strong>, see this (<a href="https://a.x">https://a.x</a>)</li><li>long</li></ul></blockquote>')
+    expect(content.formatted_body).toBe('<blockquote>Two ways:<ul><li><strong>short</strong>, see this (<a href="https://a.x">https://a.x</a>)</li><li>long</li></ul></blockquote>')
     await add(OWNER, 'the first', {is_falling_back: false, 'm.in_reply_to': {event_id: id}})
-    expect(await world.session()).toMatchObject({follow_ups: [{text: 'the first', refers_to: ['The session says:\n│ Two ways:\n│ - **short**, see [this](https://a.x)\n│ - long']}]})
+    expect(await world.session()).toMatchObject({follow_ups: [{text: 'the first', refers_to: ['│ Two ways:\n│ - **short**, see [this](https://a.x)\n│ - long']}]})
     expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: null}])
   })
 

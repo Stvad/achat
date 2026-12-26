@@ -64,13 +64,14 @@ const line = (value: unknown, max: number) => {
   return text.length > max ? `${text.slice(0, max)}…` : text
 }
 
-/** Posts a session's words, marked as not our own findings: it can say that its checks passed, too. */
+/** Posts a session's words. Being quoted is all that marks them as not our own findings: it can say that its
+ *  checks passed, too. */
 const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Promise<void> => {
   const {id, text} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return
   const words = readable(withoutInvisible(text.slice(0, MAX_SAID)).trim())
   if (!words) return
-  const body = `The session says:\n${quote(words)}`
+  const body = quote(words)
   // About repairs nobody has to hear. If they lead nowhere, we say so. But with a draft it ends only
   // if it can't go on by itself.
   if (run.is_draft !== 1 && await desk.runs.isRepairing(run, seen)) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, [], {msgtype: 'm.notice'})
@@ -113,11 +114,11 @@ export const hear = async (desk: Desk, {key, seen: given, doing, said, state}: R
     if (canAct && run.ended_at === null && await runs.end(run, now)) await mention(desk, run, 'stopped', 'Stopped. To go on, write “@Claude …” here, which starts a new session.')
     return {follow_ups: [], stop: canAct}
   }
-  const step = line(doing, MAX_STEP)
+  const step = readable(line(doing, MAX_STEP)).trim()
   await runs.heard(run, now) // before saying that it's back, so that an answer to that reaches it
   // Somebody can wake it on Anthropic's page after it ended.
   if (run.ended_at !== null && state !== 'leaving') await mention(desk, run, `back-${run.ended_at}`, 'The session is back.')
-  if (step) await mention(desk, run, `step-${await runs.addStep(run, step)}`, `The session says: ${step}`)
+  if (step) await mention(desk, run, `step-${await runs.addStep(run, step)}`, quote(step))
   if (!canAct) return nothing
 
   for (const {event_id: event, from_achat: fromAchat} of await runs.taken(run, seen, now)) if (!fromAchat) await matrix.react(`claude-seen-${event}`, event, '👀').catch(() => {})
