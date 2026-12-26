@@ -40,7 +40,7 @@ fuzz('nobody can bring a device to hand over its keys', 1500, fc.asyncProperty(f
       return later(() => {
         real.delete(`mine${asked}`)
         return `mine${asked++}`
-      })
+      }).catch(() => { throw new Error('cancelled on creation by another ongoing request') })
     },
     acceptVerification: ({user_id, flow_id}: {user_id: string; flow_id: string}) => {
       must('a device with the keys accepts nothing', status.verification === 'unverified' && !status.cross_signing_ready)
@@ -62,7 +62,7 @@ fuzz('nobody can bring a device to hand over its keys', 1500, fc.asyncProperty(f
     const shown = verification.current()
     said = now.act === 'match' && shown?.step === 'compare' ? shown.numbers[0] : null
     if (now.act === 'join') open = true
-    if (now.act === 'stop' || now.act === 'start') open = false
+    if (now.act === 'stop' || (now.act === 'start' && status.verification === 'verified' && status.cross_signing_ready)) open = false
     if (now.act === 'hear') {
       if (now.phase === 'requested' && now.user === ME && now.self && !now.byUs) fromElsewhere.add(now.id)
       if (now.phase === 'compare' && now.user === ME && !real.has(now.id)) real.set(now.id, now.number)
