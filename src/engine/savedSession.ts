@@ -1,0 +1,114 @@
+// The engine's login, kept on this device. A refresh token works once: if the newest isn't on disk,
+// or an older one is written over it, achat is signed out when it starts again.
+
+const DATABASE = 'achat-session'
+const STORE = 'session'
+const KEY = 'current'
+
+/** The engine can't refresh its login or save another while it waits for an answer. */
+const TELL_MS = 10_000
+/** Each try gets twice as long as the one before, because the storage may only be slow. */
+const [FIRST_TRY_MS, LONGEST_TRY_MS] = [3000, 15_000]
+const [FIRST_PAUSE_MS, LONGEST_PAUSE_MS] = [50, 4000]
+
+type Act<T> = (store: IDBObjectStore) => IDBRequest<T>
+
+const open = (): Promise<IDBDatabase> => new Promise((resolve, reject) => {
+  const request = indexedDB.open(DATABASE, 1)
+  request.onupgradeneeded = () => request.result.createObjectStore(STORE)
+  request.onsuccess = () => resolve(request.result)
+  request.onerror = () => reject(request.error)
+})
+
+/** Once `over`, it writes nothing any more, however late the browser answers. */
+const tryOnce = async <T>(mode: IDBTransactionMode, act: Act<T>, over: AbortSignal): Promise<T> => {
+  const db = await open()
+  try {
+    over.throwIfAborted()
+    const transaction = db.transaction(STORE, mode, {durability: 'strict'})
+    // One that's stuck would hold up all that come after it.
+    over.addEventListener('abort', () => {
+      try {
+        transaction.abort()
+      } catch {
+        // It's finished, or about to be.
+      }
+    })
+    return await new Promise<T>((resolve, reject) => {
+      const request = act(transaction.objectStore(STORE))
+      // On the transaction, not the request: only then is it on disk.
+      transaction.oncomplete = () => resolve(request.result)
+      transaction.onabort = () => reject(transaction.error ?? new Error('The browser gave up.'))
+    })
+  } finally {
+    db.close()
+  }
+}
+
+/** Safari's storage now and then fails or never answers, and works again a moment later. */
+const keepTrying = async <T>(mode: IDBTransactionMode, act: Act<T>, unwanted: AbortSignal): Promise<T> => {
+  for (let tries = 0; ; tries++) {
+    const over = new AbortController()
+    const ended = new Promise<never>((_, reject) => over.signal.addEventListener('abort', () => reject(over.signal.reason)))
+    const timer = setTimeout(() => over.abort(new Error('The browser doesn’t answer.')), Math.min(FIRST_TRY_MS * 2 ** tries, LONGEST_TRY_MS))
+    unwanted.addEventListener('abort', () => over.abort(unwanted.reason))
+    try {
+      return await Promise.race([tryOnce(mode, act, over.signal), ended])
+    } catch (error) {
+      unwanted.throwIfAborted()
+      console.warn('The login can’t be saved or read yet', error)
+    } finally {
+      clearTimeout(timer)
+    }
+    await new Promise(resolve => setTimeout(resolve, Math.min(FIRST_PAUSE_MS * 2 ** tries, LONGEST_PAUSE_MS)))
+    unwanted.throwIfAborted()
+  }
+}
+
+const inTime = async <T>(work: Promise<T>): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The browser’s storage doesn’t work.')), TELL_MS) })
+  return Promise.race([work, late]).finally(() => clearTimeout(timer))
+}
+
+export interface SavedSession {
+  /** Null if there's none. Rejects if it can't be read. */
+  load(): Promise<Uint8Array | null>
+  /** Resolves once it's on disk. After a rejection it goes on trying, until there's a newer change. */
+  save(bytes: Uint8Array): Promise<void>
+  clear(): Promise<void>
+  /** Resolves once the newest change is on disk, however long that takes. */
+  settled(): Promise<void>
+}
+
+export const createSavedSession = (): SavedSession => {
+  let newest = new AbortController()
+  let saving: Promise<void> = Promise.resolve()
+  const change = <T>(act: Act<T>): Promise<void> => {
+    // First, so that the one before can neither hold this one up nor come after it.
+    newest.abort(new Error('There’s a newer one.'))
+    newest = new AbortController()
+    saving = keepTrying('readwrite', act, newest.signal).then(() => {})
+    return inTime(saving)
+  }
+  return {
+    load: () => {
+      const unwanted = new AbortController()
+      return inTime(keepTrying<Uint8Array | undefined>('readonly', store => store.get(KEY), unwanted.signal))
+        .then(bytes => bytes ?? null)
+        .finally(() => unwanted.abort())
+    },
+    save: bytes => {
+      const copy = Uint8Array.from(bytes) // the engine reuses this memory
+      return change(store => store.put(copy, KEY))
+    },
+    clear: () => change(store => store.delete(KEY)),
+    settled: async () => {
+      let seen
+      do {
+        seen = saving
+        await seen.catch(() => {}) // there was a newer one
+      } while (seen !== saving)
+    },
+  }
+}

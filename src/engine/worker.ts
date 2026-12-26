@@ -1,55 +1,28 @@
 /// <reference lib="webworker" />
 // Runs the Rust engine off the main thread. Knows nothing about chat: it passes calls in and
-// results and events out, and keeps the engine's saved session in IndexedDB.
+// results and events out.
 import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable_wasm.js'
 import type {EngineReply, EngineRequest} from './messages'
+import {createSavedSession} from './savedSession'
 import {attachSearchIndex} from './searchIndex'
 import {replaceWorker} from './soleTab'
 import {brakeSyncs} from './syncBrake'
 
 const STORE_ID = 'achat'
-const SESSION_DB = 'achat-session'
 
 const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMessage(reply, {transfer})
 
 self.fetch = brakeSyncs(self.fetch.bind(self), sync => send({sync})) // the engine looks it up each time
 
-/** The latest change to the saved session, so that shutting down can wait for it. */
-let saving: Promise<unknown> = Promise.resolve()
-
-const session = async <T>(mode: IDBTransactionMode, act: (store: IDBObjectStore) => IDBRequest<T>): Promise<T | null> => {
-  const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const open = indexedDB.open(SESSION_DB, 1)
-    open.onupgradeneeded = () => open.result.createObjectStore('session')
-    open.onsuccess = () => resolve(open.result)
-    open.onerror = () => reject(open.error)
-  })
-  try {
-    return await new Promise<T | null>((resolve, reject) => {
-      const transaction = db.transaction('session', mode, {durability: 'strict'})
-      const request = act(transaction.objectStore('session'))
-      // On the transaction, not the request: a saved session must really be on disk, because
-      // refresh tokens work once and an unsaved one signs the device out.
-      transaction.oncomplete = () => resolve(request.result ?? null)
-      transaction.onerror = () => reject(transaction.error)
-      transaction.onabort = () => reject(transaction.error)
-    })
-  } finally {
-    db.close()
-  }
-}
+const session = createSavedSession()
 
 const engine = replaceWorker(() => self.close()).then(() => init()).then(() => {
   setPanicHandler((message: string) => send({crashed: message}))
   const core = new SableCore(
     STORE_ID,
-    () => session('readonly', store => store.get('current')),
-    // The engine reuses this memory, so copy it before anything asynchronous.
-    (bytes: Uint8Array) => {
-      const copy = Uint8Array.from(bytes)
-      return saving = session('readwrite', store => store.put(copy, 'current'))
-    },
-    () => session('readwrite', store => store.delete('current')),
+    session.load,
+    session.save,
+    session.clear,
     true,
   )
   setLogHandler((line: string) => /^\s*ERROR\s/.test(line) && send({log: line}))
@@ -75,7 +48,7 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
       return {value: null}
     case 'shutdown':
       await core.shutdown()
-      await saving
+      await session.settled()
       return {value: null}
   }
 }
