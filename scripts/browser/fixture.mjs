@@ -263,7 +263,11 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     await page.getByRole('link', {name: /Secret plans/}).waitFor()
     // What he sends before that isn't encrypted for this device, so it could never read it.
     const [aliceId, deviceId] = [alice.getUserId(), await deviceIdOf(homeserver, gate.token)]
-    await until('Bob’s app to hear of this device', async () => (await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.has(deviceId))
+    const known = async () => [...(await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.keys() ?? []]
+    await until('Bob’s app to hear of this device', async () => (await known()).includes(deviceId)).catch(async error => {
+      const {device_keys: keys} = await (await post(`${homeserver}/_matrix/client/v3/keys/query`, bob.getAccessToken(), {device_keys: {[aliceId]: []}})).json()
+      throw new Error(`${error.message}: ${deviceId}. His app has ${await known()} and is ${bob.getSyncState()}. The server has keys of ${Object.keys(keys?.[aliceId] ?? {})}.`)
+    })
   }
   const unlock = async () => {
     await page.getByRole('button', {name: 'Enter recovery key'}).click()
