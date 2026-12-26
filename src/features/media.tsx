@@ -62,7 +62,7 @@ const Video = ({message}: {message: Message}) => {
   return <button className="file" onClick={() => setWanted(true)} disabled={wanted}>{wanted ? 'Loading…' : `Play ${message.body}`}</button>
 }
 
-const SPEEDS = [1, 1.25, 1.5, 2, 2.5, 3]
+const SPEED = {min: 1, max: 3, step: 0.25}
 const SPEED_KEY = 'achat.playback-speed'
 
 const Audio = ({message}: {message: Message}) => {
@@ -73,17 +73,21 @@ const Audio = ({message}: {message: Message}) => {
   const applySpeed = () => {
     if (player.current) player.current.playbackRate = speed
   }
-  const next = () => {
-    const faster = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]
-    localStorage.setItem(SPEED_KEY, String(faster))
-    setSpeed(faster)
-    if (player.current) player.current.playbackRate = faster
+  useEffect(applySpeed)
+  const change = (by: number) => {
+    const changed = Math.min(SPEED.max, Math.max(SPEED.min, speed + by))
+    localStorage.setItem(SPEED_KEY, String(changed))
+    setSpeed(changed)
   }
   return (
     <div className="audio" ref={ref}>
       {error && <p className="text quiet">{message.body}: {error}</p>}
       <audio ref={player} src={url} controls onLoadedMetadata={applySpeed} onPlay={applySpeed} />
-      <button className="chip" onClick={next} aria-label={`Playback speed ${speed}×`}>{speed}×</button>
+      <span className="speed" role="group" aria-label="Playback speed">
+        <button onClick={() => change(-SPEED.step)} disabled={speed <= SPEED.min} aria-label="Slower">−</button>
+        <output>{speed}×</output>
+        <button onClick={() => change(SPEED.step)} disabled={speed >= SPEED.max} aria-label="Faster">+</button>
+      </span>
     </div>
   )
 }
