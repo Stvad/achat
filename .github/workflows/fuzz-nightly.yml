@@ -1,5 +1,5 @@
-# Random tests with new cases every night (docs/fuzzing.md). About 7 minutes. A failure goes
-# into an issue, with the commands that repeat it.
+# Random tests with new cases every night (docs/fuzzing.md), on several machines at once. What
+# fails goes into one issue, with the commands that repeat it.
 name: Nightly fuzz
 
 on:
@@ -9,18 +9,29 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 jobs:
   fuzz:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Each rule takes FUZZ_TIME_MS, two at a time. About 25 rules in a part, so 4 minutes.
+          - {part: 1 of 4, what: --shard=1/4, ms: 20000}
+          - {part: 2 of 4, what: --shard=2/4, ms: 20000}
+          - {part: 3 of 4, what: --shard=3/4, ms: 20000}
+          - {part: 4 of 4, what: --shard=4/4, ms: 20000}
+          # What several tabs do to each other: slow to explore, and where a mistake costs keys.
+          - {part: tabs, what: src/app/tabs.fuzz.test.tsx, ms: 120000}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
           cache: pnpm
@@ -28,29 +39,47 @@ jobs:
       - run: pnpm engine:fetch
         env:
           GH_TOKEN: ${{ github.token }}
-      # Steps with a limit of their own, because a job that runs too long is cancelled and tells nobody.
-      - name: Everything
-        timeout-minutes: 7
-        run: pnpm fuzz
+      # With a limit of its own, because a job that runs too long is cancelled and tells nobody.
+      - run: pnpm fuzz ${{ matrix.what }}
+        timeout-minutes: 9
         env:
-          FUZZ_TIME_MS: 12000
-          FUZZ_REPORT: everything.md
-      # What several tabs do to each other: slow to explore, and where a mistake costs keys.
-      - name: Tabs, for longer
-        if: ${{ !cancelled() }}
-        timeout-minutes: 5
-        run: pnpm fuzz src/app/tabs.fuzz.test.tsx
+          FUZZ_TIME_MS: ${{ matrix.ms }}
+          FUZZ_REPORT: report.md
+      - if: failure()
+        run: |
+          [ -s report.md ] || echo 'It ended before it could say why. If it ran into its time limit, there are more rules than it has time for.' > report.md
+          { echo "## Part: $PART"; echo; cat report.md; } > "$RUNNER_TEMP/$PART.md"
         env:
-          FUZZ_TIME_MS: 120000
-          FUZZ_REPORT: tabs.md
-      - name: Say so in an issue
-        if: failure()
-        env:
+          PART: ${{ matrix.part }}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: failed ${{ matrix.part }}
+          path: ${{ runner.temp }}/${{ matrix.part }}.md
+          retention-days: 7
+
+  say:
+    name: Say so in an issue
+    needs: fuzz
+    if: failure()
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        continue-on-error: true # there is none if the machines couldn't be set up
+        with:
+          pattern: failed *
+          path: failed
+          merge-multiple: true
+      - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          { echo "$RUN"; echo; cat everything.md tabs.md 2>/dev/null || true; } > issue.md
+          # An issue takes 65,536 characters.
+          { echo "$RUN"; echo; cat failed/*.md 2>/dev/null || true; } | head -c 60000 > issue.md
           gh label create fuzz --description 'Found by the nightly random tests' --force
           open=$(gh issue list --label fuzz --state open --json number --jq '.[0].number // empty')
           if [ -n "$open" ]; then gh issue comment "$open" --body-file issue.md
