@@ -266,6 +266,19 @@ export interface ExtensionCode {
   trustIssue: TrustIssue | null
 }
 
+/** A message from someone else that has just been sent. */
+export interface Arrival {
+  roomId: string
+  /** The server's id for it. */
+  eventId: string
+  senderId: string
+  senderName: string
+  /** What a notification would say. */
+  text: string
+  /** It's meant for this person in particular. */
+  mention: boolean
+}
+
 export interface FoundMessage {
   /** The server's id for it. */
   id: string
@@ -577,6 +590,12 @@ export interface ChatApi {
     forget(hash: string): Promise<void>
     /** Like `reminders.dropUnreadable`. */
     dropUnreadable(): Promise<void>
+  }
+  /** Messages as they come in, in every room (src/chat/arrivals.ts). */
+  arrivals: {
+    /** Tells of each once while achat is open. Not of what this person's settings keep quiet, nor of one that was sent more
+     *  than a minute ago, such as while there was no connection. Returns how to stop. */
+    watch(listener: (arrival: Arrival) => void): () => void
   }
   /** Looks through messages on this device, encrypted ones too (src/chat/search.ts). */
   search: {

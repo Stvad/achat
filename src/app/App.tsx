@@ -14,6 +14,7 @@ import {forgetQuickReactions} from '@/features/reactions/quick'
 import {forgetReminderPushes} from '@/features/reminderPush'
 import {forgetShared} from '@/features/shareTarget/shared'
 import {forgetTranscriptions} from '@/features/transcription/useTranscription'
+import {passOnArrivals} from './arrivals'
 import {followBackground} from './background'
 import {Boundary, Contributions} from './Boundary'
 import {AppProvider, RoomProvider, useChatData, useFacet} from './context'
@@ -104,7 +105,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const extensions = useMemo(() => createExtensions({runtime, userId: session.user_id}), [runtime, session])
   useEffect(() => extensions.dispose, [extensions])
   useEffect(() => {
-    const endings = [followBackground(extensions.layers, chat), extensions.connect(chat)]
+    const endings = [followBackground(extensions.layers, chat), extensions.connect(chat), passOnArrivals(extensions.layers, chat)]
     return () => {
       endings.forEach(end => end())
       chat.dispose()

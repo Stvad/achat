@@ -1,5 +1,5 @@
 import type {ComponentType} from 'react'
-import type {ChatApi, Mention, Message, OutgoingText, RoomSummary} from '@/chat/api'
+import type {Arrival, ChatApi, Mention, Message, OutgoingText, RoomSummary} from '@/chat/api'
 import {dedupById, defineFacet, type Facet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
 import {acts, asks, component, either, exactly, finds, flag, ignored, list, maybe, number, onlyOurs, pattern, shape, text, word, yes, type Check, type Shape} from './extensions/shapes'
@@ -262,6 +262,14 @@ export interface UnlockWay {
   applies(chat: ChatApi): boolean
 }
 export const unlockWaysFacet = listFacet<UnlockWay>('unlock-ways', 'none', {label: text, href: text, applies: asks(yes, false)})
+
+/** Hears of messages as they come in. What it hears and what it doesn't: `ChatApi.arrivals`. It can't send anything because
+ *  of one: nobody asked for that. One of a room hears of that room, from when the room was first opened. */
+export interface NewMessages {
+  id: string
+  hear(arrival: Arrival, app: {chat: ChatApi}): void
+}
+export const newMessagesFacet = listFacet<NewMessages>('new-messages', 'room', {hear: asks(ignored, undefined)})
 
 /** Work that goes on for as long as someone is signed in, whatever is on the screen. */
 export interface BackgroundWork {

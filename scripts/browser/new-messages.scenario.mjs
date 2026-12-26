@@ -1,0 +1,50 @@
+// An extension that hears of new messages: in the open conversation and elsewhere, once each, and not of old ones.
+import assert from 'node:assert/strict'
+import {openRoom, until} from './fixture.mjs'
+
+const CODE = `/** @name Hears */
+export default ({newMessagesFacet, roomStatusFacet, React: {createElement: h, useState, useEffect}}) => {
+  const heard = []
+  let draw = () => {}
+  return [
+    newMessagesFacet.of({id: 'hears/all', hear: ({text}) => { heard.push(text); draw() }}),
+    roomStatusFacet.of({id: 'hears/shown', Component: () => {
+      const [, again] = useState(0)
+      useEffect(() => { draw = () => again(n => n + 1) }, [])
+      return h('p', {id: 'heard'}, 'Heard: ' + heard.join(', '))
+    }}),
+  ]
+}`
+
+export const run = async ({page, app, alice, bob, roomId: secret, signIn, unlock, step, shot}) => {
+  const {room_id: other} = await bob.createRoom({name: 'Elsewhere', invite: [alice.getUserId()]})
+  await alice.joinRoom(other)
+  await page.goto(app)
+  await signIn()
+  await unlock()
+  // Encrypted, so only once he knows of this device.
+  await bob.sendTextMessage(secret, 'from before')
+  const {event_id: event} = await bob.sendEvent(secret, 'm.room.message', {msgtype: 'm.notice', body: 'Added', 'dev.achat.extension': {source: CODE}})
+  await alice.sendStateEvent(secret, 'dev.achat.room.extension', {event}, 'hears')
+  await openRoom(page, /Secret plans/)
+  await page.getByRole('link', {name: 'This conversation has an extension'}).click()
+  await page.getByRole('button', {name: 'Turn on'}).click()
+  await page.getByRole('status').getByText('On.', {exact: true}).waitFor()
+  await page.getByRole('button', {name: 'Back to the conversation'}).click()
+  const heard = () => page.locator('#heard').innerText()
+  assert.equal(await heard(), 'Heard:')
+  await bob.sendTextMessage(secret, 'one')
+  await until('the first', async () => (await heard()).includes('one'))
+  await bob.sendTextMessage(other, 'not here')
+  await bob.sendTextMessage(secret, 'two')
+  await until('the second', async () => (await heard()).includes('two'))
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await bob.sendTextMessage(secret, 'three')
+  await page.getByRole('link', {name: /Secret plans/}).getByText('three').waitFor()
+  await openRoom(page, /Secret plans/)
+  await page.locator('.message', {hasText: 'three'}).waitFor()
+  await until('the third', async () => (await heard()).includes('three'))
+  assert.equal(await heard(), 'Heard: one, two, three')
+  await shot('heard')
+  step('it hears of each new message in its conversation once, open or not, also where it’s encrypted, and of no old one')
+}
