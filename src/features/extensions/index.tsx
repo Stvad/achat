@@ -54,7 +54,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   const {name, description} = readClaims(source ?? '')
   return (
     <section>
-      <h3>{name ? `“${name}”` : 'An extension without a name'}</h3>
+      <h3>{name ? `“${name}”` : source ? 'An extension without a name' : 'An extension'}</h3>
       {description && <p>Its author says: “{description}”</p>}
       <p role="status">{state}</p>
       {loaded && <p className="quiet">

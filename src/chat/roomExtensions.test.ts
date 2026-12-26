@@ -191,6 +191,27 @@ describe('after a gap in syncing', () => {
     expect(events()).toEqual(['$new'])
   })
 
+  it('doesn’t take the engine’s first answer for news when the server was sooner', async () => {
+    const answers: ((state: unknown[]) => void)[] = []
+    const fullState = vi.fn(async () => [pointer('a', '$new')] as unknown[])
+    const {extensions, emit} = start({over: {fullState, eventsRaw: () => new Promise(resolve => answers.push(resolve))}})
+    const events = () => extensions.list(ROOM).map(({eventId}) => eventId)
+    extensions.refresh(ROOM)
+    emit(gap)
+    events()
+    await settle()
+    expect(events()).toEqual(['$new'])
+    extensions.refresh(ROOM)
+    for (const answer of [answers[1], answers[0]]) {
+      answer([pointer('a')])
+      await settle()
+      expect(events()).toEqual(['$new'])
+      await settle()
+      expect(events()).toEqual(['$new'])
+    }
+    expect(fullState).toHaveBeenCalledTimes(2)
+  })
+
   it('asks once more if something newer came before the answer', async () => {
     const {events, emit, fullState, others} = await asleep()
     let answer: (state: unknown[]) => void = () => {}

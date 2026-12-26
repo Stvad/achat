@@ -219,7 +219,8 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   const {me, alice, bob, recoveryKey} = people
   const gate = await startGate(homeserver)
   const {url: app, stop: stopApp, refuseOnce, refusing} = await serveApp(gate.url)
-  const context = await openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
+  const openAgain = () => openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
+  const context = await openAgain()
   // Desktop WebKit plays through the speakers, even without a window.
   await context.addInitScript(() => {
     const hush = element => { element.volume = 0 }
@@ -262,6 +263,8 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   }
   return {
     ...people, homeserver, browserName, app, refuseOnce, refusing, gate, context, page, problems, signIn, unlock,
+    /** Once `context` is closed. Only WebKit has everything that was in it: Chromium starts with nothing. */
+    openAgain,
     shot: async (label, of = page) => shots && of.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),
     step: text => console.log(`[${browserName}] ${scenario}: ${text}`),
     /** What the pages show and logged, for a failure. */

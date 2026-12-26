@@ -75,3 +75,12 @@ it('says once where a link goes that formatting cuts in two', () => {
   const find = finding(giving({start: 0, end: 5, href: HREF}))
   expect(renderToStaticMarkup(<Formatted html="y.<b>org</b>" find={find} />)).toBe(`${link(HREF, 'y.')}<b>${link(HREF, 'org')} (x.org)</b>`)
 })
+
+it('draws no link over code or another link, whose words it couldn’t judge', () => {
+  const all = [{id: 'x', find: (text: string) => [{start: 0, end: text.length, href: HREF}]}]
+  const drawn = (html: string) => renderToStaticMarkup(<Formatted html={html} find={finding(all)} />)
+  expect(drawn('y.org<code>x</code>')).toBe('y.org<code>x</code>')
+  const deep = `${'<b>'.repeat(39)}y.<i><u>org</u></i>${'</b>'.repeat(39)}`
+  expect(drawn(deep)).not.toContain('<a ')
+  expect(drawn('<b>y.<i>org</i></b>')).toContain('(x.org)')
+})

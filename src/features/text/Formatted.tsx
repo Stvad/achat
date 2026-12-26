@@ -102,22 +102,23 @@ const SOMETHING = '\uFFFC'
 /** The texts that a reader sees as one, whatever formatting is in them, each with the nodes it comes from. */
 const linesOf = (body: Node) => {
   const lines: {text: string; nodes: {node: Node; start: number}[]}[] = [{text: '', nodes: []}]
-  const add = (node: Node) => {
+  const add = (node: Node, depth: number) => {
     const line = lines.at(-1)!
     if (node.nodeType === Node.TEXT_NODE) {
       line.nodes.push({node, start: line.text.length})
       line.text += node.textContent ?? ''
     }
     if (!(node instanceof Element)) return
-    if (['a', 'code'].includes(node.localName)) line.text += SOMETHING
-    else if (!LINE.has(node.localName)) node.childNodes.forEach(add)
+    const inside = () => node.childNodes.forEach(child => add(child, depth + 1))
+    if (['a', 'code'].includes(node.localName) || depth > DEEPEST) line.text += SOMETHING
+    else if (!LINE.has(node.localName)) inside()
     else {
       lines.push({text: '', nodes: []})
-      if (node.localName !== 'pre') node.childNodes.forEach(add)
+      if (node.localName !== 'pre') inside()
       lines.push({text: '', nodes: []})
     }
   }
-  body.childNodes.forEach(add)
+  body.childNodes.forEach(node => add(node, 1))
   return lines
 }
 
@@ -125,7 +126,8 @@ const linksIn = (body: Node, find: FindLinks): Look['links'] => {
   const parts = new Map<Node, Part[]>()
   for (const {text, nodes} of linesOf(body)) {
     if (!nodes.length) continue
-    const found = find(text)
+    // A link over code or another link would have words here that aren't the ones the reader sees.
+    const found = find(text).filter(({start, end}) => !text.slice(start, end).includes(SOMETHING))
     for (const {node, start} of nodes) {
       const end = start + (node.textContent ?? '').length
       parts.set(node, found.filter(link => link.start < end && link.end > start).map(link => ({
