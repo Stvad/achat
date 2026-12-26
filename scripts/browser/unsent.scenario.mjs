@@ -46,13 +46,15 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
 
   // From here on the server holds everything back until achat has been closed and opened again, so whatever
   // arrives was kept on the device.
+  // Until then achat keeps it itself, and would bring it back.
+  const engineHasIt = () => until('the engine to have it', () => page.evaluate(() => !Object.keys(localStorage).some(key => key.startsWith('achat.draft '))))
   const {event_id: question} = await bob.sendTextMessage(roomId, 'are you coming?')
   await send('my old words')
   await until('it to be sent', () => page.locator('.message[data-status=sent]', {hasText: 'my old words'}).count())
 
   let letGo = hold(gate, 'sendsHeld')
   await send('on its way')
-  await page.locator('.message:not([data-status=sent])', {hasText: 'on its way'}).waitFor()
+  await engineHasIt()
   await page.reload()
   await page.locator('.message', {hasText: 'on its way'}).waitFor()
   assert.equal(await box.inputValue(), '', 'it must not be in the box as well')
@@ -65,7 +67,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   letGo = hold(gate, 'sendsHeld')
   await (await menuOf(page, 'my old words')).getByRole('button', {name: 'Edit'}).click()
   await send('my new words')
-  await page.waitForFunction(() => document.querySelector('.composer .mode') === null)
+  await engineHasIt()
   await page.reload()
   await box.waitFor()
   letGo()
