@@ -95,6 +95,12 @@ it('sends a HEIC photo as a JPEG where that works, whatever it says about its pl
   expect(await hasLocation(await sent(heic))).toBe(false)
   const keeping = await sent(heic, {keep: true})
   expect([keeping.name, await hasLocation(keeping)]).toEqual(['a.jpg', true])
+  const setting = {keep: true}
+  vi.stubGlobal('createImageBitmap', async () => {
+    setting.keep = false
+    return {width: 4, height: 3, close: () => {}}
+  })
+  expect(await hasLocation(await sent(heic, setting)), 'turned off meanwhile, on another device').toBe(false)
   vi.unstubAllGlobals()
 })
 

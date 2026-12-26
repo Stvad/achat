@@ -103,8 +103,8 @@ export const createAttachments = (core: ChatCore): Attachments => {
   return {
     location,
     send: async (roomId, {file: chosen, caption, evenWithPlace, voice, replyTo, threadId}) => {
-      const keepsPlace = await location.isKept(roomId)
       const redrawn = await showable(chosen)
+      const keepsPlace = await location.isKept(roomId) // asked last: drawing takes a while
       const {file, unclear} = redrawn !== chosen // then it says nothing any more
         ? {file: keepsPlace ? await withPlaceOf(chosen, redrawn) : redrawn, unclear: false}
         : keepsPlace ? {file: chosen, unclear: false} : await takeOutLocation(chosen)

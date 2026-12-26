@@ -40,7 +40,7 @@ const tiff: fc.Arbitrary<Tiff> = fc.record({
   little: fc.boolean(),
   others: fc.array(fc.nat(0x7fff), {maxLength: 4}),
   /** Kind, type, how many. 5 are fractions, 2 is text, 7 is anything. */
-  values: fc.uniqueArray(fc.record({kind: fc.nat(31), type: fc.constantFrom(2, 5, 7), count: fc.integer({min: 1, max: 4})}), {selector: ({kind}) => kind, minLength: 1, maxLength: 6}),
+  values: fc.uniqueArray(fc.record({kind: fc.oneof(fc.nat(31), fc.nat(6)), type: fc.constantFrom(2, 5, 7), count: fc.integer({min: 1, max: 4})}), {selector: ({kind}) => kind, minLength: 1, maxLength: 6}),
   secret: fc.uint8Array({minLength: 32, maxLength: 32}).map(bytes => bytes.map(byte => byte | 0x80)),
   gap: noise(12),
 }).map(({little, others, values, secret, gap}) => {
@@ -223,11 +223,17 @@ const valuesIn = (exif: Uint8Array): [kind: number, type: number, value: string]
     return [short(entry), short(entry + 2), all.toString('hex', at, at + size)]
   })
 }
-fuzz('gives a redrawn photo exactly the place it had', 150, fc.asyncProperty(tiff, noise(), noise(), async ({bytes}, before, picture) => {
+fuzz('gives a redrawn photo exactly the place it had, and nothing else about it', 200, fc.asyncProperty(tiff, noise(), noise(), fc.boolean(), async ({bytes}, before, picture, hasStart) => {
   const photo = new File([joined(before, latin1('\0\0\0\0'), bytes)], 'a.heic')
-  const drawn = joined(latin1('\xff\xd8'), picture)
+  const start = latin1(hasStart ? '\xff\xd8\xff\xe0\0\x04ab' : '\xff\xd8')
+  const drawn = joined(start, latin1('\xff\xdb'), picture)
   const after = await bytesOf(await withPlaceOf(photo, new File([drawn], 'a.jpg')))
-  const size = new DataView(after.buffer).getUint16(4)
-  expect(joined(after.slice(0, 2), after.slice(4 + size))).toEqual(drawn)
-  expect(valuesIn(after.slice(12, 4 + size))).toEqual(valuesIn(bytes))
+  const place = valuesIn(bytes).filter(([kind]) => kind <= 6).sort(([a], [b]) => a - b)
+  if (!place.some(([kind]) => kind === 2)) {
+    expect(after).toEqual(drawn)
+    return
+  }
+  const end = start.length + 2 + new DataView(after.buffer).getUint16(start.length + 2)
+  expect(joined(after.slice(0, start.length), after.slice(end))).toEqual(drawn)
+  expect(valuesIn(after.slice(start.length + 10, end))).toEqual(place)
 }))

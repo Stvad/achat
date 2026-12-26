@@ -131,29 +131,40 @@ const blankGps = (exif: Uint8Array): boolean => {
 
 const TIFF_HEAD = 8
 const LONG = 4
-/** EXIF that says nothing but the GPS values in `exif`. Null if there are none. */
-const onlyGps = (exif: Uint8Array): Uint8Array<ArrayBuffer> | null => {
-  const [gps] = findGps(exif)
-  if (!gps) return null
+const LATITUDE = 2
+/** North or south and so on, the numbers, and the height. The others say when it was, or anything at all. */
+const PLACE_TAGS = [0, 1, LATITUDE, 3, 4, 5, 6]
+/** EXIF that says nothing but the place in `exif`. Null if there's none. */
+const onlyPlace = (exif: Uint8Array): Uint8Array<ArrayBuffer> | null => {
+  const from = new DataView(exif.buffer, exif.byteOffset, exif.length)
   const little = exif[0] === 0x49
-  const listAt = TIFF_HEAD + 2 + ENTRY + 4
-  let end = listAt + gps.to - gps.from + 4
-  const made = new Uint8Array(end + gps.values.reduce((sum, {from, to}) => sum + to - from, 0))
-  const view = new DataView(made.buffer)
-  made.set(exif.subarray(0, TIFF_MARK))
-  view.setUint32(TIFF_MARK, TIFF_HEAD, little)
-  view.setUint16(TIFF_HEAD, 1, little)
-  view.setUint16(TIFF_HEAD + 2, GPS_TAG, little)
-  view.setUint16(TIFF_HEAD + 4, LONG, little)
-  view.setUint32(TIFF_HEAD + 6, 1, little)
-  view.setUint32(TIFF_HEAD + 10, listAt, little)
-  made.set(exif.subarray(gps.from, gps.to), listAt)
-  for (const {entry, from, to} of gps.values) {
-    view.setUint32(listAt + entry - gps.from + 8, end, little)
-    made.set(exif.subarray(from, to), end)
-    end += to - from
+  for (const {from: list, values} of findGps(exif)) {
+    const entries = PLACE_TAGS.flatMap(tag => entriesOf(from, list, little).find(entry => from.getUint16(entry, little) === tag) ?? [])
+    if (!entries.some(entry => from.getUint16(entry, little) === LATITUDE)) continue
+    const listAt = TIFF_HEAD + 2 + ENTRY + 4
+    let end = listAt + 2 + entries.length * ENTRY + 4
+    const outside = entries.map(entry => values.find(value => value.entry === entry))
+    const made = new Uint8Array(end + outside.reduce((sum, value) => sum + (value ? value.to - value.from : 0), 0))
+    const view = new DataView(made.buffer)
+    made.set(exif.subarray(0, TIFF_MARK))
+    view.setUint32(TIFF_MARK, TIFF_HEAD, little)
+    view.setUint16(TIFF_HEAD, 1, little)
+    view.setUint16(TIFF_HEAD + 2, GPS_TAG, little)
+    view.setUint16(TIFF_HEAD + 4, LONG, little)
+    view.setUint32(TIFF_HEAD + 6, 1, little)
+    view.setUint32(TIFF_HEAD + 10, listAt, little)
+    view.setUint16(listAt, entries.length, little)
+    entries.forEach((entry, i) => {
+      const [at, value] = [listAt + 2 + i * ENTRY, outside[i]]
+      made.set(exif.subarray(entry, entry + ENTRY), at)
+      if (!value) return
+      view.setUint32(at + 8, end, little)
+      made.set(exif.subarray(value.from, value.to), end)
+      end += value.to - value.from
+    })
+    return made
   }
-  return made
+  return null
 }
 
 /** Both kinds of box below are small. A size beyond this means that the picture has the same four
@@ -344,22 +355,25 @@ export const takeOutLocation = async (file: File): Promise<{file: File; unclear:
 }
 
 const JPEG = /^\xff\xd8/
+const JFIF = /^\xff\xd8\xff\xe0/
 /** Writes the place in `photo` into `jpeg`, which was drawn from it. The same `jpeg` if there's none that can be read. */
 export const withPlaceOf = async (photo: File, jpeg: File): Promise<File> => {
   const [from, picture] = (await Promise.all([photo, jpeg].map(file => file.arrayBuffer()))).map(bytes => new Uint8Array(bytes))
   const text = asText(from)
-  const [gps] = [...text.matchAll(EXIF)].flatMap(({index, 0: {length}}) => {
+  const [place] = [...text.matchAll(EXIF)].flatMap(({index, 0: {length}}) => {
     const start = index + length
     try {
-      return onlyGps(from.subarray(start, exifEnd(from, text, start))) ?? []
+      return onlyPlace(from.subarray(start, exifEnd(from, text, start))) ?? []
     } catch {
       return []
     }
   })
+  if (!place || !JPEG.test(asText(picture.subarray(0, 2)))) return jpeg
   const mark = new TextEncoder().encode('Exif\0\0')
-  const size = 2 + mark.length + (gps?.length ?? 0)
-  if (!gps || size > MAX_EXIF || !JPEG.test(asText(picture.subarray(0, 2)))) return jpeg
-  return new File([picture.subarray(0, 2), Uint8Array.of(0xff, 0xe1, size >> 8, size & 0xff), mark, gps, picture.subarray(2)], jpeg.name, {type: jpeg.type, lastModified: jpeg.lastModified})
+  const size = 2 + mark.length + place.length
+  // Some programs want what a drawn JPEG begins with to stay first.
+  const at = JFIF.test(asText(picture.subarray(0, 4))) ? 4 + new DataView(picture.buffer).getUint16(4) : 2
+  return new File([picture.subarray(0, at), Uint8Array.of(0xff, 0xe1, size >> 8, size & 0xff), mark, place, picture.subarray(at)], jpeg.name, {type: jpeg.type, lastModified: jpeg.lastModified})
 }
 
 export const withoutLocation = async (file: File): Promise<File> => (await takeOutLocation(file)).file
