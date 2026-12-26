@@ -31,6 +31,7 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   step('an invitation says who sent it, and can be accepted or declined')
 
   await page.getByRole('link', {name: 'New chat'}).click()
+  await page.getByRole('region', {name: 'New chat'}).waitFor()
   await shot('new-chat')
   await page.getByLabel('Find a person').fill(bobId)
   await page.getByRole('button', {name: new RegExp(bobId)}).click()
@@ -86,6 +87,18 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await until('Bob to be out', () => bob.getRoom(film).getMyMembership() === 'leave')
   await about.getByText(bobId).waitFor({state: 'detached'})
   step('a room can be renamed, given a picture, made quieter, and people removed')
+
+  await about.getByRole('link', {name: 'Add people'}).click()
+  await page.getByLabel('Find a person').fill(bobId)
+  const asked = new Promise(resolve => page.once('dialog', dialog => {
+    resolve(dialog.message())
+    void dialog.accept()
+  }))
+  await page.getByRole('button', {name: new RegExp(bobId)}).click()
+  assert.match(await asked, /can also read what was written here before/)
+  await page.getByText(/is invited\.$/).waitFor()
+  await until('Bob’s new invitation', () => bob.getRoom(film).getMyMembership() === 'invite')
+  step('inviting someone says that they can read the history')
 
   await page.goto(`${app}/#/room/${encodeURIComponent(lake)}`)
   await page.getByRole('heading', {name: 'Lake house'}).getByRole('link').click()

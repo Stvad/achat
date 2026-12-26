@@ -17,6 +17,7 @@ export const wordsOf = (text: string): string[] =>
 export const createSearch = ({engine, changed, onDispose, rooms}: ChatCore): ChatApi['search'] => {
   const {rpc} = engine
   let reach: SearchReach | null = null
+  let asked = false
   const learn = (state: SearchCoverageState) => {
     if (reach === REACH[state]) return
     reach = REACH[state]
@@ -45,7 +46,10 @@ export const createSearch = ({engine, changed, onDispose, rooms}: ChatCore): Cha
       }
     },
     reach: () => {
-      if (reach === null) void rpc.search.coverage().then(({state}) => learn(state), () => {})
+      if (!asked) {
+        asked = true
+        void rpc.search.coverage().then(({state}) => learn(state), () => (asked = false))
+      }
       return reach
     },
   }

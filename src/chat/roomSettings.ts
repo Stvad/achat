@@ -13,6 +13,7 @@ export const createRoomSettings = ({engine}: ChatCore): ChatApi['roomSettings'] 
         remove: person => permissions.can_kick && !person.me && person.level < permissions.own_power_level,
       }
     },
+    newcomersReadHistory: async roomId => ['shared', 'world_readable'].includes(await rpc.room_state.historyVisibility({room_id: roomId})),
     rename: async (roomId, name) => {
       await rpc.room_state.setName({room_id: roomId, name: name || null})
     },

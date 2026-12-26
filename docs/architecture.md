@@ -84,6 +84,7 @@ The engine keeps an index of message text on the device, because no server can s
 - **Signing out deletes it** (`deleteSearchIndex`), and so does erasing after a forced sign-out. If it can't be deleted, the app says that messages may be left behind.
 - **How it fills.** While the app is open and nothing else is going on, the engine fetches older messages room by room and decrypts them: 50 every 3 seconds, slower after 20,000, and none after 50,000. New messages are added as they arrive. Until it's done, the interface says that some may be missing.
 - **What the server sees.** The search text for a single unencrypted room, because the engine lets the server do those. Never the text for an encrypted room or for all rooms.
+- A result doesn't say whether its message was encrypted. The conversation it opens does.
 - Where the browser has no such storage, as in some private windows, the index lasts until the app closes.
 
 ## Security boundaries
@@ -105,6 +106,7 @@ The session token, the encryption keys, decrypted messages and recently opened f
 
 It does more than matrix-js-sdk did. What a person or server might notice:
 
+- Inviting someone to an encrypted room sends them the keys to its earlier messages, if the room lets newcomers read those, which is the default. The app asks first.
 - Read receipts are private: the server learns what you've read, the people in the room don't.
 - Every sync says you're online, for as long as the app runs.
 - Unlocking with the recovery key adds an encrypted `dev.zirco.msc4483.account_data.key` to the account, which protects Sable's own settings.

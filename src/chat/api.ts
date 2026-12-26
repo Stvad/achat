@@ -218,6 +218,8 @@ export interface ChatApi {
   roomSettings: {
     /** What this person may do there. */
     allowed(roomId: string): Promise<{invite: boolean; change: boolean; remove(person: RoomPerson): boolean}>
+    /** Whether someone new can read what was written before they came. Inviting them gives them the keys. */
+    newcomersReadHistory(roomId: string): Promise<boolean>
     rename(roomId: string, name: string): Promise<void>
     setTopic(roomId: string, topic: string): Promise<void>
     /** Null removes it. */

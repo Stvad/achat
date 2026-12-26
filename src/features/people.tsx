@@ -4,7 +4,7 @@ import {useChat, useChatData} from '@/app/context'
 import {panelsFacet, roomMenuFacet} from '@/app/extensionPoints'
 import {Picture} from '@/app/Picture'
 import {panelHref, roomHref} from '@/app/route'
-import type {ChatApi, NotifyMode, RoomPerson, RoomSummary} from '@/chat/api'
+import type {ChatApi, NotifyMode, Person, RoomPerson, RoomSummary} from '@/chat/api'
 import {PersonSearch} from './PersonSearch'
 import './people.css'
 
@@ -162,16 +162,19 @@ const Invite = ({roomId}: {roomId: string}) => {
   useEffect(() => {
     chat.people.inRoom(roomId).then(people => setThere(people.map(({id}) => id)), e => console.warn('Who is in the room isn’t known', e))
   }, [chat, roomId])
+  const invite = async (person: Person) => {
+    // Can't be taken back, so it's asked with the name in view. Unknown counts as yes.
+    const readsHistory = await chat.roomSettings.newcomersReadHistory(roomId).catch(() => true)
+    if (!confirm(`Invite ${person.name} (${person.id})?${readsHistory ? ' They can also read what was written here before.' : ''}`)) return
+    setSaid({text: `Inviting ${person.name}…`})
+    await chat.people.invite(roomId, person.id)
+    setThere(now => [...now, person.id])
+    setSaid({text: `${person.name} is invited.`})
+  }
   return (
     <div>
       {said && <p className={said.error ? 'error pad' : 'pad'} role={said.error ? 'alert' : 'status'}>{said.text}</p>}
-      <PersonSearch exclude={there} onPick={person => {
-        setSaid({text: `Inviting ${person.name}…`})
-        chat.people.invite(roomId, person.id).then(() => {
-          setThere(now => [...now, person.id])
-          setSaid({text: `${person.name} is invited.`})
-        }, (e: Error) => setSaid({text: e.message, error: true}))
-      }} />
+      <PersonSearch exclude={there} onPick={person => void invite(person).catch((e: Error) => setSaid({text: e.message, error: true}))} />
     </div>
   )
 }
