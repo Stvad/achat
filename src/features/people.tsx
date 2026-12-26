@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useState} from 'react'
+import {useEffect, useState} from 'react'
 import {ActionSheet} from '@/app/ActionSheet'
 import {useChat, useChatData, useFacet, useKept} from '@/app/context'
 import {panelsFacet, personActionsFacet, pickActions, roomMenuFacet, type PersonPlace} from '@/app/extensionPoints'
@@ -82,16 +82,13 @@ const Edit = ({room, details, onChange, onDone}: {room: RoomSummary; details: De
 
 const ROLE = {admin: 'Admin', moderator: 'Moderator'}
 
-const RoomPeople = ({room, people, allowed, refresh}: {room: RoomSummary; people: readonly RoomPerson[]; allowed: Allowed; refresh: () => Promise<void>}) => {
+const RoomPeople = ({room, people, allowed}: {room: RoomSummary; people: readonly RoomPerson[]; allowed: Allowed}) => {
   const chat = useChat()
   const actions = useFacet(personActionsFacet)
   const [chosen, setChosen] = useState<RoomPerson | null>(null)
   const place: PersonPlace = {chat, room, allowed}
   const actionsFor = (person: RoomPerson) => pickActions(actions, person, place).toSorted((a, b) => Number(!!a.destructive) - Number(!!b.destructive)).map(({id, label, destructive, run}) => ({
-    id, destructive, label: typeof label === 'string' ? label : label(person, place), run: async () => {
-      await run(person, place)
-      await refresh()
-    },
+    id, destructive, label: typeof label === 'string' ? label : label(person, place), run: () => run(person, place),
   }))
   return (
     <section aria-label="People">
@@ -117,15 +114,12 @@ const About = ({roomId}: {roomId: string}) => {
   const [error, setError] = useState('')
   /** Null while the form is closed. */
   const [details, setDetails] = useKept<Details>('room-details', roomId, isChanged)
-  const refresh = useCallback(async () => {
-    const [people, allowed] = await Promise.all([chat.people.inRoom(roomId), chat.roomSettings.allowed(roomId)])
-    setLoaded({people, allowed})
-  }, [chat, roomId])
   useEffect(() => {
-    const load = () => void refresh().catch((e: Error) => setError(e.message))
+    const load = () => void Promise.all([chat.people.inRoom(roomId), chat.roomSettings.allowed(roomId)])
+      .then(([people, allowed]) => setLoaded({people, allowed}), (e: Error) => setError(e.message))
     load()
     return chat.people.watch(roomId, load)
-  }, [chat, roomId, refresh])
+  }, [chat, roomId])
   if (!room) return null
   return (
     <div className="room-details">
@@ -143,7 +137,7 @@ const About = ({roomId}: {roomId: string}) => {
       )}
       <Notifications room={room} />
       {error && <p className="error pad" role="alert">{error}</p>}
-      {loaded ? <RoomPeople room={room} {...loaded} refresh={refresh} /> : !error && <p className="quiet pad">Loading…</p>}
+      {loaded ? <RoomPeople room={room} {...loaded} /> : !error && <p className="quiet pad">Loading…</p>}
       <button className="leave" onClick={() => void leave(room, {chat}).catch((e: Error) => setError(e.message))}>Leave this room</button>
     </div>
   )

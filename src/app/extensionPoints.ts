@@ -182,13 +182,14 @@ export interface RoomMenuItem {
 }
 export const roomMenuFacet = listFacet<RoomMenuItem>('room-menu')
 
-/** Something to do with someone in a room, in the menu they open in the list of its people. */
+/** Something to do with someone in a room, in the menu they open in the list of its people. For personal extensions
+ *  (decision 18), but verifying someone is closed. */
 export interface PersonAction {
   id: string
   label: string | ((person: RoomPerson, where: PersonPlace) => string)
   destructive?: boolean
   applies?(person: RoomPerson, where: PersonPlace): boolean
-  /** The list is read again afterwards. If it rejects, the menu shows the reason. */
+  /** If it rejects, the menu shows the reason. The list follows by itself. */
   run(person: RoomPerson, where: PersonPlace): void | Promise<void>
 }
 export interface PersonPlace {

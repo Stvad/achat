@@ -1,9 +1,7 @@
 import type {ChatApi, Doubt, Identity, Person} from './api'
 import type {ChatCore} from './core'
 import {createEverVerified} from './everVerified'
-import {follow} from './follow'
-import {tellApart} from './lookalike'
-import {toPerson} from './people'
+import {createPeople} from './people'
 
 /** The engine doesn't say when somebody's identity changes, or is verified elsewhere, so people are looked at
  *  again. It answers from this device. */
@@ -32,6 +30,7 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
   checkBeforeSending(roomId: string): Promise<void>
 } => {
   const {engine, engine: {rpc}, userId, rooms, changed, onDispose} = core
+  const people = createPeople(core)
   const known = new Map<string, Identity>()
   const latest = new Map<string, number>()
   const watched = new Map<string, Watched>()
@@ -66,19 +65,17 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
   }
 
   /** Those who were verified always, and in a small room also whoever may have become so, or wasn't seen yet. */
-  const toLookAt = (people: readonly Person[], who: 'verified' | 'all') => people.map(({id}) => id).filter(id => {
+  const toLookAt = (those: readonly Person[], who: 'verified' | 'all') => those.map(({id}) => id).filter(id => {
     const identity = known.get(id)
-    return everVerified.has(id) || (people.length <= MANY && (!identity || (who === 'all' && identity.trust === 'unverified')))
+    return everVerified.has(id) || (those.length <= MANY && (!identity || (who === 'all' && identity.trust === 'unverified')))
   })
-  const othersIn = async (roomId: string) =>
-    (await rpc.members.list({room_id: roomId, memberships: ['join', 'invite']})).filter(({user_id}) => user_id !== userId)
+  const othersIn = async (roomId: string): Promise<readonly Person[]> => (await people.inRoom(roomId)).filter(({me}) => !me)
   const readRoom = async (roomId: string) => {
-    const members = await othersIn(roomId)
+    const others = await othersIn(roomId)
     const room = watched.get(roomId)
     if (!room) return
     room.isStale = false
-    const names = tellApart(members.map(({user_id: id, display_name: name}) => ({id, name})))
-    room.people = members.map(member => ({...toPerson(member, userId), name: names.get(member.user_id)!}))
+    room.people = others
     await lookAt(toLookAt(room.people, 'all'))
     room.isSettled = true
     void changed()
@@ -97,7 +94,7 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
       const now: 'verified' | 'all' = next
       next = null
       await Promise.all([...watched].filter(([, {isStale}]) => isStale).map(([roomId]) => read(roomId)))
-      await lookAt([...new Set([...watched.values()].flatMap(({people}) => toLookAt(people, now)))])
+      await lookAt([...new Set([...watched.values()].flatMap(room => toLookAt(room.people, now)))])
     }
     isOn = false
   }
@@ -131,9 +128,7 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
     watch: roomId => {
       let room = watched.get(roomId)
       if (!room) {
-        const members = follow(engine, () => rpc.members.subscribe({room_id: roomId}), () => {}, () => void read(roomId))
-        members.started.catch(error => console.warn('Changes to who is in the room aren’t followed', error))
-        room = {people: [], isStale: true, isSettled: false, watchers: 0, stop: members.stop}
+        room = {people: [], isStale: true, isSettled: false, watchers: 0, stop: people.watch(roomId, () => void read(roomId))}
         watched.set(roomId, room)
         void read(roomId)
       }
@@ -157,8 +152,8 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
       if (!everVerified.size || isPlain(roomId)) return
       const room = watched.get(roomId)
       const cantTell = (error: unknown) => { throw new Error('Who is here can’t be checked right now, so nothing was sent.', {cause: error}) }
-      const ids = room && !room.isStale ? room.people.map(({id}) => id) : (await othersIn(roomId).catch(cantTell)).map(({user_id}) => user_id)
-      const found = await Promise.all(ids.filter(id => everVerified.has(id)).map(look)).catch(cantTell)
+      const others = room && !room.isStale ? room.people : await othersIn(roomId).catch(cantTell)
+      const found = await Promise.all(others.map(({id}) => id).filter(id => everVerified.has(id)).map(look)).catch(cantTell)
       if (found.some(({trust}) => trust === 'changed')) throw new Error('Someone here isn’t who you verified any more, so nothing was sent. The chat with them says more.')
     },
     acceptChange: async personId => {

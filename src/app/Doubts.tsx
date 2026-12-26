@@ -27,7 +27,7 @@ const Changed = ({person}: {person: Doubt['person']}) => {
 
 const Unconfirmed = ({person, unconfirmed}: Doubt) => (
   <aside className="doubt" role="status">
-    <p>{plainName(person.name)} is signed in on {unconfirmed.length === 1 ? 'a device' : `${unconfirmed.length} devices`} they haven’t confirmed. If it isn’t theirs, someone else reads what you write here. <a href={verifyHref(person.id)}>More</a></p>
+    <p>{plainName(person.name)} is signed in on {unconfirmed.length === 1 ? 'a device' : `${unconfirmed.length} devices`} they haven’t confirmed. If {unconfirmed.length === 1 ? 'it isn’t' : 'those aren’t'} theirs, someone else reads what you write here. <a href={verifyHref(person.id)}>More</a></p>
   </aside>
 )
 

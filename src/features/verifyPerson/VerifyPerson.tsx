@@ -16,7 +16,7 @@ const words = (name: string): ComparingWords => ({
   why: {
     declined: `${name} said no, or it took too long. Nothing was verified.`,
     stopped: `It was stopped by ${name}, or took longer than a minute. Nothing was verified.`,
-    different: `You didn’t see the same, so nothing was verified. Someone may be in between, or it isn’t ${name}’s device. Try once more. If they differ again, don’t write anything private here.`,
+    different: `You didn’t see the same, so nothing was verified. Someone may be in between, or it isn’t ${name}’s device. Try once more. If they differ again, don’t write anything private to ${name}.`,
     failed: 'That didn’t finish. Try again.',
     both: 'You both asked at the same moment, which called off both. Now one of you tries again, and the other waits.',
   },
@@ -28,7 +28,7 @@ const About = ({person: {id, name}, identity}: {person: Person; identity: Identi
     <>
       {trust === 'verified' && <p role="status"><b>You’ve verified {name}.</b> achat warns you if that stops being true.</p>}
       {trust === 'verified' && unconfirmed.length > 0 && (
-        <p className="error">But {name} is signed in on something they haven’t confirmed: {unconfirmed.map(device => `“${device}”`).join(', ')}. It gets what you write too. Ask {name} whether it’s theirs. If so, they can verify it there with their recovery key or another device.</p>
+        <p className="error">But {name} is signed in on something they haven’t confirmed: {unconfirmed.map(device => `“${device}”`).join(', ')}. Whoever has {unconfirmed.length === 1 ? 'it' : 'them'} gets what you write too, so ask {name} about {unconfirmed.length === 1 ? 'it' : 'them'}. What’s theirs, they can verify there with their recovery key or another device.</p>
       )}
       {trust === 'changed' && <p className="error"><b>{name} isn’t verified any more.</b> Their identity or yours has changed since you compared emoji. Ask them, in person or on a call, whether they started over without their recovery key, and compare again.</p>}
       {trust === 'none' && <p>{name} can’t be verified yet: their account has no identity to check. They get one with a recovery key, which achat offers them.</p>}
@@ -50,13 +50,12 @@ const Verify = ({personId}: {personId: string}) => {
   const {busy, error, attempt} = useAttempt()
   /** Looked at anew, or nothing: this page says who someone is. */
   const [isLooked, setLooked] = useState<'no' | 'yes' | 'failed'>('no')
-  const step = current?.personId === personId ? current.now.step : null
   const [tries, setTries] = useState(0)
   useEffect(() => {
     let left = false
     identities.look(personId).then(() => left || setLooked('yes'), () => left || setLooked('failed'))
     return () => { left = true }
-  }, [identities, personId, step, tries])
+  }, [identities, personId, tries])
   const identity = useChatData(chat => chat.identities.of(personId), [personId])
   useEffect(() => () => verifyPerson.stop(), [verifyPerson])
   const start = () => void attempt(() => verifyPerson.start(personId))
