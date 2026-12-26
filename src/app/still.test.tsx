@@ -54,6 +54,12 @@ it('goes on at once when it becomes a scroll', async () => {
   expect(shown()).toBe('after')
 })
 
+it('doesn’t wait for the other buttons of a mouse, which make no click', async () => {
+  await act(async () => void document.querySelector('p')!.dispatchEvent(new MouseEvent('pointerdown', {bubbles: true, button: 3})))
+  await show('after')
+  expect(shown()).toBe('after')
+})
+
 it('goes on by itself when no click comes', async () => {
   await happen('pointerdown')
   await happen('pointerup')

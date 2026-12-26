@@ -16,7 +16,8 @@ const set = (next: boolean, forMs?: number) => {
   listeners.forEach(listener => listener())
 }
 // On the window and in capture, so nothing on the way can keep these from arriving.
-addEventListener('pointerdown', () => set(true, PRESS_MS), true)
+// The other buttons of a mouse make no click, and one of them goes back to another screen.
+window.addEventListener('pointerdown', ({button}) => { if (!(button > 0)) set(true, PRESS_MS) }, true)
 addEventListener('pointerup', () => { if (tapping) set(true, CLICK_MS) }, true)
 addEventListener('pointercancel', () => set(false), true)
 // Only after the click has done its work, which it does to what is there now.
