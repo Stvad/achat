@@ -201,9 +201,10 @@ fuzz('leaves no place in broken EXIF, and never changes the picture after it', 3
 
 // The choice about it, which goes to the server and comes back later, and which other devices change too.
 
-type Step = {kind: 'choose' | 'elsewhere'; keep: boolean} | {kind: 'send'; atOnce: boolean} | {kind: 'sync' | 'minute'} | {kind: 'save' | 'read'; pick: number; ok: boolean}
+/** `atOnce`: everything is answered before the next step. */
+type Step = {kind: 'choose'; keep: boolean; atOnce: boolean} | {kind: 'elsewhere'; keep: boolean} | {kind: 'send'; atOnce: boolean} | {kind: 'sync' | 'minute'} | {kind: 'save' | 'read'; pick: number; ok: boolean}
 const step: fc.Arbitrary<Step> = fc.oneof(
-  {weight: 3, arbitrary: fc.record({kind: fc.constant('choose' as const), keep: fc.boolean()})},
+  {weight: 3, arbitrary: fc.record({kind: fc.constant('choose' as const), keep: fc.boolean(), atOnce: fc.boolean()})},
   {weight: 2, arbitrary: fc.record({kind: fc.constant('elsewhere' as const), keep: fc.boolean()})},
   {weight: 4, arbitrary: fc.record({kind: fc.constant('send' as const), atOnce: mostly})},
   {weight: 4, arbitrary: fc.record({kind: fc.constant('sync' as const)})},
@@ -261,15 +262,14 @@ fuzz('sends a place only if the newest choice says so', 300, fc.asyncProperty(fc
         isBack = false
         keep('!a', now.keep).catch(() => {})
       } else if (now.kind === 'elsewhere') server.push({keep: now.keep, isOurs: false})
-      else if (now.kind === 'send') {
-        void send()
-        if (now.atOnce) await reads.answerAll(settle)
-      }
+      else if (now.kind === 'send') void send()
       else if (now.kind === 'sync') synced = Math.min(synced + 1, server.length)
       else if (now.kind === 'save') saves.answer(now.pick, now.ok)
       else if (now.kind === 'read') reads.answer(now.pick, now.ok)
       else await minute()
       await settle()
+      if (now.kind === 'choose' && now.atOnce) await saves.answerAll(settle)
+      if (now.kind === 'send' && now.atOnce) await reads.answerAll(settle)
     }
     // With everything working again, both ends agree. Asking is what saves a choice that couldn't be saved.
     let kept: boolean | null = null
