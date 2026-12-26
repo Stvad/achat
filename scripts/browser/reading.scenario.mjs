@@ -25,16 +25,24 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
     const [{top, bottom}, frame] = [element.getBoundingClientRect(), document.querySelector('.timeline').getBoundingClientRect()]
     return top >= frame.top && bottom <= frame.bottom
   })
-  const receiptOf = (client, user, room) => client.getRoom(room).getReadReceiptForUserId(user, false, 'm.read')?.eventId
+  const receiptOf = (client, user, room) => client.getRoom(room).getReadReceiptForUserId(user, true, 'm.read')?.eventId
   const newest = page.getByRole('button', {name: 'Go to the newest message'})
   const back = () => page.getByRole('link', {name: 'Back to rooms'}).click()
+
+  await openRoom(page, /Busy room/)
+  await until('it to stop waiting for old messages', async () => await text('news 79.').count() && onScreen(text('news 79.')) && !(await page.locator('.timeline[data-opening]').count()))
+  assert.equal(await line.count(), 0)
+  await new Promise(resolve => setTimeout(resolve, 1000)) // Longer than it takes to say that something was read.
+  assert.equal(receiptOf(bob, alice.getUserId(), busyRoom), undefined, 'what’s above was never seen, so nothing counts as read')
+  await back()
+  letHistoryThrough()
+  step('when it can’t find the first unread message in time, it marks nothing as read')
 
   await openRoom(page, /Busy room/)
   await line.waitFor()
   await until('the first unread message to be on screen', () => onScreen(text('news 0.')))
   assert.ok(await onScreen(line))
   await shot('unread')
-  letHistoryThrough()
   assert.ok(await newest.isVisible())
   const rowAfterLine = await line.evaluate(element => element.nextElementSibling.innerText)
   assert.match(rowAfterLine, /news 0\./)

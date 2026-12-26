@@ -1,7 +1,7 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Message, Sharing} from './api'
 import {eventIdOf, type ChatCore} from './core'
-import type {createHistory} from './history'
+import {loadBackTo} from './history'
 import {isMessage} from './message'
 import type {Timeline} from './timeline'
 
@@ -17,9 +17,11 @@ const readSharing = (): Sharing => {
   }
 }
 
+/** The last thing someone has read. */
 export interface ReadUpTo {
   eventId: string
-  at: number
+  /** When it was sent, or null until that's known. */
+  at: number | null
 }
 
 /**
@@ -29,11 +31,11 @@ export interface ReadUpTo {
  * What was read last can be something that isn't shown, such as a reaction, so the time decides
  * when it isn't in the list.
  */
-export const firstUnread = (items: readonly TimelineItemView[], read: ReadUpTo): {known: boolean; item?: TimelineItemView} => {
-  const at = items.findIndex(item => item.event_id === read.eventId)
+export const firstUnread = (items: readonly TimelineItemView[], {eventId, at}: ReadUpTo): {known: boolean; item?: TimelineItemView} => {
+  const index = items.findIndex(item => item.event_id === eventId)
   const events = items.filter(item => item.event_id !== null)
-  if (at < 0 && !(events.length && events[0].timestamp <= read.at)) return {known: false}
-  return {known: true, item: (at < 0 ? events.filter(item => item.timestamp > read.at) : items.slice(at + 1)).find(item => !item.is_own && isMessage(item))}
+  if (index < 0 && (at === null || !events.length || events[0].timestamp > at)) return {known: false}
+  return {known: true, item: (index < 0 ? events.filter(item => item.timestamp > at!) : items.slice(index + 1)).find(item => !item.is_own && isMessage(item))}
 }
 
 /** For each of your messages, who has read it but none of your later ones. Leaves out those who
@@ -54,7 +56,7 @@ export const seenBy = (items: readonly TimelineItemView[]): Map<string, string[]
   return seen
 }
 
-export const createReading = (core: ChatCore, history: ReturnType<typeof createHistory>, newestIn: (roomId: string) => Timeline) => {
+export const createReading = (core: ChatCore, timelineOf: (roomId: string) => Timeline) => {
   const {timeline, messages, account} = core.engine.rpc
   let sharing = readSharing()
   const typing = new Map<string, readonly string[]>()
@@ -71,34 +73,30 @@ export const createReading = (core: ChatCore, history: ReturnType<typeof createH
 
   /** What was read here. The server's answer to it takes a while to come back, or longer when offline. */
   const readHere = new Map<string, ReadUpTo>()
-  const lastRead = async (roomId: string): Promise<ReadUpTo | null> => {
-    const [here, there] = [readHere.get(roomId) ?? null, await lastReceipt(roomId)]
-    return here && (!there || here.at > there.at) ? here : there
-  }
-  const lastReceipt = async (roomId: string): Promise<ReadUpTo | null> => {
-    const eventId = (await timeline.unreadDiagnostics({room_id: roomId})).main.receipt_event_id
-    if (!eventId) return null
-    const loaded = newestIn(roomId).items.find(item => item.event_id === eventId)
-    if (loaded) return {eventId, at: loaded.timestamp}
+  const timeOf = async (roomId: string, eventId: string): Promise<number> => {
     const {source} = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
-    return {eventId, at: Number((JSON.parse(source) as {origin_server_ts?: unknown}).origin_server_ts) || 0}
+    return Number((JSON.parse(source) as {origin_server_ts?: unknown}).origin_server_ts) || 0
   }
 
   const api: ChatApi['reading'] = {
-    goToFirstUnread: async roomId => {
-      await newestIn(roomId).opened
-      const read = await lastRead(roomId)
-      if (!read) return null
-      const find = () => firstUnread(history.read(roomId).items.map(([, item]) => item), read)
-      const here = find()
-      if (here.known) return here.item ? history.idOf(roomId, here.item.event_id!) ?? null : null
-      return history.goTo(roomId, read.eventId, () => {
-        const item = find().item
-        return item && history.idOf(roomId, item.event_id!)
-      })
+    firstUnread: async roomId => {
+      const room = timelineOf(roomId)
+      await room.opened
+      const receipt = (await timeline.unreadDiagnostics({room_id: roomId})).main.receipt_event_id
+      const here = readHere.get(roomId)
+      const eventId = receipt ?? here?.eventId
+      if (!eventId) return null
+      const read: ReadUpTo = {eventId, at: room.items.find(item => item.event_id === eventId)?.timestamp ?? null}
+      // Not waited for: the messages may show it sooner.
+      if (read.at === null) timeOf(roomId, eventId).then(at => { read.at = at }, () => {})
+      const latest = () => (here?.at && read.at !== null && here.at > read.at ? here : read)
+      if (await loadBackTo(room, () => firstUnread(room.items, latest()).known)) return firstUnread(room.items, latest()).item?.event_id ?? null
+      // Reading began before anything there is now, so all of it is unread. Without knowing that, guessing would mark it read.
+      if (room.reachedStart && latest().at !== null) return room.items.find(item => !item.is_own && isMessage(item))?.event_id ?? null
+      throw new Error('What was read last is too far back.')
     },
     markRead: async (roomId, upTo?: Message) => {
-      const item = upTo ? core.item(upTo) : newestIn(roomId).items.findLast(({event_id}) => event_id !== null)
+      const item = upTo ? core.item(upTo) : timelineOf(roomId).items.findLast(({event_id}) => event_id !== null)
       if (item?.event_id) readHere.set(roomId, {eventId: item.event_id, at: item.timestamp})
       await told
       await timeline.markRead({room_id: roomId, event_id: upTo && eventIdOf(upTo), fully_read: true})

@@ -62,9 +62,11 @@ An action can put the text box in a mode (`ComposerMode`), such as editing: it b
 
 ## Reading a conversation
 
-`chat.messages` returns the newest messages, or a part further back joined with them once the two meet (`src/chat/history.ts`). `useJump` goes to any message, given the server's id, from anywhere in the app. A room opens at the first message after your own read receipt.
+`chat.messages` returns one list, from wherever loading has got to up to the newest message. `useJump` goes to any message, given the server's id, from anywhere in the app: `history.loadBackTo` loads older pages until it's there. The engine can also show only the messages around one, but leaves out those in threads, so achat doesn't use that. Going back thousands of messages takes a while, and it gives up after 5,000.
 
-The engine reads each room's whole history in the background, for its search index, and an open room gets all of it. Every message is a real row, so a very long room may get slow. Not measured.
+A room opens at the first message after your own read receipt. Nothing counts as read unless the view got where it should: after giving up on a slow server, or on finding your place again after a long time offline, only once you do something there.
+
+The engine reads each room's whole history in the background, for its search index, and an open room gets all of it. Every message is a real row, so a very long room may get slow. Not measured on a phone.
 
 ## Notifications
 

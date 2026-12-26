@@ -33,8 +33,8 @@ const isInThread = ({thread_root, event_id}: TimelineItemView) => !!thread_root 
 /** Anyone can take any name, so where two people could be mixed up, the id tells them apart. */
 export const nameOf = (id: string, name: string | null, ambiguous: boolean) => (!name ? id : ambiguous ? `${name} (${id})` : name)
 
-/** What a message has only next to others: its name in the list, what it answers, who has seen it. */
-export type FromOthers = Pick<Message, 'id' | 'replyTo' | 'seenBy'>
+/** What a message has only next to others: what it answers, and who has seen it. */
+export type FromOthers = Pick<Message, 'replyTo' | 'seenBy'>
 export type OwnMessage = Omit<Message, keyof FromOthers>
 
 export const isMessage = (item: TimelineItemView) => item.sender !== null && describe(item) !== null
@@ -45,7 +45,7 @@ export const toMessage = (item: TimelineItemView, roomId: string, me: string): O
   const {caption, edited} = item.content as {caption?: string | null; edited?: boolean}
   if (!described || !item.sender) return null
   return {
-    ...described, caption: caption ?? null, edited: !!edited, eventId: item.event_id, roomId,
+    ...described, caption: caption ?? null, edited: !!edited, id: item.id, eventId: item.event_id, roomId,
     senderId: item.sender,
     senderName: nameOf(item.sender, item.sender_name, item.sender_name_ambiguous),
     mine: item.is_own,

@@ -45,7 +45,7 @@ export interface Sharing {
 
 /** The message a reply answers. */
 export interface Quote {
-  /** The server's id for it, for `history.showAround`. */
+  /** The server's id for it, for `history.loadBackTo`. */
   id: string
   senderName: string | null
   text: string
@@ -122,24 +122,22 @@ export interface ChatApi {
   sendFile(roomId: string, file: File): Promise<void>
   join(roomId: string): Promise<void>
   media(message: Message): Promise<Blob>
-  /** Which part of a conversation `messages` returns: the newest, or a part further back (src/chat/history.ts). */
+  /** `messages` returns what's loaded, up to the newest. This loads more (src/chat/history.ts). */
   history: {
-    /** Whether there may be messages before the ones shown. Can turn true again: after a gap in
-     *  syncing, the room restarts from its newest messages. */
+    /** Whether there may be messages before the ones loaded. Can turn true again: after a gap in
+     *  syncing, the room starts over with its newest messages. */
     hasOlder(roomId: string): boolean
     /** Loads one page, which may contain nothing visible. */
     loadOlder(roomId: string): Promise<void>
-    /** Whether messages are missing between the ones shown and the newest. */
-    hasNewer(roomId: string): boolean
-    loadNewer(roomId: string): Promise<void>
-    /** Goes to the part around a message, given the server's id, and answers with the message's own id. */
-    showAround(roomId: string, eventId: string): Promise<string>
-    showNewest(roomId: string): void
+    /** Loads back to a message, given the server's id, and answers with the message's own id.
+     *  Rejects when it was deleted, isn't there, or is thousands of messages back. */
+    loadBackTo(roomId: string, eventId: string): Promise<string>
   }
   /** src/chat/reading.ts */
   reading: {
-    /** Shows the part of the room with the first message you haven't read, and answers with its id. Null when there's none. */
-    goToFirstUnread(roomId: string): Promise<string | null>
+    /** Loads back to the first message you haven't read, and answers with the server's id. Null when there's
+     *  none. Rejects when that can't be told, which isn't the same. */
+    firstUnread(roomId: string): Promise<string | null>
     /** Up to a message, or everything. Clears the unread count. */
     markRead(roomId: string, upTo?: Message): Promise<void>
     /** User ids of others who are writing. */

@@ -28,6 +28,8 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
     'm.relates_to': {rel_type: 'm.thread', event_id: originalId, is_falling_back: true, 'm.in_reply_to': {event_id: originalId}}})
   for (let sent = 0; sent < 120; sent += 10)
     await Promise.all(Array.from({length: 10}, (_, i) => plainText(bob, longRoom, `filler ${sent + i}`)))
+  const {event_id: regrettedId} = await (await plainText(bob, longRoom, 'something regretted')).json()
+  await bob.sendEvent(longRoom, 'm.room.message', {msgtype: 'm.text', body: 'about that', 'm.relates_to': {'m.in_reply_to': {event_id: regrettedId}}})
   await bob.sendEvent(longRoom, 'm.room.message', {msgtype: 'm.text', body: 'a late answer', 'm.relates_to': {'m.in_reply_to': {event_id: originalId}}})
 
   // The engine reads all of a room's history in the background, for search, and an open room gets it too.
@@ -96,30 +98,32 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await quote.waitFor()
   assert.equal(await row('the original question').count(), 0, 'it must not be loaded yet for this to mean anything')
   await quote.click()
+  letHistoryThrough()
   await row('the original question').waitFor()
   await until('the original to be on screen', () => row('the original question').evaluate(element => {
     const {top, bottom} = element.getBoundingClientRect()
     return top >= 0 && bottom <= innerHeight
   }))
+  assert.equal(await row('said early in the thread').count(), 1, 'messages in threads must not be missing around it')
   await shot('original')
-  letHistoryThrough()
   step('tapping a quote goes to the original, also when it wasn’t loaded')
 
-  const timeline = page.locator('.timeline')
-  await until('everything after it to load', async () => {
-    await timeline.evaluate(element => { element.scrollTop = element.scrollHeight })
-    return row('a late answer').isVisible()
-  })
   const texts = await page.locator('.message .text').allInnerTexts()
   const fillers = Array.from({length: 120}, (_, i) => `filler ${i}`)
   assert.deepEqual(texts.filter(text => text.startsWith('filler')).sort(), fillers.sort(), 'each message once, none missing')
-  step('reading on from there reaches the newest message, with nothing missing or twice')
+  step('nothing between there and the newest message is missing, or there twice')
 
   await quote.click()
   await until('the original again', () => row('the original question').isVisible())
   await page.getByRole('button', {name: 'Go to the newest message'}).click()
   await until('the newest message', () => row('a late answer').isVisible())
   await until('the button to go', async () => (await page.getByRole('button', {name: 'Go to the newest message'}).count()) === 0)
+  const about = row('about that').locator('.quote', {hasText: 'something regretted'})
+  await about.waitFor()
+  await bob.redactEvent(longRoom, regrettedId)
+  await row('about that').locator('.quote', {hasText: 'isn’t available'}).waitFor()
+  step('a quote goes with the message it quotes')
+
   await quote.click()
   await until('the original once more', () => row('the original question').isVisible())
   await box.fill('sent from way back')

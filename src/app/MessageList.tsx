@@ -25,7 +25,7 @@ const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup:
   const swiped = actions.findLast(action => action.swipeIcon)
   const swipe = useSwipe(swiped ? () => void swiped.run(message, {chat, compose: mode => composers.start(message.roomId, mode)}) : null)
   return (
-    <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}`} data-id={message.id} data-status={message.status} data-swipe-icon={swiped?.swipeIcon} {...swipe}>
+    <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}`} data-id={message.id} data-event={message.eventId ?? undefined} data-status={message.status} data-swipe-icon={swiped?.swipeIcon} {...swipe}>
       {startsGroup && !message.mine && <span className="sender">{message.senderName}</span>}
       <div className="bubble" data-menu={hasMenu || undefined} {...hold}>
         <Extras message={message} place="top" />
@@ -51,13 +51,14 @@ const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup:
 const GROUP_GAP_MS = 5 * 60_000
 const dayOf = (message: Message) => new Date(message.sentAt).toDateString()
 
-/** Rows for messages, with a heading for each day, and a line above the first unread one. Goes inside a list. */
+/** Rows for messages, with a heading for each day, and a line above `unreadFrom`, the server's
+ *  id of the first unread one. Goes inside a list. */
 export const MessageList = ({messages, unreadFrom = null}: {messages: readonly Message[]; unreadFrom?: string | null}) =>
   // Flat, so each row keeps its own key: nested arrays are keyed by position, and older
   // messages arriving would rebuild every row.
   messages.flatMap((message, i) => {
     const previous = messages[i - 1]
-    const unread = message.id === unreadFrom
+    const unread = unreadFrom !== null && message.eventId === unreadFrom
     const newDay = !previous || dayOf(previous) !== dayOf(message)
     return [
       newDay && <li key={`day-${message.id}`} className="day">{formatDay(message.sentAt)}</li>,

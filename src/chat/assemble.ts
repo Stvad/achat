@@ -10,9 +10,9 @@ export const createAssembler = () => {
     const next: typeof known = new Map()
     const messages = parts.map(({own, others: fromOthers}) => {
       const others = JSON.stringify(fromOthers)
-      const before = known.get(fromOthers.id)
+      const before = known.get(own.id)
       const entry = before?.own === own && before.others === others ? before : {own, others, message: {...own, ...fromOthers}}
-      next.set(fromOthers.id, entry)
+      next.set(own.id, entry)
       return entry.message
     })
     known = next

@@ -100,7 +100,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       open.set(roomId, known)
       return known
     }
-    const room = openTimeline(engine, roomId, {kind: 'live'}, () => changed(roomId))
+    const room = openTimeline(engine, roomId, () => changed(roomId))
     open.set(roomId, room)
     // Not kept after a failure, so the next look at the room tries again.
     room.opened.catch(() => open.get(roomId) === room && open.delete(roomId))
@@ -114,11 +114,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     return room
   }
 
-  const history = createHistory({engine, changed}, openRoom)
   const core: ChatCore = {
     engine, changed, ...session,
-    item: ({roomId, id}) => history.read(roomId).items.find(([known]) => known === id)?.[1] ?? null,
-    subscription: ({roomId, id}) => history.subscriptionOf(roomId, id),
+    item: ({roomId, id}) => openRoom(roomId).items.find(item => item.id === id) ?? null,
   }
   const readers = new Map<string, {own: (item: TimelineItemView) => OwnMessage | null; assemble: ReturnType<typeof createAssembler>}>()
   const readerOf = (roomId: string) => {
@@ -129,11 +127,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   // Null means the engine doesn't know yet.
   const isEncrypted = (roomId: string) => rooms.find(({room_id}) => room_id === roomId)?.encrypted !== false
   const replies = createReplies(core, {
-    isLoaded: (roomId, eventId) => history.idOf(roomId, eventId) !== undefined,
+    isLoaded: (roomId, eventId) => openRoom(roomId).items.some(item => item.event_id === eventId),
     read: (roomId, item) => readerOf(roomId).own(item),
     isEncrypted,
   })
-  const reading = createReading(core, history, openRoom)
+  const reading = createReading(core, openRoom)
 
   return {
     subscribe: listener => {
@@ -149,17 +147,16 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return room ? summary(room) : null
     },
     messages: roomId => {
-      openRoom(roomId)
+      const {items} = openRoom(roomId)
       const encrypted = isEncrypted(roomId)
       const before = shown.get(roomId)
       if (before?.encrypted === encrypted) return before.messages
       const {own, assemble} = readerOf(roomId)
-      const {items} = history.read(roomId)
-      const loaded = new Map(items.map(([, item]) => [item.event_id, item]))
-      const seen = seenBy(items.map(([, item]) => item))
-      const messages = assemble(items.flatMap(([id, item]) => {
+      const loaded = new Map(items.map(item => [item.event_id, item]))
+      const seen = seenBy(items)
+      const messages = assemble(items.flatMap(item => {
         const message = own(item)
-        return message ? {own: message, others: {id, replyTo: replies.quoteIn(roomId, item, loaded), seenBy: seen.get(item.event_id ?? '') ?? []}} : []
+        return message ? {own: message, others: {replyTo: replies.quoteIn(roomId, item, loaded), seenBy: seen.get(item.event_id ?? '') ?? []}} : []
       }))
       shown.set(roomId, {encrypted, messages})
       return messages
@@ -169,8 +166,6 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       // The engine works out the thread and whom to notify by itself only for messages it has kept.
       const answer = replyTo ? {in_reply_to: eventIdOf(replyTo), thread_root: replyTo.inThread ? core.item(replyTo)?.thread_root : null} : {}
       const {mentions, ...outgoing} = toOutgoing(text)
-      // Where it will appear.
-      history.api.showNewest(roomId)
       await rpc.messages.send({room_id: roomId, ...outgoing, ...answer, mentions: replyTo && !replyTo.mine ? [...new Set([...mentions, replyTo.senderId])] : mentions})
     },
     sendFile: async (roomId, file) => {
@@ -185,7 +180,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       if (typeof source !== 'string') throw new Error('This message has no file.')
       return new Blob([await engine.media(source)], {type: safeMimeType(mime)})
     },
-    history: history.api,
+    history: createHistory(openRoom),
     reading: reading.api,
     replies: replies.api,
     outbox: createOutbox(core),
