@@ -1,7 +1,8 @@
 import fc from 'fast-check'
-import {expect} from 'vitest'
-import {fuzz, share} from '@/fuzz.testing'
-import {hasLocation, withoutLocation} from './location'
+import {expect, vi} from 'vitest'
+import {createAnswers, fuzz, mostly, share} from '@/fuzz.testing'
+import type {ChatCore} from './core'
+import {createLocation, hasLocation, withoutLocation} from './location'
 import {heic, jpeg} from './photos.testing'
 
 // Whatever is in a file, taking out the place never fails, never changes the length, and never writes
@@ -197,3 +198,90 @@ fuzz('leaves no place in broken EXIF, and never changes the picture after it', 3
     if (!hiddenBehind) expect(after.slice(-picture.length)).toEqual(picture)
     expect(mayTellPlace(after.subarray(10 + marks.length, 10 + marks.length + exif.length))).toBe(false)
   }))
+
+// The choice about it, which goes to the server and comes back later, and which other devices change too.
+
+type Step = {kind: 'choose' | 'elsewhere'; keep: boolean} | {kind: 'send' | 'sync' | 'minute'} | {kind: 'save' | 'read'; ok: boolean}
+const step: fc.Arbitrary<Step> = fc.oneof(
+  {weight: 3, arbitrary: fc.record({kind: fc.constant('choose' as const), keep: fc.boolean()})},
+  {weight: 1, arbitrary: fc.record({kind: fc.constant('elsewhere' as const), keep: fc.boolean()})},
+  {weight: 4, arbitrary: fc.record({kind: fc.constant('send' as const)})},
+  {weight: 4, arbitrary: fc.record({kind: fc.constant('sync' as const)})},
+  {weight: 1, arbitrary: fc.record({kind: fc.constant('minute' as const)})},
+  {weight: 4, arbitrary: fc.record({kind: fc.constantFrom('save' as const), ok: mostly})},
+  {weight: 4, arbitrary: fc.record({kind: fc.constantFrom('read' as const), ok: mostly})},
+)
+
+fuzz('sends a place only if the newest choice says so', 300, fc.asyncProperty(fc.array(step, {maxLength: 40}), async steps => {
+  vi.useFakeTimers()
+  const settle = () => vi.advanceTimersByTimeAsync(0)
+  const [saves, reads] = [createAnswers(), createAnswers()]
+  /** What the server got, one after the other. The engine knows the first `synced` of them. */
+  const server = [{keep: false, isOurs: false}]
+  let synced = 1
+  const known = () => server[synced - 1]
+  let [choices, savedChoices] = [0, 0]
+  const isSaved = () => choices === savedChoices
+  const {isKept, keep} = createLocation({engine: {rpc: {room_state: {
+    accountData: () => reads.later(() => {
+      if (known().keep && isSaved()) isBack = true
+      return {keep: known().keep}
+    }),
+    setAccountData: ({content}: {content: {keep: boolean}}) => {
+      const until = choices // only the newest is ever sent
+      return saves.later(() => {
+        server.push({...content, isOurs: true})
+        savedChoices = until
+      })
+    },
+  }}}} as unknown as ChatCore)
+  /** The newest choice here, and whether a yes of it still counts although the engine says no. */
+  let [choice, counts] = [null as boolean | null, false]
+  /** achat learnt that the engine has a yes since that was saved, so a no after it is a later one. */
+  let isBack = false
+  const wrong: string[] = []
+  const send = async () => {
+    const kept = await isKept('!a')
+    const {keep: said, isOurs} = known()
+    /** Another device said yes, after everything that was said here. */
+    const isAllowedElsewhere = said && !isOurs && isSaved() && !server.slice(synced).some(one => one.isOurs)
+    if (kept && !isAllowedElsewhere && !(choice && (said || counts))) wrong.push(`kept, although the choice here was ${choice} and the engine knows ${said}`)
+    if (isBack) counts = false
+    return kept
+  }
+  const minute = async () => {
+    synced = server.length
+    if (isSaved()) counts = false
+    await vi.advanceTimersByTimeAsync(60_000)
+  }
+  try {
+    for (const now of steps) {
+      if (now.kind === 'choose') {
+        choice = counts = now.keep
+        choices++
+        isBack = false
+        keep('!a', now.keep).catch(() => {})
+      } else if (now.kind === 'elsewhere') server.push({keep: now.keep, isOurs: false})
+      else if (now.kind === 'send') void send()
+      else if (now.kind === 'sync') synced = Math.min(synced + 1, server.length)
+      else if (now.kind === 'save') saves.answer(0, now.ok)
+      else if (now.kind === 'read') reads.answer(0, now.ok)
+      else await minute()
+      await settle()
+    }
+    // With everything working again, both ends agree. Asking is what saves a choice that couldn't be saved.
+    let kept: boolean | null = null
+    for (let i = 0; i < 2; i++) {
+      void send().then(answer => { kept = answer })
+      await settle()
+      await reads.answerAll(settle)
+      await saves.answerAll(settle)
+      await minute()
+    }
+    expect(wrong).toEqual([])
+    const {keep: said, isOurs} = server.at(-1)!
+    if (isOurs || !said) expect([choice ?? false, kept]).toEqual(isOurs ? [said, said] : [expect.anything(), false])
+  } finally {
+    vi.useRealTimers()
+  }
+}))

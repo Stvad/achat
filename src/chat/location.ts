@@ -189,17 +189,22 @@ export const createLocation = ({engine}: ChatCore): Location => {
   /** Choices the server doesn't have yet, or hasn't sent back. */
   const chosen = new Map<string, Choice>()
   let saving: Promise<unknown> = Promise.resolve()
-  // One after the other, so that the last one stays.
+  // One after the other, so that the last one stays. By its turn there can be a newer one, or it was saved
+  // already: again would undo what another device said since.
   const save = (roomId: string, choice: Choice) => {
-    const done = saving.then(() => state.setAccountData({room_id: roomId, event_type: SETTING, content: {keep: choice.keep}}))
-      .then(() => { choice.savedAt = Date.now() })
+    const done = saving.then(async () => {
+      if (choice.savedAt !== null || chosen.get(roomId) !== choice) return
+      await state.setAccountData({room_id: roomId, event_type: SETTING, content: {keep: choice.keep}})
+      choice.savedAt = Date.now()
+    })
     saving = done.catch(() => {})
     return done
   }
   return {
     has: async file => !isHeic(file) && hasLocation(file),
     isKept: async roomId => {
-      const setting = await state.accountData({room_id: roomId, event_type: SETTING}).catch(() => null) as {keep?: unknown} | null
+      /** What this device last heard from the server. Undefined if it couldn't be read. */
+      const setting = await state.accountData({room_id: roomId, event_type: SETTING}).catch(() => undefined) as {keep?: unknown} | null | undefined
       const onServer = setting?.keep === true
       const choice = chosen.get(roomId)
       if (!choice) return onServer
@@ -207,11 +212,11 @@ export const createLocation = ({engine}: ChatCore): Location => {
         void save(roomId, choice).catch(() => {})
         return choice.keep
       }
-      if (choice.keep !== onServer) {
-        // Not back from the server yet. After a while it's rather that another device said otherwise,
-        // which counts at once if that means leaving places out.
-        if (!choice.keep || Date.now() - choice.savedAt < RETURN_MS) return choice.keep
-      }
+      if (setting === undefined) return false
+      const isNew = Date.now() - choice.savedAt < RETURN_MS
+      // A yes counts until it's back. After a while it's rather that another device said no since.
+      // A no counts for that while even if it seems to be back: a yes from just before it can still arrive.
+      if (choice.keep ? !onServer && isNew : onServer || isNew) return choice.keep
       chosen.delete(roomId)
       return onServer
     },

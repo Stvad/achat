@@ -281,3 +281,36 @@ it('ends with the last of several quick choices', async () => {
   await Promise.all(choices)
   expect(server.content).toEqual({keep: false})
 })
+
+it('leaves the place out after a quick yes and no, whichever of them has come back from the server', async () => {
+  const {location, state} = setUp()
+  state.setAccountData.mockResolvedValue(null) // saved, but not back with a sync yet
+  await location.keep('!a', true)
+  await location.keep('!a', false)
+  expect(await location.isKept('!a')).toBe(false)
+  state.accountData.mockResolvedValue({keep: true})
+  expect(await location.isKept('!a')).toBe(false)
+})
+
+it('still leaves the place out after a moment in which the engine couldn’t say', async () => {
+  const {location, state} = setUp({keep: true})
+  state.setAccountData.mockResolvedValue(null)
+  await location.keep('!a', false)
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+  state.accountData.mockRejectedValueOnce(new Error('closed'))
+  expect([await location.isKept('!a'), await location.isKept('!a')]).toEqual([false, false])
+})
+
+it('doesn’t undo what another device said since by saving a choice twice', async () => {
+  const {location, server, state} = setUp()
+  let answer = () => {}
+  state.setAccountData.mockImplementationOnce(() => new Promise(resolve => (answer = () => resolve(null))))
+  const chosen = location.keep('!a', true)
+  await vi.waitFor(() => expect(state.setAccountData).toHaveBeenCalled())
+  await location.isKept('!a') // asks while it isn't saved yet, so it's saved again if need be
+  server.content = {keep: false}
+  answer()
+  await chosen
+  await new Promise(resolve => setTimeout(resolve))
+  expect(server.content).toEqual({keep: false})
+})
