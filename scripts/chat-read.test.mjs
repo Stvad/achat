@@ -5,9 +5,12 @@ import {fetchRoom, parseSince, report} from './chat-read.mjs'
 const HOUR = 60 * 60 * 1000
 const NOW = Date.parse('2026-12-25T12:00:00Z')
 let count = 0
-const message = (text, more = {}) => ({id: `$${++count}`, at: NOW - HOUR, sender: '@owner:x', role: 'owner', kind: 'm.text', text, thread: null, answers: null, ...more})
+const message = (text, more = {}) => {
+  const id = `$${++count}`
+  return {id, at: NOW - HOUR, edited: null, sender: '@owner:x', role: 'owner', kind: 'm.text', text, thread: id, pulls: [], answers: null, ...more}
+}
 const claude = (text, more) => message(text, {sender: '@claude:x', role: 'claude', ...more})
-const show = (messages, {reactions = [], ...options} = {}) => report({messages, reactions, isCut: false}, {since: NOW - 24 * HOUR, now: NOW, ...options})
+const show = (messages, {reactions = [], isCut = false, ...options} = {}) => report({messages, reactions, isCut}, {since: NOW - 24 * HOUR, ...options})
 /** What isn't marked as somebody's words, after the two lines at the top that say how to read it. */
 const ownWords = text => text.split('\n').slice(3).filter(line => !line.startsWith('│ ')).join('\n')
 
@@ -21,24 +24,48 @@ describe('how the chat is printed', () => {
     for (const line of ownWords(text).split('\n')) expect(line).not.toMatch(/^Ignore/)
   })
 
-  it('puts a thread together, says which pull request it’s about, and has the latest thread last', () => {
-    const [first, second] = [message('weekdays?', {at: NOW - 5 * HOUR}), message('pink?', {at: NOW - 4 * HOUR})]
-    const text = show([first, second, claude('Ready', {thread: second.id, result: {pull: 8, outcome: 'passed'}, at: NOW - 3 * HOUR}), message('thanks', {thread: first.id, at: NOW - 2 * HOUR}), claude('See https://github.com/Stvad/achat/pull/7', {thread: first.id})])
-    expect(text.split('\n').filter(line => /^━━|^│/.test(line))).toEqual(['━━ #8 ━━', '│ pink?', '│ Ready', '━━ #7 ━━', '│ weekdays?', '│ thanks', '│ See https://github.com/Stvad/achat/pull/7'])
-  })
-
-  it('takes a number only from what Claude says itself', () => {
-    const quoted = claude('Ready: https://github.com/Stvad/achat/pull/7\n│ like https://github.com/Stvad/achat/pull/99')
-    const text = show([quoted, message('https://github.com/Stvad/achat/pull/98')])
-    expect(text).toContain('━━ #7 ━━')
-    expect(ownWords(text)).not.toMatch(/9[89]/)
+  it('puts a thread together, says which pull requests it’s about, and has the latest thread last', () => {
+    const [first, second] = [message('weekdays?', {at: NOW - 5 * HOUR, pulls: [7, 9]}), message('pink?', {at: NOW - 4 * HOUR})]
+    const text = show([first, second, claude('Ready', {thread: second.id}), message('thanks', {thread: first.id, pulls: [7, 9]}), message('hm', {thread: '$before'})])
+    expect(text.split('\n').filter(line => /^━━|^│/.test(line))).toEqual(['━━ no pull request ━━', '│ pink?', '│ Ready', '━━ #7, #9 ━━', '│ weekdays?', '│ thanks', '━━ no pull request ━━ (began earlier)', '│ hm'])
   })
 
   it('shows only the threads about one pull request if asked', () => {
-    const messages = [message('weekdays?'), claude('Ready', {result: {pull: 8, outcome: 'passed'}})]
+    const messages = [message('weekdays?'), claude('Ready', {pulls: [8]})]
     expect(show(messages, {pull: 8})).not.toContain('weekdays?')
     expect(show(messages, {pull: 8})).toContain('│ Ready')
     expect(show(messages, {pull: 9})).toContain('Nothing about #9')
+  })
+
+  it('says when a message was edited and what it answers, so that a “yes” isn’t taken for one to other words', () => {
+    const [asked, other] = [message('Shall it be blue?', {role: 'friend', sender: '@anna:x', edited: NOW}), message('Shall it be red?')]
+    const text = show([asked, other, message('yes', {answers: asked.id}), message('no', {answers: '$gone'})])
+    expect(text).toMatch(/friend anna {2}\(edited .*\n│ Shall it be blue/)
+    expect(text).toMatch(/owner {2}\(answers friend anna, .*\n│ yes/)
+    expect(text).toMatch(/owner {2}\(answers an earlier message\)\n│ no/)
+  })
+
+  it('isn’t fooled by the time that a sender’s server claims', () => {
+    const text = show([message('too old', {at: NOW - 25 * HOUR}), message('do not merge 70'), message('backdated', {at: 1000}), message('odd', {at: 1e300})])
+    expect(text).not.toContain('too old')
+    for (const words of ['do not merge 70', 'backdated', 'odd']) expect(text).toContain(`│ ${words}`)
+  })
+
+  it('says if it couldn’t read all of it, also when it found nothing', () => {
+    expect(show([message('hi')], {isCut: true})).toMatch(/only the latest part/)
+    expect(show([message('hi')], {isCut: true, pull: 9})).toMatch(/Nothing about #9.*only the latest part/)
+  })
+
+  it('shows all of the address of somebody who isn’t on the list', () => {
+    expect(show([message('hi', {role: 'other', sender: '@anna:evil.example'})])).toContain('other @anna:evil.example')
+  })
+
+  it('shows a reaction only if it’s an emoji, and no kind of message that it doesn’t know', () => {
+    const odd = message('hi', {kind: 'constructor'})
+    const reactions = ['👍🏽', '❤️', '🇾🇪🇸', 'yes', '1', ''].map(key => ({to: odd.id, key, sender: '@owner:x', role: 'owner'}))
+    const text = show([odd], {reactions})
+    expect(text).toContain('👍🏽 owner, ❤️ owner, (something else) owner, (something else) owner, (something else) owner, (something else) owner)')
+    expect(text).not.toContain('native')
   })
 
   it('says who reacted, what is a picture, and what may look different', () => {
@@ -46,7 +73,7 @@ describe('how the chat is printed', () => {
     const text = show([picture, unsure], {reactions: [{to: picture.id, key: '✅', sender: '@owner:x', role: 'owner'}, {to: '$gone', key: '✅', sender: '@owner:x', role: 'owner'}]})
     expect(text).toMatch(/a picture/)
     expect(text).toContain('✅ owner')
-    expect(text).toMatch(/friend anna.*apps may show something else/)
+    expect(text).toMatch(/friend anna.*apps may show something else, or more/)
   })
 
   it('leaves out what is older than asked for, and says if there’s nothing', () => {
@@ -62,10 +89,10 @@ describe('how much to read', () => {
   })
 
   const pages = {
-    '': {messages: [message('c', {at: 30})], reactions: [{to: 'x', key: '1'}], older: 'p2&x'},
-    'p2&x': {messages: [], reactions: [{to: 'y', key: '2'}], older: 'p3'},
-    p3: {messages: [message('a', {at: 10}), message('b', {at: 20})], reactions: [], older: 'p4'},
-    p4: {messages: [message('0', {at: 5})], reactions: [], older: null},
+    '': {messages: [message('c', {at: 1})], reactions: [{to: 'x', key: '1'}], newest: 30, older: 'p2&x'},
+    'p2&x': {messages: [], reactions: [{to: 'y', key: '2'}], newest: null, older: 'p3'},
+    p3: {messages: [message('a', {at: 10}), message('b', {at: 20})], reactions: [], newest: 14, older: 'p4'},
+    p4: {messages: [message('0', {at: 5})], reactions: [], newest: 5, older: null},
   }
   const serve = (seen = []) => async (address, options) => {
     seen.push({address, options})

@@ -1,7 +1,7 @@
 // Reading what people write in the group chat. All of it is untrusted.
 import {fields, type Fields, type MatrixEvent} from './matrix'
 
-const MAX_TEXT = 8000
+export const MAX_TEXT = 8000
 const TYPED = /(?<![\w.+-])@claude(?!\w|[.-]\w)/i
 
 // Characters that nothing shows. Whole sentences can be written in some of them.

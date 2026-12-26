@@ -10,6 +10,7 @@ export interface MatrixEvent {
   /** As it reads now, after any edits. */
   content: Fields
   sentAt: number
+  editedAt: number | null
 }
 
 export interface Matrix {
@@ -33,7 +34,7 @@ const parseEvent = ({event_id: id, sender, type, origin_server_ts: sentAt, conte
   // The server sends the first version, with the last edit beside it. People see only the latter.
   const edit = fields(fields(fields(unsigned)['m.relations'])['m.replace'])
   const {'m.new_content': edited} = fields(edit.content)
-  return {id, sender, type, sentAt, content: edited ? {...fields(edited), 'm.relates_to': original['m.relates_to']} : original}
+  return {id, sender, type, sentAt, editedAt: edited ? Number(edit.origin_server_ts) || sentAt : null, content: edited ? {...fields(edited), 'm.relates_to': original['m.relates_to']} : original}
 }
 
 export const connectMatrix = (homeserver: string, room: string, token: string): Matrix => {

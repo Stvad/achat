@@ -114,7 +114,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const content = JSON.parse(String(init.body)) as Content
       const {rel_type: relation, event_id: root} = (content['m.relates_to'] ?? {}) as {rel_type?: string; event_id?: string}
       if (relation === 'm.replace') {
-        events.get(root!)!.unsigned = {'m.relations': {'m.replace': {content}}}
+        events.get(root!)!.unsigned = {'m.relations': {'m.replace': {content, origin_server_ts: Date.now()}}}
         return json({event_id: '$edit'})
       }
       if (root && (events.get(root)?.content['m.relates_to'] as {rel_type?: string} | undefined)?.rel_type) return json({errcode: 'M_UNKNOWN', error: 'Cannot start threads from an event with a relation'}, 400)

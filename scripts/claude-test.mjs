@@ -253,7 +253,7 @@ const run = async () => {
   assert.ok(read.messages.some(({kind, role}) => kind === 'm.image' && role === 'claude'))
   assert.ok(texts.some(text => text.includes('newer result')), 'Claude’s own messages must read as they were edited')
   const about = report(read, {since: 0, pull: 7})
-  assert.match(about, /━━ #7 ━━\n.* owner\n│ @Claude show them\n[^]*result for #7[^]*✅ friend friend, ✅ owner/)
+  assert.match(about, /━━ #7 ━━\n.* owner {2}\(answers owner, .*\)\n│ @Claude show them\n[^]*✅ friend friend, ✅ owner/)
   assert.ok(!about.includes('in bold\n│'), 'only the thread that was asked for')
   await assert.rejects(fetchRoom({app: worker.url, key: `${READ_KEY}x`, since: 0}), /doesn’t know/)
   step('who has the key can read the room, as people see it')
