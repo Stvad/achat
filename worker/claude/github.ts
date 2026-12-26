@@ -40,6 +40,9 @@ export interface Changes {
   files: ChangedFile[]
   /** GitHub lists at most 300 files, so a change can touch more than `files` says. */
   complete: boolean
+  /** Whether all of it is on the pull request's page at GitHub. That compares branches, which can leave out
+   *  part of what a merge brings: a branch with an odd history can undo what others did, unseen. */
+  isOnPage: boolean
 }
 export type Merge = 'merged' | 'changed' | 'refused'
 
@@ -74,6 +77,19 @@ const MANY_MINUTES = 15 * 60 * 1000
 
 const list = (value: unknown): Fields[] => (Array.isArray(value) ? value.map(fields) : [])
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
+
+/** Whether `page` has every line of `merged`. It may have more: what's in the main branch by now. */
+const hasAll = (page: Fields[], merged: Fields[]): boolean => merged.every(file => {
+  const shown = page.find(({filename}) => filename === file.filename)
+  const [lines, left] = [linesOf(file), shown && linesOf(shown)]
+  if (!shown || shown.status !== file.status || shown.previous_filename !== file.previous_filename) return false
+  // Without lines, as for a picture, only what it becomes can be compared, and that's all there is to it if it wasn't there, or is gone.
+  if (!lines || !left) return !lines && !left && shown.sha === file.sha && ['added', 'removed'].includes(text(file.status))
+  return lines.every(line => {
+    const at = left.indexOf(line)
+    return at >= 0 && left.splice(at, 1)
+  })
+})
 
 const linesOf = ({patch}: Fields) => (typeof patch === 'string' ? patch.split('\n').filter(line => /^[+-]/.test(line)) : null)
 
@@ -158,7 +174,8 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
         const {sha: preview, parents} = isInMain ? {sha: main, parents: [{sha: main}, {sha}]} : fields(await merged.json().catch(() => null))
         // Any session can push to that branch.
         if (list(parents).map(parent => parent.sha).join() !== [main, sha].join()) throw new Error('Something else got into the preview of a merge')
-        const files = list(fields(await read(`compare/${main}...${text(preview)}`)).files)
+        const [compared, page] = (await Promise.all([text(preview), sha].map(head => read(`compare/${main}...${head}`)))).map(fields)
+        const files = list(compared.files)
         return {
           fingerprint: await sha256(JSON.stringify(files.map(file => [file.filename, file.previous_filename, file.status, linesOf(file) ?? file.sha]))),
           count: files.length,
@@ -168,6 +185,7 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
             return before ? [{path: before, added: 0, removed: 1, isNew: false, lines: []}, change] : [change]
           }),
           complete: files.length < LISTED_FILES,
+          isOnPage: fields(page.merge_base_commit).sha === main || hasAll(list(page.files), files),
         }
       } finally {
         await write('DELETE', `git/refs/heads/${branch}`).catch(() => {}) // `tidy` does it then
