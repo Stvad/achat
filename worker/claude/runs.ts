@@ -32,6 +32,7 @@ export interface Run {
   asked_at: number | null
   active_at: number | null
   said_at: number | null
+  written_at: number | null
   heard_at: number | null
   stop_at: number | null
   ended_at: number | null
@@ -118,12 +119,15 @@ export const connectRuns = (db: Database) => {
     /** The session has all up to `seen`. Returns those that are news. */
     taken: ({id}: Run, seen: number, now: number) => all<FollowUp>(
       'UPDATE claude_follow_ups SET settled_at = ? WHERE run_id = ? AND id <= ? AND settled_at IS NULL RETURNING *', now, id, seen),
-    /** Whether something was written that a pull request opened at `since` may not have in it: its session
-     *  didn't get it, or it came later in the same thread, perhaps as a request of its own. */
-    hasNews: async ({id, thread_id: thread}: Run, since: number) => await first(`
-      SELECT 1 AS found FROM claude_runs r LEFT JOIN claude_follow_ups f ON f.run_id = r.id WHERE r.thread_id = ?1
-      AND (f.created_at > ?3 OR (r.id = ?2 AND f.id IS NOT NULL AND (f.settled_at IS NULL OR f.was_lost)) OR (r.id != ?2 AND r.created_at > ?3))
-    `, thread, id, since) !== null,
+    /** Notes that something was written in the thread, for everything asked for there before. */
+    written: (thread: string, eventId: string, at: number) => run(
+      'UPDATE claude_runs SET written_at = max(coalesce(written_at, 0), ?1) WHERE thread_id = ?2 AND event_id != ?3 AND coalesce(asked_at, created_at) <= ?1', at, thread, eventId),
+    /** Whether something was written that a pull request opened at `since` may not have in it: it came
+     *  later, or never reached the session. */
+    hasNews: async ({id}: Run, since: number) => await first(`
+      SELECT 1 AS found FROM claude_runs WHERE id = ?1
+      AND (written_at > ?2 OR EXISTS (SELECT 1 FROM claude_follow_ups WHERE run_id = ?1 AND (settled_at IS NULL OR was_lost)))
+    `, id, since) !== null,
     /** Follow-ups for sessions that haven't called since `since`. */
     lost: (since: number) => all<FollowUp & {thread_id: string}>(`
       SELECT f.*, r.thread_id FROM claude_follow_ups f JOIN claude_runs r ON r.id = f.run_id

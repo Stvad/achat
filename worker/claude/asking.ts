@@ -101,6 +101,8 @@ export const ask = async (desk: Desk, event: MatrixEvent, request: Request): Pro
   if (!builder.worksFor(role))
     return refuse('Thanks! For now I can only build what achat’s owner asks for. That will change. Until then, ask them to pass it on by replying to your message with @Claude.')
 
+  // First of all, whatever becomes of it: it may be an objection to a change that would go in by itself.
+  await runs.written(thread, event.id, event.sentAt)
   const known = await runs.byEvent(event.id)
   if (known) return void await answer(desk, known)
   if (await runs.hasFollowUp(event.id)) return
@@ -111,12 +113,7 @@ export const ask = async (desk: Desk, event: MatrixEvent, request: Request): Pro
   }
   const running = earlier.findLast(run => isListening(run, now) || (!addressed && mayCallAgain(run, now)))
   if (running && await passOn(desk, running, event, request)) return
-  if (!addressed && !running) {
-    // Nobody is there to read it, but it may be an objection.
-    for (const run of earlier.filter(isPending)) await runs.update(run, {look_because: run.look_because ?? 'something was written in its thread after its session had ended'})
-    return
-  }
-  if (!addressed) return refuse('My session here has just ended. To go on, write “@Claude …”, which starts a new one.')
+  if (!addressed) return running && refuse('My session here has just ended. To go on, write “@Claude …”, which starts a new one.')
 
   // Before claiming, because a failure after that can't be tried again: a session may have started.
   const {texts, isClear, bringsOthersWords, missing} = await read(desk, event, thread, request.refersTo)

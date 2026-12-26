@@ -350,6 +350,26 @@ describe('a change that could merge by itself', () => {
     ['what was written got lost with its session', async () => { await add(OWNER, 'in bold'); pass(30); await world.checkUp(); await world.openPull() }, 'was written'],
     ['its session had ended before the “stop”', async () => { await world.openPull(); await world.session({state: 'leaving'}); pass(1); await add(OWNER, 'stop') }, 'told to stop'],
     ['its session had ended before something else was written', async () => { await world.openPull(); await world.session({state: 'leaving'}); pass(1); await add(OWNER, 'not like that') }, 'was written'],
+    ['a “stop” came before anybody knew of the pull request', async () => {
+      await world.session({state: 'leaving'})
+      await add(OWNER, 'stop')
+      pass(1)
+      await world.openPull()
+    }, 'told to stop'],
+    ['what was written couldn’t be read', async () => { await world.openPull(); pass(1); await world.write(OWNER, 'no!', {...inThread(), format: 'org.matrix.custom.html', formatted_body: '<span data-mx-spoiler>no!</span>'}) }, 'was written'],
+    ['what was asked was over the limit', async () => { await world.openPull(); await world.session({state: 'leaving'}); pass(1); world.env.CLAUDE_SETTINGS = world.env.CLAUDE_SETTINGS.replace('"dailyLimit":3', '"dailyLimit":1'); await add(OWNER, '@Claude undo that') }, 'was written'],
+    ['its session ended while something was on its way', async () => {
+      await world.openPull()
+      pass(1)
+      world.events.set('$slow', {sender: OWNER, type: 'm.room.message', content: {msgtype: 'm.text', body: 'like this'}, origin_server_ts: 0})
+      let looks = 0
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+        if (url.includes('%24slow') && ++looks === 2) await world.session({state: 'leaving'})
+        return world.fakeFetch(url, init)
+      })
+      await add(OWNER, 'not that', {is_falling_back: false, 'm.in_reply_to': {event_id: '$slow'}})
+      expect(world.last().body).toContain('just ended')
+    }, 'was written'],
     ['something newer was asked for in its thread', async () => { await world.openPull(); await world.session({state: 'leaving'}); pass(1); await add(OWNER, '@Claude undo that') }, 'was written'],
   ])('waits when %s', async (_, act, why) => {
     await act()

@@ -31,21 +31,21 @@ export const mayCallAgain = (run: Run, now: number): boolean => isThere(run) && 
 export const isStop = (text: string, addressed: boolean): boolean =>
   (addressed ? text.replace(LINK, '').replace(/@?claude\S*/i, '') : text).replace(/[\s:,.!]+/g, '').toLowerCase() === 'stop'
 
-/** Its change could still go in. */
-export const isPending = (run: Run): boolean => run.state === 'working' && run.pull_number !== null
+/** Its change could still go in, perhaps with a pull request that we haven't heard of yet. */
+export const isPending = (run: Run): boolean => run.state === 'working'
 
 /** Stops what `earlier` requests are still about to do, and so again when it's repeated. Returns what to
  *  say about it, or null if there's nothing to stop. */
 export const stop = async ({runs, now}: Desk, earlier: Run[]): Promise<string | null> => {
   const going = earlier.filter(run => run.state !== 'failed' && run.ended_at === null && now - run.created_at < KEY_LASTS)
-  const pending = earlier.filter(isPending)
-  for (const run of new Set([...going, ...pending])) await runs.askToStop(run, now)
-  if (!going.length && !pending.length) return null
+  const stopped = new Set([...going, ...earlier.filter(run => isPending(run) && run.stop_at === null)])
+  if (!stopped.size) return null
+  for (const run of stopped) await runs.askToStop(run, now)
   return [
     !going.length ? 'The session has ended already.'
       : going.some(run => isRecent(run, now)) ? 'I’ll stop after what I’m doing right now.'
       : 'I’ll stop. I haven’t heard from the session for a while, so if it’s still there, that’s when it next calls.',
-    ...(pending.length ? ['Its pull request waits for a ✅. If you don’t want it, just leave it.'] : []),
+    'If there’s a pull request, it waits for a ✅. If you don’t want it, just leave it.',
   ].join(' ')
 }
 

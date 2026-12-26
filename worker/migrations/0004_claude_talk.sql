@@ -7,6 +7,7 @@ ALTER TABLE claude_runs ADD COLUMN asked_at INTEGER; -- when the message that as
 ALTER TABLE claude_runs ADD COLUMN active_at INTEGER; -- when anything last happened with it
 ALTER TABLE claude_runs ADD COLUMN said_at INTEGER;  -- when words of its session were last posted
 ALTER TABLE claude_runs ADD COLUMN heard_at INTEGER; -- when the session last called
+ALTER TABLE claude_runs ADD COLUMN written_at INTEGER; -- when somebody who may ask last wrote in its thread, by the homeserver's clock
 ALTER TABLE claude_runs ADD COLUMN stop_at INTEGER;  -- somebody told it to stop
 ALTER TABLE claude_runs ADD COLUMN ended_at INTEGER; -- it no longer waits for anything
 CREATE UNIQUE INDEX claude_runs_key ON claude_runs (key_hash);

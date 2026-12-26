@@ -35,7 +35,7 @@ const reasonsToWait = async ({settings, runs, now}: Desk, {id}: Run, pull: Pull,
   const run = (await runs.byId(id))! // as it is now: something may have been written meanwhile
   return [
     ...(settings.people.get(run.asker) !== 'owner' ? ['somebody else than the owner asked for it'] : !settings.ownerSkipsApproval ? ['for now every change does']
-      : await runs.hasNews(run, Date.parse(pull.createdAt)) ? ['something was written in this thread since, or hasn’t reached its session, so it may not be in here'] : []),
+      : run.stop_at === null && await runs.hasNews(run, Date.parse(pull.createdAt)) ? ['something was written in this thread since, or hasn’t reached its session, so it may not be in here'] : []),
     ...(run.stop_at === null ? [] : ['its session was told to stop']),
     ...(run.look_because ? [run.look_because] : await runs.othersWordsAbout(run, now) ? ['another request with somebody else’s words is about, and its session can reach this one’s branch'] : []),
     ...(parts.length ? [`it changes ${parts.join('; ')}`] : []),
