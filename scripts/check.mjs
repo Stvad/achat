@@ -18,10 +18,10 @@ const run = name =>
     })
   })
 
-// These two serve the built app, so they wait for the build and nothing else.
+// These serve the built app, so they wait for the build and nothing else.
 const builtAndDriven = async () => {
   const build = await run('build')
-  return build.ok ? [build, ...(await Promise.all([run('test:browser'), run('test:push')]))] : [build]
+  return build.ok ? [build, ...(await Promise.all([run('test:browser'), run('test:push'), run('test:claude')]))] : [build]
 }
 
 const results = (await Promise.all([run('typecheck'), run('lint'), run('test'), builtAndDriven()])).flat()

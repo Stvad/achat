@@ -1,4 +1,4 @@
-import type {ChatApi} from '@/chat/api'
+import type {ChatApi, Message} from '@/chat/api'
 
 export interface Staged {
   id: number
@@ -23,9 +23,10 @@ export interface Staging {
   remove(roomId: string, id: number): void
   setCaption(roomId: string, caption: string): void
   clear(roomId: string): void
-  /** Sends what's there now, in order, with the caption under the last. What can't be sent stays, and
-   *  so does what was added meanwhile. */
-  send(roomId: string): Promise<void>
+  /** Sends what's there now, in order, with the caption under the last. The first answers `replyTo`,
+   *  and `answered` is called once it's in line. What can't be sent stays, and so does what was added
+   *  meanwhile. */
+  send(roomId: string, replyTo?: Message, answered?: () => void): Promise<void>
 }
 
 const EMPTY: Stage = {items: [], caption: '', sending: false, error: ''}
@@ -65,14 +66,15 @@ export const createStaging = (chat: Pick<ChatApi, 'attachments'>): Staging => {
     remove: (roomId, id) => remove(roomId, [id]),
     setCaption: (roomId, caption) => change(roomId, {caption}),
     clear: roomId => remove(roomId, of(roomId).items.map(({id}) => id)),
-    send: async roomId => {
+    send: async (roomId, replyTo, answered) => {
       const {items, caption, sending} = of(roomId)
       if (sending) return
       change(roomId, {sending: true, error: ''})
       try {
         for (const [i, {id, file}] of items.entries()) {
           const last = i === items.length - 1
-          await chat.attachments.send(roomId, {file, caption: last ? caption.trim() : undefined})
+          await chat.attachments.send(roomId, {file, caption: last ? caption.trim() : undefined, replyTo: i === 0 ? replyTo : undefined})
+          if (i === 0) answered?.()
           if (last) change(roomId, {caption: ''})
           remove(roomId, [id])
         }

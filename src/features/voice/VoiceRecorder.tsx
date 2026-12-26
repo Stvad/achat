@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent} from 'react'
-import {useChat} from '@/app/context'
+import {useAnswering, useChat} from '@/app/context'
 import type {ChatApi} from '@/chat/api'
 import {formatDuration} from '../format'
 import {PlayButton} from './PlayButton'
@@ -57,6 +57,7 @@ export const VoiceRecorder = ({roomId}: {roomId: string}) => {
   const player = usePlayer()
   const recording = useSyncExternalStore(recorder.subscribe, () => recorder.of(roomId))
   const {phase} = recording
+  const {replyTo, answered} = useAnswering(roomId)
   const press = useRef<{finger: number; at: number; x: number} | null>(null)
   const [held, setHeld] = useState<{by: number} | null>(null)
   /** When a finger last did something here, to tell the click it causes from a keyboard's. */
@@ -99,7 +100,7 @@ export const VoiceRecorder = ({roomId}: {roomId: string}) => {
       release()
       if (!wasHeld) return
       if (recorder.of(roomId).phase === 'asking') recorder.discard(roomId, TOO_SOON)
-      else void recorder.send(roomId)
+      else void recorder.send(roomId, replyTo, answered)
     },
     // The phone took the finger away, for example for a call or its own question about the microphone.
     onPointerCancel: (event: PointerEvent) => {
@@ -135,7 +136,7 @@ export const VoiceRecorder = ({roomId}: {roomId: string}) => {
           {phase === 'review' && <Review recorded={recording.recorded} roomId={roomId} />}
           {busy && <span className="recorder-hint">{phase === 'asking' ? 'Waiting for the microphone…' : phase === 'sending' ? 'Sending…' : ''}</span>}
           {!held && phase === 'recording' && <button className="recorder-button" aria-label="Stop and listen" autoFocus={byKeyboard.current} onClick={() => void recorder.finish(roomId)}><Icon name="stop" /></button>}
-          {!held && <button className="recorder-button send" aria-label="Send voice message" autoFocus={byKeyboard.current && phase === 'review'} disabled={busy} onClick={() => void recorder.send(roomId)}><Icon name="send" /></button>}
+          {!held && <button className="recorder-button send" aria-label="Send voice message" autoFocus={byKeyboard.current && phase === 'review'} disabled={busy} onClick={() => void recorder.send(roomId, replyTo, answered)}><Icon name="send" /></button>}
         </div>
       )}
       {(phase === 'none' || held) && (

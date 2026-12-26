@@ -2,10 +2,12 @@ import {decode, isBlurhashValid} from 'blurhash'
 import type {Engine} from '@/engine/engine'
 import type {SendStateView, TimelineItemContentView} from '@/engine/generated/protocol'
 import type {Message} from './api'
-import {eventIdOf, type ChatCore} from './core'
+import type {ChatCore} from './core'
 import {createLocation, withoutLocation, type Location} from './location'
+import {toHtml} from './markdown'
 import {isHeic, measure, showable, UNMEASURED} from './measure'
 import {safeMimeType} from './mimeType'
+import {answerTo} from './replies'
 
 /** What comes with a file, checked: the sender wrote it, so any of it may be missing or untrue. */
 export interface Attachment {
@@ -104,7 +106,7 @@ export const createAttachments = (core: ChatCore): Attachments => {
       }
       const {thumbnail, ...measured} = voice ? {...UNMEASURED, duration_ms: Math.round(voice.durationMs)} : await measure(file)
       await engine.sendAttachment({
-        room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream', caption: caption || null, in_reply_to: replyTo ? eventIdOf(replyTo) : null,
+        room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream', caption: caption || null, formatted_caption: caption ? toHtml(caption) : null, ...answerTo(core, replyTo),
         info: {...measured, voice: !!voice, waveform: voice ? [...voice.waveform] : null, animated: null, audio_metadata: null, gif: false},
       }, file, thumbnail)
     },

@@ -12,6 +12,7 @@ inner loop:
 - one test file: `pnpm vitest run <path>`. Full gate before each commit: `pnpm check`, under a minute. Read its last line (`check: PASS` or `check: FAIL (…)`); a pipe hides the exit code.
 - browser test alone: `pnpm build && node scripts/browser-test.mjs [chromium|webkit] [--shots <dir>]`. It starts its own Matrix server and serves `dist/` with the production headers. Look at the screenshots after changing the interface.
 - push alone: `pnpm build && pnpm test:push`. It runs the Worker and its database locally, with a fake push service and the real service worker.
+- `@Claude` in the group chat alone: `pnpm build && pnpm test:claude`. A real Synapse and the real Worker, with stand-ins for GitHub and Anthropic.
 - `pnpm dev` takes port 5273, or `PORT`, and fails if it's taken. Don't use a server you didn't start.
 - UI checks run in headless Playwright, never in the user's browser. Playwright is pinned to a version; its browsers have to match it.
 
@@ -34,10 +35,11 @@ testing:
 - wait on outcomes, never on time.
 
 git:
-- in the main checkout, commit to the current branch after each change, only your own files. In a worktree, open a ready-for-review pull request.
+- work in a worktree and open a ready-for-review pull request. Only the lead commits in the main checkout.
 - once a changeset is complete and committed, whether or not it has a pull request, run one round of `/areview` over it, fix what it confirms, and only then call it done. A changeset is what one pull request would hold; a small fix that belongs to one doesn't need its own round.
-- never merge a pull request unless told to in the request you're acting on.
-- deploying is publishing: `pnpm deploy` when asked to ship, not after every commit.
+- the owner's approval gates the merge, and everything on `main` goes live. So never merge into `main` or push a feature to it without that approval: open a pull request.
+- one session, the lead, merges and runs `pnpm deploy` right after, from the main checkout. If you weren't told that you're the lead, you aren't.
+- ask the owner again before a deploy that changes the engine or how keys are stored: putting the old version back doesn't undo that.
 
 docs:
 - a decision with real alternatives gets a short file in `docs/decisions/`. Design docs carry a status line; code and tests win when they disagree.

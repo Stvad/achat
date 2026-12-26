@@ -8,9 +8,9 @@ import {defineConfig, type Plugin} from 'vite'
 // @ts-expect-error A script without types.
 import {SPEECH_DIR, SPEECH_PATH} from './scripts/speech-fetch.mjs'
 
-const version = () => {
+const version = (options = '') => {
   try {
-    return execSync('git rev-parse --short HEAD', {stdio: ['ignore', 'pipe', 'ignore']}).toString().trim()
+    return execSync(`git rev-parse ${options} HEAD`, {stdio: ['ignore', 'pipe', 'ignore']}).toString().trim()
   } catch {
     return 'dev'
   }
@@ -37,15 +37,23 @@ const licenses: Plugin = {
   },
 }
 
+/** Tells the deploy job what's live (deploy/deploy.mjs). */
+const versionFile: Plugin = {
+  name: 'version',
+  generateBundle() {
+    this.emitFile({type: 'asset', fileName: 'version.txt', source: version()})
+  },
+}
+
 export default defineConfig({
-  plugins: [react(), speechModel, licenses],
+  plugins: [react(), speechModel, licenses, versionFile],
   resolve: {alias: {'@': fileURLToPath(new URL('./src', import.meta.url))}},
-  define: {__APP_VERSION__: JSON.stringify(version()), __SPEECH_MODEL__: JSON.stringify(`${SPEECH_PATH}/manifest.json`)},
+  define: {__APP_VERSION__: JSON.stringify(version('--short')), __SPEECH_MODEL__: JSON.stringify(`${SPEECH_PATH}/manifest.json`)},
   // The desktop app assigns PORT. An exact port, because vite would otherwise move to the next
   // free one and leave a session reading another worktree's app.
   server: {port: Number(process.env.PORT) || 5273, strictPort: true},
   // Its workers find their files beside them, which bundling for development breaks.
   optimizeDeps: {exclude: ['parakeet.wgsl']},
   build: {target: 'es2023'},
-  test: {environment: 'happy-dom', include: ['{src,worker,scripts}/**/*.test.{ts,tsx,mjs}']},
+  test: {environment: 'happy-dom', include: ['{src,worker,scripts,deploy}/**/*.test.{ts,tsx,mjs}']},
 })

@@ -1,163 +1,11 @@
-import {memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject} from 'react'
-import type {Message} from '@/chat/api'
+import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent} from 'react'
 import {Boundary, Contributions} from './Boundary'
-import {useChat, useChatData, useComposers, useDraft, useFacet} from './context'
-import {formatDay, formatTime} from './dates'
-import {
-  composerActionsFacet, messageActionsFacet, messageExtrasFacet, messageRenderersFacet, panelsFacet, pickActions, pickRenderer, roomActionsFacet,
-  roomBannersFacet,
-  type MessageExtra,
-} from './extensionPoints'
+import {useChat, useChatData, useComposers, useDraft, useFacet, useJump} from './context'
+import {composerActionsFacet, panelsFacet, roomActionsFacet, roomBannersFacet, roomStatusFacet} from './extensionPoints'
 import {Invitation} from './Invitation'
-import {MessageMenu, useHold} from './MessageMenu'
-import {panelHref, roomHref} from './route'
-import {TrustNote} from './TrustNote'
-
-const Extras = ({message, place}: {message: Message; place: MessageExtra['place']}) =>
-  <Contributions items={useFacet(messageExtrasFacet).filter(extra => extra.place === place)} props={{message}} />
-
-const STATUS: Partial<Record<Message['status'], string>> = {sending: 'Sending…', waiting: 'Not sent yet. Trying again…'}
-
-const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup: boolean}) => {
-  const chat = useChat()
-  const renderer = pickRenderer(useFacet(messageRenderersFacet), message)
-  const actions = pickActions(useFacet(messageActionsFacet), message, chat)
-  const [menu, setMenu] = useState(false)
-  const hold = useHold(actions.length > 0 ? () => setMenu(true) : null)
-  return (
-    <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}`} data-status={message.status}>
-      {startsGroup && !message.mine && <span className="sender">{message.senderName}</span>}
-      <div className="bubble" data-menu={actions.length > 0 || undefined} {...hold}>
-        <Extras message={message} place="top" />
-        <Boundary key={renderer?.id} fallback={<p className="text">{message.body}</p>}>
-          {renderer && <renderer.Component message={message} />}
-        </Boundary>
-        <Extras message={message} place="bottom" />
-        {message.trustIssue && <TrustNote issue={message.trustIssue} />}
-        <span className="meta">
-          {message.edited && 'edited · '}
-          {message.status === 'failed'
-            ? <button className="not-sent" onClick={() => setMenu(true)}><b>Not sent</b>{message.notSentBecause && `: ${message.notSentBecause}`} ›</button>
-            : STATUS[message.status] ?? formatTime(message.sentAt)}
-        </span>
-        {actions.length > 0 && <button className="more" aria-label="Message options" onClick={() => setMenu(true)}>⋯</button>}
-      </div>
-      {menu && <MessageMenu message={message} actions={actions} onClose={() => setMenu(false)} />}
-      <Extras message={message} place="below" />
-    </li>
-  )
-})
-
-const GROUP_GAP_MS = 5 * 60_000
-const dayOf = (message: Message) => new Date(message.sentAt).toDateString()
-
-const NEAR_BOTTOM_PX = 80
-const RETRY_MS = 5000
-
-/** Follows new messages at the bottom. Anywhere else, keeps what's being read in place when
- *  messages are added above or below it, or images above finish loading. */
-const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, content: unknown) => {
-  const atBottom = useRef(true)
-  const anchor = useRef<{element: Element; top: number} | null>(null)
-
-  const remember = useCallback(() => {
-    const el = scroller.current!
-    atBottom.current = el.scrollHeight - el.clientHeight - el.scrollTop < NEAR_BOTTOM_PX
-    const edge = el.getBoundingClientRect().top
-    const element = [...el.querySelectorAll('.message')].find(row => row.getBoundingClientRect().bottom > edge)
-    anchor.current = element ? {element, top: element.getBoundingClientRect().top - edge} : null
-  }, [scroller])
-
-  const settle = useCallback(() => {
-    const el = scroller.current
-    if (!el) return // the observer below can still report once while the conversation closes
-    const shift = atBottom.current ? el.scrollHeight - el.clientHeight - el.scrollTop
-      : anchor.current?.element.isConnected ? anchor.current.element.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.current.top : 0
-    // Writing scrollTop stops an iPhone's momentum scrolling, so only when it matters.
-    if (Math.abs(shift) >= 1) el.scrollTop += shift
-  }, [scroller])
-
-  useLayoutEffect(settle, [settle, content])
-  useEffect(() => {
-    const el = scroller.current!
-    const observer = new ResizeObserver(settle) // images load and the keyboard opens later
-    observer.observe(el)
-    observer.observe(el.firstElementChild!)
-    return () => observer.disconnect()
-  }, [scroller, settle])
-
-  return {atBottom, onScroll: remember}
-}
-
-const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) => {
-  const chat = useChat()
-  const messages = useChatData(c => c.messages(roomId), [roomId])
-  const scroller = useRef<HTMLDivElement>(null)
-  const top = useRef<HTMLLIElement>(null)
-  const {atBottom, onScroll} = useSteadyScroll(scroller, messages)
-  const more = useChatData(c => c.hasOlder(roomId), [roomId])
-  const [pages, setPages] = useState(0)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    if (!more || error) return
-    let asked = false
-    const observer = new IntersectionObserver(async ([entry]) => {
-      if (!entry.isIntersecting || asked) return
-      asked = true
-      try {
-        await chat.loadOlder(roomId)
-        setPages(n => n + 1)
-      } catch (e) {
-        setError((e as Error).message)
-      }
-    }, {root: scroller.current, rootMargin: '600px 0px 0px'})
-    observer.observe(top.current!)
-    return () => observer.disconnect()
-    // An observer reports only changes, so each page needs a new one: a page of joins and
-    // leaves adds nothing visible and leaves the marker where it was.
-  }, [chat, roomId, more, error, pages])
-
-  useEffect(() => {
-    if (!error) return
-    const retry = () => setError('')
-    const timer = setTimeout(retry, RETRY_MS)
-    addEventListener('online', retry)
-    return () => {
-      clearTimeout(timer)
-      removeEventListener('online', retry)
-    }
-  }, [error])
-
-  const lastId = messages.at(-1)?.id
-  useEffect(() => {
-    const read = () => !covered && document.visibilityState === 'visible' && atBottom.current && void chat.markRead(roomId).catch(() => {})
-    read()
-    document.addEventListener('visibilitychange', read)
-    return () => document.removeEventListener('visibilitychange', read)
-  }, [chat, roomId, lastId, atBottom, covered])
-
-  return (
-    <div className="timeline" ref={scroller} onScroll={onScroll}>
-      <ol>
-        <li ref={top} className="older">
-          {error ? <button className="chip" onClick={() => setError('')}>Couldn’t load older messages. Retrying…</button> : more ? 'Loading…' : 'Start of the conversation'}
-        </li>
-        {/* Flat, so each row keeps its own key: nested arrays are keyed by position, and older
-            messages arriving would rebuild every row. */}
-        {messages.flatMap((message, i) => {
-          const previous = messages[i - 1]
-          const newDay = !previous || dayOf(previous) !== dayOf(message)
-          return [
-            newDay && <li key={`day-${message.id}`} className="day">{formatDay(message.sentAt)}</li>,
-            <MessageRow key={message.id} message={message}
-              startsGroup={newDay || previous.senderId !== message.senderId || message.sentAt - previous.sentAt > GROUP_GAP_MS} />,
-          ]
-        })}
-      </ol>
-    </div>
-  )
-}
+import {messageIn, panelHref, roomHref} from './route'
+import {Timeline} from './Timeline'
+import {useSuggestions} from './useSuggestions'
 
 const touch = matchMedia('(pointer: coarse)')
 
@@ -165,25 +13,35 @@ const Composer = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const actions = useFacet(composerActionsFacet)
   const composers = useComposers()
-  const {text, mode} = useDraft(roomId)
+  const {text, mode, mentions} = useDraft(roomId)
   const [error, setError] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (mode) box.current?.focus()
   }, [mode])
+  const [cursor, setCursor] = useState(text.length)
+  const [moveTo, setMoveTo] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    if (moveTo === null) return
+    box.current!.setSelectionRange(moveTo, moveTo)
+    setCursor(moveTo)
+    setMoveTo(null)
+  }, [moveTo])
+  const suggestions = useSuggestions(roomId, cursor, setMoveTo)
   const send = () => {
     const body = text.trim()
     if (!body) return
     composers.finish(roomId, {sent: true})
     setError('')
-    const sent = mode ? mode.send({body}) : chat.sendText(roomId, {body})
+    const outgoing = {body, mentions}
+    const sent = mode ? mode.send(outgoing) : chat.sendText(roomId, outgoing)
     sent.catch(() => {
       setError('That didn’t send. Your text is back in the box.')
-      composers.restore(roomId, body, mode)
+      composers.restore(roomId, outgoing, mode)
     })
   }
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.nativeEvent.isComposing) return
+    if (event.nativeEvent.isComposing || suggestions.onKey(event)) return
     if (event.key === 'Escape' && mode) return composers.finish(roomId)
     // On phones Enter makes a new line, as in every other phone chat app.
     if (event.key !== 'Enter' || event.shiftKey || touch.matches) return
@@ -193,9 +51,12 @@ const Composer = ({roomId}: {roomId: string}) => {
   return (
     <footer className="composer">
       {error && <p className="error" role="alert">{error}</p>}
-      {mode && <p className="mode"><span>{mode.label}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
+      {suggestions.list}
+      {mode && <p className="mode" data-replying={mode.replyTo ? true : undefined}><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
       <Contributions items={actions} props={{roomId}} />
-      <textarea ref={box} rows={1} value={text} onChange={e => composers.setText(roomId, e.target.value)} onKeyDown={onKeyDown} placeholder="Message" aria-label="Message" enterKeyHint={touch.matches ? 'enter' : 'send'} />
+      <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown}
+        onChange={e => { composers.setText(roomId, e.target.value); setCursor(e.target.selectionStart) }} onSelect={e => setCursor(e.currentTarget.selectionStart)}
+        placeholder="Message" aria-label="Message" enterKeyHint={touch.matches ? 'enter' : 'send'} />
       <button className="primary" onClick={send} disabled={!text.trim()}>Send</button>
     </footer>
   )
@@ -218,9 +79,15 @@ const PanelView = ({roomId, panel, argument, onBack}: {roomId: string; panel: st
 
 export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: string | null; argument: string | null}) => {
   const roomActions = useFacet(roomActionsFacet)
+  const statuses = useFacet(roomStatusFacet)
   const banners = useFacet(roomBannersFacet)
   const about = useFacet(panelsFacet).findLast(({aboutRoom}) => aboutRoom)
   const room = useChatData(c => c.room(roomId), [roomId])
+  const jump = useJump()
+  const messageAsked = messageIn({panel, argument})
+  useEffect(() => {
+    if (messageAsked) jump(roomId, messageAsked, {replace: true})
+  }, [jump, roomId, messageAsked])
   /** Whether the entry before this one in the history is the room itself. */
   const [cameFromRoom, setCameFromRoom] = useState(!panel)
   useEffect(() => {
@@ -228,6 +95,7 @@ export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: stri
   }, [panel])
   const closePanel = () => (cameFromRoom ? history.back() : location.replace(roomHref(roomId)))
   if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href="#/">All rooms</a></p>
+  if (messageAsked) return null // for a moment: the conversation has to know where to open before it does
   return (
     <>
       <header className="bar">
@@ -237,7 +105,7 @@ export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: stri
         <Contributions items={roomActions} props={{roomId}} />
       </header>
       <div className="room-banners"><Contributions items={banners} props={{roomId}} /></div>
-      {room.invited ? <Invitation room={room} /> : <><Timeline roomId={roomId} covered={!!panel} /><Composer roomId={roomId} /></>}
+      {room.invited ? <Invitation room={room} /> : <><Timeline roomId={roomId} covered={!!panel} /><Contributions items={statuses} props={{roomId}} /><Composer roomId={roomId} /></>}
       {panel && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={closePanel} />}
     </>
   )

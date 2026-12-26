@@ -1,98 +1,33 @@
 import type {Engine} from '@/engine/engine'
-import type {
-  MessageShieldView, RoomListItemView, TimelineItemView,
-} from '@/engine/generated/protocol'
+import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Message, RoomSummary} from './api'
-import {createAttachments, fetchFile, toAttachment} from './attachments'
+import {createAssembler} from './assemble'
+import {createAttachments, fetchFile} from './attachments'
 import {createChanges} from './changes'
 import type {ChatCore} from './core'
 import {applyDiffs} from './diffs'
-import {follow, type Followed} from './follow'
+import {follow} from './follow'
+import {createHistory} from './history'
 import {createJoining} from './joining'
-import {nameOf} from './names'
+import {toOutgoing} from './markdown'
+import {toMessage, type OwnMessage} from './message'
 import {createNotifications} from './notifications'
-import {createOutbox, reasonNotSent} from './outbox'
+import {createOutbox} from './outbox'
 import {createPeople} from './people'
 import {createPictures} from './pictures'
+import {createReactions} from './reactions'
+import {createReading, seenBy} from './reading'
+import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
 import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
 import {createSpaces} from './spaces'
+import {openTimeline, type Timeline} from './timeline'
 
 const NOTIFY_MS = 200
-const PAGE = 40
 /** Rooms kept up to date after leaving them, so going back is instant. */
 const OPEN_ROOMS = 5
 
-const SHIELD_TEXT: Record<MessageShieldView['code'], string> = {
-  authenticity_not_guaranteed: 'Restored from backup, so this device can’t confirm who sent it',
-  unknown_device: 'Sent from an unknown or deleted device',
-  unsigned_device: 'Sent from a device its owner hasn’t verified',
-  unverified_identity: 'You haven’t verified this person',
-  verification_violation: 'The sender’s identity changed since you verified it',
-  mismatched_sender: 'The sender doesn’t match the device that encrypted this',
-  sent_in_clear: 'Not encrypted',
-}
-
-export const toTrustIssue = (shield: MessageShieldView | null): Message['trustIssue'] => {
-  // Nearly everyone is unverified, so saying it on every message would hide what matters.
-  if (!shield || shield.code === 'unverified_identity') return null
-  const text = SHIELD_TEXT[shield.code]
-  // True of all history on a new device, so spelling it out on each message would only be noise.
-  if (shield.code === 'authenticity_not_guaranteed') return {text, level: 'sign'}
-  return {text, level: shield.critical ? 'warning' : 'note'}
-}
-
-/** Null for what isn't a message, such as someone joining, or is gone. */
-const describe = ({row, content}: TimelineItemView): Pick<Message, 'kind' | 'body'> | null => {
-  switch (content.kind) {
-    case 'message': return {kind: `m.${content.msgtype}`, body: content.body}
-    case 'image':
-    case 'video':
-    case 'audio':
-    case 'file': return {kind: `m.${content.kind}`, body: content.filename}
-    case 'sticker': return {kind: 'm.sticker', body: content.body}
-    case 'location': return {kind: 'm.location', body: content.body}
-    case 'gallery': return {kind: 'gallery', body: content.body}
-    case 'unable_to_decrypt': return {kind: 'undecryptable', body: ''}
-    case 'redacted': return null
-    // Saying that something is there beats a gap nobody notices.
-    default: return row === 'message' ? {kind: 'unsupported', body: content.kind} : null
-  }
-}
-
-const statusOf = ({send_state: state}: TimelineItemView): Message['status'] => {
-  if (!state) return 'sent'
-  return state.status === 'failed' && state.recoverable ? 'waiting' : state.status
-}
-
-export const toMessage = (item: TimelineItemView, roomId: string, me: string): Message | null => {
-  const described = describe(item)
-  const {caption, edited} = item.content as {caption?: string | null; edited?: boolean}
-  if (!described || !item.sender) return null
-  return {
-    ...described, caption: caption ?? null, edited: !!edited, id: item.id, eventId: item.event_id, roomId,
-    senderId: item.sender,
-    senderName: nameOf(item.sender, item.sender_name, item.sender_name_ambiguous),
-    mine: item.is_own,
-    sentAt: item.timestamp,
-    reactions: item.reactions.map(({key, senders}) => ({key, count: senders.length, mine: senders.includes(me)})),
-    status: statusOf(item),
-    notSentBecause: reasonNotSent(item),
-    trustIssue: toTrustIssue(item.shield),
-    attachment: toAttachment(item.content, item.send_state),
-    content: item.content,
-  }
-}
-
-interface OpenRoom {
-  items: TimelineItemView[]
-  /** `items` as the chat API has them, until they change. */
-  messages: readonly Message[] | null
-  read: (item: TimelineItemView) => Message | null
-  reachedStart: boolean
-  timeline: Followed
-}
 
 /** The engine replaces an item when it changes, so one that is the same object has the same result. */
 const remembered = <From extends object, To>(convert: (from: From) => To) => {
@@ -108,42 +43,50 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const listeners = new Set<() => void>()
   const endings: (() => void)[] = []
   let version = 0
+  /** What `messages` returned, until something in it changes. */
+  const shown = new Map<string, {encrypted: boolean; messages: readonly Message[]}>()
   let scheduled: ReturnType<typeof setTimeout> | undefined
+  let told: Promise<void> = Promise.resolve()
   let notifiedAt = 0
 
   // One sync brings many events. Collapse them into one render, without delaying a lone one,
   // such as your own message appearing.
-  const changed = () => {
-    scheduled ??= setTimeout(() => {
-      scheduled = undefined
-      notifiedAt = Date.now()
-      version++
-      listeners.forEach(listener => listener())
-    }, Math.max(0, notifiedAt + NOTIFY_MS - Date.now()))
+  const changed = (messagesIn?: string): Promise<void> => {
+    if (messagesIn) shown.delete(messagesIn)
+    if (scheduled === undefined) told = new Promise(resolve => {
+      scheduled = setTimeout(() => {
+        scheduled = undefined
+        notifiedAt = Date.now()
+        version++
+        listeners.forEach(listener => listener())
+        resolve()
+      }, Math.max(0, notifiedAt + NOTIFY_MS - Date.now()))
+    })
+    return told
   }
 
   const rooms: RoomListItemView[] = []
   let shownRooms: readonly RoomSummary[] | null = null
   let ready = false
-  const open = new Map<string, OpenRoom>()
+  const open = new Map<string, Timeline>()
   const summary = remembered(toRoom)
 
   const stopListening = engine.onEvent(event => {
     // With nothing saved and no connection there's nothing to wait for.
     if (event.type !== 'sync_status' || event.state === 'syncing') return
     ready = true
-    changed()
+    void changed()
   })
 
   const roomList = follow(engine, () => rpc.timeline.subscribeRoomList({}), () => {}, event => {
     if (event.type !== 'room_list_diff') return
     applyDiffs(rooms, event.diffs)
     shownRooms = null
-    changed()
+    void changed()
   })
   roomList.started.catch(error => console.error('The room list didn’t load', error))
 
-  const openRoom = (roomId: string): OpenRoom => {
+  const openRoom = (roomId: string): Timeline => {
     const known = open.get(roomId)
     if (known) {
       // Back to the end of the line, so that the room on screen is never the oldest.
@@ -151,35 +94,38 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       open.set(roomId, known)
       return known
     }
-    const timeline = follow(engine, () => rpc.timeline.subscribe({room_id: roomId, hidden_events: false}), ({items}) => {
-      room.items.push(...items)
-      room.messages = null
-      changed()
-    }, event => {
-      if (event.type === 'timeline_diff') {
-        applyDiffs(room.items, event.diffs)
-        room.messages = null
-      // Can turn false again: after a gap, the room restarts from its newest messages.
-      } else if (event.type === 'timeline_pagination') room.reachedStart = event.reached_start
-      else return
-      changed()
-    })
-    const room: OpenRoom = {items: [], messages: null, read: remembered(item => toMessage(item, roomId, session.userId)), reachedStart: false, timeline}
+    const room = openTimeline(engine, roomId, () => changed(roomId))
     open.set(roomId, room)
     // Not kept after a failure, so the next look at the room tries again.
-    timeline.started.catch(() => open.get(roomId) === room && open.delete(roomId))
+    room.opened.catch(() => open.get(roomId) === room && open.delete(roomId))
     const [oldest] = open.keys()
     if (open.size > OPEN_ROOMS) {
-      open.get(oldest)!.timeline.stop()
+      open.get(oldest)!.close()
       open.delete(oldest)
+      readers.delete(oldest)
+      shown.delete(oldest)
     }
     return room
   }
 
   const core: ChatCore = {
     engine, changed, ...session, rooms: () => rooms, onDispose: act => endings.push(act),
-    item: ({roomId, id}) => open.get(roomId)?.items.find(item => item.id === id) ?? null,
+    item: ({roomId, id}) => openRoom(roomId).items.find(item => item.id === id) ?? null,
   }
+  const readers = new Map<string, {own: (item: TimelineItemView) => OwnMessage | null; assemble: ReturnType<typeof createAssembler>}>()
+  const readerOf = (roomId: string) => {
+    const reader = readers.get(roomId) ?? {own: remembered((item: TimelineItemView) => toMessage(item, roomId, session.userId)), assemble: createAssembler()}
+    readers.set(roomId, reader)
+    return reader
+  }
+  // Null means the engine doesn't know yet.
+  const isEncrypted = (roomId: string) => rooms.find(({room_id}) => room_id === roomId)?.encrypted !== false
+  const replies = createReplies(core, {
+    isLoaded: (roomId, eventId) => openRoom(roomId).items.some(item => item.event_id === eventId),
+    read: (roomId, item) => readerOf(roomId).own(item),
+    isEncrypted,
+  })
+  const reading = createReading(core, openRoom, roomId => open.get(roomId))
 
   return {
     subscribe: listener => {
@@ -194,26 +140,31 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return room && isShown(room) ? summary(room) : null
     },
     messages: roomId => {
-      const room = openRoom(roomId)
-      return room.messages ??= room.items.flatMap(item => room.read(item) ?? [])
+      const {items} = openRoom(roomId)
+      const encrypted = isEncrypted(roomId)
+      const before = shown.get(roomId)
+      if (before?.encrypted === encrypted) return before.messages
+      const {own, assemble} = readerOf(roomId)
+      const loaded = new Map(items.map(item => [item.event_id, item]))
+      const seen = seenBy(items)
+      const messages = assemble(items.flatMap(item => {
+        const message = own(item)
+        return message ? {own: message, others: {replyTo: replies.quoteIn(roomId, item, loaded), seenBy: seen.get(item.event_id ?? '') ?? []}} : []
+      }))
+      shown.set(roomId, {encrypted, messages})
+      return messages
     },
-    hasOlder: roomId => !open.get(roomId)?.reachedStart,
-    loadOlder: async roomId => {
-      const room = openRoom(roomId)
-      const subscription = await room.timeline.started
-      const {reached_end} = await rpc.timeline.paginate({subscription, direction: 'backward', count: PAGE})
-      room.reachedStart = reached_end
-      changed()
-    },
-    sendText: async (roomId, {body}) => {
-      await rpc.messages.send({room_id: roomId, body})
-    },
-    markRead: async roomId => {
-      await rpc.timeline.markRead({room_id: roomId})
+    sendText: async (roomId, text) => {
+      const {mentions, ...outgoing} = toOutgoing(text)
+      await rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(core, text.replyTo, mentions)})
     },
     media: message => fetchFile(engine, message),
     attachments: createAttachments(core),
+    history: createHistory(openRoom),
+    reading: reading.api,
+    replies: replies.api,
     outbox: createOutbox(core),
+    reactions: createReactions(core),
     changes: createChanges(core),
     marks: createMarks(core),
     pictures: createPictures(core),
@@ -226,7 +177,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     dispose: () => {
       stopListening()
       roomList.stop()
-      open.forEach(({timeline}) => timeline.stop())
+      reading.stop()
+      open.forEach(timeline => timeline.close())
       clearTimeout(scheduled)
       listeners.clear()
       endings.forEach(act => act())

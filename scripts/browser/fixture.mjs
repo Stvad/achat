@@ -220,6 +220,8 @@ export const pressLong = async (page, element) => {
   await element.dispatchEvent('pointerdown', {pointerType: 'touch', clientX: 5, clientY: 5})
   await page.getByRole('dialog').waitFor()
   await element.dispatchEvent('pointerup', {pointerType: 'touch'})
+  // Browsers may still count it as a tap.
+  await element.dispatchEvent('click')
   return page.getByRole('dialog')
 }
 export const menuOf = (page, text) => pressLong(page, page.locator('.message', {hasText: text}).locator('.bubble'))

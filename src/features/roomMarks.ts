@@ -16,7 +16,7 @@ export const roomMarksFeature = [
   }),
   roomMenuFacet.of({
     id: 'unread', label: room => (hasNews(room) ? 'Mark as read' : 'Mark as unread'), applies: isJoined,
-    run: (room, {chat}) => (hasNews(room) ? chat.markRead(room.id) : chat.marks.unread(room.id)),
+    run: (room, {chat}) => (hasNews(room) ? chat.reading.markRead(room.id) : chat.marks.unread(room.id)),
   }),
   roomMenuFacet.of({
     id: 'favourite', label: room => (room.favourite ? 'Remove from favourites' : 'Add to favourites'), applies: isJoined,

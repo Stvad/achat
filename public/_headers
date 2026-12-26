@@ -9,3 +9,11 @@
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+# The workers that turn voice messages into text are other people's code. A worker follows the policy
+# it's served with, and this one is added to the first, so all they can reach is this address.
+/assets/worker-entry-*
+  Content-Security-Policy: connect-src 'self'
+
+/assets/streaming-decoder.worker-*
+  Content-Security-Policy: connect-src 'self'

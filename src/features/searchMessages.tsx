@@ -1,8 +1,8 @@
 import {useEffect, useMemo, useState} from 'react'
 import {useChat, useChatData} from '@/app/context'
 import {panelsFacet, searchSectionsFacet} from '@/app/extensionPoints'
+import {messageHref} from '@/app/route'
 import type {FoundMessage, SearchReach} from '@/chat/api'
-import {openMessageHref} from './openMessage'
 import {markMatches} from './searchHighlight'
 import './searchMessages.css'
 
@@ -59,7 +59,7 @@ const Found = ({message, inRoom}: {message: FoundMessage; inRoom: boolean}) => {
   const parts = useMemo(() => markMatches(message.body, message.matched), [message])
   return (
     <li>
-      <a href={openMessageHref(message.roomId, message.id)}>
+      <a href={messageHref(message.roomId, message.id)}>
         <span className="from">{inRoom ? message.senderName : `${message.senderName} in ${message.roomName}`}</span>
         <time>{day.format(message.sentAt)}</time>
         <span className="words">{parts.map(({text, matches}, i) => (matches ? <mark key={i}>{text}</mark> : text))}</span>

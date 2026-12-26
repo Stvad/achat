@@ -20,6 +20,8 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await failed.getByText('refused at first').waitFor()
   await send('sent after it')
   await until('the next message to get through', () => got('sent after it') === 1)
+  // It moves below what was sent since. A browser drops a click on something that moves during it.
+  await page.locator('.message').last().getByText('refused at first').waitFor()
   await failed.getByRole('button', {name: 'Not sent'}).click()
   await shot('menu')
   await page.getByRole('button', {name: 'Try again'}).click()

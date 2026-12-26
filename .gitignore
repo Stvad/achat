@@ -7,3 +7,5 @@ dist/
 .dev.vars
 .vapid-private-key
 src/engine/generated*/
+.claude-secrets.json
+.deploy-*.env
