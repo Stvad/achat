@@ -48,12 +48,12 @@ export default tseslint.config(
   {
     files: ['worker/claude/*.ts'],
     ignores: ['**/*.test.ts', '**/*.testing.ts'],
-    rules: only('^(?!\\./[a-z]+$|\\.\\./database$)', 'Claude’s part of the Worker may use only itself and the database.'),
+    rules: only('^(?!\\./[a-z]+$|\\.\\./database$|\\.\\./\\.\\./merge/door$)', 'Claude’s part of the Worker may use only itself and the database.'),
   },
   {
     files: ['merge/*.ts'],
     ignores: ['**/*.test.ts'],
-    rules: only('^(?!\\./[a-z]+$)', 'A ✅ can merge changes to anything else, but not to what decides about merging with a passkey.'),
+    rules: only('^(?!\\./[a-z]+$|\\.\\./worker/database$)', 'A ✅ can merge changes to anything else, but not to what decides about merging with a passkey.'),
   },
   {
     files: ['src/chat/**/*.ts', 'src/engine/**/*.ts'],

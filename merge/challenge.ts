@@ -5,6 +5,8 @@ import {toBase64Url, toBytes, type Bytes} from './bytes'
 export type Action =
   /** Exactly this: a commit, what merging it changes, and what the pull request says about itself. */
   | {do: 'merge'; pull: number; sha: string; changes: string; words: string}
+  /** Shows them. */
+  | {do: 'devices'}
   /** Lets another device add a passkey. */
   | {do: 'invite'}
   | {do: 'remove'; passkey: string}
