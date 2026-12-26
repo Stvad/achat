@@ -234,7 +234,7 @@ const run = async () => {
   await deliver(fromHomeserver.text)
   assert.deepEqual(await nextShown('the message itself'), {title: 'Birthday', body: 'bob: to all of you'})
   await deliver(fromHomeserver.encrypted)
-  assert.deepEqual(await nextShown('one it has no key for'), {title: 'Birthday', body: 'bob: to all of you\nNew message from bob'})
+  assert.deepEqual(await nextShown('one it has no key for'), {title: 'Birthday', body: 'bob: to all of you\n\u2002\u2002New message'})
   await deliver(fromHomeserver.inThread)
   assert.deepEqual(await nextShown('the one in a thread'), {title: 'Thread in Birthday', body: 'New message from bob'})
   await page.goto(url)
