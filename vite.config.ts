@@ -2,7 +2,11 @@
 import {execSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import react from '@vitejs/plugin-react'
-import {defineConfig} from 'vite'
+import {createReadStream, existsSync, readFileSync} from 'node:fs'
+import {basename, join} from 'node:path'
+import {defineConfig, type Plugin} from 'vite'
+// @ts-expect-error A script without types.
+import {SPEECH_DIR, SPEECH_PATH} from './scripts/speech-fetch.mjs'
 
 const version = () => {
   try {
@@ -12,13 +16,36 @@ const version = () => {
   }
 }
 
+/** A deploy puts these files beside the app (scripts/deploy.mjs). They're too large for every build. */
+const speechModel: Plugin = {
+  name: 'speech-model',
+  configureServer: server => {
+    server.middlewares.use(SPEECH_PATH, (request, response, next) => {
+      const file = join(SPEECH_DIR, basename(request.url ?? ''))
+      if (existsSync(file)) createReadStream(file).pipe(response)
+      else next()
+    })
+  },
+}
+
+/** Its licence, and those of what it contains, have to come with it. */
+const licenses: Plugin = {
+  name: 'licenses',
+  generateBundle() {
+    const source = ['LICENSE', 'THIRD_PARTY_LICENSES'].map(name => readFileSync(`node_modules/parakeet.wgsl/${name}`, 'utf8')).join('\n\n')
+    this.emitFile({type: 'asset', fileName: 'licenses/parakeet.wgsl.txt', source})
+  },
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), speechModel, licenses],
   resolve: {alias: {'@': fileURLToPath(new URL('./src', import.meta.url))}},
-  define: {__APP_VERSION__: JSON.stringify(version())},
+  define: {__APP_VERSION__: JSON.stringify(version()), __SPEECH_MODEL__: JSON.stringify(`${SPEECH_PATH}/manifest.json`)},
   // The desktop app assigns PORT. An exact port, because vite would otherwise move to the next
   // free one and leave a session reading another worktree's app.
   server: {port: Number(process.env.PORT) || 5273, strictPort: true},
+  // Its workers find their files beside them, which bundling for development breaks.
+  optimizeDeps: {exclude: ['parakeet.wgsl']},
   build: {target: 'es2023'},
   test: {environment: 'happy-dom', include: ['{src,worker,scripts}/**/*.test.{ts,tsx,mjs}']},
 })

@@ -13,8 +13,8 @@ const ANSWER_MS = 10_000
 const inTime = <T>(work: Promise<T>): Promise<T> =>
   Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('It took too long.')), ANSWER_MS))])
 
-/** What else to forget, kept outside the engine. It gets a chance, but can't hold up the rest. */
-type AlsoForget = () => Promise<void>
+/** What else to forget, kept outside the engine. Each gets a chance, but can't hold up the rest. */
+type AlsoForget = (() => Promise<void>)[]
 
 export const isErasing = (): boolean => localStorage.getItem(ERASING_KEY) !== null
 
@@ -35,7 +35,7 @@ const erase = async (alsoForget: AlsoForget, wanted: () => boolean): Promise<voi
   forgetPendingOAuth()
   // Each on its own, so that none can keep another from being deleted.
   const results = await Promise.allSettled([deleteDatabases(name => name.startsWith(PREFIX) && wanted()), eraseOldVersion(),
-    inTime(alsoForget()).catch(error => console.warn('Not everything else was forgotten', error))])
+    ...alsoForget.map(forget => inTime(forget()).catch(error => console.warn('Not everything else was forgotten', error)))])
   const failure = results.find(result => result.status === 'rejected')
   if (failure) throw failure.reason
   localStorage.removeItem(ERASING_KEY)

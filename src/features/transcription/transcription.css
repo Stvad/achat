@@ -1,0 +1,5 @@
+.transcript { margin: .35rem 0 0; }
+p.transcript { max-width: 32rem; font-size: .95rem; }
+.transcribing { padding: .6rem 1rem; border-top: 1px solid var(--line); font-size: .9rem; }
+.transcribing summary { cursor: pointer; }
+.transcribing > :not(summary) { margin-top: .6rem; }

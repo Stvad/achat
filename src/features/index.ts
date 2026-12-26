@@ -1,4 +1,5 @@
 import type {AppExtension} from '@/facets/facet.js'
+import {captionsFeature} from './captions'
 import {mediaFeature} from './media'
 import {mentionsFeature} from './mentions'
 import {messageActionsFeature} from './messageActions'
@@ -12,6 +13,7 @@ import {roomMarksFeature} from './roomMarks'
 import {spacesFeature} from './spaces'
 import {startChatFeature} from './startChat'
 import {textFeature} from './text'
+import {transcriptionFeature} from './transcription'
 import {unsentFeature} from './unsent'
 import {voiceFeature} from './voice'
 
@@ -19,6 +21,7 @@ import {voiceFeature} from './voice'
  *  same message the later one wins, so the fallback comes first. */
 export const features: AppExtension[] = [
   textFeature,
+  captionsFeature,
   mediaFeature,
   mentionsFeature,
   repliesFeature,
@@ -31,6 +34,7 @@ export const features: AppExtension[] = [
   roomMarksFeature,
   spacesFeature,
   startChatFeature,
+  transcriptionFeature,
   unsentFeature,
   voiceFeature,
 ]
