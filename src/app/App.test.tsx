@@ -7,12 +7,13 @@ import {createDevice} from '@/chat/drafts.testing'
 // Settings, and what Settings shows.
 
 const chat = vi.hoisted(() => ({
-  listeners: new Set<() => void>(), count: 0, rooms: [] as {id: string; name: string; unread: number}[],
+  listeners: new Set<() => void>(), count: 0, settled: true, rooms: [] as {id: string; name: string; unread: number}[],
 }))
 vi.mock('@/chat/engineChat', () => ({
   createEngineChat: () => ({
     subscribe: (listener: () => void) => (chat.listeners.add(listener), () => chat.listeners.delete(listener)),
     version: () => chat.count, ready: () => chat.rooms.length > 0, rooms: () => chat.rooms, dispose: () => {},
+    threads: {settled: () => chat.settled},
     drafts: createDevice().reopen(),
     reading: {sharing: () => ({reading: true, typing: true})},
     notifications: {
@@ -22,7 +23,10 @@ vi.mock('@/chat/engineChat', () => ({
   }),
 }))
 vi.mock('@/engine/engine', () => ({
-  startEngine: () => ({onCrash: () => {}, onEvent: () => {}, stop: async () => {}, rpc: {session: {restore: async () => ({user_id: '@me:x', device_id: 'D1'})}}}),
+  startEngine: () => ({onCrash: () => {}, onEvent: () => {}, stop: async () => {}, rpc: {
+    session: {restore: async () => ({user_id: '@me:x', device_id: 'D1'})},
+    encryption: {status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true})},
+  }}),
 }))
 vi.mock('@/engine/soleTab', () => ({isTabFree: async () => true, claimTab: async () => ({isHeld: async () => true, release: () => {}})}))
 vi.mock('./RoomList', () => ({RoomList: () => null}))
@@ -86,6 +90,7 @@ beforeEach(() => {
   localStorage.clear()
   registered.clear()
   chat.listeners.clear()
+  chat.settled = true
   chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 1}, {id: '!b:x', name: 'Work', unread: 0}]
   ;[subscription, permission, needsTap, names, testReports, shown] = [null, 'granted', false, null, [], []]
   vi.stubGlobal('PushManager', class {})
@@ -208,7 +213,8 @@ describe('without Settings open', () => {
 describe('Settings', () => {
   it('ends with the account and what the app is', async () => {
     await open('#/screen/settings')
-    expect(headings()).toEqual(['Notifications', 'What others see', 'Voice messages as text', 'Notification test', 'Account', 'About'])
+    expect(headings()).toEqual(['Recovery', 'Notifications', 'What others see', 'Voice messages as text', 'Notification test', 'Account', 'About'])
+    expect(section('Recovery')).toContain('Recovery is on.')
     expect(section('Account')).toContain('@me:x')
     expect(page.querySelector('[aria-label=About] a')?.getAttribute('href')).toMatch(/^https:\/\/github\.com\/Stvad\/achat\/tree\/./)
   })
@@ -226,6 +232,6 @@ describe('Settings', () => {
     useBrowser({serviceWorker: undefined})
     Reflect.deleteProperty(navigator, 'serviceWorker')
     await open('#/screen/settings')
-    expect(headings()).toEqual(['What others see', 'Voice messages as text', 'Account', 'About'])
+    expect(headings()).toEqual(['Recovery', 'What others see', 'Voice messages as text', 'Account', 'About'])
   })
 })

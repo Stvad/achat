@@ -1,47 +1,45 @@
-import {useEffect, useState, type FormEvent} from 'react'
+import {useState} from 'react'
 import type {Engine} from '@/engine/engine'
-import {unlockWithRecoveryKey, watchEncryptionStatus, type EncryptionStatus} from '@/engine/recovery'
+import type {Me} from '@/engine/recovery'
+import {isPutOff, putOff} from './recovery/later'
+import {UnlockForm} from './recovery/UnlockForm'
+import {useRecovery, type RecoveryState} from './recovery/useRecovery'
+import {recoveryHref} from './route'
 
-export const RecoveryBanner = ({engine}: {engine: Engine}) => {
-  const [status, setStatus] = useState<EncryptionStatus | null>(null)
+const Unlock = ({engine}: {engine: Engine}) => {
   const [open, setOpen] = useState(false)
-  const [key, setKey] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-
-  useEffect(() => watchEncryptionStatus(engine, setStatus), [engine])
-
-  const unlock = async (event: FormEvent) => {
-    event.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
-      await unlockWithRecoveryKey(engine, key)
-      setKey('')
-      setOpen(false)
-    } catch (e) {
-      setError((e as Error).message)
-    }
-    setBusy(false)
-  }
-
-  if (!status || status === 'ready') return null
-  if (status === 'no-recovery')
-    return <aside className="banner">Your account has no recovery key, so achat can’t read older encrypted messages. Set one up in Element.</aside>
-  if (!open)
-    return (
-      <aside className="banner">
-        <span>Unlock your encrypted history on this device.</span>
-        <button className="chip" onClick={() => setOpen(true)}>Enter recovery key</button>
-      </aside>
-    )
+  if (open) return <UnlockForm engine={engine} className="banner"><a href={recoveryHref}>I can’t find it</a></UnlockForm>
   return (
-    <form className="banner" onSubmit={unlock}>
-      <label>Recovery key or passphrase
-        <input type="password" value={key} onChange={e => setKey(e.target.value)} autoComplete="off" required autoFocus />
-      </label>
-      <button className="primary" disabled={busy}>{busy ? 'Unlocking…' : 'Unlock'}</button>
-      {error && <p className="error" role="alert">{error}</p>}
-    </form>
+    <aside className="banner">
+      <span>Unlock your encrypted history on this device.</span>
+      <button className="chip" onClick={() => setOpen(true)}>Enter recovery key</button>
+    </aside>
+  )
+}
+
+const INVITATION: [text: string, action: string] = ['If you lose this device, you lose your messages. A recovery key brings them back.', 'Set it up']
+const INVITATIONS: Partial<Record<RecoveryState, [text: string, action: string]>> = {
+  new: INVITATION,
+  unfinished: INVITATION,
+  unsaved: ['Your recovery key isn’t saved yet. Without it, losing this device means losing your messages.', 'Save one'],
+  stranded: ['Your encryption keys aren’t on this device, and there’s no recovery key for them.', 'What to do'],
+}
+
+export const RecoveryBanner = ({me}: {me: Me}) => {
+  const state = useRecovery(me)
+  const [, setPutOff] = useState(0)
+  const userId = me.session.user_id
+  if (state === 'locked') return <Unlock engine={me.engine} />
+  const invitation = state && INVITATIONS[state]
+  if (!invitation || isPutOff(userId, state)) return null
+  const later = () => {
+    putOff(userId, state)
+    setPutOff(n => n + 1)
+  }
+  return (
+    <aside className="banner">
+      <span>{invitation[0]}</span>
+      <span className="choices"><button className="chip" onClick={later}>Later</button><a className="chip" href={recoveryHref}>{invitation[1]}</a></span>
+    </aside>
   )
 }

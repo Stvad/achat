@@ -19,9 +19,11 @@ import {AppProvider, useChatData} from './context'
 import {backgroundFacet, noticesFacet} from './extensionPoints'
 import {OldVersionBanner} from './OldVersionBanner'
 import {RecoveryBanner} from './RecoveryBanner'
+import {forgetPutOff} from './recovery/later'
+import {RecoveryScreen} from './recovery/RecoveryScreen'
 import {RoomList} from './RoomList'
 import {RoomView} from './RoomView'
-import {roomListHref, SETTINGS, useRoute} from './route'
+import {goInstead, RECOVERY, roomListHref, SETTINGS, useRoute} from './route'
 import {ScreenView} from './ScreenView'
 import {Settings, SettingsLink} from './Settings'
 import {SignIn, type PasswordSignIn} from './SignIn'
@@ -31,9 +33,10 @@ const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
 
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
-  const {screen, roomId: selected, panel, argument} = useRoute()
+  const {screen, roomId: selected, threadId, panel, argument} = useRoute()
   const updateReady = useUpdateReady()
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
+  const me = useMemo(() => ({engine, session}), [engine, session])
   const runtime = useMemo(() => resolveAppRuntimeSync(features, {overrides: new Map()}), [])
   useEffect(() => {
     const endBackground = startBackground(runtime.read(backgroundFacet), chat)
@@ -43,7 +46,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
     }
   }, [runtime, chat])
   const askToSignOut = async () => {
-    const [keys, unsent] = await Promise.all([losesKeys(engine), hasDrafts()])
+    const [keys, unsent] = await Promise.all([losesKeys(engine, session.user_id), hasDrafts()])
     const warnings = [keys && ' Some keys may exist only here. Without them you can never read those messages again.', unsent && ' What you started writing and haven’t sent is deleted too.']
     if (confirm(`Sign out and delete this device’s messages and keys?${warnings.filter(Boolean).join('')}`)) onSignOut()
   }
@@ -54,15 +57,16 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
           <div className="under-screen" inert={!!screen}>
             <header className="bar"><h1>achat</h1><SettingsLink /></header>
             {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
-            <RecoveryBanner engine={engine} />
+            <RecoveryBanner me={me} />
             <OldVersionBanner engine={engine} userId={session.user_id} />
             <Contributions items={runtime.read(noticesFacet)} props={{}} />
             <Rooms selected={selected} />
           </div>
-          {screen === SETTINGS ? <Settings userId={session.user_id} onSignOut={() => void askToSignOut()} />
+          {screen === SETTINGS ? <Settings me={me} onSignOut={() => void askToSignOut()} />
+            : screen === RECOVERY ? <RecoveryScreen me={me} />
             : screen && <ScreenView key={screen} screen={screen} argument={argument} />}
         </nav>
-        <main>{selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomView roomId={selected} panel={panel} argument={argument} /></Boundary> : <p className="quiet pad">Pick a room.</p>}</main>
+        <main>{selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomView roomId={selected} threadId={threadId} panel={panel} argument={argument} /></Boundary> : <p className="quiet pad">Pick a room.</p>}</main>
       </div>
     </AppProvider>
   )
@@ -86,7 +90,7 @@ const Waiting = ({what}: {what: string}) => {
 }
 
 /** Forgets what features keep outside the engine's databases. */
-const outsideEngine = [forgetDrafts, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetTranscriptions]
+const outsideEngine = [forgetPutOff, forgetDrafts, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetTranscriptions]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 
 type Phase =
@@ -179,7 +183,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       // While the question was open, another tab may have taken over, and may have another login by now.
       if (!(await isMine())) return
       setPhase({kind: 'erasing'})
-      location.replace(roomListHref) // or the next one to sign in would start where this one was
+      goInstead(roomListHref) // or the next one to sign in would start where this one was
       await erase(engine, outsideEngine)
       if (!(await isMine())) return // and must not lose its place to this one
     } catch (e) {

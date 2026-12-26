@@ -1,107 +1,85 @@
-import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent} from 'react'
+import {useEffect, type ReactNode} from 'react'
+import {useRoomBeside} from './beside'
 import {Boundary, Contributions} from './Boundary'
-import {useChat, useChatData, useComposers, useDraft, useFacet, useJump} from './context'
-import {composerActionsFacet, composerModesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, roomStatusFacet} from './extensionPoints'
+import {ThreadProvider, useChat, useChatData, useFacet, useJump} from './context'
+import {Conversation} from './Conversation'
+import {panelsFacet, roomActionsFacet, roomBannersFacet} from './extensionPoints'
 import {Invitation} from './Invitation'
-import {messageIn, panelHref, roomHref, roomListHref} from './route'
-import {Timeline} from './Timeline'
-import {useSuggestions} from './useSuggestions'
+import {arrivedIn, goInstead, messageIn, panelHref, roomListHref, routeBefore, threadHref} from './route'
 
-const touch = matchMedia('(pointer: coarse)')
-
-const Composer = ({roomId}: {roomId: string}) => {
-  const chat = useChat()
-  const actions = useFacet(composerActionsFacet)
-  const modes = useFacet(composerModesFacet)
-  const composers = useComposers()
-  const {text, mode} = useDraft(roomId)
-  const [error, setError] = useState('')
-  const box = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => {
-    if (mode) box.current?.focus()
-  }, [mode])
-  const [cursor, setCursor] = useState(text.length)
-  const [moveTo, setMoveTo] = useState<number | null>(null)
-  useLayoutEffect(() => {
-    if (moveTo === null) return
-    box.current!.setSelectionRange(moveTo, moveTo)
-    setCursor(moveTo)
-    setMoveTo(null)
-  }, [moveTo])
-  const suggestions = useSuggestions(roomId, cursor, setMoveTo)
-  const send = () => {
-    setError('')
-    composers.send(roomId, async (outgoing, about) => (about
-      ? modes.find(({id}) => id === about.id)!.send(outgoing, about.message, chat)
-      : chat.sendText(roomId, outgoing))).catch(() => setError('That didn’t send. Your text is back in the box.'))
-  }
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.nativeEvent.isComposing || suggestions.onKey(event)) return
-    if (event.key === 'Escape' && mode) return composers.finish(roomId)
-    // On phones Enter makes a new line, as in every other phone chat app.
-    if (event.key !== 'Enter' || event.shiftKey || touch.matches) return
-    event.preventDefault()
-    send()
-  }
-  return (
-    <footer className="composer">
-      {error && <p className="error" role="alert">{error}</p>}
-      {suggestions.list}
-      {mode && <p className="mode" data-replying={mode.replyTo ? true : undefined}><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
-      <Contributions items={actions} props={{roomId}} />
-      <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown}
-        onChange={e => { composers.setText(roomId, e.target.value); setCursor(e.target.selectionStart) }} onSelect={e => setCursor(e.currentTarget.selectionStart)}
-        placeholder="Message" aria-label="Message" enterKeyHint={touch.matches ? 'enter' : 'send'} />
-      <button className="primary" onClick={send} disabled={!text.trim()}>Send</button>
-    </footer>
-  )
-}
+/** A page over the conversation, with a button that goes back. */
+const Over = ({title, className = '', leave = '‹', onBack, children}: {title: string | undefined; className?: string; leave?: string; onBack: () => void; children: ReactNode}) => (
+  <section className={`panel ${className}`} aria-label={title}>
+    <header className="bar">
+      <button className="icon-button back" aria-label="Back to the conversation" onClick={onBack}>{leave}</button>
+      <h2>{title ?? 'Nothing here'}</h2>
+    </header>
+    <Boundary fallback={<p className="error pad">This didn’t work. Go back and try again.</p>}>{children}</Boundary>
+  </section>
+)
 
 const PanelView = ({roomId, panel, argument, onBack}: {roomId: string; panel: string; argument: string | null; onBack: () => void}) => {
   const found = useFacet(panelsFacet).find(({id}) => id === panel)
-  return (
-    <section className="panel" aria-label={found?.title}>
-      <header className="bar">
-        <button className="icon-button back" aria-label="Back to the conversation" onClick={onBack}>‹</button>
-        <h2>{found?.title ?? 'Nothing here'}</h2>
-      </header>
-      <Boundary key={`${panel}/${argument}`} fallback={<p className="error pad">This didn’t work. Go back and try again.</p>}>
-        {found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}
-      </Boundary>
-    </section>
-  )
+  return <Over key={`${panel}/${argument}`} title={found?.title} onBack={onBack}>{found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}</Over>
 }
 
-export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: string | null; argument: string | null}) => {
+/** Goes back from a panel or a thread, or to what's under it if this is where someone came in. */
+const wayBack = (roomId: string, threadId: string | null) => {
+  const leaveTo = (to: string, isBefore: boolean) => (isBefore ? history.back() : goInstead(to))
+  return {
+    fromPanel: () => {
+      const before = routeBefore()
+      leaveTo(threadHref(roomId, threadId), before.roomId === roomId && before.threadId === threadId && before.panel === null)
+    },
+    /** To the room, or to a list of threads. Not to another thread that was open beside it. */
+    fromThread: () => {
+      const before = routeBefore()
+      leaveTo(threadHref(roomId, null), before.roomId === roomId && before.threadId === null)
+    },
+  }
+}
+
+export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; threadId: string | null; panel: string | null; argument: string | null}) => {
+  const chat = useChat()
   const roomActions = useFacet(roomActionsFacet)
-  const statuses = useFacet(roomStatusFacet)
   const banners = useFacet(roomBannersFacet)
   const about = useFacet(panelsFacet).findLast(({aboutRoom}) => aboutRoom)
   const room = useChatData(c => c.room(roomId), [roomId])
   const jump = useJump()
-  const messageAsked = messageIn({panel, argument})
+  const [asked, arrived] = [messageIn({panel, argument}), arrivedIn({panel, argument})]
   useEffect(() => {
-    if (messageAsked) jump(roomId, messageAsked, {replace: true})
-  }, [jump, roomId, messageAsked])
-  /** Whether the entry before this one in the history is the room itself. */
-  const [cameFromRoom, setCameFromRoom] = useState(!panel)
-  useEffect(() => {
-    if (!panel) setCameFromRoom(true)
-  }, [panel])
-  const closePanel = () => (cameFromRoom ? history.back() : location.replace(roomHref(roomId)))
+    if (asked) return void jump(roomId, asked, {replace: true})
+    if (!arrived) return
+    let left = false
+    void chat.threads.of(roomId, arrived).then(thread => left || goInstead(threadHref(roomId, thread)))
+    return () => { left = true }
+  }, [chat, jump, roomId, asked, arrived])
+  const leadsOn = asked !== null || arrived !== null
+  const way = wayBack(roomId, threadId)
+  const beside = useRoomBeside()
+  const isUnder = threadId !== null && !beside
   if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href={roomListHref}>All rooms</a></p>
-  if (messageAsked) return null // for a moment: the conversation has to know where to open before it does
+  const panelView = panel && !leadsOn && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={way.fromPanel} />
   return (
-    <>
-      <header className="bar">
-        <a href={roomListHref} className="icon-button back" aria-label="Back to rooms">‹</a>
-        <h2>{about && !room.invited ? <a href={panelHref(roomId, about.id)}>{room.name}</a> : room.name}</h2>
-        <span className="quiet">{room.encrypted === null ? '' : room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
-        <Contributions items={roomActions} props={{roomId}} />
-      </header>
-      <div className="room-banners"><Contributions items={banners} props={{roomId}} /></div>
-      {room.invited ? <Invitation room={room} /> : <><Timeline roomId={roomId} covered={!!panel} /><Contributions items={statuses} props={{roomId}} /><Composer roomId={roomId} /></>}
-      {panel && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={closePanel} />}
-    </>
+    <div className="room" data-beside={(beside && threadId !== null) || undefined}>
+      <section className="conversation" inert={isUnder}>
+        <header className="bar">
+          <a href={roomListHref} className="icon-button back" aria-label="Back to rooms">‹</a>
+          <h2>{about && !room.invited ? <a href={panelHref(roomId, about.id)}>{room.name}</a> : room.name}</h2>
+          <span className="quiet">{room.encrypted === null ? '' : room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
+          <Contributions items={roomActions} props={{roomId}} />
+        </header>
+        <div className="room-banners"><Contributions items={banners} props={{roomId}} /></div>
+        {/* The conversation has to know where to open before it does. */}
+        {room.invited ? <Invitation room={room} /> : leadsOn ? <div className="timeline-frame"><p className="toast waiting" role="status">Loading messages…</p></div>
+          : <Conversation roomId={roomId} covered={!!panel || isUnder} textBox={!isUnder} />}
+      </section>
+      {threadId === null ? panelView : (
+        <ThreadProvider key={threadId} roomId={roomId} threadId={threadId}>
+          <Over title="Thread" className="thread" leave={beside ? '×' : '‹'} onBack={way.fromThread}><Conversation roomId={roomId} covered={!!panel} /></Over>
+          {panelView}
+        </ThreadProvider>
+      )}
+    </div>
   )
 }

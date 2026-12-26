@@ -14,6 +14,7 @@ const MAX_ID = 255
 export interface MessagePush {
   type: 'message'
   roomId: string
+  eventId: string
   unread: number
 }
 
@@ -24,20 +25,22 @@ const isId = (value: unknown): value is string => typeof value === 'string' && v
 export const notify = async (
   body: Fields, vapid: JsonWebKey, appOrigin: string, fetcher?: typeof fetch,
 ): Promise<{status: number; body: {rejected: string[]}}> => {
-  const {event_id: eventId, room_id: roomId, counts, prio, devices} = fields(body.notification)
+  const {event_id: eventId, room_id: roomId, counts, devices} = fields(body.notification)
   if (!Array.isArray(devices) || devices.length > MAX_DEVICES) return {status: 400, body: {rejected: []}}
   // Without an event it's only a new unread count. iPhones require every push to show a
   // notification, so passing it on would announce a message that doesn't exist.
   if (!isId(eventId) || !isId(roomId)) return {status: 200, body: {rejected: []}}
 
   const {unread} = fields(counts)
-  const message: MessagePush = {type: 'message', roomId, unread: Number.isSafeInteger(unread) ? unread as number : 1}
+  const message: MessagePush = {type: 'message', roomId, eventId, unread: Number.isSafeInteger(unread) ? unread as number : 1}
   const outcomes = await Promise.all(devices.map(async device => {
     const {pushkey, data} = fields(device)
     const {endpoint, auth} = fields(data)
     const target = await parseTarget({endpoint, keys: {p256dh: pushkey, auth}})
     const status = target && await sendPush(target, JSON.stringify(message), {
-      vapid, subject: appOrigin, ttlSeconds: WEEK, urgency: prio === 'low' ? 'normal' : 'high', fetcher,
+      // Not the homeserver's `prio`: Synapse calls an ordinary message in an unencrypted group low,
+      // and a sleeping phone may hold anything below high until it wakes up.
+      vapid, subject: appOrigin, ttlSeconds: WEEK, urgency: 'high', fetcher,
     })
     return {pushkey, status}
   }))

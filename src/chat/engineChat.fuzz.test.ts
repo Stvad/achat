@@ -92,7 +92,7 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
             feed.answer = () => resolve({subscription: feed.subscription, items})
             timelines.set(room_id, feed)
           }),
-          unsubscribe: async () => null,
+          unsubscribe: async () => null, listThreads: async () => ({roots: [], next_batch: null}),
         },
       })
 
@@ -120,7 +120,7 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
         rooms: rooms.source.list.filter(isShown).map(toRoom),
         a: timelines.get('a')!.source.list.flatMap(one => {
           const own = toMessage(one, 'a', ME)
-          return own ? {...own, replyTo: null, seenBy: []} : []
+          return own ? {...own, replyTo: null, thread: null, seenBy: []} : []
         }),
       }
       expect(look()).toEqual(expected)

@@ -2,13 +2,12 @@ import {useEffect, useMemo, useState} from 'react'
 import {useChat, useKept} from '@/app/context'
 import {roomListButtonsFacet, screensFacet} from '@/app/extensionPoints'
 import {Picture} from '@/app/Picture'
-import {messageHref, roomHref, roomListHref, screenHref} from '@/app/route'
+import {goInstead, messageHref, roomHref, roomListHref, screenHref} from '@/app/route'
 import type {Person, RoomAddress, RoomPreview} from '@/chat/api'
 import {PersonSearch} from './PersonSearch'
 import {useAttempt} from './useAttempt'
 import './startChat.css'
 
-const goTo = (href: string) => location.replace(href)
 
 /** Opens the room that `find` gives, in place of this screen, so that the back button returns to the
  *  room list. Unless the person has gone elsewhere by then. */
@@ -17,7 +16,7 @@ const useOpening = () => {
   const open = (find: () => Promise<string>, hrefOf = roomHref) => attempt(async () => {
     const here = location.hash
     const roomId = await find()
-    if (location.hash === here) goTo(hrefOf(roomId))
+    if (location.hash === here) goInstead(hrefOf(roomId))
   })
   return {busy, error, open}
 }
@@ -95,7 +94,7 @@ const Room = ({address}: {address: RoomAddress}) => {
     let gone = false
     chat.joining.look(address).then(found => {
       if (gone) return
-      if (found.access === 'joined') goTo(found.space ? roomListHref : address.messageId ? messageHref(found.id, address.messageId) : roomHref(found.id))
+      if (found.access === 'joined') goInstead(found.space ? roomListHref : address.messageId ? messageHref(found.id, address.messageId) : roomHref(found.id))
       else setRoom(found)
     }, () => !gone && setHidden(true)) // a room may refuse to be looked at and still let you in
     return () => void (gone = true)

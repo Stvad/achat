@@ -16,13 +16,17 @@ const setUp = ({content = null as unknown, state = 'plain', can_seal = true, syn
     Object.assign(server, {content, state: 'sealed'})
     return null
   })
+  const setData = vi.fn(async ({content}: {content: unknown}) => {
+    Object.assign(server, {content, state: 'plain'})
+    return null
+  })
   const {engine, emit} = fakeEngine({
-    account: {sealedData: async () => ({content: server.content, state: server.state, can_seal: server.can_seal}), setSealedData},
+    account: {sealedData: async () => ({content: server.content, state: server.state, can_seal: server.can_seal}), setSealedData, setData},
     session: {syncStatus: async () => ({state: server.sync})},
   })
   const changed = vi.fn(async () => {})
   const reminders = createReminders({engine, changed, onDispose: () => {}} as unknown as ChatCore)
-  return {reminders, server, setSealedData, emit, changed, engine}
+  return {reminders, server, setSealedData, setData, emit, changed, engine}
 }
 const read = (reminders: ReturnType<typeof setUp>['reminders']) => vi.waitFor(() => {
   const list = reminders.list()
@@ -86,6 +90,22 @@ it('shows them once the recovery key is entered', async () => {
   Object.assign(server, {state: 'sealed', can_seal: true, content: saved(1, reminder())})
   emit({type: 'encryption_status', status: {}})
   expect(await read(reminders)).toEqual([reminder()])
+})
+
+it('gives up a list that nobody can read any more, so that there can be new reminders', async () => {
+  const {reminders} = setUp({state: 'locked'})
+  await expect(reminders.set(message(), 1)).rejects.toThrow('recovery key')
+  await reminders.dropUnreadable()
+  await reminders.set(message(), 1)
+  expect(reminders.list()).toHaveLength(1)
+})
+
+it('never gives up a list that it can read, or could with the recovery key', async () => {
+  for (const kept of [{state: 'sealed', content: saved(1, reminder())}, {state: 'locked', can_seal: false}, {}]) {
+    const {reminders, setData} = setUp(kept)
+    await reminders.dropUnreadable()
+    expect(setData).not.toHaveBeenCalled()
+  }
 })
 
 it('doesn’t believe a list that isn’t encrypted, because only the server can have made it', async () => {

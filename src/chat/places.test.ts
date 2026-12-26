@@ -51,10 +51,10 @@ it('names a place by the sender’s words, not by its coordinates', () => {
 it('sends a place, also as an answer in a thread', async () => {
   const sendLocation = vi.fn(async () => null)
   const {engine} = fakeEngine({messages: {sendLocation}})
-  const places = createPlaces({engine, item: () => item('q', {thread_root: '$root'})} as unknown as ChatCore)
+  const places = createPlaces({engine} as unknown as ChatCore)
   const place = {latitude: 1, longitude: 2, accuracy: null}
   await places.send('!r:x', {place})
-  expect(sendLocation).toHaveBeenLastCalledWith({room_id: '!r:x', geo_uri: 'geo:1.00000,2.00000', body: expect.stringContaining('geo:1.00000,2.00000')})
-  await places.send('!r:x', {place, replyTo: {eventId: '$q', inThread: true, mine: false, senderId: '@b:x'} as Message})
+  expect(sendLocation).toHaveBeenLastCalledWith({room_id: '!r:x', thread_root: null, geo_uri: 'geo:1.00000,2.00000', body: expect.stringContaining('geo:1.00000,2.00000')})
+  await places.send('!r:x', {place, replyTo: {eventId: '$q', threadId: '$root', mine: false, senderId: '@b:x'} as Message})
   expect(sendLocation).toHaveBeenLastCalledWith(expect.objectContaining({in_reply_to: '$q', thread_root: '$root'}))
 })
