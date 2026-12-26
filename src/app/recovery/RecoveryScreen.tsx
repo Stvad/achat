@@ -8,6 +8,7 @@ import './recovery.css'
 import {SaveKey} from './SaveKey'
 import {StartOver} from './StartOver'
 import {UnlockForm} from './UnlockForm'
+import {UnlockWays} from './UnlockWays'
 import {useAttempt, useRecovery, type RecoveryState} from './useRecovery'
 
 const Steps = ({me}: {me: Me}) => {
@@ -82,7 +83,8 @@ const Steps = ({me}: {me: Me}) => {
           {problem}
           <UnlockForm engine={me.engine} className="recovery-form" />
           <h3>Can’t find it?</h3>
-          <p>If you’re still signed in on another phone or computer, make a new key there. In achat it’s under “Recovery”.</p>
+          <p>If you’re still signed in on another phone or computer, use that. You can also make a new key there. In achat it’s under “Recovery”.</p>
+          <UnlockWays />
           {startOver}
         </div>
       )
@@ -92,6 +94,7 @@ const Steps = ({me}: {me: Me}) => {
           <h3>Your keys aren’t here</h3>
           {problem}
           <p>Your account has encryption keys, but not on this device, and there’s no recovery key for them. If you’re signed in with another app, such as Element, set up recovery there. Then achat asks for that key. If not, start over with new ones.</p>
+          <UnlockWays />
           {startOver}
         </div>
       )

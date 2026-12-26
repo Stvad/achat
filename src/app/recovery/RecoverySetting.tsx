@@ -1,7 +1,9 @@
+import {useState} from 'react'
 import type {Me} from '@/engine/recovery'
 import {recoveryHref} from '../route'
 import {SettingsSection} from '../SettingsSection'
-import {useRecovery, type RecoveryState} from './useRecovery'
+import {UnlockForm} from './UnlockForm'
+import {useLacksReminderKey, useRecovery, type RecoveryState} from './useRecovery'
 
 const SAYS: Record<RecoveryState, [text: string, action: string]> = {
   ready: ['Recovery is on.', 'Manage'],
@@ -10,6 +12,18 @@ const SAYS: Record<RecoveryState, [text: string, action: string]> = {
   unfinished: ['Recovery is off.', 'Set up'],
   locked: ['This device needs your recovery key.', 'Lost it?'],
   stranded: ['Recovery is off.', 'What to do'],
+}
+
+const ReminderKey = ({me}: {me: Me}) => {
+  const [open, setOpen] = useState(false)
+  if (!useLacksReminderKey(me)) return null
+  if (open) return <UnlockForm engine={me.engine} className="recovery-form" />
+  return (
+    <>
+      <p>For reminders, this device needs your recovery key once.</p>
+      <button className="secondary" onClick={() => setOpen(true)}>Enter recovery key</button>
+    </>
+  )
 }
 
 /** Whether recovery is on, and the way to change that. */
@@ -21,6 +35,7 @@ export const RecoverySetting = ({me}: {me: Me}) => {
     <SettingsSection title="Recovery">
       <p>{text}</p>
       <a className="secondary" href={recoveryHref}>{action}</a>
+      <ReminderKey me={me} />
     </SettingsSection>
   )
 }

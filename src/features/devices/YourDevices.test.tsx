@@ -7,8 +7,8 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {YourDevices} from './YourDevices'
 
 const PAGE = 'https://account.test/'
-const HERE: Device = {id: 'HERE', name: 'achat', lastSeen: 1, current: true, verified: true, signOutPage: null}
-const PHONE: Device = {id: 'PHONE', name: 'Phone', lastSeen: 1, current: false, verified: true, signOutPage: null}
+const HERE: Device = {id: 'HERE', name: 'achat', lastSeen: 1, current: true, verified: true, canVerify: false, signOutPage: null}
+const PHONE: Device = {id: 'PHONE', name: 'Phone', lastSeen: 1, current: false, verified: true, canVerify: false, signOutPage: null}
 let root: Root
 let page: HTMLElement
 let list: () => Promise<DeviceList>
@@ -16,7 +16,7 @@ let changed: () => void
 
 const show = (found: Pick<DeviceList, 'hasKeys' | 'page'>, devices = [HERE, PHONE]) => {
   list = async () => ({...found, devices})
-  const chat = {devices: {list: () => list(), watch: (again: () => void) => { changed = again; return () => {} }}} as unknown as ChatApi
+  const chat = {verification: {current: () => null, stop: () => {}}, subscribe: () => () => {}, version: () => 0, devices: {list: () => list(), watch: (again: () => void) => { changed = again; return () => {} }}} as unknown as ChatApi
   return act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><YourDevices /></AppProvider>))
 }
 const links = () => [...page.querySelectorAll('a')].map(link => link.getAttribute('href'))
