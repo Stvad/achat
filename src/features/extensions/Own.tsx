@@ -178,6 +178,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   /** The same if it's tried again, or there would be two. */
   const [newId] = useState(() => crypto.randomUUID())
   const {name, description} = readClaims(source)
+  const before = own.list().find(({id}) => id === replacing)
   const sameName = own.list().filter(each => each.name === name || each.id === replacing)
   const look = () => attempt(async () => {
     if (!name) throw new Error(NO_NAME)
@@ -192,6 +193,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       <Named name={name!} />
       {description && <Claim title="What its author says">{description}</Claim>}
       <Where rooms={rooms} />
+      {before && <p><b>This takes the place of “<Theirs text={before.name} />”, which you have now,</b> on all of your devices. To keep that one, go back and choose “Another one beside it”.</p>}
       {from && <Claim title="From a message of"><Theirs text={`${from.name.slice(0, MOST_OF_NAME)} (${from.id})`} /></Claim>}
       {from && !from.encrypted && <p className="quiet">That conversation isn’t encrypted, so its server could have changed the code.</p>}
       {from?.trustIssue && <p className={from.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{from.trustIssue.text}. Someone else could have made this, the code included.</p>}
