@@ -3,7 +3,11 @@ import {createReadStream, existsSync, readFileSync, statSync} from 'node:fs'
 import {createServer, request as forward} from 'node:http'
 import {extname, join} from 'node:path'
 import * as sdk from 'matrix-js-sdk'
+import {RustBackupManager} from 'matrix-js-sdk/lib/rust-crypto/backup.js'
 import {freePort} from '../homeserver.mjs'
+
+// Otherwise it waits up to ten seconds, by chance, before it puts a key in the backup.
+RustBackupManager.maxBackupLoopStartDelayMillis = 0
 
 const silent = {trace() {}, debug() {}, info() {}, warn() {}, error() {}, getChild: () => silent}
 /** CI machines are slow, and every scenario loads the whole engine. */
@@ -51,7 +55,7 @@ export const serveApp = async homeserver => {
 // where the test can't reach them.
 export const startGate = async homeserver => {
   const port = await freePort()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, uploadsHeld: null, downloadsHeld: null, stop: () => server.close(),
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, downloadsHeld: null, stop: () => server.close(),
     /** Lets one page of history through, then keeps the next ones until the returned function is called. */
     holdSecondPage: () => {
       gate.pagesAsked = 0
@@ -73,6 +77,7 @@ export const startGate = async homeserver => {
       return response.writeHead(403, {'content-type': 'application/json', 'access-control-allow-origin': '*'})
         .end(JSON.stringify({errcode: 'M_FORBIDDEN', error: 'Not allowed'}))
     }
+    if (/\/send\//.test(incoming.url)) await gate.sendsHeld
     if (/\/media\/.*upload/.test(incoming.url) && incoming.method === 'POST') await gate.uploadsHeld
     if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
     if (/\/messages\?/.test(incoming.url)) {
@@ -106,7 +111,10 @@ export const device = async (homeserver, user, {register = false} = {}) => {
     },
   })
   await client.initRustCrypto({useIndexedDB: false})
-  await client.startClient()
+  // Otherwise a client that is more than ten messages behind never hears of the ones before those.
+  const filter = new sdk.Filter(login.user_id)
+  filter.setTimelineLimit(100)
+  await client.startClient({filter})
   await until('first sync', () => client.isInitialSyncComplete())
   return client
 }
@@ -209,7 +217,7 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
     shot: async label => shots && page.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),
     step: text => console.log(`[${browserName}] ${scenario}: ${text}`),
     /** What the page shows and logged, for a failure. */
-    describe: async () => `${await page.locator('body').innerText().catch(() => '')}\n${[...problems, ...logged.slice(-20)].join('\n')}`,
+    describe: async () => `${await context.pages().at(-1).locator('body').innerText().catch(() => '')}\n${[...problems, ...logged.slice(-20)].join('\n')}`,
     finish: async () => {
       bob.stopClient()
       alice.stopClient()

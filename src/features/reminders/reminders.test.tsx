@@ -4,6 +4,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {noticesFacet} from '@/app/extensionPoints'
 import type {ChatApi, Reminder} from '@/chat/api'
+import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {messagePushState} from '../messagePush'
 import {syncReminderPushes} from '../reminderPush'
@@ -22,6 +23,7 @@ let page: HTMLElement
 let root: Root
 let version: number
 let list: {id: string; revision: number} | null
+let device: ReturnType<typeof createDevice>
 
 const changed = () => {
   version++
@@ -35,6 +37,7 @@ const chat = {
   },
   version: () => version,
   room: () => ({name: 'Dinner'}),
+  get drafts() { return device.reopen() },
   reminders: {
     list: () => reminders,
     version: () => list,
@@ -53,6 +56,7 @@ beforeEach(() => {
   listeners = new Set()
   version = 0
   list = null
+  device = createDevice()
   vi.mocked(messagePushState).mockReturnValue(ON)
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
@@ -104,7 +108,7 @@ it('shows the message’s warning with it', async () => {
 })
 
 const choose = (props: {onPick: (at: number) => Promise<void>; onDone: () => void}) =>
-  act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><TimeChoices current={undefined} {...props} /></AppProvider>))
+  act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><TimeChoices eventId="$a" current={undefined} {...props} /></AppProvider>))
 
 it('doesn’t take someone back who has left while it was being saved', async () => {
   let finish = () => {}
@@ -124,6 +128,42 @@ it('means an hour from when it’s picked, not from when the choices were opened
   await act(async () => document.dispatchEvent(new Event('visibilitychange')))
   await act(async () => button('In an hour').click())
   expect(onPick).toHaveBeenCalledWith(6 * HOUR)
+})
+
+describe('a time that isn’t saved yet', () => {
+  const field = () => page.querySelector('input')!
+  const type = (value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), value)
+    field().dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  const reopen = async () => {
+    await act(async () => root.unmount())
+    root = createRoot(page)
+  }
+  const NEVER = {onPick: () => new Promise<void>(() => {}), onDone: () => {}}
+
+  it('is there again after achat was closed, whether typed or being saved', async () => {
+    await choose(NEVER)
+    await type('2030-05-04T03:02')
+    await reopen()
+    await choose(NEVER)
+    expect(field().value).toBe('2030-05-04T03:02')
+    await act(async () => button('In an hour').click())
+    await reopen()
+    await choose(NEVER)
+    expect(new Date(field().value).getTime()).toBe(HOUR)
+  })
+
+  it('is there to try again when it couldn’t be saved, and forgotten once it could', async () => {
+    await choose({onPick: async () => { throw new Error('You’re offline.') }, onDone: () => {}})
+    await type('2030-05-04T03:02')
+    await act(async () => button('Set').click())
+    expect(page.textContent).toContain('You’re offline.')
+    expect(field().value).toBe('2030-05-04T03:02')
+    await choose({onPick: async () => {}, onDone: () => {}})
+    await act(async () => button('Set').click())
+    expect(device.isEmpty()).toBe(true)
+  })
 })
 
 describe('keeping the server informed, with nothing on the screen', () => {

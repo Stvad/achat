@@ -5,13 +5,39 @@ import {eventIdOf, type ChatCore} from './core'
 export const toReactions = ({reactions}: TimelineItemView, me: string): Reaction[] =>
   reactions.map(({key, senders}) => ({key, count: senders.length, mine: senders.includes(me), by: senders}))
 
-export const createReactions = ({engine}: ChatCore): ChatApi['reactions'] => {
-  const {messages} = engine.rpc
+/** Where the engine notes each reaction, the newest first, for all of this person's devices. */
+const RECENT = 'm.recent_emoji'
+
+/** Other apps write it too. */
+const toRecent = (content: unknown): string[] => {
+  const list = (content as {recent_emoji?: unknown} | null)?.recent_emoji
+  return Array.isArray(list) ? list.map(entry => (entry as {emoji?: unknown} | null)?.emoji).filter(emoji => typeof emoji === 'string') : []
+}
+
+export const createReactions = ({engine, changed, onDispose}: ChatCore): ChatApi['reactions'] => {
+  const {messages, account} = engine.rpc
+  let recent: readonly string[] | null = null
+  let [asked, answered] = [0, 0]
+  const readRecent = async () => {
+    const mine = ++asked
+    const content = await account.data({event_type: RECENT})
+    if (mine < answered) return
+    answered = mine
+    recent = toRecent(content)
+    void changed()
+  }
+  // Asks the server, so it can fail. The next reaction tries again.
+  const refresh = () => void readRecent().catch(() => {})
+  refresh()
+  onDispose(engine.onEvent(event => {
+    if (event.type === 'account_data_changed' && event.event_type === RECENT) refresh()
+  }))
   return {
     canReact: message => message.status === 'sent',
     toggle: async (message, key) => {
       await messages.react({room_id: message.roomId, event_id: eventIdOf(message), key})
     },
+    recent: () => recent,
     frequent: () => messages.frequentReactions({}),
   }
 }
