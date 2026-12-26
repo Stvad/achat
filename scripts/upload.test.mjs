@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {spawn} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {dirname, join, resolve} from 'node:path'
@@ -33,8 +33,10 @@ beforeEach(async () => {
   url = `http://127.0.0.1:${server.address().port}`
   put('dist/version.txt', 'new\n')
   put('wrangler.jsonc', '{"name": "achat"}')
-  // Stands in for Wrangler: what's in dist/ is live afterwards.
-  put('wrangler', '#!/bin/sh\necho "$@" >> arguments\n[ "$1" = d1 ] || { rm -rf live && cp -R dist live; }\n')
+  put('worker/migrations/0001_first.sql', 'SELECT 1;')
+  put('out/index.js', 'the Worker')
+  // Stands in for Wrangler: what's in dist/ is live afterwards. It notes which files it could have read.
+  put('wrangler', `#!/bin/sh\necho "$@" >> "${folder}/arguments"\nfind . -type f | sort > "${folder}/given"\n[ "$1" = d1 ] || { rm -rf "${folder}/live" && cp -R dist "${folder}/live"; }\n`)
   chmodSync(join(folder, 'wrangler'), 0o755)
 })
 afterEach(() => {
@@ -58,6 +60,21 @@ describe('uploading a release', () => {
     expect([live('speech/x/a.bin'), live('speech/x/b.bin'), live('version.txt')]).toEqual(['aaa', 'bbb', 'new\n'])
     expect(asked).not.toContain('GET /source/speech/x/a.bin')
     expect(readFileSync(join(folder, 'arguments'), 'utf8')).toBe('d1 migrations apply DB --remote --config wrangler.jsonc\ndeploy out/index.js --no-bundle --config wrangler.jsonc\n')
+  })
+
+  // It obeys files that it finds: a .env can have it send the key that deploys to another address.
+  it('gives Wrangler nothing but what it has to upload', async () => {
+    release()
+    for (const path of ['.env', '.env.local', '.dev.vars', '.wrangler/deploy/config.json', 'worker/.env', 'out/.env', 'cloudflare.config.ts', 'package.json']) put(path, 'CLOUDFLARE_API_BASE_URL=https://elsewhere.example')
+    expect((await upload()).code).toBe(0)
+    expect(readFileSync(join(folder, 'given'), 'utf8').trim().split('\n')).toEqual(['./dist/version.txt', './out/index.js', './worker/migrations/0001_first.sql', './wrangler.jsonc'])
+  })
+
+  it('uploads nothing when a migration is a link to some other file', async () => {
+    release()
+    symlinkSync('/etc/hosts', join(folder, 'worker/migrations/0002_second.sql'))
+    expect((await upload()).code).toBe(1)
+    expect(existsSync(join(folder, 'arguments'))).toBe(false)
   })
 
   it.each([
@@ -132,7 +149,8 @@ describe('the key that deploys', () => {
     expect(jobs.build).toContain('needs: check')
     expect(commandsOf('build').join()).not.toMatch(/check|test|vitest/)
     expect(readFileSync('scripts/release.mjs', 'utf8')).not.toMatch(/run\(.*(check|test)/)
-    expect(jobs.upload).toMatch(/download-artifact.*\n +with:\n +name: release\n +path: release\b/)
+    expect(jobs.upload).toMatch(/download-artifact.*\n +with:\n +artifact-ids: \$\{\{ needs\.build\.outputs\.release \}\}[^\n]*\n +path: release\b/)
+    expect(jobs.build).toMatch(/\n {4}outputs:\n {6}release: \$\{\{ steps\.release\.outputs\.artifact-id \}\}\n[^]*\n {6}- id: release\n {8}uses: actions\/upload-artifact@/)
     expect(commandsOf('upload').at(-1)).toContain('mv release/dist release/out .')
   })
 

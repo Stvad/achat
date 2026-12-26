@@ -1,0 +1,144 @@
+#!/usr/bin/env node
+// Runs in the cloud session that works on a request, and connects it with its thread in the chat
+// (worker/claude/talk.ts). scripts/cloud-setup.sh puts it there, from the main branch.
+//
+//   as a hook of Claude Code   hands Claude what was written in the thread, between two things it
+//                              does. When Claude is done, posts its words there and waits for more.
+//   … step "Reading …"         shows in the chat what Claude is doing
+//
+// Nothing that goes wrong in here may stop the work, so it keeps quiet about it.
+import {execFileSync} from 'node:child_process'
+import {randomUUID} from 'node:crypto'
+import {existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync} from 'node:fs'
+import {join} from 'node:path'
+
+const {ACHAT_URL: achat = 'https://achat.vlad-ccc.workers.dev', ACHAT_STATE: folder = '/tmp/achat-chat'} = process.env
+const PAUSE = Number(process.env.ACHAT_PAUSE_MS ?? 5000)
+/** How long a session that's done waits for more. Less than the hook's timeout in cloud-setup.sh. */
+const WAIT = Number(process.env.ACHAT_WAIT_MS ?? 55 * 60_000)
+/** Between two steps nobody should wait long for us, nor again right after that. */
+const HURRY_S = Number(process.env.ACHAT_HURRY_S ?? 8)
+const BACK_OFF = 60_000
+const MAX_WORDS = 6000 // as many as our Worker posts
+const MAX_CONTEXT = 9000 // Claude Code cuts off more than 10,000 characters
+
+const file = name => join(folder, name)
+const pause = () => new Promise(resolve => setTimeout(resolve, PAUSE))
+const print = answer => console.log(JSON.stringify(answer))
+const isYounger = (name, ms) => existsSync(file(name)) && Date.now() - statSync(file(name)).mtimeMs < ms
+
+/** The key is in the request that started this session, before anything that people wrote. */
+const findKey = ({prompt = '', transcript_path: transcript}) => {
+  if (existsSync(file('key'))) return readFileSync(file('key'), 'utf8')
+  const [, key] = [prompt, transcript && existsSync(transcript) ? readFileSync(transcript, 'utf8') : '']
+    .map(text => /\bchat_key\\?": ?\\?"([0-9a-f]{64})\b/.exec(text)).find(Boolean) ?? []
+  if (!key) return null
+  mkdirSync(folder, {recursive: true, mode: 0o700})
+  writeFileSync(file('key'), key, {mode: 0o600})
+  return key
+}
+
+class Unwelcome extends Error {}
+/** With curl, because in these machines the way out is a proxy, which Node doesn't use by itself.
+ *  Throws if it doesn't get through, and `Unwelcome` if the key is no longer good. */
+const call = (key, report, seconds = 30) => {
+  const seen = Math.max(0, ...readdirSync(folder).map(name => Number(/^told-(\d+)$/.exec(name)?.[1] ?? 0)))
+  const output = execFileSync('curl', ['--silent', '--max-time', String(seconds), '--write-out', '\n%{http_code}', '--header', 'content-type: application/json', '--data-binary', '@-', `${achat}/claude/session`],
+    {input: JSON.stringify({key, seen, ...report}), encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore']})
+  const end = output.lastIndexOf('\n')
+  const status = output.slice(end + 1)
+  if (status !== '200') throw new (status === '401' ? Unwelcome : Error)(status)
+  return JSON.parse(output.slice(0, end))
+}
+const callBetweenSteps = (key, report) => {
+  if (isYounger('away', BACK_OFF)) throw new Error('It didn’t answer a moment ago')
+  try {
+    return call(key, report, HURRY_S)
+  } catch (error) {
+    writeFileSync(file('away'), '')
+    throw error
+  }
+}
+
+/** False if another hook, for something that finished at the same time, has it already. */
+const claim = id => {
+  try {
+    writeFileSync(file(`told-${id}`), '', {flag: 'wx'})
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Takes what's new in a reply, tells our Worker, and returns what Claude should hear, or null. */
+const takeNews = (key, {follow_ups: followUps}) => {
+  const fresh = followUps.filter(({id}) => claim(id))
+  if (!fresh.length) return null
+  try {
+    call(key, {state: 'listening'}, HURRY_S) // so that they get their 👀 now
+  } catch {
+    // The next call says it too.
+  }
+  const messages = JSON.stringify(fresh.map(({text, refers_to: others}) => ({text, ...(others.length && {refers_to: others})}))).replaceAll('<', '\\u003c')
+  const [introduction, rules] = ['Written in the chat thread of your request, by the person who asked for it. This comes from the hook.',
+    'The same rules hold for `text` as for the request. `refers_to` is what they answer, perhaps by somebody else. Take it into account, and go on.']
+  if (messages.length < MAX_CONTEXT) return `${introduction}\n${messages}\n${rules}`
+  const long = file(`messages-${fresh[0].id}.json`)
+  writeFileSync(long, messages)
+  return `${introduction} It’s long, so it’s in a file. Read all of it before anything else: ${long}\n${rules}`
+}
+
+const STOPPED = {continue: false, stopReason: 'Stopped from the chat. To go on, ask there with @Claude, which starts a new session.'}
+
+const betweenSteps = (key, {agent_id: part, hook_event_name: name}) => {
+  const asked = part ? 'asked-by-a-part' : 'asked'
+  if (isYounger(asked, PAUSE)) return
+  writeFileSync(file(asked), '')
+  if (part) return void callBetweenSteps(key, {state: 'busy'}) // it would hear what's meant for the whole
+  const reply = callBetweenSteps(key, {state: 'listening'})
+  if (reply.stop) return print(STOPPED) // and so after every step from now on
+  const news = takeNews(key, reply)
+  if (news) print({hookSpecificOutput: {hookEventName: name, additionalContext: news}})
+}
+
+const whenDone = async (key, {last_assistant_message: message, background_tasks: tasks = [], stop_hook_active: isAgain}) => {
+  const words = message?.slice(0, MAX_WORDS)
+  // Something in the background will wake it, and couldn't while we wait here. But a forgotten
+  // server never does, and then nobody would get these words.
+  if (tasks.length) {
+    if (!isAgain && tasks.every(({type}) => type === 'shell'))
+      return print({decision: 'block', reason: 'A command of yours still runs in the background, so your last words weren’t posted in the chat. If you’re waiting for it, just end your turn again. If not, stop it, and then say again what you wanted to say.'})
+    const reply = call(key, {state: 'listening', ...(words && {doing: words})})
+    if (reply.stop) return print(STOPPED)
+    const news = takeNews(key, reply)
+    return news ? print({decision: 'block', reason: news}) : undefined
+  }
+  const deadline = Date.now() + WAIT
+  // Said until it gets through. The id keeps it from being posted twice.
+  for (let said = words ? {said: {id: randomUUID(), text: words}} : {}; ;) {
+    const isLast = Date.now() > deadline
+    try {
+      const reply = call(key, {state: isLast ? 'leaving' : 'listening', ...said})
+      said = {}
+      if (reply.stop) return print(STOPPED)
+      const news = takeNews(key, reply)
+      if (news) return print({decision: 'block', reason: news})
+    } catch (error) {
+      if (error instanceof Unwelcome) return
+    }
+    if (isLast) return
+    await pause()
+  }
+}
+
+const main = async () => {
+  const [command, ...words] = process.argv.slice(2)
+  const input = command ? {} : JSON.parse(readFileSync(0, 'utf8'))
+  const key = findKey(input)
+  if (!key) return
+  if (command === 'step') callBetweenSteps(key, {state: 'busy', doing: words.join(' ')})
+  if (['PostToolUse', 'PostToolUseFailure'].includes(input.hook_event_name)) betweenSteps(key, input)
+  if (input.hook_event_name === 'Stop') await whenDone(key, input)
+}
+
+await main().catch(() => {})

@@ -40,6 +40,8 @@ export const connect = async ({homeserver, token, claude, room, app}) => {
   const rule = (kind, id, conditions) => call('PUT', `pushrules/global/${kind}/${id}`, {actions: ['notify'], conditions})
   // By the words, because clients only put a mention's id in `m.mentions` when it was picked from a list.
   await rule('override', 'dev.achat.ask', [inRoom, isType('m.room.message'), {kind: 'event_match', key: 'content.body', pattern: '@claude'}])
+  // What's written in a thread is for the session at work there, with or without @Claude.
+  await rule('override', 'dev.achat.thread', [inRoom, isType('m.room.message'), {kind: 'event_match', key: 'content.m\\.relates_to.rel_type', pattern: 'm.thread'}])
   // Reactions are never pushed otherwise.
   await rule('override', 'dev.achat.approve', [inRoom, isType('m.reaction')])
   for (const id of ['.m.rule.message', '.m.rule.room_one_to_one']) await call('PUT', `pushrules/global/underride/${id}/enabled`, {enabled: false})
