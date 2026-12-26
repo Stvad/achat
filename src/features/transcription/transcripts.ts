@@ -35,19 +35,23 @@ export const openTranscripts = (): Transcripts => {
   const open = async () => {
     const request = indexedDB.open(NAME, 1)
     request.onupgradeneeded = () => request.result.createObjectStore(STORE)
-    const database = await settled(request)
+    const opened = await settled(request)
     // Signing out waits for this, and nothing may be saved after it.
-    database.onversionchange = () => {
+    opened.onversionchange = () => {
       gone = true
-      database.close()
+      opened.close()
     }
-    removeOld(database.transaction(STORE, 'readwrite').objectStore(STORE))
-    return database
+    opened.onclose = () => (database = undefined)
+    removeOld(opened.transaction(STORE, 'readwrite').objectStore(STORE))
+    return opened
   }
   let database: Promise<IDBDatabase> | undefined
   const store = async (mode: IDBTransactionMode) => {
     if (gone) return null
-    const opened = await (database ??= open())
+    database ??= open()
+    // Safari's storage fails now and then, so the next one tries again.
+    database.catch(() => (database = undefined))
+    const opened = await database
     return gone ? null : opened.transaction(STORE, mode).objectStore(STORE)
   }
   return {

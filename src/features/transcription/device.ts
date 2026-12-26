@@ -3,57 +3,69 @@
 export interface DeviceState {
   /** Transcribe without a tap. */
   automatic: boolean
-  /** The app ended while the model was busy, probably because the memory ran out. */
+  /** The app ended while the model was in memory, probably because that ran out. */
   crashed: boolean
 }
 
 const KEY = 'achat.transcription'
-const BUSY_KEY = 'achat.transcription-busy'
+const LOADED_KEY = 'achat.transcription-loaded'
+const OFF: DeviceState = {automatic: false, crashed: false}
 
 const read = (): DeviceState => {
   try {
     const {automatic, crashed} = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>
     return {automatic: automatic === true, crashed: crashed === true}
   } catch {
-    return {automatic: false, crashed: false}
+    return OFF
   }
 }
 
 const listeners = new Set<() => void>()
-let state = read()
+let state: DeviceState | undefined
+let since = Infinity
+const adopt = (next: DeviceState) => {
+  since = !next.automatic ? Infinity : state?.automatic ? since : Date.now()
+  return (state = next)
+}
 const save = (next: DeviceState) => {
-  state = next
+  adopt(next)
   localStorage.setItem(KEY, JSON.stringify(next))
   listeners.forEach(listener => listener())
+  return next
 }
 
-// Otherwise the same message would end the app again as soon as it's back.
-if (localStorage.getItem(BUSY_KEY)) {
-  localStorage.removeItem(BUSY_KEY)
-  save({automatic: false, crashed: true})
+/** Looks for a crash when first asked, not before: until this tab has the app to itself, the model
+ *  may be in use in another one. */
+export const current = (): DeviceState => {
+  if (state) return state
+  if (!localStorage.getItem(LOADED_KEY)) return adopt(read())
+  localStorage.removeItem(LOADED_KEY)
+  // Otherwise the same message would end the app again as soon as it's back.
+  return save({automatic: false, crashed: true})
 }
-
-export const current = (): DeviceState => state
+/** Since when it has been on without a break, counting only while the app is open. */
+export const automaticSince = (): number => (current(), since)
 export const subscribe = (listener: () => void): (() => void) => {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
-export const setAutomatic = (automatic: boolean): void => save({automatic, crashed: false})
+export const setAutomatic = (automatic: boolean): void => void save({automatic, crashed: false})
 
-let busy = false
+let loaded = false
 const mark = () => {
   // A phone may end an app in the background at any time. That's no crash.
-  if (busy && document.visibilityState !== 'hidden') localStorage.setItem(BUSY_KEY, '1')
-  else localStorage.removeItem(BUSY_KEY)
+  if (loaded && document.visibilityState !== 'hidden') localStorage.setItem(LOADED_KEY, '1')
+  else localStorage.removeItem(LOADED_KEY)
 }
-document.addEventListener('visibilitychange', mark)
-export const notes = {
-  begin: (): void => {
-    busy = true
-    mark()
-  },
-  end: (): void => {
-    busy = false
-    mark()
-  },
+document.addEventListener('visibilitychange', () => loaded && mark())
+export const setLoaded = (now: boolean): void => {
+  current()
+  loaded = now
+  mark()
+}
+
+export const forget = (): void => {
+  loaded = false
+  mark()
+  save(OFF)
 }

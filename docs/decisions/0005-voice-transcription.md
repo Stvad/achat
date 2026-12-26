@@ -5,8 +5,9 @@
 ## What it does
 
 - Under a voice message without text there's a button. On someone else's it's **Transcribe**, and the text stays on your device. On your own it's **Add transcript**, and the text is added to the message for everyone.
-- It can also happen by itself, for each device: other people's as they come near the screen, and your own when you send them from there. Your older messages always wait for a tap, because adding text changes them for everyone.
-- The first time asks before downloading the model, 405 MB.
+- It can also happen by itself, for each device: other people's as they come near the screen, and your own if you send them while achat is open there with this on. Your older messages always wait for a tap, because adding text changes them for everyone.
+- Text you wrote yourself is never replaced: a transcript is added only if the message still has none (`addCaption`).
+- The first time asks before downloading the model, 405 MB. It can be removed again.
 
 **Why the sender adds the text:** it's their own voice, so nobody else's consent is needed, it's done once, and everyone gets it, on Element too.
 
@@ -30,10 +31,10 @@ A company's service was the other option. The accurate ones cost $0.20 to $0.27 
 
 ## What must not go wrong
 
-- **Crashes.** The model needs hundreds of megabytes beside our own engine, and a phone may end the app for it. So achat leaves a note on the device while the model is busy (`device.ts`). If the note is still there at the next start, it stops transcribing by itself. The model is unloaded after a minute without work.
+- **Crashes.** The model needs hundreds of megabytes beside our own engine, and a phone may end the app for it. So achat leaves a note on the device while the model is in memory (`device.ts`). If the note is still there at the next start, it stops transcribing by itself. The model is unloaded after a minute without work, or when achat goes to the background.
 - **Keys.** A browser short of space clears a site's data as a whole, encryption keys included. If the browser hasn't promised to keep achat's data, the question before the download says so.
-- **Huge recordings.** A small file can hold hours of silence, and the length it states is its sender's claim. What happens by itself stops after 15 minutes of actual sound.
-- **What's left behind.** Transcripts are in a database named `achat-…`, so signing out erases it. They also go after 90 days, because achat doesn't hear when a message is deleted. The package briefly writes the decoded sound to the browser's private storage, and removes it.
+- **Huge recordings.** The package decodes a whole file to disk before anyone knows its length, 115 MB for each hour, and a third of a megabyte can hold an hour of silence. So `parakeet.ts` watches the space used and stops at 15 minutes of sound for what happens by itself, and 4 hours after a tap, plus 100 MB to spare.
+- **What's left behind.** Transcripts are in a database named `achat-…`, so signing out erases it. They also go after 90 days, because achat doesn't hear when a message is deleted. If the app ends while it transcribes, decoded sound stays in the browser's private storage. achat removes that the next time it loads the model, and at sign-out. The model itself stays after signing out.
 
 ## The model's files
 
@@ -43,7 +44,7 @@ Only the smaller of the package's two versions is hosted. Graphics chips without
 
 ## Later
 
-- **Cleaning up with Claude,** with instructions for each chat. That sends the text to Anthropic, so: off by default, allowed per chat, and a permission names one company and one kind of data. What was said is untrusted and must stay apart from the instructions, as JSON. The key belongs in the Worker, for a list of people proven by a matrix.org identity token (the engine has `openIdToken`). About 2¢ per hour of audio with Haiku 5.5. A tested sketch is in this pull request's history (`a22067d`).
+- **Cleaning up with Claude,** with instructions for each chat. That sends the text to Anthropic, so: off by default, allowed per chat, and a permission names one company and one kind of data. About 2¢ per hour of audio with Haiku 5.5. The design and a tested sketch are in this pull request's history (`a22067d`).
 - **Your other devices** don't get transcripts of other people's messages. Sable's engine can encrypt account data (`setSealedData`), which could carry them.
 - **Other languages.** Parakeet v3 knows more of them.
 
@@ -54,4 +55,4 @@ Read on 2026-12-25.
 - [Cohere's comparison](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) on the Open ASR Leaderboard, and [Artificial Analysis](https://artificialanalysis.ai/speech-to-text/non-streaming).
 - [Captions](https://spec.matrix.org/latest/client-server-api/#media-captions), [notification rules](https://spec.matrix.org/latest/client-server-api/#predefined-rules), [Beeper's event](https://github.com/mautrix/go/blob/main/event/beeper.go).
 - [WebKit on clearing storage](https://webkit.org/blog/14403/updates-to-storage-policy/), [Cloudflare's 25 MB limit](https://developers.cloudflare.com/workers/platform/limits/) for each file, which these fit.
-- Prices of [OpenAI](https://developers.openai.com/api/docs/pricing) and [ElevenLabs](https://elevenlabs.io/pricing/api). Anthropic on [untrusted text](https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/mitigate-jailbreaks).
+- Prices of [OpenAI](https://developers.openai.com/api/docs/pricing) and [ElevenLabs](https://elevenlabs.io/pricing/api).

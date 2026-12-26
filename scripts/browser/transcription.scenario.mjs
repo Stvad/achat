@@ -7,12 +7,15 @@ import {readdirSync, readFileSync} from 'node:fs'
 import {basename, join} from 'node:path'
 import {SPEECH_DIR, SPEECH_PATH} from '../speech-fetch.mjs'
 import {menuOf, openRoom, sendVoice, until} from './fixture.mjs'
+import {prepare as prepareMicrophone} from './voice-recording.scenario.mjs'
 
 const REAL = process.env.REAL_SPEECH
 
 const STAND_IN = `
   let stored = localStorage.testModel === 'stored'
   export const checkSupport = async () => ({supported: true, executionProfile: {precision: 'fp16'}, audioDecoding: {available: true}})
+  export const getModelCacheInfo = async () => ({assetCount: stored ? 33 : 0})
+  export const deleteCachedModels = async () => { stored = false; delete localStorage.testModel }
   export const createTranscriber = ({modelUrls, onLoadProgress}) => ({
     loadCachedModel: async () => stored,
     transcribe: async (sound, {onProgress} = {}) => {
@@ -28,6 +31,7 @@ const STAND_IN = `
 export const prepare = async context => {
   // Requests that pass through a service worker can't be answered from here.
   await context.addInitScript(() => delete Navigator.prototype.serviceWorker)
+  await prepareMicrophone(context)
   if (REAL) return context.route(`**${SPEECH_PATH}/*`, route => route.fulfill({path: join(SPEECH_DIR, basename(route.request().url()))}))
   await context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'gpu', {value: {}, configurable: true}))
   const isPackage = file => file.endsWith('.js') && /\bas createTranscriber\b/.test(readFileSync(join('dist/assets', file), 'utf8'))
@@ -51,16 +55,14 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await message(0).getByRole('button', {name: 'Transcribe'}).click()
   await message(0).getByText('This needs a download of 405 MB').waitFor()
   await shot('download')
-  const started = Date.now()
   await message(0).getByRole('button', {name: 'Download'}).click()
   await message(0).locator('p.transcript.text').waitFor()
   const text = await message(0).locator('p.transcript.text').innerText()
   assert.match(text, words)
   await shot('received')
-  step(`a received voice message becomes text${REAL ? `, after ${Date.now() - started} ms with loading: ${text}` : ''}`)
+  step(`a received voice message becomes text${REAL ? `: ${text}` : ''}`)
 
   const {event_id: mine} = await sendVoice(alice, roomId, sound)
-  const again = Date.now()
   await message(1).getByRole('button', {name: 'Add transcript'}).click()
   const content = await until('Bob to get the text', async () => {
     const now = await heardBy(bob, mine)
@@ -71,7 +73,7 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   assert.equal(content['org.matrix.msc1767.audio']?.duration, 8000)
   await until('it to show as text of the message', async () => (await message(1).locator('p.text:not(.transcript)').count()) === 1)
   await shot('attached')
-  step(`that of your own message goes to everyone${REAL ? `, after ${Date.now() - again} ms` : ''}`)
+  step('that of your own message goes to everyone')
 
   const menu = await menuOf(page, 'edited')
   await menu.getByRole('button', {name: 'Remove text'}).click()
@@ -103,13 +105,24 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   assert.ok(await message(2).getByRole('button', {name: 'Add transcript'}).isVisible(), 'your older messages must not change by themselves')
   step('new ones are transcribed without a tap, but your older ones aren’t changed')
 
+  if (!REAL && await page.evaluate(() => globalThis.MediaRecorder?.isTypeSupported('audio/webm;codecs=opus'))) {
+    await page.getByRole('button', {name: 'Record a voice message'}).click()
+    await page.getByRole('timer').getByText('0:01').waitFor()
+    await page.getByRole('button', {name: 'Send voice message'}).click()
+    await until('Bob to get its text', () => bob.getRoom(roomId).getLiveTimeline().getEvents().map(e => e.getContent())
+      .some(({filename, body, file}) => file && filename && body !== filename && words.test(body)))
+    step('one sent from here gets its text by itself')
+  }
+
   // Leaving normally clears it, so it has to be put there afterwards.
-  await page.addInitScript(() => localStorage.setItem('achat.transcription-busy', '1'))
+  await page.addInitScript(() => localStorage.setItem('achat.transcription-loaded', '1'))
   await page.reload()
   await (await settings()).getByText('achat ended while it was transcribing').waitFor()
   await panel.getByRole('button', {name: 'Transcribe automatically'}).waitFor()
   await shot('crashed')
-  step('after a crash it stops doing that by itself')
+  await panel.getByRole('button', {name: 'Remove the download'}).click()
+  await panel.getByText('This needs a download of 405 MB').waitFor()
+  step('after a crash it stops doing that by itself, and the model can be removed')
 
   const databases = () => page.evaluate(async () => (await indexedDB.databases()).map(({name}) => name))
   assert.ok((await databases()).includes('achat-transcripts'))

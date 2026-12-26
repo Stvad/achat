@@ -1,5 +1,5 @@
 import {beforeEach, expect, it, vi} from 'vitest'
-import {createTranscriber, IDLE_MS, type SpeechModel} from './transcriber'
+import {AUTOMATIC_BYTES, AUTOMATIC_SECONDS, createTranscriber, IDLE_MS, TAPPED_SECONDS, type SpeechModel} from './transcriber'
 
 const recording = new Blob(['sound'])
 const load = async () => recording
@@ -7,7 +7,7 @@ const load = async () => recording
 let downloaded: boolean
 let hear: SpeechModel['transcribe']
 let models: ReturnType<typeof fakeModel>[]
-const notes = {begin: vi.fn<() => void>(), end: vi.fn<() => void>()}
+const onLoaded = vi.fn<(loaded: boolean) => void>()
 const fakeModel = () => ({
   prepare: vi.fn<SpeechModel['prepare']>(async mayDownload => (downloaded ||= mayDownload)),
   transcribe: vi.fn<SpeechModel['transcribe']>((...given) => hear(...given)),
@@ -18,7 +18,7 @@ const create = () => createTranscriber({
     models.push(fakeModel())
     return models.at(-1)!
   },
-  notes,
+  onLoaded,
 })
 
 beforeEach(() => {
@@ -26,8 +26,7 @@ beforeEach(() => {
   downloaded = true
   hear = async () => ' Hello there. '
   models = []
-  notes.begin.mockClear()
-  notes.end.mockClear()
+  onLoaded.mockClear()
 })
 
 it('gives the text, trimmed', async () => {
@@ -73,16 +72,53 @@ it('says what went wrong, starts afresh the next time, and goes on with the othe
   expect(models).toHaveLength(2)
 })
 
-it('leaves a note while the model is busy, and takes it away whatever happens', async () => {
+it('says for how long the model takes up memory: until it’s idle, or fails', async () => {
   const transcriber = create()
   await transcriber.run('a', async () => {
-    expect(notes.begin).not.toHaveBeenCalled() // fetching the recording can't crash anything
+    expect(onLoaded).not.toHaveBeenCalled() // fetching the recording can't crash anything
     return recording
   })
-  expect([notes.begin, notes.end].map(note => note.mock.calls.length)).toEqual([1, 1])
-  models[0].transcribe.mockRejectedValueOnce(new Error('no'))
+  expect(onLoaded).toHaveBeenLastCalledWith(true)
+  await vi.advanceTimersByTimeAsync(IDLE_MS)
+  expect(onLoaded).toHaveBeenLastCalledWith(false)
+  hear = async () => { throw new Error('no') }
   await transcriber.run('b', load)
-  expect([notes.begin, notes.end].map(note => note.mock.calls.length)).toEqual([2, 2])
+  expect(onLoaded).toHaveBeenLastCalledWith(false)
+})
+
+it('puts limits on what nobody asked for', async () => {
+  const transcriber = create()
+  await transcriber.run('a', load)
+  await transcriber.run('b', load, {automatic: true})
+  expect(models[0].transcribe.mock.calls.map(([, seconds]) => seconds)).toEqual([TAPPED_SECONDS, AUTOMATIC_SECONDS])
+  const large = {size: AUTOMATIC_BYTES + 1} as Blob
+  expect(await transcriber.run('c', async () => large, {automatic: true})).toBeNull()
+  expect(await transcriber.run('c', async () => large)).toBe('Hello there.')
+})
+
+it('rests when told to, but not while it works', async () => {
+  const transcriber = create()
+  hear = async () => {
+    transcriber.rest()
+    return 'done'
+  }
+  expect(await transcriber.run('a', load)).toBe('done')
+  expect(models[0].dispose).not.toHaveBeenCalled()
+  transcriber.rest()
+  expect(models[0].dispose).toHaveBeenCalledOnce()
+})
+
+it('starts nothing after it was stopped', async () => {
+  const transcriber = create()
+  const first = transcriber.run('a', load)
+  const second = transcriber.run('b', load)
+  await first
+  transcriber.stop()
+  expect(await second).toBeNull()
+  expect(await transcriber.download()).toBe(false)
+  expect(models[0].dispose).toHaveBeenCalled()
+  expect(models[0].transcribe).toHaveBeenCalledOnce()
+  expect(onLoaded).toHaveBeenLastCalledWith(false)
 })
 
 it('frees the memory when nothing was asked for a while', async () => {

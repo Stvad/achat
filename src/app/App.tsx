@@ -8,6 +8,7 @@ import {claimTab, isTabFree} from '@/engine/soleTab'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
 import {forgetNotifications} from '@/features/messagePush'
+import {forgetTranscriptions} from '@/features/transcription/useTranscription'
 import {Boundary, Contributions} from './Boundary'
 import {AppProvider, useChatData} from './context'
 import {noticesFacet, sidePanelItemsFacet} from './extensionPoints'
@@ -140,6 +141,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
 
   const startOver = async (erased: Promise<void>) => {
     forgetNotifications().catch(e => console.warn('Notifications not cleared', e))
+    void forgetTranscriptions()
     try {
       await erased
     } catch (e) {

@@ -2,7 +2,7 @@
 import {execSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import react from '@vitejs/plugin-react'
-import {createReadStream, existsSync} from 'node:fs'
+import {createReadStream, existsSync, readFileSync} from 'node:fs'
 import {basename, join} from 'node:path'
 import {defineConfig, type Plugin} from 'vite'
 // @ts-expect-error A script without types.
@@ -28,8 +28,17 @@ const speechModel: Plugin = {
   },
 }
 
+/** Its licence, and those of what it contains, have to come with it. */
+const licenses: Plugin = {
+  name: 'licenses',
+  generateBundle() {
+    const source = ['LICENSE', 'THIRD_PARTY_LICENSES'].map(name => readFileSync(`node_modules/parakeet.wgsl/${name}`, 'utf8')).join('\n\n')
+    this.emitFile({type: 'asset', fileName: 'licenses/parakeet.wgsl.txt', source})
+  },
+}
+
 export default defineConfig({
-  plugins: [react(), speechModel],
+  plugins: [react(), speechModel, licenses],
   resolve: {alias: {'@': fileURLToPath(new URL('./src', import.meta.url))}},
   define: {__APP_VERSION__: JSON.stringify(version()), __SPEECH_MODEL__: JSON.stringify(`${SPEECH_PATH}/manifest.json`)},
   // The desktop app assigns PORT. An exact port, because vite would otherwise move to the next
