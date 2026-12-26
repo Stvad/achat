@@ -324,19 +324,18 @@ const run = async () => {
   assert.match(refused, /not enabled in this document/)
   // Nor may it get hold of the page for merging, by claiming to be as strict about its windows.
   await context.setOffline(false)
-  const reached = await tab.evaluate(async page => {
-    const opened = open(`${page}10`)
-    for (;;) {
-      // Out of reach, it looks closed, and for a moment before that it can't be read.
-      if (opened.closed) return 'out of reach'
-      try {
-        if (opened.document.readyState === 'complete' && opened.location.href !== 'about:blank') return opened.document.title
-      } catch {
-        return 'out of reach'
-      }
-      await new Promise(resolve => setTimeout(resolve, 20))
+  await until('the network', () => tab.evaluate(url => fetch(url).then(({ok}) => ok, () => false), `${page}10`))
+  const opening = context.waitForEvent('page')
+  await tab.evaluate(url => { window.opened = open(url) }, `${page}10`)
+  const merging = await opening
+  await merging.getByText('This is merged.').waitFor() // it's really that page, and not the browser's own about an error
+  const reached = await tab.evaluate(() => {
+    try {
+      return window.opened.closed ? 'out of reach' : window.opened.document.title
+    } catch (error) {
+      return error.name
     }
-  }, page)
+  })
   assert.equal(reached, 'out of reach')
   await context.setOffline(true)
   await assert.rejects(tab.goto(`${page}10`), /ERR_INTERNET_DISCONNECTED/) // and not what the app kept
