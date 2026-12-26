@@ -54,5 +54,5 @@ export const run = async ({page, browserName, app, answers, problems, bob, roomI
   await page.getByRole('button', {name: 'Reload'}).click()
   await page.getByText('A new version is ready.').waitFor({state: 'detached'})
   await page.getByRole('link', {name: /Secret plans/}).waitFor()
-  step('reloading brings the new version, still signed in')
+  step('and reloading ends the offer, still signed in')
 }
