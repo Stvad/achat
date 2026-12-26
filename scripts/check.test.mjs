@@ -11,7 +11,7 @@ it('leaves nothing out on GitHub', () => {
   expect(jobCalled('rest')).toContain('- run: pnpm check --without test:browser\n')
   const browser = jobCalled('browser')
   expect(browser).toContain('- run: pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }}\n')
-  expect(browser).toContain('      matrix:\n        browser: [chromium, webkit]\n        part: [1/2, 2/2]\n    runs-on:')
+  expect(browser).toContain('      matrix:\n        browser: [chromium, webkit]\n        part: [1/3, 2/3, 3/3]\n    runs-on:')
   // A step or job that is skipped counts as passed.
   expect(workflow.match(/^.*\bif: .*$/gm)).toEqual(['    if: always()'])
 })
