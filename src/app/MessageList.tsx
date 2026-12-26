@@ -31,7 +31,7 @@ const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup:
       <div className="bubble" data-menu={hasMenu || undefined} {...hold}>
         <Extras message={message} place="top" />
         <Boundary key={renderer?.id} fallback={<p className="text">{message.body}</p>}>
-          {renderer && <renderer.Component message={message} />}
+          {renderer ? <renderer.Component message={message} /> : <p className="text">{message.body}</p>}
         </Boundary>
         <Extras message={message} place="bottom" />
         {message.trustIssue && <TrustNote issue={message.trustIssue} />}

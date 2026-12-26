@@ -335,8 +335,11 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   step('after a forced sign-out, signing in again keeps your messages and keys')
 
   await forceSignOut()
-  page.once('dialog', dialog => dialog.dismiss())
-  await page.getByRole('button', {name: 'Erase them instead'}).click()
+  // The question comes a moment after the click, once it's known whose keys are here.
+  await Promise.all([
+    page.waitForEvent('dialog').then(dialog => dialog.dismiss()),
+    page.getByRole('button', {name: 'Erase them instead'}).click(),
+  ])
   assert.notDeepEqual(await accountStores(), [], 'nothing may be erased without asking')
   // As an engine does that is slow to let go. Only a new page gets rid of it.
   await page.evaluate(() => new Promise(resolve => { indexedDB.open('achat-session').onsuccess = ({target}) => { window.stillOpen = target.result; resolve() } }))
