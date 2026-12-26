@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import {beforeEach, expect, vi} from 'vitest'
-import {createAnswers, fuzz, mostly, share} from '@/fuzz.testing'
+import {createAnswers, fuzz, mostly} from '@/fuzz.testing'
 import {Account} from './account.testing'
 import {cancelStartingOver, confirmKeySaved, createRecoveryKey, finishStartingOver, replaceRecoveryKey, startOver, turnOnBackup, unlockWithRecoveryKey} from './recovery'
 import {isKeyUnsaved, noteUnsavedKey} from './unsavedKey'
@@ -89,18 +89,20 @@ const turnOnTogether = async (count: number, picks: readonly number[], waits: re
   // The waits come last, once nobody else asks for anything.
   let quiet = 0
   const result = await network.answerUntil(told, async () => {
+    await settle() // or a device that just got its answer would count as quiet
     quiet = network.isOpen() ? 0 : quiet + 1
     if (quiet > 5 && vi.getTimerCount()) vi.advanceTimersToNextTimer()
-    await settle()
   })
   vi.useRealTimers()
   vi.restoreAllMocks()
   return {account, key, told: result}
 }
 
+/** Far enough apart that no two end in the same millisecond. Devices that do can be told to try again. */
+const differentWaits = fc.uniqueArray(fc.nat(99), {minLength: 3, maxLength: 3}).map(waits => waits.map(wait => wait / 100))
 const manyAnswers = fc.array(fc.nat(20), {maxLength: 90, size: 'max'})
 fuzz('the recovery key opens the backup after several devices turned it on, in whatever order the server answers', 60,
-  fc.asyncProperty(fc.integer({min: 1, max: 3}), manyAnswers, fc.uniqueArray(share, {minLength: 3, maxLength: 3}), async (count, picks, waits) => {
+  fc.asyncProperty(fc.integer({min: 1, max: 3}), manyAnswers, differentWaits, async (count, picks, waits) => {
     const {account, key, told} = await turnOnTogether(count, picks, waits)
     expect(told).toEqual(told.map(() => true))
     expect(account.opens(key)).toBe(true)
