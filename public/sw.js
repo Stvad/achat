@@ -40,13 +40,14 @@ const keptPage = async (cache, key) => {
 const page = async request => {
   const cache = await openCache()
   const complete = await keptPage(cache, '/')
+  const isAchat = new URL(request.url).pathname === '/'
   const fresh = fetch(request).then(response => {
-    if (response.ok && new URL(request.url).pathname === '/') keep(cache, NEWEST, response.clone())
+    if (response.ok && isAchat) keep(cache, NEWEST, response.clone())
     return response
   })
   const slow = new Promise(resolve => setTimeout(resolve, NETWORK_WAIT_MS)).then(() => keptPage(cache, NEWEST))
   const shown = complete ? await Promise.race([fresh.then(response => (response.status < 500 ? response : complete), () => complete), slow]) ?? complete : await fresh
-  starting = shown !== complete && shown.ok && new URL(request.url).pathname === '/' ? shown.clone() : null
+  starting = shown !== complete && shown.ok && isAchat ? shown.clone() : null
   return shown
 }
 
