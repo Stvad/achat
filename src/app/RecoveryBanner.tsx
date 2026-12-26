@@ -1,5 +1,5 @@
-import {useState, type FormEvent} from 'react'
-import {unlockWithRecoveryKey} from '@/engine/recovery'
+import {useState} from 'react'
+import {UnlockForm} from './recovery/UnlockForm'
 import {useRecovery, type Me} from './recovery/useRecovery'
 import {recoveryHref} from './route'
 
@@ -28,40 +28,12 @@ const Invitation = ({text, action}: {text: string; action: string}) => {
 
 const Unlock = ({engine}: Me) => {
   const [open, setOpen] = useState(false)
-  const [key, setKey] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-
-  const unlock = async (event: FormEvent) => {
-    event.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
-      await unlockWithRecoveryKey(engine, key)
-      setKey('')
-      setOpen(false)
-    } catch (e) {
-      setError((e as Error).message)
-    }
-    setBusy(false)
-  }
-
-  if (!open)
-    return (
-      <aside className="banner">
-        <span>Unlock your encrypted history on this device.</span>
-        <button className="chip" onClick={() => setOpen(true)}>Enter recovery key</button>
-      </aside>
-    )
+  if (open) return <UnlockForm engine={engine} className="banner"><a href={recoveryHref}>I can’t find it</a></UnlockForm>
   return (
-    <form className="banner" onSubmit={unlock}>
-      <label>Recovery key or passphrase
-        <input type="password" value={key} onChange={e => setKey(e.target.value)} autoComplete="current-password" required autoFocus />
-      </label>
-      <a href={recoveryHref}>I can’t find it</a>
-      <button className="primary" disabled={busy}>{busy ? 'Unlocking…' : 'Unlock'}</button>
-      {error && <p className="error" role="alert">{error}</p>}
-    </form>
+    <aside className="banner">
+      <span>Unlock your encrypted history on this device.</span>
+      <button className="chip" onClick={() => setOpen(true)}>Enter recovery key</button>
+    </aside>
   )
 }
 

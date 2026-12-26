@@ -2,6 +2,7 @@
 import {createReadStream, existsSync, readFileSync, statSync} from 'node:fs'
 import {createServer, request as forward} from 'node:http'
 import {extname, join} from 'node:path'
+import {text} from 'node:stream/consumers'
 import * as sdk from 'matrix-js-sdk'
 import {freePort} from '../homeserver.mjs'
 
@@ -50,6 +51,9 @@ export const serveApp = async homeserver => {
 export const startGate = async homeserver => {
   const port = await freePort()
   const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, uploadsHeld: null, downloadsHeld: null, stop: () => server.close(),
+    /** Sees each request with its body first. It may answer with `{status, json}` itself, or say 'lose':
+     *  then the server does what was asked, and its answer never arrives. */
+    meddle: null,
     /** Lets one page of history through, then keeps the next ones until the returned function is called. */
     holdSecondPage: () => {
       gate.pagesAsked = 0
@@ -76,13 +80,18 @@ export const startGate = async homeserver => {
     if (/\/messages\?/.test(incoming.url)) {
       if (++gate.pagesAsked > 1) await gate.held
     }
+    const body = gate.meddle && incoming.method !== 'OPTIONS' ? await text(incoming) : null
+    const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body, token: gate.token})
+    if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
     const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: incoming.headers}, answer => {
+      if (told === 'lose') return answer.resume().on('end', () => response.destroy())
       response.writeHead(answer.statusCode, answer.headers)
       answer.pipe(response)
     })
     outgoing.on('error', () => response.destroy())
     response.on('close', () => outgoing.destroy())
-    incoming.pipe(outgoing)
+    if (body === null) incoming.pipe(outgoing)
+    else outgoing.end(body)
   }).listen(port, '127.0.0.1')
   return gate
 }
@@ -204,10 +213,10 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
   }
   return {
     ...people, homeserver, browserName, app, refuseOnce, refusing, gate, context, page, problems, signIn, unlock,
-    shot: async label => shots && page.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),
+    shot: async (label, of = page) => shots && of.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),
     step: text => console.log(`[${browserName}] ${scenario}: ${text}`),
-    /** What the page shows and logged, for a failure. */
-    describe: async () => `${await page.locator('body').innerText().catch(() => '')}\n${[...problems, ...logged.slice(-20)].join('\n')}`,
+    /** What the pages show and logged, for a failure. */
+    describe: async () => `${(await Promise.all(browser.contexts().flatMap(each => each.pages()).map(each => each.locator('body').innerText().catch(() => '')))).join('\n---\n')}\n${[...problems, ...logged.slice(-20)].join('\n')}`,
     finish: async () => {
       bob.stopClient()
       alice.stopClient()

@@ -6,7 +6,7 @@ const SAYS: Record<RecoveryState, [text: string, action: string]> = {
   unsaved: ['Your recovery key isn’t saved yet.', 'Fix'],
   new: ['Recovery is off.', 'Set up'],
   unfinished: ['Recovery is off.', 'Set up'],
-  locked: ['This device needs your recovery key.', 'I can’t find it'],
+  locked: ['This device needs your recovery key.', 'Lost it?'],
   stranded: ['Recovery is off.', 'What to do'],
 }
 
