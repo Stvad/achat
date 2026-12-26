@@ -78,6 +78,40 @@ it('lets an engine ask for more and more rooms while nothing is new, as it does 
   expect([sent.length, told]).toEqual([7, []])
 })
 
+it('also when it begins with the first ones again after a sync failed', async () => {
+  const {told, server, sync} = setUp()
+  server.status = 502
+  void sync(1, 'rooms', undefined, 249)
+  await vi.advanceTimersByTimeAsync(server.takes)
+  server.status = 200
+  for (const lastRoom of [19, 99, 199, 249, 249]) {
+    let answered = false
+    void sync(1, 'rooms', undefined, lastRoom).then(() => { answered = true })
+    while (!answered) await vi.advanceTimersByTimeAsync(50)
+  }
+  expect(told).not.toContain('stuck')
+})
+
+it('doesn’t take asking for more rooms for proof that syncing works', async () => {
+  const {told, server, sync, again} = setUp()
+  server.status = 500
+  await again(7)
+  server.status = 200
+  await again(1)
+  void sync(1, 'rooms', undefined, 19)
+  await vi.advanceTimersByTimeAsync(server.takes)
+  expect(told).toEqual(['failing'])
+})
+
+it('goes on when a list isn’t as expected', async () => {
+  const {fetch, server} = setUp()
+  for (const lists of [null, {a: null}, {a: {ranges: null}}, {a: {ranges: [null, ['x']]}}]) {
+    const answer = fetch('https://x/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?pos=1', {method: 'POST', body: JSON.stringify({conn_id: 'rooms', lists})})
+    await vi.advanceTimersByTimeAsync(server.takes + 1000)
+    expect((await answer).ok).toBe(true)
+  }
+})
+
 it('but not when it begins with the first ones again and again', async () => {
   const {told, server, sync} = setUp()
   for (const lastRoom of [19, 99, 19, 99, 19, 99]) {

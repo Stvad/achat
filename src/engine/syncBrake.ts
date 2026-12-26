@@ -15,14 +15,16 @@ const FAILING_AFTER = 5
 
 interface Asked {
   position: string
-  /** The last room it wants to know about. */
+  /** The last room it wants to know about, the furthest from this position. */
   reach: number
   tries: number
   /** Null as long as there's no answer. */
   ended: number | null
   tookMs: number
-  /** How many answers in a row the server gave from this position. */
+  /** How many answers in a row the server gave from this position, and none for more rooms than before. */
   answers: number
+  /** The furthest `reach` that got one of those answers. After a failure the engine begins with the first rooms again. */
+  answered: number
 }
 
 /** A message or a file on its way out. */
@@ -32,8 +34,9 @@ const urlOf = (input: RequestInfo | URL) => new URL(input instanceof Request ? i
 
 /** Whom a sync is for (the engine has one for rooms, and one for keys), and how far down the list of rooms it goes. */
 const read = async (request: Request): Promise<{connection: string; reach: number}> => {
-  const body = await request.clone().json().catch(() => null) as {conn_id?: unknown; lists?: Record<string, {ranges?: [number, number][]}>} | null
-  return {connection: String(body?.conn_id), reach: Math.max(0, ...Object.values(body?.lists ?? {}).flatMap(({ranges = []}) => ranges.map(([, last]) => last)))}
+  const body = await request.clone().json().catch(() => null) as {conn_id?: unknown; lists?: Record<string, {ranges?: ([number, number] | null)[] | null} | null> | null} | null
+  const ends = Object.values(body?.lists ?? {}).flatMap(list => list?.ranges ?? []).map(range => range?.[1])
+  return {connection: String(body?.conn_id), reach: Math.max(0, ...ends.filter(end => typeof end === 'number'))}
 }
 
 /**
@@ -75,17 +78,19 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     const position = searchParams.get('pos') ?? ''
     const {connection, reach} = await read(request)
     const before = last.get(connection)
-    const gotOn = before !== undefined && (before.position !== position || reach > before.reach)
-    const isRepeated = before !== undefined && !gotOn && before.ended !== null
+    const isRepeated = before?.position === position && reach <= before.reach && before.ended !== null
       && before.tookMs < AT_ONCE_MS && Date.now() - before.ended < AT_ONCE_MS
-    const now: Asked = {position, reach: isRepeated ? before.reach : reach, tries: isRepeated ? before.tries + 1 : 0, ended: null, tookMs: 0, answers: isRepeated ? before.answers : 0}
+    const now: Asked = {
+      position, reach: isRepeated ? before.reach : reach, tries: isRepeated ? before.tries + 1 : 0, ended: null, tookMs: 0,
+      answers: isRepeated && reach <= before.answered ? before.answers : 0, answered: isRepeated ? before.answered : 0,
+    }
     last.set(connection, now)
     if (now.answers >= STUCK_AFTER && !sending) report('stuck')
     if (now.tries >= FAILING_AFTER && !failing.has(connection)) {
       failing.add(connection)
       report('failing')
     }
-    if (gotOn && before.answers > 0) getsOn(connection)
+    if (before && before.answers > 0 && before.position !== position) getsOn(connection)
     if (now.tries > FREE_TRIES) await wait(Math.min(FIRST_WAIT_MS * 2 ** (now.tries - FREE_TRIES - 1), LONGEST_WAIT_MS), request.signal)
 
     const began = Date.now()
@@ -94,6 +99,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     try {
       const response = await send(request)
       now.answers = response.ok ? now.answers + 1 : 0
+      now.answered = response.ok ? Math.max(now.answered, reach) : 0
       return response
     } finally {
       clearTimeout(heldOpen)
