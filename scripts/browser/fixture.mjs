@@ -43,13 +43,11 @@ export const serveApp = async homeserver => {
 // where the test can't reach them.
 export const startGate = async homeserver => {
   const port = await freePort()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, stop: () => server.close(),
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, uploadsHeld: null, downloadsHeld: null, stop: () => server.close(),
     /** Lets one page of history through, then keeps the next ones until the returned function is called. */
     holdSecondPage: () => {
-      let release
       gate.pagesAsked = 0
-      gate.held = new Promise(resolve => (release = resolve))
-      return release
+      return hold(gate, 'held')
     }}
   const server = createServer(async (incoming, response) => {
     gate.token = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1] ?? gate.token
@@ -67,6 +65,8 @@ export const startGate = async homeserver => {
       return response.writeHead(403, {'content-type': 'application/json', 'access-control-allow-origin': '*'})
         .end(JSON.stringify({errcode: 'M_FORBIDDEN', error: 'Not allowed'}))
     }
+    if (/\/media\/.*upload/.test(incoming.url) && incoming.method === 'POST') await gate.uploadsHeld
+    if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
     if (/\/messages\?/.test(incoming.url)) {
       if (++gate.pagesAsked > 1) await gate.held
     }
@@ -117,16 +117,15 @@ export const setUpRecovery = async (client, user) => {
   return key.encodedPrivateKey
 }
 
-export const secondOfSilence = () => {
-  const wav = Buffer.alloc(44 + 8000)
-  wav.write('RIFF')
-  wav.writeUInt32LE(wav.length - 8, 4)
-  wav.write('WAVEfmt ', 8)
-  // Header size, then PCM and one channel, samples and bytes a second, bytes and bits a sample.
-  new Uint8Array(wav.buffer, wav.byteOffset).set(new Uint8Array(new Uint32Array([16, 1 | 1 << 16, 4000, 8000, 2 | 16 << 16]).buffer), 16)
-  wav.write('data', 36)
-  wav.writeUInt32LE(8000, 40)
-  return wav
+const WAVEFORM = Array.from({length: 60}, (_, i) => Math.round(150 + 850 * Math.abs(Math.sin(i / 4) * Math.cos(i / 11))))
+/** Eight seconds of a humming sound, the way Element sends a recording. */
+export const sendVoice = async (client, roomId) => {
+  const file = readFileSync(new URL('tone.ogg', import.meta.url))
+  const {content_uri: url} = await client.uploadContent(file, {type: 'audio/ogg', name: 'Voice message.ogg'})
+  return client.sendEvent(roomId, 'm.room.message', {
+    msgtype: 'm.audio', body: 'Voice message.ogg', url, info: {mimetype: 'audio/ogg', size: file.length, duration: 8000},
+    'org.matrix.msc1767.audio': {duration: 8000, waveform: WAVEFORM}, 'org.matrix.msc3245.voice': {},
+  })
 }
 
 export const encryption = {type: 'm.room.encryption', state_key: '', content: {algorithm: 'm.megolm.v1.aes-sha2'}}
@@ -205,6 +204,16 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
 
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
+
+/** Keeps every request the gate would hold under `name` waiting until the returned function is called. */
+export const hold = (gate, name) => {
+  let release
+  gate[name] = new Promise(resolve => (release = resolve))
+  return () => {
+    gate[name] = null
+    release()
+  }
+}
 
 /** Opens a message's menu the way a phone does, with a long press. */
 export const menuOf = async (page, text) => {

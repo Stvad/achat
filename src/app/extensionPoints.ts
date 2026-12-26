@@ -43,11 +43,19 @@ export interface RoomAction {
 }
 export const roomActionsFacet = listFacet<RoomAction>('room-actions')
 
+/** Something under the room's header. It may lie over the conversation, but not push it down. */
+export interface RoomBanner {
+  id: string
+  Component: ComponentType<{roomId: string}>
+}
+export const roomBannersFacet = listFacet<RoomBanner>('room-banners')
+
 /** A screen over the conversation, with its own address, so the phone's back button closes it. */
 export interface Panel {
   id: string
   title: string
-  Component: ComponentType<{roomId: string; argument: string | null}>
+  /** `onClose` goes back to the conversation, as the button at the top does. */
+  Component: ComponentType<{roomId: string; argument: string | null; onClose: () => void}>
 }
 export const panelsFacet = listFacet<Panel>('panels')
 

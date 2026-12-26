@@ -6,8 +6,8 @@ import type {MessageAction} from './extensionPoints'
 const HOLD_MS = 450
 const MOVED_PX = 10
 
-/** Things that have a use of their own for being pressed. */
-const CONTROLS = 'a, button, input, audio, video'
+/** Things that have a use of their own for being pressed, unless they give it up with `data-hold`. */
+const CONTROLS = ':is(a, button, input, audio, video):not([data-hold])'
 
 /** Props for an element that opens something when held, or right-clicked with a mouse. iPhones
  *  send no `contextmenu` for a long press, hence the timer. With null, the browser's own menu
