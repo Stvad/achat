@@ -74,7 +74,7 @@ export const connectRuns = (db: Database) => {
 
     /** Whether another request with somebody else's words or a link is being worked on, or something happened with it today:
      *  its session can write to every branch as long as it's there. */
-    othersWordsAbout: async ({id}: Run, now: number) => await first(
+    spreadingReasonAbout: async ({id}: Run, now: number) => await first(
       "SELECT 1 AS found FROM claude_runs WHERE look_because IN (?, ?) AND id != ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", OTHERS_WORDS, A_LINK, id, now - DAY) !== null,
 
     /** Null if that message already has a run, or its author has no requests left today. One statement,

@@ -94,7 +94,7 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | A push comes twice | One session, one answer |
 | Our Worker is away | The homeserver tries again for 24 hours, in order (tried for some seconds, the 24 hours are from Synapse's source) |
 | Apps may show a message in different ways, such as with a spoiler | Claude refuses it. Otherwise it reads what apps display and where links go, and nothing else that's in the message |
-| A message has a link, or a mention of somebody else than Claude | The session gets its words and its address. Apps may not show all of that, so the change waits for a ✅, as with somebody else's words |
+| A message has a link, or a mention of somebody else than Claude | The session gets its words and its address. Apps may not show all of that, so this counts like somebody else's words: the change waits for a ✅, and so do others while that session is about. An address simply written out doesn't count |
 | Something we need fails | It's tried again for five minutes. Then Claude says it couldn't, so that later messages don't wait |
 | Anthropic gives no clear answer | It's not tried again, because that could start two sessions. Claude says it doesn't know |
 | GitHub's call never comes | An hourly check looks |

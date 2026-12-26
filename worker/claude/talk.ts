@@ -29,7 +29,7 @@ export const isListening = (run: Run, now: number): boolean => isThere(run) && i
 export const mayCallAgain = (run: Run, now: number): boolean => isThere(run) && isRecent(run, now, 3 * 60 * MINUTE)
 
 /** Only one, which is Claude: a “stop” that is also for somebody else may mean something else. */
-const ADDRESSING = /\[[^\]]*\]\(\S*\)|@?claude\S*/i
+const ADDRESSING = /\[[^\]]*\]\(\S*\)|@?claude(?:(?!\W*stop\b)\S)*/i
 
 export const isStop = (text: string, addressed: boolean): boolean =>
   (addressed ? text.replace(ADDRESSING, '') : text).replace(/[\s:,.!]+/g, '').toLowerCase() === 'stop'

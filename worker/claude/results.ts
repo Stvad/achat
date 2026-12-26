@@ -37,7 +37,7 @@ const reasonsToWait = async ({settings, runs, now}: Desk, {id}: Run, pull: Pull,
     ...(settings.people.get(run.asker) !== 'owner' ? ['somebody else than the owner asked for it'] : !settings.ownerSkipsApproval ? ['for now every change does']
       : run.stop_at === null && await runs.hasNews(run, Date.parse(pull.createdAt)) ? ['something was written in this thread since, or hasn’t reached its session, so it may not be in here'] : []),
     ...(run.stop_at === null ? [] : ['its session was told to stop']),
-    ...(run.look_because ? [run.look_because] : await runs.othersWordsAbout(run, now) ? ['another request with somebody else’s words or a link is about, and its session can reach this one’s branch'] : []),
+    ...(run.look_because ? [run.look_because] : await runs.spreadingReasonAbout(run, now) ? ['another request with somebody else’s words or a link is about, and its session can reach this one’s branch'] : []),
     ...(parts.length ? [`it changes ${parts.join('; ')}`] : []),
   ]
 }

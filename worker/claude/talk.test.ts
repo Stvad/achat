@@ -252,7 +252,10 @@ describe('the end', () => {
     const claude = '<a href="https://matrix.to/#/@claude:x">Claude</a>'
     await world.write(OWNER, 'Claude Friend stop', {...inThread(), format: 'org.matrix.custom.html', formatted_body: `${claude} <a href="https://matrix.to/#/@friend:x">Friend</a> stop`})
     expect(await world.session()).toMatchObject({stop: false})
-    await world.write(OWNER, 'Claude: stop', {...inThread(), format: 'org.matrix.custom.html', formatted_body: `${claude}: stop`})
+  })
+
+  it.each([['Claude', ': stop'], ['Claude', ':stop'], ['@claude:x', ' stop'], ['Another name', ': stop']])('comes after a mention of Claude as “%s” and “%s”', async (name, words) => {
+    await world.write(OWNER, name + words, {...inThread(), format: 'org.matrix.custom.html', formatted_body: `<a href="https://matrix.to/#/@claude:x">${name}</a>${words}`})
     expect(await world.session()).toMatchObject({stop: true})
   })
 
