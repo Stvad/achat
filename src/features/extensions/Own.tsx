@@ -39,16 +39,24 @@ const Where = ({rooms}: {rooms: readonly string[] | null}) => {
   return <p className="quiet">{rooms ? <>Only in <Theirs text={rooms.map(nameOf).join(', ')} /></> : EVERYWHERE}</p>
 }
 
-const ChooseWhere = ({rooms: chosen, onChange, disabled}: {rooms: readonly string[] | null; onChange: (rooms: readonly string[] | null) => void; disabled?: boolean}) => {
-  const {rooms, nameOf} = useRoomNames()
-  const gone = chosen?.filter(id => !rooms.some(room => room.id === id)) ?? []
+/** Not inside a form, which would take a choice for sending it off. */
+const ChooseWhere = ({rooms, onChange, disabled}: {rooms: readonly string[] | null; onChange: (rooms: readonly string[] | null) => void; disabled?: boolean}) => {
+  const [open, setOpen] = useState(false)
+  const choose = (chosen: readonly string[] | null, close: () => void) => {
+    close()
+    onChange(chosen)
+  }
   return (
-    <label>Where
-      <select value={chosen?.[0] ?? ''} disabled={disabled} onChange={e => onChange(e.target.value ? [e.target.value] : null)}>
-        <option value="">{EVERYWHERE}</option>
-        {[...gone, ...rooms.map(({id}) => id)].map(id => <option key={id} value={id}>Only in {nameOf(id)}</option>)}
-      </select>
-    </label>
+    <div className="where">
+      <Where rooms={rooms} />
+      <button className="chip" disabled={disabled} onClick={() => setOpen(true)}>Change where</button>
+      {open && <Sheet label="Where should it count?" wide onClose={() => setOpen(false)}>{close => (
+        <>
+          <button onClick={() => choose(null, close)}><b>{EVERYWHERE}</b></button>
+          <RoomPicker onPick={id => choose([id], close)} />
+        </>
+      )}</Sheet>}
+    </div>
   )
 }
 
@@ -207,25 +215,22 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
     </section>
   )
   return (
-    <form onSubmit={event => {
-      event.preventDefault()
-      void look()
-    }}>
+    <section>
       <h3>{replacing ? 'A new version' : 'Add an extension'}</h3>
       <CodeField source={source} onChange={changed => onChange({...unsent, source: changed, from: undefined})} />
-      {sameName.length > 0 && <label>As
-        <select value={replacing ?? ''} onChange={e => onChange({...unsent, replacing: e.target.value || null, rooms: sameName.find(({id}) => id === e.target.value)?.rooms ?? rooms})}>
-          <option value="">Another one beside it</option>
-          {sameName.map(({id}) => <option key={id} value={id}>A new version of the one you have</option>)}
-        </select>
-      </label>}
+      {sameName.length > 0 && <fieldset>
+        <legend>You have one with this name.</legend>
+        {[...sameName.map(({id}) => ({id, label: 'A new version of the one you have'})), {id: null, label: 'Another one beside it'}].map(({id, label}) => (
+          <label key={id}><input type="radio" name="replacing" checked={replacing === id} onChange={() => onChange({...unsent, replacing: id, rooms: sameName.find(each => each.id === id)?.rooms ?? rooms})} />{label}</label>
+        ))}
+      </fieldset>}
       <ChooseWhere rooms={rooms} onChange={chosen => onChange({...unsent, rooms: chosen})} />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
-        <button type="button" className="secondary" onClick={onDone}>Cancel</button>
-        <button className="primary" disabled={!source.trim()}>Next</button>
+        <button className="secondary" onClick={onDone}>Cancel</button>
+        <button className="primary" disabled={!source.trim()} onClick={() => void look()}>Next</button>
       </div>
-    </form>
+    </section>
   )
 }
 

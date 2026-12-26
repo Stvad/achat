@@ -67,7 +67,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await mine.getByRole('button', {name: 'Next'}).click()
   await mine.getByText('This takes the place of “No reactions”').waitFor()
   await mine.getByRole('button', {name: 'Back'}).click()
-  await mine.locator('label', {hasText: 'Another one beside it'}).locator('select').selectOption('Another one beside it')
+  await mine.getByLabel('Another one beside it').check()
   await mine.getByRole('button', {name: 'Next'}).click()
   await mine.getByRole('button', {name: 'Turn on'}).last().waitFor()
   assert.equal(await mine.getByText('This takes the place of').count(), 0)

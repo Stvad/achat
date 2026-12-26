@@ -2,8 +2,8 @@
 .extensions > * { min-width: 0; }
 .extensions section, .extensions form { display: grid; gap: .75rem; min-width: 0; }
 .extensions .asked { display: grid; gap: 1.2rem; min-width: 0; padding: .8rem 1rem; border-radius: 10px; background: var(--mine); }
-/* Without its own look, Safari ignores the height. */
-.extensions select { appearance: none; min-height: 44px; min-width: 0; padding: 0 .75rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); font: inherit; }
+.extensions .where { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.extensions .where .chip { flex: none; min-height: 40px; }
 /* Mostly it's told a moment later. */
 .extensions .untold { animation: appear .2s 3s backwards; }
 .extensions section { padding-bottom: 1.2rem; border-bottom: 1px solid var(--line); }
@@ -25,3 +25,7 @@
 /* The page over the conversation says the same. */
 .room-banners:has(~ .panel) .undecided-extension { display: none; }
 .active-extensions svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.extensions fieldset { display: grid; padding: 0; border: 0; }
+.extensions legend { padding: 0 0 .2rem; color: var(--quiet); font-size: .9rem; }
+.extensions fieldset label { display: flex; align-items: center; gap: .7rem; min-height: 44px; color: var(--ink); font-size: 1rem; }
+.extensions input[type=radio] { flex: none; width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--accent); }
