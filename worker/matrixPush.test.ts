@@ -71,7 +71,7 @@ describe('the Matrix push gateway', () => {
     const inThread = {'m.relates_to': {rel_type: 'm.thread', event_id: '$first', is_falling_back: true, 'm.in_reply_to': {event_id: '$other'}}}
     for (const [type, content] of [['m.room.message', {body: 'Hi'}], ['m.room.encrypted', {}], ['m.room.encrypted', {ciphertext: 'x'.repeat(5000)}]] as const)
       expect(await passedOn({...from, type, content: {...content, ...inThread}})).toMatchObject({threadId: '$first'})
-    for (const relation of [{rel_type: 'm.replace', event_id: '$first'}, {rel_type: 'm.thread', event_id: 'room'}, {rel_type: 'm.thread', event_id: {}}, null])
+    for (const relation of [{rel_type: 'm.replace', event_id: '$first'}, {rel_type: 'm.thread', event_id: 'room'}, {rel_type: 'm.thread', event_id: {}}, {rel_type: 'm.thread', event_id: `$${'x'.repeat(255)}`}, null])
       expect(await passedOn({...from, type: 'm.room.message', content: {'m.relates_to': relation}}), JSON.stringify(relation)).toMatchObject({threadId: null})
   })
 

@@ -179,14 +179,18 @@ export interface ReadRoom {
   id: string
   unread: number
   unreadInRoom: number
-  /** Those with something new. */
+  /** Those with something to be told about. */
   threads: readonly string[]
 }
-/** Takes down notifications for rooms and threads with nothing left to read, wherever they were read. */
-export const clearReadNotifications = async (rooms: readonly ReadRoom[]): Promise<void> => {
-  const unread = new Set(rooms.flatMap(({id, unread, unreadInRoom, threads}) =>
-    [...(unread > 0 ? [id] : []), ...(unreadInRoom > 0 ? [`${id} room`] : []), ...threads.map(threadId => `${id} ${threadId}`)]))
-  await closeNotifications(tag => isAboutMessages(tag) && !unread.has(tag))
+/** Where something is unread, by the tag of its notification. */
+export const unreadPlaces = (rooms: readonly ReadRoom[]): ReadonlySet<string> => new Set(rooms.flatMap(({id, unread, unreadInRoom, threads}) =>
+  [...(unread > 0 ? [id] : []), ...(unreadInRoom > 0 ? [`${id} room`] : []), ...threads.map(threadId => `${id} ${threadId}`)]))
+
+/** Takes down notifications for rooms and threads with nothing left to read, wherever they were read. With
+ *  `before`, only where something was unread by then: the app may not have heard yet of what others announce. */
+export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?: ReadonlySet<string>): Promise<void> => {
+  const unread = unreadPlaces(rooms)
+  await closeNotifications(tag => isAboutMessages(tag) && !unread.has(tag) && (!before || before.has(tag)))
   await navigator.setAppBadge?.(rooms.reduce((total, room) => total + room.unread, 0))
 }
 

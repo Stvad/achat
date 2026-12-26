@@ -192,18 +192,19 @@ const inTurn = show => (turn = Promise.race([turn, pause(2 * READ_MS)]).then(sho
 const chosen = async () => await stored(KEPT, '/show', 'show') ?? 'nothing'
 
 const handleMessage = async push => {
-  const {roomId, threadId, eventId, unread} = push
-  const tag = tagOf(roomId, threadId)
+  const {roomId, eventId, unread} = push
   const {words} = self
   const about = stored(KEPT, '/rooms', roomId).then(room => room ?? {})
   const reading = chosen().then(async show => (show === 'message' ? readMessage(push, (await about).encrypted) : undefined))
     .catch(error => console.warn('A message couldn’t be read', error))
   await inTurn(async () => {
     const [room, read] = await Promise.all([about, reading])
-    const [last] = await self.registration.getNotifications({tag}).catch(() => [])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
     // Only now, because it may have changed meanwhile.
     const show = await chosen()
+    const threadId = show === 'nothing' ? undefined : push.threadId
+    const tag = tagOf(roomId, threadId)
+    const [last] = await self.registration.getNotifications({tag}).catch(() => [])
     const text = show === 'message' ? read : undefined
     const who = show === 'nothing' ? '' : words.oneLine(push.sender?.name) || words.oneLine(push.sender?.id)
     const roomName = show === 'nothing' ? '' : room.name ?? words.oneLine(push.room)
@@ -242,12 +243,12 @@ self.addEventListener('message', event => {
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
 })
 
-const openApp = async ({roomId, eventId, arrived} = {}) => {
+const openApp = async ({roomId, eventId, threadId, arrived} = {}) => {
   const [open] = await openWindows()
-  // As `messageHref` and `arrivedHref` in src/app/route.ts make it. The app finds the thread of what arrived.
-  const place = [roomId, ...(eventId ? ['message', eventId] : arrived ? ['arrived', arrived] : [])]
+  // As `messageHref`, `threadHref` and `arrivedHref` in src/app/route.ts make it. The app looks whether what arrived is in a thread.
+  const place = [roomId, ...(eventId ? ['message', eventId] : threadId ? ['thread', threadId] : arrived ? ['arrived', arrived] : [])]
   if (!open) return self.clients.openWindow(roomId ? `/#/room/${place.map(encodeURIComponent).join('/')}` : '/')
-  if (roomId) open.postMessage({openRoom: roomId, atMessage: eventId, arrived})
+  if (roomId) open.postMessage({openRoom: roomId, atMessage: eventId, inThread: threadId ?? undefined, arrived})
   return open.focus()
 }
 

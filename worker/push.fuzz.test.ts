@@ -47,7 +47,7 @@ const notification = fc.record({
   type: fc.oneof(fc.constantFrom('m.room.message', 'm.room.encrypted'), anything), sender: id, sender_display_name: fc.oneof(word, anything), room_name: fc.oneof(word, anything),
   content: fc.oneof(anything, fc.record({msgtype: anything, body: fc.oneof(fc.string({unit: 'binary', maxLength: 5000}), anything), ciphertext: anything, 'm.relates_to': anything})
     .map(content => ({...content, url: secret, 'm.relates_to': {event_id: secret, 'm.in_reply_to': {event_id: secret}}}))
-    .chain(content => fc.option(id).map(thread => (thread === null ? content : {...content, 'm.relates_to': {...content['m.relates_to'], rel_type: 'm.thread', event_id: thread}})))),
+    .chain(content => fc.option(fc.oneof(id, word.map(rest => `$${rest}`))).map(thread => (thread === null ? content : {...content, 'm.relates_to': {...content['m.relates_to'], rel_type: 'm.thread', event_id: thread}})))),
 }, {requiredKeys: ['devices']})
 
 fuzz('the gateway answers any call, and passes on nothing it needn’t', 200, fc.asyncProperty(

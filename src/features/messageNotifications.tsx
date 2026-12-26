@@ -5,7 +5,7 @@ import {SettingsSection} from '@/app/SettingsSection'
 import type {ChatApi, RoomSummary} from '@/chat/api'
 import {
   clearReadNotifications, declineMessagePush, keepMessagePushWorking, messagePushState, rememberRooms, showInNotifications, shownInNotifications,
-  subscribeToState, turnOffMessagePush, turnOnMessagePush, type Shown,
+  subscribeToState, turnOffMessagePush, turnOnMessagePush, unreadPlaces, type Shown,
 } from './messagePush'
 import {useAttempt} from './useAttempt'
 import './messageNotifications.css'
@@ -13,16 +13,30 @@ import './messageNotifications.css'
 /** Names the rooms for the service worker, and takes down notifications for what has been read. */
 const followRooms = (chat: ChatApi): (() => void) => {
   let done: readonly RoomSummary[] | null = null
+  let unread: ReadonlySet<string> = new Set()
   const follow = () => {
     // A list that is still loading, or without what's new in threads, would clear every name and notification.
     if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || chat.rooms() === done) return
     done = chat.rooms()
     rememberRooms(done).catch(e => console.warn('Rooms not saved for notifications', e))
-    clearReadNotifications(done.map(room => ({...room, threads: chat.threads.news(room.id).map(({threadId}) => threadId)}))).catch(e => console.warn('Old notifications not cleared', e))
+    const rooms = done.map(room => ({...room, threads: chat.threads.news(room.id).flatMap(({threadId, notifying}) => (notifying > 0 ? [threadId] : []))}))
+    const before = unread
+    unread = unreadPlaces(rooms)
+    clearReadNotifications(rooms, isLookedAt() ? undefined : before).catch(e => console.warn('Old notifications not cleared', e))
+  }
+  const isLookedAt = () => document.visibilityState === 'visible'
+  const onReturn = () => {
+    if (!isLookedAt()) return
+    done = null
+    follow()
   }
   follow()
+  document.addEventListener('visibilitychange', onReturn)
   const endings = [chat.subscribe(follow), subscribeToState(follow)]
-  return () => endings.forEach(end => end())
+  return () => {
+    document.removeEventListener('visibilitychange', onReturn)
+    endings.forEach(end => end())
+  }
 }
 
 const useMessagePush = () => {

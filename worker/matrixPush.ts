@@ -57,11 +57,11 @@ const partsOf = (type: string, content: Fields): Fields => {
 
 /** As much as fits in a push. Who and where still help when the message itself is too long. */
 const toPayload = (ids: MessagePush, {type, sender, content, sender_display_name: name, room_name: room}: Fields): string => {
-  const message: MessagePush = isId(type) ? {...ids, threadId: threadIn(fields(content))} : ids
-  const named: MessagePush = {...message, sender: isId(sender) ? {id: sender, name: cut(name, MAX_NAME)} : undefined, room: cut(room, MAX_NAME)}
+  const placed: MessagePush = isId(type) ? {...ids, threadId: threadIn(fields(content))} : ids
+  const named: MessagePush = {...placed, sender: isId(sender) ? {id: sender, name: cut(name, MAX_NAME)} : undefined, room: cut(room, MAX_NAME)}
   const whole: MessagePush = {...named, event: isId(type) ? {type, content: partsOf(type, fields(content))} : undefined}
   const fits = (payload: string) => new TextEncoder().encode(payload).length <= MAX_PAYLOAD
-  return [whole, named].map(push => JSON.stringify(push)).find(fits) ?? JSON.stringify(message)
+  return [whole, named].map(push => JSON.stringify(push)).find(fits) ?? JSON.stringify(placed)
 }
 
 export const notify = async (

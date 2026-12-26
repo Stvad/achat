@@ -1,5 +1,5 @@
-import {expect, it} from 'vitest'
-import {arrivedHref, arrivedIn, goInstead, messageHref, messageIn, panelHref, readRoute, roomHref, routeBefore, screenHref, threadHref} from './route'
+import {expect, it, vi} from 'vitest'
+import {arrivedHref, arrivedIn, followNotificationTaps, goInstead, messageHref, messageIn, panelHref, readRoute, roomHref, routeBefore, screenHref, threadHref} from './route'
 
 it('reads back every link it makes', () => {
   const nothing = {screen: null, roomId: null, threadId: null, panel: null, argument: null}
@@ -41,4 +41,20 @@ it('knows where going back leads, also from a place that was visited before', ()
   shown(first, second, open)
   shown(arrivedHref('!a:x', '$e'), first, open)
   shown(second, first, goInstead)
+})
+
+it('goes where a tapped notification says: to a message, into a thread, or to wherever a message arrived', () => {
+  const worker = new EventTarget()
+  vi.stubGlobal('navigator', {serviceWorker: worker})
+  followNotificationTaps()
+  const after = (data: object) => {
+    worker.dispatchEvent(new MessageEvent('message', {data}))
+    return location.hash
+  }
+  const [openRoom, atMessage, inThread, arrived] = ['!a:x', '$m', '$t', '$e']
+  expect(after({openRoom, atMessage, inThread, arrived})).toBe(messageHref(openRoom, atMessage))
+  expect(after({openRoom, inThread, arrived})).toBe(threadHref(openRoom, inThread))
+  expect(after({openRoom, arrived})).toBe(arrivedHref(openRoom, arrived))
+  expect(after({openRoom, inThread: {}})).toBe(roomHref(openRoom))
+  vi.unstubAllGlobals()
 })

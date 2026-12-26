@@ -156,6 +156,16 @@ it('leads to the message that was announced, because it can be in a thread', asy
   expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', arrived: '$e/1'})
 })
 
+it('opens the thread whose notification was tapped, without having to look for it', async () => {
+  const notification = {close: vi.fn(), data: {roomId: '!a:x', threadId: '$t/1', arrived: '$e'}}
+  const closed = start()
+  await closed.fire('notificationclick', {notification})
+  expect(closed.openWindow).toHaveBeenCalledWith('/#/room/!a%3Ax/thread/%24t%2F1')
+  const open = {focus: vi.fn(), postMessage: vi.fn()}
+  await start({windows: [open]}).fire('notificationclick', {notification})
+  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', inThread: '$t/1', arrived: '$e'})
+})
+
 it('opens the room whose notification was tapped', async () => {
   const notification = {close: vi.fn(), data: {roomId: '!a:x'}}
   const closed = start()

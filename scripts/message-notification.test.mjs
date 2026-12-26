@@ -2,7 +2,7 @@
 // What public/sw.js and public/sw/words.js make of message pushes. scripts/service-worker.test.mjs has the rest.
 import {readFileSync} from 'node:fs'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {clearReadNotifications} from '../src/features/messagePush.ts'
+import {clearReadNotifications, unreadPlaces} from '../src/features/messagePush.ts'
 
 const [GROUP, CHAT, SECRET] = ['!group:x', '!chat:x', '!secret:x']
 const ROOMS = {[GROUP]: {name: 'Dinner', encrypted: false}, [CHAT]: {name: 'Bob', person: '@bob:x', encrypted: true}, [SECRET]: {name: 'Plans', encrypted: true}}
@@ -47,15 +47,19 @@ const device = ({show = 'message', rooms = ROOMS, windows = [], decryptMessage =
   }
   /** What it shows about the room itself or one of its threads. */
   const now = (roomId, threadId = null) => {
-    const found = [...shown.values()].find(({data}) => data.roomId === roomId && data.threadId === threadId)
+    const found = [...shown.values()].find(({data}) => data.roomId === roomId && (data.threadId ?? null) === threadId)
     return found && [found.title, found.body]
   }
   /** What the app does once it knows what is unread. */
-  const read = async rooms => {
+  const read = async (rooms, before) => {
     vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => self.registration}})
-    await clearReadNotifications(rooms)
+    await clearReadNotifications(rooms, before)
   }
-  const choose = what => { kept['/show'] = {show: what} }
+  /** Which also takes down what's there (`showInNotifications` in src/features/messagePush.ts). */
+  const choose = what => {
+    kept['/show'] = {show: what}
+    shown.clear()
+  }
   return {push, shown, history, now, choose, read}
 }
 const event = (content, type = 'm.room.message') => ({event: {type, content}})
@@ -297,13 +301,6 @@ describe('threads', () => {
     expect(unknown.now(CHAT, ONE)).toEqual(['Thread with Bob', 'New message'])
   })
 
-  it('aren’t told apart where the person chose to see only that something came', async () => {
-    const {push, shown} = device({show: 'nothing'})
-    await push({threadId: undefined})
-    await push({threadId: undefined})
-    expect([...shown.values()].map(({title, body}) => [title, body])).toEqual([['achat', '2 new messages']])
-  })
-
   it('lose their notification once they’re read, and the room’s goes with the room', async () => {
     const {push, shown, read} = device()
     const left = () => [...shown.values()].map(({data: {roomId, threadId}}) => (threadId === null ? roomId : threadId))
@@ -325,12 +322,39 @@ describe('threads', () => {
   it('leave a notification that doesn’t say where it was until all of the room is read', async () => {
     const {push, shown, read} = device({show: 'nothing'})
     await push({threadId: undefined}) // the version before threads left the same
-    expect([...shown.keys()]).toEqual([GROUP])
+    await push({threadId: ONE}) // the homeserver may not have heard of the choice yet
+    expect([...shown].map(([tag, {title, body}]) => [tag, title, body])).toEqual([[GROUP, 'achat', '2 new messages']])
     await read([{id: GROUP, unread: 1, unreadInRoom: 0, threads: [ONE]}])
     expect(shown.size).toBe(1)
     await read([{id: GROUP, unread: 0, unreadInRoom: 0, threads: []}])
     expect(shown.size).toBe(0)
   })
+})
+
+it('leaves alone what the app may not have heard of yet, while nobody looks at it', async () => {
+  const {push, now, read} = device()
+  const unread = {id: GROUP, unread: 1, unreadInRoom: 1, threads: []}
+  await push(text('Who cooks?'))
+  await push({threadId: '$new', ...text('I do')})
+  await read([unread], unreadPlaces([]))
+  expect([now(GROUP), now(GROUP, '$new')]).not.toContain(undefined)
+  await read([{...unread, unread: 0, unreadInRoom: 0}], unreadPlaces([unread]))
+  expect([now(GROUP), now(GROUP, '$new')]).toEqual([undefined, ['Thread in Dinner', 'Bob: I do']])
+})
+
+it('takes down only the one that came while the app is on screen', async () => {
+  const windows = []
+  const {push, now} = device({windows})
+  await push(text('Who cooks?'))
+  windows.push({visibilityState: 'visible'})
+  await push({threadId: '$one', ...text('I do')})
+  expect([now(GROUP), now(GROUP, '$one')]).toEqual([['Dinner', 'Bob: Who cooks?'], undefined])
+})
+
+it('says nothing of a thread if it can’t say where', async () => {
+  const {push, now} = device({rooms: {}})
+  await push({threadId: '$one', sender: null, ...encrypted()})
+  expect(now(GROUP, '$one')).toEqual(['achat', 'New message'])
 })
 
 it.each([[{}], [{threadId: {}}], [{threadId: 'room'}], [{threadId: ['$one']}], [{sender: null, event: null}], [{sender: 1, room: {}, event: {type: 'm.room.message', content: null}}], [event({msgtype: 'constructor', body: {}})], [event([], 'm.room.encrypted')]])('shows one whatever is in the push: %j', async over => {
