@@ -91,7 +91,7 @@ export const run = async ({browserName, context, page, gate, app, alice, bob, ro
   const {event_id: root} = await bob.sendTextMessage(roomId, 'the root of a thread')
   await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: 'a reply in the thread',
     'm.relates_to': {rel_type: 'm.thread', event_id: root, is_falling_back: true, 'm.in_reply_to': {event_id: root}}})
-  await page.getByRole('listitem').getByText('a reply in the thread').waitFor()
+  await page.locator('.message', {hasText: 'the root of a thread'}).getByRole('link', {name: /1 reply/}).waitFor()
   step('replies in a thread aren’t lost')
 
   await alice.setDisplayName('Friend')

@@ -25,7 +25,7 @@ if (unknown) throw new Error(`There is no scenario called ${unknown}.`)
 const [nth, parts] = part.split('/').map(Number)
 
 // The longest first, so they aren't left for the end, nor all in one part.
-const LONGEST = ['replies', 'message-actions', 'reading', 'core', 'search']
+const LONGEST = ['recovery-unfinished', 'replies', 'message-actions', 'reading', 'core', 'search']
 const wanted = (only ?? all).sort((a, b) => LONGEST.indexOf(b) - LONGEST.indexOf(a))
   .flatMap(scenario => browserNames.map(browserName => ({browserName, scenario})))
   .filter((_, i) => i % parts === nth - 1)

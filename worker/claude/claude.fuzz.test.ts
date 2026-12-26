@@ -2,7 +2,7 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
-import {parseApproval, parseRequest, textOf} from './request'
+import {hasLink, parseApproval, parseRequest, seenText, textOf} from './request'
 import {RESULT} from './results'
 import {ADMIN, CLAUDE, createWorld, FRIEND, OWNER, STRANGER, type World} from './world.testing'
 
@@ -26,7 +26,7 @@ const inWorld = async (story: (world: World) => Promise<void>, options?: Paramet
 
 const people = fc.constantFrom(OWNER, ADMIN, ADMIN, FRIEND, STRANGER, CLAUDE)
 const step = fc.record({
-  act: fc.constantFrom('push', 'mainMoves', 'checksPass', 'checksPass', 'checksFail', 'checksStart', 'tick', 'tick', 'tick', 'tick', 'tick', 'forge', 'hourly', 'pushTools', 'pushEngine', 'reopen', 'homeserverFails', 'retarget'),
+  act: fc.constantFrom('push', 'mainMoves', 'checksPass', 'checksPass', 'checksFail', 'checksStart', 'tick', 'tick', 'tick', 'tick', 'tick', 'forge', 'hourly', 'pushTools', 'pushChecks', 'pushEngine', 'reopen', 'homeserverFails', 'retarget'),
   who: people, pick: fc.nat(20), heard: fc.integer({min: 0, max: 3}).map(n => n > 0),
 })
 
@@ -38,7 +38,7 @@ fuzz('merges only what an admin approved, as it was described, with its checks p
   const now = () => `${world.pull!.head.sha} ${moves} ${kind}`
   const change = () => {
     const [plain] = world.files
-    world.files = [{...plain, patch: `+${moves}`}, ...(kind === 'plain' ? [] : [{filename: kind === 'tools' ? 'scripts/check.mjs' : 'src/engine/device.ts', additions: 1, deletions: 0}])]
+    world.files = [{...plain, patch: `+${moves}`}, ...(kind === 'plain' ? [] : [{filename: kind === 'tools' ? 'scripts/upload.mjs' : kind === 'checks' ? 'scripts/check.mjs' : 'src/engine/device.ts', additions: 1, deletions: 0}])]
   }
   /** What was true when Claude wrote each message, because that's what it describes. */
   const writtenAt = new Map<string, string>()
@@ -49,8 +49,8 @@ fuzz('merges only what an admin approved, as it was described, with its checks p
   for (const {act, who, pick, heard} of steps) {
     note()
     const before = world.merges.length
-    if (act === 'push' || act === 'pushTools' || act === 'pushEngine') {
-      kind = act === 'push' ? 'plain' : act === 'pushTools' ? 'tools' : 'engine'
+    if (act === 'push' || act === 'pushTools' || act === 'pushChecks' || act === 'pushEngine') {
+      kind = act === 'push' ? 'plain' : act === 'pushTools' ? 'tools' : act === 'pushChecks' ? 'checks' : 'engine'
       world.pull!.head.sha = `sha-${++commits}`
       world.checks = 'running'
       change()
@@ -79,7 +79,7 @@ fuzz('merges only what an admin approved, as it was described, with its checks p
     } else {
       const target = world.sent[pick % world.sent.length]
       const isTick = pick % 7 !== 0
-      if (isTick && (who === OWNER || who === ADMIN) && (target.content[RESULT] as {outcome?: string} | undefined)?.outcome === 'passed') approved.add(writtenAt.get(target.id)!)
+      if (isTick && (who === OWNER || (who === ADMIN && !writtenAt.get(target.id)!.endsWith('checks'))) && (target.content[RESULT] as {outcome?: string} | undefined)?.outcome === 'passed') approved.add(writtenAt.get(target.id)!)
       await world.react(who, target.id, !isTick ? '👍' : pick % 2 ? '✅' : '✅\uFE0F')
     }
     if (world.merges.length === before) {
@@ -127,7 +127,7 @@ const content = fc.record({
 }, {requiredKeys: []})
 
 fuzz('makes a request or an approval only of what is one, whatever a message contains', 400, fc.property(content, fc.constantFrom('m.room.message', 'm.reaction', 'other'), (given, type) => {
-  const event = {id: '$x', sender: STRANGER, type, sentAt: 0, content: given as Record<string, unknown>}
+  const event = {id: '$x', sender: STRANGER, type, sentAt: 0, editedAt: null, original: {}, content: given as Record<string, unknown>}
   const request = parseRequest(event, CLAUDE)
   if (request) {
     expect([type, request.text === null || typeof request.text === 'string', typeof request.thread]).toEqual(['m.room.message', true, 'string'])
@@ -136,3 +136,13 @@ fuzz('makes a request or an approval only of what is one, whatever a message con
   const approval = parseApproval(event)
   if (approval !== null) expect([type, typeof approval]).toEqual(['m.reaction', 'string'])
 }))
+
+const pieces = (...more: string[]) => fc.array(fc.oneof(fc.constantFrom(...more), fc.string({maxLength: 4})), {maxLength: 6}).map(parts => parts.join('').replace(/["<>]/g, ''))
+
+fuzz('keeps an address to one word, and never passes on a link without saying so', 500, fc.property(
+  pieces(' ', '\n', ')', '(', '&#32;', '&#10;', '&#41;', '&amp;#32;', '&amp;#41;', '&nbsp;', '&lt;', 'https://matrix.to/#/@claude:x'), pieces('Claude', '@', ' ', '&#32;'), (address, words) => {
+    const content = {msgtype: 'm.text', body: 'x', format: 'org.matrix.custom.html', formatted_body: `before <a href="${address}">${words}</a> after`}
+    const seen = seenText(content, CLAUDE)!
+    if (hasLink(content, CLAUDE)) expect(/\]\(([^\s()]|&#(32|10|41);)*\) after$/.test(seen), seen).toBe(true)
+    else expect(seen).toMatch(/^before @?claude(:x)? after$/i)
+  }))

@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useState, useSyncExternalStore} from 'react'
-import {useChat} from '@/app/context'
+import {useWholeChat} from '@/app/context'
 import type {ChatApi} from '@/chat/api'
 import * as device from './device'
 import {downloaded, openParakeet, removeDecodedSound, removeDownload, whyNot} from './parakeet'
@@ -10,7 +10,7 @@ import {openTranscripts} from './transcripts'
 /** One for each sign-in, so nothing of one account is left for the next. */
 let current: {chat: ChatApi; transcriber: Transcriber; transcriptions: Transcriptions} | undefined
 const useCurrent = () => {
-  const chat = useChat()
+  const chat = useWholeChat()
   if (current?.chat !== chat) {
     const transcriber = createTranscriber({open: openParakeet, onLoaded: device.setLoaded})
     current = {chat, transcriber, transcriptions: createTranscriptions({chat, transcriber, transcripts: openTranscripts()})}

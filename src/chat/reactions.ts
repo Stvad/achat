@@ -33,7 +33,7 @@ export const createReactions = ({engine, changed, onDispose}: ChatCore): ChatApi
     if (event.type === 'account_data_changed' && event.event_type === RECENT) refresh()
   }))
   return {
-    canReact: message => message.status === 'sent',
+    canReact: message => message.status === 'sent' && message.kind !== 'deleted',
     toggle: async (message, key) => {
       await messages.react({room_id: message.roomId, event_id: eventIdOf(message), key})
     },

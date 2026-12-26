@@ -1,9 +1,9 @@
 import {useEffect, useRef, useState, type PointerEvent} from 'react'
 import {useChat, useChatData} from '@/app/context'
-import {panelHref} from '@/app/route'
+import {goInstead, panelHref} from '@/app/route'
+import {save} from '@/app/save'
 import type {Message} from '@/chat/api'
 import {canForward, openForward} from './Forward'
-import {save} from './save'
 import {useBlobUrl} from './useBlobUrl'
 import {FIT, keepInside, zoomAt, type View} from './zoom'
 
@@ -111,7 +111,7 @@ export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: s
   const go = (by: number) => {
     const next = pictures[at + by]
     // In place of this one, so that going back closes the viewer whatever was looked at.
-    if (next) location.replace(panelHref(roomId, 'photo', pictureId(next)))
+    if (next) goInstead(panelHref(roomId, 'photo', pictureId(next), chat.threads.here))
   }
   useEffect(() => {
     const onKey = ({key}: KeyboardEvent) => {

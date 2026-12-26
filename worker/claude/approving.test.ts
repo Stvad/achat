@@ -106,13 +106,32 @@ describe('an approval of something that can’t be approved', () => {
   it('of something Claude said in the thread under a result in the room is given that link, too', async () => {
     const id = await ready({number: 20, ...elsewhere})
     const {said: [thanks]} = await answerTo(FRIEND, id)
-    expect(thanks).toContain('Only an admin')
+    expect(thanks).toContain('Yours can’t merge it')
     expect(await answerTo(ADMIN, world.last().id)).toMatchObject({said: [expect.stringContaining(`https://matrix.to/#/!room:x/${id}`)]})
   })
 
   it('of one that only the owner’s computer can merge is told that', async () => {
-    world.files = [{filename: 'scripts/check.mjs', additions: 1, deletions: 0}]
+    world.files = [{filename: 'scripts/upload.mjs', additions: 1, deletions: 0}]
     expect(await answerTo(OWNER, await ready())).toMatchObject({said: [expect.stringContaining('owner’s computer')]})
+  })
+
+  it('of one that changes the checks counts only if it’s the owner’s, and the message says so', async () => {
+    world.files = [{filename: 'scripts/check.mjs', additions: 1, deletions: 0}]
+    const id = await ready()
+    expect(world.last()).toMatchObject({body: expect.stringMatching(/waits for the owner to put a ✅.*it changes the checks themselves/), content: {'m.mentions': {user_ids: [OWNER]}}})
+    expect(await answerTo(ADMIN, id)).toMatchObject({said: [expect.stringContaining('only the owner’s')]})
+    expect(world.merges).toEqual([])
+    await world.react(OWNER, id)
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('isn’t enough for a friend’s request that only the computer can merge, which the owner hears of', async () => {
+    world.invited.set(FRIEND, OWNER)
+    world.files = [{filename: 'scripts/upload.mjs', additions: 1, deletions: 0}]
+    await world.write(FRIEND, '@Claude upload faster')
+    await world.openPull({number: 30})
+    await world.finishChecks('success')
+    expect(world.last()).toMatchObject({body: expect.stringContaining('owner’s computer'), content: {'m.mentions': {user_ids: [FRIEND, OWNER]}}})
   })
 
   it('of one that’s merged already is told that, but not when it was this ✅ that merged it', async () => {
