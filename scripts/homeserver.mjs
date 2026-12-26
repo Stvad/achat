@@ -10,21 +10,42 @@ import {join} from 'node:path'
 const VERSION = '1.167.1'
 const VENV = `.local/synapse-${VERSION}`
 
-/** Below those that systems give to outgoing connections, which could take one before a slow server
- *  has started. Processes started one after another get different ones, because they look for some at
- *  the same time. The browser test takes over 80. */
-let nextPort = 20_000 + (process.pid % 60) * 200
+/** All below those that systems give to outgoing connections, which could take one before a slow server
+ *  has started. The browser test takes over 80. */
+const [FIRST, RANGES, RANGE] = [20_000, 60, 200]
 
-const isFree = port =>
+/** A server that listens there, or null if something else does. */
+const listenOn = port =>
   new Promise(resolve => {
-    const server = createServer().once('error', () => resolve(false)).listen(port, '127.0.0.1', () => server.close(() => resolve(true)))
+    const server = createServer().once('error', () => resolve(null)).listen(port, '127.0.0.1', () => resolve(server))
   })
+const isFree = async port => {
+  const server = await listenOn(port)
+  return server !== null && new Promise(resolve => server.close(() => resolve(true)))
+}
 
-/** Never the same one twice. */
+/** Takes a range that no other run has, by listening on its first port until this process ends. Asking
+ *  whether a port is free isn't enough: another run's server may take a while to start there. */
+const takeRange = async () => {
+  for (let i = 0; i < RANGES; i++) {
+    const first = FIRST + ((process.pid + i) % RANGES) * RANGE
+    const held = await listenOn(first)
+    if (!held) continue
+    held.unref()
+    return Array.from({length: RANGE - 1}, (_, j) => first + 1 + j)
+  }
+  throw new Error('Other test runs have taken all the ports. Do some of them hang?')
+}
+
+let range = null
+/** Never the same one twice, here or in another run. */
 export const freePort = async () => {
   for (;;) {
-    const port = nextPort++
-    if (await isFree(port)) return port
+    const mine = range ??= takeRange() // asked for by several at once
+    const port = (await mine).shift()
+    if (port === undefined) {
+      if (range === mine) range = null
+    } else if (await isFree(port)) return port
   }
 }
 
