@@ -86,11 +86,8 @@ const blocks = (text: string): string => blocksOf(text).map(({kind, lines}) => {
   }
 }).join('')
 
-/** What plain text with empty lines comes out as. */
-const plain = (typed: string) => {
-  const parts = typed.trim().split(/\n{2,}/).map(part => escape(part).replace(/\n/g, '<br>'))
-  return parts.length > 1 ? parts.map(part => `<p>${part}</p>`).join('') : parts[0]
-}
+/** Everything typed is escaped, so any other tag means that something was formatted. */
+const FORMATTED = /<(?!\/?p>|br>)/
 
 /**
  * What someone typed, in the engine's own names. `formatted` is HTML for other clients, or null when
@@ -107,7 +104,7 @@ export const toOutgoing = ({body, mentions = []}: OutgoingText): {body: string; 
     return shelf.put(link(`https://matrix.to/#/${encodeURIComponent(mention.userId)}`, escape(mention.text)))
   }), shelveWhole(typed, shelf))
   const html = shelf.restore(blocks(text.trim()))
-  return {body, formatted: html === plain(typed) ? null : html, mentions: [...mentioned]}
+  return {body, formatted: FORMATTED.test(html) ? html : null, mentions: [...mentioned]}
 }
 
 export const toHtml = (body: string): string | null => toOutgoing({body}).formatted

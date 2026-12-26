@@ -26,7 +26,9 @@ it.each([
 ])('makes %j harmless', (html, result) => expect(shown(html)).toBe(result))
 
 it('survives nesting without end', () => {
-  expect(shown(`${'<div>'.repeat(300)}deep`)).toContain('deep')
+  const deep = shown(`${'<div>'.repeat(300)}deep`)
+  expect(deep).toContain('deep')
+  expect(deep.match(/<div>/g)!.length).toBeLessThan(50)
 })
 
 it('says where a link really goes when its words claim something else', () => {

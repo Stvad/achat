@@ -11,8 +11,8 @@ export interface ChatCore {
   item(message: Message): TimelineItemView | null
   /** The timeline a message is shown from, for calls that change what it shows. Null for the newest messages. */
   subscription(message: Message): SubscriptionId | null
-  /** Call after changing anything the interface reads. Resolves once the interface knows. */
-  changed(): Promise<void>
+  /** Call after changing anything the interface reads, with the room if its messages are part of that. Resolves once the interface knows. */
+  changed(messagesIn?: string): Promise<void>
 }
 
 export const eventIdOf = ({eventId}: Message): string => {

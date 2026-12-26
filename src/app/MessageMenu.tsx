@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import type {Message} from '@/chat/api'
-import {Boundary} from './Boundary'
+import {Contributions} from './Boundary'
 import {useChat, useComposers} from './context'
 import type {MessageAction, MessageMenuTop} from './extensionPoints'
 import {Sheet} from './Sheet'
@@ -30,7 +30,7 @@ export const MessageMenu = ({message, tops, actions, onClose}: {
   return (
     <Sheet label="Message options" onClose={onClose}>{close => (
       <>
-        {tops.map(({id, Component}) => <Boundary key={id} fallback={null}><Component message={message} close={close} /></Boundary>)}
+        <Contributions items={tops} props={{message, close}} />
         <ul>
           {actions.map(action => (
             <li key={action.id}><button className={action.destructive ? 'destructive' : undefined} onClick={() => void run(action, close)}>{action.label}</button></li>

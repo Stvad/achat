@@ -1,13 +1,12 @@
 import type {Message} from './api'
-
-type FromOthers = Pick<Message, 'id' | 'replyTo' | 'seenBy'>
+import type {FromOthers, OwnMessage} from './message'
 
 /** Adds to messages what depends on other messages. Gives back the same objects, and the same list,
  *  where nothing changed, so that nothing is drawn again for it. */
 export const createAssembler = () => {
   let previous: readonly Message[] = []
-  let known = new Map<string, {own: Message; others: string; message: Message}>()
-  return (parts: readonly {own: Message; others: FromOthers}[]): readonly Message[] => {
+  let known = new Map<string, {own: OwnMessage; others: string; message: Message}>()
+  return (parts: readonly {own: OwnMessage; others: FromOthers}[]): readonly Message[] => {
     const next: typeof known = new Map()
     const messages = parts.map(({own, others: fromOthers}) => {
       const others = JSON.stringify(fromOthers)

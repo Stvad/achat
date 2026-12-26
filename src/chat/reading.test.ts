@@ -1,16 +1,14 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest'
-import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
 import {createReading, firstUnread, seenBy} from './reading'
 
-const isMessage = ({content}: TimelineItemView) => content.kind === 'message'
 const at = (name: string, timestamp: number, over: object = {}) => item(name, {timestamp, ...over})
 const mine = {is_own: true, sender: '@me:x'}
 
 describe('the first unread message', () => {
-  const items = [at('a', 1), at('b', 2), at('mine', 3, mine), at('join', 4, {content: {kind: 'membership'}}), at('c', 5)]
-  const first = (eventId: string, time: number) => firstUnread(items, {eventId, at: time}, isMessage)
+  const items = [at('a', 1), at('b', 2), at('mine', 3, mine), at('join', 4, {row: 'state', content: {kind: 'membership'}}), at('c', 5)]
+  const first = (eventId: string, time: number) => firstUnread(items, {eventId, at: time})
 
   it('is the next one from someone else', () => {
     expect(first('$a', 1).item?.id).toBe('b')
@@ -24,20 +22,20 @@ describe('the first unread message', () => {
 
   it('isn’t known when what was read last is further back than what’s loaded', () => {
     expect(first('$older', 0)).toEqual({known: false})
-    expect(firstUnread([], {eventId: '$a', at: 1}, isMessage).known).toBe(false)
+    expect(firstUnread([], {eventId: '$a', at: 1}).known).toBe(false)
   })
 })
 
 describe('who has seen a message', () => {
   const read = (...by: string[]) => ({read_by: by})
   it('shows each person at the last of my messages they have read', () => {
-    const items = [at('1', 1, {...mine, ...read('@c:x')}), at('2', 2, {...mine}), at('3', 3, {content: {kind: 'membership'}, ...read('@b:x')}), at('4', 4, mine)]
-    expect(seenBy(items, isMessage)).toEqual(new Map([['$2', ['@b:x']], ['$1', ['@c:x']]]))
+    const items = [at('1', 1, {...mine, ...read('@c:x')}), at('2', 2, {...mine}), at('3', 3, {row: 'state', content: {kind: 'membership'}, ...read('@b:x')}), at('4', 4, mine)]
+    expect(seenBy(items)).toEqual(new Map([['$2', ['@b:x']], ['$1', ['@c:x']]]))
   })
 
   it('leaves out who has written since, and me', () => {
     const items = [at('1', 1, {...mine, ...read('@me:x')}), at('2', 2, {sender: '@b:x', ...read('@b:x')})]
-    expect(seenBy(items, isMessage)).toEqual(new Map())
+    expect(seenBy(items)).toEqual(new Map())
   })
 })
 
@@ -46,7 +44,7 @@ describe('what others are told', () => {
   const setUp = () => {
     const [setReadReceipts, setTyping] = [vi.fn(async () => null), vi.fn(async () => null)]
     const {engine} = fakeEngine({account: {setReadReceipts}, messages: {setTyping}, timeline: {}})
-    const {api} = createReading({engine, changed: async () => {}} as unknown as ChatCore, {} as never, () => ({}) as never, isMessage)
+    const {api} = createReading({engine, changed: async () => {}} as unknown as ChatCore, {} as never, () => ({}) as never)
     return {api, setReadReceipts, setTyping}
   }
 

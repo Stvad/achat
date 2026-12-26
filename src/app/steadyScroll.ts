@@ -4,6 +4,18 @@ const NEAR_BOTTOM_PX = 80
 /** Enough to see that something comes before. */
 const TOP_GAP_PX = 60
 
+/** The messages' rows, and which of them is the first to end below `y`. Rows are in order, so few need measuring. */
+export const rowsAt = (scroller: Element, y: number) => {
+  const rows = scroller.querySelectorAll<HTMLElement>('.message')
+  let [from, to] = [0, rows.length]
+  while (from < to) {
+    const middle = (from + to) >> 1
+    if (rows[middle].getBoundingClientRect().bottom > y) to = middle
+    else from = middle + 1
+  }
+  return {rows, first: from}
+}
+
 /** Follows new messages at the bottom, if `follows`. Anywhere else, keeps what's being read in place
  *  when messages are added above or below it, or images above finish loading. */
 export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, content: unknown, follows: boolean) => {
@@ -14,7 +26,8 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     const el = scroller.current!
     atBottom.current = follows && el.scrollHeight - el.clientHeight - el.scrollTop < NEAR_BOTTOM_PX
     const edge = el.getBoundingClientRect().top
-    const element = [...el.querySelectorAll('.message')].find(row => row.getBoundingClientRect().bottom > edge)
+    const {rows, first} = rowsAt(el, edge)
+    const element = rows.item(first)
     anchor.current = element ? {element, top: element.getBoundingClientRect().top - edge} : null
   }, [scroller, follows])
 

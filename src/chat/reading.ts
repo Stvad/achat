@@ -2,6 +2,7 @@ import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Message, Sharing} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import type {createHistory} from './history'
+import {isMessage} from './message'
 import type {Timeline} from './timeline'
 
 const SHARING_KEY = 'achat.sharing'
@@ -28,7 +29,7 @@ export interface ReadUpTo {
  * What was read last can be something that isn't shown, such as a reaction, so the time decides
  * when it isn't in the list.
  */
-export const firstUnread = (items: readonly TimelineItemView[], read: ReadUpTo, isMessage: (item: TimelineItemView) => boolean): {known: boolean; item?: TimelineItemView} => {
+export const firstUnread = (items: readonly TimelineItemView[], read: ReadUpTo): {known: boolean; item?: TimelineItemView} => {
   const at = items.findIndex(item => item.event_id === read.eventId)
   const events = items.filter(item => item.event_id !== null)
   if (at < 0 && !(events.length && events[0].timestamp <= read.at)) return {known: false}
@@ -37,7 +38,7 @@ export const firstUnread = (items: readonly TimelineItemView[], read: ReadUpTo, 
 
 /** For each of your messages, who has read it but none of your later ones. Leaves out those who
  *  have written since, because that says it already. */
-export const seenBy = (items: readonly TimelineItemView[], isMessage: (item: TimelineItemView) => boolean): Map<string, string[]> => {
+export const seenBy = (items: readonly TimelineItemView[]): Map<string, string[]> => {
   const seen = new Map<string, string[]>()
   const [arrived, done] = [new Set<string>(), new Set<string>()]
   for (const item of items.toReversed()) {
@@ -53,7 +54,7 @@ export const seenBy = (items: readonly TimelineItemView[], isMessage: (item: Tim
   return seen
 }
 
-export const createReading = (core: ChatCore, history: ReturnType<typeof createHistory>, newestIn: (roomId: string) => Timeline, isMessage: (item: TimelineItemView) => boolean) => {
+export const createReading = (core: ChatCore, history: ReturnType<typeof createHistory>, newestIn: (roomId: string) => Timeline) => {
   const {timeline, messages, account} = core.engine.rpc
   let sharing = readSharing()
   const typing = new Map<string, readonly string[]>()
@@ -88,7 +89,7 @@ export const createReading = (core: ChatCore, history: ReturnType<typeof createH
       await newestIn(roomId).opened
       const read = await lastRead(roomId)
       if (!read) return null
-      const find = () => firstUnread(history.read(roomId).items.map(([, item]) => item), read, isMessage)
+      const find = () => firstUnread(history.read(roomId).items.map(([, item]) => item), read)
       const here = find()
       if (here.known) return here.item ? history.idOf(roomId, here.item.event_id!) ?? null : null
       return history.goTo(roomId, read.eventId, () => {

@@ -2,7 +2,7 @@ import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObjec
 import type {Message} from '@/chat/api'
 import {useChat, useChatData, useJumpTarget} from './context'
 import {MessageList} from './MessageList'
-import {useSteadyScroll} from './steadyScroll'
+import {rowsAt, useSteadyScroll} from './steadyScroll'
 
 const RETRY_MS = 5000
 const AHEAD_PX = 600
@@ -47,9 +47,14 @@ const useMorePages = (scroller: RefObject<Element | null>, marker: RefObject<Ele
 }
 
 const OPENING_MS = 4000
+/** For the first unread message to be drawn, once it's known. */
+const LANDING_MS = 1000
 
-/** Finds the first unread message once, when the room opens. `opened` is false until that's settled. */
-const useUnreadLine = (roomId: string, skip: boolean) => {
+type Scroller = RefObject<HTMLElement | null>
+type GoTo = ReturnType<typeof useSteadyScroll>['goTo']
+
+/** Finds the first unread message once, when the room opens, and goes there. `showing` is false until that's settled. */
+const useOpening = (roomId: string, scroller: Scroller, messages: readonly Message[], goTo: GoTo, skip: boolean) => {
   const chat = useChat()
   const [line, setLine] = useState<{opened: boolean; unreadFrom: string | null}>({opened: skip, unreadFrom: null})
   useEffect(() => {
@@ -71,11 +76,23 @@ const useUnreadLine = (roomId: string, skip: boolean) => {
       clearTimeout(timer)
     }
   }, [chat, roomId, line.opened])
-  return {...line, clear: useCallback(() => setLine({opened: true, unreadFrom: null}), [])}
+  const {opened, unreadFrom} = line
+  const [landed, setLanded] = useState(false)
+  const showing = opened && (landed || !unreadFrom)
+  useLayoutEffect(() => {
+    const row = unreadFrom && !landed && scroller.current!.querySelector('.unread-line')
+    if (!row) return
+    goTo(row, 'top')
+    setLanded(true)
+  }, [scroller, unreadFrom, landed, messages, goTo])
+  useEffect(() => {
+    if (showing || !opened) return
+    const timer = setTimeout(() => setLanded(true), LANDING_MS) // It was deleted just then.
+    return () => clearTimeout(timer)
+  }, [showing, opened])
+  return {showing, unreadFrom, clear: useCallback(() => setLine({opened: true, unreadFrom: null}), [])}
 }
 
-/** For the first unread message to be drawn, once it's known. */
-const LANDING_MS = 1000
 const READ_PAUSE_MS = 500
 
 /** Tells the server how far the person has read: everything at the bottom, otherwise the last message
@@ -94,7 +111,8 @@ const useMarkRead = (roomId: string, scroller: RefObject<HTMLElement | null>, at
     if (atBottom.current) return void chat.reading.markRead(roomId).catch(() => setFailures(n => n + 1))
     if (!unreadFrom) return
     const edge = scroller.current!.getBoundingClientRect().bottom
-    const shown = [...scroller.current!.querySelectorAll<HTMLElement>('.message')].findLast(row => row.getBoundingClientRect().bottom <= edge)?.dataset.id
+    const {rows, first} = rowsAt(scroller.current!, edge)
+    const shown = rows.item(first - 1)?.dataset.id
     const indexOf = (id: string | null | undefined) => latest.current.findIndex(message => message.id === id)
     const index = indexOf(shown)
     if (index < indexOf(unreadFrom) || index <= indexOf(furthest.current)) return
@@ -127,38 +145,12 @@ const useMarkRead = (roomId: string, scroller: RefObject<HTMLElement | null>, at
 
 const flash = (row: Element) => row.animate({backgroundColor: ['var(--mine)', 'transparent']}, {duration: 1600, easing: 'ease-in'})
 
-export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) => {
+/** Goes to the message someone asked to see. */
+const useJumping = (roomId: string, scroller: Scroller, messages: readonly Message[], goTo: GoTo) => {
   const chat = useChat()
-  const messages = useChatData(c => c.messages(roomId), [roomId])
-  const older = useChatData(c => c.history.hasOlder(roomId), [roomId])
-  const newer = useChatData(c => c.history.hasNewer(roomId), [roomId])
-  const scroller = useRef<HTMLDivElement>(null)
-  const top = useRef<HTMLLIElement>(null)
-  const bottom = useRef<HTMLLIElement>(null)
-  const {atBottom, remember, goTo, goToBottom} = useSteadyScroll(scroller, messages, !newer)
-  const olderPages = useMorePages(scroller, top, older, () => chat.history.loadOlder(roomId))
-  const newerPages = useMorePages(scroller, bottom, newer, () => chat.history.loadNewer(roomId))
-
-  /** Someone scrolled up, so there's a way back to the newest message. */
-  const [away, setAway] = useState(false)
   const {jump, done} = useJumpTarget(roomId)
   const [jumpError, setJumpError] = useState('')
   const [destination, setDestination] = useState<string | null>(null)
-  const {opened, unreadFrom, clear: clearLine} = useUnreadLine(roomId, jump !== null)
-  const [landed, setLanded] = useState(false)
-  const showing = opened && (landed || !unreadFrom)
-  const {read, readSoon} = useMarkRead(roomId, scroller, atBottom, messages, {ready: showing && !jump && !covered, unreadFrom})
-  useLayoutEffect(() => {
-    const row = unreadFrom && !landed && scroller.current!.querySelector('.unread-line')
-    if (!row) return
-    goTo(row, 'top')
-    setLanded(true)
-  }, [unreadFrom, landed, messages, goTo])
-  useEffect(() => {
-    if (showing || !opened) return
-    const timer = setTimeout(() => setLanded(true), LANDING_MS) // It was deleted just then.
-    return () => clearTimeout(timer)
-  }, [showing, opened])
   useEffect(() => {
     if (!jump) return
     let stale = false
@@ -177,12 +169,32 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     flash(row)
     setDestination(null)
     if (jump) done(jump)
-  }, [destination, messages, goTo, jump, done])
+  }, [scroller, destination, messages, goTo, jump, done])
   useEffect(() => {
     if (!jumpError) return
     const timer = setTimeout(() => setJumpError(''), RETRY_MS)
     return () => clearTimeout(timer)
   }, [jumpError])
+  return {jump, error: jumpError}
+}
+
+export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) => {
+  const chat = useChat()
+  const messages = useChatData(c => c.messages(roomId), [roomId])
+  const older = useChatData(c => c.history.hasOlder(roomId), [roomId])
+  const newer = useChatData(c => c.history.hasNewer(roomId), [roomId])
+  const scroller = useRef<HTMLDivElement>(null)
+  const top = useRef<HTMLLIElement>(null)
+  const bottom = useRef<HTMLLIElement>(null)
+  const {atBottom, remember, goTo, goToBottom} = useSteadyScroll(scroller, messages, !newer)
+  const olderPages = useMorePages(scroller, top, older, () => chat.history.loadOlder(roomId))
+  const newerPages = useMorePages(scroller, bottom, newer, () => chat.history.loadNewer(roomId))
+
+  /** Someone scrolled up, so there's a way back to the newest message. */
+  const [away, setAway] = useState(false)
+  const {jump, error: jumpError} = useJumping(roomId, scroller, messages, goTo)
+  const {showing, unreadFrom, clear: clearLine} = useOpening(roomId, scroller, messages, goTo, jump !== null)
+  const {read, readSoon} = useMarkRead(roomId, scroller, atBottom, messages, {ready: showing && !jump && !covered, unreadFrom})
   useEffect(() => () => chat.history.showNewest(roomId), [chat, roomId])
 
   const onScroll = () => {

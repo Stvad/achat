@@ -58,7 +58,7 @@ export const createHistory = (core: Pick<ChatCore, 'engine' | 'changed'>, newest
     const known = find()
     if (known) return known
     const request = nextRequest(roomId)
-    const part = openTimeline(core.engine, roomId, {kind: 'event', event_id: eventId}, core.changed)
+    const part = openTimeline(core.engine, roomId, {kind: 'event', event_id: eventId}, () => core.changed(roomId))
     try {
       await part.opened
       if (requests.get(roomId) !== request) throw new Error('Something else was asked for since.')
@@ -76,14 +76,17 @@ export const createHistory = (core: Pick<ChatCore, 'engine' | 'changed'>, newest
       throw new Error('That message isn’t there any more.')
     }
     previous?.close()
-    void core.changed()
+    void core.changed(roomId)
     return id
   }
 
   const api: ChatApi['history'] = {
     hasOlder: roomId => !(parts.get(roomId) ?? newestIn(roomId)).reachedStart,
     loadOlder: roomId => (parts.get(roomId) ?? newestIn(roomId)).load('backward'),
-    hasNewer: roomId => !read(roomId).meets,
+    hasNewer: roomId => {
+      const part = parts.get(roomId)
+      return !!part && !join(part.items, newestIn(roomId).items).meets
+    },
     loadNewer: async roomId => {
       const part = parts.get(roomId)
       if (!part) return
@@ -97,7 +100,7 @@ export const createHistory = (core: Pick<ChatCore, 'engine' | 'changed'>, newest
       if (!part) return
       parts.delete(roomId)
       part.close()
-      void core.changed()
+      void core.changed(roomId)
     },
   }
   return {

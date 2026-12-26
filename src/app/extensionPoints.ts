@@ -30,8 +30,9 @@ export interface MessageAction {
   label: string
   /** Shown in the colour for things that can't be undone. */
   destructive?: boolean
-  /** Swiping the message to the right does this too. With several, the last one that applies wins. */
-  onSwipe?: boolean
+  /** Makes swiping the message to the right do this too, showing this character meanwhile. With
+   *  several, the last one that applies wins. */
+  swipeIcon?: string
   applies?(message: Message, chat: ChatApi): boolean
   /** If it rejects, the menu shows the reason. */
   run(message: Message, app: {chat: ChatApi; compose(mode: ComposerMode): void}): void | Promise<void>

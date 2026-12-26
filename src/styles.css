@@ -83,7 +83,7 @@ label input { color: var(--ink); font-size: 1rem; }
 .message { position: relative; touch-action: pan-y; }
 .message > .bubble { transform: translateX(var(--swipe, 0)); transition: transform .18s; }
 .message[data-swipe] > .bubble { transition: none; }
-.message[data-swipe]::before { content: '↩'; position: absolute; left: .4rem; top: 50%; translate: 0 -50%; color: var(--quiet); font-size: 1.3rem; }
+.message[data-swipe]::before { content: attr(data-swipe-icon); position: absolute; left: .4rem; top: 50%; translate: 0 -50%; color: var(--quiet); font-size: 1.3rem; }
 .message[data-swipe=ready]::before { color: var(--accent); font-weight: 700; }
 .sender { padding: 0 .75rem; color: var(--quiet); font-size: .8rem; }
 .bubble { position: relative; max-width: 100%; padding: .45rem .75rem; border-radius: 14px; background: var(--panel); }

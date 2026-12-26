@@ -1,7 +1,7 @@
 import {expect, it, vi} from 'vitest'
 import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
-import {toMessage} from './engineChat'
+import {toMessage} from './message'
 import {createReplies} from './replies'
 
 const reply = item('a', {in_reply_to: {event_id: '$q'}})

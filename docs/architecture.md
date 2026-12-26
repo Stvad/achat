@@ -48,7 +48,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 |---|---|
 | `messageRenderersFacet` | How one kind of message looks |
 | `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions |
-| `messageActionsFacet` | An entry in the menu a message opens on a long press or right-click. With `onSwipe`, swiping the message does it too |
+| `messageActionsFacet` | An entry in the menu a message opens on a long press or right-click. With a `swipeIcon`, swiping the message does it too |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
 | `composerActionsFacet` | A control beside the text box |
 | `composerSuggestersFacet` | What to offer while writing, such as names after an @ |

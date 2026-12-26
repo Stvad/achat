@@ -1,7 +1,8 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
-import type {ChatApi, Message, Quote} from './api'
+import type {ChatApi, Quote} from './api'
 import type {ChatCore} from './core'
 import {tellApart} from './lookalike'
+import type {OwnMessage} from './message'
 import {toTrustIssue, trustIssueOfSource} from './trust'
 
 type Original = Omit<Quote, 'id'>
@@ -29,7 +30,7 @@ export const readSource = (source: string): {sender: string; text: string} | nul
 export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   isEncrypted: (roomId: string) => boolean
   isLoaded: (roomId: string, eventId: string) => boolean
-  read: (roomId: string, item: TimelineItemView) => Message | null
+  read: (roomId: string, item: TimelineItemView) => OwnMessage | null
 }) => {
   const {timeline, members} = core.engine.rpc
   /** Originals that aren't among the loaded messages. By room as well, so a reply can't be made to quote another room. */
@@ -59,7 +60,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     load: async ({roomId, replyTo}) => {
       if (!replyTo || isLoaded(roomId, replyTo.id)) return
       lookedUp.set(keyOf(roomId, replyTo.id), await lookUp(roomId, replyTo.id))
-      await core.changed()
+      await core.changed(roomId)
     },
   }
   return {
