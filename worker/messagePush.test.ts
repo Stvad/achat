@@ -235,6 +235,15 @@ describe('message notifications', () => {
     expect(shown).toEqual([])
   })
 
+  it('does everything else at sign-out when one thing fails', async () => {
+    await messages.turnOnMessagePush(registrar)
+    shown = ['!a:x room']
+    vi.stubGlobal('caches', {delete: async () => { throw new Error('storage failed') }})
+    vi.stubGlobal('navigator', {...navigator, setAppBadge: async () => { throw new Error('no badge') }})
+    await messages.forgetNotifications().catch(() => {})
+    expect([shown, subscription]).toEqual([[], null])
+  })
+
   it('leaves the delivery test its subscription at sign-out', async () => {
     vi.stubGlobal('caches', {delete: async () => true})
     await messages.turnOnMessagePush(registrar)

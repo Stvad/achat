@@ -205,8 +205,11 @@ export const forgetNotifications = async (): Promise<void> => {
   }
   // In this order: the service worker looks at what it may show once more after showing something.
   const wipe = async () => {
-    await caches.delete(KEPT)
-    await clearReadNotifications([])
+    try {
+      await caches.delete(KEPT)
+    } finally {
+      await clearReadNotifications([])
+    }
   }
   forget()
   const results = await Promise.allSettled([
@@ -214,8 +217,11 @@ export const forgetNotifications = async (): Promise<void> => {
     // Only this waits its turn: a change still running could otherwise save its result afterwards.
     exclusively(async () => {
       forget()
-      await wipe()
-      if (await navigator.serviceWorker?.getRegistration()) await releaseSubscription('messages')
+      try {
+        await wipe()
+      } finally {
+        if (await navigator.serviceWorker?.getRegistration()) await releaseSubscription('messages')
+      }
     }),
   ])
   const failure = results.find(result => result.status === 'rejected')
