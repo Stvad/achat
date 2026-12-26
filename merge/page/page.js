@@ -88,7 +88,7 @@ const showPull = async number => {
     if (!change) return show(make('h1', {}, `#${number}`), make('p', {}, {
       merged: 'This is merged.', closed: 'This was closed without merging.', open: 'There’s nothing to merge here now: its checks haven’t passed, or it doesn’t fit with other changes made since.',
     }[state]), link)
-    const {title, what, notTested, files, parts, problem, since} = change
+    const {title, what, notTested, hasMore, files, parts, problem, since} = change
     const count = key => files.reduce((sum, file) => sum + file[key], 0)
     show(
       make('h1', {}, `#${number}: ${title}`),
@@ -96,6 +96,7 @@ const showPull = async number => {
       parts.length ? make('section', {className: 'warning'}, make('h2', {}, 'Look closely: it changes'), ...parts.map(part => make('p', {}, part))) : null,
       make('section', {}, make('h2', {}, 'What changed, in its own words'), make('p', {}, what)),
       make('section', {}, make('h2', {}, 'Not tested'), make('p', {}, notTested)),
+      hasMore ? make('p', {}, make('a', {href: `${GITHUB}${number}`, rel: 'noreferrer', target: '_blank'}, 'Its description says more than this')) : null,
       make('details', {open: files.length <= 12}, make('summary', {}, `${plural(files.length, 'file')}, +${count('added')} −${count('removed')} lines`),
         make('ul', {}, ...files.map(({path, added, removed}) => make('li', {}, `${path}  +${added} −${removed}`)))),
       link,

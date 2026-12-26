@@ -37,7 +37,7 @@ fuzz('reads back every link it makes', 200, fc.property(fc.string(), id => {
 - `fc.array` stops at 10 items unless it's given `size: 'max'`, whatever `maxLength` says.
 - What fails inside something the code calls, such as a stand-in for sending, is caught by the code. Collect it with `createCatcher`.
 - For what has to be there after achat was closed, `src/chat/storage.testing.ts` has the browser's storage, slow and now and then failing. `recordings.fuzz.test.ts` and `staging.fuzz.test.ts` use it.
-- For things that happen at the same time, let the case choose the order in which it's answered (`createAnswers`). `recorder.fuzz.test.ts` is a small example.
+- For things that happen at the same time, let the case choose the order in which it's answered (`createAnswers`). `recorder.fuzz.test.ts` is a small example. `worker/claude/overlapping.testing.ts` does it for several calls to the Worker at once, and can have their requests fail.
 
 `src/app/browser.testing.ts` is a browser with several tabs, for `tabs.fuzz.test.tsx`. A tab can freeze, wake, close or crash between any two steps of the real app. Two people take turns on it, and its `localStorage` can be full. It leaves out private mode, a page that is stuck while its worker goes on, and that other tabs see a change to `localStorage` a moment later.
 
