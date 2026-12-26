@@ -54,27 +54,31 @@ const image = async (file: Blob): Promise<Measured> => {
   }
 }
 
-/** What it comes to, or `otherwise` if it fails or takes too long. */
-const within = async <T>(ms: number, work: Promise<T>, otherwise: T): Promise<T> => {
+/** What it comes to, or `otherwise` if it fails or takes too long. Work that may never end has to let
+ *  go of what it holds when `signal` aborts. */
+const within = async <T>(ms: number, work: (signal: AbortSignal) => Promise<T>, otherwise: T): Promise<T> => {
+  const late = new AbortController()
   let timer
   try {
-    return await Promise.race([work, new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('It took too long.')), ms)))])
+    return await Promise.race([work(late.signal), new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('It took too long.')), ms)))])
   } catch (error) {
     console.warn('Sending a file without everything about it', error)
     return otherwise
   } finally {
     clearTimeout(timer)
+    late.abort()
   }
 }
 
-const reached = (element: HTMLMediaElement, event: string) => new Promise((resolve, reject) => {
+const reached = (element: HTMLMediaElement, event: string, signal: AbortSignal) => new Promise((resolve, reject) => {
+  signal.addEventListener('abort', () => reject(new Error('It took too long.')), {once: true})
   element.addEventListener(event, resolve, {once: true})
   element.addEventListener('error', () => reject(new Error('This device can’t play it.')), {once: true})
 })
 
 const FRAME_MS = 4000
 
-const played = async (file: Blob, kind: 'video' | 'audio'): Promise<Measured> => {
+const played = async (file: Blob, kind: 'video' | 'audio', signal: AbortSignal): Promise<Measured> => {
   const element = document.createElement(kind)
   const url = URL.createObjectURL(file)
   try {
@@ -82,13 +86,13 @@ const played = async (file: Blob, kind: 'video' | 'audio'): Promise<Measured> =>
     element.muted = true
     element.setAttribute('playsinline', '')
     element.src = url
-    await reached(element, 'loadedmetadata')
+    await reached(element, 'loadedmetadata', signal)
     const measured = {...UNMEASURED, duration_ms: Number.isFinite(element.duration) ? Math.round(element.duration * 1000) || null : null}
     if (!(element instanceof HTMLVideoElement) || !element.videoWidth) return measured
     const {videoWidth: width, videoHeight: height} = element
     // Playing it is the only way to get a frame of an MP4 on an iPhone: `loadeddata` and `seeked` never come.
     const drawn = new Promise(resolve => element.requestVideoFrameCallback(resolve))
-    const frame = element.play().then(() => drawn).then(() => picture(element, width, height, true))
+    const frame = () => element.play().then(() => drawn).then(() => picture(element, width, height, true))
     const size = {...measured, width, height}
     return {...size, ...await within(FRAME_MS, frame, size), duration_ms: measured.duration_ms}
   } finally {
@@ -121,6 +125,7 @@ export const showable = async (file: File): Promise<File> => {
 /** Never fails: a file nobody here can open is still worth sending. */
 export const measure = (file: Blob): Promise<Measured> => {
   const kind = file.type.split('/')[0]
-  const measuring = kind === 'image' ? image(file) : kind === 'video' || kind === 'audio' ? played(file, kind) : Promise.resolve(UNMEASURED)
-  return within(GIVE_UP_MS, measuring, UNMEASURED)
+  if (kind === 'image') return within(GIVE_UP_MS, () => image(file), UNMEASURED)
+  if (kind === 'video' || kind === 'audio') return within(GIVE_UP_MS, signal => played(file, kind, signal), UNMEASURED)
+  return Promise.resolve(UNMEASURED)
 }

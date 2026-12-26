@@ -74,7 +74,19 @@ export const run = async ({browserName, page, context, app, alice, bob, roomId, 
     await finger('touchMove', [cx + 16, cy])
     await finger('touchEnd')
     assert.deepEqual(await speedNow(), ['1.3×', 1.3])
-    step('works with a finger, without opening the message’s menu')
+    const wave = await first.locator('.waveform').boundingBox()
+    const spot = [wave.x + wave.width / 2, wave.y + wave.height / 2]
+    await finger('touchStart', spot)
+    await page.getByRole('dialog').getByRole('button', {name: 'Save'}).waitFor()
+    await finger('touchEnd')
+    await page.keyboard.press('Escape')
+    await until('the menu to close', async () => (await page.getByRole('dialog').count()) === 0)
+    await finger('touchStart', spot)
+    await finger('touchMove', [spot[0] + 8, spot[1]])
+    await page.waitForTimeout(700)
+    assert.equal(await page.getByRole('dialog').count(), 0, 'pointing slowly at a place must not open the menu')
+    await finger('touchEnd')
+    step('works with a finger; only a still press on the waveform opens the message’s menu')
   }
 
   const waveform = first.locator('.waveform')

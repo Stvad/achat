@@ -99,7 +99,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
           ))}
         </ul>
         {error && <p className="error" role="alert">{error}</p>}
-        <textarea rows={1} value={caption} placeholder="Caption" aria-label="Caption" onChange={event => staging.setCaption(roomId, event.target.value)} onKeyDown={onKeyDown} />
+        <textarea rows={1} value={caption} readOnly={sending} placeholder="Caption" aria-label="Caption" onChange={event => staging.setCaption(roomId, event.target.value)} onKeyDown={onKeyDown} />
         <div className="staging-actions">
           <button className="chip" disabled={sending} onClick={() => staging.clear(roomId)}>Cancel</button>
           <button className="primary" autoFocus disabled={sending} onClick={send}>{sending ? 'Sending…' : items.length > 1 ? `Send ${items.length}` : 'Send'}</button>

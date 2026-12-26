@@ -6,14 +6,15 @@ import {Waveform} from './Waveform'
 let box: HTMLElement
 let unmount: () => Promise<void>
 const onSeek = vi.fn()
-const onBubble = vi.fn()
+const [onDown, onCancel] = [vi.fn(), vi.fn()]
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   onSeek.mockClear()
-  onBubble.mockClear()
+  onDown.mockClear()
+  onCancel.mockClear()
   const host = document.body.appendChild(document.createElement('div'))
   const root = createRoot(host)
-  await act(async () => root.render(<div onPointerDown={onBubble}><Waveform levels={[1]} position={0} duration={100} onSeek={onSeek} /></div>))
+  await act(async () => root.render(<div onPointerDown={onDown} onPointerCancel={onCancel}><Waveform levels={[1]} position={0} duration={100} onSeek={onSeek} /></div>))
   box = host.querySelector('.waveform')!
   box.getBoundingClientRect = () => ({left: 0, width: 100}) as DOMRect
   box.setPointerCapture = () => {}
@@ -46,7 +47,13 @@ it('forgets a mouse that let go somewhere else', async () => {
   expect(onSeek).not.toHaveBeenCalled()
 })
 
-it('keeps its presses from the message around it', async () => {
+it('lets the message have a still press, and takes it back once dragged', async () => {
   await act(async () => pointer('pointerdown', 10))
-  expect(onBubble).not.toHaveBeenCalled()
+  await act(async () => pointer('pointermove', 13))
+  expect([onDown.mock.calls.length, onCancel.mock.calls.length]).toEqual([1, 0])
+  await act(async () => pointer('pointermove', 17))
+  await act(async () => pointer('pointermove', 30))
+  expect(onCancel).toHaveBeenCalledOnce()
+  await act(async () => pointer('pointerup', 40, 0))
+  expect(onSeek.mock.calls).toEqual([[40]])
 })

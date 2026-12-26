@@ -21,7 +21,7 @@ export const useSidewaysDrag = (drag: Drag, {ownsLongPress = false} = {}) => {
   const settled = useRef(false)
   return {
     onPointerDown: (event: PointerEvent) => {
-      event.stopPropagation() // or the message would take a drag to the right for its own swipe
+      if (ownsLongPress) event.stopPropagation()
       if (event.button !== 0 || !event.isPrimary) return
       settled.current = false
       press.current = {x: event.clientX, at: event.timeStamp, dragging: false}
@@ -35,6 +35,8 @@ export const useSidewaysDrag = (drag: Drag, {ownsLongPress = false} = {}) => {
       if (!at.dragging) {
         if (Math.abs(by) < DRAG_PX) return
         at.dragging = true
+        // For the message around it the press is over: no menu, and no gesture of its own.
+        event.currentTarget.parentElement?.dispatchEvent(new PointerEvent('pointercancel', {bubbles: true}))
         event.currentTarget.setPointerCapture(event.pointerId)
       }
       drag.onDrag({by, x: event.clientX})
