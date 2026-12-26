@@ -1,4 +1,4 @@
--- The two-week delivery test (docs/roadmap.md, Notifications). Times are milliseconds since 1970.
+-- The two-week delivery test (docs/notification-test.md). Times are milliseconds since 1970.
 CREATE TABLE push_test_devices (
   id TEXT PRIMARY KEY,
   label TEXT NOT NULL,
