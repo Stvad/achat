@@ -5,8 +5,8 @@ import {fakeEngine} from './engine.testing'
 
 const UNLOCKED = {verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true}
 const NEW_HERE = {verification: 'unverified', recovery: 'incomplete', cross_signing_ready: false, backup_unlocked: false}
-const PHONE = {device_id: 'PHONE/1', display_name: 'My phone', is_own: false, is_verified: true, last_seen_ts: 5}
-const HERE = {device_id: 'HERE', display_name: null, is_own: true, is_verified: true, last_seen_ts: 9}
+const PHONE = {device_id: 'PHONE/1', display_name: 'My phone', is_own: false, is_verified: true, has_keys: true, last_seen_ts: 5}
+const HERE = {device_id: 'HERE', display_name: null, is_own: true, is_verified: true, has_keys: true, last_seen_ts: 9}
 const PAGE = {account_management_uri: 'https://account.test/me/?lang=en', account_management_actions_supported: ['org.matrix.device_delete', 'org.matrix.devices_list']}
 
 const list = (over: {status?: object; devices?: object[]; page?: object | null} = {}) => {
@@ -21,7 +21,7 @@ const list = (over: {status?: object; devices?: object[]; page?: object | null} 
 it('leads to the server’s page for signing out exactly that device', async () => {
   const {devices: [here, phone], page} = await list()
   expect(here).toMatchObject({current: true, signOutPage: null})
-  expect(phone).toEqual({id: 'PHONE/1', name: 'My phone', lastSeen: 5, current: false, verified: true, signOutPage: 'https://account.test/me/?lang=en&action=org.matrix.device_delete&device_id=PHONE%2F1'})
+  expect(phone).toEqual({id: 'PHONE/1', name: 'My phone', lastSeen: 5, current: false, verified: true, canVerify: false, signOutPage: 'https://account.test/me/?lang=en&action=org.matrix.device_delete&device_id=PHONE%2F1'})
   expect(page).toBe('https://account.test/me/?lang=en&action=org.matrix.devices_list')
 })
 
@@ -51,6 +51,14 @@ it('doesn’t call others unverified before it can tell', async () => {
 it('doesn’t claim to know what the engine is still finding out', async () => {
   const {hasKeys, devices: [, phone]} = await list({status: {...UNLOCKED, recovery: 'unknown'}})
   expect([hasKeys, phone.signOutPage]).toEqual([null, null])
+})
+
+it('can verify another device only while this one holds the keys', async () => {
+  const devices = [HERE, PHONE, {...PHONE, is_verified: false}, {...PHONE, is_verified: false, has_keys: false}]
+  const canVerify = async (status: object) => (await list({status, devices})).devices.map(device => device.canVerify)
+  expect(await canVerify(UNLOCKED)).toEqual([false, false, true, false])
+  expect(await canVerify({...UNLOCKED, cross_signing_ready: false})).toEqual([false, false, false, false])
+  expect(await canVerify(NEW_HERE)).toEqual([false, false, false, false])
 })
 
 it('says when to look again', () => {

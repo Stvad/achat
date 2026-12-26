@@ -184,6 +184,14 @@ export interface Setting {
 }
 export const settingsFacet = listFacet<Setting>('settings')
 
+/** A way to unlock a new device without the recovery key, offered beside it. */
+export interface UnlockWay {
+  id: string
+  label: string
+  href: string
+}
+export const unlockWaysFacet = listFacet<UnlockWay>('unlock-ways')
+
 /** Work that goes on for as long as someone is signed in, whatever is on the screen. */
 export interface BackgroundWork {
   id: string

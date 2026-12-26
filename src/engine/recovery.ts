@@ -33,17 +33,23 @@ export const toEncryptionStatus = (status: EncryptionStatusView): EncryptionStat
   return verification === 'verified' && readsBackup ? 'ready' : 'locked'
 }
 
-export const watchEncryptionStatus = (engine: Engine, report: (status: EncryptionStatus | null) => void): (() => void) => {
+/** Whether this device can verify others, which then get the account's keys from it. */
+export const holdsKeys = ({verification, cross_signing_ready}: EncryptionStatusView): boolean => verification === 'verified' && cross_signing_ready
+
+/** What the engine says about this device's keys, now and whenever it changes. */
+export const watchEncryption = (engine: Engine, report: (status: EncryptionStatusView) => void): (() => void) => {
   let told = false
   const stop = engine.onEvent(event => {
     if (event.type !== 'encryption_status') return
     told = true
-    report(toEncryptionStatus(event.status))
+    report(event.status)
   })
   // An event that arrives first is newer than this answer.
-  engine.rpc.encryption.status().then(status => told || report(toEncryptionStatus(status)), e => console.warn(e))
+  engine.rpc.encryption.status().then(status => told || report(status), e => console.warn(e))
   return stop
 }
+export const watchEncryptionStatus = (engine: Engine, report: (status: EncryptionStatus | null) => void): (() => void) =>
+  watchEncryption(engine, status => report(toEncryptionStatus(status)))
 
 const REFUSALS: Partial<Record<string, string>> = {
   denied: 'That recovery key doesn’t match this account.',

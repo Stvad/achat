@@ -67,6 +67,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `roomListButtonsFacet` | A button floating over the room list |
 | `noticesFacet` | A question or warning above the room list. For what someone should know without opening Settings, until they answer it |
 | `settingsFacet` | A section of the Settings screen. The shell adds the account, signing out and the source code after them |
+| `unlockWaysFacet` | A way to unlock a new device without the recovery key, offered wherever that key is asked for |
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
 
 An action can put the text box in a mode (`ComposerMode`), such as editing: it can bring its own text, `composerModesFacet` says how it's sent, and the person's draft comes back afterwards.
@@ -167,6 +168,7 @@ The engine keeps an index of message text on the device, because no server can s
 - **A forced sign-out erases nothing by itself.** The device may hold the only copy of some keys, so the person chooses. Signing in again as the same person keeps them. The engine does throw away the login itself, so even a server's mistake means signing in again. The cost: signing a lost phone out remotely doesn't wipe it, and reminders go on ringing there.
 
 - **Other devices are never signed out by achat itself.** It leads to the server's own page, for a chosen device only while this one has the account's keys ([decision 15](decisions/0015-your-devices.md)).
+- **A device with the account's keys never accepts a request to compare emoji.** Whoever is verified gets the keys, and the engine doesn't say which device asks. So it only starts a comparison itself, with one picked from the list (`src/chat/verification.ts`).
 - **Locations** are links to Google Maps, never pictures of a map, so Google learns of one only when someone opens it ([decision 10](decisions/0010-locations.md)). Only achat's own page may ask the browser where the device is (`Permissions-Policy`), and it does so only while the sheet for sending a location is open.
 - **Formatted text** arrives as HTML that the sender wrote. `src/features/text/Formatted.tsx` reads it as data and rebuilds it from a list of known elements. A link whose words name another address says where it goes.
 - **A name that two people in a room share** is shown with the Matrix id, because anyone can take any name.

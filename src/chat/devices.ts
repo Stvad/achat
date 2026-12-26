@@ -1,5 +1,5 @@
 import type {OAuthMetadataView} from '@/engine/generated/protocol'
-import {toEncryptionStatus} from '@/engine/recovery'
+import {holdsKeys, toEncryptionStatus} from '@/engine/recovery'
 import type {ChatApi} from './api'
 import type {ChatCore} from './core'
 
@@ -25,9 +25,10 @@ export const createDevices = ({engine}: ChatCore): ChatApi['devices'] => ({
     return {
       hasKeys,
       page: accountPage(metadata, 'org.matrix.devices_list'),
-      devices: devices.map(({device_id: id, display_name: name, last_seen_ts: lastSeen, is_own: current, is_verified}) => ({
+      devices: devices.map(({device_id: id, display_name: name, last_seen_ts: lastSeen, is_own: current, is_verified, has_keys}) => ({
         id, name, lastSeen, current,
         verified: current || verifiedHere ? is_verified : null,
+        canVerify: !current && has_keys && !is_verified && holdsKeys(status),
         signOutPage: current || !hasKeys ? null : accountPage(metadata, 'org.matrix.device_delete', {device_id: id}),
       })),
     }

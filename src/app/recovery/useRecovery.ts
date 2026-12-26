@@ -1,6 +1,6 @@
 import {useEffect, useState, useSyncExternalStore} from 'react'
 import {EngineError} from '@/engine/engine'
-import {watchEncryptionStatus, type EncryptionStatus, type Me} from '@/engine/recovery'
+import {toEncryptionStatus, watchEncryption, watchEncryptionStatus, type EncryptionStatus, type Me} from '@/engine/recovery'
 import {isKeyUnsaved, watchUnsavedKey} from '@/engine/unsavedKey'
 
 /** `unsaved`: it all works, but nobody has shown that they have the recovery key. */
@@ -12,6 +12,13 @@ export const useRecovery = ({engine, session}: Me): RecoveryState | null => {
   useEffect(() => watchEncryptionStatus(engine, setStatus), [engine])
   const unsaved = useSyncExternalStore(watchUnsavedKey, () => isKeyUnsaved(session.user_id))
   return status === 'ready' && unsaved ? 'unsaved' : status
+}
+
+/** Unlocked by another app's device, which gives all keys but the one that only the recovery key has: the engine's own, for reminders. */
+export const useLacksReminderKey = ({engine}: Me): boolean => {
+  const [lacks, setLacks] = useState(false)
+  useEffect(() => watchEncryption(engine, status => setLacks(toEncryptionStatus(status) === 'ready' && !status.account_data_key)), [engine])
+  return lacks
 }
 
 /** What to tell the person. The engine's own words are for the log. */

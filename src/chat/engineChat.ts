@@ -28,6 +28,7 @@ import {createSearch} from './search'
 import {createSpaces} from './spaces'
 import {createThreadNews, createThreadsSince} from './threadNews'
 import {createThreadList, createThreads, NO_THREAD, summarizeThreads, type ThreadIn} from './threads'
+import {createVerification} from './verification'
 import {openTimeline, placeOf, type Timeline} from './timeline'
 
 const NOTIFY_MS = 200
@@ -213,6 +214,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     marks: createMarks(core),
     pictures: createPictures(core),
     devices: createDevices(core),
+    verification: createVerification(core),
     people: createPeople(core),
     joining: createJoining(core),
     roomSettings: createRoomSettings(core),
