@@ -1,5 +1,6 @@
+import {serve} from '../merge/serve'
 import type {Answer} from './answer'
-import {CHECK_UP, checkUp, isForClaude, lookSoon, pictureWanted, pushed, roomPicture, roomRead, sessionCalled, webhook, type ClaudeEnv} from './claude/index'
+import {CHECK_UP, checkUp, isForClaude, lookSoon, openDoor, pictureWanted, pushed, roomPicture, roomRead, sessionCalled, webhook, type ClaudeEnv} from './claude/index'
 import {lost, received, sendPings, subscribe, unsubscribe} from './deliveryTest'
 import {notify} from './matrixPush'
 import {EVERY_MINUTE, forgetDevice, sendDueReminders, syncReminders} from './reminders'
@@ -13,6 +14,7 @@ interface Context {
   waitUntil(work: Promise<unknown>): void
 }
 
+const MERGE = '/merge/'
 const MAX_BODY = 4096
 /** An event has up to 64 KiB, and six times that where JSON escapes it all. A homeserver whose call is
  *  refused repeats it for a day, and holds back everything that came after it. */
@@ -72,6 +74,10 @@ const answer = async (request: Request, env: Env, context: Context, {origin, pat
 export default {
   async fetch(request: Request, env: Env, context: Context = {waitUntil: () => {}}): Promise<Response> {
     const url = new URL(request.url)
+    if (url.pathname.startsWith(MERGE)) {
+      const door = openDoor(env)
+      return door ? serve(door, url.pathname.slice(MERGE.length), request, env.ASSETS) : new Response(null, {status: 404})
+    }
     if (!/^\/(push|_matrix\/push|claude)\//.test(url.pathname)) return env.ASSETS.fetch(request)
     const {status, body} = await answer(request, env, context, url)
     const isFile = body instanceof ReadableStream

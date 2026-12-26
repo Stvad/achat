@@ -1,7 +1,0 @@
-/*
-  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'
-  Cross-Origin-Opener-Policy: same-origin
-  X-Content-Type-Options: nosniff
-  Referrer-Policy: no-referrer
-  Permissions-Policy: publickey-credentials-get=(self), publickey-credentials-create=(self), camera=(), geolocation=(), microphone=()
-  Cache-Control: no-cache

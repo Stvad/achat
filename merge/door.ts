@@ -13,6 +13,8 @@ export interface View {
   /** What there is to read. Null if nothing is ready. */
   change: null | {
     commit: string
+    /** When the server first saw that commit. Nothing on the device can make it look older. */
+    since: number
     /** Stands for all that is signed. If it's another one, there's something new to read, though the rest may look the same. */
     version: string
     title: string

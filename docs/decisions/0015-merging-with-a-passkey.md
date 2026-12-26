@@ -1,6 +1,6 @@
 # 15. Merging with a passkey
 
-2026-12-26. **Accepted** by the owner: a button that merges, on the phone and the Mac, which only their fingerprint, face or code can press. **Not in use yet:** where the page lives is still open, and nothing leads to it until then.
+2026-12-26. **Accepted** by the owner: a button that merges, on the phone and the Mac, which only their fingerprint, face or code can press. It's inside achat. A ✅ goes on merging ordinary changes, but nothing of the server part any more.
 
 A ✅ in the group chat can be forged by the homeserver, because the room isn't encrypted. So it merges only some changes ([decision 8](0008-deploying.md)), and the rest needed the owner's Mac. A passkey can't be forged: the phone signs one change, after a look at the owner's face.
 
@@ -15,9 +15,22 @@ A ✅ in the group chat can be forged by the homeserver, because the room isn't 
 
 ## Devices
 
-`pnpm merge:device` on the owner's Mac prints a link that lets in one device, once, within ten minutes. A device that's in can make such a link too. Removing one, on the page or with `--remove`, also takes back all links that weren't used. The Mac needs only its own login at Cloudflare, which could change everything here anyway.
+`pnpm merge:device` on the owner's Mac shows a link that lets in one device, once, within ten minutes, and a QR code of it, so that it needn't go through a chat to get to a phone. A device that's in can make such a link too. Removing one, on the page or with `--remove`, also takes back all links that weren't used. The Mac needs only its own login at Cloudflare, which could change everything here anyway.
 
-Where the page lives is for the owner to decide. An address of its own would be safer: within achat, any code in achat's page could ask for the passkey with another change than it shows.
+## Inside achat, but apart from the app
+
+The page is at achat's address, below `/merge/`. The owner chose that over an address of its own, which would have kept achat's own code from ever asking for the passkey. A link in one of Claude's messages opens it in place of the app, and "back" leads to the conversation.
+
+It isn't a screen of the app. The Worker sends it as it was written, with headers of its own (`merge/serve.ts`). None of the app's code runs beside it, and the service worker leaves it alone, so nothing kept on the device stands in for it.
+
+**What that can't prevent:** a passkey belongs to the address, not to the page. So code that runs in achat, such as an extension of a room or a change to the app that a forged ✅ let in, can still try to get a fingerprint under some pretext, and have another change merged with it.
+
+- achat's own page isn't allowed to ask for passkeys (`public/_headers`), and neither are frames in it. The page for merging can't be shown in a frame, or steered from a window that opened it. All of this is tried in `scripts/merge-test.mjs`.
+- An extension can also put a page into the cache that the app opens from without a network. The service worker (`public/sw.js`) gives whatever is there the server's own permissions, so it can't ask either. A reviewer had made such a page look like the one for merging, address included.
+- The page says when the change's code last changed. If another commit comes that looks the same, it also says so, but by a note on the device, which code in achat could change.
+- What's left, seen in Chromium: such code can open an empty window at a tap and ask from there. The browser's question looks the same then.
+- So **a question for the fingerprint is only right on the page for merging**, right after pressing its button. The page says that, too.
+- And the chat's message after each merge matters: it notifies the owner. If one comes that they didn't expect, they cancel the deploy, revert the change, and take out all devices with `pnpm merge:device --remove`.
 
 ## What it may merge
 
@@ -28,4 +41,4 @@ Whatever passed its checks, except how checks and deploys run (`.github/`): GitH
 - Whoever has the owner's unlocked phone and its code can merge. So can whoever uses the Mac's account.
 - The page says which parts a change touches, not whether it's meant well.
 - Whoever takes over Cloudflare, GitHub, or the sync of the owner's passkeys.
-- As long as a ✅ can change the Worker, a forged one can still get around this: all of `worker/` and `shared/` runs beside the key to GitHub and the table of passkeys.
+- Code that runs in achat, as described above. A forged ✅ can still change the app.

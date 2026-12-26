@@ -45,5 +45,6 @@ export const startWorker = async (port, secrets, dir = mkdtempSync(join(tmpdir()
     stop()
     throw new Error(`${error.message}\n${log}`)
   })
-  return {url, stop}
+  /** `database`: how to tell Wrangler which one it is. */
+  return {url, stop, database: local}
 }
