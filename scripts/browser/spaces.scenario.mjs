@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {until} from './fixture.mjs'
 
-export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const [aliceId, bobId] = [alice.getUserId(), bob.getUserId()]
   const screen = name => page.getByRole('region', {name, exact: true})
   await page.goto(app)
@@ -21,27 +21,52 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await screen('Add a room').getByRole('button', {name: /Secret plans/}).click()
   await space.getByRole('button', {name: /^Secret plans/}).waitFor()
   await shot('space')
+  await space.getByRole('button', {name: 'Edit'}).click()
+  await space.getByLabel('Name').fill(' ')
+  await space.getByRole('button', {name: 'Save'}).click()
+  assert.equal(await space.getByLabel('Name').evaluate(input => input.validity.valid), false)
+  await space.getByLabel('Name').fill('The village')
+  await space.getByRole('button', {name: 'Save'}).click()
+  await space.getByRole('heading', {name: 'The village'}).waitFor()
   step('someone can make a space and put a room in')
 
   await space.getByRole('link', {name: 'Invite'}).click()
   await screen('Invite to the space').getByLabel('Find a person').fill(bobId)
-  page.once('dialog', dialog => dialog.accept())
+  let asked
+  page.once('dialog', dialog => {
+    asked = dialog.message()
+    void dialog.accept()
+  })
   await screen('Invite to the space').getByRole('button', {name: new RegExp(bobId)}).click()
   await screen('Invite to the space').getByText('is invited.').waitFor()
-  const village = (await until('Bob to be invited', () => bob.getRooms().find(room => room.name === 'Village' && room.getMyMembership() === 'invite'))).roomId
+  assert.doesNotMatch(asked, /written here/, 'nothing is written in a space')
+  const village = (await until('Bob to be invited', () => bob.getRooms().find(room => room.name === 'The village' && room.getMyMembership() === 'invite'))).roomId
   await bob.joinRoom(village)
   assert.deepEqual((await bob.getRoomHierarchy(village)).rooms[0].children_state.map(({state_key: id}) => id), [roomId])
   step('someone else can be invited to it')
 
   await page.goto(`${app}/#/`)
-  await page.getByRole('button', {name: 'Village'}).click()
+  await page.getByRole('button', {name: 'The village'}).click()
   await shot('filter')
-  await page.getByRole('link', {name: /About the space “Village”/}).click()
+  await page.getByRole('link', {name: /About the space “The village”/}).click()
   page.once('dialog', dialog => dialog.accept())
   await space.getByRole('button', {name: 'Take Secret plans out of the space'}).click()
   await space.getByText('No rooms yet.').waitFor()
   assert.equal(alice.getRoom(roomId).getMyMembership(), 'join')
   step('a room can be taken out again, and stays as it is')
+
+  // A stranger chooses these words, and they must leave room for the answer and the rooms.
+  const {room_id: noise} = await bob.createRoom({name: 'x'.repeat(4000), creation_content: {type: 'm.space'}})
+  await bob.invite(noise, aliceId, 'y'.repeat(4000))
+  await page.goto(`${app}/#/`)
+  const first = page.getByRole('complementary', {name: 'Invitation to a space'})
+  await first.getByText('yyyy').waitFor()
+  await shot('long-invitation')
+  assert.ok((await first.boundingBox()).height < 330, 'an invitation leaves room for the rooms')
+  assert.equal(await first.evaluate(({scrollWidth, clientWidth}) => scrollWidth > clientWidth), false)
+  await first.getByRole('button', {name: 'Decline'}).click()
+  await first.waitFor({state: 'detached'})
+  step('what a stranger calls a space doesn’t push the rooms away')
 
   const {room_id: club} = await bob.createRoom({name: 'Club', creation_content: {type: 'm.space'}, invite: [aliceId]})
   const {room_id: open} = await bob.createRoom({name: 'Open talk', preset: 'public_chat'})
@@ -61,7 +86,17 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   assert.equal((await alice.getRoomHierarchy(club)).rooms.length, 2)
   step('an invitation to a space is shown, and its rooms can be joined, but not changed without the rights')
 
+  await page.goto(`${app}/#/`)
+  gate.meddle = ({path}) => /\/hierarchy/.test(path) ? {status: 403, json: {errcode: 'M_FORBIDDEN', error: 'Not today'}} : undefined
   await page.goto(`${app}/#/screen/space/${encodeURIComponent(club)}`)
+  await space.getByRole('alert').getByText('Not today').waitFor()
+  await space.getByText('2 in this space').waitFor()
+  await space.getByRole('button', {name: 'Leave this space'}).waitFor()
+  gate.meddle = null
+  await space.getByRole('button', {name: 'Try again'}).click()
+  await space.getByRole('button', {name: /^Open talk/}).waitFor()
+  step('a space can be left, and loaded again, when the server doesn’t say what’s in it')
+
   page.once('dialog', dialog => dialog.accept())
   await space.getByRole('button', {name: 'Leave this space'}).click()
   await until('Alice to be out of the space', () => bob.getRoom(club).getMember(aliceId).membership === 'leave')

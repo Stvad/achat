@@ -4,8 +4,10 @@ import {screenHref} from '@/app/route'
 import type {Invitation} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
 import {SPACE} from './screens'
+import {shorten} from './shorten'
+import './spaces.css'
 
-const One = ({id, name}: {id: string; name: string}) => {
+const One = ({id, name, more}: {id: string; name: string; more: number}) => {
   const {joining} = useChat()
   const [details, setDetails] = useState<Invitation | null>(null)
   const {busy, error, attempt} = useAttempt()
@@ -14,14 +16,21 @@ const One = ({id, name}: {id: string; name: string}) => {
     joining.invitation(id).then(found => left || setDetails(found), e => console.warn('Who sent the invitation isn’t known', e))
     return () => { left = true }
   }, [joining, id])
+  const join = async () => {
+    const here = location.hash
+    const joined = await joining.join({address: id, via: []})
+    if (location.hash === here) location.hash = screenHref(SPACE, joined)
+  }
   const from = details?.from
   return (
-    <aside className="banner" aria-label="Invitation to a space">
-      <span>{from ? `${from.name} (${from.id}) invited you` : 'You’re invited'} to the space “{name}”, a group of rooms.{from && !details.known && ' You have no conversation with them, so check that you know this address.'}</span>
+    <aside className="banner space-invitation" aria-label="Invitation to a space">
+      <span>{from ? `${shorten(from.name)} (${from.id}) invited you` : 'You’re invited'} to the space “{shorten(name)}”, a group of rooms.{from && !details.known && ' You have no conversation with them, so check that you know this address.'}</span>
+      {details?.reason && <q>{shorten(details.reason, 200)}</q>}
       {error && <span className="error" role="alert">{error}</span>}
       <span className="choices">
+        {more > 0 && <small className="quiet">{more} more after this</small>}
         <button className="chip" disabled={busy} onClick={() => void attempt(() => joining.leave(id))}>Decline</button>
-        <button className="chip" disabled={busy} onClick={() => void attempt(async () => { location.hash = screenHref(SPACE, await joining.join({address: id, via: []})) })}>Join</button>
+        <button className="chip" disabled={busy} onClick={() => void attempt(join)}>Join</button>
       </span>
     </aside>
   )
@@ -29,6 +38,6 @@ const One = ({id, name}: {id: string; name: string}) => {
 
 /** The room list has no row for spaces, so without this nobody would hear of an invitation to one. */
 export const Invited = () => {
-  const invitation = useChatData(chat => chat.spaces.invitations().at(0), [])
-  return invitation && <One key={invitation.id} {...invitation} />
+  const [first, ...rest] = useChatData(chat => chat.spaces.invitations(), [])
+  return first && <One key={first.id} {...first} more={rest.length} />
 }

@@ -50,7 +50,7 @@ export interface Details {
 export const isChanged = ({name, topic}: Details) => typeof name === 'string' || typeof topic === 'string'
 
 /** For a space too, which is a room to the server. */
-export const Edit = ({room, details, onChange, onDone}: {room: Pick<RoomSummary, 'id' | 'name' | 'topic' | 'picture'>; details: Details; onChange: (details: Details) => void; onDone: () => void}) => {
+export const Edit = ({room, isSpace = false, details, onChange, onDone}: {isSpace?: boolean; room: Pick<RoomSummary, 'id' | 'name' | 'topic' | 'picture'>; details: Details; onChange: (details: Details) => void; onDone: () => void}) => {
   const chat = useChat()
   const {name = room.name, topic = room.topic} = details
   const [picture, setPicture] = useState<File | null | 'remove'>(null)
@@ -66,11 +66,11 @@ export const Edit = ({room, details, onChange, onDone}: {room: Pick<RoomSummary,
       event.preventDefault()
       void save()
     }}>
-      <label>Name<input value={name} onChange={e => onChange({...details, name: e.target.value})} /></label>
+      <label>Name<input required={isSpace} pattern={isSpace ? '.*\\S.*' : undefined} value={name} onChange={e => onChange({...details, name: e.target.value})} /></label>
       <label>Topic<textarea rows={2} value={topic} onChange={e => onChange({...details, topic: e.target.value})} /></label>
       <label>Picture<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => setPicture(e.target.files?.[0] ?? null)} /></label>
       {room.picture && <label className="switch"><input type="checkbox" checked={picture === 'remove'} onChange={e => setPicture(e.target.checked ? 'remove' : null)} />Remove the picture</label>}
-      <p className="quiet">The name, topic and picture aren’t encrypted, even when the messages are.</p>
+      <p className="quiet">The name, topic and picture aren’t encrypted{!isSpace && ', even when the messages are'}.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
         <button type="button" className="secondary" onClick={onDone}>Cancel</button>
@@ -154,7 +154,8 @@ const About = ({roomId}: {roomId: string}) => {
   )
 }
 
-export const Invite = ({roomId}: {roomId: string}) => {
+/** Nothing is written in a space, so there `isSpace` leaves out what newcomers can read. */
+export const Invite = ({roomId, isSpace = false}: {roomId: string; isSpace?: boolean}) => {
   const chat = useChat()
   const [there, setThere] = useState<readonly string[]>([])
   const [said, setSaid] = useState<{text: string; error?: boolean} | null>(null)
@@ -163,7 +164,7 @@ export const Invite = ({roomId}: {roomId: string}) => {
   }, [chat, roomId])
   const invite = async (person: Person) => {
     // Can't be taken back, so it's asked with the name in view. Unknown counts as yes.
-    const readsHistory = await chat.roomSettings.newcomersReadHistory(roomId).catch(() => true)
+    const readsHistory = !isSpace && await chat.roomSettings.newcomersReadHistory(roomId).catch(() => true)
     if (!confirm(`Invite ${person.name} (${person.id})?${readsHistory ? ' They can also read what was written here before.' : ''}`)) return
     setSaid({text: `Inviting ${person.name}…`})
     await chat.people.invite(roomId, person.id)

@@ -1,7 +1,6 @@
 import type {RoomListItemView, SpaceHierarchyRoomView} from '@/engine/generated/protocol'
 import type {ChatApi, SpaceRoom} from './api'
 import type {ChatCore} from './core'
-import {toPerson} from './people'
 
 /** Every room under a space, those in spaces within it included. Spaces can contain each other. */
 export const roomsUnder = (spaceId: string, rooms: ReadonlyMap<string, RoomListItemView>): Set<string> => {
@@ -19,10 +18,11 @@ export const roomsUnder = (spaceId: string, rooms: ReadonlyMap<string, RoomListI
 /** A space is only a list, so it could go on for ever. */
 const PAGES = 10
 
-export const createSpaces = ({engine: {rpc}, userId, rooms}: ChatCore): ChatApi['spaces'] => {
+export const createSpaces = ({engine: {rpc}, rooms}: ChatCore): ChatApi['spaces'] => {
   const spaces = (state: RoomListItemView['state']) => rooms().filter(room => room.room_kind === 'space' && room.state === state)
+  const isIn = (id: string, state: RoomListItemView['state']) => rooms().some(room => room.room_id === id && room.state === state)
   const mayEnter = ({join_rule: rule, allowed_room_ids: allowed}: SpaceHierarchyRoomView) =>
-    rule === 'public' || (rule.includes('restricted') && allowed.some(id => rooms().some(room => room.room_id === id && room.state === 'joined')))
+    rule === 'public' || (rule.includes('restricted') && allowed.some(id => isIn(id, 'joined')))
   return {
     list: () => {
       const joined = spaces('joined')
@@ -51,7 +51,7 @@ export const createSpaces = ({engine: {rpc}, userId, rooms}: ChatCore): ChatApi[
         const [there, here] = [found.get(id), own.get(id)]
         return {
           id, via, name: here?.display_name ?? there?.name ?? there?.canonical_alias ?? id, picture: here?.display_avatar_url ?? there?.avatar_url ?? null,
-          people: there?.num_joined_members ?? null, space: (here ?? there)?.room_kind === 'space', access: here ? 'joined' : there && mayEnter(there) ? 'open' : 'maybe',
+          people: there?.num_joined_members ?? null, space: (here ?? there)?.room_kind === 'space', access: here ? 'joined' : isIn(id, 'invited') || (there && mayEnter(there)) ? 'open' : 'maybe',
         }
       })
     },
@@ -61,6 +61,5 @@ export const createSpaces = ({engine: {rpc}, userId, rooms}: ChatCore): ChatApi[
     },
     add: async (spaceId, roomId) => { await rpc.spaces.add({space_id: spaceId, room_id: roomId}) },
     remove: async (spaceId, roomId) => { await rpc.spaces.remove({space_id: spaceId, room_id: roomId}) },
-    members: async spaceId => (await rpc.members.list({room_id: spaceId, memberships: ['join']})).map(member => toPerson(member, userId)),
   }
 }

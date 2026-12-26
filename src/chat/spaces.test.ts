@@ -27,8 +27,9 @@ it('tells apart the spaces you’re in from invitations to one', () => {
 })
 
 it('lists what a space holds, over several pages, and says how to get in', async () => {
-  const {spaces} = setUp([room('space', {room_kind: 'space'}), room('ours')], [
-    [found('space', {children: ['ours', 'public', 'members', 'others', 'closed', 'within', 'secret'].map(child)}), found('ours')],
+  const {spaces} = setUp([room('space', {room_kind: 'space'}), room('ours'), room('asked', {state: 'invited'}), room('gone', {state: 'left'})], [
+    [found('space', {children: ['ours', 'public', 'members', 'others', 'closed', 'within', 'secret', 'asked', 'gone', 'left'].map(child)}), found('ours')],
+    [found('asked'), found('gone'), found('left', {join_rule: 'restricted', allowed_room_ids: ['gone']})],
     [found('public', {join_rule: 'public'}), found('members', {join_rule: 'restricted', allowed_room_ids: ['space']}), found('others', {join_rule: 'restricted', allowed_room_ids: ['elsewhere']}),
       found('closed'), found('within', {room_kind: 'space', children: [child('deep')]}), found('deep')],
   ])
@@ -36,7 +37,15 @@ it('lists what a space holds, over several pages, and says how to get in', async
   expect(rooms.map(({id, name, access, space}) => [id, name, access, space])).toEqual([
     ['ours', 'our ours', 'joined', false], ['public', 'public', 'open', false], ['members', 'members', 'open', false], ['others', 'others', 'maybe', false],
     ['closed', 'closed', 'maybe', false], ['within', 'within', 'maybe', true], ['secret', 'secret', 'maybe', false],
+    ['asked', 'asked', 'open', false], ['gone', 'gone', 'maybe', false], ['left', 'left', 'maybe', false],
   ])
+})
+
+it('names a room as people here know it, else by its address', async () => {
+  const {spaces} = setUp([room('ours', {display_avatar_url: 'mxc://here'})], [[
+    found('space', {children: ['ours', 'named', 'nameless'].map(child)}), found('ours', {avatar_url: 'mxc://there'}), found('named', {avatar_url: 'mxc://there'}), found('nameless', {name: null, canonical_alias: '#talk:x'}),
+  ]])
+  expect((await spaces.roomsIn('space')).map(({name, picture}) => [name, picture])).toEqual([['our ours', 'mxc://here'], ['named', 'mxc://there'], ['#talk:x', null]])
 })
 
 it('believes the server about what was taken out, and the device where the server says nothing', async () => {

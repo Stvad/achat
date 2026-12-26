@@ -554,7 +554,6 @@ export interface ChatApi {
     create(space: {name: string; people: readonly string[]}): Promise<string>
     /** What it lists itself, in its order. Asks the server. */
     roomsIn(spaceId: string): Promise<SpaceRoom[]>
-    members(spaceId: string): Promise<Person[]>
     /** What you may do with its list, its people, and its name and picture. */
     allowed(spaceId: string): Promise<{rooms: boolean; invite: boolean; change: boolean}>
     add(spaceId: string, roomId: string): Promise<void>
