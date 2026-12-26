@@ -123,6 +123,8 @@ export const connectRuns = (db: Database) => {
       await run('UPDATE claude_follow_ups SET settled_at = ?, was_lost = 1 WHERE run_id = ? AND settled_at IS NULL', now, id)
     },
 
+    /** Those of these messages that a session got, or was to get. */
+    followUpsAmong: async (eventIds: string[]) => (await all<{event_id: string}>('SELECT event_id FROM claude_follow_ups WHERE event_id IN (SELECT value FROM json_each(?))', JSON.stringify(eventIds))).map(({event_id: id}) => id),
     hasFollowUp: async (eventId: string) => await first('SELECT 1 AS found FROM claude_follow_ups WHERE event_id = ?', eventId) !== null,
     /** False if the session ended a moment ago. One statement, and so is `end`: what's written while
      *  a session is leaving either reaches it, or is known not to. */
@@ -161,9 +163,9 @@ export const connectRuns = (db: Database) => {
     `, since),
     /** Before the session can hear of them. */
     addPictures: async (thread: string, eventId: string, urls: string[]): Promise<void> => {
-      for (const url of urls) await run('INSERT INTO claude_pictures (thread_id, event_id, url) VALUES (?, ?, ?) ON CONFLICT (event_id, url) DO NOTHING', thread, eventId, url)
+      if (urls.length) await run('INSERT INTO claude_pictures (thread_id, event_id, url) SELECT ?, ?, value FROM json_each(?) WHERE true ORDER BY key ON CONFLICT (event_id, url) DO NOTHING', thread, eventId, JSON.stringify(urls))
     },
-    /** All of a thread, in one query: there's a limit on how many a call may make. */
+    /** All of a thread, in one query, like the others here: there's a limit on how many a call may make. */
     pictures: (thread: string) => all<{id: number; event_id: string}>('SELECT id, event_id FROM claude_pictures WHERE thread_id = ? ORDER BY id', thread),
     /** Null unless it was meant for a session in the same thread. */
     pictureUrl: async ({thread_id: thread}: Run, id: number) => (await first<{url: string}>('SELECT url FROM claude_pictures WHERE id = ? AND thread_id = ?', id, thread))?.url ?? null,
