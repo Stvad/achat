@@ -61,7 +61,8 @@ export const useDraft = (roomId: string): Draft => {
   return useSyncExternalStore(composers.subscribe, () => composers.read(roomId))
 }
 let newestJump = 0
-/** What waits unsent in a room's threads, by thread: its text, or nothing where it's only files or a recording. */
+/** What waits unsent in a room's threads, by thread: its text, or nothing where it's only files or a recording.
+ *  Not those too big to be kept on the device. */
 export const useThreadDrafts = (roomId: string): ReadonlyMap<string, string> => {
   const whole = useWholeChat()
   const {composers} = viewOf(whole)

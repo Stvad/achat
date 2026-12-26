@@ -72,3 +72,33 @@ it('tells where files wait, until the last one there has gone', () => {
   expect(heard).toHaveBeenCalledTimes(2)
   vi.restoreAllMocks()
 })
+
+it('knows after a restart where files wait, but not of one that was dropped meanwhile', async () => {
+  let answer = (_keys: unknown[][]) => {}
+  const later = (result: unknown) => {
+    const request = {result, onsuccess: () => {}}
+    queueMicrotask(() => request.onsuccess())
+    return request
+  }
+  const store = {
+    getAllKeys: () => {
+      const request = {result: [] as unknown[][], onsuccess: () => {}}
+      answer = keys => { request.result = keys; request.onsuccess() }
+      return request
+    },
+    delete: () => {},
+  }
+  const transaction = () => {
+    const made = {objectStore: () => store, oncomplete: () => {}}
+    queueMicrotask(() => made.oncomplete())
+    return made
+  }
+  vi.stubGlobal('indexedDB', {open: () => later({transaction})})
+  vi.stubGlobal('IDBKeyRange', {bound: () => null})
+  vi.resetModules() // the database of the test before is still open
+  const {files} = (await import('./drafts')).createDrafts('@me:x')
+  await new Promise(resolve => setTimeout(resolve))
+  await files.drop('files', '!a', 1)
+  answer([['@me:x', 'files', '!a', 1, 0], ['@me:x', 'files', '!b', 2, 0]])
+  await vi.waitFor(() => expect([...files.places()]).toEqual(['!b']))
+})
