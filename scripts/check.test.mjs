@@ -21,7 +21,7 @@ it('leaves nothing out on GitHub', () => {
 })
 
 it('lets at most two pull requests at a time use browsers, and never has another one wait', () => {
-  const [, group] = /^    concurrency:\n      group: \$\{\{ (.*) \}\}\n      queue: max\n/m.exec(jobCalled('browser'))
+  const [, group] = /^ {4}concurrency:\n {6}group: \$\{\{ (.*) \}\}\n {6}queue: max\n/m.exec(jobCalled('browser'))
   const slot = (event_name, number, part = '1/3') => new Function('github', 'matrix', 'endsWith', 'format', `return ${group}`)(
     {event_name, run_id: number * 1000, event: {number}}, {browser: 'webkit', part}, (text, end) => String(text).endsWith(end), (text, ...values) => text.replace(/\{(\d)\}/g, (_, i) => values[i]))
   const numbers = Array.from({length: 40}, (_, i) => 200 + i)
