@@ -2,8 +2,9 @@
  *  stored is in the way. Said again and again, but not while something is being sent. `failing`: syncing fails again and again, whatever the reason. `fine`: not any more. */
 export type SyncState = 'stuck' | 'failing' | 'fine'
 
-/** An engine that got on asks from a new position. One that waited for news in vain asks from the same,
- *  but only after half a minute. */
+/** An engine that got on asks from a new position, or for more rooms: at a start it goes down the list in steps,
+ *  and while nothing is new the position stays the same. One that waited for news in vain asks for the same, but
+ *  only after half a minute. */
 const AT_ONCE_MS = 5000
 /** Now and then one fails. */
 const FREE_TRIES = 2
@@ -14,6 +15,8 @@ const FAILING_AFTER = 5
 
 interface Asked {
   position: string
+  /** The last room it wants to know about. */
+  reach: number
   tries: number
   /** Null as long as there's no answer. */
   ended: number | null
@@ -27,10 +30,10 @@ const isSending = (pathname: string) => /\/(send\/|media\/.*upload)/.test(pathna
 
 const urlOf = (input: RequestInfo | URL) => new URL(input instanceof Request ? input.url : input)
 
-/** Whom a sync is for: the engine has one for rooms, and one for keys. */
-const connectionOf = async (request: Request): Promise<string> => {
-  const body = await request.clone().json().catch(() => null) as {conn_id?: unknown} | null
-  return String(body?.conn_id)
+/** Whom a sync is for (the engine has one for rooms, and one for keys), and how far down the list of rooms it goes. */
+const read = async (request: Request): Promise<{connection: string; reach: number}> => {
+  const body = await request.clone().json().catch(() => null) as {conn_id?: unknown; lists?: Record<string, {ranges?: [number, number][]}>} | null
+  return {connection: String(body?.conn_id), reach: Math.max(0, ...Object.values(body?.lists ?? {}).flatMap(({ranges = []}) => ranges.map(([, last]) => last)))}
 }
 
 /**
@@ -69,18 +72,20 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     }
     if (!pathname.endsWith('/sync')) return send(input, init)
     const request = new Request(input, init)
-    const [connection, position] = [await connectionOf(request), searchParams.get('pos') ?? '']
+    const position = searchParams.get('pos') ?? ''
+    const {connection, reach} = await read(request)
     const before = last.get(connection)
-    const isRepeated = before?.position === position && before.ended !== null
+    const gotOn = before !== undefined && (before.position !== position || reach > before.reach)
+    const isRepeated = before !== undefined && !gotOn && before.ended !== null
       && before.tookMs < AT_ONCE_MS && Date.now() - before.ended < AT_ONCE_MS
-    const now: Asked = {position, tries: isRepeated ? before.tries + 1 : 0, ended: null, tookMs: 0, answers: isRepeated ? before.answers : 0}
+    const now: Asked = {position, reach: isRepeated ? before.reach : reach, tries: isRepeated ? before.tries + 1 : 0, ended: null, tookMs: 0, answers: isRepeated ? before.answers : 0}
     last.set(connection, now)
     if (now.answers >= STUCK_AFTER && !sending) report('stuck')
     if (now.tries >= FAILING_AFTER && !failing.has(connection)) {
       failing.add(connection)
       report('failing')
     }
-    if (before && before.answers > 0 && before.position !== position) getsOn(connection)
+    if (gotOn && before.answers > 0) getsOn(connection)
     if (now.tries > FREE_TRIES) await wait(Math.min(FIRST_WAIT_MS * 2 ** (now.tries - FREE_TRIES - 1), LONGEST_WAIT_MS), request.signal)
 
     const began = Date.now()

@@ -18,8 +18,10 @@ const setUp = () => {
     })
     return new Response('{}', {status: server.status})
   }, state => told.push(state))
-  const sync = (position: string | number, connection = 'rooms', signal?: AbortSignal) =>
-    fetch(`https://x/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?pos=${position}`, {method: 'POST', body: JSON.stringify({conn_id: connection}), signal})
+  const sync = (position: string | number, connection = 'rooms', signal?: AbortSignal, lastRoom?: number) =>
+    fetch(`https://x/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?pos=${position}`, {
+      method: 'POST', body: JSON.stringify({conn_id: connection, lists: lastRoom && {all_rooms: {ranges: [[0, lastRoom]]}}}), signal,
+    })
   /** As the engine does: at once, until the time is over. */
   const repeat = async (ms: number, position: string | number = 1) => {
     const end = Date.now() + ms
@@ -65,6 +67,24 @@ it('slows down an engine that asks the same again and again', async () => {
   await repeat(60_000)
   expect(sent.length).toBeGreaterThan(8)
   expect(sent.length).toBeLessThan(15)
+})
+
+it('lets an engine ask for more and more rooms while nothing is new, as it does at each start', async () => {
+  const {sent, told, server, sync} = setUp()
+  for (const lastRoom of [19, 99, 199, 299, 399, 499, 499]) {
+    void sync(1, 'rooms', undefined, lastRoom)
+    await vi.advanceTimersByTimeAsync(server.takes)
+  }
+  expect([sent.length, told]).toEqual([7, []])
+})
+
+it('but not when it begins with the first ones again and again', async () => {
+  const {told, server, sync} = setUp()
+  for (const lastRoom of [19, 99, 19, 99, 19, 99]) {
+    void sync(1, 'rooms', undefined, lastRoom)
+    await vi.advanceTimersByTimeAsync(server.takes + 1000)
+  }
+  expect(told).toContain('stuck')
 })
 
 it('says that the engine is stuck only if the server did answer', async () => {
