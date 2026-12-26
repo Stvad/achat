@@ -1,6 +1,5 @@
-# What a draft gets instead of check.yml: all that needs no browser. The browsers took a third of the machines
-# that all sessions share, for commits that mostly were replaced. This is a workflow of its own, so that
-# nothing can take it for the check that a merge needs. scripts/check.test.mjs sees to it that both do the same.
+# What a draft gets instead of check.yml: all that needs no browser. It's a workflow of its own, so that nothing
+# can take it for the check that a merge needs. scripts/check.test.mjs sees to it that the steps are those of `rest` there.
 name: Draft
 
 on: pull_request
@@ -17,6 +16,9 @@ jobs:
     if: github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency: # together with `rest` in check.yml
+      group: rest-${{ github.event_name != 'pull_request' && github.run_id || endsWith(github.event.number, '1') || endsWith(github.event.number, '3') || endsWith(github.event.number, '5') || endsWith(github.event.number, '7') || endsWith(github.event.number, '9') }}
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

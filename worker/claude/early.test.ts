@@ -77,6 +77,14 @@ describe('while the checks run', () => {
     expect(world.merges).toHaveLength(1)
   })
 
+  it('goes by the check of the same commit before that, if there was one', async () => {
+    const id = await offered()
+    world.otherRuns = [{id: 9, status: 'completed', conclusion: 'skipped', head_repository: {full_name: 'Stvad/achat'}, created_at: world.pull!.created_at, pull_requests: [{number: 12, base: {ref: 'main'}}]}]
+    await world.finishChecks('success')
+    await world.react(OWNER, id)
+    expect(world.merges).toHaveLength(1)
+  })
+
   it('merges on a ✅ once they pass, without a message in between', async () => {
     const id = await offered()
     expect(await since(() => world.react(ADMIN, id))).toEqual([])
