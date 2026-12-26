@@ -46,17 +46,24 @@ export const run = async ({page, app, context, browserName, homeserver, alice, b
   const height = await timeline.evaluate(element => [...element.querySelectorAll('[data-undrawn]')].reduce((sum, each) => sum + each.getBoundingClientRect().height, 0))
   assert.equal(height, 0)
   const first = 170 - await drawn()
-  const reading = line(first + 5)
-  await reading.evaluate(element => element.scrollIntoView({block: 'start'}))
-  const before = (await reading.boundingBox()).y
+  const reading = line(first)
+  const before = await timeline.evaluate(element => {
+    element.scrollTop = 0
+    return element.querySelector('.message .text').getBoundingClientRect().y
+  })
   await until('more to be drawn', async () => 170 - await drawn() < first)
-  assert.ok(Math.abs((await reading.boundingBox()).y - before) < 3, 'what was being read must be where it was')
+  assert.ok(Math.abs((await reading.boundingBox()).y - before) < 3, `what was being read must be where it was, not at ${(await reading.boundingBox()).y} instead of ${before}`)
   step('further up it draws more, and what you’re reading stays where it is')
 
+  await page.setViewportSize({width: 1400, height: 844})
+  await page.getByRole('heading', {name: 'Long room'}).getByRole('link').click()
+  await page.getByRole('region', {name: 'About'}).waitFor()
+  const beside = page.url()
   await page.evaluate(() => { location.hash += ':~:text=line%203.' })
   await onScreen(line(3))
   await shot('found')
   assert.equal(await line(3).count(), 1)
   assert.equal(await drawn() + await undrawn.count(), 170)
+  assert.equal(page.url(), beside, 'what’s open beside the room must stay')
   step('the browser’s own search finds what isn’t drawn, and goes there')
 }

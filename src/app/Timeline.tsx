@@ -157,7 +157,7 @@ const flash = (row: Element) => row.animate({backgroundColor: ['var(--mine)', 't
 /** Goes to the message someone asked to see. */
 const useJumping = (roomId: string, scroller: Scroller, messages: readonly Message[], goTo: Steady['goTo'], drawBackTo: (id: string) => void) => {
   const chat = useChat()
-  const {jump, done} = useJumpTarget(roomId)
+  const {jump, done, ask} = useJumpTarget(roomId)
   const goElsewhere = useJump()
   const [failed, setFailed] = useState<Jump | null>(null)
   const [target, setTarget] = useState<{jump: Jump; id: string} | null>(null)
@@ -200,7 +200,12 @@ const useJumping = (roomId: string, scroller: Scroller, messages: readonly Messa
     const timer = setTimeout(() => setFailed(null), RETRY_MS)
     return () => clearTimeout(timer)
   }, [failed])
-  return {jump, failed: failed !== null}
+  /** For one that's loaded. */
+  const goToFound = useCallback((eventId: string) => {
+    drawBackTo(eventId)
+    ask({roomId, eventId})
+  }, [roomId, drawBackTo, ask])
+  return {jump, failed: failed !== null, goToFound}
 }
 
 export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) => {
@@ -217,7 +222,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     if (rest.length === 0) await chat.history.loadOlder(roomId)
   })
 
-  const {jump, failed} = useJumping(roomId, scroller, part, goTo, drawBackTo)
+  const {jump, failed, goToFound} = useJumping(roomId, scroller, part, goTo, drawBackTo)
   const {showing, unreadFrom, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed})
   useLayoutEffect(() => { if (unreadFrom) drawBackTo(unreadFrom) }, [unreadFrom, drawBackTo])
   useKeepPlace(roomId, scroller, part, steady, {drawBackTo, doubt})
@@ -248,8 +253,8 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
           <li ref={top} className="edge">
             {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older || rest.length > 0 ? 'Loading…' : chat.threads.here ? 'Start of the thread' : 'Start of the conversation'}
           </li>
-          <Undrawn messages={useDeferredValue(rest, [])} />
-          <MessageList messages={part} unreadFrom={unreadFrom} />
+          <Undrawn messages={useDeferredValue(rest, [])} onFound={goToFound} />
+          <MessageList messages={part} before={rest.at(-1)} unreadFrom={unreadFrom} />
         </ol>
       </div>
       {failed ? <p className="toast" role="status">Couldn’t find that message.</p> : (jump || !settled) && <p className="toast waiting" role="status">Loading messages…</p>}

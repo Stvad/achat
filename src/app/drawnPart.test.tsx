@@ -77,6 +77,14 @@ it('goes back to it once it’s loaded', async () => {
   expect(now.part.some(({eventId}) => eventId === '$500')).toBe(true)
 })
 
+it('still goes back to it when someone scrolls up meanwhile', async () => {
+  await show(messages(900, 1000))
+  await act(async () => now.drawBackTo('$500'))
+  await act(async () => now.drawMore())
+  await show(messages(300, 1000))
+  expect(now.part.some(({eventId}) => eventId === '$500')).toBe(true)
+})
+
 it('keeps its beginning when the first message is deleted', async () => {
   await show(messages(0, 1000))
   const first = Number(now.part[0].id)
