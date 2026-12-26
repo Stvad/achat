@@ -6,7 +6,8 @@ import {forgetNote} from './watch'
 const CACHE = 'achat-extensions-v1'
 /** achat's own files, also kept by the service worker. */
 const SHELL = 'achat-shell-v1'
-const PREFIX = 'achat.extension '
+/** Everything that begins with this is about extensions on this device, and goes when the person signs out. */
+export const PREFIX = 'achat.extension '
 
 /** What this person decided about an extension of a room, on this device. */
 export interface Decision {
@@ -29,9 +30,17 @@ const read = (key: string): Decision | null => {
     return null
   }
 }
+/** Keeps a copy of exactly this code. The random part of its address says nothing about whose it is, should a request ever get out. */
+export const keepCode = async (source: string): Promise<{hash: string; address: string}> => {
+  const hash = await hashOf(source)
+  const address = `/extension/${crypto.randomUUID()}/${hash}.js`
+  await (await caches.open(CACHE)).put(address, new Response(source))
+  return {hash, address}
+}
+export const readCode = async (address: string): Promise<string | null> => (await (await caches.open(CACHE)).match(address))?.text() ?? null
 const save = (key: string, decision: Decision) => localStorage.setItem(key, JSON.stringify(decision))
 /** The decision is what counts, so a copy that can't be deleted holds nothing up. */
-const drop = (address: string | null | undefined) => {
+export const dropCode = (address: string | null | undefined) => {
   if (address) void caches.open(CACHE).then(cache => cache.delete(address)).catch(error => console.warn('The code of an extension couldn’t be deleted', error))
 }
 
@@ -56,25 +65,22 @@ export const createApprovals = (userId: string, isOver: () => boolean) => {
     approve: async (roomId: string, {id, eventId}: RoomExtension, source: string): Promise<void> => {
       const key = keyOf(roomId, id)
       const before = read(key)
-      // Each approval has its own copy. The random part says nothing about the room, should a request ever get out.
-      const hash = await hashOf(source)
-      const address = `/extension/${crypto.randomUUID()}/${hash}.js`
-      await (await caches.open(CACHE)).put(address, new Response(source))
+      const {hash, address} = await keepCode(source) // each approval has its own
       try {
         if (isOver()) throw new Error('achat was closed meanwhile')
         save(key, {eventId, hash, address, stuck: false})
       } catch (error) {
-        drop(address)
+        dropCode(address)
         throw error
       }
-      drop(before?.address)
+      dropCode(before?.address)
     },
     /** Also for one that was never on, so that it isn't asked about again. */
     decline: (roomId: string, {id, eventId}: RoomExtension): void => {
       const key = keyOf(roomId, id)
       const before = read(key)
       save(key, {eventId, hash: before?.eventId === eventId ? before.hash : null, address: null, stuck: false})
-      drop(before?.address)
+      dropCode(before?.address)
     },
     /** Whether this isn't the code that they turned on last for the same message. Only a server that swaps it does that. */
     isSwapped: async (roomId: string, {id, eventId}: RoomExtension, source: string): Promise<boolean> => {
@@ -82,13 +88,13 @@ export const createApprovals = (userId: string, isOver: () => boolean) => {
       return decision?.eventId === eventId && decision.hash !== null && decision.hash !== await hashOf(source)
     },
     /** What was approved, which is what runs, whatever the server says by now. */
-    copy: async (address: string): Promise<string | null> => (await (await caches.open(CACHE)).match(address))?.text() ?? null,
+    copy: readCode,
     /** Takes one that achat got stuck with out of use. */
     stop: (key: string) => {
       const before = read(key)
       if (!before) return
       save(key, {...before, address: null, stuck: true})
-      drop(before.address)
+      dropCode(before.address)
     },
   }
 }

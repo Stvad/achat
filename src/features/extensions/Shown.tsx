@@ -1,0 +1,39 @@
+import type {ExtensionState} from '@/app/context'
+import {countLines, seen} from './code'
+
+/** Something written by whoever wrote the extension. Never in achat's own words, which it could imitate. */
+export const Theirs = ({text}: {text: string}) => seen(text).map((part, i) => (typeof part === 'string' ? part : <mark key={i}>{part.unseen}</mark>))
+const MOST_OF_ERROR = 300
+
+export const Code = ({source}: {source: string}) => (
+  <figure>
+    <figcaption>All of its code, {countLines(source)} lines</figcaption>
+    <pre><Theirs text={source} /></pre>
+  </figure>
+)
+
+export const WORDS = {
+  new: 'Off, until you turn it on.',
+  changed: 'This is a new version. It’s off until you turn it on.',
+  off: 'Off.',
+  stuck: 'Off, because achat got stuck while it was running.',
+  safe: 'Off for now, because achat was started without extensions.',
+  slow: 'Off until achat starts again, because it took too long.',
+  broken: 'Off until achat starts again, because something it shows couldn’t be drawn.',
+  failed: 'On, but it couldn’t be started.',
+  starting: 'Starting…',
+  missing: 'On, but its code hasn’t arrived on this device yet.',
+  on: 'On.',
+}
+export const OFF = ['new', 'changed', 'off', 'stuck']
+
+/** What the extension did wrong, if anything. */
+export const Notes = ({state}: {state: ExtensionState}) => {
+  if (state.kind === 'failed' || state.kind === 'broken') return <figure className="claim"><figcaption>What went wrong</figcaption><blockquote><Theirs text={state.why.slice(0, MOST_OF_ERROR)} /></blockquote></figure>
+  if (state.kind !== 'on' || !state.problems.length) return null
+  return <figure className="claim"><figcaption>What has no effect</figcaption><blockquote>{state.problems.map(problem => <p key={problem}><Theirs text={problem} /></p>)}</blockquote></figure>
+}
+
+export const SafeStart = ({safe}: {safe: boolean}) => (safe
+  ? <>achat was started without extensions. <a href="/">Start it with them</a></>
+  : <>If achat doesn’t work any more: <a href="/?safe">start it without any extensions</a></>)

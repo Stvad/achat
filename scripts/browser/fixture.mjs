@@ -265,11 +265,11 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     const [aliceId, deviceId] = [alice.getUserId(), await deviceIdOf(homeserver, gate.token)]
     await until('Bob’s app to hear of this device', async () => (await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.has(deviceId))
   }
-  const unlock = async () => {
-    await page.getByRole('button', {name: 'Enter recovery key'}).click()
-    await page.getByLabel('Recovery key or passphrase').fill(recoveryKey)
-    await page.getByRole('button', {name: 'Unlock'}).click()
-    await page.getByText('Unlock your encrypted history').or(page.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
+  const unlock = async (on = page) => {
+    await on.getByRole('button', {name: 'Enter recovery key'}).click()
+    await on.getByLabel('Recovery key or passphrase').fill(recoveryKey)
+    await on.getByRole('button', {name: 'Unlock'}).click()
+    await on.getByText('Unlock your encrypted history').or(on.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
   }
   return {
     ...people, homeserver, browserName, app, refuseOnce, answerPush, refusing, answers, gate, context, page, problems, signIn, unlock,

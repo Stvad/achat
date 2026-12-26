@@ -14,10 +14,10 @@ import {forgetQuickReactions} from '@/features/reactions/quick'
 import {forgetReminderPushes} from '@/features/reminderPush'
 import {forgetShared} from '@/features/shareTarget/shared'
 import {forgetTranscriptions} from '@/features/transcription/useTranscription'
-import {startBackground} from './background'
+import {followBackground} from './background'
 import {Boundary, Contributions} from './Boundary'
-import {AppProvider, RoomProvider, useChatData} from './context'
-import {backgroundFacet, noticesFacet} from './extensionPoints'
+import {AppProvider, RoomProvider, useChatData, useFacet} from './context'
+import {noticesFacet} from './extensionPoints'
 import {canStillDraw} from './drawing'
 import {forgetExtensions} from './extensions/approvals'
 import {createExtensions, hasRunExtensions} from './extensions/running'
@@ -39,6 +39,8 @@ import {useUpdateReady} from './updates'
 const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
 
+const Notices = () => <Contributions items={useFacet(noticesFacet)} props={{}} />
+
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
   const {screen, roomId: selected, threadId, panel, argument} = useRoute()
   const updateReady = useStill(useUpdateReady())
@@ -48,12 +50,12 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const extensions = useMemo(() => createExtensions({runtime, userId: session.user_id}), [runtime, session])
   useEffect(() => extensions.dispose, [extensions])
   useEffect(() => {
-    const endBackground = startBackground(runtime.read(backgroundFacet), chat)
+    const endings = [followBackground(extensions.layers, chat), extensions.connect(chat)]
     return () => {
-      endBackground()
+      endings.forEach(end => end())
       chat.dispose()
     }
-  }, [runtime, chat])
+  }, [extensions, chat])
   const askToSignOut = async () => {
     const asked = stayOpen()
     const [keys, unsent] = await Promise.all([losesKeys(engine, session.user_id), hasDrafts()])
@@ -73,7 +75,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
             {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
             {screen !== RECOVERY && <RecoveryBanner me={me} />}
             <OldVersionBanner engine={engine} userId={session.user_id} />
-            <Contributions items={runtime.read(noticesFacet)} props={{}} />
+            <Notices />
             <Rooms selected={selected} />
           </div>
           {screen && !own && <ScreenView key={screen} screen={screen} argument={argument} />}

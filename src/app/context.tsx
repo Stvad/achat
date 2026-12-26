@@ -10,6 +10,8 @@ import {createJumps, type Jumps} from './jumps'
 import {goInstead, threadHref} from './route'
 import {stayOpen} from './stayOpen'
 
+export type {ExtensionState} from './extensions/running'
+
 interface App {
   chat: ChatApi
   /** The same as `chat`, except in a thread, where that has only the thread. */

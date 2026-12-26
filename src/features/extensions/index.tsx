@@ -1,39 +1,16 @@
 import {useEffect, useState} from 'react'
 import {useChat, useChatData, useExtensions, useKept} from '@/app/context'
-import {panelsFacet, roomActionsFacet, roomBannersFacet} from '@/app/extensionPoints'
+import {noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {panelHref} from '@/app/route'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
-import {countLines, readClaims, seen} from './code'
+import {readClaims} from './code'
+import {OwnExtensions, OwnNotice, OwnSetting, SCREEN} from './Own'
+import {Code, Notes, OFF, SafeStart, WORDS} from './Shown'
 import './extensions.css'
 
 const PANEL = 'extensions'
 const useCarried = (roomId: string) => useChatData(chat => chat.roomExtensions.list(roomId), [roomId])
-
-/** Something written by whoever wrote the extension. Never in achat's own words, which it could imitate. */
-const Theirs = ({text}: {text: string}) => seen(text).map((part, i) => (typeof part === 'string' ? part : <mark key={i}>{part.unseen}</mark>))
-const MOST_OF_ERROR = 300
-
-const Code = ({source}: {source: string}) => (
-  <figure>
-    <figcaption>All of its code, {countLines(source)} lines</figcaption>
-    <pre><Theirs text={source} /></pre>
-  </figure>
-)
-
-const WORDS = {
-  new: 'Off, until you turn it on.',
-  changed: 'This is a new version. It’s off until you turn it on.',
-  off: 'Off.',
-  stuck: 'Off, because achat got stuck while it was running.',
-  safe: 'Off for now, because achat was started without extensions.',
-  slow: 'Off until achat starts again, because it took too long.',
-  broken: 'Off until achat starts again, because something it shows couldn’t be drawn.',
-  failed: 'On, but it couldn’t be started.',
-  starting: 'Starting…',
-  on: 'On.',
-}
-const OFF = ['new', 'changed', 'off', 'stuck']
 
 /** What the person is looking at. It stays that, whatever happens to the room meanwhile, until they ask for the newer one. */
 interface Shown {
@@ -81,8 +58,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       <h3>{name ? `“${name}”` : source === null ? 'An extension' : 'An extension without a name'}</h3>
       {description && <figure className="claim"><figcaption>What its author says</figcaption><blockquote>{description}</blockquote></figure>}
       {!hasNewer && <p role="status">{WORDS[state.kind]}</p>}
-      {(state.kind === 'failed' || state.kind === 'broken') && <figure className="claim"><figcaption>What went wrong</figcaption><blockquote><Theirs text={state.why.slice(0, MOST_OF_ERROR)} /></blockquote></figure>}
-      {state.kind === 'on' && state.problems.length > 0 && <figure className="claim"><figcaption>What has no effect</figcaption><blockquote>{state.problems.map(problem => <p key={problem}><Theirs text={problem} /></p>)}</blockquote></figure>}
+      <Notes state={state} />
       {!isOn && extensions.hasRun(roomId, extension) && <p>What it started can go on until achat is opened again. <button className="chip" onClick={() => location.reload()}>Open again now</button></p>}
       {shown && <p className="quiet">
         {shown.code.addedBy ? `Written by ${shown.code.writtenBy} and, as the server says, added by ${shown.code.addedBy}.` : `Added by ${shown.code.writtenBy}.`}
@@ -169,8 +145,7 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
       {[...order].flatMap(id => carried.find(extension => extension.id === id) ?? []).map(extension =>
         <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange} onReplace={() => setUnsent({source: '', replacing: extension.id})} />)}
       {mayChange && <button className="secondary" onClick={() => setUnsent({source: '', replacing: null})}>Add an extension</button>}
-      <p className="quiet">{safe ? <>achat was started without extensions. <a href="/">Start it with them</a></>
-        : <>If achat doesn’t work any more: <a href="/?safe">start it without any extensions</a></>}</p>
+      <p className="quiet"><SafeStart safe={safe} /></p>
     </div>
   )
 }
@@ -200,6 +175,9 @@ const Active = ({roomId}: {roomId: string}) => {
 
 export const extensionsFeature = [
   roomActionsFacet.of({fixed: true, id: 'active-extensions', Component: Active}),
+  settingsFacet.of({fixed: true, id: 'extensions', Component: OwnSetting}, {precedence: 0.5}), // after what more people need
+  screensFacet.of({fixed: true, id: SCREEN, title: 'Your extensions', Component: OwnExtensions}),
+  noticesFacet.of({fixed: true, id: 'extensions-elsewhere', Component: OwnNotice}),
   panelsFacet.of({fixed: true, id: PANEL, title: 'Extensions', fromAbout: true, Component: RoomExtensions}),
   roomBannersFacet.of({fixed: true, id: 'undecided-extension', Component: Undecided}),
 ]
