@@ -6,10 +6,12 @@ import * as sdk from 'matrix-js-sdk'
 import {freePort} from '../homeserver.mjs'
 
 const silent = {trace() {}, debug() {}, info() {}, warn() {}, error() {}, getChild: () => silent}
+/** CI machines are slow, and every scenario loads the whole engine. */
+const PATIENCE = process.env.CI ? 4 : 1
 export const PASSWORD = 'test-password'
 
 export const until = async (what, check, ms = 10_000) => {
-  const deadline = Date.now() + ms
+  const deadline = Date.now() + ms * PATIENCE
   for (;;) {
     const value = await check()
     if (value) return value
@@ -41,7 +43,7 @@ export const serveApp = async homeserver => {
 // where the test can't reach them.
 export const startGate = async homeserver => {
   const port = await freePort()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, sendsToRefuse: 0, held: null, stop: () => server.close(),
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, held: null, stop: () => server.close(),
     /** Lets one page of history through, then keeps the next ones until the returned function is called. */
     holdSecondPage: () => {
       let release
@@ -52,6 +54,7 @@ export const startGate = async homeserver => {
   const server = createServer(async (incoming, response) => {
     gate.token = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1] ?? gate.token
     if (/\/pushers\/set/.test(incoming.url)) gate.pushersSet++
+    if (incoming.method === 'PUT' && /\/room_keys\/keys/.test(incoming.url)) gate.keyUploads++
     if (gate.sendsToRefuse > 0 && incoming.method === 'PUT' && /\/send\//.test(incoming.url)) {
       gate.sendsToRefuse--
       incoming.resume()
@@ -153,8 +156,8 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
   const {url: app, stop: stopApp} = await serveApp(gate.url)
   const context = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
   await prepare?.(context)
+  context.setDefaultTimeout(10_000 * PATIENCE)
   const page = await context.newPage()
-  page.setDefaultTimeout(10_000)
   const problems = []
   const logged = []
   // WebKit reports a request cut off by going offline, which this test does on purpose, as a page error.

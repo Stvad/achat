@@ -1,6 +1,6 @@
 // Signing in, reading, sending, history, notifications and signing out.
 import assert from 'node:assert/strict'
-import {PASSWORD, plainText, post, secondOfSilence, until} from './fixture.mjs'
+import {encryption, PASSWORD, plainText, post, secondOfSilence, until} from './fixture.mjs'
 
 // Chromium alone, because the others offer no push here. No real push service is reachable from a test.
 export const prepare = async (context, {browserName}) => {
@@ -171,7 +171,17 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.getByRole('listitem').getByText('hello from achat').waitFor()
   await page.evaluate(() => navigator.serviceWorker.ready)
   assert.equal(await ask.count(), 0, '“Not now” must last')
-  step('a reload keeps the session and keys')
+  gate.keyUploads = 0 // what the app itself sends, because Alice's other device backs up too
+  const {room_id: later} = await bob.createRoom({name: 'Made later', invite: [alice.getUserId()], initial_state: [encryption]})
+  await alice.joinRoom(later)
+  await bob.sendTextMessage(later, 'its key must be backed up too')
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await page.getByRole('link', {name: /Made later/}).click()
+  await page.getByRole('listitem').getByText('its key must be backed up too').waitFor()
+  await until('the new key to be backed up', () => gate.keyUploads > 0, 15_000)
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await page.getByRole('link', {name: /Secret plans/}).click()
+  step('a reload keeps the session and keys, and new keys still go to the backup')
 
   if (browserName === 'chromium') {
     const pushers = async () => (await (await fetch(`${homeserver}/_matrix/client/v3/pushers`, {headers: {Authorization: `Bearer ${gate.token}`}})).json()).pushers
@@ -238,7 +248,6 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   step('a new message doesn’t move what you’re reading')
 
   const second = await context.newPage()
-  second.setDefaultTimeout(10_000)
   await second.goto(app)
   await second.getByRole('button', {name: 'Use it here'}).click()
   await second.getByRole('link', {name: /Secret plans/}).waitFor()
@@ -257,10 +266,10 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
     return gate.pagesAsked > 1
   })
   const settled = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await until('the first page to be drawn, so that there is something to scroll', () => timeline.evaluate(e => e.scrollHeight - e.clientHeight - e.scrollTop > 100))
   await settled()
   const top = await page.locator('.message').first().elementHandle()
   const count = await page.locator('.message').count()
-  assert.ok(await timeline.evaluate(e => e.scrollHeight - e.clientHeight - e.scrollTop > 100), 'must be scrolled up for this to mean anything')
   const topBefore = (await top.boundingBox()).y
   letThrough()
   await until('older messages above', async () => (await page.locator('.message').count()) > count)

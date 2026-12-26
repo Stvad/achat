@@ -1,0 +1,51 @@
+diff --git a/crates/sable-core/src/api/rooms.rs b/crates/sable-core/src/api/rooms.rs
+index a402b5e..788acae 100644
+--- a/crates/sable-core/src/api/rooms.rs
++++ b/crates/sable-core/src/api/rooms.rs
+@@ -1047,6 +1047,7 @@ impl SessionHandler for SetTagParams {
+         let room = session.room(&self.room_id)?;
+         let name = match self.tag {
+             RoomTag::Favourite => TagName::Favorite,
++            RoomTag::LowPriority => TagName::LowPriority,
+         };
+ 
+         if self.set {
+diff --git a/crates/sable-core/src/protocol.rs b/crates/sable-core/src/protocol.rs
+index 010e86d..47e5ea9 100644
+--- a/crates/sable-core/src/protocol.rs
++++ b/crates/sable-core/src/protocol.rs
+@@ -1510,6 +1510,7 @@ pub enum JoinRuleView {
+ #[serde(rename_all = "snake_case")]
+ pub enum RoomTag {
+     Favourite,
++    LowPriority,
+ }
+ 
+ #[derive(Debug, Clone, Copy, Serialize)]
+diff --git a/crates/sable-core/src/view/room.rs b/crates/sable-core/src/view/room.rs
+index 5529265..56e2073 100644
+--- a/crates/sable-core/src/view/room.rs
++++ b/crates/sable-core/src/view/room.rs
+@@ -897,6 +897,9 @@ fn room_tags(room: &Room) -> Vec<RoomTag> {
+     if room.is_favourite() {
+         tags.push(RoomTag::Favourite);
+     }
++    if room.is_low_priority() {
++        tags.push(RoomTag::LowPriority);
++    }
+     tags
+ }
+ 
+diff --git a/src/generated/protocol.ts b/src/generated/protocol.ts
+index 4d47d3a..37b9489 100644
+--- a/src/generated/protocol.ts
++++ b/src/generated/protocol.ts
+@@ -1674,7 +1674,7 @@ export type RoomStateEventView = {
+ 
+ export type RoomStateView = "joined" | "invited" | "knocked" | "left" | "banned";
+ 
+-export type RoomTag = "favourite";
++export type RoomTag = "favourite" | "low_priority";
+ 
+ export type RoomUnreadView = {
+ 	unread: number,

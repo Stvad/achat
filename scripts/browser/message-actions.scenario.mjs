@@ -87,6 +87,18 @@ export const run = async ({browserName, context, page, gate, app, alice, bob, ro
   await page.getByText('A poll achat can’t show yet.').waitFor()
   step('what achat can’t show leaves a trace')
 
+  const {event_id: root} = await bob.sendTextMessage(roomId, 'the root of a thread')
+  await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: 'a reply in the thread',
+    'm.relates_to': {rel_type: 'm.thread', event_id: root, is_falling_back: true, 'm.in_reply_to': {event_id: root}}})
+  await page.getByRole('listitem').getByText('a reply in the thread').waitFor()
+  step('replies in a thread aren’t lost')
+
+  await alice.setDisplayName('Friend')
+  await bob.setDisplayName('Friend')
+  await bob.sendTextMessage(roomId, 'which friend is this?')
+  await page.locator('.sender', {hasText: `Friend (${bob.getUserId()})`}).last().waitFor()
+  step('two people with the same name are told apart')
+
   const {room_id: invitedTo} = await bob.createRoom({name: 'New here', invite: [alice.getUserId()]})
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await page.getByRole('link', {name: /New here/}).click()

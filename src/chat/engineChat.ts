@@ -58,6 +58,9 @@ const statusOf = ({send_state: state}: TimelineItemView): Message['status'] => {
   return state.status === 'failed' && state.recoverable ? 'waiting' : state.status
 }
 
+/** Anyone can take any name, so where two people could be mixed up, the id tells them apart. */
+const nameOf = (id: string, name: string | null, ambiguous: boolean) => (!name ? id : ambiguous ? `${name} (${id})` : name)
+
 export const toMessage = (item: TimelineItemView, roomId: string, me: string): Message | null => {
   const described = describe(item)
   const {caption, edited} = item.content as {caption?: string | null; edited?: boolean}
@@ -65,7 +68,7 @@ export const toMessage = (item: TimelineItemView, roomId: string, me: string): M
   return {
     ...described, caption: caption ?? null, edited: !!edited, id: item.id, eventId: item.event_id, roomId,
     senderId: item.sender,
-    senderName: item.sender_name ?? item.sender,
+    senderName: nameOf(item.sender, item.sender_name, item.sender_name_ambiguous),
     mine: item.is_own,
     sentAt: item.timestamp,
     reactions: item.reactions.map(({key, senders}) => ({key, count: senders.length, mine: senders.includes(me)})),

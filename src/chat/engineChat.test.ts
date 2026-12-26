@@ -11,6 +11,7 @@ const read = (over: object) => toMessage(item(over), '!r:x', '@me:x')
 it('takes over messages and leaves out what isn’t one', () => {
   expect(read({})).toMatchObject({kind: 'm.text', body: 'hi', senderName: 'Bea', status: 'sent', roomId: '!r:x', id: 'x', eventId: '$x'})
   expect(read({sender_name: null})?.senderName).toBe('@b:x')
+  expect(read({sender_name_ambiguous: true})?.senderName, 'someone else has the same name').toBe('Bea (@b:x)')
   expect(read({content: {kind: 'image', filename: 'a.png', edited: false}})).toMatchObject({kind: 'm.image', body: 'a.png'})
   expect(read({row: 'state', content: {kind: 'membership'}})).toBeNull()
   expect(read({content: {kind: 'redacted'}})).toBeNull()

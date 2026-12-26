@@ -1,7 +1,8 @@
-import {beforeEach, expect, it} from 'vitest'
-import {completeOAuth, parseOAuthCallback} from './oauth'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {beginOAuth, completeOAuth, parseOAuthCallback} from './oauth'
 
 beforeEach(() => localStorage.clear())
+afterEach(() => vi.unstubAllGlobals())
 
 it('reads a code, an error, or nothing from the fragment', () => {
   expect(parseOAuthCallback('#state=s&code=c')).toEqual({state: 's', code: 'c'})
@@ -14,4 +15,34 @@ it('rejects a callback this browser did not start, and keeps the real one pendin
   localStorage.setItem('achat.oauth-pending', JSON.stringify({state: 'mine'}))
   await expect(completeOAuth({state: 'someone-else', code: 'c'})).rejects.toThrow('expired')
   expect(localStorage.getItem('achat.oauth-pending')).not.toBeNull()
+})
+
+it('signs in with a code that only this browser can redeem', async () => {
+  const requests: Record<string, string> = {}
+  const answers: Record<string, object> = {
+    'https://auth.example/register': {client_id: 'client'},
+    'https://auth.example/token': {access_token: 'access', refresh_token: 'refresh'},
+    'https://hs.example/_matrix/client/v3/account/whoami': {user_id: '@me:example.org', device_id: 'DEVICE'},
+  }
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    requests[url] = String(init?.body ?? new Headers(init?.headers).get('Authorization'))
+    return Response.json(answers[url])
+  })
+  const page = new URL(await beginOAuth('https://hs.example', {
+    authorization_endpoint: 'https://auth.example/authorize', token_endpoint: 'https://auth.example/token', registration_endpoint: 'https://auth.example/register',
+  }))
+  const asked = Object.fromEntries(page.searchParams)
+  expect(page.origin + page.pathname).toBe('https://auth.example/authorize')
+  expect(asked).toMatchObject({client_id: 'client', response_type: 'code', code_challenge_method: 'S256'})
+
+  const session = await completeOAuth({state: asked.state, code: 'one-time'})
+  const redeemed = Object.fromEntries(new URLSearchParams(requests['https://auth.example/token']))
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(redeemed.code_verifier)))
+  expect(redeemed.code_verifier.length).toBeGreaterThanOrEqual(43)
+  expect(asked.code_challenge).toBe(btoa(String.fromCharCode(...hash)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', ''))
+  expect(redeemed).toMatchObject({grant_type: 'authorization_code', code: 'one-time', client_id: 'client', redirect_uri: asked.redirect_uri})
+  expect(requests['https://hs.example/_matrix/client/v3/account/whoami']).toBe('Bearer access')
+  expect(session).toMatchObject({homeserver: 'https://hs.example', user_id: '@me:example.org', device_id: 'DEVICE', access_token: 'access', refresh_token: 'refresh', client_id: 'client'})
+
+  await expect(completeOAuth({state: asked.state, code: 'one-time'})).rejects.toThrow('expired')
 })

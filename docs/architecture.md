@@ -80,6 +80,19 @@ A browser gives an app one subscription, so everything that sends notifications 
 - **One tab at a time** (`src/engine/soleTab.ts`). Refresh tokens work once, so two running clients would sign the device out, and both would write to one encryption store.
 - **The push Worker** sends only to the push services of Google, Apple and Mozilla (`parseTarget`), so it can't be used to make requests elsewhere. The delivery test takes changes only from achat's own pages. Anyone may call the Matrix gateway, as the protocol requires, but without a device's subscription that does nothing.
 - **Trust labels** sit in the shell's message row, outside the replaceable renderer, so a customization can't hide that a message wasn't encrypted or its sender can't be confirmed. Messages whose keys came from the server backup get only a small shield that explains itself when tapped, because that's true of all history on a new device. It matters because a dishonest homeserver could add keys to the backup and forge old messages.
-- **A forced sign-out erases nothing by itself.** The server can be wrong, and the device may hold the only copy of some keys, so the person chooses. The cost: signing a lost phone out remotely doesn't wipe it.
+- **A forced sign-out erases nothing by itself.** The device may hold the only copy of some keys, so the person chooses. Signing in again as the same person keeps them. The engine does throw away the login itself, so even a server's mistake means signing in again. The cost: signing a lost phone out remotely doesn't wipe it.
 
-The session token and encryption store sit in browser storage unencrypted, as in other web clients. Whoever has the unlocked device has the messages.
+- **A name that two people in a room share** is shown with the Matrix id, because anyone can take any name.
+
+The session token, the encryption keys, decrypted messages and recently opened files sit in browser storage unencrypted, as in other web clients. Whoever has the unlocked device has the messages.
+
+## What the engine does unasked
+
+It does more than matrix-js-sdk did. What a person or server might notice:
+
+- Read receipts are private: the server learns what you've read, the people in the room don't.
+- Every sync says you're online, for as long as the app runs.
+- Unlocking with the recovery key adds an encrypted `dev.zirco.msc4483.account_data.key` to the account, which protects Sable's own settings.
+- It knows the addresses of some services, for link previews, GIFs and widgets. achat uses none of them, and the Content-Security-Policy blocks them.
+
+Our patches turn two things off: creating encryption keys and a backup for an account that has none (nobody would know the only key was on this device), and adding a "dehydrated" device to the account that receives keys while you're offline.

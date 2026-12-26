@@ -11,7 +11,7 @@ import * as playwright from 'playwright'
 import {startHomeserver} from './homeserver.mjs'
 import {setUp} from './browser/fixture.mjs'
 
-const AT_ONCE = 4
+const [AT_ONCE, LIMIT_S] = process.env.CI ? [2, 480] : [4, 90]
 const {values: {only, shots}, positionals} = parseArgs({allowPositionals: true, options: {shots: {type: 'string'}, only: {type: 'string'}}})
 const browserNames = positionals.length ? positionals : ['chromium', 'webkit']
 const scenarios = readdirSync(new URL('browser/', import.meta.url)).flatMap(file => /^(.+)\.scenario\.mjs$/.exec(file)?.[1] ?? [])
@@ -31,9 +31,9 @@ const stop = async () => {
   homeserver.stop()
 }
 setTimeout(() => {
-  console.log('browser-test: FAIL (took over 90s)')
+  console.log(`browser-test: FAIL (took over ${LIMIT_S}s)`)
   void stop().finally(() => process.exit(1))
-}, 90_000).unref()
+}, LIMIT_S * 1000).unref()
 
 const attempt = async ({browserName, scenario}) => {
   const {run, prepare} = await import(`./browser/${scenario}.scenario.mjs`)
