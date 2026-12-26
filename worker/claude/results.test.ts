@@ -265,6 +265,56 @@ it('has a request in its thread wait for a ✅, because the pull request’s wor
   expect(world.last().body).toContain('somebody else’s words')
 })
 
+describe('when GitHub isn’t ready', () => {
+  it('a result that couldn’t be had comes a minute later, not with the hourly check', async () => {
+    await open()
+    world.staleMerges = 6 // all five times that we ask at once, and once more
+    await world.finishChecks('success')
+    expect(world.sent).toEqual([])
+    await world.nextMinute()
+    expect(world.sent).toEqual([])
+    for (let minute = 0; minute < 2; minute++) await world.nextMinute()
+    expect(world.last().body).toContain('Ready')
+    expect(world.rows('SELECT look_at, look_tries FROM claude_proposals')).toEqual([{look_at: null, look_tries: 0}])
+    const looks = vi.spyOn(world, 'fakeFetch')
+    vi.stubGlobal('fetch', world.fakeFetch)
+    await world.nextMinute()
+    expect(looks).not.toHaveBeenCalled()
+  }, 10_000)
+
+  it('it’s asked less and less often, and then only hourly', async () => {
+    await open()
+    world.checks = 'success'
+    world.staleMerges = 1000
+    let looks = 0
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      if (/\/pulls\/12$/.test(url)) looks++
+      return world.fakeFetch(url, init)
+    })
+    await world.pushToMain('main-1')
+    for (let minute = 0; minute < 180; minute++) await world.nextMinute()
+    expect(looks).toBe(7)
+  })
+
+  it('a push to main has all open ones looked at, two each minute', async () => {
+    const looked = new Set<string>()
+    for (const number of [12, 13, 14, 15, 16]) await open({number})
+    world.others = [12, 13, 14, 15].map(number => ({...world.pull, number}))
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      const [, number] = /\/pulls\/(\d+)$/.exec(url) ?? []
+      if (number) looked.add(number)
+      return world.fakeFetch(url, init)
+    })
+    await world.pushToMain('main-1')
+    const counts = []
+    for (let minute = 0; minute < 3; minute++) {
+      await world.nextMinute()
+      counts.push(looked.size)
+    }
+    expect(counts).toEqual([2, 4, 5])
+  })
+})
+
 describe('when something fails in between', () => {
   /** Fails the first write to the database that matches. */
   const breakWrite = (pattern: RegExp) => {

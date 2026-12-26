@@ -13,6 +13,8 @@ CREATE INDEX claude_repairs_number ON claude_repairs (number);
 ALTER TABLE claude_proposals ADD COLUMN fresh_at INTEGER; -- when it last passed, or a person said what to do: repairs before that don't count
 ALTER TABLE claude_proposals ADD COLUMN seen_sha TEXT;    -- its latest commit
 ALTER TABLE claude_proposals ADD COLUMN seen_at INTEGER;  -- when we first saw that
+ALTER TABLE claude_proposals ADD COLUMN look_at INTEGER;   -- when to look at it again, if soon
+ALTER TABLE claude_proposals ADD COLUMN look_tries INTEGER NOT NULL DEFAULT 0; -- how often that failed in a row
 ALTER TABLE claude_follow_ups ADD COLUMN from_achat INTEGER NOT NULL DEFAULT 0; -- 1 if nobody wrote it but we did
 ALTER TABLE claude_runs ADD COLUMN restarted_at INTEGER;  -- when a later session took it over
 DROP VIEW claude_requests;

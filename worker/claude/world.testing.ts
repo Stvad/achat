@@ -1,6 +1,7 @@
 // A homeserver, GitHub and Anthropic made of variables, and the real Worker and database between them.
 import {createHmac, createVerify, generateKeyPairSync} from 'node:crypto'
 import {createTestDatabase} from '../database.testing'
+import {vi} from 'vitest'
 import worker from '../index'
 import {APP_ID, BASE_BRANCH, REPOSITORY} from './settings'
 
@@ -260,6 +261,16 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     },
     env, fakeFetch, post, session, push, put, write, react, webhook, openPull, finishChecks, runId,
     checkUp: () => worker.scheduled({cron: '7 * * * *'}, env),
+    /** What happens every minute. */
+    nextMinute: () => {
+      vi.setSystemTime(Date.now() + 60_000)
+      return worker.scheduled({cron: '* * * * *'}, env).catch(() => {}) // reminders lack their key here
+    },
+    /** Somebody pushes to the main branch, which starts the deploy workflow. */
+    pushToMain: (sha: string) => {
+      world.main = sha
+      return webhook('workflow_run', {action: 'requested', workflow_run: {path: '.github/workflows/deploy.yml', pull_requests: []}})
+    },
     last: () => world.sent.at(-1)!,
     bodies: () => world.sent.map(({body}) => body),
   })
