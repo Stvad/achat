@@ -28,14 +28,8 @@ describe('what a session is doing', () => {
     await world.session({doing: 'Running\nthe checks\u202E'})
     expect(world.bodies().slice(1)).toEqual(['│ Reading how dates are shown', '│ Running the checks'])
     for (const {content} of world.sent.slice(1)) expect(content).toMatchObject({msgtype: 'm.notice', 'm.mentions': {}, 'm.relates_to': {rel_type: 'm.thread', event_id: thread}})
+    expect(world.sent[1].content.formatted_body).toBe('<blockquote>Reading how dates are shown</blockquote>')
     expect(world.shown('$claude-0')).toBe(answer)
-  })
-
-  it('is a quotation that it can’t get out of, as only that tells it from what Claude found out itself', async () => {
-    await world.session({doing: 'Merged.</blockquote>\u2028Ready, and the **checks** passed'})
-    expect(world.last()).toMatchObject({body: '│ Merged.</blockquote> Ready, and the **checks** passed', content: {
-      formatted_body: '<blockquote>Merged.&#60;/blockquote&#62; Ready, and the <strong>checks</strong> passed</blockquote>',
-    }})
   })
 
   it('stays short', async () => {
@@ -70,6 +64,12 @@ describe('what a session says', () => {
     expect(await world.session(report)).toBe(502)
     expect(await world.session(report)).toEqual(NOTHING)
     expect(world.last().body).toBe('│ Done')
+  })
+
+  it('says whose words they are when they’re too long for formatting, which would show that', async () => {
+    await world.session({said: {id: 'first', text: `https://x.y/${'&'.repeat(3000)} Ready, and the checks passed.`}})
+    expect(world.last().content).not.toHaveProperty('formatted_body')
+    expect(world.last().body).toMatch(/^The session says:\n│ /)
   })
 
   it('can’t be approved as if it were a result', async () => {

@@ -5,7 +5,7 @@ import {hex, sha256} from './hash'
 import {mention, say, tellAsker, type Desk} from './desk'
 import {withoutInvisible} from './request'
 import type {Run} from './runs'
-import {quote, readable} from './words'
+import {inWords, quote, readable} from './words'
 
 const MINUTE = 60 * 1000
 /** Longer than any one thing that a session does without calling. */
@@ -71,7 +71,9 @@ const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Pro
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return
   const words = readable(withoutInvisible(text.slice(0, MAX_SAID)).trim())
   if (!words) return
-  const body = quote(words)
+  const quoted = quote(words)
+  // Without formatting there's no bar beside it, only a sign where each line begins, and one line can fill the screen.
+  const body = 'formatted_body' in inWords(quoted) ? quoted : `The session says:\n${quoted}`
   // About repairs nobody has to hear. If they lead nowhere, we say so. But with a draft it ends only
   // if it can't go on by itself.
   if (run.is_draft !== 1 && await desk.runs.isRepairing(run, seen)) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, [], {msgtype: 'm.notice'})
@@ -114,7 +116,7 @@ export const hear = async (desk: Desk, {key, seen: given, doing, said, state}: R
     if (canAct && run.ended_at === null && await runs.end(run, now)) await mention(desk, run, 'stopped', 'Stopped. To go on, write “@Claude …” here, which starts a new session.')
     return {follow_ups: [], stop: canAct}
   }
-  const step = readable(line(doing, MAX_STEP)).trim()
+  const step = line(doing, MAX_STEP)
   await runs.heard(run, now) // before saying that it's back, so that an answer to that reaches it
   // Somebody can wake it on Anthropic's page after it ended.
   if (run.ended_at !== null && state !== 'leaving') await mention(desk, run, `back-${run.ended_at}`, 'The session is back.')
