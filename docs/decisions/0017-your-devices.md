@@ -1,4 +1,4 @@
-# 15. Your devices
+# 17. Your devices
 
 2026-12-26. **The list and signing out are built.** Comparing emoji comes next.
 
