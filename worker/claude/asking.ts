@@ -1,7 +1,7 @@
 // From a message to a running session.
 import {mayAsk, say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
-import {hasLink, markSpoken, parseRequest, pictureOf, seenText, textOf, WORDLESS, type Request} from './request'
+import {hasLink, isVoice, markSpoken, parseRequest, pictureOf, seenText, textOf, WORDLESS, type Request} from './request'
 import {A_LINK, A_PICTURE, OTHERS_WORDS, type Run, type Runs} from './runs'
 import {createKey, isListening, isPending, isStop, mayCallAgain, picturesBy, stop} from './talk'
 
@@ -167,7 +167,7 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   const known = await runs.byEvent(event.id)
   if (known) return void await answer(desk, known)
   if (await runs.hasFollowUp(event.id)) return
-  if (text !== null && isStop(text, addressed)) {
+  if (text !== null && isStop(text, addressed || isVoice(event))) { // a transcript may lack the @
     const stopping = await stop(desk, earlier)
     if (stopping) return refuse(stopping, 'stopping')
     return addressed ? refuse('Nothing is running in this thread.') : undefined

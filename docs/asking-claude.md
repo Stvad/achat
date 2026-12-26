@@ -185,7 +185,7 @@ A picture reaches the session if `@Claude …` is its caption, if a message with
 
 “Hey Claude, make the dates bold” in a voice message is a request too, once its transcript is there. That takes achat on a device that can transcribe ([decision 5](decisions/0005-voice-transcription.md)), and either a tap on **Add transcript** or having that happen by itself.
 
-- achat turns the name into `@Claude` if you call Claude at the very start: after “hey”, “hi”, “hello”, “okay” or “at”, or with a pause after the name. So “Claude said that …” does nothing. If it didn't catch the name, answer the voice message with `@Claude`: the transcript goes along.
+- achat turns the name into `@Claude` if you call Claude at the very start: after “hey”, “hi”, “hello”, “okay” or “at”, or with a request right after the name (“Claude, make …”, “Claude, can you …”). So “Claude said that …” does nothing. If it didn't catch the name, answer the voice message with `@Claude`: the transcript goes along.
 - It knows Claude by the name of its account, in a room that isn't encrypted. If two people there look like Claude, it's nobody.
 - The first transcript counts like something typed, if it comes within 15 minutes of the voice message and from the same person. Correcting it later changes nothing, and neither does adding `@Claude` to it.
 - In the thread of a session at work, it needs no name. That takes the newest push rules (above).

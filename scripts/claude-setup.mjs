@@ -19,9 +19,9 @@ export const client = (homeserver, token) => async (method, path, body) => {
 }
 
 /** Signs Claude in as a device of its own. The token lasts until that device is signed out. */
-export const signIn = async (homeserver, user, password) => {
+export const signIn = async (homeserver, user, password, device = 'achat Worker') => {
   const {access_token: token, user_id: claude} = await client(homeserver)('POST', 'login', {
-    type: 'm.login.password', identifier: {type: 'm.id.user', user}, password, initial_device_display_name: 'achat Worker',
+    type: 'm.login.password', identifier: {type: 'm.id.user', user}, password, initial_device_display_name: device,
   })
   return {token, claude}
 }
@@ -49,7 +49,7 @@ const setRules = async (call, roomId) => {
 /** Brings the rules up to date for the room that they're for already. Signs in and out again as another
  *  device, which leaves the Worker's own alone. */
 export const renewRules = async (homeserver, user, password) => {
-  const {token} = await signIn(homeserver, user, password)
+  const {token} = await signIn(homeserver, user, password, 'achat setup')
   const call = client(homeserver, token)
   try {
     const {conditions} = await call('GET', `${RULES}/override/${ASK}`)

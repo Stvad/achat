@@ -50,11 +50,11 @@ Only the smaller of the package's two versions is hosted. Graphics chips without
 When does “Claude …” call Claude, and when is it about Claude? `spokenName.ts` decides from the text alone. It rests on what the model wrote when computer voices read 38 sentences on 2026-12-26: 28 of them by three English voices, and ten by an Irish, an Indian and four made for other languages, which are far worse than any person.
 
 - The five English ones nearly always got the name right (once each it was “Cord” and “Clod”), and “cloud” always.
-- The model writes a comma after a name that's called (“Claude, make …”, “Hey Claude, stop”), and none in “Claude said …”. In “Hey, Claude said …” the comma is before it. So a pause after the name decides, or else words that can't follow it when it's talked about, such as “can you”, and after a greeting also “make”.
+- The model writes a comma after a name that's called (“Claude, make …”, “Hey Claude, stop”), and none in “Claude said …”. In “Hey, Claude said …” the comma is before it. So after a greeting a pause decides, or else words that can't follow the name when it's talked about, such as “can you” or “make”. Without a greeting a pause isn't enough (“Claude, by the way, has finished”): it also takes words that begin a request.
 - “At Claude” came out as “Add Claude” or “But Claude” with two of the three.
-- The others made clot, clod, cloud and more of the name. Those count only after a greeting, and with a pause or something like “please”.
+- The others made clot, clod, cloud and more of the name. Those count only after a greeting, and with words that begin a request.
 
-In doubt it does nothing, because answering with `@Claude` still works. It can still be wrong: “Claude, Ann and Bob are here” or “Hey Claude, thanks” would start a session, which `stop` ends. No person's voice was tried.
+In doubt it does nothing, because answering with `@Claude` still works. It can still be wrong: “Hey Claude, thanks” would start a session, which `stop` ends. No person's voice was tried.
 
 ## Later
 

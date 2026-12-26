@@ -147,8 +147,8 @@ describe('in the thread of a session at work, a voice message', () => {
     expect(await world.session()).toEqual({follow_ups: [], stop: true})
   })
 
-  it('stops it with the name, too', async () => {
-    await transcribe(OWNER, await speak(OWNER, inThread(thread)), '@Claude, stop.')
+  it.each(['@Claude, stop.', 'Claude stop.'])('stops it with the name, too: %s', async words => {
+    await transcribe(OWNER, await speak(OWNER, inThread(thread)), words)
     expect(await world.session()).toEqual({follow_ups: [], stop: true})
   })
 
