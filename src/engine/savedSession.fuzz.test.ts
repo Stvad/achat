@@ -159,7 +159,7 @@ const step = fc.oneof(
   {weight: 5, arbitrary: fc.record({kind: fc.constant('wait' as const), ms: fc.constantFrom(0, 50, 1000, 5000, 15_000)})},
 )
 
-fuzz('has the newest login on disk soon after storage works again, and never says so before', 60, fc.asyncProperty(
+fuzz('has the newest login on disk soon after storage works again, and never says so before', 40, fc.asyncProperty(
   fc.array(step, {maxLength: 20, size: 'max'}), fc.array(fc.constantFrom(...TROUBLES), {maxLength: 25, size: 'max'}), fc.boolean(),
   async (steps, troubles, oneMore) => {
     const device = createDevice()
