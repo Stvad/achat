@@ -6,8 +6,8 @@ const LOOK_MS = 300
 const SPARE = 0.25
 
 const PROCESSORS = availableParallelism()
-export const LEAST = Math.max(2, Math.floor(PROCESSORS / 4))
-export const MOST = Math.max(LEAST, PROCESSORS)
+const LEAST = Math.max(2, Math.floor(PROCESSORS / 4))
+const MOST = Math.max(LEAST, PROCESSORS)
 
 const processorTimes = () => cpus().reduce(({idle, total}, {times}) =>
   ({idle: idle + times.idle, total: total + Object.values(times).reduce((sum, ms) => sum + ms)}), {idle: 0, total: 0})

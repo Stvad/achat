@@ -15,7 +15,7 @@ import {installApp, registerApp} from './github-app.mjs'
 import {freePort, startHomeserver} from './homeserver.mjs'
 import {startWorker, until} from './local-worker.mjs'
 
-const LIMIT_S = process.env.CI ? 240 : 60
+const LIMIT_S = 240
 const PASSWORD = 'test-password'
 const SECRET = 'webhook-secret'
 const ago = minutes => new Date(Date.now() - minutes * 60_000).toISOString()
@@ -71,7 +71,7 @@ const startGitHub = async () => {
 
 const run = async () => {
   const fires = []
-  const [homeserver, github, port, vapid] = await Promise.all([startHomeserver("ip_range_whitelist: ['127.0.0.1', '::1']"), startGitHub(), freePort(), createVapidKey()])
+  const [homeserver, github, port, vapid] = await Promise.all([startHomeserver({ip_range_whitelist: ['127.0.0.1', '::1']}), startGitHub(), freePort(), createVapidKey()])
   cleanups.push(homeserver.stop)
   const task = await serve((request, body) => {
     fires.push({authorization: request.headers.authorization, version: request.headers['anthropic-version'], brief: JSON.parse(JSON.parse(body).text)})

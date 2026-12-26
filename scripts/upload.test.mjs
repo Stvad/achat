@@ -164,7 +164,9 @@ describe('the key that deploys', () => {
   })
 
   it('brings back no older version: not on a re-run, and not when there is something newer', () => {
-    for (const job of ['check', 'build', 'upload']) expect(jobs[job]).toMatch(/^ {4}if: .*github\.run_attempt == 1$/m)
+    // Exactly this, because `always()` in there would go on after a failed check.
+    for (const job of ['build', 'upload']) expect(jobs[job]).toContain('\n    if: github.run_attempt == 1\n')
+    expect(jobs.check).toContain("\n    if: vars.DEPLOY == 'on' && github.ref == 'refs/heads/main' && github.run_attempt == 1\n")
     const steps = jobs.upload.split(/^ {6}- /m)
     expect(steps.find(step => step.startsWith('id: newest'))).toMatch(/newest=\$\(git ls-remote origin refs\/heads\/main .*\n +\[ -n "\$newest" \]\n/)
     expect(steps.at(-1)).toMatch(/^if: steps\.newest\.outputs\.yes == 'true'\n/)

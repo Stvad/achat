@@ -6,6 +6,7 @@
 // has to change the browser before the page opens. Each gets its own people, room and page.
 import assert from 'node:assert/strict'
 import {readdirSync} from 'node:fs'
+import {setTimeout as sleep} from 'node:timers/promises'
 import {parseArgs} from 'node:util'
 import * as playwright from 'playwright'
 import {runCrowd} from './crowd.mjs'
@@ -19,8 +20,7 @@ const browserNames = positionals.length ? positionals : ['chromium', 'webkit']
 const all = readdirSync(new URL('browser/', import.meta.url)).flatMap(file => /^(.+)\.scenario\.mjs$/.exec(file)?.[1] ?? [])
 const unknown = only?.find(name => !all.includes(name))
 if (unknown) throw new Error(`There is no scenario called ${unknown}.`)
-const [, nth, parts] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(part)?.map(Number) ?? []
-if (!(nth <= parts)) throw new Error(`Not a part: ${part}. The first of two is 1/2.`)
+const [nth, parts] = part.split('/').map(Number)
 
 // The longest first, so they aren't left for the end, nor all in one part.
 const LONGEST = ['replies', 'message-actions', 'reading', 'core', 'search']
@@ -55,13 +55,10 @@ const stop = async () => {
   await Promise.all([...browsers].map(browser => browser.close()))
   await Promise.allSettled(homeservers.map(async ({started}) => (await started).stop()))
 }
+
 // For each scenario and not for all, or it would have to grow with every new one.
 const LIMIT_S = 240
-const inTime = async work => {
-  let timer
-  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`It took over ${LIMIT_S}s.`)), LIMIT_S * 1000) })
-  return Promise.race([work, late]).finally(() => clearTimeout(timer))
-}
+const inTime = (work, seconds = LIMIT_S) => Promise.race([work, sleep(seconds * 1000).then(() => { throw new Error(`It took over ${seconds}s.`) })])
 
 const attempt = async ({browserName, scenario}, homeserver) => {
   const started = performance.now()
@@ -86,11 +83,11 @@ const attempt = async ({browserName, scenario}, homeserver) => {
   }
 }
 
-const results = await runCrowd(wanted.map(which => () => withHomeserver(homeserver => attempt(which, homeserver)).catch(error => {
+const results = await runCrowd(wanted.map(which => () => withHomeserver(homeserver => inTime(attempt(which, homeserver), LIMIT_S + 60)).catch(error => {
   console.error('browser-test: a scenario could not start', error)
   return false
 })))
-await stop()
-const passed = results.every(Boolean)
+await inTime(stop(), 10).catch(console.error) // a browser that doesn't close ends with us
+const passed = results.length === wanted.length && results.every(Boolean)
 console.log(passed ? 'browser-test: PASS' : 'browser-test: FAIL')
 process.exit(passed ? 0 : 1)

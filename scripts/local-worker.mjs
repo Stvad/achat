@@ -18,12 +18,11 @@ export const until = async (what, check, ms = 15_000) => {
 }
 
 // Wrangler and what it starts end with us, however we end: the system closes our end of its input.
-const FOLLOW = 'data:text/javascript,process.stdin.resume().on("close", () => process.kill(process.pid))'
-export const spawnWrangler = (args, env) => spawn('node', ['--import', FOLLOW, 'node_modules/wrangler/bin/wrangler.js', ...args], {env, stdio: 'pipe'})
+const END_WITH_US = 'data:text/javascript,process.stdin.resume().on("close", () => process.kill(process.pid))'
+const spawnWrangler = (args, env) => spawn('node', ['--import', END_WITH_US, 'node_modules/wrangler/bin/wrangler.js', ...args], {env, stdio: 'pipe'})
 
-/** `port` is chosen by the caller, because others have to know the address before the Worker starts. */
-export const startWorker = async (port, secrets) => {
-  const dir = mkdtempSync(join(tmpdir(), 'achat-worker-'))
+/** `port` is chosen by the caller, because others have to know the address before the Worker starts. `dir` is for its database, and goes with it. */
+export const startWorker = async (port, secrets, dir = mkdtempSync(join(tmpdir(), 'achat-worker-'))) => {
   const env = {...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false'}
   const local = ['--local', '--persist-to', dir]
   const file = join(dir, 'secrets.env')

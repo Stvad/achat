@@ -75,8 +75,9 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   assert.ok(duration >= 1500 && duration < 6000, `took ${duration} ms`)
   assert.ok(waveform.length > 10 && Math.max(...waveform) > 900 && Math.min(...waveform) < 700, `waveform ${waveform}`)
   const mine = page.locator('.message.mine .voice')
-  await mine.getByRole('button', {name: 'Play'}).click()
-  await mine.getByRole('button', {name: 'Pause'}).waitFor()
+  await page.locator('.message.mine[data-status=sent] .voice').waitFor() // before that its button forgets that it plays: issue 63
+  // Watching from before the click, because it's over in a second.
+  await Promise.all([mine.getByRole('button', {name: 'Pause'}).waitFor(), mine.getByRole('button', {name: 'Play'}).click()])
   step('a recording can be listened to first, and arrives as an encrypted voice message with a waveform')
 
   const {x, y, width, height} = await microphone.boundingBox()

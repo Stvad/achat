@@ -44,13 +44,13 @@ const install = () => {
 }
 
 const unlimited = {per_second: 1000, burst_count: 1000}
-const settings = (dir, port) => ({
+const settings = port => ({
   server_name: 'localhost',
   listeners: [{port, type: 'http', bind_addresses: ['127.0.0.1'], resources: [{names: ['client', 'media']}]}],
-  database: {name: 'sqlite3', args: {database: join(dir, 'homeserver.db')}},
-  media_store_path: join(dir, 'media'),
-  signing_key_path: join(dir, 'signing.key'),
-  log_config: join(dir, 'log.yaml'),
+  database: {name: 'sqlite3', args: {database: 'homeserver.db'}},
+  media_store_path: 'media',
+  signing_key: `ed25519 a_test ${randomBytes(32).toString('base64').replace('=', '')}`,
+  log_config: 'log.yaml',
   macaroon_secret_key: 'test',
   form_secret: 'test',
   report_stats: false,
@@ -85,15 +85,14 @@ def follow():
 threading.Thread(target=follow, daemon=True).start()
 ${code}`, ...args], {cwd: dir, stdio: 'pipe'})
 
-/** `extraConfig` is YAML added to the end of homeserver.yaml. */
-export const startHomeserver = async (extraConfig = '') => {
+/** `more` is added to its settings. */
+export const startHomeserver = async (more = {}) => {
   install()
   const dir = mkdtempSync(join(tmpdir(), 'achat-synapse-'))
   const port = await freePort()
   // JSON is YAML too.
-  writeFileSync(join(dir, 'homeserver.yaml'), `${Object.entries(settings(dir, port)).map(([name, value]) => `${name}: ${JSON.stringify(value)}\n`).join('')}${extraConfig}\n`)
+  writeFileSync(join(dir, 'homeserver.yaml'), JSON.stringify({...settings(port), ...more}))
   writeFileSync(join(dir, 'log.yaml'), JSON.stringify(LOG))
-  writeFileSync(join(dir, 'signing.key'), `ed25519 a_test ${randomBytes(32).toString('base64').replace('=', '')}\n`)
   const server = runInFolder(join(process.cwd(), VENV, 'bin/python'), dir, 'from synapse.app.homeserver import main; main()', ['--config-path', 'homeserver.yaml'])
   let log = ''
   server.stdout.on('data', chunk => (log += chunk))

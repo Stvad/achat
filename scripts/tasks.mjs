@@ -16,6 +16,12 @@ export const run = (name, ...args) =>
     })
   })
 
+/** `tasks` need the built app, so without it they don't run. */
+export const buildThen = async tasks => {
+  const build = await run('build')
+  return build.ok ? [build, ...await Promise.all(tasks.map(task => run(...task)))] : [build]
+}
+
 /** The last line is always `<title>: PASS` or `<title>: FAIL (<tasks>)`: read that line, because
  *  a pipe reports the exit code of its last stage, not of this script. */
 export const sumUp = (title, results) => {
