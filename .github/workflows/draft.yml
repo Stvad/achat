@@ -1,6 +1,5 @@
-# What a draft gets instead of check.yml: all that needs no browser. The browsers took a third of the machines
-# that all sessions share, for commits that mostly were replaced. This is a workflow of its own, so that
-# nothing can take it for the check that a merge needs. scripts/check.test.mjs sees to it that both do the same.
+# What a draft gets instead of check.yml: all that needs no browser. It's a workflow of its own, so that nothing
+# can take it for the check that a merge needs. scripts/check.test.mjs sees to it that the steps are those of `rest` there.
 name: Draft
 
 on: pull_request

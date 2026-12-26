@@ -7,16 +7,14 @@ const [, ...jobs] = workflow.slice(workflow.indexOf('\njobs:\n')).split(/^ {2}(?
 const jobCalled = name => jobs.find(job => job.startsWith(`${name}:`))
 const listIn = (job, key) => new RegExp(`^ +${key}: \\[(.*)\\]$`, 'm').exec(job)[1].split(', ')
 
-const NO_DRAFT = `    if: ${'${{ !github.event.pull_request.draft }}'}`
-
 it('leaves nothing out on GitHub', () => {
   expect(jobCalled('rest')).toContain('- run: pnpm check --without test:browser\n')
   const browser = jobCalled('browser')
   expect(browser).toContain('- run: pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }}\n')
   expect(browser).toContain('      matrix:\n        browser: [chromium, webkit]\n        part: [1/3, 2/3, 3/3]\n    runs-on:')
-  // A step or job that is skipped counts as passed. So for a draft it's all of them, and then the run says that it was skipped.
-  expect(workflow.match(/^.*\bif: .*$/gm)).toEqual([NO_DRAFT, NO_DRAFT, `    if: ${'${{ always() && !github.event.pull_request.draft }}'}`])
-  expect(jobs).toHaveLength(3)
+  // What is skipped counts as passed. For a draft it's every job, and then the run says that it was skipped.
+  for (const job of jobs) expect(job).toMatch(/^ {4}if: \$\{\{ (always\(\) && )?!github\.event\.pull_request\.draft \}\}$/m)
+  expect(workflow.match(/\bif: /g)).toHaveLength(jobs.length)
   expect(workflow).toContain('\n  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]')
 })
 
@@ -31,7 +29,7 @@ it('passes on GitHub only if every job did', () => {
   const others = jobs.map(job => job.split(':', 1)[0]).filter(name => name !== 'check')
   const last = jobCalled('check')
   expect(listIn(last, 'needs')).toEqual(others)
-  expect(last).toContain('always()')
+  expect(last).toContain('    if: ${{ always() && ')
   expect(last).toContain(`[ "$RESULTS" = "${others.map(() => 'success').join(' ')}" ]`)
   expect(workflow).not.toContain('continue-on-error')
 })

@@ -19,7 +19,7 @@ const REPOSITORY = 'Stvad/achat'
 const KEY = join(homedir(), '.ssh/achat_main')
 
 const LOOK_S = 15
-const PATIENCE = {answer: 3, start: 3, check: 25, deploy: 25} // minutes
+const PATIENCE = {answer: 3, start: 3, check: 45, deploy: 25} // minutes
 /** A dead connection must not hang it. */
 const ANSWER_MS = 60_000
 /** How often main may move while a merge is being checked with it. */
