@@ -1,8 +1,9 @@
 import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent} from 'react'
 import {Boundary, Contributions} from './Boundary'
-import {useChat, useChatData, useComposers, useDraft, useFacet} from './context'
-import {composerActionsFacet, panelsFacet, roomActionsFacet, roomStatusFacet} from './extensionPoints'
-import {roomHref} from './route'
+import {useChat, useChatData, useComposers, useDraft, useFacet, useJump} from './context'
+import {composerActionsFacet, panelsFacet, roomActionsFacet, roomBannersFacet, roomStatusFacet} from './extensionPoints'
+import {Invitation} from './Invitation'
+import {messageIn, panelHref, roomHref} from './route'
 import {Timeline} from './Timeline'
 import {useSuggestions} from './useSuggestions'
 
@@ -70,28 +71,23 @@ const PanelView = ({roomId, panel, argument, onBack}: {roomId: string; panel: st
         <h2>{found?.title ?? 'Nothing here'}</h2>
       </header>
       <Boundary key={`${panel}/${argument}`} fallback={<p className="error pad">This didn’t work. Go back and try again.</p>}>
-        {found && <found.Component roomId={roomId} argument={argument} />}
+        {found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}
       </Boundary>
     </section>
-  )
-}
-
-const Invitation = ({roomId}: {roomId: string}) => {
-  const chat = useChat()
-  const [error, setError] = useState('')
-  return (
-    <div className="gate">
-      <p>You’re invited to this room.</p>
-      <button className="primary" onClick={() => void chat.join(roomId).catch((e: Error) => setError(e.message))}>Join</button>
-      {error && <p className="error" role="alert">{error}</p>}
-    </div>
   )
 }
 
 export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: string | null; argument: string | null}) => {
   const roomActions = useFacet(roomActionsFacet)
   const statuses = useFacet(roomStatusFacet)
+  const banners = useFacet(roomBannersFacet)
+  const about = useFacet(panelsFacet).findLast(({aboutRoom}) => aboutRoom)
   const room = useChatData(c => c.room(roomId), [roomId])
+  const jump = useJump()
+  const messageAsked = messageIn({panel, argument})
+  useEffect(() => {
+    if (messageAsked) jump(roomId, messageAsked, {replace: true})
+  }, [jump, roomId, messageAsked])
   /** Whether the entry before this one in the history is the room itself. */
   const [cameFromRoom, setCameFromRoom] = useState(!panel)
   useEffect(() => {
@@ -99,15 +95,17 @@ export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: stri
   }, [panel])
   const closePanel = () => (cameFromRoom ? history.back() : location.replace(roomHref(roomId)))
   if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href="#/">All rooms</a></p>
+  if (messageAsked) return null // for a moment: the conversation has to know where to open before it does
   return (
     <>
       <header className="bar">
         <a href="#/" className="icon-button back" aria-label="Back to rooms">‹</a>
-        <h2>{room.name}</h2>
-        <span className="quiet">{room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
+        <h2>{about && !room.invited ? <a href={panelHref(roomId, about.id)}>{room.name}</a> : room.name}</h2>
+        <span className="quiet">{room.encrypted === null ? '' : room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
         <Contributions items={roomActions} props={{roomId}} />
       </header>
-      {room.invited ? <Invitation roomId={roomId} /> : <><Timeline roomId={roomId} covered={!!panel} /><Contributions items={statuses} props={{roomId}} /><Composer roomId={roomId} /></>}
+      <div className="room-banners"><Contributions items={banners} props={{roomId}} /></div>
+      {room.invited ? <Invitation room={room} /> : <><Timeline roomId={roomId} covered={!!panel} /><Contributions items={statuses} props={{roomId}} /><Composer roomId={roomId} /></>}
       {panel && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={closePanel} />}
     </>
   )

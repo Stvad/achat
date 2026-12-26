@@ -56,7 +56,8 @@ export const seenBy = (items: readonly TimelineItemView[]): Map<string, string[]
   return seen
 }
 
-export const createReading = (core: ChatCore, timelineOf: (roomId: string) => Timeline) => {
+/** `ifOpen` gives a room's timeline without loading it, for marking rooms read that nobody looks at. */
+export const createReading = (core: ChatCore, timelineOf: (roomId: string) => Timeline, ifOpen: (roomId: string) => Timeline | undefined) => {
   const {timeline, messages, account} = core.engine.rpc
   let sharing = readSharing()
   const typing = new Map<string, readonly string[]>()
@@ -96,7 +97,7 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string) => Ti
       throw new Error('What was read last is too far back.')
     },
     markRead: async (roomId, upTo?: Message) => {
-      const item = upTo ? core.item(upTo) : timelineOf(roomId).items.findLast(({event_id}) => event_id !== null)
+      const item = upTo ? core.item(upTo) : ifOpen(roomId)?.items.findLast(({event_id}) => event_id !== null)
       if (item?.event_id) readHere.set(roomId, {eventId: item.event_id, at: item.timestamp})
       await told
       await timeline.markRead({room_id: roomId, event_id: upTo && eventIdOf(upTo), fully_read: true})

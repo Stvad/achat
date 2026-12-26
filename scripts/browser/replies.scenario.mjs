@@ -118,6 +118,30 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await page.getByRole('button', {name: 'Go to the newest message'}).click()
   await until('the newest message', () => row('a late answer').isVisible())
   await until('the button to go', async () => (await page.getByRole('button', {name: 'Go to the newest message'}).count()) === 0)
+  await box.fill('')
+  await (await menuOf(page, 'a late answer')).getByRole('button', {name: 'Reply'}).click()
+  await page.getByRole('button', {name: 'Record a voice message'}).waitFor()
+  await page.getByLabel('Attach a file').setInputFiles('public/icon-192.png')
+  await page.getByRole('dialog', {name: 'Send files'}).getByRole('button', {name: 'Send'}).click()
+  const lateId = bob.getRoom(longRoom).getLiveTimeline().getEvents().find(e => e.getContent().body === 'a late answer').getId()
+  const picture = await until('the picture', () => bob.getRoom(longRoom).getLiveTimeline().getEvents().find(e => e.getContent().msgtype === 'm.image'))
+  assert.equal(picture.replyEventId, lateId)
+  assert.deepEqual(picture.getContent()['m.mentions'], {user_ids: [bob.getUserId()]})
+  await page.getByText(/^Replying to/).waitFor({state: 'detached'})
+  step('a picture can be the answer')
+
+  // As a search result or a link to a message does, with the room closed.
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await page.evaluate(([room, message]) => { location.hash = `#/room/${encodeURIComponent(room)}/message/${encodeURIComponent(message)}` }, [longRoom, originalId])
+  await until('the message a link leads to', async () => await row('the original question').count() && row('the original question').evaluate(element => {
+    const {top, bottom} = element.getBoundingClientRect()
+    return top >= 0 && bottom <= innerHeight && getComputedStyle(element).visibility === 'visible'
+  }))
+  await page.goBack()
+  await page.getByRole('link', {name: /Long read/}).waitFor()
+  await openRoom(page, /Long read/)
+  step('a link to a message opens its room there, and going back leaves the room')
+
   const about = row('about that').locator('.quote', {hasText: 'something regretted'})
   await about.waitFor()
   await bob.redactEvent(longRoom, regrettedId)

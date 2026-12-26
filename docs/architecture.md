@@ -54,7 +54,12 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `composerSuggestersFacet` | What to offer while writing, such as names after an @ |
 | `roomStatusFacet` | A line above the text box, such as who is typing |
 | `roomActionsFacet` | A control in the room's header |
-| `panelsFacet` | A screen over the room with its own address, so the back button closes it |
+| `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing |
+| `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`) |
+| `screensFacet` | The same over the room list, such as starting a chat |
+| `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space |
+| `roomMenuFacet` | An entry in the menu a room opens on a long press or right-click |
+| `roomListButtonsFacet` | A button floating over the room list |
 | `noticesFacet` | A question or warning above the room list |
 | `sidePanelItemsFacet` | A setting below the room list |
 
@@ -102,6 +107,7 @@ The session token, the encryption keys, decrypted messages and recently opened f
 
 It does more than matrix-js-sdk did. What a person or server might notice:
 
+- Inviting someone to an encrypted room sends them the keys to its earlier messages, if the room lets newcomers read those, which is the default. The app asks first.
 - The server learns what you've read. The people in the room don't, unless you turn that on under "What others see". Typing notices have a switch there too. Both choices are kept on the device.
 - Reactions, and which message one answers, are not encrypted. The server can read them, and could change what a reply points at. So a quote shows its original's own warning, and nothing until that's known.
 - Every sync says you're online, for as long as the app runs.

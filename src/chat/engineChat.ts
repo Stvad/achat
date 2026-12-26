@@ -2,39 +2,31 @@ import type {Engine} from '@/engine/engine'
 import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Message, RoomSummary} from './api'
 import {createAssembler} from './assemble'
+import {createAttachments, fetchFile} from './attachments'
 import {createChanges} from './changes'
-import {eventIdOf, type ChatCore} from './core'
+import type {ChatCore} from './core'
 import {applyDiffs} from './diffs'
 import {follow} from './follow'
 import {createHistory} from './history'
+import {createJoining} from './joining'
 import {toOutgoing} from './markdown'
 import {toMessage, type OwnMessage} from './message'
-import {safeMimeType} from './mimeType'
 import {createNotifications} from './notifications'
 import {createOutbox} from './outbox'
 import {createPeople} from './people'
+import {createPictures} from './pictures'
 import {createReactions} from './reactions'
 import {createReading, seenBy} from './reading'
-import {createReplies} from './replies'
+import {answerTo, createReplies} from './replies'
+import {createMarks, isShown, toRoom} from './rooms'
+import {createRoomSettings} from './roomSettings'
+import {createSpaces} from './spaces'
 import {openTimeline, type Timeline} from './timeline'
 
 const NOTIFY_MS = 200
 /** Rooms kept up to date after leaving them, so going back is instant. */
 const OPEN_ROOMS = 5
 
-const toRoom = (room: RoomListItemView): RoomSummary => ({
-  id: room.room_id,
-  name: room.display_name,
-  encrypted: !!room.encrypted,
-  invited: room.state === 'invited',
-  unread: room.counts.notifying,
-  lastActivity: room.latest_event?.timestamp ?? 0,
-  preview: room.latest_event?.body ?? '',
-})
-
-/** Rooms that were replaced stay: the engine doesn't say whether we're in the new one, and hiding
- *  the old one could hide its history for good. */
-const isShown = (room: RoomListItemView) => (room.state === 'joined' || room.state === 'invited') && room.room_kind !== 'space'
 
 /** The engine replaces an item when it changes, so one that is the same object has the same result. */
 const remembered = <From extends object, To>(convert: (from: From) => To) => {
@@ -48,6 +40,7 @@ const remembered = <From extends object, To>(convert: (from: From) => To) => {
 export const createEngineChat = (engine: Engine, session: {userId: string; deviceId: string}): ChatApi & {dispose(): void} => {
   const {rpc} = engine
   const listeners = new Set<() => void>()
+  const endings: (() => void)[] = []
   let version = 0
   /** What `messages` returned, until something in it changes. */
   const shown = new Map<string, {encrypted: boolean; messages: readonly Message[]}>()
@@ -115,7 +108,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }
 
   const core: ChatCore = {
-    engine, changed, ...session,
+    engine, changed, ...session, rooms: () => rooms, onDispose: act => endings.push(act),
     item: ({roomId, id}) => openRoom(roomId).items.find(item => item.id === id) ?? null,
   }
   const readers = new Map<string, {own: (item: TimelineItemView) => OwnMessage | null; assemble: ReturnType<typeof createAssembler>}>()
@@ -131,7 +124,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     read: (roomId, item) => readerOf(roomId).own(item),
     isEncrypted,
   })
-  const reading = createReading(core, openRoom)
+  const reading = createReading(core, openRoom, roomId => open.get(roomId))
 
   return {
     subscribe: listener => {
@@ -140,11 +133,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
     version: () => version,
     ready: () => ready || rooms.length > 0,
-    rooms: () => shownRooms ??=
-      rooms.filter(isShown).map(summary).sort((a, b) => Number(b.invited) - Number(a.invited) || b.lastActivity - a.lastActivity),
+    rooms: () => shownRooms ??= rooms.filter(isShown).map(summary),
     room: roomId => {
       const room = rooms.find(({room_id}) => room_id === roomId)
-      return room ? summary(room) : null
+      return room && isShown(room) ? summary(room) : null
     },
     messages: roomId => {
       const {items} = openRoom(roomId)
@@ -162,31 +154,23 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return messages
     },
     sendText: async (roomId, text) => {
-      const {replyTo} = text
-      // The engine works out the thread and whom to notify by itself only for messages it has kept.
-      const answer = replyTo ? {in_reply_to: eventIdOf(replyTo), thread_root: replyTo.inThread ? core.item(replyTo)?.thread_root : null} : {}
       const {mentions, ...outgoing} = toOutgoing(text)
-      await rpc.messages.send({room_id: roomId, ...outgoing, ...answer, mentions: replyTo && !replyTo.mine ? [...new Set([...mentions, replyTo.senderId])] : mentions})
+      await rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(core, text.replyTo, mentions)})
     },
-    sendFile: async (roomId, file) => {
-      const details = {room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream'}
-      await engine.sendAttachment(details, file)
-    },
-    join: async roomId => {
-      await rpc.rooms.join({address: roomId, via: []})
-    },
-    media: async message => {
-      const {source, mime} = message.content as {source?: unknown; mime?: string | null}
-      if (typeof source !== 'string') throw new Error('This message has no file.')
-      return new Blob([await engine.media(source)], {type: safeMimeType(mime)})
-    },
+    media: message => fetchFile(engine, message),
+    attachments: createAttachments(core),
     history: createHistory(openRoom),
     reading: reading.api,
     replies: replies.api,
     outbox: createOutbox(core),
     reactions: createReactions(core),
     changes: createChanges(core),
+    marks: createMarks(core),
+    pictures: createPictures(core),
     people: createPeople(core),
+    joining: createJoining(core),
+    roomSettings: createRoomSettings(core),
+    spaces: createSpaces(core),
     notifications: createNotifications(core),
     dispose: () => {
       stopListening()
@@ -195,6 +179,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       open.forEach(timeline => timeline.close())
       clearTimeout(scheduled)
       listeners.clear()
+      endings.forEach(act => act())
     },
   }
 }

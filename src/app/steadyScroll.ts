@@ -50,7 +50,8 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
   }, [scroller, isLost])
 
   const settle = useCallback(() => {
-    const el = scroller.current!
+    const el = scroller.current
+    if (!el) return // the observer below can still report once while the conversation closes
     if (isLost()) {
       const known = held.current.find(({element}) => element.dataset.event)
       if (known) setLost(now => now ?? {eventId: known.element.dataset.event!, top: known.top})

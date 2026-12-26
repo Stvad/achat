@@ -1,5 +1,7 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {Message} from './api'
+import {toAttachment} from './attachments'
+import {nameOf} from './names'
 import {reasonNotSent} from './outbox'
 import {toReactions} from './reactions'
 import {toTrustIssue} from './trust'
@@ -30,9 +32,6 @@ const statusOf = ({send_state: state}: TimelineItemView): Message['status'] => {
 /** The message a thread is about names itself as its root. */
 const isInThread = ({thread_root, event_id}: TimelineItemView) => !!thread_root && thread_root !== event_id
 
-/** Anyone can take any name, so where two people could be mixed up, the id tells them apart. */
-export const nameOf = (id: string, name: string | null, ambiguous: boolean) => (!name ? id : ambiguous ? `${name} (${id})` : name)
-
 /** What a message has only next to others: what it answers, and who has seen it. */
 export type FromOthers = Pick<Message, 'replyTo' | 'seenBy'>
 export type OwnMessage = Omit<Message, keyof FromOthers>
@@ -55,6 +54,7 @@ export const toMessage = (item: TimelineItemView, roomId: string, me: string): O
     status: statusOf(item),
     notSentBecause: reasonNotSent(item),
     trustIssue: toTrustIssue(item.shield),
+    attachment: toAttachment(item.content, item.send_state),
     content: item.content,
   }
 }

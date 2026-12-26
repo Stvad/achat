@@ -35,8 +35,8 @@ export default tseslint.config(
     files: ['src/features/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: only(
-      '^(?!react$|emojibase-data/|\\./|\\.\\./(?!\\.|app/|chat/|engine/|facets/)|@/chat/api$|@/app/(context|extensionPoints|gestures|route|Sheet)$|@/facets/)',
-      'Features may import only react, emoji data, each other, @/chat/api, @/app/context, @/app/extensionPoints, @/app/gestures, @/app/route, @/app/Sheet and @/facets.',
+      '^(?!react$|emojibase-data/|\\./|\\.\\./(?!\\.|engine|chat|app|facets)|@/chat/api$|@/app/(context|extensionPoints|gestures|route|Picture|Sheet|ActionSheet)$|@/facets/)',
+      'Features may import only react, emoji data, each other, @/chat/api, @/facets, and context, extensionPoints, gestures, route, Picture, Sheet and ActionSheet from @/app.',
     ),
   },
   {

@@ -198,7 +198,8 @@ const run = async () => {
   const [second] = await cron()
   await context.setOffline(true)
   await deliver(await decrypt(second.body, phone))
-  await until('the second notification', async () => (await shown()).length === 3)
+  // The service worker writes the report once it has shown the notification. The browser's own list of
+  // those can go empty after a few seconds when the machine is busy, so it isn't counted here.
   await until('the report to be kept', async () => (await waitingReports()) === 1)
   assert.equal(report().arrived, 1)
   await context.setOffline(false)

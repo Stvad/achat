@@ -1,6 +1,6 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
-import type {ChatApi, Quote} from './api'
-import type {ChatCore} from './core'
+import type {ChatApi, Message, Quote} from './api'
+import {eventIdOf, type ChatCore} from './core'
 import {tellApart} from './lookalike'
 import type {OwnMessage} from './message'
 import {toTrustIssue, trustIssueOfSource} from './trust'
@@ -12,6 +12,17 @@ const GONE: Original = {...UNKNOWN, state: 'gone'}
 
 /** Older clients put the words a reply answers in front of it, as lines starting with `>`. */
 const withoutFallback = (body: string) => body.replace(/^(> .*\n)+\n?/, '')
+
+/** What the engine needs to know to answer a message, whatever is sent. It works out the thread and whom
+ *  to notify by itself only for messages it has kept. */
+export const answerTo = (core: ChatCore, message: Message | undefined, mentions: readonly string[] = []) => {
+  if (!message) return {mentions: [...mentions]}
+  return {
+    in_reply_to: eventIdOf(message),
+    thread_root: message.inThread ? core.item(message)?.thread_root ?? null : null,
+    mentions: [...new Set(message.mine ? mentions : [...mentions, message.senderId])],
+  }
+}
 
 /** What an event says when it's looked up by itself. The sender wrote it, so nothing about its shape is certain. */
 export const readSource = (source: string): {sender: string; text: string} | null => {

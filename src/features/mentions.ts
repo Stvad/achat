@@ -17,6 +17,6 @@ export const suggestPeople = (people: readonly Person[], query: string): Compose
 export const mentionsFeature = [
   composerSuggestersFacet.of({
     id: 'people', trigger: /(?<=^|[\s(])@([^\s@]*)$/,
-    suggest: async ([, query], roomId, chat) => suggestPeople(await chat.people.inRoom(roomId), query),
+    suggest: async ([, query], roomId, chat) => suggestPeople((await chat.people.inRoom(roomId)).filter(({invited}) => !invited), query),
   }),
 ]

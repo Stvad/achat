@@ -1,0 +1,140 @@
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import type {OutgoingAttachment} from '@/chat/api'
+import {captureMicrophone, createRecorder, type Capture} from './recorder'
+import {chrome} from './recordings.testing'
+
+const setUp = ({send = async () => {}, capture}: {send?: (roomId: string, sent: OutgoingAttachment) => Promise<void>; capture?: () => Promise<Capture>} = {}) => {
+  let ended = () => {}
+  const microphone = {level: () => 0.5, stop: vi.fn(async () => new Blob([chrome])), cancel: vi.fn(), onEnded: (listener: () => void) => void (ended = listener)}
+  const sent = vi.fn(send)
+  const recorder = createRecorder({attachments: {send: sent} as never}, capture ?? (async () => microphone))
+  return {recorder, microphone, sent, interrupt: () => ended()}
+}
+beforeEach(() => void vi.useFakeTimers())
+afterEach(() => void vi.useRealTimers())
+
+it('records, keeps it to listen to, then sends it as a voice message', async () => {
+  const {recorder, sent} = setUp()
+  await recorder.start('!a')
+  vi.advanceTimersByTime(300)
+  expect(recorder.of('!a')).toMatchObject({phase: 'recording', levels: [0.5, 0.5, 0.5]})
+  await recorder.finish('!a')
+  expect(recorder.of('!a')).toMatchObject({phase: 'review', recorded: {waveform: [1, 1, 1]}})
+  await recorder.send('!a')
+  const [roomId, {file, voice}] = sent.mock.calls[0]
+  expect([roomId, file.type, voice?.waveform]).toEqual(['!a', 'audio/ogg', [1, 1, 1]])
+  expect(voice!.durationMs).toBeGreaterThan(0)
+  expect(recorder.of('!a').phase).toBe('none')
+})
+
+it('sends straight from recording', async () => {
+  const {recorder, sent} = setUp()
+  await recorder.start('!a')
+  await recorder.send('!a')
+  expect(sent).toHaveBeenCalledOnce()
+})
+
+it('keeps a recording that couldn’t be sent', async () => {
+  const {recorder} = setUp({send: () => Promise.reject(new Error('no room'))})
+  await recorder.start('!a')
+  await recorder.send('!a')
+  expect(recorder.of('!a')).toMatchObject({phase: 'review', error: 'That didn’t send: no room'})
+})
+
+it('keeps what there is when a phone call ends it', async () => {
+  const {recorder, interrupt, sent} = setUp()
+  await recorder.start('!a')
+  interrupt()
+  await vi.waitFor(() => expect(recorder.of('!a').phase).toBe('review'))
+  expect(sent).not.toHaveBeenCalled()
+})
+
+it('keeps the first room’s recording when another is started elsewhere', async () => {
+  const {recorder} = setUp()
+  await recorder.start('!a')
+  await recorder.start('!b')
+  expect([recorder.of('!a').phase, recorder.of('!b').phase]).toEqual(['review', 'recording'])
+})
+
+it('throws it away only when asked, and lets go of the microphone', async () => {
+  const {recorder, microphone} = setUp()
+  await recorder.start('!a')
+  recorder.discard('!a')
+  expect(microphone.cancel).toHaveBeenCalled()
+  expect(recorder.of('!a').phase).toBe('none')
+})
+
+it('lets go of a microphone that was allowed too late', async () => {
+  let allow: (capture: Capture) => void = () => {}
+  const {recorder, microphone} = setUp({capture: () => new Promise(resolve => (allow = resolve))})
+  const starting = recorder.start('!a')
+  await recorder.finish('!a')
+  allow(microphone)
+  await starting
+  expect(microphone.cancel).toHaveBeenCalled()
+  expect(recorder.of('!a').phase).toBe('none')
+})
+
+it('says why it can’t record', async () => {
+  const {recorder} = setUp({capture: () => Promise.reject(new DOMException('x', 'NotAllowedError'))})
+  await recorder.start('!a')
+  expect(recorder.of('!a')).toMatchObject({phase: 'none', error: expect.stringContaining('may not use the microphone')})
+})
+
+it('doesn’t bring back what was thrown away while it was being finished', async () => {
+  const {recorder, microphone} = setUp()
+  let deliver: (webm: Blob) => void = () => {}
+  microphone.stop.mockImplementation(() => new Promise(resolve => (deliver = resolve)))
+  await recorder.start('!a')
+  const finishing = recorder.finish('!a')
+  recorder.discard('!a')
+  deliver(new Blob([chrome]))
+  await finishing
+  expect(recorder.of('!a').phase).toBe('none')
+})
+
+it('keeps a recording it can’t repackage as it is, but not one with nothing in it', async () => {
+  const {recorder, microphone} = setUp()
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  microphone.stop.mockResolvedValue(new Blob(['something unheard of']))
+  await recorder.start('!a')
+  vi.advanceTimersByTime(500)
+  await recorder.finish('!a')
+  expect(recorder.of('!a')).toMatchObject({phase: 'review', recorded: {durationMs: 500}})
+  expect((recorder.of('!a') as {recorded: {file: File}}).recorded.file.type).toBe('audio/webm')
+  microphone.stop.mockResolvedValue(new Blob([]))
+  await recorder.start('!b')
+  await recorder.finish('!b')
+  expect(recorder.of('!b')).toEqual({phase: 'none', error: 'Nothing was recorded.'})
+})
+
+it('turns the microphone off when recording fails to start', async () => {
+  const track = {stop: vi.fn()}
+  vi.stubGlobal('navigator', {mediaDevices: {getUserMedia: async () => ({getTracks: () => [track]})}})
+  vi.stubGlobal('AudioContext', class {
+    async resume() {}
+    close() {}
+    createAnalyser() { return {fftSize: 8} }
+    createMediaStreamSource() { return {connect() {}} }
+  })
+  vi.stubGlobal('MediaRecorder', class {
+    static isTypeSupported = () => true
+    constructor() { throw new Error('busy') }
+  })
+  await expect(captureMicrophone()).rejects.toThrow('busy')
+  expect(track.stop).toHaveBeenCalled()
+  vi.unstubAllGlobals()
+})
+
+it('can answer a message, which goes on being answered while the recording can’t be sent', async () => {
+  const [question, answered] = [{id: '1'} as never, vi.fn()]
+  const failing = setUp({send: () => Promise.reject(new Error('offline'))}).recorder
+  await failing.start('!a')
+  await failing.send('!a', question, answered)
+  expect(answered).not.toHaveBeenCalled()
+  const {recorder, sent} = setUp()
+  await recorder.start('!a')
+  await recorder.send('!a', question, answered)
+  expect(sent).toHaveBeenCalledWith('!a', expect.objectContaining({replyTo: question}))
+  expect(answered).toHaveBeenCalledTimes(1)
+})

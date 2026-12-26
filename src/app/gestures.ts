@@ -3,8 +3,8 @@ import {useEffect, useRef, type PointerEvent} from 'react'
 const HOLD_MS = 450
 const MOVED_PX = 10
 
-/** Things that have a use of their own for being pressed. */
-const CONTROLS = 'a, button, input, audio, video'
+/** Things that have a use of their own for being pressed, unless they give it up with `data-hold`. */
+const CONTROLS = ':is(a, button, input, audio, video):not([data-hold])'
 const isForControl = ({target, currentTarget}: {target: EventTarget; currentTarget: EventTarget}) => {
   const control = (target as Element).closest(CONTROLS)
   return !!control && control !== currentTarget

@@ -166,6 +166,9 @@ importers:
 
   .:
     dependencies:
+      blurhash:
+        specifier: ^2.0.5
+        version: 2.0.5
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -1085,6 +1088,9 @@ packages:
     resolution: {integrity: sha512-jGxu1T0sEMbUclTZUWjvzFS07g157xXDJsNtift5Tj/j1anqGYRDV9YriaNBWImKyzOMvKS4VLP7azfl4D4gWQ==}
     engines: {node: '>=6.0.0'}
     hasBin: true
+
+  blurhash@2.0.5:
+    resolution: {integrity: sha512-cRygWd7kGBQO3VEhPiTgq4Wc43ctsM+o46urrmPOiuAe+07fzlSB9OJVdpgDL0jPqXUVQ9ht7aq7kxOeJHRK+w==}
 
   brace-expansion@5.1.6:
     resolution: {integrity: sha512-5lEFQ+l0ycwynRkc7f9Cny32Pe2tmBvE2G7qtlXR+bFo270j9N0v5pUDuJQDzbzFPwVjEEijs70FMeAnv4bsSw==}
@@ -2676,6 +2682,8 @@ snapshots:
   base-x@5.0.1: {}
 
   baseline-browser-mapping@2.11.45: {}
+
+  blurhash@2.0.5: {}
 
   brace-expansion@5.1.6:
     dependencies:

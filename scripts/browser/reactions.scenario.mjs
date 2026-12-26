@@ -1,6 +1,6 @@
 // Reacting to a message, taking it back, and seeing who reacted.
 import assert from 'node:assert/strict'
-import {hold, menuOf, openRoom, until} from './fixture.mjs'
+import {menuOf, openRoom, pressLong, until} from './fixture.mjs'
 
 export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
   await page.goto(app)
@@ -40,7 +40,7 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   assert.deepEqual(reactions(), ['alice 🎉', 'alice 👏', 'bob 👏'].sort())
   step('tapping a reaction adds yours or takes it back')
 
-  await hold(chip('👏'))
+  await pressLong(page, chip('👏'))
   const who = page.getByRole('dialog', {name: 'Who reacted'})
   await who.getByText(/👏\s*bob-\S+, You/).waitFor()
   await shot('who')
