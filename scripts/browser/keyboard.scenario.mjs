@@ -15,7 +15,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   const anchor = await roomNamed('Anchor') // the last one is the first in the list
 
   const page = await (await context.browser().newContext({viewport: {width: 1280, height: 800}})).newPage()
-  page.on('console', message => { if (message.text().startsWith('ORDER')) console.log(message.text()) })
+  page.on('console', message => { if (message.text().startsWith("ORDER")) console.log(`[webkit] ${message.text()}`) })
   await page.addInitScript(() => {
     let last = ''
     const look = () => {
