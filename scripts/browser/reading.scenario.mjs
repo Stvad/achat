@@ -95,6 +95,12 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
 
   await page.locator('.timeline').evaluate(element => { element.scrollTop -= 400 })
   await newest.waitFor()
+  const {x, y} = await newest.boundingBox()
+  await page.locator('.conversation h2 a').click()
+  await page.locator('.panel').waitFor()
+  assert.ok(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest('.panel') !== null, [x + 20, y + 20]), 'a page over the conversation covers its buttons')
+  await page.goBack()
+  await page.locator('.panel').waitFor({state: 'detached'})
   for (let sent = 0; sent < 40; sent++) await plainText(bob, busyRoom, `more ${sent}.`)
   await until('the new messages', () => text('more 39.').count())
   await text('more 10.').evaluate(element => element.scrollIntoView({block: 'end'}))
