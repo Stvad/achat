@@ -20,6 +20,8 @@ interface Reply {
   at: number
   notifying: boolean
   mention: boolean
+  /** Said in passing by a program (`m.notice`), such as each step of what @Claude does. Nobody has to have read it, so it isn't new. */
+  inPassing: boolean
 }
 
 const SINCE_KEY = 'achat.threads'
@@ -65,14 +67,14 @@ const MOST_NOTIFIED = 500
 const RECOUNT_MS = 10_000
 
 const fromInbox = ({thread_root, event_id, ts, highlight}: InboxItemView): Reply[] =>
-  thread_root === null ? [] : [{threadId: thread_root, eventId: event_id, at: ts, notifying: true, mention: highlight}]
+  thread_root === null ? [] : [{threadId: thread_root, eventId: event_id, at: ts, notifying: true, mention: highlight, inPassing: false}]
 const fromItem = (item: TimelineItemView): Reply[] => {
   const threadId = repliesTo(item)
-  return threadId === null || item.event_id === null || item.is_own || !isMessage(item) ? [] : [{threadId, eventId: item.event_id, at: item.timestamp, notifying: false, mention: false}]
+  return threadId === null || item.event_id === null || item.is_own || !isMessage(item) ? [] : [{threadId, eventId: item.event_id, at: item.timestamp, notifying: false, mention: false, inPassing: item.content.kind === 'message' && item.content.msgtype === 'notice'}]
 }
 
 const fromSummary = (me: string) => ({event_id: threadId, thread_summary: summary}: TimelineItemView): Reply[] =>
-  threadId === null || !summary?.latest_event_id || !summary.latest_timestamp || summary.latest_sender === me ? [] : [{threadId, eventId: summary.latest_event_id, at: summary.latest_timestamp, notifying: false, mention: false}]
+  threadId === null || !summary?.latest_event_id || !summary.latest_timestamp || summary.latest_sender === me ? [] : [{threadId, eventId: summary.latest_event_id, at: summary.latest_timestamp, notifying: false, mention: false, inPassing: false}] // it doesn't say
 
 type Known = Map<string, Reply>
 const byId = (replies: readonly Reply[]): Known => new Map(replies.map(reply => [reply.eventId, reply]))
@@ -113,10 +115,11 @@ export const createThreadNews = (core: ChatCore, {since, readHere, changed}: {
       const receipt = known?.receipt_event_id ?? null
       const here = readHere(roomId, threadId)
       const tally = (after: number): News => {
-        const later = replies.filter(({at}) => at > after)
+        const later = replies.filter(({at, inPassing}) => at > after && !inPassing)
         return {unread: later.length, notifying: later.filter(({notifying}) => notifying).length, mentions: later.filter(({mention}) => mention).length}
       }
-      const counted: News = known && receipt !== null ? {unread: known.unread, notifying: known.notifying, mentions: known.highlight} : tally(beginning)
+      const inPassing = replies.filter(reply => reply.inPassing && reply.at > (known?.receipt_timestamp ?? Infinity)).length // the engine counts these too
+      const counted: News = known && receipt !== null ? {unread: Math.max(known.unread - inPassing, known.notifying), notifying: known.notifying, mentions: known.highlight} : tally(beginning)
       // The server's answer to what was read here takes a while. After that, only the engine knows the order: a time can be wrong.
       const isAnswered = here?.at == null || receipt === here.eventId || replies.some(({eventId, at}) => eventId === receipt && at > here.at!)
       const left = isAnswered ? counted : tally(here.at!)

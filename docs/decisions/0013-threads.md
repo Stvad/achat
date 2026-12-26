@@ -17,6 +17,7 @@ What's said in a thread shows only in the thread, apart from the start of its la
 | The room list's preview and order | Go by the newest message, in a thread or not | Doesn't have them |
 | "Mark as read" in the room list | Threads too. Only reading a room doesn't | The same |
 | @Claude's answers in the group chat | In the thread of the request, as before, so they're counted like any reply | |
+| What a program says in passing there (`m.notice`), such as each step of @Claude's | Isn't counted as new, because it notifies nobody. It does become the room's preview and moves it up, like any message. In the thread, the line "New messages" is above it if it came after you last looked | |
 
 **Rejected:** showing replies in the room too, marked. That was the first version. Nobody could miss a reply, but every thread filled the room as if it weren't one.
 
