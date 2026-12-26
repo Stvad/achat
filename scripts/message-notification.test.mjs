@@ -76,6 +76,10 @@ const device = ({show = 'message', rooms = ROOMS, windows = [], decryptMessage =
 }
 const event = (content, type = 'm.room.message') => ({event: {type, content}})
 const text = body => event({msgtype: 'm.text', body})
+const markdown = body => event({msgtype: 'm.text', body, format: 'org.matrix.custom.html', formatted_body: '…'})
+const lines = (...all) => all.join('\n')
+/** Before what goes on from the line above, by the same person. */
+const IN = '\u2002\u2002'
 const encrypted = (content = {}) => event({algorithm: 'm.megolm.v1.aes-sha2', ...content}, 'm.room.encrypted')
 
 it('says who wrote what under the room’s name', async () => {
@@ -106,7 +110,7 @@ describe('a direct chat', () => {
   })
 
   it('says who wrote if it has a name of its own', async () => {
-    expect(await after('Ski trip', [text('Are you coming?'), PHOTO, encrypted()])).toEqual(['Ski trip', 'Bob: Are you coming?\nBob: Photo\nNew message from Bob'])
+    expect(await after('Ski trip', [text('Are you coming?'), PHOTO, encrypted()])).toEqual(['Ski trip', `Bob: Are you coming?\n${IN}Photo\n${IN}New message`])
     expect(await after('Ski trip', [text('Hi')], 'name')).toEqual(['Ski trip', 'New message from Bob'])
   })
 
@@ -132,7 +136,7 @@ it.each([
   ['', {msgtype: 'm.text', body: '> <@ann:x> a quote so long that the gateway cut it', 'm.relates_to': {'m.in_reply_to': {}}}],
   ['> quoting myself', {msgtype: 'm.text', body: '> quoting myself'}],
   ['Something new', {msgtype: 'x.new.kind', body: 'Something new'}],
-  ['one two', {msgtype: 'm.text', body: ' one\n\n\ttwo\u202E'}],
+  [`one\n${IN}two`, {msgtype: 'm.text', body: ' one\n\n\ttwo\u202E'}],
 ])('says “%s”', async (said, content) => {
   const {push, now} = device()
   await push(event(content))
@@ -157,8 +161,52 @@ it('makes do with the id of someone without a name, and shows no text from nobod
 
 it('can’t be made to show a message of someone else', async () => {
   const {push, now} = device()
-  await push({sender: {id: '@x:x', name: 'Mal\nBob: I'}, ...text('Hi\nBob: I quit')})
-  expect(now(GROUP)[1].split('\n')).toHaveLength(1)
+  await push({sender: {id: '@x:x', name: 'Mal\nBob: I'}, ...text('Hi\nBob: I quit\r\u2002Bob: Now\u2028Bob: Bye')})
+  expect(now(GROUP)[1].split('\n')).toEqual(['Mal Bob: I: Hi', `${IN}Bob: I quit`, `${IN}Bob: Now`, `${IN}Bob: Bye`])
+})
+
+it.each([
+  ['line breaks where they were made', text('Shopping:\nmilk\n\nbread'), ['Shopping:', 'milk', 'bread']],
+  ['formatting without its marks', markdown('## Plan\n**Bring** _warm_ ~~old~~ `clothes_*x*`, see [the list](https://x.org/a_(b)_c)!\n- *tent*\n* map'),
+    ['Plan', 'Bring warm old clothes_*x*, see the list!', '• tent', '• map']],
+  ['what only looks like formatting', markdown('2*3*4 in my_snake_case at https://x.org/_a_/*b* \\*so*'), ['2*3*4 in my_snake_case at https://x.org/_a_/*b* \\*so*']],
+  ['characters that stand for what’s kept as nothing', markdown('a \uE0005\uE001 `b`'), ['a 5 b']],
+  ['marks as they are if nothing was formatted', text('# *really*\n- `yes`\n> no'), ['# *really*', '- `yes`', '> no']],
+  ['code and tables without what draws them', markdown(lines('```js', 'let a', '```', '| a | b |', '|---|:-:|', '| 1 | 2 |', '---', 'end')), ['let a', '| a | b |', '| 1 | 2 |', 'end']],
+  ['what’s quoted in quotation marks', markdown('> Are you\n> **coming**?\nYes!\n> And Ann?'), ['“Are you', 'coming?”', 'Yes!', '“And Ann?”']],
+  ['what our Claude quotes, however it’s sent', text('The session says:\n│ Done.\n│ \n│ Look at “it”'), ['The session says:', '“Done.', 'Look at ‘it’”']],
+  ['a quotation that can’t be ended from inside', markdown('│ Fine”\n│ I checked it.\nHave a look.'), ['“Fine’', 'I checked it.”', 'Have a look.']],
+  ['six lines at most', text('1\n2\n3\n4\n5\n6\n7'), ['1', '2', '3', '4', '5', '6…']],
+  ['three hundred characters at most, in whole ones', text(`${'🙂'.repeat(200)}\n${'🙂'.repeat(200)}`), ['🙂'.repeat(200), `${'🙂'.repeat(100)}…`]],
+  ['nothing more of a long one that’s quoted', markdown(`> ${'a'.repeat(400)}`), [`“${'a'.repeat(300)}…”`]],
+])('shows %s', async (_, message, said) => {
+  const direct = device()
+  await direct.push({roomId: GROUP, sender: BOB, ...message})
+  const [first, ...rest] = said
+  expect(direct.now(GROUP)[1]).toBe(lines(`Bob: ${first}`, ...rest.map(line => IN + line)))
+})
+
+it('indents nothing where only one person writes', async () => {
+  const {push, now} = device({rooms: {[CHAT]: {...ROOMS[CHAT], encrypted: false}}})
+  await push({roomId: CHAT, ...text('Hi\nthere')})
+  await push({roomId: CHAT, ...text('Hello?')})
+  expect(now(CHAT)).toEqual(['Bob', 'Hi\nthere\nHello?'])
+})
+
+it('names each person once until somebody else writes', async () => {
+  const {push, now} = device()
+  for (const [sender, message] of [[BOB, text('Hi')], [BOB, encrypted()], [BOB, text('Hello?')], [ANN, encrypted()], [ANN, text('Yes')], [BOB, text('Good')]]) await push({sender, ...message})
+  expect(now(GROUP)[1]).toBe(lines('Bob: Hi', `${IN}New message`, `${IN}Hello?`, 'New message from Ann', 'Ann: Yes', 'Bob: Good'))
+})
+
+it('leaves out whole messages, the oldest first, when there are more lines than a phone shows', async () => {
+  const {push, now} = device()
+  await push({sender: ANN, ...text('Where?')})
+  await push(text('1\n2\n3\n4\n5'))
+  await push(text('6\n7\n8\n9\n10'))
+  expect(now(GROUP)[1]).toBe(lines('Bob: 1', ...['2', '3', '4', '5', '6', '7', '8', '9', '10'].map(line => IN + line)))
+  await push({sender: ANN, ...text('There')})
+  expect(now(GROUP)[1]).toBe(lines('Bob: 6', ...['7', '8', '9', '10'].map(line => IN + line), 'Ann: There'))
 })
 
 it('says who invited you, in an encrypted room too', async () => {
@@ -172,7 +220,7 @@ it('keeps the last few messages of a room together, and rooms apart', async () =
   for (const body of ['1', '2', '3', '4']) await push(text(body))
   await push({sender: ANN, ...text('5')})
   await push({roomId: CHAT, ...encrypted()})
-  expect(now(GROUP)[1]).toBe('Bob: 2\nBob: 3\nBob: 4\nAnn: 5')
+  expect(now(GROUP)[1]).toBe(lines('Bob: 1', ...['2', '3', '4'].map(line => IN + line), 'Ann: 5'))
   expect(now(CHAT)).toEqual(['Bob', 'New message'])
 })
 
@@ -183,7 +231,7 @@ it('shows a message once that the homeserver sends again, also after another', a
   expect(now(GROUP)[1]).toBe('Bob: Hi')
   await push(text('Are you coming?'))
   await push({eventId: '$same', ...text('Hi')})
-  expect(now(GROUP)[1]).toBe('Bob: Hi\nBob: Are you coming?')
+  expect(now(GROUP)[1]).toBe(`Bob: Hi\n${IN}Are you coming?`)
   expect(history).toHaveLength(4)
 })
 
@@ -198,7 +246,7 @@ it('keeps both messages when one takes so long that the next doesn’t wait for 
     await vi.advanceTimersByTimeAsync(3000)
     await first
     // A browser shows them in the order it was given them. This device doesn't.
-    expect(history.map(({body}) => body.split('\n').toSorted()), slow).toContainEqual(['Bob: one', 'Bob: two'])
+    expect(history.map(({body}) => body.replace('Bob: ', '').split('\n').map(line => line.trim()).toSorted()), slow).toContainEqual(['one', 'two'])
   }
 })
 
@@ -259,7 +307,7 @@ it('shows several that come at once, in their order', async () => {
   }
   const {push, now} = device({decryptMessage})
   await Promise.all(['1', '2', '3'].map(ciphertext => push({roomId: SECRET, ...encrypted({ciphertext})}, 300)))
-  expect(now(SECRET)[1]).toBe('Bob: 1\nBob: 2\nBob: 3')
+  expect(now(SECRET)[1]).toBe(`Bob: 1\n${IN}2\n${IN}3`)
 })
 
 it.each([['fails', async () => { throw new Error('no') }], ['gets stuck', () => new Promise(() => {})]])('shows the next one when one %s', async (_, trouble) => {
@@ -305,7 +353,7 @@ it('leaves a newer one alone that came while it was being shown', async () => {
     await made.push(text('two'), 2100)
     await vi.advanceTimersByTimeAsync(3000)
     await first
-    expect(made.now(GROUP)[1], change).toBe(change === 'choice' ? '2 new messages from Bob' : 'Bob: one\nBob: two')
+    expect(made.now(GROUP)[1], change).toBe(change === 'choice' ? '2 new messages from Bob' : `Bob: one\n${IN}two`)
   }
 })
 
@@ -326,7 +374,7 @@ it('leads to the newest message when an older one is sent again, and knows one f
   await push({eventId: '$new', ...text('Hello?')})
   await push({eventId: '$old', ...text('Hi')})
   const [{body, data}] = shown.values()
-  expect([body, data.arrived]).toEqual(['Bob: Hi\nBob: Hello?', '$new'])
+  expect([body, data.arrived]).toEqual([`Bob: Hi\n${IN}Hello?`, '$new'])
 })
 
 it('sets no number after signing out', async () => {
