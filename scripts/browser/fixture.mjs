@@ -3,7 +3,11 @@ import {createReadStream, existsSync, readFileSync, statSync} from 'node:fs'
 import {createServer, request as forward} from 'node:http'
 import {extname, join} from 'node:path'
 import * as sdk from 'matrix-js-sdk'
+import {RustBackupManager} from 'matrix-js-sdk/lib/rust-crypto/backup.js'
 import {freePort} from '../homeserver.mjs'
+
+// Otherwise it waits up to ten seconds, by chance, before it puts a key in the backup.
+RustBackupManager.maxBackupLoopStartDelayMillis = 0
 
 const silent = {trace() {}, debug() {}, info() {}, warn() {}, error() {}, getChild: () => silent}
 /** CI machines are slow, and every scenario loads the whole engine. */
@@ -104,7 +108,10 @@ export const device = async (homeserver, user, {register = false} = {}) => {
     },
   })
   await client.initRustCrypto({useIndexedDB: false})
-  await client.startClient()
+  // Otherwise a client that is more than ten messages behind never hears of the ones before those.
+  const filter = new sdk.Filter(login.user_id)
+  filter.setTimelineLimit(100)
+  await client.startClient({filter})
   await until('first sync', () => client.isInitialSyncComplete())
   return client
 }

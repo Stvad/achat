@@ -17,6 +17,10 @@ export const until = async (what, check, ms = 15_000) => {
   }
 }
 
+// Wrangler and what it starts end with us, however we end: the system closes our end of its input.
+const FOLLOW = 'data:text/javascript,process.stdin.resume().on("close", () => process.kill(process.pid))'
+export const spawnWrangler = (args, env) => spawn('node', ['--import', FOLLOW, 'node_modules/wrangler/bin/wrangler.js', ...args], {env, stdio: 'pipe'})
+
 /** `port` is chosen by the caller, because others have to know the address before the Worker starts. */
 export const startWorker = async (port, secrets) => {
   const dir = mkdtempSync(join(tmpdir(), 'achat-worker-'))
@@ -25,8 +29,8 @@ export const startWorker = async (port, secrets) => {
   const file = join(dir, 'secrets.env')
   writeFileSync(file, Object.entries(secrets).map(([name, value]) => `${name}='${value}'\n`).join(''))
   execFileSync('node_modules/.bin/wrangler', ['d1', 'migrations', 'apply', 'DB', ...local], {env, stdio: 'pipe'})
-  const child = spawn('node_modules/.bin/wrangler', ['dev', ...local, '--ip', '127.0.0.1', '--port', port, '--inspector-port', await freePort(),
-    '--env-file', file, '--show-interactive-dev-session=false'], {env, stdio: ['ignore', 'pipe', 'pipe']})
+  const child = spawnWrangler(['dev', ...local, '--ip', '127.0.0.1', '--port', port, '--inspector-port', await freePort(),
+    '--env-file', file, '--show-interactive-dev-session=false'], env)
   let log = ''
   child.stdout.on('data', chunk => (log += chunk))
   child.stderr.on('data', chunk => (log += chunk))

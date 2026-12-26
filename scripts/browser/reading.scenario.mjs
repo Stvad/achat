@@ -27,10 +27,12 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   })
   const receiptOf = (client, user, room) => client.getRoom(room).getReadReceiptForUserId(user, true, 'm.read')?.eventId
   const newest = page.getByRole('button', {name: 'Go to the newest message'})
+  // Until it's done opening, the app doesn't know what was read before, so scrolling says nothing.
+  const opensAtNewest = async () => await text('news 79.').count() && await onScreen(text('news 79.')) && !(await page.locator('.timeline[data-opening]').count())
   const back = () => page.getByRole('link', {name: 'Back to rooms'}).click()
 
   await openRoom(page, /Busy room/)
-  await until('it to stop waiting for old messages', async () => await text('news 79.').count() && onScreen(text('news 79.')) && !(await page.locator('.timeline[data-opening]').count()))
+  await until('it to stop waiting for old messages', opensAtNewest)
   assert.equal(await line.count(), 0)
   await new Promise(resolve => setTimeout(resolve, 1000)) // Longer than it takes to say that something was read.
   assert.equal(receiptOf(bob, alice.getUserId(), busyRoom), undefined, 'what’s above was never seen, so nothing counts as read')
@@ -43,7 +45,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await until('the first unread message to be on screen', () => onScreen(text('news 0.')))
   assert.ok(await onScreen(line))
   await shot('unread')
-  assert.ok(await newest.isVisible())
+  await newest.waitFor()
   const rowAfterLine = await line.evaluate(element => element.nextElementSibling.innerText)
   assert.match(rowAfterLine, /news 0\./)
   step('a room opens at the first unread message, even when that’s far back')
@@ -58,7 +60,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await back()
   await until('the unread count to go', async () => (await page.getByRole('link', {name: /Busy room/}).locator('.badge').count()) === 0)
   await openRoom(page, /Busy room/)
-  await until('it to open at the newest', async () => await text('news 79.').count() && onScreen(text('news 79.')))
+  await until('it to open at the newest', opensAtNewest)
   assert.equal(await line.count(), 0)
   step('it goes on from where you stopped, and everything read stays read')
 

@@ -2,7 +2,7 @@
 // Notifications from end to end, on this machine: the real Worker and D1 under `wrangler dev`,
 // a fake push service, a real homeserver, and the real service worker in Chromium.
 import assert from 'node:assert/strict'
-import {execFileSync, spawn} from 'node:child_process'
+import {execFileSync} from 'node:child_process'
 import {mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
@@ -12,6 +12,7 @@ import {createPhone, decrypt, readVapid} from '../worker/decrypt.testing.ts'
 import {notify} from '../worker/matrixPush.ts'
 import {createVapidKey, vapidPublicKey} from '../worker/webpush.ts'
 import {freePort, startHomeserver} from './homeserver.mjs'
+import {spawnWrangler} from './local-worker.mjs'
 
 const env = {...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false'}
 const dir = mkdtempSync(join(tmpdir(), 'achat-push-'))
@@ -53,8 +54,8 @@ const startWorker = async vapid => {
   writeFileSync(secrets, `VAPID_PRIVATE_KEY='${JSON.stringify(vapid)}'\n`)
   d1('migrations', 'apply', 'DB')
   const [port, inspector] = [await freePort(), await freePort()]
-  const child = spawn('node_modules/.bin/wrangler', ['dev', ...local, '--ip', '127.0.0.1', '--port', port, '--inspector-port', inspector,
-    '--env-file', secrets, '--show-interactive-dev-session=false'], {env, stdio: ['ignore', 'pipe', 'pipe']})
+  const child = spawnWrangler(['dev', ...local, '--ip', '127.0.0.1', '--port', port, '--inspector-port', inspector,
+    '--env-file', secrets, '--show-interactive-dev-session=false'], env)
   cleanups.push(() => child.kill())
   let log = ''
   child.stdout.on('data', chunk => (log += chunk))

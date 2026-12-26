@@ -1,6 +1,11 @@
 // @vitest-environment node
+import {spawn} from 'node:child_process'
+import {once} from 'node:events'
+import {existsSync, mkdtempSync} from 'node:fs'
 import {createServer} from 'node:net'
-import {expect, it} from 'vitest'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {expect, it, vi} from 'vitest'
 import {freePort} from './homeserver.mjs'
 
 it('gives ports that nothing else takes before a slow server has started', async () => {
@@ -15,4 +20,18 @@ it('gives ports that nothing else takes before a slow server has started', async
   } finally {
     taken.close()
   }
+})
+
+it('leaves no server and no folder behind when the test is killed', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'achat-synapse-'))
+  const test = spawn('node', ['--input-type=module', '-e', `
+    import {runInFolder} from ${JSON.stringify(new URL('homeserver.mjs', import.meta.url).href)}
+    runInFolder('python3', ${JSON.stringify(dir)}, 'import time; print(os.getpid(), flush=True); time.sleep(60)').stdout.pipe(process.stdout)`])
+  const server = Number(await once(test.stdout, 'data'))
+  expect(server).toBeGreaterThan(0)
+  test.kill('SIGKILL')
+  await vi.waitFor(() => {
+    expect(() => process.kill(server, 0)).toThrow('ESRCH')
+    expect(existsSync(dir)).toBe(false)
+  }, 5000)
 })

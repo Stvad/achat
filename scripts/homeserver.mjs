@@ -1,7 +1,8 @@
 // A throwaway Synapse on localhost for tests: no federation, no rate limits, data in a temp
 // folder that is deleted on stop. Installed once into .local/ with uv.
 import {execFileSync, spawn} from 'node:child_process'
-import {appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync} from 'node:fs'
+import {randomBytes} from 'node:crypto'
+import {existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:net'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -42,50 +43,70 @@ const install = () => {
   }
 }
 
+const unlimited = {per_second: 1000, burst_count: 1000}
+const settings = (dir, port) => ({
+  server_name: 'localhost',
+  listeners: [{port, type: 'http', bind_addresses: ['127.0.0.1'], resources: [{names: ['client', 'media']}]}],
+  database: {name: 'sqlite3', args: {database: join(dir, 'homeserver.db')}},
+  media_store_path: join(dir, 'media'),
+  signing_key_path: join(dir, 'signing.key'),
+  log_config: join(dir, 'log.yaml'),
+  macaroon_secret_key: 'test',
+  form_secret: 'test',
+  report_stats: false,
+  trusted_key_servers: [],
+  federation_domain_whitelist: [],
+  enable_registration: true,
+  enable_registration_without_verification: true,
+  bcrypt_rounds: 4, // the usual 12 were most of the work of a sign-in
+  rc_message: unlimited,
+  rc_registration: unlimited,
+  rc_joins: {local: unlimited},
+  rc_invites: {per_room: unlimited, per_user: unlimited, per_issuer: unlimited},
+  rc_login: {address: unlimited, account: unlimited, failed_attempts: unlimited},
+  background_updates: {sleep_enabled: false},
+})
+
+const LOG = {
+  version: 1,
+  handlers: {console: {class: 'logging.StreamHandler', stream: 'ext://sys.stdout'}},
+  loggers: {'synapse.storage.background_updates': {level: 'INFO'}},
+  root: {level: 'WARNING', handlers: ['console']},
+}
+
+/** Runs Python code in `dir` until our end of its input closes. The system does that however we end,
+ *  so neither a process nor its folder is left behind. */
+export const runInFolder = (python, dir, code, args = []) => spawn(python, ['-c', `
+import os, shutil, sys, threading
+def follow():
+    sys.stdin.buffer.read()
+    shutil.rmtree(os.getcwd(), ignore_errors=True)
+    os._exit(0)
+threading.Thread(target=follow, daemon=True).start()
+${code}`, ...args], {cwd: dir, stdio: 'pipe'})
+
 /** `extraConfig` is YAML added to the end of homeserver.yaml. */
 export const startHomeserver = async (extraConfig = '') => {
   install()
   const dir = mkdtempSync(join(tmpdir(), 'achat-synapse-'))
   const port = await freePort()
-  const config = join(dir, 'homeserver.yaml')
-  const executable = join(process.cwd(), VENV, 'bin/python')
-  execFileSync(executable, ['-m', 'synapse.app.homeserver', '--server-name', 'localhost', '--config-path', config,
-    '--data-directory', dir, '--generate-config', '--report-stats', 'no'], {cwd: dir, stdio: 'pipe'})
-  const unlimited = '{per_second: 1000, burst_count: 1000}'
-  appendFileSync(config, `
-listeners: [{port: ${port}, type: http, bind_addresses: ['127.0.0.1'], resources: [{names: [client, media]}]}]
-trusted_key_servers: []
-federation_domain_whitelist: []
-enable_registration: true
-enable_registration_without_verification: true
-rc_message: ${unlimited}
-rc_registration: ${unlimited}
-rc_joins: {local: ${unlimited}}
-rc_invites: {per_room: ${unlimited}, per_user: ${unlimited}, per_issuer: ${unlimited}}
-background_updates: {sleep_enabled: false}
-rc_login: {address: ${unlimited}, account: ${unlimited}, failed_attempts: ${unlimited}}
-${extraConfig}
-`)
-  const server = spawn(executable, ['-m', 'synapse.app.homeserver', '--config-path', config], {cwd: dir, stdio: 'pipe'})
+  // JSON is YAML too.
+  writeFileSync(join(dir, 'homeserver.yaml'), `${Object.entries(settings(dir, port)).map(([name, value]) => `${name}: ${JSON.stringify(value)}\n`).join('')}${extraConfig}\n`)
+  writeFileSync(join(dir, 'log.yaml'), JSON.stringify(LOG))
+  writeFileSync(join(dir, 'signing.key'), `ed25519 a_test ${randomBytes(32).toString('base64').replace('=', '')}\n`)
+  const server = runInFolder(join(process.cwd(), VENV, 'bin/python'), dir, 'from synapse.app.homeserver import main; main()', ['--config-path', 'homeserver.yaml'])
   let log = ''
   server.stdout.on('data', chunk => (log += chunk))
   server.stderr.on('data', chunk => (log += chunk))
   const url = `http://localhost:${port}`
-  const stop = () => {
-    server.kill()
-    rmSync(dir, {recursive: true, force: true})
-  }
-  const file = join(dir, 'homeserver.log')
+  const stop = () => server.stdin.end()
   // A new Synapse first fills its own tables. Until then it answers a sync with an error once an
   // invitation was declined, and its user directory finds nobody.
-  const isReady = async () => existsSync(file) && readFileSync(file, 'utf8').includes('No more background updates to do')
-    && fetch(`${url}/_matrix/client/versions`).then(r => r.ok, () => false)
-  for (let i = 0; i < 120; i++) {
-    if (server.exitCode !== null) break
+  const isReady = () => log.includes('No more background updates to do') && fetch(`${url}/_matrix/client/versions`).then(r => r.ok, () => false)
+  for (const deadline = Date.now() + 60_000; Date.now() < deadline && server.exitCode === null;) {
     if (await isReady()) return {url, stop}
-    await new Promise(resolve => setTimeout(resolve, 250))
+    await new Promise(resolve => setTimeout(resolve, 100))
   }
-  if (existsSync(file)) log += readFileSync(file, 'utf8')
   stop()
   throw new Error(`Synapse didn’t start:\n${log.slice(-3000)}`)
 }
