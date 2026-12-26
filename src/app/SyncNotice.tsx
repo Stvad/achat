@@ -8,7 +8,8 @@ export const SyncNotice = ({engine}: {engine: Engine}) => {
   useEffect(() => engine.onSyncState(state => {
     if (state !== 'stuck') setFailing(state === 'failing')
   }), [engine])
-  if (!useStill(failing)) return null
+  const shown = useStill(failing)
+  if (!shown) return null
   return (
     <aside className="banner sync-notice" role="status">
       <span>New messages aren’t arriving. achat keeps trying.</span>

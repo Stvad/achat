@@ -1,4 +1,4 @@
-import {useState, useSyncExternalStore} from 'react'
+import {useLayoutEffect, useRef, useSyncExternalStore} from 'react'
 
 /** After this it isn't a quick tap any more, or the browser never said that it ended. */
 const PRESS_MS = 1000
@@ -31,9 +31,8 @@ const subscribe = (listener: () => void) => {
  *  tap are: if they move between the finger's touch and its lift, browsers drop the tap or give it to
  *  what's there now. */
 export const useStill = <T,>(value: T): T => {
-  const still = useSyncExternalStore(subscribe, () => tapping)
-  const [shown, setShown] = useState(value)
-  if (still || Object.is(shown, value)) return shown
-  setShown(value)
-  return value
+  const shown = useRef(value)
+  const still = useSyncExternalStore(subscribe, () => (tapping ? shown.current : value))
+  useLayoutEffect(() => { shown.current = still })
+  return still
 }

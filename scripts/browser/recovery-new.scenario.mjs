@@ -1,6 +1,6 @@
 // Someone who has only ever used achat sets up recovery, and gets their messages back on a new device.
 import assert from 'node:assert/strict'
-import {device, deviceIdOf, encryption, openRoom, openSettings, post, until} from './fixture.mjs'
+import {device, deviceIdOf, encryption, inConversation, openRoom, openSettings, post, until} from './fixture.mjs'
 import {confirmSaved, isUnlocked, newDevice, register, seesAsVerified, openRecovery, shownKey, unlockWith} from './newcomer.mjs'
 
 /** Everything the page has stored, as text. Bytes are read as Latin-1, so a key among them still shows. */
@@ -39,7 +39,7 @@ export const run = async world => {
   await until('Bob to see her', () => bob.getRoom(roomId)?.getJoinedMemberCount() === 2)
   await bob.sendTextMessage(roomId, 'written before there was a key')
   await page.getByRole('link', {name: /Old times/}).click()
-  await page.getByRole('main').getByRole('listitem').getByText('written before there was a key').waitFor()
+  await inConversation(page, 'written before there was a key').waitFor()
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   step('a new account is offered a recovery key')
 
@@ -113,7 +113,7 @@ export const run = async world => {
   await second.page.getByRole('button', {name: 'Unlock'}).click()
   await isUnlocked(second.page)
   await openRoom(second.page, /Old times/)
-  await second.page.getByRole('main').getByRole('listitem').getByText('written before there was a key').waitFor()
+  await inConversation(second.page, 'written before there was a key').waitFor()
   await second.close()
   step('on a new device the key brings back the messages')
 }

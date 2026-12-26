@@ -1,6 +1,6 @@
 // Signing in, reading, sending, history, notifications and signing out.
 import assert from 'node:assert/strict'
-import {chooseFiles, encryption, isBesideRooms, openSettings, PASSWORD, plainText, post, signOut, until} from './fixture.mjs'
+import {chooseFiles, encryption, inConversation, isBesideRooms, openSettings, PASSWORD, plainText, post, signOut, until} from './fixture.mjs'
 
 // Chromium alone, because the others offer no push here. No real push service is reachable from a test.
 export const prepare = async (context, {browserName}) => {
@@ -98,7 +98,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.getByText('Unlock your encrypted history').or(page.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
   await shot('rooms')
   await page.getByRole('link', {name: /Secret plans/}).click()
-  await page.getByRole('main').getByRole('listitem').getByText('written before achat existed').waitFor()
+  await inConversation(page, 'written before achat existed').waitFor()
   step('the recovery key unlocks them')
   assert.equal((await oldVersionLeft()).length, 3, 'nothing may be erased without asking')
   await page.getByRole('link', {name: 'Back to rooms'}).click()
@@ -136,7 +136,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
     'm.relates_to': {rel_type: 'm.replace', event_id: replyId},
   })
   await bob.sendEvent(roomId, 'm.reaction', {'m.relates_to': {rel_type: 'm.annotation', event_id: received.getId(), key: '🎉'}})
-  await page.getByRole('main').getByRole('listitem').getByText('fixed typo').waitFor()
+  await inConversation(page, 'fixed typo').waitFor()
   await page.getByText('🎉 1').waitFor()
   step('messages, edits and reactions work both ways, encrypted')
 
@@ -181,7 +181,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await shot('room')
 
   await page.reload()
-  await page.getByRole('main').getByRole('listitem').getByText('hello from achat').waitFor()
+  await inConversation(page, 'hello from achat').waitFor()
   await page.evaluate(() => navigator.serviceWorker.ready)
   assert.equal(await ask.count(), 0, '“Not now” must last')
   gate.keyUploads = 0 // what the app itself sends, because Alice's other device backs up too
@@ -190,7 +190,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await bob.sendTextMessage(later, 'its key must be backed up too')
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await page.getByRole('link', {name: /Made later/}).click()
-  await page.getByRole('main').getByRole('listitem').getByText('its key must be backed up too').waitFor()
+  await inConversation(page, 'its key must be backed up too').waitFor()
   await until('the new key to be backed up', () => gate.keyUploads > 0, 15_000)
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await page.getByRole('link', {name: /Secret plans/}).click()
@@ -271,7 +271,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.getByText('achat moved to another tab').waitFor()
   await second.close()
   await page.getByRole('button', {name: 'Check again'}).click()
-  await page.getByRole('main').getByRole('listitem').getByText('arrives while reading').waitFor()
+  await inConversation(page, 'arrives while reading').waitFor()
   step('only one tab runs at a time')
 
   // Hold back a page of history, so there's a moment to measure before it lands above.
@@ -301,7 +301,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
 
   if (browserName === 'chromium') {
     await page.reload() // now controlled by the service worker, so the shell gets cached
-    await page.getByRole('main').getByRole('listitem').getByText('arrives while reading').waitFor()
+    await inConversation(page, 'arrives while reading').waitFor()
     await context.setOffline(true)
     await page.reload()
     await page.getByText('Loading your rooms').or(page.getByRole('listitem').getByText('arrives while reading')).first().waitFor()
@@ -329,7 +329,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await signIn()
   await page.getByRole('link', {name: /Secret plans/}).click()
   await bob.sendTextMessage(roomId, 'read before the forced sign-out')
-  await page.getByRole('main').getByRole('listitem').getByText('read before the forced sign-out').waitFor()
+  await inConversation(page, 'read before the forced sign-out').waitFor()
   const accountStores = async () => (await databases()).filter(name => name.startsWith('achat-account')).sort()
   const forceSignOut = async () => {
     await page.getByRole('link', {name: 'Back to rooms'}).click()
@@ -346,7 +346,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.getByRole('button', {name: 'Sign in again'}).click()
   await signIn()
   await page.getByRole('link', {name: /Secret plans/}).click()
-  await page.getByRole('main').getByRole('listitem').getByText('read before the forced sign-out').waitFor()
+  await inConversation(page, 'read before the forced sign-out').waitFor()
   step('after a forced sign-out, signing in again keeps your messages and keys')
 
   await forceSignOut()

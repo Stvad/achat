@@ -1,6 +1,6 @@
 // Messages the server refuses: trying again, and giving up. And what was sent, but not by the time achat closed.
 import assert from 'node:assert/strict'
-import {chooseFiles, hold, menuOf, openRoom, until} from './fixture.mjs'
+import {chooseFiles, hold, inConversation, menuOf, openRoom, until} from './fixture.mjs'
 
 export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   await page.goto(app)
@@ -37,7 +37,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.getByRole('button', {name: 'Don’t send'}).click()
   await failed.waitFor({state: 'detached'})
   await page.reload()
-  await page.getByRole('main').getByRole('listitem').getByText('sent after it').waitFor()
+  await inConversation(page, 'sent after it').waitFor()
   await send('the last one')
   await until('the last one', () => got('the last one') === 1)
   assert.equal(got('better not'), 0)

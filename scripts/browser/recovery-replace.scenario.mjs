@@ -1,7 +1,7 @@
 // A lost recovery key: with another device still signed in, and without one, approved on the
 // server's own page as on matrix.org. The test server has no such page, so the gate plays its part.
 import assert from 'node:assert/strict'
-import {isBesideRooms, menuOf, openRoom, openSettings, PASSWORD, post} from './fixture.mjs'
+import {inConversation, isBesideRooms, menuOf, openRoom, openSettings, PASSWORD, post} from './fixture.mjs'
 import {confirmSaved, isUnlocked, isUpload, keysOnServer, newDevice, openRecovery, shownKey, unlockWith} from './newcomer.mjs'
 
 const APPROVE = 'https://account.example/?action=org.matrix.cross_signing_reset'
@@ -89,7 +89,7 @@ export const run = async world => {
   await last.page.getByRole('link', {name: 'Done'}).click()
   await bob.sendTextMessage(roomId, 'written after starting over')
   await openRoom(last.page, /Secret plans/)
-  await last.page.getByRole('main').getByRole('listitem').getByText('written after starting over').waitFor()
+  await inConversation(last.page, 'written after starting over').waitFor()
   await last.page.getByRole('link', {name: 'Back to rooms'}).click()
   await remindOf(last.page, 'written after starting over')
   await hasOneReminder(last.page)
