@@ -57,6 +57,18 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await plan.getByText('It’s Lisbon').waitFor()
   step('formatting from other apps shows, and nothing in it runs')
 
+  await alice.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: 'the butler did it', format: 'org.matrix.custom.html',
+    formatted_body: '<span data-mx-spoiler>the butler did it</span>'})
+  await page.getByRole('button', {name: 'Show what’s hidden'}).last().waitFor()
+  await until('it to be sent', () => page.locator('.message.mine .spoiler').count())
+  let warning
+  page.once('dialog', dialog => { warning = dialog.message(); void dialog.dismiss() })
+  await (await menuOf(page, 'the butler did it')).getByRole('button', {name: 'Edit'}).click()
+  await until('a warning', () => warning)
+  assert.match(warning, /spoiler/)
+  assert.equal(await box.inputValue(), '', 'nothing may be edited after saying no')
+  step('editing warns before it would reveal hidden words')
+
   await bob.sendTextMessage(roomId, '🎉🎉')
   await page.locator('.text.jumbo', {hasText: '🎉🎉'}).waitFor()
   await bob.sendTextMessage(roomId, 'two\nlines, see https://example.org/x')

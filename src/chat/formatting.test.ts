@@ -1,0 +1,18 @@
+import {expect, it} from 'vitest'
+import type {Message} from './api'
+import {losesFormatting} from './formatting'
+
+const loses = (body: string, html: string) => losesFormatting({body, content: {html}} as unknown as Message)
+
+it('is fine with plain text and with what achat’s own Markdown gives back', () => {
+  expect(loses('hi https://x.org', '<span data-plain-body>hi <a href="https://x.org/">https://x.org</a></span>')).toBe(false)
+  expect(loses('**a** @Ann\n- b', '<strong>a</strong> <a href="https://matrix.to/#/@ann:x">@Ann</a><ul><li>b</li></ul>')).toBe(false)
+  expect(loses('*a*', '<p><i>a</i></p>')).toBe(false)
+  expect(loses('[a](https://x.org/b)', '<a href="https://x.org/b">a</a>')).toBe(false)
+})
+
+it.each([
+  ['hidden words', 'the butler did it', '<span data-mx-spoiler>the butler did it</span>'],
+  ['a link the text doesn’t mention', 'the map', '<a href="https://x.org/map">the map</a>'],
+  ['a heading', 'Plan', '<h2>Plan</h2>'],
+])('warns about %s', (_, body, html) => expect(loses(body, html)).toBe(true))

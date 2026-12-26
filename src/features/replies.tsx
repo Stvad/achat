@@ -13,12 +13,12 @@ const QuotedMessage = ({message}: {message: Message}) => {
   const chat = useChat()
   const jump = useJump()
   const quote = message.replyTo
-  const unknown = quote?.state === 'unknown'
+  const id = quote?.id
   useEffect(() => {
-    if (unknown) chat.replies.load(message).catch(() => {}) // It stays “…”, and can still be tapped.
+    if (id) chat.replies.load(message).catch(() => {}) // It stays “…”, and can still be tapped.
     // Once for each time it's shown, not again whenever something else about the message changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chat, unknown])
+  }, [chat, id])
   if (!quote) return null
   const thread = message.inThread && <small className="quiet">In a thread</small>
   if (quote.state === 'gone') return <p className="quote quiet">{thread} The original message isn’t available</p>

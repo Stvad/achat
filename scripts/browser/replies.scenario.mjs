@@ -24,6 +24,8 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   const {room_id: longRoom} = await alice.createRoom({name: 'Long read', invite: [bob.getUserId()]})
   await bob.joinRoom(longRoom)
   const {event_id: originalId} = await (await plainText(bob, longRoom, 'the original question')).json()
+  await bob.sendEvent(longRoom, 'm.room.message', {msgtype: 'm.text', body: 'said early in the thread',
+    'm.relates_to': {rel_type: 'm.thread', event_id: originalId, is_falling_back: true, 'm.in_reply_to': {event_id: originalId}}})
   for (let sent = 0; sent < 120; sent += 10)
     await Promise.all(Array.from({length: 10}, (_, i) => plainText(bob, longRoom, `filler ${sent + i}`)))
   await bob.sendEvent(longRoom, 'm.room.message', {msgtype: 'm.text', body: 'a late answer', 'm.relates_to': {'m.in_reply_to': {event_id: originalId}}})
@@ -51,6 +53,7 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   const answer = await until('Bob to get the answer', () => bob.getRoom(roomId).getLiveTimeline().getEvents().find(e => e.getContent().body === 'yes, at eight'))
   assert.equal(answer.getWireType(), 'm.room.encrypted')
   assert.equal(answer.replyEventId, questionId)
+  assert.deepEqual(answer.getContent()['m.mentions'], {user_ids: [bob.getUserId()]}, 'the person answered must be notified')
   await row('yes, at eight').locator('.quote', {hasText: 'are you coming tonight?'}).waitFor()
   assert.equal(await page.getByText(/^Replying to/).count(), 0)
   step('a reply quotes what it answers, on both sides')
@@ -123,4 +126,16 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await send.click()
   await until('what was sent to be on screen', () => row('sent from way back').isVisible())
   step('a button, or sending something, goes back to the newest')
+
+  await quote.click()
+  await (await menuOf(page, 'said early in the thread')).getByRole('button', {name: 'Reply'}).click()
+  await box.fill('better late')
+  await send.click()
+  const late = await until('the late answer', () => [...bob.getRoom(longRoom).getLiveTimeline().getEvents(), ...bob.getRoom(longRoom).getThreads().flatMap(thread => thread.events)]
+    .find(e => e.getContent().body === 'better late'))
+  assert.equal(late.getContent()['m.relates_to'].event_id, originalId)
+  assert.equal(late.getContent()['m.relates_to'].rel_type, 'm.thread')
+  assert.deepEqual(late.getContent()['m.mentions'], {user_ids: [bob.getUserId()]})
+  await row('better late').waitFor()
+  step('answering something old in a thread stays there and notifies its sender')
 }

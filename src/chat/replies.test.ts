@@ -9,7 +9,7 @@ const setUp = ({source = {sender: '@b:x', content: {body: 'coming?'}} as object,
   const eventSource = vi.fn(async () => ({source: JSON.stringify(source), encrypted, encryption: encrypted ? JSON.stringify({verification_state_now: state}) : null}))
   const people = [{user_id: '@b:x', display_name: 'Bea'}, ...others]
   const {engine} = fakeEngine({timeline: {eventSource}, members: {list: async () => people}})
-  const {api, quoteIn} = createReplies({engine, changed: async () => {}} as unknown as ChatCore, {isEncrypted: () => encryptedRoom, read: (roomId, item) => toMessage(item, roomId, '@me:x')})
+  const {api, quoteIn} = createReplies({engine, changed: async () => {}} as unknown as ChatCore, {isEncrypted: () => encryptedRoom, isLoaded: () => false, read: (roomId, item) => toMessage(item, roomId, '@me:x')})
   const quote = (loaded: ReturnType<typeof item>[] = [], roomId = '!r:x') => quoteIn(roomId, answer, new Map(loaded.map(i => [i.event_id, i])))
   return {quote, load: () => api.load({roomId: '!r:x', replyTo: quote()} as never)}
 }
@@ -70,4 +70,13 @@ it('quotes what a thread is about, on what’s said in it and not on the message
   const {quote} = setUp({answer: item('a', {thread_root: '$q'})})
   expect(quote([item('q')])).toMatchObject({id: '$q', text: 'q'})
   expect(setUp({answer: item('q', {thread_root: '$q'})}).quote()).toBeNull()
+})
+
+it('looks again each time a quote is shown, because the original may have been deleted', async () => {
+  const source: {sender: string; content: object} = {sender: '@b:x', content: {body: 'coming?'}}
+  const {quote, load} = setUp({source})
+  await load()
+  source.content = {}
+  await load()
+  expect(quote()).toMatchObject({state: 'gone', text: ''})
 })

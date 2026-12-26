@@ -76,9 +76,10 @@ export const useSwipe = (onSwipe: (() => void) | null) => {
     delete element.dataset.swipe
   }
   return {
-    onPointerDown: ({pointerType, clientX: x, clientY: y, target, isPrimary}: PointerEvent<HTMLElement>) => {
+    onPointerDown: ({pointerType, clientX: x, clientY: y, target, currentTarget, isPrimary}: PointerEvent<HTMLElement>) => {
+      end(currentTarget) // A second finger ends the swipe of the first.
       const mine = onSwipe && isPrimary && pointerType !== 'mouse' && x > SCREEN_EDGE_PX && !(target as Element).closest(OWN_GESTURES)
-      start.current = mine ? {x, y, swiping: false} : null
+      if (mine) start.current = {x, y, swiping: false}
     },
     onPointerMove: ({clientX, clientY, currentTarget}: PointerEvent<HTMLElement>) => {
       const from = start.current

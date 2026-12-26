@@ -53,8 +53,9 @@ const REORDERING = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/
 /** Whether a word is an address on this host. Anything that looks like an address and isn't plainly this one is not. */
 const leadsTo = (word: string, hostname: string) => {
   try {
-    const {hostname: named, username} = new URL(word.includes('://') ? word : `https://${word}`)
-    return named === hostname && !username
+    const {hostname: named, username} = new URL(/^https?:\/\//i.test(word) ? word : `https://${word}`)
+    // Letters of other alphabets can look like the usual ones. The address in its technical form can't.
+    return named === hostname && !username && !/(^|\.)xn--/.test(hostname)
   } catch {
     return false
   }
@@ -106,7 +107,7 @@ export const Formatted = ({html}: {html: string}) => {
 
 /** Who a message's text mentions, by the words that stand for them, so editing it can keep that. */
 export const mentionsOf = (html: string): Mention[] =>
-  [...parse(html).querySelectorAll('a')].flatMap(link => {
+  [...parse(html).querySelectorAll('a:not([data-bare-user-id])')].flatMap(link => {
     const userId = mentionedUser(link.getAttribute('href') ?? '')
     return userId && link.textContent ? {userId, text: link.textContent} : []
   })

@@ -22,8 +22,11 @@ export interface Draft {
   mentions: readonly Mention[]
 }
 
+type Text = Pick<Draft, 'text' | 'mentions'>
+
 interface Entry extends Draft {
-  aside: string | null
+  /** The person's draft, while a mode with its own text is on. */
+  aside: Text | null
 }
 
 export interface Composers {
@@ -39,12 +42,12 @@ export interface Composers {
   restore(roomId: string, text: OutgoingText, mode: ComposerMode | null): void
 }
 
-const EMPTY: Entry = {text: '', mode: null, mentions: [], aside: null}
-
-const join = (...texts: (string | null)[]) => texts.filter(Boolean).join('\n')
+const NOTHING: Text = {text: '', mentions: []}
+const EMPTY: Entry = {...NOTHING, mode: null, aside: null}
 
 /** Of two people for the same words, the one picked last. */
-const both = (before: readonly Mention[], more: readonly Mention[] = []) => [...before.filter(({text}) => !more.some(mention => mention.text === text)), ...more]
+const both = (before: readonly Mention[], more: readonly Mention[]) => [...before.filter(({text}) => !more.some(mention => mention.text === text)), ...more]
+const join = (first: Text, second: Text): Text => ({text: [first.text, second.text].filter(Boolean).join('\n'), mentions: both(first.mentions, second.mentions)})
 
 export const createComposers = (): Composers => {
   const entries = new Map<string, Entry>()
@@ -63,21 +66,21 @@ export const createComposers = (): Composers => {
     setText: (roomId, text) => set(roomId, {...get(roomId), text}),
     mention: (roomId, mention) => set(roomId, {...get(roomId), mentions: both(get(roomId).mentions, [mention])}),
     start: (roomId, mode) => {
-      const {text, aside, mentions: before} = get(roomId)
-      // Those of a draft put aside stay, for when it comes back.
-      const mentions = both(before, mode.mentions)
-      set(roomId, mode.text === undefined ? {text: aside ?? text, mode, mentions, aside: null} : {text: mode.text, mode, mentions, aside: aside ?? text})
+      const {text, mentions, aside} = get(roomId)
+      const draft = aside ?? {text, mentions}
+      set(roomId, mode.text === undefined ? {...draft, mode, aside: null} : {text: mode.text, mentions: mode.mentions ?? [], mode, aside: draft})
     },
     finish: (roomId, {sent = false} = {}) => {
-      const {text, aside, mentions} = get(roomId)
-      const left = aside ?? (sent ? '' : text)
-      set(roomId, {text: left, mode: null, mentions: left ? mentions : [], aside: null})
+      const {text, mentions, aside} = get(roomId)
+      set(roomId, {...(aside ?? (sent ? NOTHING : {text, mentions})), mode: null, aside: null})
     },
-    restore: (roomId, {body, mentions}, mode) => {
-      const now = {...get(roomId), mentions: both(get(roomId).mentions, mentions)}
-      if (mode) set(roomId, {...now, text: body, mode, aside: now.mode ? join(now.text, now.aside) : now.text})
-      else if (now.mode) set(roomId, {...now, aside: join(body, now.aside)})
-      else set(roomId, {...now, text: join(body, now.text)})
+    restore: (roomId, {body, mentions = []}, mode) => {
+      const now = get(roomId)
+      const failed = {text: body, mentions}
+      if (mode?.text !== undefined) set(roomId, {...failed, mode, aside: join(now, now.aside ?? NOTHING)})
+      else if (now.aside) set(roomId, {...now, aside: join(failed, now.aside)})
+      // Not put aside, because a mode without its own text, such as a reply, leaves everything in the box.
+      else set(roomId, {...join(failed, now), mode: now.mode ?? mode, aside: null})
     },
   }
 }

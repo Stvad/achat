@@ -52,7 +52,12 @@ export const useSuggestions = (roomId: string, cursor: number, moveTo: (cursor: 
     ),
     /** True when the key was for the suggestions. */
     onKey: (event: KeyboardEvent): boolean => {
-      if (!current) return false
+      if (!offer) return false
+      if (!current) { // The ones on screen are about to be replaced. Sending now would send half a name.
+        if (!['Enter', 'Tab', 'Escape'].includes(event.key)) return false
+        event.preventDefault()
+        return true
+      }
       const count = current.suggestions.length
       if (event.key === 'ArrowDown') setMarked((marked + 1) % count)
       else if (event.key === 'ArrowUp') setMarked((marked + count - 1) % count)

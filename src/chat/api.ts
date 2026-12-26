@@ -102,6 +102,7 @@ export interface Message {
 
 export interface Person {
   id: string
+  /** With the id where they could be mistaken for someone else. */
   name: string
   me: boolean
 }
@@ -151,7 +152,8 @@ export interface ChatApi {
   /** src/chat/replies.ts */
   replies: {
     canReply(message: Message): boolean
-    /** Fetches what a message replies to, if it isn't known yet. */
+    /** Fetches what a message replies to, unless it's loaded. Call it each time a quote is shown,
+     *  because the original may have been deleted since. */
     load(message: Message): Promise<void>
   }
   /** Your messages that haven't been sent (src/chat/outbox.ts). */
@@ -173,6 +175,8 @@ export interface ChatApi {
   /** Changes to messages already sent (src/chat/changes.ts). */
   changes: {
     canEdit(message: Message): boolean
+    /** Whether editing would drop formatting from another app, hidden words included. */
+    losesFormatting(message: Message): boolean
     edit(message: Message, text: OutgoingText): Promise<void>
     canDelete(message: Message): boolean
     /** For everyone, and for good. */

@@ -45,9 +45,9 @@ it('remembers who is mentioned in a draft, also while something else is being ed
   composers.setText('a', 'ask @Ann')
   composers.mention('a', ann)
   composers.start('a', {label: 'Editing', text: 'hi @Bob', mentions: [bob], send})
-  expect(composers.read('a').mentions).toEqual([ann, bob])
+  expect(composers.read('a').mentions, 'one text’s mentions are not the other’s').toEqual([bob])
   composers.finish('a', {sent: true})
-  expect(composers.read('a')).toMatchObject({text: 'ask @Ann', mentions: expect.arrayContaining([ann])})
+  expect(composers.read('a')).toMatchObject({text: 'ask @Ann', mentions: [ann]})
   composers.finish('a', {sent: true})
   expect(composers.read('a').mentions).toEqual([])
   composers.restore('a', {body: 'ask @Ann', mentions: [ann]}, null)
@@ -72,4 +72,19 @@ it('gives back what didn’t send, without losing what was typed since', () => {
   expect(composers.read('a').text).toBe('old words')
   composers.finish('a', {sent: true})
   expect(composers.read('a').text).toBe('didn’t send\nmy draft')
+})
+
+it('keeps everything in the box when a reply is cancelled after something didn’t send', () => {
+  const composers = createComposers()
+  const reply = {label: 'Replying', send}
+  composers.restore('a', {body: 'my answer'}, reply)
+  expect(composers.read('a')).toMatchObject({text: 'my answer', mode: reply})
+  composers.finish('a')
+  expect(composers.read('a')).toMatchObject({text: 'my answer', mode: null})
+
+  composers.start('a', reply)
+  composers.setText('a', 'typed since')
+  composers.restore('a', {body: 'didn’t send'}, null)
+  composers.finish('a')
+  expect(composers.read('a').text).toBe('didn’t send\ntyped since')
 })

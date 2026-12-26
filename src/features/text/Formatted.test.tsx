@@ -33,8 +33,12 @@ it('says where a link really goes when its words claim something else', () => {
   expect(shown('<a href="https://evil.example/">bank.example</a>')).toMatch(/bank\.example<\/a> \(evil\.example\)$/)
   expect(shown('<a href="https://bank.example/login">https://bank.example</a>')).toMatch(/<\/a>$/)
   expect(shown('<a href="https://bank.example/a.html">see bank.example/a.html</a>')).toMatch(/<\/a>$/)
-  for (const words of ['Log in at bank.example', 'bank.\u200Bexample', '\u202Eelpmaxe.knab', '<style>x</style>bank.example', '<img alt="bank.example">', 'bank.<b>example</b>', 'bank\u200D.example', 'bank\u034F.example', 'bank\u2024example', 'evil.example@bank.example', 'evil.example or bank.example'])
+  for (const words of ['Log in at bank.example', 'bank.\u200Bexample', '\u202Eelpmaxe.knab', '<style>x</style>bank.example', '<img alt="bank.example">', 'bank.<b>example</b>', 'bank\u200D.example', 'bank\u034F.example', 'bank\u2024example', 'evil.example@bank.example', 'evil.example or bank.example', 'bank.example://evil.example'])
     expect(shown(`<a href="https://evil.example/">${words}</a>`), words).toContain('(evil.example)')
+})
+
+it('spells out an address in letters that look like others', () => {
+  expect(shown('<a href="https://b\u0430nk.example/">b\u0430nk.example</a>')).toMatch(/\(xn--[\w-]+\.example\)$/)
 })
 
 it('shows people as people, and me differently', () => {
@@ -42,5 +46,6 @@ it('shows people as people, and me differently', () => {
   expect(shown('<a href="matrix:u/me:x.org">@Me</a>')).toBe('<span class="mention me" title="@me:x.org">@Me</span>')
   expect(mentionedUser('https://matrix.to/#/!room:x.org')).toBeNull()
   expect(mentionedUser('https://matrix.to/#/%E0%A4%A')).toBeNull()
+  expect(mentionsOf('<a href="matrix:u/bob:x.org" data-bare-user-id="">@bob:x.org</a>'), 'an id written out mentions nobody').toEqual([])
   expect(mentionsOf('hi <a href="matrix:u/bob:x.org">@Bob</a> <a href="https://x.org">x</a>')).toEqual([{userId: '@bob:x.org', text: '@Bob'}])
 })

@@ -174,6 +174,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }
   const isMessage = (item: TimelineItemView) => item.sender !== null && describe(item) !== null
   const replies = createReplies(core, {
+    isLoaded: (roomId, eventId) => history.idOf(roomId, eventId) !== undefined,
     read: (roomId, item) => readerOf(roomId).own(item),
     // Null means the engine doesn't know yet.
     isEncrypted: roomId => rooms.find(({room_id}) => room_id === roomId)?.encrypted !== false,
@@ -204,10 +205,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       }))
     },
     sendText: async (roomId, text) => {
-      const answered = text.replyTo && eventIdOf(text.replyTo)
+      const {replyTo} = text
+      // The engine works out the thread and whom to notify by itself only for messages it has kept.
+      const answer = replyTo ? {in_reply_to: eventIdOf(replyTo), thread_root: replyTo.inThread ? core.item(replyTo)?.thread_root : null} : {}
+      const {mentions, ...outgoing} = toOutgoing(text)
       // Where it will appear.
       history.api.showNewest(roomId)
-      await rpc.messages.send({room_id: roomId, ...toOutgoing(text), in_reply_to: answered})
+      await rpc.messages.send({room_id: roomId, ...outgoing, ...answer, mentions: replyTo && !replyTo.mine ? [...new Set([...mentions, replyTo.senderId])] : mentions})
     },
     sendFile: async (roomId, file) => {
       const details = {room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream'}

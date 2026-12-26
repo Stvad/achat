@@ -12,11 +12,14 @@ export const messageActionsFeature = [
   }),
   messageActionsFacet.of({
     id: 'edit', label: 'Edit', applies: (message, chat) => chat.changes.canEdit(message),
-    run: (message, {chat, compose}) => compose({
-      label: 'Editing your message', text: message.body,
-      mentions: typeof message.content.html === 'string' ? mentionsOf(message.content.html) : [],
-      send: text => chat.changes.edit(message, text),
-    }),
+    run: (message, {chat, compose}) => {
+      if (chat.changes.losesFormatting(message) && !confirm('achat can’t keep all of this message’s formatting. Words hidden as a spoiler would show. Edit it anyway?')) return
+      compose({
+        label: 'Editing your message', text: message.body,
+        mentions: typeof message.content.html === 'string' ? mentionsOf(message.content.html) : [],
+        send: text => chat.changes.edit(message, text),
+      })
+    },
   }),
   messageActionsFacet.of({
     id: 'delete', label: 'Delete for everyone', destructive: true, applies: (message, chat) => chat.changes.canDelete(message),

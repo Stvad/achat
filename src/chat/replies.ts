@@ -1,6 +1,7 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Message, Quote} from './api'
 import type {ChatCore} from './core'
+import {tellApart} from './lookalike'
 import {toTrustIssue, trustIssueOfSource} from './trust'
 
 type Original = Omit<Quote, 'id'>
@@ -10,9 +11,6 @@ const GONE: Original = {...UNKNOWN, state: 'gone'}
 
 /** Older clients put the words a reply answers in front of it, as lines starting with `>`. */
 const withoutFallback = (body: string) => body.replace(/^(> .*\n)+\n?/, '')
-
-/** Names that look the same come out the same, except for look-alike letters of different alphabets. */
-const looksLike = (name: string) => name.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/\s+/g, ' ').trim().toLowerCase()
 
 /** What an event says when it's looked up by itself. The sender wrote it, so nothing about its shape is certain. */
 export const readSource = (source: string): {sender: string; text: string} | null => {
@@ -28,8 +26,9 @@ export const readSource = (source: string): {sender: string; text: string} | nul
  * one it made up included. So a quote carries the original's own warning, and its sender, words
  * and warning always come from one answer: from two, the server could pick a different event for each.
  */
-export const createReplies = (core: ChatCore, {isEncrypted, read}: {
+export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   isEncrypted: (roomId: string) => boolean
+  isLoaded: (roomId: string, eventId: string) => boolean
   read: (roomId: string, item: TimelineItemView) => Message | null
 }) => {
   const {timeline, members} = core.engine.rpc
@@ -45,9 +44,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, read}: {
 
   const nameIn = async (roomId: string, id: string): Promise<string> => {
     const people = await members.list({room_id: roomId, memberships: ['join']}).catch(() => [])
-    const name = people.find(({user_id}) => user_id === id)?.display_name
-    if (!name) return id
-    return people.filter(({display_name}) => display_name && looksLike(display_name) === looksLike(name)).length > 1 || name.includes('@') ? `${name} (${id})` : name
+    return tellApart(people.map(({user_id, display_name}) => ({id: user_id, name: display_name}))).get(id) ?? id
   }
 
   const lookUp = async (roomId: string, eventId: string): Promise<Original> => {
@@ -60,7 +57,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, read}: {
   const api: ChatApi['replies'] = {
     canReply: message => message.status === 'sent',
     load: async ({roomId, replyTo}) => {
-      if (replyTo?.state !== 'unknown') return
+      if (!replyTo || isLoaded(roomId, replyTo.id)) return
       lookedUp.set(keyOf(roomId, replyTo.id), await lookUp(roomId, replyTo.id))
       await core.changed()
     },
