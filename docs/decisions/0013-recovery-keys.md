@@ -42,5 +42,5 @@ They are encrypted with a key of the engine's own, which the recovery key opens.
 ## Not done
 
 - The key isn't tied to a passkey, as WhatsApp offers. The engine has no way to.
-- Someone whose backup was paused by another app is asked for their recovery key, although this device has everything. "I can't get my keys back" turns the backup on again without deleting anything.
+- Someone whose backup was paused by another app is asked for their recovery key, although this device has everything. "I can't get my keys back" should turn the backup on again without deleting anything (not tried).
 - Unlocking can make the engine replace a backup whose key isn't the one in the account's secret storage (`recover_and_fix_backup`). That was so before, and changing it needs an engine build ([66](https://github.com/Stvad/achat/issues/66)). What else should change there is in [67](https://github.com/Stvad/achat/issues/67), and what to try on matrix.org and on phones in [68](https://github.com/Stvad/achat/issues/68).
