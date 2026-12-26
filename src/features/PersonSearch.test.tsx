@@ -11,7 +11,7 @@ it('shows the answer to what was typed last, whichever comes back last', async (
   vi.useFakeTimers()
   const answers = new Map<string, (people: Person[]) => void>()
   const chat = {
-    people: {known: async () => [], find: (text: string) => new Promise<Person[]>(resolve => answers.set(text, resolve))},
+    people: {known: async () => [], met: async () => [], find: (text: string) => new Promise<Person[]>(resolve => answers.set(text, resolve))},
     joining: {addressIn: () => null},
   } as unknown as ChatApi
   const page = document.body.appendChild(document.createElement('div'))
