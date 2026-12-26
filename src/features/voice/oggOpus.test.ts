@@ -1,6 +1,6 @@
 import {expect, it} from 'vitest'
 import {webmToOgg} from './oggOpus'
-import {readPages, webm} from './oggOpus.testing'
+import {checksum, readPages, webm} from './oggOpus.testing'
 import {chrome, safari} from './recordings.testing'
 
 it.each([{browser: 'Chrome', webm: chrome, packetMs: 60, count: 2}, {browser: 'Safari', webm: safari, packetMs: 2.5, count: 45}])('moves a recording from $browser into Ogg', ({webm: recording, packetMs, count}) => {
@@ -35,15 +35,7 @@ it('starts a page for each second, and before one is full', () => {
 
 it('signs every page with the checksum players insist on', () => {
   const {ogg} = webmToOgg(webm([0xfc, 1, 2, 3]))
-  const crc = (bytes: Uint8Array) => bytes.reduce((value, byte) => {
-    let next = value ^ (byte << 24)
-    for (let bit = 0; bit < 8; bit++) next = next & 0x80000000 ? (next << 1) ^ 0x04c11db7 : next << 1
-    return next
-  }, 0) >>> 0
-  for (const {crc: written, bytes} of readPages(ogg)) {
-    bytes.fill(0, 22, 26)
-    expect(written).toBe(crc(bytes))
-  }
+  for (const {crc, bytes} of readPages(ogg)) expect(crc).toBe(checksum(bytes))
 })
 
 it('leaves out empty packets, and refuses several packed into one block', () => {

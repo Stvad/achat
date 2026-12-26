@@ -29,3 +29,13 @@ export const webmBlock = (packet: ArrayLike<number>): number[] => {
   return [0xa3, 0x10 | (size >> 24), (size >> 16) & 255, (size >> 8) & 255, size & 255, 0x81, 0, 0, 0, ...Array.from(packet)]
 }
 export const webm = (...packets: ArrayLike<number>[]) => Uint8Array.from([...webmHead, ...packets.flatMap(webmBlock)])
+
+/** What RFC 3533 wants in a page, one bit at a time. */
+export const checksum = (page: Uint8Array): number => {
+  let value = 0
+  page.forEach((byte, i) => {
+    value ^= (i >= 22 && i < 26 ? 0 : byte) << 24 // the checksum itself counts as zeros
+    for (let bit = 0; bit < 8; bit++) value = value & 0x80000000 ? (value << 1) ^ 0x04c11db7 : value << 1
+  })
+  return value >>> 0
+}

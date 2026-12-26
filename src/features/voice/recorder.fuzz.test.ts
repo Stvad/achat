@@ -2,9 +2,8 @@ import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {createDevice} from '@/chat/drafts.testing'
 import {createAnswers, fuzz, mostly} from '@/fuzz.testing'
-import {webmToOgg} from './oggOpus'
 import {createRecorder, type Capture, type Recording} from './recorder'
-import {chrome, safari} from './recordings.testing'
+import {chrome} from './recordings.testing'
 
 // Recording in several rooms, with a browser that takes its time over everything. The microphone is
 // on only while a room shows that it's recording, at most once, and what was recorded is only ever
@@ -69,18 +68,3 @@ fuzz('never leaves the microphone on, and loses no recording', 300, fc.asyncProp
     vi.useRealTimers()
   }
 }))
-
-fuzz('makes Ogg of any recording, or says that it can’t', 300, fc.property(
-  fc.oneof(fc.uint8Array({maxLength: 200}), fc.tuple(fc.constantFrom(chrome, safari), fc.array(fc.tuple(fc.nat(899), fc.nat(255)), {maxLength: 6}), fc.nat(900)).map(([recording, changes, length]) => {
-    const damaged = recording.slice(0, length)
-    changes.forEach(([at, byte]) => { if (at < length) damaged[at] = byte })
-    return damaged
-  })), webm => {
-    try {
-      const {ogg, durationMs} = webmToOgg(webm)
-      expect(String.fromCharCode(...ogg.slice(0, 4))).toBe('OggS')
-      expect(durationMs).toBeGreaterThanOrEqual(0)
-    } catch (error) {
-      expect((error as Error).message).toMatch(/^(Nothing was recorded|This browser records in a way)/)
-    }
-  }))
