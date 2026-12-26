@@ -99,15 +99,17 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
     if ((event.type === 'encryption_status' || (event.type === 'sync_status' && event.state === 'live')) && known === undefined) void refresh()
   }))
 
-  /** One after the other, each starting from the one before. */
-  const change = (make: (now: readonly Reminder[]) => Reminder[]): Promise<void> => {
+  /** One after the other, each starting from the one before. Null changes nothing. */
+  const save = (make: (now: Saved | null) => Reminder[] | null): Promise<void> => {
     const done = last.then(async () => {
       asked = true
       if (!(await connected())) throw new Error('You’re offline. Try again when achat is connected.')
       const now = await read()
       if (now === undefined) throw new Error('Enter your recovery key first. Reminders are saved encrypted with it, so that all your devices have them and the server can’t read them.')
-      const {id, revision, reminders} = now ?? {id: crypto.randomUUID(), revision: 0, reminders: []}
-      const next: Saved = {id, revision: revision + 1, reminders: make(reminders).sort((a, b) => a.at - b.at)}
+      const reminders = make(now)
+      if (!reminders) return
+      const {id, revision} = now ?? {id: crypto.randomUUID(), revision: 0}
+      const next: Saved = {id, revision: revision + 1, reminders: reminders.sort((a, b) => a.at - b.at)}
       await account.setSealedData({event_type: TYPE, content: next})
       own = next
       await read()
@@ -115,6 +117,7 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
     last = done.catch(() => {})
     return done
   }
+  const change = (make: (now: readonly Reminder[]) => Reminder[]) => save(now => make(now?.reminders ?? NONE))
 
   return {
     list: () => {
@@ -125,6 +128,7 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
       return known === undefined ? null : known?.reminders ?? NONE
     },
     version: () => (known ? {id: known.id, revision: known.revision} : null),
+    prepare: () => save(now => (now ? null : [])),
     canRemind: message => message.status === 'sent' && message.eventId !== null,
     set: (message, at) => {
       const {roomId, senderName, trustIssue} = message

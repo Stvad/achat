@@ -99,3 +99,10 @@ it('leaves nothing behind when signing out, even offline', async () => {
   await forgetReminderPushes()
   expect(told.at(-1)).toEqual({path: '/push/reminders/forget', body: {list: LIST, endpoint: SUBSCRIPTION.endpoint}})
 })
+
+it('also ends what a change still running told the server while signing out', async () => {
+  const saving = syncReminderPushes(planned(reminder('one')), () => NOW)
+  await Promise.all([forgetReminderPushes(), saving])
+  expect(told.map(({path}) => path)).toEqual(['/push/reminders/sync', '/push/reminders/forget'])
+  expect([stored.has('achat.reminder-push'), cached.size]).toEqual([false, 0])
+})

@@ -2,18 +2,24 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import {noticesFacet} from '@/app/extensionPoints'
+import {noticesFacet, sidePanelItemsFacet} from '@/app/extensionPoints'
 import type {ChatApi, Reminder} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {messagePushState} from '../messagePush'
 import {remindersFeature} from '.'
 import {TimeChoices} from './TimeChoices'
 
+vi.mock('../messagePush', () => ({messagePushState: vi.fn(), subscribeToState: () => () => {}}))
+vi.mock('../reminderPush', () => ({syncReminderPushes: async () => {}}))
+
 const HOUR = 3_600_000
+const [ON, OFF] = [{kind: 'on'}, {kind: 'off'}] as ReturnType<typeof messagePushState>[]
 let reminders: Reminder[]
 let listeners: Set<() => void>
 let page: HTMLElement
 let root: Root
 let version: number
+let list: {id: string; revision: number} | null
 
 const changed = () => {
   version++
@@ -29,6 +35,8 @@ const chat = {
   room: () => ({name: 'Dinner'}),
   reminders: {
     list: () => reminders,
+    version: () => list,
+    prepare: vi.fn(async () => {}),
     remove: async (id: string) => {
       reminders = reminders.filter(reminder => reminder.id !== id)
       changed()
@@ -42,6 +50,8 @@ beforeEach(() => {
   reminders = []
   listeners = new Set()
   version = 0
+  list = null
+  vi.mocked(messagePushState).mockReturnValue(ON)
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
 })
@@ -112,4 +122,20 @@ it('means an hour from when it’s picked, not from when the choices were opened
   await act(async () => document.dispatchEvent(new Event('visibilitychange')))
   await act(async () => button('In an hour').click())
   expect(onPick).toHaveBeenCalledWith(6 * HOUR)
+})
+
+it('has a list made before the first reminder, but only by a device that wants to ring', async () => {
+  const runtime = resolveFacetRuntimeSync(remindersFeature)
+  const [Status] = runtime.read(sidePanelItemsFacet).map(({Component}) => Component)
+  const start = async (state: typeof ON) => {
+    vi.mocked(messagePushState).mockReturnValue(state)
+    vi.mocked(chat.reminders.prepare).mockClear()
+    await act(async () => root.render(null))
+    await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Status /></AppProvider>))
+    return vi.mocked(chat.reminders.prepare).mock.calls.length
+  }
+  expect(await start(OFF)).toBe(0)
+  expect(await start(ON)).toBe(1)
+  list = {id: 'list', revision: 1}
+  expect(await start(ON)).toBe(0)
 })

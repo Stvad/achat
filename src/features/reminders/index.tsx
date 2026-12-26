@@ -77,6 +77,7 @@ const AllReminders = () => {
 
 /** The way to all of them. Always there, so it's also what keeps the server up to date (reminderPush.ts). */
 const Status = () => {
+  const chat = useChat()
   const {all} = useReminders()
   const pushState = useSyncExternalStore(subscribeToState, messagePushState)
   // As text, because putting it together makes a new one after every change to the chat.
@@ -86,7 +87,11 @@ const Status = () => {
   }), [all])
   useEffect(() => {
     if (planned === null) return
-    const sync = () => void syncReminderPushes(JSON.parse(planned)).catch(e => console.warn('The server wasn’t told about the reminders', e))
+    const sync = () => {
+      void syncReminderPushes(JSON.parse(planned)).catch(e => console.warn('The server wasn’t told about the reminders', e))
+      // So that this device rings for the very first one too, even if that's set on another.
+      if (planned === 'null' && pushState.kind === 'on') void chat.reminders.prepare().catch(e => console.warn('No list for reminders could be made', e))
+    }
     // In case it didn't work before.
     const onReturn = () => { if (document.visibilityState === 'visible') sync() }
     sync()
@@ -96,7 +101,7 @@ const Status = () => {
       removeEventListener('online', sync)
       document.removeEventListener('visibilitychange', onReturn)
     }
-  }, [planned, pushState])
+  }, [chat, planned, pushState])
   if (!all?.length) return null
   return <div className="setting"><span>{all.length === 1 ? '1 reminder' : `${all.length} reminders`}</span><a className="chip" href={screenHref(SCREEN)}>Show</a></div>
 }

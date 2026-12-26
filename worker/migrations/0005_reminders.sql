@@ -6,7 +6,7 @@ CREATE TABLE reminder_devices (
   p256dh TEXT NOT NULL,
   auth TEXT NOT NULL,
   app_origin TEXT NOT NULL,
-  revision INTEGER NOT NULL, -- of the list this device sent last
+  revision INTEGER NOT NULL, -- the newest that any device of this list has sent
   PRIMARY KEY (list, endpoint)
 ) STRICT;
 

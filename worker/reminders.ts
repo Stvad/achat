@@ -40,33 +40,42 @@ export const syncReminders = async (db: Database, {list, revision, reminders, su
   if (!target || !isId(list) || !isCount(revision) || !Array.isArray(reminders) || reminders.length > MOST_IN_LIST || !reminders.every(isReminder))
     return refuse(400, 'Those aren’t valid reminders.')
   const {rows} = (await db.prepare('SELECT (SELECT COUNT(*) FROM reminders) + (SELECT COUNT(*) FROM reminder_devices) AS "rows"').first<{rows: number}>())!
-  if (rows >= MOST) return refuse(409, 'The server already has all the reminders it can take.')
 
-  const newest = await db.prepare('SELECT MAX(revision) AS revision FROM reminder_devices WHERE list = ?').bind(list).first<{revision: number | null}>()
-  await db.prepare(`
-    INSERT INTO reminder_devices (list, endpoint, p256dh, auth, app_origin, revision) VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT (list, endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, app_origin = excluded.app_origin, revision = excluded.revision
-  `).bind(list, target.endpoint, target.keys.p256dh, target.keys.auth, appOrigin, revision).run()
-  if (revision < (newest?.revision ?? 0)) return DONE
-
+  // In one go, because two devices' lists can arrive at once. All devices of a list have the same
+  // revision here, the highest that any of them ever sent.
   const all = JSON.stringify(reminders.map(({id, at}) => ({id, at})))
-  await db.prepare('DELETE FROM reminders WHERE list = ? AND id NOT IN (SELECT value ->> \'id\' FROM json_each(?))').bind(list, all).run()
-  await db.prepare(`
-    UPDATE reminders SET due_at = value ->> 'at', tried_at = NULL FROM json_each(?)
-    WHERE list = ? AND reminders.id = value ->> 'id' AND due_at <> value ->> 'at'
-  `).bind(all, list).run()
-  // Those already due have been sent, except for rows that are still here.
-  await db.prepare(`
-    INSERT OR IGNORE INTO reminders (list, id, endpoint, due_at)
-    SELECT list, value ->> 'id', endpoint, value ->> 'at' FROM json_each(?), reminder_devices WHERE list = ? AND value ->> 'at' > ?
-  `).bind(all, list, now).run()
+  const isNewest = 'NOT EXISTS (SELECT 1 FROM reminder_devices WHERE list = ?1 AND revision > ?2)'
+  const update = [
+    db.prepare('UPDATE reminder_devices SET revision = ?2 WHERE list = ?1 AND revision < ?2').bind(list, revision),
+    db.prepare(`DELETE FROM reminders WHERE list = ?1 AND id NOT IN (SELECT value ->> 'id' FROM json_each(?3)) AND ${isNewest}`).bind(list, revision, all),
+    db.prepare(`
+      UPDATE reminders SET due_at = value ->> 'at', tried_at = NULL FROM json_each(?3)
+      WHERE list = ?1 AND reminders.id = value ->> 'id' AND due_at <> value ->> 'at' AND ${isNewest}
+    `).bind(list, revision, all),
+  ]
+  // What was removed or moved must still count when nothing more fits.
+  if (rows >= MOST) {
+    await db.batch(update)
+    return refuse(409, 'The server already has all the reminders it can take.')
+  }
+  await db.batch([
+    ...update,
+    db.prepare(`
+      INSERT INTO reminder_devices (list, revision, endpoint, p256dh, auth, app_origin)
+      VALUES (?1, MAX(?2, COALESCE((SELECT MAX(revision) FROM reminder_devices WHERE list = ?1), 0)), ?3, ?4, ?5, ?6)
+      ON CONFLICT (list, endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, app_origin = excluded.app_origin
+    `).bind(list, revision, target.endpoint, target.keys.p256dh, target.keys.auth, appOrigin),
+    // Those already due have been sent, except for rows that are still here.
+    db.prepare(`
+      INSERT OR IGNORE INTO reminders (list, id, endpoint, due_at)
+      SELECT list, value ->> 'id', endpoint, value ->> 'at' FROM json_each(?3), reminder_devices WHERE list = ?1 AND value ->> 'at' > ?4 AND ${isNewest}
+    `).bind(list, revision, all, now),
+  ])
   return DONE
 }
 
-const removeDevice = async (db: Database, list: string, endpoint: string) => {
-  await db.prepare('DELETE FROM reminders WHERE list = ? AND endpoint = ?').bind(list, endpoint).run()
-  await db.prepare('DELETE FROM reminder_devices WHERE list = ? AND endpoint = ?').bind(list, endpoint).run()
-}
+const removeDevice = (db: Database, list: string, endpoint: string) => db.batch(
+  ['reminders', 'reminder_devices'].map(table => db.prepare(`DELETE FROM ${table} WHERE list = ? AND endpoint = ?`).bind(list, endpoint)))
 
 /** This device is no longer to be woken. */
 export const forgetDevice = async (db: Database, {list, endpoint}: Body): Promise<Answer> => {

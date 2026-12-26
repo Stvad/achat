@@ -89,6 +89,16 @@ it('doesn’t let a device with an old list undo what others changed since', asy
   expect(rows()).toHaveLength(4)
 })
 
+it('goes by the newest list any device ever sent, whoever sends an old one again', async () => {
+  await sync('phone', 4, {[ONE]: START + HOUR})
+  await sync('laptop', 5, {})
+  for (let again = 0; again < 2; again++) await sync('laptop', 4, {[ONE]: START + HOUR})
+  expect(rows(), 'a laptop that restarted before it heard of its own change').toEqual([])
+  await post('forget', {list: LIST, endpoint: address('laptop')})
+  await sync('phone', 4, {[ONE]: START + HOUR})
+  expect(rows(), 'a phone that hasn’t heard of what a device did that is gone').toEqual([])
+})
+
 it('forgets one device, but only for someone who knows its list', async () => {
   await sync('phone', 1, {[ONE]: START + HOUR})
   await sync('laptop', 1, {[ONE]: START + HOUR})
@@ -158,6 +168,11 @@ it('takes a hundred, and stops taking more once the table is full', async () => 
   const hundred = (from: number) => Object.fromEntries(Array.from({length: 100}, (_, n) => [id(from + n), START + 1000 * HOUR]))
   for (let person = 0; person < 10; person++) expect(await sync(`phone${person}`, 1, hundred(1000 * person), id(900_000 + person))).toBe(204)
   expect(await sync('one more', 1, {}, id(999_999))).toBe(409)
+  const [first, second] = Object.keys(hundred(0))
+  expect(await sync('phone0', 2, {[first]: START + HOUR, [second]: START + 1000 * HOUR}, id(900_000))).toBe(409)
+  expect(rows().filter(([, device]) => device === 'phone0'), 'what’s moved or removed must not ring as before')
+    .toEqual([[first, 'phone0', START + HOUR], [second, 'phone0', START + 1000 * HOUR]])
+  expect(await sync('one more', 1, {}, id(999_999))).toBe(204)
 })
 
 it('refuses other sites, and what isn’t a list of reminders', async () => {

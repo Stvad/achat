@@ -284,6 +284,9 @@ export interface ChatApi {
     /** Tells copies of the list apart that are kept elsewhere: which list, the same on all devices, and a
      *  number that goes up with every change. Null while there's no list. */
     version(): {id: string; revision: number} | null
+    /** Makes sure that there is a list, so that the person's other devices can already know which one
+     *  it is when the first reminder is set. */
+    prepare(): Promise<void>
     canRemind(message: Message): boolean
     /** Replaces the one this message has. Like the next two, rejects when it couldn't be saved. */
     set(message: Message, at: number): Promise<void>

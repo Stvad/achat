@@ -27,8 +27,10 @@ A change needs a connection. The list has a revision number, so a device can tel
 
 A device tells the Worker the whole list again at every start and after every change: random ids and times. So nothing depends on one call arriving. What the Worker stores, and when it's gone:
 
-- **Each device's push address**, under a random id that stands for the list. It stays even with no reminder waiting, because a reminder set on the laptop should also ring on a phone that nobody has opened since. It goes when notifications are turned off there, when that device signs out or finds that it was signed out, and when the push service says that the subscription is dead.
+- **Each device's push address**, under a random id that stands for the list. It stays even with no reminder waiting, because a reminder set on the laptop should also ring on a phone that nobody has opened since. For the same reason, a device with notifications on makes an empty list if there's none, so the Worker has the addresses even of people who never use reminders. An address goes when notifications are turned off there, when that device signs out or finds that it was signed out, and when the push service says that the subscription is dead.
 - **The time of each reminder**, until it's sent or removed.
+
+Two devices' lists can arrive at once or in the wrong order, so the Worker takes a list over in one transaction, and only if no device of that list has sent a newer revision.
 
 It never hears of the room, the sender or the message. The service worker finds the room's name on the device. If the phone hasn't heard of the reminder yet, the notification says only that there is one.
 
@@ -41,7 +43,7 @@ It never hears of the room, the sender or the message. The service worker finds 
 
 - **A migration**, `0005_reminders.sql`. It only adds tables, so the version before it isn't affected.
 - **A third cron trigger**, every minute, out of five that the free plan allows for an account.
-- **Free**, by Cloudflare's published limits (looked up 2026-12-26): 1,440 runs a day where 100,000 requests are allowed, and a few rows read each time of 5 million a day. Anyone who finds the address could store rows of their own, so there's a limit of a thousand for everybody together. Filling it, or asking thousands of times a day, would stop new reminders from ringing. achat would still show them.
+- **Free**, by Cloudflare's published limits (looked up 2026-12-26): 1,440 runs a day where 100,000 requests are allowed, and a few rows read each time of 5 million a day. Anyone who finds the address could store rows of their own, so there's a limit of a thousand for everybody together. Filling it, or asking thousands of times a day, would stop new reminders from ringing. achat would still show them, and removing one still works.
 - **How exact:** at the next full minute, plus whatever the push service takes. If that has trouble, again every minute for a day.
 
 ## To check on real phones

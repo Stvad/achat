@@ -47,6 +47,17 @@ it('keeps one reminder for each message, soonest first', async () => {
   expect(reminders.list()!.map(({eventId}) => eventId)).toEqual(['$b'])
 })
 
+it('makes an empty list once, for other devices to know of', async () => {
+  const {reminders, setSealedData} = setUp()
+  await reminders.prepare()
+  const {id} = reminders.version()!
+  expect([reminders.version(), reminders.list()]).toEqual([{id, revision: 1}, []])
+  await reminders.set(message(), 1)
+  await reminders.prepare()
+  expect(setSealedData).toHaveBeenCalledTimes(2)
+  expect([reminders.version(), reminders.list()!.length]).toEqual([{id, revision: 2}, 1])
+})
+
 it('keeps what the message said, with its warning, so that nobody has to be asked for it later', async () => {
   const {reminders} = setUp()
   const trustIssue = {text: 'Not encrypted', level: 'warning'}
