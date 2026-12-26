@@ -7,7 +7,7 @@ import {afterEach, beforeEach, describe, expect, it} from 'vitest'
 import {RESULT} from '../worker/claude/results'
 import {decide, readApprovals} from './deploy.mjs'
 
-const SETTINGS = '{"name": "achat"}'
+const OWN = {'wrangler.jsonc': '{"name": "achat"}\n', 'deploy/upload.mjs': 'upload()\n'}
 let folder
 const git = (...args) => execFileSync('git', ['-C', folder, '-c', 'user.name=x', '-c', 'user.email=x@x', '-c', 'commit.gpgsign=false', ...args], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']}).trim()
 const write = (path, text) => {
@@ -33,13 +33,13 @@ let live
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), 'achat-deploy-'))
   git('init', '-qb', 'main')
-  write('wrangler.jsonc', SETTINGS)
+  for (const [path, text] of Object.entries(OWN)) write(path, text)
   live = commit('a.txt', 'one\ntwo\nthree\n', 'live')
 })
 afterEach(() => rmSync(folder, {recursive: true, force: true}))
 
 const result = (sha, outcome = 'passed', base = live) => ({body: 'Ready', [RESULT]: {run: 'x', pull: 1, sha, base, outcome}})
-const now = (approved, over = {}) => decide({folder, branch: 'main', live, approved, settings: SETTINGS, ...over})
+const now = (approved, over = {}) => decide({folder, branch: 'main', live, approved, own: OWN, ...over})
 const tip = () => git('rev-parse', 'main')
 
 describe('putting changes live', () => {
@@ -132,11 +132,18 @@ describe('putting changes live', () => {
 
   it.each([
     ['the database', 'worker/migrations/0009.sql', 'database'],
-    ['the settings', 'wrangler.jsonc', 'wrangler.jsonc'],
+    ['the settings', 'wrangler.jsonc', '(wrangler.jsonc)'],
+    ['how it’s uploaded', 'deploy/upload.mjs', '(deploy/upload.mjs)'],
   ])('leaves a change of %s to the owner', (_, path, words) => {
     const sha = branch(path, 'x')
     merge(sha)
     expect(now([result(sha)]).say).toContain(words)
+  })
+
+  it('stops when achat no longer has a file that deploying here uses', () => {
+    git('rm', '-q', 'deploy/upload.mjs')
+    git('commit', '-qm', 'gone')
+    expect(now([]).say).toContain('(deploy/upload.mjs)')
   })
 
   it.each([['unknown', null], ['not from the main branch', 'f'.repeat(40)]])('gives up when what’s live is %s', (_, version) => {

@@ -89,7 +89,7 @@ It prints two commands that pass everything to `achat-deploy`. The third token g
 pnpm exec wrangler secret put DEPLOY_TOKEN
 ```
 
-The job stops and says so in the chat if a change touches the database or `wrangler.jsonc`. Then deploy by hand, and copy a changed `wrangler.jsonc` to `achat-deploy`.
+The job stops and says so in the chat if a change touches the database, `wrangler.jsonc` or `deploy/`. Then deploy by hand, and copy what changed in the last two to `achat-deploy`.
 
 If putting something live fails, take your ✅ away and put it on again. Not GitHub's "Re-run": that could bring back an older version, so the job refuses it. For something you merged on GitHub, a ✅ on Claude's result puts it live too.
 

@@ -40,7 +40,7 @@ A company's service was the other option. The accurate ones cost $0.20 to $0.27 
 
 ## The model's files
 
-They aren't in git or in the build. `pnpm speech:fetch` puts them in `.local/speech/`, checked against the hashes in the manifest. The dev server serves them from there, and `pnpm deploy` uploads them beside the app. The browser checks the hashes again. They come from our own address, so the Content-Security-Policy didn't change.
+They aren't in git or in the build. `pnpm speech:fetch` puts them in `.local/speech/`, checked against the hashes in the manifest. The dev server serves them from there, and every deploy uploads them beside the app (`scripts/release.mjs` names them, `deploy/upload.mjs` adds them). The browser checks the hashes again. They come from our own address, so the Content-Security-Policy didn't change.
 
 Only the smaller of the package's two versions is hosted. Graphics chips without 16-bit numbers need the other one, and get no button.
 

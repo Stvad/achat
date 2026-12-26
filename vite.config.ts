@@ -16,7 +16,7 @@ const version = (options = '') => {
   }
 }
 
-/** A deploy puts these files beside the app (scripts/deploy.mjs). They're too large for every build. */
+/** A deploy puts these files beside the app (deploy/upload.mjs). They're too large for every build. */
 const speechModel: Plugin = {
   name: 'speech-model',
   configureServer: server => {

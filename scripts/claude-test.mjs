@@ -5,12 +5,13 @@
 import assert from 'node:assert/strict'
 import {execFile, execFileSync} from 'node:child_process'
 import {createHmac} from 'node:crypto'
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {promisify} from 'node:util'
 import {createVapidKey} from '../worker/webpush.ts'
+import {COPIED} from '../deploy/deploy.mjs'
 import {client, connect, signIn} from './claude-setup.mjs'
 import {freePort, startHomeserver} from './homeserver.mjs'
 import {startWorker, until} from './local-worker.mjs'
@@ -41,13 +42,14 @@ const createHistory = () => {
   cleanups.push(() => rmSync(folder, {recursive: true, force: true}))
   const git = (...args) => execFileSync('git', ['-C', folder, '-c', 'user.name=x', '-c', 'user.email=x@x', '-c', 'commit.gpgsign=false', ...args], {encoding: 'utf8'}).trim()
   const commit = file => {
-    writeFileSync(join(folder, file), file === 'wrangler.jsonc' ? readFileSync(file) : file)
+    writeFileSync(join(folder, file), file)
     git('add', '-A')
     git('commit', '-qm', file)
     return git('rev-parse', 'HEAD')
   }
   git('init', '-qb', 'main')
-  const live = commit('wrangler.jsonc')
+  for (const file of ['wrangler.jsonc', ...COPIED.map(name => `deploy/${name}`)]) cpSync(file, join(folder, file))
+  const live = commit('app')
   git('checkout', '-qb', 'change')
   const change = commit('weekday')
   git('checkout', '-q', 'main')
@@ -173,9 +175,13 @@ const run = async () => {
   let live = history.live
   const site = await serve(() => [200, Buffer.from(live)])
   const output = join(history.folder, '.git/output')
+  const own = mkdtempSync(join(tmpdir(), 'achat-deploy-'))
+  cleanups.push(() => rmSync(own, {recursive: true, force: true}))
+  cpSync('deploy', own, {recursive: true})
+  cpSync('wrangler.jsonc', join(own, 'wrangler.jsonc'))
   const job = async (approval, ...args) => {
     writeFileSync(output, '')
-    await promisify(execFile)('node', ['deploy/deploy.mjs', ...args], {env: {...process.env, APPROVAL: approval, THREAD: asked, MATRIX_TOKEN: token, HOMESERVER: homeserver.url,
+    await promisify(execFile)('node', ['deploy.mjs', ...args], {cwd: own, env: {...process.env, APPROVAL: approval, THREAD: asked, MATRIX_TOKEN: token, HOMESERVER: homeserver.url,
       ROOM: room, CLAUDE: claude, ADMINS: '@owner:localhost', APP: site, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: 'Stvad/achat-deploy', GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1'}})
     return readFileSync(output, 'utf8')
   }
@@ -183,10 +189,10 @@ const run = async () => {
   await until('the deploy job to be started', () => github.deploys.length)
   const merged = history.tip()
   assert.equal(await decide(github.deploys[0]), `thread=${asked}\nsha=${merged}\n`)
-  await job(github.deploys[0].inputs.approval, 'report', '')
+  await job(github.deploys[0].inputs.approval, 'report', 'failure')
   await hears('Putting it live didn’t work', asked)
   live = merged
-  await job(github.deploys[0].inputs.approval, 'report', merged)
+  await job(github.deploys[0].inputs.approval, 'report', 'success')
   await hears('It’s live.', asked)
   step('the deploy job finds the owner’s ✅ and the merge by itself, and says when it’s live')
 

@@ -20,7 +20,9 @@ A second private repository, `achat-deploy`, which the sessions have no access t
 3. **If there's more**, such as something merged by hand, it lists that in the chat and waits for a ✅ on the list.
 4. **It tests and builds** on a machine without the Cloudflare key, and uploads from another one that runs none of achat's code.
 
-It leaves two things to a deploy by hand: changes to the database (`worker/migrations`) and to `wrangler.jsonc`, which says how achat runs on Cloudflare.
+Deploying by hand is the same two steps, `pnpm release` and `deploy/upload.mjs`, so that nothing can be forgotten in one of them. A test fails if they differ. The speech model (405 MB) doesn't pass between the machines, because GitHub's free plan has 500 MB for all stored files. The build only lists its files with their hashes, and the uploading machine gets them from the live app, or from where they come from.
+
+It leaves these to a deploy by hand: changes to the database (`worker/migrations`), to `wrangler.jsonc`, which says how achat runs on Cloudflare, and to `deploy/` itself, of which `achat-deploy` has only a copy.
 
 ## What remains
 

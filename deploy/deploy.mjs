@@ -2,7 +2,7 @@
 // Decides whether what's on achat's main branch may go live, and tells the group chat what happened.
 // Whoever starts this only says where to answer: the approvals are read from the chat, the changes from git.
 //   node deploy.mjs decide <clone of achat>   sets the output `sha` if it may, and `thread`
-//   node deploy.mjs report <sha>              says whether <sha> is live now
+//   node deploy.mjs report <success or not>   says how it went
 import {execFileSync} from 'node:child_process'
 import {appendFileSync, readFileSync} from 'node:fs'
 
@@ -73,15 +73,22 @@ const question = (changes, from, to) => [
   'To go ahead with all of it, an admin puts a ✅ on this message.',
 ].join('\n')
 
+/** This repository's files, by where achat has the originals. A step added there and not here would
+ *  be missing from every deploy. */
+export const COPIED = ['.github/workflows/deploy.yml', 'deploy.mjs', 'upload.mjs', 'package.json', 'package-lock.json']
+const readOwn = () => Object.fromEntries([['wrangler.jsonc', 'wrangler.jsonc'], ...COPIED.map(name => [`deploy/${name}`, name])]
+  .map(([original, copy]) => [original, readFileSync(copy, 'utf8')]))
+
 /** What to do about putting `branch` live: `{sha}`, `{say}`, `{ask}`, or `{live}` when it is already. */
-export const decide = ({folder, branch, live, approved, settings}) => {
+export const decide = ({folder, branch, live, approved, own}) => {
   const git = (...args) => execFileSync('git', ['-C', folder, ...args], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']}).trimEnd()
   const to = git('rev-parse', branch)
   if (live === to) return {live}
   // The branch's own line: each commit is a merged change, or something put there directly.
   if (!git('rev-list', '--first-parent', to).split('\n').includes(live)) return {say: 'I can’t put it live: I can’t tell what’s live now, or it isn’t from the main branch. Please deploy by hand once.'}
   if (git('diff', '--name-only', live, to, '--', 'worker/migrations')) return {say: 'I can’t put it live: it changes the database. Please deploy by hand.'}
-  if (git('show', `${to}:wrangler.jsonc`).trim() !== settings.trim()) return {say: 'I can’t put it live: it changes how achat runs on Cloudflare (wrangler.jsonc). Please deploy by hand, and copy that file to achat-deploy.'}
+  const outdated = Object.entries(own).filter(([path, text]) => git('ls-tree', '--name-only', to, '--', path) === '' || git('show', `${to}:${path}`) !== text.trimEnd())
+  if (outdated.length) return {say: `I can’t put it live: it changes how deploying works (${outdated.map(([path]) => path).join(', ')}). Please copy that to achat-deploy, then deploy by hand.`}
 
   /** What each approved commit was compared with when it was described. */
   const bases = new Map(approved.map(message => fields(message[RESULT])).filter(({outcome}) => outcome === 'passed').map(({sha, base}) => [sha, base]))
@@ -119,21 +126,17 @@ const main = async ([command, argument]) => {
   const {env} = process
   const matrix = connect(env)
 
-  if (command === 'report') {
-    const deadline = Date.now() + 60_000 // a deploy takes a moment to reach everywhere
-    let live = null
-    while (argument && (live = await liveVersion(env.APP).catch(() => null)) !== argument && Date.now() < deadline) await wait(5)
-    if (argument && live === argument) return matrix.say(`live-${env.GITHUB_RUN_ID}`, LIVE, env.THREAD)
-    return matrix.say(`failed-${env.GITHUB_RUN_ID}`, 'Putting it live didn’t work. To try again, take your ✅ away and put it on again. '
+  if (command === 'report') return argument === 'success' ? matrix.say(`live-${env.GITHUB_RUN_ID}`, LIVE, env.THREAD)
+    : matrix.say(`failed-${env.GITHUB_RUN_ID}`, 'Putting it live didn’t work, or not completely. To try again, take your ✅ away and put it on again. '
       + `The owner can see what went wrong: https://github.com/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`, env.THREAD)
-  }
+
   const events = await matrix.history()
   const find = id => events.find(event => event.event_id === id)
   const {rel_type: relation, event_id: root} = relationOf(find(relationOf(find(env.APPROVAL)).event_id))
   const thread = relation === 'm.thread' && /^\$[\w+/=.:-]+$/.test(root) ? root : ''
   appendFileSync(env.GITHUB_OUTPUT, `thread=${thread}\n`)
 
-  const decision = decide({folder: argument, branch: 'HEAD', live: await liveVersion(env.APP), approved: readApprovals(events, env), settings: readFileSync('wrangler.jsonc', 'utf8')})
+  const decision = decide({folder: argument, branch: 'HEAD', live: await liveVersion(env.APP), approved: readApprovals(events, env), own: readOwn()})
   console.log(decision)
   if (decision.sha) appendFileSync(env.GITHUB_OUTPUT, `sha=${decision.sha}\n`)
   if (decision.live) await matrix.say(`live-${env.GITHUB_RUN_ID}`, LIVE, thread)

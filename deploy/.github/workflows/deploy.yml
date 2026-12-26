@@ -72,19 +72,20 @@ jobs:
           node-version: 26
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - run: pnpm install --frozen-lockfile
-      - run: pnpm engine:fetch
+      - run: pnpm exec playwright install --with-deps chromium webkit
+      # Everything a release needs is in there. A step added here would be missing when deploying by hand.
+      - run: pnpm release
         env:
           GH_TOKEN: ${{ secrets.ACHAT_TOKEN }}
-      - run: pnpm exec playwright install --with-deps chromium webkit
-      - run: pnpm check # also leaves a fresh build in dist/
-      - run: pnpm exec wrangler deploy --dry-run --outdir out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: achat
           path: |
             dist/
             out/index.js
+            out/downloads.json
           if-no-files-found: error
+          retention-days: 1 # the free plan has 500 MB for everything
 
   upload:
     needs: [decide, build]
@@ -112,7 +113,7 @@ jobs:
           mkdir site
           cp own/wrangler.jsonc site/
           cp -R built/dist built/out site/
-          cd site && ../own/node_modules/.bin/wrangler deploy out/index.js --no-bundle --config wrangler.jsonc
+          cd site && node ../own/upload.mjs ../own/node_modules/.bin/wrangler "$APP"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -131,9 +132,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
-      - run: node deploy.mjs report "$SHA"
+      - run: node deploy.mjs report ${{ needs.upload.result }}
         env:
-          SHA: ${{ needs.decide.outputs.sha }}
           THREAD: ${{ needs.decide.outputs.thread }}
           MATRIX_TOKEN: ${{ secrets.MATRIX_TOKEN }}
           HOMESERVER: ${{ vars.HOMESERVER }}
