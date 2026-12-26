@@ -1,7 +1,9 @@
 import type {Attachment, Attachments} from './attachments'
+import type {Drafts} from './drafts'
 import type {Places} from './places'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
+export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
 
 /**
@@ -258,6 +260,8 @@ export interface ChatApi {
     sharing(): Sharing
     share(change: Partial<Sharing>): Promise<void>
   }
+  /** src/chat/drafts.ts */
+  drafts: Drafts
   /** src/chat/replies.ts */
   replies: {
     canReply(message: Message): boolean
