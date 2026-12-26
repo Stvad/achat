@@ -99,6 +99,8 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     if (of(roomId).items.some(item => item.id === id)) await drafts.files.keep(FILES, roomId, id, {name, type, lastModified, bytes} satisfies KeptAs)
   }
 
+  /** Added by this page. A slow look at what's on the device can find them there too. */
+  const own = new Set<number>()
   // Read now, because adding a file saves a new one.
   const [captions, mentions] = [drafts.saved(CAPTION), drafts.saved(MENTIONS)]
   drafts.files.all(FILES).catch(error => {
@@ -106,7 +108,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     return []
   }).then(kept => {
     new Set(kept.map(({place}) => place)).forEach(roomId => stage(roomId, kept.flatMap(({place, id, pieces: [piece]}) => {
-      const file = place === roomId && toFile(piece)
+      const file = place === roomId && !own.has(id) && toFile(piece)
       return file ? [{id, file}] : []
     }), 'first'))
     captions.forEach((body, roomId) => typeof body === 'string' && addCaption(roomId, {body, mentions: toMentions(mentions.get(roomId))}))
@@ -121,6 +123,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     of,
     add: async (roomId, files, caption) => {
       const added = files.map(file => ({id: drafts.files.newId(), file}))
+      added.forEach(({id}) => own.add(id))
       stage(roomId, added, 'last')
       if (caption?.body) addCaption(roomId, caption)
       await Promise.all(added.map(one => keep(roomId, one).catch(error => console.warn('A file couldn’t be kept', error))))

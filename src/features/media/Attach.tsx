@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
-import {useAnswering, useChat, useComposers} from '@/app/context'
+import {useAnswering, useChat} from '@/app/context'
 import {formatSize} from '../format'
-import {addHere} from './addHere'
+import {addHere, takeBack} from './addHere'
 import {stagingOf, type Staged} from './staging'
 
 const Preview = ({staged: {file, url}}: {staged: Staged}) => {
@@ -41,7 +41,7 @@ const CONVERSATIONS = '.conversation, .thread'
 export const Attach = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const staging = stagingOf(chat)
-  const {items, caption, mentions, sending, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
+  const {items, caption, sending, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
   /** Where to say so, while files are held over it. */
   const [dropping, setDropping] = useState<DOMRect | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -61,12 +61,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
     }
   }, [open, sending])
 
-  const composers = useComposers()
-  useEffect(() => {
-    if (open || !caption) return
-    composers.restore(roomId, {body: caption, mentions}, null)
-    staging.setCaption(roomId, '')
-  }, [composers, staging, roomId, open, caption, mentions])
+  useEffect(() => takeBack(chat, roomId), [chat, roomId, open, caption])
 
   useEffect(() => {
     /** A thread can be open beside its room. What happens outside both is meant for the thread, which was opened last. */

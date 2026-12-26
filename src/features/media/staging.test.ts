@@ -196,3 +196,26 @@ it('doesn’t lose a caption whose file couldn’t be kept', async () => {
   staging.setCaption('!a', '')
   expect(device.isEmpty()).toBe(true)
 })
+
+it.each(['waits', 'was sent'])('doesn’t take a file for a leftover that was added while it still looked for some and %s', async how => {
+  const device = createDevice()
+  const drafts = device.reopen()
+  let look = () => {}
+  const looked = new Promise<void>(resolve => (look = resolve))
+  const all: typeof drafts.files.all = async part => {
+    await looked
+    return drafts.files.all(part)
+  }
+  const {staging, sent, names} = setUp(undefined, {...device, reopen: () => ({...drafts, files: {...drafts.files, all}})})
+  await staging.add('!a', [file('photo')])
+  const found = await drafts.files.all('files')
+  if (how === 'was sent') {
+    await staging.send('!a')
+    drafts.files.all = async () => found // read just before it went
+  }
+  look()
+  await new Promise(resolve => setTimeout(resolve))
+  expect(names()).toEqual(how === 'waits' ? ['photo'] : [])
+  await staging.send('!a')
+  expect(sent.map(([name]) => name)).toEqual(['photo'])
+})
