@@ -1,5 +1,7 @@
 .new-group { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .new-group > .people { flex: 1; }
+.who { padding: 0 1rem; font-size: 1rem; font-weight: 600; }
+.new-group .who + .search { margin-top: .5rem; }
 .picked { display: flex; flex-wrap: wrap; gap: .4rem; padding: 0 1rem; }
 .picked .chip { max-width: 100%; min-height: 36px; overflow: hidden; text-overflow: ellipsis; }
 .finish { position: sticky; bottom: 0; display: grid; gap: .75rem; padding: .9rem 1rem calc(.9rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bg); }

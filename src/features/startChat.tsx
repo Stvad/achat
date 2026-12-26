@@ -74,12 +74,13 @@ const NewGroup = () => {
           ))}
         </div>
       )}
+      <h3 className="who">Who should be in it?</h3>
       <PersonSearch exclude={people.map(({id}) => id)} onPick={person => setPeople([...people, person])} />
       <div className="finish">
         <label className="switch"><input type="checkbox" checked={encrypted} onChange={e => keep({...group, encrypted: e.target.checked})} />
           <span>Encrypted{!encrypted && <small className="error"> The servers can read what’s written here.</small>}</span></label>
         <Problem text={error} />
-        <button className="primary" disabled={busy || !name.trim()}>{busy ? 'Creating…' : 'Create group'}</button>
+        <button className="primary" disabled={busy || !name.trim()}>{busy ? 'Creating…' : people.length ? `Create group with ${people.length === 1 ? people[0].name : `${people.length} people`}` : 'Create group'}</button>
       </div>
     </form>
   )

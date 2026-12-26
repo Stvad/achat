@@ -27,14 +27,16 @@ interface PersonSearchProps {
   children?: ReactNode
 }
 
-/** Finds people by name or Matrix id: those you already talk to at once, others from the server. */
+/** Finds people by name or Matrix id: those you share conversations with at once, others from the server. */
 export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonSearchProps) => {
   const chat = useChat()
   const [text, setText] = useState('')
   const [answer, setAnswer] = useState<{for: string; people: readonly Person[]; failed?: boolean}>({for: '', people: []})
   const [chatted, setChatted] = useState<readonly Person[]>([])
+  const [met, setMet] = useState<readonly Person[]>([])
   useEffect(() => {
     chat.people.known().then(setChatted, e => console.warn('The people you have chats with aren’t known', e))
+    chat.people.met().then(setMet, e => console.warn('The people in your groups aren’t known', e))
   }, [chat])
   const wanted = text.trim()
   const address = chat.joining.addressIn(wanted)
@@ -55,13 +57,14 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
     }
   }, [chat, asks, personId, wanted])
   const matches = ({name, id}: Person) => `${name} ${id}`.toLowerCase().includes((personId ?? wanted).toLowerCase())
-  const known = chatted.filter(matches)
+  // After the others, because it takes longer to know them, and nothing should move under a finger.
+  const known = [...chatted, ...met.filter(({id}) => !chatted.some(person => person.id === id))].filter(matches)
   const others = asks && answer.for === wanted ? answer.people.filter(({id}) => !known.some(person => person.id === id)) : []
   const offered = [...known, ...others].filter(({id}) => !exclude.includes(id))
   return (
     <>
       {/* Enter would send the form this may be in, before anyone is chosen. */}
-      <input className="search" type="search" placeholder="Name, @id:server or link" aria-label="Find a person" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+      <input className="search" type="search" placeholder="Search by name, @id or link" aria-label="Find a person" autoCapitalize="off" autoCorrect="off" spellCheck={false}
         value={text} onChange={e => setText(e.target.value)} onKeyDown={e => e.key === 'Enter' && e.preventDefault()} />
       {!wanted && children}
       <ul className="people">
