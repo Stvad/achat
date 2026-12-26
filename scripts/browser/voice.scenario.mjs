@@ -1,6 +1,6 @@
 // Listening to voice messages: speed, seeking, going on to the next one and leaving the room.
 import assert from 'node:assert/strict'
-import {openRoom, sendVoice, until} from './fixture.mjs'
+import {openRoom, sendVoice, signOut, until} from './fixture.mjs'
 
 /** Keeps hold of the one audio element, which is never in the page. */
 export const prepare = context => context.addInitScript(() => {
@@ -134,9 +134,7 @@ export const run = async ({browserName, page, context, app, alice, bob, roomId, 
   await second.getByRole('button', {name: 'Play'}).click()
   await second.getByRole('button', {name: 'Pause'}).waitFor()
   await page.getByRole('link', {name: 'Back to rooms'}).click()
-  page.once('dialog', dialog => dialog.accept())
-  await page.getByRole('button', {name: 'Sign out'}).click()
-  await page.getByLabel('Server').waitFor()
+  await signOut(page)
   assert.equal(await audio('audio.paused'), true)
   step('the lock screen names the sender, and signing out ends the sound')
 }

@@ -1,5 +1,5 @@
 // For the recovery scenarios: people who only ever used achat, each on a device of their own.
-import {PASSWORD, PATIENCE, post} from './fixture.mjs'
+import {openSettings, PASSWORD, PATIENCE, post} from './fixture.mjs'
 
 export const register = async (homeserver, user) => {
   const {user_id: id} = await (await post(`${homeserver}/_matrix/client/v3/register`, null, {username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}})).json()
@@ -56,7 +56,18 @@ export const unlockWith = async (page, key) => {
   await page.getByLabel('Recovery key or passphrase').fill(key)
   await page.getByRole('button', {name: 'Unlock'}).click()
 }
-export const isUnlocked = page => page.getByText('Recovery is on.').waitFor()
+/** Settings says so, and leads to the screen for the key. */
+export const openRecovery = async (page, says) => {
+  const settings = await openSettings(page)
+  const section = settings.getByRole('region', {name: 'Recovery'})
+  if (says) await section.getByText(says).waitFor()
+  await section.getByRole('link').click()
+}
+export const isUnlocked = async page => {
+  const settings = await openSettings(page)
+  await settings.getByText('Recovery is on.').waitFor()
+  await settings.getByRole('link', {name: 'Back to rooms'}).click()
+}
 
 /** The public keys and the backup that the server has for someone. */
 export const keysOnServer = async (homeserver, id, token) => {

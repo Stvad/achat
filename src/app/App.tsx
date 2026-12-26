@@ -10,20 +10,20 @@ import {features} from '@/features'
 import {forgetNotifications} from '@/features/messagePush'
 import {forgetShared} from '@/features/shareTarget/shared'
 import {forgetTranscriptions} from '@/features/transcription/useTranscription'
+import {startBackground} from './background'
 import {Boundary, Contributions} from './Boundary'
 import {AppProvider, useChatData} from './context'
-import {noticesFacet, sidePanelItemsFacet} from './extensionPoints'
+import {backgroundFacet, noticesFacet} from './extensionPoints'
 import {OldVersionBanner} from './OldVersionBanner'
 import {RecoveryBanner} from './RecoveryBanner'
 import {forgetPutOff} from './recovery/later'
 import {RecoveryScreen} from './recovery/RecoveryScreen'
-import {RecoverySetting} from './recovery/RecoverySetting'
 import {RoomList} from './RoomList'
 import {RoomView} from './RoomView'
-import {RECOVERY, useRoute} from './route'
+import {RECOVERY, roomListHref, SETTINGS, useRoute} from './route'
 import {ScreenView} from './ScreenView'
+import {Settings, SettingsLink} from './Settings'
 import {SignIn, type PasswordSignIn} from './SignIn'
-import {SourceLink} from './SourceLink'
 import {useUpdateReady} from './updates'
 
 const Rooms = ({selected}: {selected: string | null}) =>
@@ -34,8 +34,14 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const updateReady = useUpdateReady()
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
   const me = useMemo(() => ({engine, session}), [engine, session])
-  useEffect(() => () => chat.dispose(), [chat])
   const runtime = useMemo(() => resolveAppRuntimeSync(features, {overrides: new Map()}), [])
+  useEffect(() => {
+    const endBackground = startBackground(runtime.read(backgroundFacet), chat)
+    return () => {
+      endBackground()
+      chat.dispose()
+    }
+  }, [runtime, chat])
   const askToSignOut = async () => {
     const warning = await losesKeys(engine, session.user_id) ? ' Some keys may exist only here. Without them you can never read those messages again.' : ''
     if (confirm(`Sign out and delete this device’s messages and keys?${warning}`)) onSignOut()
@@ -44,21 +50,19 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
     <AppProvider chat={chat} runtime={runtime}>
       <div className="shell" data-view={selected ? 'room' : 'list'}>
         <nav>
-          <header className="bar"><h1>achat</h1>
-            <button className="chip" onClick={() => void askToSignOut()}>Sign out</button>
-          </header>
-          {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
-          {screen !== RECOVERY && <RecoveryBanner me={me} />}
-          <OldVersionBanner engine={engine} userId={session.user_id} />
-          <Contributions items={runtime.read(noticesFacet)} props={{}} />
-          <Rooms selected={selected} />
-          <RecoverySetting me={me} />
-          <Contributions items={runtime.read(sidePanelItemsFacet)} props={{}} />
-          <small className="quiet pad">{session.user_id} · {__APP_VERSION__} · <SourceLink /></small>
-          {screen === RECOVERY ? <RecoveryScreen me={me} />
+          <div className="under-screen" inert={!!screen}>
+            <header className="bar"><h1>achat</h1><SettingsLink /></header>
+            {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
+            <RecoveryBanner me={me} />
+            <OldVersionBanner engine={engine} userId={session.user_id} />
+            <Contributions items={runtime.read(noticesFacet)} props={{}} />
+            <Rooms selected={selected} />
+          </div>
+          {screen === SETTINGS ? <Settings me={me} onSignOut={() => void askToSignOut()} />
+            : screen === RECOVERY ? <RecoveryScreen me={me} />
             : screen && <ScreenView key={screen} screen={screen} argument={argument} />}
         </nav>
-        <main>{selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href="#/">All rooms</a></p>}><RoomView roomId={selected} panel={panel} argument={argument} /></Boundary> : <p className="quiet pad">Pick a room.</p>}</main>
+        <main>{selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomView roomId={selected} panel={panel} argument={argument} /></Boundary> : <p className="quiet pad">Pick a room.</p>}</main>
       </div>
     </AppProvider>
   )
@@ -172,6 +176,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       // While the question was open, another tab may have taken over, and may have another login by now.
       if (!(await isMine())) return
       setPhase({kind: 'erasing'})
+      location.replace(roomListHref) // or the next one to sign in would start where this one was
       await erase(engine, outsideEngine)
       if (!(await isMine())) return // and must not lose its place to this one
     } catch (e) {

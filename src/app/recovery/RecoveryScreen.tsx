@@ -1,6 +1,8 @@
 import {useState} from 'react'
 import {createRecoveryKey, replaceRecoveryKey, type Me} from '@/engine/recovery'
 import {Boundary} from '../Boundary'
+import {roomListHref} from '../route'
+import {ScreenFrame} from '../ScreenView'
 import './recovery.css'
 import {SaveKey} from './SaveKey'
 import {StartOver} from './StartOver'
@@ -24,7 +26,7 @@ const Steps = ({me}: {me: Me}) => {
 
   if (doing === 'starting-over') return <StartOver me={me} onKey={show} onBack={() => setDoing(null)} />
   if (doing === 'done')
-    return <div className="recovery"><h3>You’re all set</h3><p>With this key you can read your messages on any new device.</p><a className="primary" href="#/">Done</a></div>
+    return <div className="recovery"><h3>You’re all set</h3><p>With this key you can read your messages on any new device.</p><a className="primary" href={roomListHref}>Done</a></div>
   if (doing) return <SaveKey me={me} recoveryKey={doing.key} onSaved={() => setDoing('done')} />
   switch (state) {
     case null:
@@ -83,11 +85,7 @@ const Steps = ({me}: {me: Me}) => {
 
 /** Not in `screensFacet`: no feature may see a recovery key. */
 export const RecoveryScreen = ({me}: {me: Me}) => (
-  <section className="panel screen" aria-label="Recovery">
-    <header className="bar">
-      <a href="#/" className="icon-button back" aria-label="Back to rooms">‹</a>
-      <h2>Recovery</h2>
-    </header>
+  <ScreenFrame title="Recovery">
     <Boundary fallback={<p className="error pad">This didn’t work. Go back and try again.</p>}><Steps me={me} /></Boundary>
-  </section>
+  </ScreenFrame>
 )

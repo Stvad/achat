@@ -1,5 +1,6 @@
 import type {Me} from '@/engine/recovery'
 import {recoveryHref} from '../route'
+import {SettingsSection} from '../SettingsSection'
 import {useRecovery, type RecoveryState} from './useRecovery'
 
 const SAYS: Record<RecoveryState, [text: string, action: string]> = {
@@ -16,5 +17,10 @@ export const RecoverySetting = ({me}: {me: Me}) => {
   const state = useRecovery(me)
   if (!state) return null
   const [text, action] = SAYS[state]
-  return <div className="setting"><span>{text}</span><a className="chip" href={recoveryHref}>{action}</a></div>
+  return (
+    <SettingsSection title="Recovery">
+      <p>{text}</p>
+      <a className="secondary" href={recoveryHref}>{action}</a>
+    </SettingsSection>
+  )
 }

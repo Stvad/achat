@@ -1,7 +1,7 @@
 // A set-up that stopped in the middle must not be a dead end.
 import assert from 'node:assert/strict'
 import {device, PASSWORD} from './fixture.mjs'
-import {confirmSaved, isUnlocked, isUpload, keysOnServer, makeKey, newDevice, openSetUp, register, shownKey, unlockWith} from './newcomer.mjs'
+import {confirmSaved, isUnlocked, isUpload, keysOnServer, makeKey, newDevice, openSetUp, register, openRecovery, shownKey, unlockWith} from './newcomer.mjs'
 
 const givePassword = async page => {
   await page.getByLabel('Your account’s password').fill(PASSWORD)
@@ -38,7 +38,7 @@ export const run = async world => {
   await other.getCrypto().disableKeyStorage()
   other.stopClient()
   await first.page.getByRole('link', {name: 'Done'}).click()
-  await first.page.getByRole('link', {name: 'Manage'}).click()
+  await openRecovery(first.page)
   await first.page.getByRole('button', {name: 'Make a new recovery key'}).click()
   await first.page.getByText('open it again').waitFor()
   await first.page.reload()
@@ -112,7 +112,7 @@ export const run = async world => {
     // Both are told so, and one of them starts over.
     const {page: last} = pair[0]
     await last.getByRole('link', {name: 'Back to rooms'}).click()
-    await last.getByRole('link', {name: /Lost it|What to do|Set up|Fix/}).click()
+    await openRecovery(last)
     await startOver(last)
     await confirmSaved(last, await shownKey(last))
   }

@@ -51,6 +51,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     mergedBefore: false,
     /** Newer pull requests of strangers, from the same branch. */
     strangers: [] as object[],
+    /** Other pull requests, all like `pull`. */
+    others: [] as {number?: number}[],
     /** How often the app asked for a token. */
     tokens: 0,
     /** What's live: a commit, and all those it contains. */
@@ -112,7 +114,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     const {pull} = world
     if (world.githubError) return json({}, world.githubError)
     if (/^issues\/\d+\/events\?/.test(path)) return json([...Array.from({length: world.otherEvents}, () => ({event: 'labeled', created_at: '2026-12-25T00:00:00Z'})), ...world.retargetedAt ? [{event: 'base_ref_changed', created_at: world.retargetedAt}] : []].slice(0, 100))
-    if (path.startsWith('pulls?')) return json(pull && path.includes(`&head=Stvad:${pull.head.ref}&`) ? [...world.strangers, pull] : [])
+    if (path.startsWith('pulls?')) return json([...world.strangers, ...world.others, ...pull ? [{...pull, mergeable: undefined}] : []])
     if (path.startsWith('actions/workflows/deploy.yml/runs?')) {
       const {contains = true, ...run} = world.deploy ?? {}
       return json({workflow_runs: world.deploy ? [{status: 'completed', ...run, head_sha: contains ? 'deployed' : 'before', html_url: 'https://github.com/deploy/1'}] : []})
@@ -124,7 +126,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (path.startsWith('actions/workflows/check.yml/runs?')) {
       if (!path.includes(`head_sha=${pull!.head.sha}&`)) return json({workflow_runs: []})
       const run = world.checks === 'running' ? {status: 'in_progress', conclusion: null} : {status: 'completed', conclusion: world.checks}
-      return json({workflow_runs: [...world.otherRuns, {...run, head_repository: {full_name: REPOSITORY}, created_at: world.checksStartedAt ?? pull!.created_at, pull_requests: [{number: pull!.number, base: {ref: BASE_BRANCH}}]}]})
+      return json({workflow_runs: [...world.otherRuns, {...run, head_repository: {full_name: REPOSITORY}, created_at: world.checksStartedAt ?? pull!.created_at, pull_requests: [pull!, ...world.others].map(({number}) => ({number, base: {ref: BASE_BRANCH}}))}]})
     }
     if (path === 'commits/prepared') return json({parents: [{sha: 'main'}, {sha: pull!.head.sha}]})
     if (path === `compare/${BASE_BRANCH}...prepared`) {
@@ -148,7 +150,10 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       Object.assign(pull!, MERGED)
       return json({merged: true})
     }
-    if (number) return pull && String(pull.number) === number ? json(pull) : json({}, 404)
+    if (number) {
+      const one = [pull, ...world.others].find(other => String(other?.number) === number)
+      return one ? json(one) : json({}, 404)
+    }
     throw new Error(`Not faked: ${method} ${path}`)
   }
 
@@ -225,10 +230,11 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   const runId = () => (rows('SELECT id FROM claude_runs ORDER BY created_at DESC, rowid DESC')[0] as {id: string}).id
   /** The session opens a pull request, and GitHub tells us. */
   const openPull = async (over: object = {}) => {
+    const {head} = over as {head?: {ref: string; sha: string; repo: {full_name: string}}}
     world.pull = {
       number: 12, user: {login: 'Stvad'}, created_at: new Date().toISOString(), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: null, merge_commit_sha: 'prepared',
       body: '## What changed\nDates show the weekday.\n\n## Not tested\nA real iPhone.\n',
-      head: {ref: `claude/ask-${runId()}`, sha: 'aaa', repo: {full_name: REPOSITORY}}, base: {ref: BASE_BRANCH}, ...over,
+      base: {ref: BASE_BRANCH}, ...over, head: head ? {...head} : {ref: `claude/ask-${runId()}`, sha: 'aaa', repo: {full_name: REPOSITORY}},
     }
     return webhook('pull_request', {pull_request: {number: world.pull.number}})
   }

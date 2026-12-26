@@ -1,0 +1,9 @@
+.settings-link { margin-right: -.6rem; }
+.settings-link svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.settings { display: grid; flex: 1; align-content: start; gap: .75rem; padding: .75rem 1rem 1.5rem; }
+.settings-section { display: grid; min-width: 0; justify-items: start; gap: .7rem; padding: .9rem 1rem 1rem; border-radius: 14px; background: var(--panel); font-size: .9rem; }
+.settings-section h3 { font-size: 1rem; font-weight: 650; }
+.settings-section .secondary { min-height: 40px; padding: 0 1rem; }
+.settings-section a.secondary { display: grid; place-content: center; text-decoration: none; }
+.account { overflow-wrap: anywhere; }
+.settings-section .choices { margin: 0; }

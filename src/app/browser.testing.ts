@@ -260,7 +260,7 @@ export class Browser {
     })
     vi.stubGlobal('clearTimeout', (task: Task) => { browser.tasks = browser.tasks.filter(other => other !== task) })
     vi.stubGlobal('confirm', () => browser.on.confirm(browser.current!))
-    vi.stubGlobal('location', {hash: '', reload: () => browser.on.reload(browser.current!), toString: () => 'https://achat.example/'})
+    vi.stubGlobal('location', {hash: '', replace: () => {}, reload: () => browser.on.reload(browser.current!), toString: () => 'https://achat.example/'})
     vi.stubGlobal('navigator', {locks: {
       query: () => new Promise(resolve => {
         // True when it's asked. The page may hear it much later.

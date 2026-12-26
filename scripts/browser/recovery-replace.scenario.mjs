@@ -2,7 +2,7 @@
 // server's own page as on matrix.org. The test server has no such page, so the gate plays its part.
 import assert from 'node:assert/strict'
 import {PASSWORD, post} from './fixture.mjs'
-import {confirmSaved, isUnlocked, isUpload, keysOnServer, newDevice, shownKey, unlockWith} from './newcomer.mjs'
+import {confirmSaved, isUnlocked, isUpload, keysOnServer, newDevice, openRecovery, shownKey, unlockWith} from './newcomer.mjs'
 
 const APPROVE = 'https://account.example/?action=org.matrix.cross_signing_reset'
 
@@ -13,7 +13,7 @@ export const run = async world => {
   await unlockWith(phone.page, recoveryKey)
   await isUnlocked(phone.page)
   const before = await keysOnServer(homeserver, id, phone.token)
-  await phone.page.getByRole('link', {name: 'Manage'}).click()
+  await openRecovery(phone.page)
   await shot('ready', phone.page)
   await phone.page.getByRole('button', {name: 'Make a new recovery key'}).click()
   const newer = await shownKey(phone.page)

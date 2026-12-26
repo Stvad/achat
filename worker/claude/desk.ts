@@ -2,6 +2,7 @@
 import type {Builder} from './builder'
 import type {GitHub} from './github'
 import {fields, type Fields, type Matrix, type MatrixEvent} from './matrix'
+import type {Proposals} from './proposals'
 import type {Run, Runs} from './runs'
 import type {Role, Settings} from './settings'
 
@@ -13,6 +14,7 @@ export interface Desk {
   /** The commit that this Worker, and the app beside it, were built from. Null if it can't tell. */
   liveVersion(): Promise<string | null>
   runs: Runs
+  proposals: Proposals
   now: number
 }
 

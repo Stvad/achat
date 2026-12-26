@@ -1,7 +1,7 @@
 // Someone who has only ever used achat sets up recovery, and gets their messages back on a new device.
 import assert from 'node:assert/strict'
-import {device, encryption, openRoom, post, until} from './fixture.mjs'
-import {confirmSaved, deviceIdOf, isUnlocked, newDevice, register, seesAsVerified, shownKey, unlockWith} from './newcomer.mjs'
+import {device, encryption, openRoom, openSettings, post, until} from './fixture.mjs'
+import {confirmSaved, deviceIdOf, isUnlocked, newDevice, register, seesAsVerified, openRecovery, shownKey, unlockWith} from './newcomer.mjs'
 
 /** Everything the page has stored, as text. Bytes are read as Latin-1, so a key among them still shows. */
 const stored = page => page.evaluate(async () => {
@@ -45,9 +45,9 @@ export const run = async world => {
 
   await page.getByRole('button', {name: 'Later'}).click()
   await page.reload()
-  await page.getByText('Recovery is off.').waitFor()
+  await page.getByRole('link', {name: 'Settings', exact: true}).waitFor()
+  await openRecovery(page, 'Recovery is off.')
   assert.equal(await page.getByText('you lose your messages').count(), 0, '“Later” must last')
-  await page.getByRole('link', {name: 'Set up'}).click()
   await page.getByRole('button', {name: 'Make my recovery key'}).waitFor()
   await picture('offer')
   await page.getByRole('button', {name: 'Make my recovery key'}).click()
@@ -56,7 +56,7 @@ export const run = async world => {
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await page.getByText('Your recovery key isn’t saved yet.').waitFor()
   await page.reload()
-  await page.getByRole('link', {name: 'Fix'}).click()
+  await page.getByRole('link', {name: 'Save one'}).click()
   await page.getByRole('button', {name: 'Make a new one'}).click()
   await page.getByText('Save your recovery key').waitFor()
   const key = await shownKey(page)
@@ -83,7 +83,9 @@ export const run = async world => {
   await picture('done')
   await page.getByRole('link', {name: 'Done'}).click()
   await isUnlocked(page)
-  await picture('on')
+  await openSettings(page)
+  await picture('settings')
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
   step('the key can be saved in three ways, and has to be shown to be saved')
 
   const keeps = await stored(page)
