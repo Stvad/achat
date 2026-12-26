@@ -149,7 +149,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   })
   const since = createThreadsSince(core, session.deviceId)
   const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId)})
-  const news = createThreadNews(core, {since, readHere: reading.readHere, changed: roomId => {
+  const news = createThreadNews(core, {since, itemsIn: roomId => open.get(roomId)?.items ?? [], readHere: reading.readHere, changed: roomId => {
     shownRooms = null
     void changed(roomId)
   }})

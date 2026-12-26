@@ -20,7 +20,7 @@ interface Given {
   /** What the server says was read last. */
   receipts?: {main?: string; thread?: string}
   /** What the engine counts in the thread, once it was read there. */
-  counted?: {unread: number; notifying: number; highlight: number; receipt_timestamp?: number}
+  counted?: {unread: number; notifying: number; highlight: number}
   /** What it would notify about. */
   inbox?: object[]
   source?: object
@@ -168,36 +168,57 @@ it('doesn’t count in the room list what a room keeps quiet', async () => {
 describe('what a program says in passing in a thread', () => {
   const notice = (id: string, timestamp: number) => item(id, {event_id: `$${id}`, timestamp, ...inThread, content: {kind: 'message', msgtype: 'notice', body: id, html: null, edited: false}})
   const steps = [notice('step', 5), notice('next', 6)]
-  const [onlySteps, withAnswer] = [[root, ...steps], [root, two, ...steps]].map(items => ({room: items, thread: items}))
-  const read = (id: string, at: number, unread: number, notifying = 0): Given => ({receipts: {thread: id}, counted: {unread, notifying, highlight: 0, receipt_timestamp: at}})
+  const loaded = (...items: TimelineItemView[]) => ({room: items, thread: items})
+  const read = (id: string, unread: number, notifying = 0): Given => ({receipts: {thread: id}, counted: {unread, notifying, highlight: 0}})
+  const counted = async (given: Given) => {
+    const all = await setUp(given)
+    await vi.waitFor(() => expect(all.chat.threads.settled()).toBe(true))
+    return all
+  }
   /** How much is new in the thread, and whether the room list has a mark for it. */
   const news = async (given: Given) => {
-    const {chat} = await setUp(given)
-    await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+    const {chat} = await counted(given)
     return [chat.threads.unread(ROOM), chat.rooms()[0].quietNews]
   }
 
   it('isn’t new, and isn’t counted with what is', async () => {
-    expect(await news(onlySteps)).toEqual([0, false])
-    expect(await news(withAnswer)).toEqual([1, true])
-    expect(await news({...withAnswer, inbox: [notified('$two', 4)]})).toEqual([1, true])
+    expect(await news(loaded(root, ...steps))).toEqual([0, false])
+    expect(await news(loaded(root, two, ...steps))).toEqual([1, true])
+    expect(await news({...loaded(root, two, ...steps), inbox: [notified('$two', 4)]})).toEqual([1, true])
   })
 
   it('isn’t new either where the engine counts, which is once the thread was read', async () => {
-    expect(await news({...withAnswer, ...read('$two', 4, 2)})).toEqual([0, false])
-    expect(await news({...withAnswer, ...read('$step', 5, 1)})).toEqual([0, false])
-    expect(await news({...withAnswer, ...read('$one', 2, 3, 1)})).toEqual([1, true])
-  })
-
-  it('doesn’t hide a reply that isn’t loaded, whatever was read before', async () => {
-    expect(await news({...withAnswer, ...read('$step', 5, 2)})).toEqual([1, true])
-    expect(await news({...withAnswer, ...read('$step', 5, 1, 1)})).toEqual([1, true])
+    expect(await news({...loaded(root, two, ...steps), ...read('$two', 2)})).toEqual([0, false])
+    expect(await news({...loaded(root, two, ...steps), ...read('$step', 1)})).toEqual([0, false])
+    expect(await news({...loaded(root, two, ...steps), ...read(ROOT, 3, 1)})).toEqual([1, true])
   })
 
   it('is new if the engine would notify about it', async () => {
     const inbox = [notified('$next', 6)]
-    expect(await news({...onlySteps, inbox})).toEqual([1, true])
-    expect(await news({...onlySteps, inbox, ...read(ROOT, 1, 2, 1)})).toEqual([1, true])
+    expect(await news({...loaded(root, ...steps), inbox})).toEqual([1, true])
+    expect(await news({...loaded(root, ...steps), inbox, ...read(ROOT, 2)})).toEqual([1, true])
+  })
+
+  it.each<[string, Given]>([
+    ['the engine counts only the newest ones', {...loaded(root, one, two, ...steps), ...read('$one', 1)}],
+    ['the engine hasn’t counted them all yet', {...loaded(root, two, ...steps), ...read(ROOT, 1)}],
+    ['the engine knows of one that isn’t loaded yet', {...loaded(root, one, ...steps), ...read('$one', 3)}],
+    ['the engine would notify about one that it hasn’t counted yet', {...loaded(root, one, ...steps), ...read('$one', 2, 1)}],
+    ['what was read isn’t loaded', {...loaded(aside, ...steps), ...read('$one', 2)}],
+    ['a clock is wrong', {...loaded(root, notice('ahead', 50), two, notice('step', 5)), ...read('$ahead', 2)}],
+    ['the thread was never read and began before what’s loaded', {...loaded(aside, ...steps), roots: [item('0', {event_id: ROOT, thread_summary: {num_replies: 9, latest_event_id: '$next', latest_timestamp: 6, latest_sender: '@b:x'}})]}],
+  ])('doesn’t hide a reply when %s', async (_, given) => {
+    const [unread, isMarked] = await news(given)
+    expect(unread).toBeGreaterThan(0)
+    expect(isMarked).toBe(true)
+  })
+
+  it('is new once it’s edited into an answer', async () => {
+    const {chat, emit} = await counted({...loaded(root, one, notice('step', 5)), ...read('$one', 1)})
+    expect(chat.threads.unread(ROOM)).toBe(0)
+    emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'set', index: 2, value: item('step', {event_id: '$step', timestamp: 5, ...inThread})}]})
+    chat.messages(ROOM)
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
   })
 })
 

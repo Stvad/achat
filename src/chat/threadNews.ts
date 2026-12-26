@@ -1,4 +1,4 @@
-import type {InboxItemView, TimelineItemView} from '@/engine/generated/protocol'
+import type {InboxItemView, ThreadReadDiagnostics, TimelineItemView} from '@/engine/generated/protocol'
 import type {RoomSummary} from './api'
 import {sentAt, type ChatCore} from './core'
 import {isMessage, repliesTo} from './message'
@@ -84,8 +84,10 @@ const sameKeys = (one: Known, other: Known) => one.size === other.size && [...on
  * Counts what's new in threads, for the room list and for each thread. The engine's counts for a room leave
  * threads out, and it counts in a thread only once the server knows how far you've read there.
  */
-export const createThreadNews = (core: ChatCore, {since, readHere, changed}: {
+export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, changed}: {
   since: ThreadsSince
+  /** What a room has loaded at this moment, without gaps up to the newest message. Nothing if it isn't open. */
+  itemsIn: (roomId: string) => readonly TimelineItemView[]
   readHere: (roomId: string, threadId: string) => ReadUpTo | undefined
   changed: (roomId: string) => void
 }) => {
@@ -105,6 +107,15 @@ export const createThreadNews = (core: ChatCore, {since, readHere, changed}: {
   const repliesIn = (roomId: string): Reply[] =>
     [...byId([listed, loaded, notified].flatMap(known => [...(known.get(roomId)?.values() ?? [])])).values()].filter(({eventId}) => !deleted.has(eventId))
 
+  /** How many are new after what was read last. The engine also counts what's said in passing, and after a gap in syncing
+   *  only the newest ones. So that can't be taken off its number: what's loaded is counted, if nothing is missing there. */
+  const unreadIn = (roomId: string, {root_event_id: threadId, receipt_event_id: receipt, unread, notifying}: ThreadReadDiagnostics, items: readonly TimelineItemView[]): number => {
+    const read = items.findLastIndex(({event_id}) => event_id === receipt)
+    const later = read < 0 ? [] : items.slice(read + 1).flatMap(fromItem).filter(reply => reply.threadId === threadId)
+    const fresh = later.filter(({eventId, inPassing}) => !inPassing || notified.get(roomId)?.has(eventId))
+    return later.length < unread || fresh.length === later.length ? unread : Math.max(fresh.length, notifying)
+  }
+
   const count = async (roomId: string): Promise<ReadonlyMap<string, News>> => {
     const byThread = Map.groupBy(repliesIn(roomId), ({threadId}) => threadId)
     if (!byThread.size) return new Map()
@@ -114,12 +125,14 @@ export const createThreadNews = (core: ChatCore, {since, readHere, changed}: {
       const known = threads.find(({root_event_id}) => root_event_id === threadId)
       const receipt = known?.receipt_event_id ?? null
       const here = readHere(roomId, threadId)
+      const items = itemsIn(roomId)
       const tally = (after: number): News => {
-        const later = replies.filter(({at, inPassing}) => at > after && !inPassing)
+        // Further back there can be a reply that we don't know of. A mark too many is better than none for that.
+        const isAllLoaded = items.some(({event_id, timestamp}) => event_id === threadId || (event_id !== null && timestamp <= after))
+        const later = replies.filter(({at, inPassing}) => at > after && !(isAllLoaded && inPassing))
         return {unread: later.length, notifying: later.filter(({notifying}) => notifying).length, mentions: later.filter(({mention}) => mention).length}
       }
-      const inPassing = replies.filter(reply => reply.inPassing && reply.at > (known?.receipt_timestamp ?? Infinity)).length // the engine counts these too
-      const counted: News = known && receipt !== null ? {unread: Math.max(known.unread - inPassing, known.notifying), notifying: known.notifying, mentions: known.highlight} : tally(beginning)
+      const counted: News = known && receipt !== null ? {unread: unreadIn(roomId, known, items), notifying: known.notifying, mentions: known.highlight} : tally(beginning)
       // The server's answer to what was read here takes a while. After that, only the engine knows the order: a time can be wrong.
       const isAnswered = here?.at == null || receipt === here.eventId || replies.some(({eventId, at}) => eventId === receipt && at > here.at!)
       const left = isAnswered ? counted : tally(here.at!)
@@ -175,12 +188,16 @@ export const createThreadNews = (core: ChatCore, {since, readHere, changed}: {
   const learnLoaded = (roomId: string, items: readonly TimelineItemView[]) => {
     const known = loaded.get(roomId) ?? new Map<string, Reply>()
     loaded.set(roomId, known)
-    const before = known.size + deleted.size
+    const before = deleted.size
+    let isOther = false
     items.forEach(item => {
       if (item.content.kind === 'redacted' && item.event_id !== null) deleted.add(item.event_id)
-      fromItem(item).forEach(reply => known.set(reply.eventId, reply))
+      fromItem(item).forEach(reply => {
+        isOther ||= known.get(reply.eventId)?.inPassing !== reply.inPassing // or an edit has made an answer of it
+        known.set(reply.eventId, reply)
+      })
     })
-    if (known.size + deleted.size !== before) learnt(roomId)
+    if (isOther || deleted.size !== before) learnt(roomId)
     const newest = items.findLast(({event_id}) => event_id !== null)?.event_id
     if (!newest) return
     // At first, and after missing too much to have it all, there can be replies further back that nothing here shows.

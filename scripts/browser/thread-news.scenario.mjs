@@ -98,6 +98,24 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await until('the badge to go', async () => !(await badge(/Secret plans/).count()))
   step('what a program says in passing in a thread shows there, and isn’t counted as new')
 
+  // More than one answer of the server holds, after which the engine counts only the newest ones.
+  await page.context().setOffline(true)
+  await sendInThread(bob, roomId, rootId, 'said while you were away')
+  for (let sent = 0; sent < 60; sent += 10) await Promise.all(Array.from({length: 10}, (_, i) => sayInPassing(`step ${sent + i}`)))
+  const {event_id: lastStepId} = await sayInPassing('the last step')
+  await page.context().setOffline(false)
+  await page.getByRole('link', {name: /Secret plans/}).getByText('the last step').waitFor()
+  await openRoom(page, /Secret plans/)
+  await start.getByText('1 new').click()
+  await rowIn(thread, 'said while you were away').waitFor()
+  await rowIn(thread, 'the last step').scrollIntoViewIfNeeded() // it opens at the first new one
+  await onScreen(rowIn(thread, 'the last step'))
+  await until('all of it to count as read', async () => (await receiptsIn(alice, roomId))[lastStepId]?.['m.read']?.[alice.getUserId()]?.thread_id === rootId)
+  await back(thread)
+  await toList()
+  await until('the badge to go', async () => !(await badge(/Secret plans/).count()))
+  step('it doesn’t hide a reply that came before much of that while the device was offline')
+
   await sendInThread(bob, roomId, rootId, 'I bring the knives')
   const {event_id: besidesId} = await bob.sendTextMessage(roomId, 'who else is coming?')
   await badge(/Secret plans/).getByText('2', {exact: true}).waitFor()
