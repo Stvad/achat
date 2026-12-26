@@ -64,7 +64,7 @@ label input { color: var(--ink); font-size: 1rem; }
 .room:has(> .panel:not(.thread)) .room-banners { display: none; }
 .timeline-frame { position: relative; flex: 1; min-height: 0; display: flex; }
 .timeline { flex: 1; min-width: 0; overflow-y: auto; overflow-anchor: none; }
-.timeline > ol { display: flex; flex-direction: column; gap: 2px; min-height: 100%; justify-content: flex-end; padding: 1rem; }
+.timeline > ol { display: flex; flex-direction: column; gap: 2px; min-height: 100%; justify-content: flex-end; padding: 1rem 1rem 1.4rem; }
 .edge, .day { align-self: center; padding: .6rem; color: var(--quiet); font-size: .8rem; }
 .message { display: flex; flex-direction: column; align-items: flex-start; max-width: min(36rem, 85%); }
 .message.mine { align-self: flex-end; align-items: flex-end; }

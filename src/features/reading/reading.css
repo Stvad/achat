@@ -1,5 +1,6 @@
 .seen { padding: .1rem .75rem 0; color: var(--quiet); font-size: .7rem; }
-.typing { padding: .15rem 1.25rem; color: var(--quiet); font-size: .8rem; }
+/* Over the space under the last message, so that nothing being read moves when someone starts or stops. */
+.typing { position: relative; width: fit-content; max-width: calc(100% - 5rem); height: 1.4rem; margin-top: -1.4rem; padding: 0 1.25rem; overflow: hidden; background: var(--bg); color: var(--quiet); font-size: .8rem; line-height: 1.4rem; text-overflow: ellipsis; white-space: nowrap; }
 label.share { display: flex; align-items: start; gap: .6rem; }
 .share b { display: block; color: var(--ink); font-weight: 600; }
 .share input { flex: none; width: 20px; height: 20px; margin: .1rem 0; accent-color: var(--accent); }
