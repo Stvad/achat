@@ -70,7 +70,7 @@ describe('a chat where others see something only if that’s allowed', () => {
   it('knows for everything that takes a while whether others see it', () => {
     /** Only this person's, or only asks. */
     const quiet: Record<string, string[]> = {
-      history: ['loadOlder', 'loadBackTo'], reading: ['firstUnread'], threads: ['of', 'list', 'markAllRead'], replies: ['load'], outbox: ['drop'], reactions: ['frequent'],
+      history: ['loadOlder', 'loadBackTo'], reading: ['firstUnread'], threads: ['of', 'list'], replies: ['load'], outbox: ['drop'], reactions: ['frequent'],
       reminders: ['prepare', 'set', 'move', 'remove', 'dropUnreadable'], marks: ['unread', 'favourite', 'lowPriority', 'notify'], pictures: ['url'], people: ['inRoom', 'known', 'met', 'find', 'profile'], devices: ['list'],
       verification: ['start', 'join', 'match', 'differ'], joining: ['invitation', 'look'], roomSettings: ['allowed', 'newcomersReadHistory'], roomExtensions: ['load'], ownExtensions: ['update', 'load', 'save', 'forget', 'dropUnreadable'],
       search: ['messages'], notifications: ['register', 'unregister', 'isRegistered', 'registeredKeys'],
@@ -85,7 +85,7 @@ describe('a chat where others see something only if that’s allowed', () => {
     const act = vi.fn(async () => {})
     const parts = Object.fromEntries(Object.entries(SEEN_BY_OTHERS).map(([part, acts]) => [part, Object.fromEntries([...acts, 'other'].map(name => [name, act]))]))
     const inThread = {sendText: act, ...parts}
-    const chat = onlyByTap({sendText: act, ...parts, threads: {in: () => inThread}} as unknown as ChatApi, refuse) as unknown as Record<string, Record<string, () => Promise<void>>>
+    const chat = onlyByTap({sendText: act, ...parts, threads: {...parts.threads, in: () => inThread}} as unknown as ChatApi, refuse) as unknown as Record<string, Record<string, () => Promise<void>>>
     const words = {body: 'hi'}
     for (const limited of [chat, (chat.threads.in as unknown as () => typeof chat)()]) {
       await expect((limited.sendText as unknown as ChatApi['sendText'])(HERE, words)).rejects.toThrow('no')
