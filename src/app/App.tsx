@@ -161,6 +161,8 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   const previousEnded = useRef(Promise.resolve())
   const claim = useRef<Claim | null>(null)
   const restartedAt = useRef(-Infinity)
+  /** The note about erasing doesn't do for this: Safari can lose it. */
+  const erasing = useRef(false)
 
   useEffect(() => {
     let engine: Engine | null = null
@@ -168,7 +170,8 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     let erased: Promise<unknown> | null = null
     let stopped = false
     const show = (next: Phase) => {
-      if (stopped) return
+      // Whatever else happens to the engine: who signed in now, or tried again, would do so in the middle of erasing.
+      if (stopped || erasing.current) return
       if (next.kind === 'signed-out' && hasRunExtensions()) return location.reload()
       setPhase(next)
     }
@@ -231,16 +234,18 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     try {
       // While the question was open, another tab may have taken over, and may have another login by now.
       if (!(await isMine())) return
+      erasing.current = true
       setPhase({kind: 'erasing'})
       goInstead(roomListHref) // or the next one to sign in would start where this one was
       await erase(engine, outsideEngine, isMine)
       if (hasRunExtensions() || !(await canStillDraw())) return location.reload()
-      if (!(await isMine())) return // and must not lose its place to this one
+      if (!(await isMine())) return setPhase({kind: 'taken-over'}) // and must not lose its place to this one
     } catch (e) {
       console.warn('Not everything was erased', e)
       if (isErasing()) return location.reload() // which finishes it
       return await sayErasingFailed(setPhase)
     } finally {
+      erasing.current = false
       done()
     }
     setPhase({kind: 'starting'})
@@ -262,7 +267,8 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       const {engine} = phase
       const signIn = async ({homeserver, user, password}: PasswordSignIn) => {
         await engine.rpc.auth.login({homeserver, identifier: {kind: 'user', user}, password, device_display_name: 'achat'})
-        setPhase(await findSession(engine))
+        const found = await findSession(engine)
+        setPhase(now => (now.kind === 'signed-out' ? found : now)) // another tab can have taken over
       }
       return <SignIn initialError={phase.error} onPassword={signIn} />
     }

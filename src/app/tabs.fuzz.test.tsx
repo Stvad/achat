@@ -407,6 +407,68 @@ it('erases a login although the note about it gets lost, whenever that is', asyn
   expect(lost).toBeGreaterThan(5)
 })
 
+const says = (world: World, page: Page) => world.views.get(page)!.element.textContent
+
+it.each(['before', 'after'])('shows only that it erases, although the server ended the session %s that and the note gets lost', async order => {
+  let ended = 0
+  for (let when = 0; when < 12; when++) for (const pick of [0, 1, 2]) await inWorld(async world => {
+    const {page, button} = (await visit(world, 0))!
+    const [engine] = world.engines
+    const {onmessage} = engine
+    engine.onmessage = event => {
+      if ('events' in event.data) ended++
+      onmessage!(event)
+    }
+    if (order === 'before') engine.signOutByServer()
+    else await world.click(page, button)
+    for (let i = 0; i < when; i++) await world.step(pick)
+    if (order === 'before') await world.click(page, button)
+    else engine.signOutByServer()
+    for (let i = 0; i < 40 && !isErasing(); i++) await world.step(pick)
+    world.loseNote()
+    if (!says(world, page).startsWith('Erasing')) return // the server was first, or it's done
+    while (!page.ended && world.browser.stores.get(SESSION)!.content) {
+      expect(says(world, page)).toMatch(/^Erasing/)
+      await world.step(pick)
+    }
+    await visit(world, 0) // a new login, which stays
+  })
+  expect(ended).toBeGreaterThan(1)
+})
+
+it('says that another tab took over, whenever that is while someone signs out', async () => {
+  let taken = 0
+  for (let when = 0; when < 40; when++) await inWorld(async world => {
+    const {page, button} = (await visit(world, 0))!
+    await world.open()
+    const other = world.browser.pages.at(-1)!
+    while (!world.buttons(other).length) await world.step(0)
+    await world.click(page, button)
+    for (let i = 0; i < when; i++) await world.step(0)
+    await world.click(other, world.buttons(other)[0])
+    for (let i = 0; i < 150; i++) await world.step(0)
+    if (page.ended || !world.engines.some(engine => engine.page === other && !engine.ended)) return
+    taken++
+    expect(says(world, page)).toMatch(/^achat moved to another tab/)
+  })
+  expect(taken).toBeGreaterThan(5)
+})
+
+it('says that another tab took over, although this one was just signing in', async () => {
+  for (let when = 0; when < 14; when++) await inWorld(async world => {
+    const [page] = world.browser.pages
+    while (!world.buttons(page).length) await world.step(0)
+    await world.open()
+    const other = world.browser.pages.at(-1)!
+    while (!world.buttons(other).length) await world.step(0)
+    await world.click(page, world.buttons(page)[0])
+    for (let i = 0; i < when; i++) await world.step(0)
+    await world.click(other, world.buttons(other)[0])
+    for (let i = 0; i < 150; i++) await world.step(0)
+    expect(says(world, page)).toMatch(/^achat moved to another tab/)
+  })
+})
+
 it('leaves another tab its place when it took over a sign-out', () => inWorld(async world => {
   const {page, button} = (await visit(world, 0))!
   await world.click(page, button)
