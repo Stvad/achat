@@ -53,8 +53,6 @@ label input { color: var(--ink); font-size: 1rem; }
 .banner label { flex: 1 1 100%; }
 
 .choices { display: flex; margin-left: auto; gap: .5rem; align-items: center; }
-.setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; padding: .6rem 1rem; border-top: 1px solid var(--line); font-size: .9rem; }
-.setting > span { flex: 1; }
 
 /* Over the conversation, so that nothing being read moves. */
 .room-banners { position: relative; z-index: 1; height: 0; }

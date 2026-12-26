@@ -2,6 +2,7 @@ import {useMemo, useSyncExternalStore} from 'react'
 
 // The room lives in the hash, so the phone's back button returns to the room list and no
 // room id is ever sent to the host serving the app.
+export const roomListHref = '#/'
 const PREFIX = '#/room/'
 export const roomHref = (roomId: string) => PREFIX + encodeURIComponent(roomId)
 /** Opens a panel (`panelsFacet`) over a room. `argument` is up to the panel, such as a message's `eventId`. */
@@ -12,6 +13,10 @@ const SCREEN = '#/screen/'
 /** Opens a screen (`screensFacet`) over the room list. */
 export const screenHref = (screen: string, argument?: string) =>
   SCREEN + [screen, ...(argument === undefined ? [] : [argument])].map(encodeURIComponent).join('/')
+
+/** The shell's own screen, for what isn't a conversation (`settingsFacet`). */
+export const SETTINGS = 'settings'
+export const settingsHref = screenHref(SETTINGS)
 
 /** Opens a room at a message, given the server's id. It leads on to the room itself, so going back skips it. */
 const MESSAGE = 'message'

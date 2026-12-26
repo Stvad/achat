@@ -1,0 +1,199 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+
+// The signed-in app with its real features, but without an engine: what goes on while nobody opens
+// Settings, and what Settings shows.
+
+const chat = vi.hoisted(() => ({
+  listeners: new Set<() => void>(), count: 0, rooms: [] as {id: string; name: string; unread: number}[],
+}))
+vi.mock('@/chat/engineChat', () => ({
+  createEngineChat: () => ({
+    subscribe: (listener: () => void) => (chat.listeners.add(listener), () => chat.listeners.delete(listener)),
+    version: () => chat.count, ready: () => chat.rooms.length > 0, rooms: () => chat.rooms, dispose: () => {},
+    reading: {sharing: () => ({reading: true, typing: true})},
+    notifications: {
+      session: 'D1', unregister: async (key: string) => void registered.delete(key), isRegistered: async (key: string) => registered.has(key),
+      register: async ({key}: {key: string}) => void registered.add(key),
+    },
+  }),
+}))
+vi.mock('@/engine/engine', () => ({
+  startEngine: () => ({onCrash: () => {}, onEvent: () => {}, stop: async () => {}, rpc: {session: {restore: async () => ({user_id: '@me:x', device_id: 'D1'})}}}),
+}))
+vi.mock('@/engine/soleTab', () => ({isTabFree: async () => true, claimTab: async () => ({isHeld: async () => true, release: () => {}})}))
+vi.mock('./RoomList', () => ({RoomList: () => null}))
+vi.mock('./RecoveryBanner', () => ({RecoveryBanner: () => null}))
+vi.mock('./OldVersionBanner', () => ({OldVersionBanner: () => null}))
+
+/** What the homeserver has registered. */
+const registered = new Set<string>()
+let page: HTMLElement
+let root: Root
+let subscription: object | null
+let permission: NotificationPermission
+let names: string | null
+/** What the notification test told the server. */
+let testReports: string[]
+let shown: {tag: string; close(): void}[]
+
+const useBrowser = (over: object = {}) => vi.stubGlobal('navigator', {
+  userAgent: 'Android', platform: 'Linux', maxTouchPoints: 5, onLine: true, setAppBadge: async () => {}, storage: {},
+  serviceWorker: {
+    ready: Promise.resolve({pushManager, active: {postMessage: () => {}}}),
+    getRegistration: async () => ({getNotifications: async () => shown}),
+  }, ...over,
+})
+const pushManager = {
+  getSubscription: async () => subscription,
+  subscribe: async () => {
+    if (permission !== 'granted') throw new DOMException('Not allowed', 'NotAllowedError')
+    return subscription = {toJSON: () => ({endpoint: 'https://push.example/1', keys: {p256dh: 'key1', auth: 'auth'}}), unsubscribe: async () => (subscription = null, true)}
+  },
+}
+const settle = () => act(async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setTimeout(resolve)) })
+const changeRooms = (rooms: typeof chat.rooms) => act(async () => {
+  chat.rooms = rooms
+  chat.count++
+  chat.listeners.forEach(listener => listener())
+})
+const open = async (hash = '') => {
+  location.hash = hash
+  vi.resetModules() // As after closing the app: storage survives, what's in memory doesn't.
+  const {App} = await import('./App')
+  await act(async () => root.render(<App callback={null} />))
+  await vi.waitFor(async () => {
+    await settle()
+    expect(page.querySelector('.shell')).not.toBeNull()
+  })
+}
+const press = (name: string) => act(async () => [...page.querySelectorAll('button')].find(button => button.textContent === name)!.click())
+const banners = () => [...page.querySelectorAll('.banner > span:first-child')].map(({textContent}) => textContent)
+const headings = () => [...page.querySelectorAll('h3')].map(({textContent}) => textContent)
+const section = (title: string) => page.querySelector(`[aria-label="${title}"]`)?.textContent
+
+const wantNotifications = () => localStorage.setItem('achat.notifications', '{"wanted":true}')
+const takePartInTest = () => localStorage.setItem('achat.push-test', JSON.stringify({deviceId: 'd1', running: {label: 'Phone', endsAt: Date.now() + 1e9}}))
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  localStorage.clear()
+  registered.clear()
+  chat.listeners.clear()
+  chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 1}, {id: '!b:x', name: 'Work', unread: 0}]
+  ;[subscription, permission, names, testReports, shown] = [null, 'granted', null, [], []]
+  vi.stubGlobal('PushManager', class {})
+  vi.stubGlobal('Notification', {get permission() { return permission }, requestPermission: async () => permission})
+  vi.stubGlobal('caches', {open: async () => ({put: async (_: string, response: Response) => { names = await response.text() }})})
+  vi.stubGlobal('fetch', async (path: string) => {
+    if (path.startsWith('/push/test/')) testReports.push(path.slice('/push/test/'.length))
+    return Response.json({publicKey: 'public', endsAt: Date.now() + 1e9})
+  })
+  useBrowser()
+  root = createRoot(page = document.body.appendChild(document.createElement('div')))
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  page.remove()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+describe('without Settings open', () => {
+  it('registers for notifications again at every start', async () => {
+    wantNotifications()
+    await open()
+    await vi.waitFor(() => expect([...registered]).toEqual(['key1']))
+    expect(headings()).toEqual([])
+  })
+
+  it('checks the notification test at every start', async () => {
+    takePartInTest()
+    await open()
+    await vi.waitFor(() => expect(testReports).toEqual(['lost', 'subscribe']))
+    expect(headings()).toEqual([])
+  })
+
+  it('keeps the names of rooms for the service worker, and takes down notifications for what was read', async () => {
+    const closed: string[] = []
+    shown = ['!a:x', '!b:x'].map(tag => ({tag, close: () => closed.push(tag)}))
+    wantNotifications()
+    await open()
+    await vi.waitFor(() => expect(names).toBe('{"!a:x":"Dinner","!b:x":"Work"}'))
+    expect(closed).toEqual(['!b:x'])
+    await changeRooms([{id: '!a:x', name: 'Supper', unread: 0}])
+    await vi.waitFor(() => expect(names).toBe('{"!a:x":"Supper"}'))
+    expect(closed).toContain('!a:x')
+  })
+
+  it('leaves names and notifications alone until the rooms have loaded', async () => {
+    const close = vi.fn()
+    shown = [{tag: '!a:x', close}]
+    chat.rooms = []
+    wantNotifications()
+    await open()
+    await vi.waitFor(() => expect(registered.size).toBe(1))
+    await settle()
+    expect([names, close.mock.calls.length]).toEqual([null, 0])
+  })
+
+  it('says that notifications stopped, until that’s answered', async () => {
+    wantNotifications()
+    permission = 'denied'
+    await open()
+    expect(banners()).toEqual([expect.stringContaining('Notifications are blocked')])
+    await press('Turn off')
+    await settle()
+    expect(banners()).toEqual([])
+    await open()
+    expect(banners()).toEqual([])
+  })
+
+  it('tells an iPhone once that it needs the home screen', async () => {
+    useBrowser({userAgent: 'iPhone'})
+    await open()
+    expect(banners()).toEqual([expect.stringContaining('home screen')])
+    await press('OK')
+    expect(banners()).toEqual([])
+    await open()
+    expect(banners()).toEqual([])
+    await open('#/screen/settings')
+    expect(section('Notifications')).toContain('home screen')
+  })
+
+  it('says when the notification test stopped', async () => {
+    takePartInTest()
+    permission = 'denied'
+    await open()
+    await vi.waitFor(() => expect(banners()).toContain('The notification test stopped on this device.'))
+  })
+
+  it('says once that transcribing ended the app', async () => {
+    localStorage.setItem('achat.notifications', '{"wanted":false}')
+    localStorage.setItem('achat.transcription-loaded', '1')
+    await open()
+    expect(banners()).toEqual([expect.stringContaining('ended while it was transcribing')])
+    await press('OK')
+    expect(banners()).toEqual([])
+    await open()
+    expect(banners()).toEqual([])
+  })
+})
+
+describe('Settings', () => {
+  it('ends with the account and what the app is', async () => {
+    await open('#/screen/settings')
+    expect(headings()).toEqual(['Notifications', 'What others see', 'Voice messages as text', 'Notification test', 'Account', 'About'])
+    expect(section('Account')).toContain('@me:x')
+    expect(page.querySelector('[aria-label=About] a')?.getAttribute('href')).toMatch(/^https:\/\/github\.com\/Stvad\/achat\/tree\/./)
+  })
+
+  it('has no heading for what this browser can’t do', async () => {
+    useBrowser({serviceWorker: undefined})
+    Reflect.deleteProperty(navigator, 'serviceWorker')
+    await open('#/screen/settings')
+    expect(headings()).toEqual(['What others see', 'Voice messages as text', 'Account', 'About'])
+  })
+})

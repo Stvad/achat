@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `extensionPoints`, `gestures`, `route` and `Sheet` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `extensionPoints`, `gestures`, `route`, `SettingsSection` and `Sheet` in `src/app` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -62,8 +62,9 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `roomMenuFacet` | An entry in the menu a room opens on a long press or right-click |
 | `searchSectionsFacet` | More results under the rooms that match a search |
 | `roomListButtonsFacet` | A button floating over the room list |
-| `noticesFacet` | A question or warning above the room list |
-| `sidePanelItemsFacet` | A setting below the room list |
+| `noticesFacet` | A question or warning above the room list. For what someone should know without opening Settings, until they answer it |
+| `settingsFacet` | A section of the Settings screen. The shell adds the account, signing out and the source code after them |
+| `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
 
 An action can put the text box in a mode (`ComposerMode`), such as editing: it brings its own text and its own way to send, and the person's draft comes back afterwards.
 
@@ -125,7 +126,7 @@ The session token, the encryption keys, decrypted messages and recently opened f
 It does more than matrix-js-sdk did. What a person or server might notice:
 
 - Inviting someone to an encrypted room sends them the keys to its earlier messages, if the room lets newcomers read those, which is the default. The app asks first.
-- The server and the people in a room learn what you've read and when you're typing. Both are on by default, as in other messengers, and each has a switch under "What others see". The choices are kept on the device, so another device has its own. With reading turned off, the server still learns it, for your other devices.
+- The server and the people in a room learn what you've read and when you're typing. Both are on by default, as in other messengers, and each has a switch in Settings, under "What others see". The choices are kept on the device, so another device has its own. With reading turned off, the server still learns it, for your other devices.
 - Reactions, and which message one answers, are not encrypted. The server can read them, and could change what a reply points at. So a quote shows its original's own warning, and nothing until that's known.
 - Every sync says you're online, for as long as the app runs.
 - Unlocking with the recovery key adds an encrypted `dev.zirco.msc4483.account_data.key` to the account, which protects Sable's own settings.

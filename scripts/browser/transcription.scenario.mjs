@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import {readdirSync, readFileSync} from 'node:fs'
 import {basename, join} from 'node:path'
 import {SPEECH_DIR, SPEECH_PATH} from '../speech-fetch.mjs'
-import {menuOf, openRoom, sendVoice, until} from './fixture.mjs'
+import {menuOf, openRoom, openSettings, sendVoice, signOut, until} from './fixture.mjs'
 import {prepare as prepareMicrophone} from './voice-recording.scenario.mjs'
 
 const REAL = process.env.REAL_SPEECH
@@ -100,15 +100,13 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
 
   const settings = async () => {
     await page.getByRole('link', {name: 'Back to rooms'}).click()
-    const summary = page.getByText('Voice messages as text')
-    await summary.waitFor()
-    if (!await page.locator('details.transcribing[open]').count()) await summary.click()
-    return page.locator('details.transcribing')
+    return (await openSettings(page)).getByRole('region', {name: 'Voice messages as text'})
   }
   const panel = await settings()
   await panel.getByRole('button', {name: 'Transcribe automatically'}).click()
   await panel.getByRole('button', {name: 'Only when I tap'}).waitFor()
   await shot('settings')
+  await page.goBack()
   await openRoom(page, /Secret plans/)
   await sendVoice(bob, roomId, sound)
   await message(3).locator('p.transcript.text').waitFor()
@@ -131,11 +129,16 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   // Leaving normally clears it, so it has to be put there afterwards.
   await page.addInitScript(() => localStorage.setItem('achat.transcription-loaded', '1'))
   await page.reload()
-  await (await settings()).getByText('achat ended while it was transcribing').waitFor()
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await page.getByRole('complementary').getByText('achat ended while it was transcribing').waitFor()
+  await shot('crash-notice')
+  await openSettings(page)
+  await panel.getByText('achat ended while it was transcribing').waitFor()
   await panel.getByRole('button', {name: 'Transcribe automatically'}).waitFor()
   await shot('crashed')
   await panel.getByRole('button', {name: 'Remove the download'}).click()
   await panel.getByText('This needs a download of 405 MB').waitFor()
+  await page.goBack()
   step('after a crash it stops doing that by itself, and the model can be removed')
 
   await page.evaluate(() => {
@@ -169,9 +172,7 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
 
   const databases = () => page.evaluate(async () => (await indexedDB.databases()).map(({name}) => name))
   assert.ok((await databases()).includes('achat-transcripts'))
-  page.once('dialog', dialog => dialog.accept())
-  await page.getByRole('button', {name: 'Sign out'}).click()
-  await page.getByLabel('Server').waitFor()
+  await signOut(page)
   assert.ok(!(await databases()).includes('achat-transcripts'))
   step('signing out erases the transcripts')
 }
