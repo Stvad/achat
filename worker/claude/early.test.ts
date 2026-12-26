@@ -185,7 +185,7 @@ describe('while the checks run', () => {
   it('doesn’t say in the message that it’s merged if that was something else', async () => {
     const id = await offered()
     await change(() => Object.assign(world.pull!, {...MERGED, head: {...world.pull!.head, sha: 'bbb'}}))
-    expect(world.shown(id)).toMatch(/^This no longer counts, because it has changed since/)
+    expect(world.shown(id)).toMatch(/^This no longer counts, because it has changed since, and that was merged\.\n│ Show the weekday\n[^]*\n\nhttps:\S+$/)
     expect(world.last().body).toMatch(/^Merged\./)
   })
 
@@ -193,6 +193,25 @@ describe('while the checks run', () => {
     const id = await offered()
     world.events.get(id)!.content = {}
     await look()
+    expect(world.last().id).not.toBe(id)
+    expect(world.last().body).toContain('still running')
+  })
+
+  it('doesn’t say again what was in its message once that was deleted', async () => {
+    const id = await offered()
+    await world.finishChecks('success') // an edit, which its server may go on showing
+    world.events.get(id)!.content = {}
+    await push()
+    expect(world.shown(id)).toMatch(/^This no longer counts/)
+    expect(world.shown(id)).not.toContain('│')
+  })
+
+  it('asks anew though what its message said can’t be read', async () => {
+    const id = await offered()
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
+      (decodeURIComponent(url).endsWith(`/event/${id}`) ? new Response('{}', {status: 500}) : world.fakeFetch(url, init)))
+    await push()
+    expect(world.shown(id)).toMatch(/^This no longer counts/)
     expect(world.last().id).not.toBe(id)
     expect(world.last().body).toContain('still running')
   })
@@ -276,7 +295,7 @@ describe('an early ✅ no longer counts', () => {
     const said = await since(push)
     expect(said.map(({body}) => body)).toEqual([over('it has changed since'), expect.stringContaining('still running')])
     expect(said[0].content['m.mentions']).toEqual({user_ids: [OWNER, ADMIN]})
-    expect(world.shown(id)).toMatch(/^This no longer counts, because it has changed since/)
+    expect(world.shown(id)).toMatch(/^This no longer counts, because it has changed since[^]*\n│ Show the weekday[^]*\n\nhttps:\S+$/)
     await world.finishChecks('success')
     expect(world.merges).toEqual([])
     await world.react(ADMIN, said[1].id)

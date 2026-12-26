@@ -16,6 +16,9 @@ export const quote = (text: string): string => visible(text).replace(/\n\s*\n/g,
 /** What's left without the lines that `quote` marked: only our own words. */
 export const withoutQuotes = (text: string): string => text.split('\n').filter(line => !line.startsWith(MARK)).join('\n')
 
+/** Only the lines that `quote` marked. */
+export const quotedIn = (text: string): string => text.split('\n').filter(line => line.startsWith(MARK)).join('\n')
+
 const FENCE = /^([ \t]*`{3,})[\w+#-]*[ \t]*$/gm
 /** Somebody else's Markdown, so that it reads the same with and without formatting. The language of a block of
  *  code isn't shown, which would make it a place for hidden words. And a block that was cut off ends here. */

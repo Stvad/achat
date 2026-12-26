@@ -2,11 +2,12 @@
 // showed, and merges that once they've passed. Whatever happens in between ends it: first in the
 // database, so that nothing that fails after that can bring it back, and then in the chat.
 import type {Approved} from '../../merge/door'
-import {showInstead, tellAsker, threadOf, type Desk} from './desk'
+import {quotedBy, showInstead, tellAsker, threadOf, type Desk} from './desk'
 import type {Changes, Checks, Pull} from './github'
 import {fields, type Fields, type MatrixEvent} from './matrix'
 import type {Proposal} from './proposals'
 import {parseApproval} from './request'
+import {around} from './report'
 import type {Run} from './runs'
 import {approverOf, mayMerge} from './touched'
 
@@ -53,7 +54,9 @@ export const end = async (desk: Desk, run: Run, proposal: Proposal, why: string)
   // Only now, because from here on none can be added.
   const approvals = await desk.proposals.approvals(number)
   if (approvals.length) await tellAsker(desk, run, `${number}-${approvals.at(-1)!.id}-over`, `I haven’t merged it, because ${why}. So the ✅ no longer counts. I’ll ask for a new one when there’s something to approve.`, approvals.map(({person}) => person))
-  if (offer) await showInstead(desk, offer, `${run.id}-${number}-over-${desk.now}`, `This no longer counts, because ${why}. When there’s something to approve, I’ll post a new message.`)
+  // Without its words if they can't be had: until this is through, nothing is asked anew.
+  if (offer) await showInstead(desk, offer, `${run.id}-${number}-over-${desk.now}`,
+    around(number, await quotedBy(desk, offer).catch(() => ''), `This no longer counts, because ${why}. When there’s something to approve, I’ll post a new message.`))
   const closed = await desk.proposals.closeOffer(proposal)
   if (!closed) throw new Error('Another look was faster')
   return closed
