@@ -15,11 +15,15 @@ export const useUpdateReady = (): boolean => {
     }
     const timer = setInterval(check, 15 * 60_000)
     document.addEventListener('visibilitychange', check)
-    addEventListener('vite:preloadError', check) // a part couldn't be loaded: a deploy took it away, or we're offline
+    // A part couldn't be loaded: a deploy took it away, or we're offline. The service worker sees more of them, once there is one.
+    addEventListener('vite:preloadError', check)
+    const hear = ({data}: MessageEvent) => { if (data === 'part-missing') void check() }
+    navigator.serviceWorker?.addEventListener('message', hear)
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', check)
       removeEventListener('vite:preloadError', check)
+      navigator.serviceWorker?.removeEventListener('message', hear)
     }
   }, [ready])
   return ready
