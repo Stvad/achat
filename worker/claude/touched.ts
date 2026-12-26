@@ -35,7 +35,7 @@ const WEAKER_TEST = 'a test that was there, which may check less now'
 const DELICATE_LINE = 'a line about trust, keys, stored data or other addresses'
 const TOO_LONG = 'a file that GitHub doesn’t show in full'
 const UNKNOWN = 'a part I have no rule for'
-const UNSEEN = 'something that its page on GitHub doesn’t show'
+const UNSEEN = 'something that its page on GitHub may not show'
 
 const areasOf = ({path, removed, isNew, lines}: ChangedFile): string[] => {
   const [, words] = AREAS.find(([pattern]) => pattern.test(path)) ?? []
@@ -62,17 +62,17 @@ const approverOfFile = (file: ChangedFile) =>
 
 /** Whose ✅ is enough. A change to the checks can make them pass, so for that only the owner's. Nobody's
  *  for what runs beside a key, nor for what we know nothing about: it could be the next file that some
- *  program obeys. */
-export const approverOf = ({files, complete}: Changes): 'admin' | 'owner' | null => {
+ *  program obeys. Nor for what nobody could have read on GitHub. */
+export const approverOf = ({files, complete, isOnPage}: Changes): 'admin' | 'owner' | null => {
   const approvers = files.map(approverOfFile)
-  return !complete || approvers.includes(null) ? null : approvers.includes('owner') ? 'owner' : 'admin'
+  return !complete || !isOnPage || approvers.includes(null) ? null : approvers.includes('owner') ? 'owner' : 'admin'
 }
 
 /** Why the owner can't merge it with a passkey either. Null if they can. */
 export const whyNoButton = ({files, complete, isOnPage}: Changes): string | null =>
   !complete ? 'It changes more files than GitHub lists, so nobody can see here what it does. That needs the owner’s computer.'
     : files.some(({path}) => path.startsWith('.github/')) ? 'It changes how checks and deploys run, and GitHub doesn’t let me merge that. It needs the owner’s computer.'
-    : !isOnPage ? 'Merging it changes something that its page on GitHub doesn’t show. Its branch has to take in the newest main branch first.' : null
+    : !isOnPage ? 'Merging it changes something that its page on GitHub may not show. Its branch has to take in the newest main branch first.' : null
 
 export const mayMerge = (role: Role | undefined, changes: Changes): boolean => {
   const approver = approverOf(changes)

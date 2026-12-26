@@ -105,7 +105,7 @@ const finish = async (desk: Desk, found: Case, pull: Pull): Promise<void> => {
   // The owner has to hear of that, whatever was said before: somebody else may have had their device.
   if (signed && !run && !proposal.message_id) proposal.message_id = await desk.proposals.movedTo(pull.number,
     await desk.matrix.send(`claude-signed-${pull.number}`, {msgtype: 'm.text', body: linkTo(pull.number), 'm.mentions': {}}))
-  if (state === 'merged') await tell(desk, found, `${pull.number}-merged`, `${signed ? `Merged with the owner’s passkey: #${pull.number}, on ${signed}.` : 'Merged.'} It goes live in a few minutes, and I’ll say so here.`, signed ? everyone(desk, role => role === 'owner') : [])
+  if (state === 'merged') await tell(desk, found, `${pull.number}-merged`, `${signed ? `Merged: #${pull.number}, which the owner approved with their passkey on ${signed}.` : 'Merged.'} It goes live in a few minutes, and I’ll say so here.`, signed ? everyone(desk, role => role === 'owner') : [])
   else if (run) await tell(desk, found, `${pull.number}-closed`, CLOSED)
   else await withdraw(desk, proposal, CLOSED)
   if (run) await desk.runs.update(run, {}) // notes that something happened with it
@@ -117,15 +117,12 @@ const finish = async (desk: Desk, found: Case, pull: Pull): Promise<void> => {
  *  `device`: whose signature approved it, if one did. */
 const merge = async (desk: Desk, found: Case, pull: Pull, device: string | null = null): Promise<'changed' | 'refused' | null> => {
   // Before merging: GitHub's webhook may be faster than the rest of this, and then `finish` there has to say it.
-  await desk.proposals.sign(pull.number, pull.sha, device)
+  if (device !== null) await desk.proposals.sign(pull.number, pull.sha, device)
   const outcome = await desk.github.merge(pull, device ? 'Approved with the owner’s passkey.' : found.run ? 'Asked for in the group chat.' : 'Approved in the group chat.')
   // Asked again, because GitHub also refuses what somebody else, or we a moment ago, have merged.
   const after = await desk.github.pull(pull.number)
   if (after?.state === 'merged') await finish(desk, found, after)
-  else if (outcome !== 'merged') {
-    await desk.proposals.sign(pull.number, pull.sha, null)
-    return outcome
-  }
+  else if (outcome !== 'merged') return outcome
   return null
 }
 
@@ -274,7 +271,10 @@ const whatInstead = async ({settings, runs, proposals, mergePage}: Desk, message
   if (state === 'closed') return 'Its pull request was closed without merging, so there’s nothing to merge.'
   if (reported?.endsWith('-passed'))
     return latest ? `Please put it on the latest message about this one: https://matrix.to/#/${settings.room}/${latest}` : 'Please put it on the latest message in this thread that begins with “Ready, and the checks passed”.'
-  if (reported?.endsWith('-look')) return `A ✅ can’t merge it. ${readAndMerge(mergePage && proposal.found && (JSON.parse(proposal.found) as Found).change.problem === null ? `${mergePage}${proposal.number}` : null)}\n${linkTo(proposal.number)}`
+  if (reported?.endsWith('-look')) {
+    const problem = proposal.found && (JSON.parse(proposal.found) as Found).change.problem
+    return `A ✅ can’t merge it. ${problem || readAndMerge(mergePage && proposal.found && `${mergePage}${proposal.number}`)}\n${linkTo(proposal.number)}`
+  }
   if (reported?.endsWith(GAVE_UP)) return 'It can’t go in as it is, and sessions couldn’t put that right. Write “@Claude …” here with what to do.'
   return 'Its result isn’t there yet. I’ll post a message that asks for a ✅ when its checks have passed.'
 }

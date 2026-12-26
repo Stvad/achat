@@ -43,5 +43,6 @@ it('lets the owner’s passkey merge the rest, but not a workflow yet', () => {
   expect(whyNoButton(change('.github/workflows/check.yml'))).toContain('GitHub')
   for (const path of ['merge/door.ts', 'worker/claude/touched.ts', 'scripts/upload.mjs', 'package.json', 'wrangler.jsonc', 'new/thing']) expect(whyNoButton(change(path))).toBeNull()
   expect(whyNoButton({...change('src/app/dates.ts'), complete: false})).toContain('more files')
-  expect(whyNoButton({...change('src/app/dates.ts'), isOnPage: false})).toContain('newest main')
+  const unseen = {...change('src/app/dates.ts'), isOnPage: false}
+  expect([whyNoButton(unseen), mayMerge('owner', unseen)]).toEqual([expect.stringContaining('newest main'), false])
 })
