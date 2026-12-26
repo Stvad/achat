@@ -10,10 +10,9 @@ const ping = {pingId: 'p', deviceId: 'd', sentAt: 0}
 /** Runs the real file. `fire` resolves when everything passed to waitUntil has settled. */
 const start = ({windows = [], shown = [], reminders, status = 204, showNotification = vi.fn(async () => {})} = {}) => {
   const [listeners, stored] = [{}, new Map()]
-  const pathOf = key => new URL(key.url ?? key, 'https://achat.example').pathname
   const cache = {
-    keys: async () => [...stored.keys()].map(path => ({url: `https://achat.example${path}`})), match: async key => stored.get(pathOf(key))?.clone(),
-    put: async (key, value) => void stored.set(pathOf(key), value), delete: async key => stored.delete(pathOf(key)),
+    keys: async () => [...stored.keys()], match: async key => stored.get(key)?.clone(),
+    put: async (key, value) => void stored.set(key, value), delete: async key => stored.delete(key),
   }
   const server = {status, fetch: vi.fn(async () => new Response(null, {status: server.status}))}
   const [openWindow, setAppBadge] = [vi.fn(), vi.fn()]
@@ -60,148 +59,6 @@ it.each([['text/javascript', 1, []], ['text/html; charset=utf-8', 0, ['part-miss
   expect(await (await answer).text()).toBe('x')
   expect(stored.size).toBe(kept)
   expect(postMessage.mock.calls.flat()).toEqual(told)
-})
-
-describe('opening without a connection', () => {
-  const html = {'content-type': 'text/html'}
-  /** A version of the app as Vite builds it: a page that names a script, which names a worker, which names the engine. */
-  const version = n => ({
-    '/': [`<script src="/assets/index-${n}.js"></script><link href="/assets/style-1.css">`, html],
-    [`/assets/index-${n}.js`]: [`new Worker(new URL("/assets/worker-${n}.js",""));import("./emoji-${n}.js")`, {'content-type': 'text/javascript'}],
-    // The second is only a name inside the engine's code.
-    [`/assets/worker-${n}.js`]: ['fetch("/assets/engine-1.wasm");({"./engine_bg.js":{}})', {'content-type': 'text/javascript'}],
-    '/assets/style-1.css': ['', {'content-type': 'text/css'}],
-    '/assets/engine-1.wasm': ['', {'content-type': 'application/wasm'}],
-    [`/assets/emoji-${n}.js`]: ['', {'content-type': 'text/javascript'}],
-  })
-  const FIRST = Object.keys(version(1)).sort()
-  /** `online` is what the server has. Without it there's no connection. */
-  const setUp = () => {
-    const world = start()
-    world.online = version(1)
-    world.server.fetch.mockImplementation(async request => {
-      if (!world.online) throw new TypeError('offline')
-      const {pathname} = new URL(request.url ?? request, 'https://achat.example')
-      // As Cloudflare does with an address it has nothing for.
-      const [text, headers] = world.online[pathname] ?? world.online['/']
-      return new Response(text, {headers})
-    })
-    const ask = async (path, mode = 'no-cors') => {
-      let answer
-      await world.fire('fetch', {request: {method: 'GET', url: `https://achat.example${path}`, mode}, respondWith: promise => (answer = promise)})
-      return (await answer).text()
-    }
-    return {...world, open: () => ask('/', 'navigate'), ask, started: n => world.fire('message', {data: {started: `/assets/index-${n}.js`}}), set: online => { world.online = online },
-      kept: () => [...world.stored.keys()].filter(path => path !== '/next').sort()}
-  }
-
-  it('works once the app has started, although nothing had been asked for through here', async () => {
-    const {started, set, open, ask, kept} = setUp()
-    await started(1)
-    expect(kept()).toEqual(FIRST)
-    set(null)
-    expect(await open()).toContain('index-1')
-    expect(await ask('/assets/worker-1.js')).toContain('engine')
-  })
-
-  it('opens the last version that started when the connection goes during the first look at a new one', async () => {
-    const {started, set, open, ask} = setUp()
-    await started(1)
-    set(version(2))
-    expect(await open()).toContain('index-2')
-    await ask('/assets/index-2.js')
-    set(null)
-    expect(await open()).toContain('index-1')
-    expect(await ask('/assets/index-1.js')).toContain('worker-1')
-  })
-
-  it('opens the new one as soon as that has started, without another request', async () => {
-    const {started, set, open, ask, server} = setUp()
-    await started(1)
-    set(version(2))
-    await open()
-    for (const path of ['/assets/index-2.js', '/assets/worker-2.js']) await ask(path)
-    set(null)
-    server.fetch.mockClear()
-    await started(2)
-    expect(server.fetch.mock.calls.map(([request]) => request.url ?? request)).toEqual(['/assets/engine_bg.js']) // for the rest
-    expect(await open()).toContain('index-2')
-  })
-
-  it('throws away what only older versions need, once it has all of the new one', async () => {
-    const {started, set, open, kept, stored} = setUp()
-    await started(1)
-    stored.set('/push/test/received/p', new Response('{}'))
-    set(version(2))
-    await open()
-    await started(2)
-    expect(kept()).toEqual([...Object.keys(version(2)), '/push/test/received/p'].sort())
-  })
-
-  it('throws nothing away as long as it doesn’t have all of the new one', async () => {
-    const {started, set, open, ask, kept} = setUp()
-    await started(1)
-    set(version(2))
-    await open()
-    for (const path of ['/assets/index-2.js', '/assets/worker-2.js']) await ask(path)
-    set(null)
-    await started(2)
-    expect(kept()).toEqual(expect.arrayContaining(FIRST))
-  })
-
-  // The newer engine may have changed what's stored by then.
-  it('opens nothing rather than an older version than the one that has started', async () => {
-    const {started, set, open} = setUp()
-    await started(1)
-    const broken = version(2)
-    delete broken['/assets/worker-2.js']
-    set(broken)
-    await open()
-    await started(2)
-    set(null)
-    await expect(open()).rejects.toThrow('offline')
-  })
-
-  it('goes by the version that says it has started, not by the newest page', async () => {
-    const {started, set, open, kept} = setUp()
-    await started(1)
-    set(version(2))
-    await open() // and it came too late, so the first is still running
-    await started(1)
-    expect(kept()).toEqual(FIRST)
-    set(null)
-    expect(await open()).toContain('index-1')
-  })
-
-  it.each(['before', 'after'])('isn’t confused by other pages of ours, such as a licence, opened %s the app has started', async when => {
-    const {started, set, open, ask} = setUp()
-    await started(1)
-    set({...version(2), '/licenses/x.txt': ['MIT License', {'content-type': 'text/plain'}]})
-    await open()
-    for (const path of ['/assets/index-2.js', '/assets/worker-2.js']) await ask(path)
-    if (when === 'after') await started(2)
-    expect(await ask('/licenses/x.txt', 'navigate')).toContain('MIT')
-    set(null)
-    await started(2)
-    expect(await open()).toContain('index-2')
-    expect(await ask('/assets/index-2.js')).toContain('worker-2')
-  })
-
-  it('keeps one version after the other, so that none takes parts from the next', async () => {
-    const {started, set, open, kept, server} = setUp()
-    const answer = server.fetch.getMockImplementation()
-    const slow = new Promise(resolve => setTimeout(resolve, 50))
-    server.fetch.mockImplementation(async request => {
-      if (String(request.url ?? request).includes('emoji-1')) await slow
-      return answer(request)
-    })
-    const first = started(1)
-    await new Promise(resolve => setTimeout(resolve, 10))
-    set({...version(1), ...version(2)})
-    await open()
-    await Promise.all([first, started(2)])
-    expect(kept()).toEqual(Object.keys(version(2)).sort())
-  })
 })
 
 it('takes the page for merging for no open conversation: a message there still notifies, and a tap opens the app', async () => {
@@ -266,7 +123,8 @@ describe('an extension', () => {
 })
 
 it('sets the number on the app’s icon with achat closed', async () => {
-  const {fire, setAppBadge} = start()
+  const {fire, stored, setAppBadge} = start()
+  stored.set('/show', Response.json({show: 'name'})) // as the app leaves it once notifications are on
   await fire('push', message)
   expect(setAppBadge).toHaveBeenCalledWith(3)
 })

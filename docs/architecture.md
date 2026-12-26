@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `Picture`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet` and `When` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `Picture`, `pictureText`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet` and `When` in `src/app` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -148,7 +148,11 @@ Reading a room tells the server that you've read everything up to there, threads
 
 1. The app subscribes to Web Push and registers a pusher on the homeserver (`src/features/messagePush.ts`). The subscription travels in the pusher's own `data`.
 2. For each new message, the homeserver calls the gateway (`worker/matrixPush.ts`) with who wrote, in which room, and the message as the homeserver has it: readable in an unencrypted room, encrypted in others. The gateway takes the parts that a notification needs, encrypts them for the device and hands them to its push service.
-3. The service worker (`public/sw.js`) reads an encrypted message with a key already on the device (`public/sw/decrypt.js`), and shows who wrote what (`public/sw/words.js`) under the room's name, with up to three messages before it. In a direct chat it doesn't repeat the name that is already the title, unless a third person's message is shown too. To show all this, the app keeps on the device each room's name, the other person in a direct chat, whether the room is encrypted, and what the person chose to show. Signing out deletes it.
+3. The service worker (`public/sw.js`) reads an encrypted message with a key already on the device (`public/sw/decrypt.js`), and shows who wrote what (`public/sw/words.js`) under the room's name, with up to five messages before it, as long as they fit in about ten lines. In a direct chat it doesn't repeat the name that is already the title, unless a third person's message is shown too. To show all this, the app keeps on the device each room's name, the other person in a direct chat, whether the room is encrypted, and what the person chose to show. Signing out deletes it.
+
+A phone shows a notification's text as it is, without bold names, so where a line begins says who wrote it (`public/sw/words.js`): a name stands at the margin, once for several messages in a row, and everything else that people wrote is indented. Each line of a quotation begins with a quotation mark. Line breaks stay, and the marks of Markdown go.
+
+The homeserver gives pictures only to who is signed in, and the service worker must not use the login. So the app leaves a small finished picture of each of the 30 newest rooms on the device (`src/features/notificationPictures.ts`), beside the rooms' names. Signing out deletes both.
 
 Each thread has a notification of its own, beside the one for what's said in the room itself. The app takes each down once that has been read, on this device or another (`clearReadNotifications`). In the background it does so only for what it knew to be unread, because a notification can be there before the app has heard of the message.
 
@@ -200,7 +204,7 @@ A share opens achat anew. What was half written is still there afterwards ([deci
 
 achat opens, and shows what's on the device: messages, photos that were seen, and search. What's written goes out later, if achat is open by then. Files can't be sent, but stay in their dialog.
 
-- **Opening.** The service worker keeps the version that started here last, once it has all of its parts (`keepVersion` in `public/sw.js`). From the moment a newer version has started, no older one opens any more, because its engine may have changed what's stored.
+- **Opening.** The service worker opens the last version that's complete on the device. A new one takes its place only with every part that a start needs, which the page names (`startParts` in `vite.config.ts`, `keepWhole` in `public/sw.js`). On the very first visit the service worker isn't there yet when achat is loaded, so achat tells it once it runs. Then it also deletes what only older versions used (`settle`). What's loaded only when somebody needs it, such as the emoji, works without a connection only if that has happened with this version.
 - **Saying so.** A line over the app says when there has been no connection for five seconds, by the word of the browser and the engine (`src/app/connection.ts`). When the server answers but refuses, there's another line instead (see "When syncing fails again and again").
 
 ## Searching messages

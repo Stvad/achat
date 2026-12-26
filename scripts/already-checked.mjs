@@ -35,8 +35,10 @@ const findChange = async ({merged, read, readLive}) => {
 
 /** Whether all of these passed at the first try, and one of them was for `event`. That none left anything out
  *  is what the last job of check.yml sees to. */
-const havePassed = ({workflow_runs: runs, total_count: count}, event) =>
-  count === runs.length && runs.some(run => run.event === event) && runs.every(run => run.conclusion === 'success' && run.run_attempt === 1)
+const havePassed = ({workflow_runs: all, total_count: count}, event) => {
+  const runs = all.filter(({conclusion}) => conclusion !== 'skipped') // as it is for a draft
+  return count === all.length && runs.some(run => run.event === event) && runs.every(run => run.conclusion === 'success' && run.run_attempt === 1)
+}
 
 /** Why the checks of the commit itself aren't enough, or null. */
 const findOwn = async ({merged, read}) => {

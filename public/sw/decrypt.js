@@ -97,7 +97,7 @@
    *  engine knows whose a key is only if it came straight from that person's device, not from the backup. */
   const isSure = ({room_id, sender_data}, roomId, sender) => {
     const {user_id} = sender_data?.SenderVerified ?? sender_data?.SenderUnverified ?? {}
-    return room_id === roomId && user_id === sender
+    return room_id === roomId && user_id !== undefined && user_id === sender
   }
 
   /** Undefined if its key isn't here, and null if it's here but the text can't be shown. Rejects if anything is wrong with it. */

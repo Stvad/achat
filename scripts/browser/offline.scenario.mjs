@@ -1,9 +1,9 @@
 // What works without a connection, and that achat says there is none.
 import assert from 'node:assert/strict'
-import {readdirSync, readFileSync} from 'node:fs'
+import {readFileSync} from 'node:fs'
 import {chooseFiles, eventsIn, inConversation, openRoom, plainText, sendInThread, until} from './fixture.mjs'
 
-const parts = readdirSync('dist/assets').map(name => `/assets/${name}`)
+const parts = readFileSync('dist/index.html', 'utf8').match(/\/assets\/[^"\s]+/g)
 
 export const run = async ({page, browserName, app, context, answers, problems, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const {room_id: unseen} = await alice.createRoom({name: 'Never opened', invite: [bob.getUserId()]})

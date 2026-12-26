@@ -47,6 +47,9 @@ export interface Engine {
   onEvent(listener: (event: CoreEvent) => void): () => void
   /** Calls back when syncing gets into trouble, and out of it. */
   onSyncState(listener: (state: SyncState) => void): () => void
+  /** Calls back when the engine has worked through an answer of the server about rooms, which the messages in it
+   *  follow a moment later, and with false when there was none. At once if the last one was an answer. */
+  onRoomsAnswered(listener: (answered: boolean) => void): () => void
   /** Calls back once if the engine crashes. It can't be used after that. */
   onCrash(listener: (message: string) => void): () => void
   /** Finishes writing, then ends the engine. Another one must not start before this resolves.
@@ -76,6 +79,8 @@ export const startEngine = (): Engine => {
   const eventListeners = new Set<(event: CoreEvent) => void>()
   const crashListeners = new Set<(message: string) => void>()
   const syncListeners = new Set<(state: SyncState) => void>()
+  const answerListeners = new Set<(answered: boolean) => void>()
+  let roomsAnswered = false
   let lastId = 0
   let ended: string | null = null
 
@@ -98,6 +103,10 @@ export const startEngine = (): Engine => {
     if ('crashed' in data) return crash(data.crashed)
     if ('log' in data) return console.warn(data.log)
     if ('sync' in data) return syncListeners.forEach(listener => listener(data.sync))
+    if ('roomsAnswered' in data) {
+      roomsAnswered = data.roomsAnswered
+      return answerListeners.forEach(listener => listener(roomsAnswered))
+    }
     const call = waiting.get(data.id)
     waiting.delete(data.id)
     if ('error' in data) call?.reject(new EngineError(call.method, data.error))
@@ -130,6 +139,10 @@ export const startEngine = (): Engine => {
     },
     onEvent: listener => listen(eventListeners, listener),
     onSyncState: listener => listen(syncListeners, listener),
+    onRoomsAnswered: listener => {
+      if (roomsAnswered) listener(true)
+      return listen(answerListeners, listener)
+    },
     onCrash: listener => listen(crashListeners, listener),
     stop: async (atOnce = false) => {
       if (ended) return

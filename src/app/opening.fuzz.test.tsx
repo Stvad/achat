@@ -9,27 +9,30 @@ import {LANDING_MS, PATIENCE_MS, useOpening} from './opening'
 // they're doing, and nothing counts as read without a reason.
 
 let search: PromiseWithResolvers<string | null>
+let missed: PromiseWithResolvers<boolean> | null = null
 let isHeldUp: boolean
-const chat = {reading: {firstUnread: () => search.promise}, history: {isHeldUp: () => isHeldUp}}
+const chat = {reading: {firstUnread: () => search.promise, missed: () => missed && missed.promise}, history: {isHeldUp: () => isHeldUp}}
 vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typeof chat) => unknown) => read(chat)}))
 
 const step = fc.oneof(
   fc.record({act: fc.constant('wait' as const), ms: fc.constantFrom(300, LANDING_MS, PATIENCE_MS)}),
-  fc.record({act: fc.constantFrom('find', 'find', 'nothingNew', 'fail', 'draw', 'startOver', 'refuse', 'letIn', 'touch', 'read', 'move', 'clear', 'doubt')}),
+  fc.record({act: fc.constantFrom('find', 'find', 'nothingNew', 'fail', 'draw', 'startOver', 'refuse', 'letIn', 'touch', 'read', 'move', 'clear', 'doubt', 'arrive', 'arriveNothing')}),
 )
 
-fuzz('opens without hiding, pulling away or counting as read what it shouldn’t', 100, fc.asyncProperty(fc.boolean(), fc.boolean(), fc.array(step, {maxLength: 12}), async (late, drawnAtFirst, steps) => {
+fuzz('opens without hiding, pulling away or counting as read what it shouldn’t', 400, fc.asyncProperty(fc.boolean(), fc.boolean(), fc.boolean(), fc.array(step, {maxLength: 12}), async (isBehind, late, drawnAtFirst, steps) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.useFakeTimers()
   search = Promise.withResolvers()
   search.promise.catch(() => {})
+  missed = isBehind ? Promise.withResolvers() : null
+  let behind = isBehind
   isHeldUp = false
   const atBottom = {current: true}
   let [drawn, wasShown, busy, went, answered, ended, reason] = [drawnAtFirst, false, false, 0, false, false, false]
   let opening!: ReturnType<typeof useOpening>
   const goTo = () => {
     expect(busy, 'somebody was doing something').toBe(false)
-    expect(++went, 'it goes there once').toBe(1)
+    expect(++went, 'it goes there once, and once more when something arrived').toBeLessThanOrEqual(isBehind ? 2 : 1)
     reason = true
   }
   const Room = ({drawn}: {drawn: boolean}) => {
@@ -39,18 +42,43 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
     wasShown ||= opening.showing
     return <div ref={scroller}>{drawn && opening.unreadFrom && <p className="unread-line" />}</div>
   }
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return this.className === 'unread-line' ? new DOMRect(0, -500, 300, 30) : new DOMRect(0, 0, 300, 600)
+  })
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   const show = () => act(async () => root.render(<Room drawn={drawn} />))
   const answer = (settle: () => void) => act(async () => { if (!answered) settle(); answered = true })
+  /** As long as something is missing, "everything is read" is about what's stored. */
+  let [storedIsRead, failed] = [false, false]
+  const nothingNew = () => {
+    if (behind) storedIsRead = true
+    else reason ||= !ended
+    search.resolve(null)
+  }
   try {
     await show()
     if (late) await act(() => vi.advanceTimersByTimeAsync(PATIENCE_MS))
     for (const now of steps) {
       if (now.act === 'wait') await act(() => vi.advanceTimersByTimeAsync(now.ms))
       else if (now.act === 'find') await answer(() => search.resolve('$new'))
-      else if (now.act === 'nothingNew') await answer(() => { reason ||= !ended; search.resolve(null) })
-      else if (now.act === 'fail') await answer(() => search.reject(new Error('too far back')))
-      else if (now.act === 'draw' || now.act === 'startOver') {
+      else if (now.act === 'nothingNew') await answer(nothingNew)
+      else if (now.act === 'fail') await answer(() => {
+        search.reject(new Error('too far back'))
+        failed = behind
+      })
+      else if (now.act === 'arrive' || now.act === 'arriveNothing') {
+        if (!behind) continue
+        behind = false
+        if (now.act === 'arriveNothing') reason ||= storedIsRead && !ended
+        else reason = ended = false
+        if (now.act === 'arrive' || (!ended && (!answered || failed))) {
+          // It searches again.
+          search = Promise.withResolvers()
+          search.promise.catch(() => {})
+          answered = false
+        }
+        await act(async () => missed!.resolve(now.act === 'arrive'))
+      } else if (now.act === 'draw' || now.act === 'startOver') {
         drawn = now.act === 'draw'
         await show()
       } else if (now.act === 'refuse' || now.act === 'letIn') {
@@ -73,8 +101,9 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
         const {[now.act]: end} = opening
         await act(async () => end())
       }
+      if (behind) expect(opening.sure, 'more may come').toBe(false)
       if (opening.sure) expect(reason, `after ${now.act}`).toBe(true)
-      if (ended && !reason) expect(opening.unreadFrom).toBeNull()
+      if (ended) expect(opening.unreadFrom).toBeNull()
     }
     await act(() => vi.advanceTimersByTimeAsync(PATIENCE_MS + LANDING_MS))
     expect(opening.showing, 'nobody waits for longer').toBe(true)
@@ -83,5 +112,6 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
     document.body.replaceChildren()
     vi.useRealTimers()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   }
 }))

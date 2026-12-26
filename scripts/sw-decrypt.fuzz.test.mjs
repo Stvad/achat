@@ -72,6 +72,7 @@ it('has nothing to say without the key', async () => {
 
 it.each([
   ['its key is another person’s', {as: {sender: '@mallory:x'}}],
+  ['nobody says who sent it', {as: {sender: undefined}, over: {sender_data: {UnknownDevice: {legacy_session: false}}}}],
   ['its key came from the backup', {over: {sender_data: {UnknownDevice: {legacy_session: false}}}}],
   ['its sender’s device isn’t confirmed', {over: {sender_data: {DeviceInfo: {device_keys: {user_id: BOB}}}}}],
   ['its sender’s identity changed', {over: {sender_data: {VerificationViolation: {user_id: BOB}}}}],
