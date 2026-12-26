@@ -60,45 +60,41 @@ type Found = {html: string | null; length: number} | null
 const isBlank = (line: string) => !line.trim()
 const indentOf = (line: string) => /^\s*/.exec(line)![0].length
 /** How many lines from the start fit. */
-const run = (lines: readonly string[], fits: (line: string, i: number) => boolean) => {
-  const end = lines.findIndex((line, i) => !fits(line, i))
+const run = (lines: readonly string[], fits: (line: string) => boolean) => {
+  const end = lines.findIndex(line => !fits(line))
   return end < 0 ? lines.length : end
 }
 
 const ITEM = /^(\s*)(?:[-*+]|(\d{1,9})[.)])\s+(.*)$/
-interface Item {
-  /** Null in a list without numbers. */
-  number: number | null
-  lines: string[]
+/** `number` is null in a list without numbers. */
+const itemOf = (line: string) => {
+  const [, indent, number, text] = ITEM.exec(line) ?? []
+  return indent === undefined ? null : {indent: indent.length, number: number === undefined ? null : Number(number), text}
 }
 
 const listAt = (lines: readonly string[], depth: number): Found => {
-  const kindOf = (line: string) => {
-    const [, indent, number] = ITEM.exec(line) ?? []
-    return indent === undefined ? null : {indent: indent.length, numbered: number !== undefined}
+  const first = itemOf(lines[0])
+  if (!first) return null
+  const {number: start, indent} = first
+  const nextItem = (line: string) => {
+    const item = itemOf(line)
+    return item && (item.number === null) === (start === null) && item.indent < indent + 2 ? item : null
   }
-  const kind = kindOf(lines[0])
-  if (!kind) return null
-  const isNext = (line: string) => {
-    const other = kindOf(line)
-    return other?.numbered === kind.numbered && other.indent < kind.indent + 2
-  }
-  const isInside = (line: string) => indentOf(line) >= kind.indent + 2
-  const items: Item[] = []
-  // A blank line ends it, unless it goes on after that.
-  const length = run(lines, (line, i) => {
-    if (isBlank(line)) {
-      const next = lines.slice(i).find(later => !isBlank(later))
-      if (next === undefined || !(isNext(next) || isInside(next))) return false
+  const isInside = (line: string) => indentOf(line) >= indent + 2
+  const items: {number: number | null; lines: string[]}[] = []
+  let length = 0
+  for (; length < lines.length; length++) {
+    const line = lines[length]
+    const item = nextItem(line)
+    if (item) items.push({number: item.number, lines: [item.text]})
+    else if (isInside(line) && !isBlank(line)) items.at(-1)!.lines.push(line)
+    else {
+      // A blank line ends it, unless it goes on after that.
+      const next = isBlank(line) && lines.slice(length).find(later => !isBlank(later))
+      if (!next || !(nextItem(next) || isInside(next))) break
       items.at(-1)!.lines.push('')
-    } else if (isNext(line)) {
-      const [, , number, text] = ITEM.exec(line)!
-      items.push({number: number === undefined ? null : Number(number), lines: [text]})
-    } else if (isInside(line)) items.at(-1)!.lines.push(line)
-    else return false
-    return true
-  })
-  const [{number: start}] = items
+    }
+  }
   // Numbers that don't go up by one mean something else, such as dates, and a list would change them.
   if (start !== null && items.some(({number}, i) => number !== start + i)) return {html: null, length}
   const html = items.map(({lines: [first, ...rest]}) => {
@@ -125,6 +121,8 @@ const tableAt = (lines: readonly string[]): Found => {
   return {html: `<table><thead>${row(head, 'th')}</thead>${rows && `<tbody>${rows}</tbody>`}</table>`, length}
 }
 
+const codeAt = ([line]: readonly string[]): Found => (/^\s*\uE001/.test(line) ? {html: line.trim(), length: 1} : null)
+
 const headingAt = ([line]: readonly string[]): Found => {
   const [, marks, text] = /^(#{1,6})\s+(\S.*)$/.exec(line) ?? []
   return marks ? {html: `<h${marks.length}>${inline(text)}</h${marks.length}>`, length: 1} : null
@@ -142,14 +140,12 @@ const blocks = (lines: readonly string[], depth = 0): string => {
   }
   for (let i = 0; i < lines.length;) {
     const rest = lines.slice(i)
-    const isCode = /^\s*\uE001/.test(lines[i])
     // Alone at the start or end it separates nothing, so someone means the characters.
     const isRule = /^\s{0,3}-{3,}\s*$/.test(lines[i]) && i > 0 && i < lines.length - 1
-    const found = depth > DEEPEST ? null
-      : isCode ? {html: lines[i].trim(), length: 1} : isRule ? {html: '<hr>', length: 1}
-        : headingAt(rest) ?? listAt(rest, depth) ?? quoteAt(rest, depth) ?? tableAt(rest)
+    const found = depth > DEEPEST ? null : isRule ? {html: '<hr>', length: 1}
+      : codeAt(rest) ?? headingAt(rest) ?? listAt(rest, depth) ?? quoteAt(rest, depth) ?? tableAt(rest)
     const next = i + (found?.length ?? 1)
-    if (typeof found?.html === 'string') {
+    if (found?.html) {
       endText()
       html.push(found.html)
     } else text.push(...lines.slice(i, next))

@@ -51,6 +51,11 @@ const BLOCK = new Set('p br hr pre ul ol li blockquote h1 h2 h3 h4 h5 h6 table t
 /** Not `data-mx-spoiler`, colours and the like, which hide things. */
 const ATTRIBUTES: Record<string, string> = {code: 'class', ol: 'start'}
 
+const CELL = /<(t[hd])>(?:[^<>]|<\/?(?:strong|em|code|a)\b[^<>]*>)*<\/\1>/g
+const TABLE = /<table><thead><tr>(?:<th>)+<\/tr><\/thead>(?:<tbody>(?:<tr>(?:<td>)+<\/tr>)+<\/tbody>)?<\/table>/g
+/** Only as achat writes them. What's in a table but in no cell, apps show before it. */
+const hasOddTable = (html: string) => /<\/?t(able|head|body|foot|r|h|d)\b/i.test(html.replace(CELL, '<$1>').replace(TABLE, ''))
+
 /** Whether a link is what apps insert when somebody picks Claude from a list. With other words in it, some
  *  apps show those and some show Claude's name. */
 const isOwnMention = (link: string, claude: string) => {
@@ -60,6 +65,7 @@ const isOwnMention = (link: string, claude: string) => {
 
 /** What apps display of a formatted message, or null if that may depend on the app. */
 const display = (html: string, claude: string): string | null => {
+  if (hasOddTable(html)) return null
   let isKnown = true
   const text = html.replace(LINK_OR_TAG, (all, end?: string, name?: string, attributes = '') => {
     // Without its words: if the address is a person's, apps display a name instead, and they don't
