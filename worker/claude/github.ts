@@ -102,7 +102,7 @@ export const connectGitHub = (token: string, api = 'https://api.github.com'): Gi
     merge: async ({number, title}, sha) => {
       // `sha` makes GitHub refuse if anything was pushed since.
       const response = await call(`pulls/${number}/merge`, {
-        method: 'PUT', body: JSON.stringify({sha, merge_method: 'squash', commit_title: `${title} (#${number})`}),
+        method: 'PUT', body: JSON.stringify({sha, merge_method: 'merge', commit_title: `${title} (#${number})`}),
       })
       if (response.ok) return 'merged'
       if (response.status === 409) return 'changed'

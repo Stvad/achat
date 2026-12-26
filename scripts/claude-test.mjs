@@ -138,7 +138,7 @@ const run = async () => {
   assert.deepEqual(github.merges, [])
   await approve(owner)
   await hears('Merged. It isn’t live yet', asked)
-  assert.deepEqual(github.merges, [{sha: 'aaa', merge_method: 'squash', commit_title: 'Show the weekday (#7)'}])
+  assert.deepEqual(github.merges, [{sha: 'aaa', merge_method: 'merge', commit_title: 'Show the weekday (#7)'}])
   step('only the owner’s ✅ merges it, and only that commit')
 
   assert.equal(fires.length, 1)
