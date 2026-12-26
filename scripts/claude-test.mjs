@@ -185,15 +185,24 @@ const run = async () => {
     head: {ref: `claude/ask-${brief.request_id}`, sha: 'aaa', repo: {full_name: 'Stvad/achat'}}, base: {ref: 'main'},
   }
   await webhook('pull_request', {pull_request: {number: 7}})
-  await hears('when its checks are done', asked)
+  const early = await hears('Its checks are still running', asked)
+  const shownNow = async () => (await lookUp(early.event_id)).unsigned?.['m.relations']?.['m.replace']?.content['m.new_content'].body ?? early.content.body
+  const isShown = words => until(`the message to say “${words}”`, async () => (await shownNow()).includes(words))
+  const earlyTick = await send(owner, {'m.relates_to': {rel_type: 'm.annotation', event_id: early.event_id, key: '✅'}}, 'm.reaction')
+  await isShown('There’s a ✅')
+  await matrix(owner, 'PUT', `${inRoom}/redact/${encodeURIComponent(earlyTick)}/take-back`, {})
+  await webhook('pull_request', {pull_request: {number: 7}})
+  await isShown('can put a ✅ on this message already')
+  step('a ✅ can come while the checks run, and be taken back')
   github.pull.mergeable = false
   await webhook('pull_request', {pull_request: {number: 7}})
   await until('the session to hear of the conflict', async () => /from\\?":\\?"achat[^]*newest origin\/main/.test(await inSession([], {hook_event_name: 'PostToolUse'})))
+  await isShown('no longer counts')
   github.pull.mergeable = true
   step('a conflict goes to the session, marked as not from a person')
   github.checks = 'completed'
   await webhook('workflow_run', {workflow_run: {pull_requests: [{number: 7}]}})
-  const result = await hears('Dates show the weekday.', asked)
+  const result = await hears('The checks passed', asked)
   assert.match(result.content.body, /^The pull request is ready for review[^]*│ Not tested: A real iPhone[^]*The checks passed[^]*✅[^]*because it changes the trust warnings/)
   const picture = (await said()).find(({content}) => content.msgtype === 'm.image')
   const [server, media] = picture.content.url.slice('mxc://'.length).split('/')

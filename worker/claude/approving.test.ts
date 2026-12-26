@@ -84,8 +84,9 @@ describe('an approval', () => {
 
 describe('an approval of something that can’t be approved', () => {
   it('of the message that a pull request is there is told to wait for the result', async () => {
+    world.files = [{filename: 'scripts/upload.mjs', additions: 1, deletions: 0}] // or it would ask already
     await world.openPull()
-    expect(await answerTo(OWNER, world.last().id)).toMatchObject({status: 200, said: [expect.stringContaining('when its checks have passed')]})
+    expect(await answerTo(OWNER, world.last().id)).toMatchObject({status: 200, said: [expect.stringContaining('when it’s ready')]})
   })
 
   it('of any other message in the thread is shown the right one', async () => {
@@ -127,7 +128,8 @@ describe('an approval of something that can’t be approved', () => {
   it('of one that changes the checks counts only if it’s the owner’s, and the message says so', async () => {
     world.files = [{filename: 'scripts/check.mjs', additions: 1, deletions: 0}]
     const id = await ready()
-    expect(world.last()).toMatchObject({body: expect.stringMatching(/waits for the owner to put a ✅.*it changes the checks themselves/), content: {'m.mentions': {user_ids: [OWNER]}}})
+    expect(world.shown(id)).toMatch(/waits for the owner to put a ✅.*it changes the checks themselves/)
+    expect(world.last().content['m.mentions']).toEqual({user_ids: [OWNER]})
     expect(await answerTo(ADMIN, id)).toMatchObject({said: [expect.stringContaining('Only the owner’s')]})
     expect(world.merges).toEqual([])
     await world.react(OWNER, id)
