@@ -51,6 +51,11 @@ export default tseslint.config(
     rules: only('^(?!\\./[a-z]+$|\\.\\./database$)', 'Claude’s part of the Worker may use only itself and the database.'),
   },
   {
+    files: ['merge/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: only('^(?!\\./[a-z]+$)', 'A ✅ can merge changes to anything else, but not to what decides about merging with a passkey.'),
+  },
+  {
     files: ['src/chat/**/*.ts', 'src/engine/**/*.ts'],
     rules: only('^(@/app/|@/features|\\.\\./app|\\.\\./features)', 'The engine and chat layers must not know about the UI.'),
   },
