@@ -5,6 +5,7 @@ import {messageNotificationsFeature} from './messageNotifications'
 import {peopleFeature} from './people'
 import {pushTestFeature} from './pushTest'
 import {reactionsFeature} from './reactions'
+import {repliesFeature} from './replies'
 import {textFeature} from './text'
 import {unsentFeature} from './unsent'
 
@@ -13,6 +14,7 @@ import {unsentFeature} from './unsent'
 export const features: AppExtension[] = [
   textFeature,
   mediaFeature,
+  repliesFeature,
   messageActionsFeature,
   messageNotificationsFeature,
   peopleFeature,
