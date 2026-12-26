@@ -84,6 +84,7 @@ Now two things go on at the same time. Start the review first, so that waiting f
   - Nothing after that time: ask for the pull request's `mergeable`. If it's false, GitHub checks nothing until you've merged `main` again. Otherwise wait once more.
   - It failed: find the job in the same list, and read `gh api repos/Stvad/achat/actions/jobs/<its id>/logs`, with `--allow-escape-sequences` if it asks for that.
   - It failed, and your change can't be the cause: merge the newest `main`, or push an empty commit, so that it runs again. Say in the description what failed.
+  - It passed: one scenario of the browser test may still have failed once and passed when it was repeated. This prints nothing if none did: `gh api "repos/Stvad/achat/commits/$(git rev-parse HEAD)/check-runs" --jq '.check_runs[] | select(.output.annotations_count > 0) | .id'`. Otherwise `gh api repos/Stvad/achat/check-runs/<id>/annotations` names the scenario, and the log of the job with that same id says how it failed. If your change could be the cause, find it: it isn't done until then. If not, add it to the issue about that test, or file one, and say so under "Details".
 
 Fix what the review confirms and what the check found in one go, test again as after merging `main`, push, and wait for the new check. Bring the description up to date, and the screenshots if it looks different now.
 

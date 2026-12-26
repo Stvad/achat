@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Drives the built app in real browsers against a throwaway Matrix server, with another
 // Matrix client on the far end, so encryption is tested for real rather than mocked.
-//   node scripts/browser-test.mjs [chromium|webkit]... [--only <scenario>]... [--part 1/2] [--shots <dir>]
+//   node scripts/browser-test.mjs [chromium|webkit]... [--only <scenario>]... [--part 1/2] [--shots <dir>] [--second-try]
 // A scenario is a file scripts/browser/<name>.scenario.mjs that exports `run`, and `prepare` if it
 // has to change the browser before the page opens. Each gets its own people, room and page.
+// `--second-try` is for GitHub, where a test that fails by chance costs a round of all checks: one scenario may
+// fail once, and then GitHub shows a warning. Here a failure stays one, so that somebody looks for its cause.
 import assert from 'node:assert/strict'
 import {mkdtempSync, readdirSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -11,12 +13,12 @@ import {join} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {parseArgs} from 'node:util'
 import * as playwright from 'playwright'
-import {runCrowd} from './crowd.mjs'
+import {runCrowd, withSecondTry} from './crowd.mjs'
 import {startHomeserver} from './homeserver.mjs'
 import {setUp} from './browser/fixture.mjs'
 
-const {values: {only, part, shots}, positionals} = parseArgs({allowPositionals: true, options: {
-  only: {type: 'string', multiple: true}, part: {type: 'string', default: '1/1'}, shots: {type: 'string'},
+const {values: {only, part, shots, 'second-try': mayTryAgain}, positionals} = parseArgs({allowPositionals: true, options: {
+  only: {type: 'string', multiple: true}, part: {type: 'string', default: '1/1'}, shots: {type: 'string'}, 'second-try': {type: 'boolean'},
 }})
 const browserNames = positionals.length ? positionals : ['chromium', 'webkit']
 const all = readdirSync(new URL('browser/', import.meta.url)).flatMap(file => /^(.+)\.scenario\.mjs$/.exec(file)?.[1] ?? [])
@@ -40,8 +42,9 @@ for (const method of ['log', 'debug', 'info', 'warn', 'trace']) {
 // A homeserver is one process that uses one processor, which a few scenarios keep busy.
 const PER_HOMESERVER = 3
 const homeservers = new Set()
-const withHomeserver = async use => {
-  let homeserver = [...homeservers].find(({users}) => users < PER_HOMESERVER)
+const withHomeserver = async (use, {isAgain = false} = {}) => {
+  // On the one from the first try, its people are there already.
+  let homeserver = isAgain ? null : [...homeservers].find(({users}) => users < PER_HOMESERVER)
   if (!homeserver) {
     homeservers.add(homeserver = {users: 0, started: startHomeserver()})
     homeserver.started.catch(() => homeservers.delete(homeserver)) // or all others would get it too
@@ -100,10 +103,13 @@ const attempt = async ({browserName, scenario}, homeserver) => {
   }
 }
 
-const results = await runCrowd(wanted.map(which => () => withHomeserver(homeserver => inTime(attempt(which, homeserver), LIMIT_S + 60)).catch(error => {
+const test = (which, options) => withHomeserver(homeserver => inTime(attempt(which, homeserver), LIMIT_S + 60), options).catch(error => {
   console.error('browser-test: a scenario could not start', error)
   return false
-})))
+})
+const warn = ({browserName, scenario}) => process.stdout.write(`::warning title=Passed only on a second try::${browserName} ${scenario}. The log of this job says how it failed first.\n`)
+const testAll = mayTryAgain ? withSecondTry(test, warn) : test
+const results = await runCrowd(wanted.map(which => () => testAll(which)))
 await inTime(stop(), 10).catch(console.error) // a browser that doesn't close ends with us
 const passed = results.length === wanted.length && results.every(Boolean)
 console.log(passed ? 'browser-test: PASS' : 'browser-test: FAIL')

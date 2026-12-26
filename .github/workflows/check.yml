@@ -45,7 +45,7 @@ jobs:
         with:
           browser: ${{ matrix.browser }}
       - run: pnpm build
-      - run: pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }}
+      - run: pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }} --second-try
 
   # Says whether all of it passed. Runs whatever happened, because a job that is skipped counts as passed.
   check:

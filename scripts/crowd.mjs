@@ -44,3 +44,17 @@ export const runCrowd = async (jobs, {least = LEAST, most = MOST, spare = watchP
   await Promise.all(running)
   return results
 }
+
+/** Repeats a failed job, but only one in all: what a change breaks tends to fail in more places.
+ *  `note` hears of a job that passed only then. */
+export const withSecondTry = (job, note) => {
+  let isLeft = true
+  return async which => {
+    if (await job(which)) return true
+    if (!isLeft) return false
+    isLeft = false
+    const passed = await job(which, {isAgain: true})
+    if (passed) note(which)
+    return passed
+  }
+}
