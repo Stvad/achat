@@ -44,6 +44,23 @@ const versionFile: Plugin = {
   },
 }
 
+/** Names in the page what a start needs beside what's in there already, so that the service worker can keep all of
+ *  it before it relies on the page offline (public/sw.js). */
+const startParts: Plugin = {
+  name: 'start-parts',
+  enforce: 'post',
+  generateBundle(_, bundle) {
+    const parts = ['worker', 'sable_wasm_bg'].map(name => {
+      const [file, ...others] = Object.keys(bundle).filter(path => new RegExp(`^assets/${name}-[\\w-]{8}\\.\\w+$`).test(path))
+      if (!file || others.length) throw new Error(`There must be one ${name} in the build, not ${others.length + (file ? 1 : 0)}`)
+      return `/${file}`
+    })
+    const page = bundle['index.html']
+    if (page?.type !== 'asset') throw new Error('The build has no page')
+    page.source = String(page.source).replace('</head>', `  <meta name="start-parts" content="${parts.join(' ')}">\n  </head>`)
+  },
+}
+
 /** The page on which the owner merges, apart from the app and exactly as it was written (merge/serve.ts). */
 const mergePage: Plugin = {
   name: 'merge-page',
@@ -54,7 +71,7 @@ const mergePage: Plugin = {
 }
 
 export default defineConfig({
-  plugins: [react(), speechModel, licenses, versionFile, mergePage],
+  plugins: [react(), speechModel, licenses, versionFile, mergePage, startParts],
   resolve: {alias: {'@': fileURLToPath(new URL('./src', import.meta.url))}},
   define: {__APP_VERSION__: JSON.stringify(version('--short')), __SPEECH_MODEL__: JSON.stringify(`${SPEECH_PATH}/manifest.json`)},
   // The desktop app assigns PORT. An exact port, because vite would otherwise move to the next

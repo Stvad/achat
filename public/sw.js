@@ -19,63 +19,68 @@ const HEADERS = {
   'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
   'Permissions-Policy': 'camera=(), geolocation=(self), microphone=(self), publickey-credentials-get=(), publickey-credentials-create=()',
 }
-/** The last page that came, perhaps without all it needs. For a slow connection, which still brings the rest. */
-const NEWEST = '/newest-page'
-/** What a start asks for last (src/engine/worker.ts). */
-const ENGINE = '/assets/sable_wasm_bg-'
-/** The page that is starting, if it's not the one at '/'. It gets there only once all it needs has come: the
- *  connection can drop before that, and then the one before still opens offline. If this worker is ended
- *  meanwhile, the next start does it. */
-let starting = null
-
-/** Null if the browser's storage is broken. achat has to open all the same. */
-const openCache = () => caches.open(CACHE).catch(() => null)
-const keep = (cache, key, response) => void cache?.put(key, response).catch(error => console.warn('It couldn’t be kept', error))
-const keptPage = async (cache, key) => {
-  const kept = await cache?.match(key).catch(() => null)
+/** Null if there is none, or if the browser's storage is broken. achat has to open all the same. */
+const keptPage = async () => {
+  const kept = await caches.open(CACHE).then(cache => cache.match('/')).catch(() => null)
   const policy = kept?.headers.get('Content-Security-Policy')
   return kept ? new Response(kept.body, {headers: {...HEADERS, ...(policy && {'Content-Security-Policy': policy})}}) : null
 }
 
-const page = async request => {
-  const cache = await openCache()
-  const complete = await keptPage(cache, '/')
-  const isAchat = new URL(request.url).pathname === '/'
-  const fresh = fetch(request).then(response => {
-    if (response.ok && isAchat) keep(cache, NEWEST, response.clone())
-    return response
+/** Only with every part it needs to start, which it names itself (vite.config.ts). The connection can drop
+ *  before they've all come, or another deploy can take them away. Then the page before still opens. */
+const keepWhole = async response => {
+  const parts = (await response.clone().text()).match(/\/assets\/[^"\s]+/g) ?? []
+  await Promise.all(parts.map(keepPart))
+  await (await caches.open(CACHE)).put('/', response)
+}
+
+const page = event => {
+  coming.clear() // what hangs since the last start mustn't hold up this one
+  const fresh = fetch(event.request)
+  if (new URL(event.request.url).pathname === '/') event.waitUntil(fresh.then(async response => response.ok && keepWhole(response.clone())).catch(error => console.warn('This version isn’t kept', error)))
+  const kept = keptPage()
+  const works = fresh.then(async response => (response.status < 500 ? response : await kept ?? response), async error => {
+    const instead = await kept
+    if (instead) return instead
+    throw error
   })
-  const slow = new Promise(resolve => setTimeout(resolve, NETWORK_WAIT_MS)).then(() => keptPage(cache, NEWEST))
-  const shown = complete ? await Promise.race([fresh.then(response => (response.status < 500 ? response : complete), () => complete), slow]) ?? complete : await fresh
-  starting = shown !== complete && shown.ok && isAchat ? shown.clone() : null
-  return shown
+  const slow = new Promise(resolve => setTimeout(resolve, NETWORK_WAIT_MS)).then(async () => await kept ?? works)
+  return Promise.race([works, slow])
 }
 
 /** For the offer to reload (src/app/updates.ts). Told from here because this sees every part that's asked
  *  for, also those that a package or a worker loads by itself. */
 const tellMissing = async () => (await self.clients.matchAll({type: 'window'})).forEach(open => open.postMessage('part-missing'))
 
-const asset = async request => {
-  const cache = await openCache()
-  const cached = await cache?.match(request).catch(() => null)
-  const hasIt = () => {
-    if (!starting || !new URL(request.url).pathname.startsWith(ENGINE)) return
-    keep(cache, '/', starting)
-    starting = null
-  }
-  if (cached) {
-    hasIt()
-    return cached
-  }
+/** What is on its way, because a page asks for the parts that are being kept for it at the same time. */
+const coming = new Map()
+/** From the server, and onto this device. `kept` is for who relies on that. */
+const load = path => {
+  if (coming.has(path)) return coming.get(path)
   // For a file that a deploy took away, the server answers with the app's page. Keeping that, here or
   // in the browser's own cache, would break the file for good if another deploy brings it back.
-  const response = await fetch(request, {cache: 'no-cache'})
-  if (response.headers.get('content-type')?.startsWith('text/html')) void tellMissing()
-  else if (response.ok) {
-    keep(cache, request, response.clone())
-    hasIt()
-  }
-  return response
+  const answer = fetch(path, {cache: 'no-cache'})
+  const kept = answer.then(async response => {
+    const isPage = response.headers.get('content-type')?.startsWith('text/html')
+    if (isPage) void tellMissing()
+    if (isPage || !response.ok) throw new Error(`${path} isn’t there`)
+    await (await caches.open(CACHE)).put(path, response.clone())
+  })
+  const both = {answer, kept}
+  coming.set(path, both)
+  kept.catch(() => {}).finally(() => coming.get(path) === both && coming.delete(path))
+  return both
+}
+
+const keptPart = path => caches.open(CACHE).then(cache => cache.match(path)).catch(() => undefined)
+const keepPart = async path => await keptPart(path) ?? load(path).kept
+
+const asset = async (event, path) => {
+  const part = await keptPart(path)
+  if (part) return part
+  const {answer, kept} = load(path)
+  event.waitUntil(kept.catch(() => {}))
+  return (await answer).clone()
 }
 
 // What another app shares with achat (`share_target` in the manifest). It stays on the device: it
@@ -114,8 +119,8 @@ self.addEventListener('fetch', event => {
   // Not part of the app: the owner merges there with a passkey (merge/). Only the server may say what it is.
   if (url.pathname.startsWith('/merge/')) return
   if (url.pathname.startsWith('/extension/')) event.respondWith(extension(url.pathname))
-  else if (request.mode === 'navigate') event.respondWith(page(request))
-  else if (url.pathname.startsWith('/assets/')) event.respondWith(asset(request))
+  else if (request.mode === 'navigate') event.respondWith(page(event))
+  else if (url.pathname.startsWith('/assets/')) event.respondWith(asset(event, url.pathname))
 })
 
 // Push. iOS takes the subscription away from an app that receives a push without showing a
