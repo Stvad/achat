@@ -122,6 +122,8 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   assert.deepEqual(now, before, 'nothing may move because someone types')
   const typingLine = await typing.boundingBox()
   assert.ok(typingLine.y >= now.y + now.height, 'nor may it cover the newest message')
+  const touched = await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest('.timeline') !== null, [typingLine.x + 30, typingLine.y + 5])
+  assert.ok(touched, 'what lies under the line can still be touched')
   await shot('seen-and-typing')
   const {event_id: answerId} = await bob.sendTextMessage(roomId, 'yes!')
   await bob.sendTyping(roomId, false, 0)
