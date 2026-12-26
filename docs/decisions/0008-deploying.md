@@ -1,6 +1,6 @@
 # 8. What merges by itself, and how it goes live
 
-2026-12-26. **Accepted** by the owner: approval gates the merge, and whatever is on `main` goes live. Built, not set up yet: [what it needs](../asking-claude.md#setting-it-up). Replaces a second repository that would have checked approvals before each deploy, which [decision 9](0009-public-repository.md) made unnecessary.
+2026-12-26. **Accepted** by the owner: approval gates the merge, and whatever is on `main` goes live. Built and set up: [what it needs](../asking-claude.md#setting-it-up). Replaces a second repository that would have checked approvals before each deploy, which [decision 9](0009-public-repository.md) made unnecessary.
 
 ## Who may put something on `main`
 

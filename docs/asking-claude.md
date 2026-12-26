@@ -10,7 +10,7 @@ At the Mac. Part 2 works without part 1, but then somebody has to deploy by hand
 
 ### 1. What's merged goes live by itself
 
-**A Cloudflare token.** Cloudflare → Manage account → Account API tokens → Create. Start from *Edit Cloudflare Workers*, add *D1: Edit*, and limit it to your account. If the page then has an empty policy, remove it, because otherwise the token can't be created. The key shows only once.
+**A Cloudflare token.** Cloudflare → Manage account → Account API tokens → Create. Start from *Edit Cloudflare Workers*, add *D1: Edit*, and limit it to your account. If the page then has an empty policy, remove it, because otherwise the token can't be created. The token shows only once.
 
 **An environment that only `main` can use, and the token in it.** In this order, so that the token is never open to other branches:
 
@@ -44,7 +44,7 @@ To try it without a change: GitHub → Actions → Deploy → Run workflow. To s
 
 **A Matrix account and a room.** Register a second account on matrix.org, for Claude, with a password and not through Google or the like. Make a room, turn encryption **off** when creating it, because it can't be turned off later, and keep it invite-only. Invite Claude.
 
-GitHub has to be connected to Claude through **its app, not `/web-setup`**. That one hands over your own `gh` login, with which a session could unlock `main`. To check, have a cloud session run `gh api -i user`: with the app, `X-Oauth-Scopes` is empty.
+GitHub has to be connected to Claude through **its app, not `/web-setup`**. That one hands over your own `gh` login, with which a session could unlock `main`. A sign of the wrong one: when a cloud session runs `gh api -i user`, `X-Oauth-Scopes` lists something, such as `repo`. With the app, it was empty.
 
 **A cloud environment** named "achat", at [claude.ai/code](https://claude.ai/code): the cloud below the message box → New environment. A Claude Code session can't do this for you. Network access: Full. No variables and no secrets. The setup script is one line. It fetches the real one, [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh), from `main`, so there's nothing to paste again when that changes. Anthropic keeps a copy of the finished machine for about two days, so a change can take that long to arrive. To have it sooner, change the line, for example by adding a comment. A ✅ in the chat can't merge a change to the script.
 
@@ -52,11 +52,11 @@ GitHub has to be connected to Claude through **its app, not `/web-setup`**. That
 curl -fsSL https://raw.githubusercontent.com/Stvad/achat/main/scripts/cloud-setup.sh | bash
 ```
 
-**A scheduled task**, at [claude.ai/code/routines](https://claude.ai/code/routines) → New task → Cloud. A Claude Code session can also create and change it (`/schedule`), all but its token:
+**A scheduled task**, at [claude.ai/code/routines](https://claude.ai/code/routines) → New task → Cloud. A Claude Code session can also create and change it through the scheduled-task API (`/schedule`), without a schedule too, but not its token:
 
 | Field | What to put |
 |---|---|
-| Prompt | The text below, which sends the session to `worker/claude/task-prompt.md` on `main`. So nobody has to paste that again when it changes |
+| Prompt | The text below, which sends the session to `worker/claude/task-prompt.md` on `main`. So nobody has to paste that again when it changes. It also means that an admin's ✅ can merge a change to it, which counts from the next session on |
 | Trigger | API. Copy the Fire URL and the token, which is shown once |
 | Repository | Only achat |
 | Cloud environment | "achat" |
