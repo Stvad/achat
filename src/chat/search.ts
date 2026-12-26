@@ -1,4 +1,4 @@
-import type {SearchCoverageState, SearchFilter} from '@/engine/generated/protocol'
+import type {SearchCoverageState, SearchCoverageView, SearchFilter} from '@/engine/generated/protocol'
 import type {ChatApi, SearchReach} from './api'
 import type {ChatCore} from './core'
 import {nameOf} from './names'
@@ -17,14 +17,13 @@ export const wordsOf = (text: string): string[] =>
 
 export const createSearch = ({engine, changed, onDispose, rooms}: ChatCore): ChatApi['search'] => {
   const {rpc} = engine
-  let reach: SearchReach | null = null
+  let index: ReturnType<ChatApi['search']['index']> = null
   let asked = false
-  const learn = (state: SearchCoverageState) => {
-    if (reach === REACH[state]) return
-    reach = REACH[state]
+  const learn = ({state, documents}: SearchCoverageView) => {
+    index = {reach: REACH[state], messages: documents}
     changed()
   }
-  onDispose(engine.onEvent(event => event.type === 'search_coverage' && learn(event.coverage.state)))
+  onDispose(engine.onEvent(event => event.type === 'search_coverage' && learn(event.coverage)))
   /** What to call each sender. Two people in a room with the same name are told apart by their ids. */
   const namesIn = async (roomId: string) => {
     const members = await rpc.members.list({room_id: roomId}).catch(() => [])
@@ -47,12 +46,13 @@ export const createSearch = ({engine, changed, onDispose, rooms}: ChatCore): Cha
         more: hits.length === PAGE,
       }
     },
-    reach: () => {
+    index: () => {
       if (!asked) {
         asked = true
-        void rpc.search.coverage().then(({state}) => learn(state), () => (asked = false))
+        // An event that arrives first is newer than this answer.
+        void rpc.search.coverage().then(coverage => index ?? learn(coverage), () => (asked = false))
       }
-      return reach
+      return index
     },
   }
 }

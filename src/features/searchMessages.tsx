@@ -16,19 +16,22 @@ const LIMITS: Record<Exclude<SearchReach, 'everything'>, string> = {
 }
 
 const Reach = () => {
-  const reach = useChatData(chat => chat.search.reach(), [])
+  const reach = useChatData(chat => chat.search.index()?.reach, [])
   return reach && reach !== 'everything' ? <p className="reach quiet">{LIMITS[reach]}</p> : null
 }
 
-type State = {for: string; found: readonly FoundMessage[]; more: boolean; error?: string}
+/** `paged` once more than the first page is shown. */
+type State = {for: string; found: readonly FoundMessage[]; more: boolean; paged?: boolean; error?: string}
 const NOTHING: State = {for: '', found: [], more: false}
 
 const useSearch = (query: string, roomId?: string) => {
   const chat = useChat()
   const [state, setState] = useState<State>(NOTHING)
-  const reach = useChatData(c => c.search.reach(), [])
+  const indexed = useChatData(c => c.search.index()?.messages, [])
+  // Starting over would take away the further pages someone is reading.
+  const reading = state.paged && state.for === query
   useEffect(() => {
-    if (!query) return
+    if (!query || reading) return
     let outdated = false
     const timer = setTimeout(() => {
       chat.search.messages(query, {roomId}).then(
@@ -40,14 +43,13 @@ const useSearch = (query: string, roomId?: string) => {
       outdated = true
       clearTimeout(timer)
     }
-    // Searches again once all of the history has been read.
-  }, [chat, query, roomId, reach])
+  }, [chat, query, roomId, indexed, reading])
   const loadMore = async () => {
     const {found, more} = await chat.search.messages(query, {roomId, skip: state.found.length})
     setState(now => {
-      if (now !== state) return now
+      if (now.for !== query) return now
       const known = new Set(now.found.map(({id}) => id))
-      return {...now, found: [...now.found, ...found.filter(({id}) => !known.has(id))], more}
+      return {...now, found: [...now.found, ...found.filter(({id}) => !known.has(id))], more, paged: true}
     })
   }
   return {...state, searching: state.for !== query, loadMore}

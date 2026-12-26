@@ -14,3 +14,8 @@ it('starts near the first match in a long message', () => {
   expect(show(long, ['lake'])).toMatch(/^…word .*\[lake\] is cold$/)
   expect(show(long, ['lake']).length).toBeLessThan(60)
 })
+
+it('does so without spaces too, and never cuts a character in half', () => {
+  expect(show(`${'船'.repeat(480)}湖很冷`, ['湖'])).toMatch(/^…船{20}\[湖\]很冷$/)
+  for (const between of ['', 'x']) expect(show(`${'🏔'.repeat(100)}${between}lake`, ['lake'])).toMatch(/^…🏔+x?\[lake\]$/u)
+})

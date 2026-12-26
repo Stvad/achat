@@ -239,8 +239,8 @@ export interface ChatApi {
   search: {
     /** Newest first. */
     messages(text: string, options?: {roomId?: string; skip?: number}): Promise<{found: FoundMessage[]; more: boolean}>
-    /** Null until it's known. */
-    reach(): SearchReach | null
+    /** What there is to search, null until it's known. `messages` grows as older ones are read and new ones arrive. */
+    index(): {reach: SearchReach; messages: number} | null
   }
   /** Groups of rooms (src/chat/spaces.ts). */
   spaces: {
