@@ -179,7 +179,7 @@ While the server can be reached, the engine repeats a failed sync at once, about
 - **The server answered, and the engine still doesn't get on:** it lost track of something it has stored. The app starts a fresh engine, as reloading the page would. That happens at most every ten minutes, and never while someone records, sends or uploads something, is signing out, or has a new recovery key on the screen.
 - **Whatever the reason,** a line over the app says that new messages aren't arriving, until they do.
 
-The known cause is [an opened thread whose first record is thrown away](https://github.com/Stvad/achat/issues/108) when a key arrives late. Nothing stored is wrong for good, and sending goes on working, so without this it only looks as if nobody writes.
+The one cause we know was [an opened thread whose first record is thrown away](https://github.com/Stvad/achat/issues/108) when a key arrives late. Our engine has a patch for that (`engine/patches/matrix-rust-sdk`), and this stays for the causes we don't know. Nothing stored was wrong for good then, and sending went on working, so without this it only looks as if nobody writes.
 
 ## What the engine does unasked
 

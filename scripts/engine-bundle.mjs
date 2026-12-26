@@ -6,6 +6,7 @@ import {join} from 'node:path'
 
 export const LOCK = 'engine/lock.json'
 export const PATCHES = 'engine/patches'
+export const LIBRARY_PATCHES = 'engine/patches/matrix-rust-sdk'
 export const LOCAL = '.local/engine'
 export const GENERATED = 'src/engine/generated'
 export const RELEASES = 'Stvad/achat'
@@ -14,13 +15,13 @@ const IN_PLACE = join(GENERATED, '.bundle')
 export const readJson = path => JSON.parse(readFileSync(path, 'utf8'))
 export const sha256 = path => createHash('sha256').update(readFileSync(path)).digest('hex')
 
-export const patchFiles = () =>
-  readdirSync(PATCHES).filter(name => name.endsWith('.patch')).sort().map(name => join(PATCHES, name))
+export const patchFiles = dir =>
+  readdirSync(dir).filter(name => name.endsWith('.patch')).sort().map(name => join(dir, name))
 
 /** Names a bundle by what we put into it. The C compiler isn't in it, so the lock also has the archive's checksum. */
 export const inputsHash = () => {
   const hash = createHash('sha256')
-  for (const path of ['engine/upstream.json', 'scripts/engine-build.mjs', ...patchFiles()]) {
+  for (const path of ['engine/upstream.json', 'scripts/engine-build.mjs', ...patchFiles(PATCHES), ...patchFiles(LIBRARY_PATCHES)]) {
     hash.update(`${path}\0`).update(readFileSync(path)).update('\0')
   }
   return hash.digest('hex').slice(0, 16)
