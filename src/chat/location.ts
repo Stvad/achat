@@ -130,28 +130,36 @@ const fromPicture = async (file: Blob): Promise<BlobPart[] | null> => {
 /** Boxes that hold the pictures and sound, which can be hundreds of megabytes, or nothing. */
 const SKIPPED = ['mdat', 'free', 'skip']
 
+/** Everything but what's in those boxes. What lies between two of them is searched as one, because a wrong size
+ *  can end a box in the middle of a place. */
 const fromVideo = async (file: Blob): Promise<BlobPart[] | null> => {
   const parts: BlobPart[] = []
   let found = false
+  let searched = 0
+  const search = async (end: number) => {
+    const bytes = new Uint8Array(await file.slice(searched, end).arrayBuffer())
+    found = blankPlaces(bytes) || found
+    parts.push(bytes)
+  }
   let at = 0
   while (at + 8 <= file.size) {
     const head = new DataView(await file.slice(at, at + 16).arrayBuffer())
     const short = head.getUint32(0)
     // 1 means that the size follows as a longer number, 0 that it goes on to the end.
-    const size = short === 1 && head.byteLength === 16 ? Number(head.getBigUint64(8)) : short || file.size - at
-    // Nobody can tell where a box ends that claims to be smaller than its own head. The rest can still say a place.
-    const end = size < 8 ? file.size : at + size
-    const box = file.slice(at, end)
-    at = end
+    const isLong = short === 1 && head.byteLength === 16
+    const size = isLong ? Number(head.getBigUint64(8)) : short || file.size - at
+    const end = at + size
+    // Nobody can tell where a box ends that claims to be smaller than its own head, or to go on after the file.
+    if (size < (isLong ? 16 : 8) || end > file.size) break
     if (SKIPPED.includes(asText(new Uint8Array(head.buffer, 4, 4)))) {
-      parts.push(box)
-      continue
+      await search(at)
+      parts.push(file.slice(at, end))
+      searched = end
     }
-    const bytes = new Uint8Array(await box.arrayBuffer())
-    found = blankPlaces(bytes) || found
-    parts.push(bytes)
+    at = end
   }
-  return found ? [...parts, file.slice(at)] : null
+  await search(file.size)
+  return found ? parts : null
 }
 
 /** Most raw photos are TIFF. */

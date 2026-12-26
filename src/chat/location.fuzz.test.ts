@@ -139,17 +139,20 @@ const claiming = (type: string, size: number) => (inside: Uint8Array) => joined(
 fuzz('takes every place out of a photo and changes nothing else', 150, fc.asyncProperty(parts, all => checkPart(all, 'image/jpeg')))
 
 type Wrap = (type: string) => (inside: Uint8Array) => Uint8Array
+const boxType = fc.constantFrom('moov', 'udta', 'uuid', 'meta', 'moof', 'mdat', 'free')
 /** What isn't sound or picture can say where it was, whatever kind of box it's in. */
-const videoBox = (wrap: fc.Arbitrary<Wrap>) => fc.tuple(fc.constantFrom('moov', 'udta', 'uuid', 'meta', 'moof', 'mdat', 'free'), wrap, parts).map(([type, wrapped, all]): Part => {
+const videoBox = (wrap: fc.Arbitrary<Wrap>) => fc.tuple(boxType, wrap, parts).map(([type, wrapped, all]): Part => {
   const before = wrapped(type)(all.before)
   return {before, after: ['mdat', 'free'].includes(type) ? before : wrapped(type)(all.after)}
 })
-/** Nothing can follow these, because nobody could tell where it begins. */
-const lastBox = videoBox(fc.oneof(
-  fc.nat(7).filter(size => size !== 1).map((size): Wrap => type => claiming(type, size)),
-  fc.nat(7).map((size): Wrap => type => longBox(type, size)),
+/** Its size can't be true, so it isn't known to be sound or picture whatever it says. */
+const brokenBox = fc.tuple(boxType, fc.oneof(
+  fc.integer({min: 2, max: 7}).map((size): Wrap => type => claiming(type, size)),
+  fc.nat(15).map((size): Wrap => type => longBox(type, size)),
   fc.constantFrom<Wrap>(type => claiming(type, 0x7fffffff), type => longBox(type, 0xffffffff)), // as when it was cut off
-))
+), parts).map(([type, wrapped, all]): Part => ({before: wrapped(type)(all.before), after: wrapped(type)(all.after)}))
+/** Nothing can follow these, because nobody could tell where it begins. */
+const lastBox = fc.oneof(brokenBox, videoBox(fc.constant<Wrap>(type => claiming(type, 0))))
 const video = fc.tuple(fc.array(videoBox(fc.constantFrom<Wrap>(box, longBox)), {maxLength: 4}), fc.oneof(lastBox, noise(7).map(plain))).map(([boxes, last]) => joinParts([...boxes, last]))
 fuzz('takes every place out of a video and changes nothing else', 150, fc.asyncProperty(video, all => checkPart(all, 'video/mp4')))
 

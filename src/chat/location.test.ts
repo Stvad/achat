@@ -90,6 +90,35 @@ it('takes the place out of what follows a broken part of a video', async () => {
   expect(await text(after)).toBe(await text(new Blob([box('ftyp', 'isom'), `${before}${' '.repeat(place.length)} after`])))
 })
 
+/** A box whose size says something else than how long it is, as four bytes or as the longer number. */
+const claiming = (type: string, size: number | bigint, content: string) => {
+  const long = typeof size === 'bigint'
+  const bytes = Uint8Array.from('\0\0\0\x01' + type + (long ? '\0'.repeat(8) : '') + content, letter => letter.charCodeAt(0))
+  const view = new DataView(bytes.buffer)
+  if (long) view.setBigUint64(8, size)
+  else view.setUint32(0, size)
+  return bytes
+}
+
+it.each([
+  ['sound and pictures smaller than their own head', claiming('mdat', 2, '')],
+  ['nothing, smaller than its own head', claiming('free', 7, '')],
+  ['sound and pictures that go on after the end of the file', claiming('mdat', 0x7fffffff, '')],
+  ['sound and pictures with a long size smaller than their own head', claiming('mdat', 9n, '')],
+  ['a long size smaller than its own head, after which something looks like a box of nothing', claiming('mdat', 12n, 'free....\0\0\0\0free')],
+  ['a long size that no file has', claiming('mdat', 2n ** 63n, '')],
+  ['a long size smaller than its own head', claiming('moov', 12n, '')],
+  ['a long size of nothing', claiming('moov', 0n, '')],
+  // The next box would begin in the middle of the place.
+  ['a size that ends within the place', claiming('moov', 8 + 12, '')],
+  ['a long size that ends within the place', claiming('moov', 16n + 12n, '')],
+])('takes the place out of what follows a box that is broken: %s', async (_, broken) => {
+  const place = '+48.8582+002.2945/'
+  const parts = (inside: string) => [box('ftyp', 'isom'), box('mdat', 'pictures'), broken, `....${inside} after`, box('udta', inside)]
+  const after = await withoutLocation(new File(parts(place), 'clip.mp4', {type: 'video/mp4'}))
+  expect(await text(after)).toBe(await text(new Blob(parts(' '.repeat(place.length)))))
+})
+
 const changedBytes = async (a: Blob, b: Blob) => {
   const [before, after] = [await text(a), await text(b)]
   expect(after.length).toBe(before.length)
