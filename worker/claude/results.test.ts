@@ -261,9 +261,9 @@ it('has a request in its thread wait for a ✅, because the pull request’s wor
 describe('when something fails in between', () => {
   /** Fails the first write to the database that matches. */
   const breakWrite = (pattern: RegExp) => {
-    const {prepare} = world.env.DB
+    const {prepare, batch} = world.env.DB
     let isBroken = false
-    world.env.DB = {prepare: sql => {
+    world.env.DB = {batch, prepare: sql => {
       if (isBroken || !pattern.test(sql)) return prepare(sql)
       isBroken = true
       throw new Error('The database is away')

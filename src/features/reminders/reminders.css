@@ -1,0 +1,25 @@
+.time-choices button:not(.primary) { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: 100%; min-height: 48px; padding: 0 1.25rem; border: 0; background: none; text-align: left; }
+.time-choices .destructive { color: var(--error); }
+.time-choices form { display: flex; align-items: end; gap: .75rem; padding: .75rem 1.25rem; border-top: 1px solid var(--line); }
+.time-choices label { flex: 1; min-width: 0; }
+.sheet .time-choices .primary { flex: none; width: auto; min-height: 44px; padding: 0 1rem; background: var(--accent); }
+
+.reminded { flex: 1 1 12rem; min-width: 0; color: inherit; font-size: .9rem; text-decoration: none; }
+.reminded b { display: block; overflow: hidden; color: var(--accent); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.reminded span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+/* Says what kind of banner it is. */
+.reminder-due b::before { content: '⏰ '; }
+.reminder-due { border-bottom: 1px solid var(--line); }
+.reminder-due .error, .reminders .error { flex: 1 1 100%; }
+.all-reminders { flex: 1 1 100%; font-size: .85rem; }
+.reminder-mark { padding: .1rem .75rem 0; color: var(--quiet); font-size: .75rem; text-decoration: none; }
+
+.reminders li { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; padding: .75rem 1rem; border-bottom: 1px solid var(--line); }
+.reminders .reminded { flex: 1 1 100%; }
+.reminders time { color: var(--quiet); font-size: .85rem; }
+.reminders time.due { color: var(--accent); font-weight: 600; }
+/* Beside the room, the list of rooms shows it already. */
+@media (min-width: 701px) { .room-banners .reminder-due { display: none; } }
+/* In a room it lies over the conversation, so it's small there, and out of the way of a panel. */
+.room-banners .reminded span { -webkit-line-clamp: 1; }
+.room-banners:has(~ .panel) .reminder-due { display: none; }

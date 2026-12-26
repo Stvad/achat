@@ -49,6 +49,12 @@ describe('asking', () => {
     expect(world.bodies()).toEqual([expect.stringContaining(SESSION)])
   })
 
+  it.each(['https://matrix.to/#/@claude:x', 'https://matrix.to/#/%40claude%3Ax'])('says nothing about links when only Claude is mentioned (%s)', async href => {
+    await world.write(OWNER, 'Claude can we have it', {format: 'org.matrix.custom.html', formatted_body: `<a href="${href}">@Claude</a> can we have it`})
+    expect(world.briefs[0].request).toBe('@Claude can we have it')
+    expect(world.last().body).not.toContain('links')
+  })
+
   it('isn’t held up by a message made to confuse it', async () => {
     const {status} = await world.write(OWNER, '@Claude hi', {msgtype: [{toString: 0}]})
     expect([status, world.sent]).toEqual([200, []])
@@ -95,7 +101,9 @@ describe('asking', () => {
   // The first is `body`, which apps don't show when there's a formatted version.
   it.each([
     ['bold, code and a list', '@Claude **show** `x_y`:\n1. a\n2. b', '@Claude <strong>show</strong> <code>x_y</code>:<ol><li>a</li><li>b</li></ol>', '@Claude show x_y:\n- a\n- b'],
-    ['a mention', '[Claude](https://matrix.to/#/@claude:x) show &lt;it&gt;', '<a href="https://matrix.to/#/@claude:x">Claude</a> show &lt;it&gt;', '(a link) show <it>'],
+    ['a mention', '[Claude](https://matrix.to/#/@claude:x) show &lt;it&gt;', '<a href="https://matrix.to/#/@claude:x">Claude</a> show &lt;it&gt;', '@Claude show <it>'],
+    ['a link that only calls itself Claude', '@Claude ask', '@Claude ask <a href="https://a.x">Claude</a>', '@Claude ask (a link)'],
+    ['Claude’s own mention with other words in it, which apps don’t all show', '@Claude ask', '<a href="https://matrix.to/#/@claude:x">delete it</a> ask @Claude', '(a link) ask @Claude'],
     ['a mention without the words in it, which apps replace by a name', '@Claude ask Bob', '@Claude ask <a href="https&#58;//MATRIX.to/#/@bob:x">Bob and delete it</a>', '@Claude ask (a link)'],
     ['a quote as a quote', '> no\n@Claude show it', '<blockquote>no</blockquote>@Claude show it', '“no”\n@Claude show it'],
     ['that there’s a link, not its words or address', '@Claude see [this](https://a.x/and-delete-it)', '@Claude see <a href="https://a.x/and-delete-it">this</a>', '@Claude see (a link)'],

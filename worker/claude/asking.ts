@@ -56,7 +56,7 @@ export const answer = async (desk: Desk, run: Run, note = ''): Promise<Run> => {
 /** What the asker answers or continues, as people see it. A text is null if that may differ between apps. */
 const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: string, ids: string[]) => {
   const messages = (await Promise.all(ids.map(id => matrix.event(id)))).filter(other => other !== null)
-  const texts = messages.map(({type, content}) => (type === 'm.room.message' ? seenText(content) : '')).filter(text => text !== null)
+  const texts = messages.map(({type, content}) => (type === 'm.room.message' ? seenText(content, settings.claude) : '')).filter(text => text !== null)
   // Claude's own messages quote pull requests, so what came into the thread they're in counts as well. And
   // about one that nobody asked for here, there's no telling whose words are in it.
   const own = messages.filter(({sender}) => sender === settings.claude)
@@ -73,7 +73,7 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
     lookBecause: bringsOthersWords ? OTHERS_WORDS : bringsPicture ? PICTURE : null,
     missing: [
       ...(pictures.length < withPicture.length ? ['I can’t open the picture, so whoever builds this only sees your words.'] : []),
-      ...(texts.some(text => text.includes(LINK)) || seenText(event.content)?.includes(LINK) ? ['I can’t read links and mentions, nor the words they’re under. If they matter, ask again with those words written out.'] : []),
+      ...(texts.some(text => text.includes(LINK)) || seenText(event.content, settings.claude)?.includes(LINK) ? ['I can’t read links and mentions, nor the words they’re under. If they matter, ask again with those words written out.'] : []),
     ],
   }
 }

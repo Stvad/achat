@@ -69,3 +69,9 @@ export const releaseSubscription = async (user: User): Promise<void> => {
   localStorage.setItem(USERS_KEY, JSON.stringify(left))
   if (!left.length && pushSupport() === 'ok') await (await (await pushManager()).getSubscription())?.unsubscribe()
 }
+
+/** Takes down the notifications on screen whose tag this says yes to. */
+export const closeNotifications = async (matches: (tag: string) => boolean): Promise<void> => {
+  const shown = await (await navigator.serviceWorker.getRegistration())?.getNotifications() ?? []
+  shown.filter(({tag}) => matches(tag)).forEach(notification => notification.close())
+}

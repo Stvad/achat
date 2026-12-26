@@ -25,9 +25,11 @@ export const textOf = (content: Fields): string => {
 
 const isAnswer = (content: Fields) => 'm.in_reply_to' in fields(content['m.relates_to'])
 
+const addressesOf = (userId: string) => [userId, encodeURIComponent(userId)].map(id => `https://matrix.to/#/${id}`)
+
 const linksTo = (html: unknown, userId: string) => {
   const own = typeof html === 'string' ? html.replace(/<mx-reply>[^]*?(<\/mx-reply>|$)/gi, '') : '' // a copied message may mention Claude
-  return [userId, encodeURIComponent(userId)].some(id => own.includes(`https://matrix.to/#/${id}"`))
+  return addressesOf(userId).some(address => own.includes(`${address}"`))
 }
 
 /** Whether the message is addressed to Claude by hand. `m.mentions` alone isn't enough: clients also put
@@ -49,13 +51,20 @@ const BLOCK = new Set('p br hr pre ul ol li blockquote h1 h2 h3 h4 h5 h6'.split(
 /** Not `data-mx-spoiler`, colours and the like, which hide things. */
 const ATTRIBUTES: Record<string, string> = {code: 'class', ol: 'start'}
 
+/** Whether a link is what apps insert when somebody picks Claude from a list. With other words in it, some
+ *  apps show those and some show Claude's name. */
+const isOwnMention = (link: string, claude: string) => {
+  const [, address, words] = /^<a\s+href="([^"]*)"\s*>([^<]*)</i.exec(link) ?? []
+  return addressesOf(claude).includes(address) && ['claude', claude.toLowerCase().slice(1)].includes(words.trim().replace(/^@/, '').toLowerCase())
+}
+
 /** What apps display of a formatted message, or null if that may depend on the app. */
-const display = (html: string): string | null => {
+const display = (html: string, claude: string): string | null => {
   let isKnown = true
-  const text = html.replace(LINK_OR_TAG, (_, end?: string, name?: string, attributes = '') => {
+  const text = html.replace(LINK_OR_TAG, (all, end?: string, name?: string, attributes = '') => {
     // Without its words: if the address is a person's, apps display a name instead, and they don't
     // agree on how to read an address.
-    if (name === undefined) return LINK
+    if (name === undefined) return isOwnMention(all, claude) ? '@Claude' : LINK
     const tag = name.toLowerCase()
     isKnown &&= (INLINE.has(tag) || BLOCK.has(tag)) && [...attributes.matchAll(/([a-z-]+)=/gi)].every(([, attribute]) => attribute.toLowerCase() === ATTRIBUTES[tag])
     if (tag === 'blockquote') return end ? '”\n' : '\n“'
@@ -68,12 +77,12 @@ const display = (html: string): string | null => {
 /** The text of a message as people see it, which is all that the session gets to read. A message can
  *  carry a second, formatted version, which apps display instead of the first. Null if we can't be
  *  sure what they display. */
-export const seenText = (content: Fields): string | null => {
+export const seenText = (content: Fields, claude: string): string | null => {
   const text = textOf(content)
   if (!text || !('formatted_body' in content)) return text
   const {format, formatted_body: html} = content
   if (format !== 'org.matrix.custom.html' || typeof html !== 'string') return null
-  return display(html)?.replace(INVISIBLE, '').trim().slice(0, MAX_TEXT) || null
+  return display(html, claude)?.replace(INVISIBLE, '').trim().slice(0, MAX_TEXT) || null
 }
 
 const MXC = /^mxc:\/\/[a-z0-9][a-z0-9.:-]*\/[\w-]+$/i // nothing that could lead to another address
@@ -108,7 +117,7 @@ export const parseRequest = ({id, type, content}: MatrixEvent, claude: string): 
   const {event_id: answeredId} = fields(answered)
   const reply = typeof answeredId === 'string' && !(root && isFallback === true) ? answeredId : null
   return {
-    text: seenText(content),
+    text: seenText(content, claude),
     thread: root ?? id,
     addressed,
     answers: reply,

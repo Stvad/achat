@@ -1,27 +1,18 @@
 // The two-week test of whether Web Push is dependable enough for a messenger
 // (docs/roadmap.md, Notifications). Remove it, with its tables, once that's answered.
+import {DONE, isId, refuse, type Answer, type Body} from './answer'
 import type {Database} from './database'
-import {parseTarget, sendPush} from './webpush'
+import {isGone, parseTarget, sendPush} from './webpush'
 
 const DAY = 24 * 60 * 60 * 1000
 const TEST_LENGTH = 14 * DAY
 const MAX_DEVICES = 20
 const MAX_LABEL = 40
 
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
-const isId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value)
-
 const parseLabel = (value: unknown): string | null => {
   const label = typeof value === 'string' ? value.trim() : ''
   return label && label.length <= MAX_LABEL && !/\p{C}/u.test(label) ? label : null
 }
-
-export interface Answer {
-  status: number
-  body?: object
-}
-const refuse = (status: number, error: string): Answer => ({status, body: {error}})
-const DONE: Answer = {status: 204}
 
 interface Device {
   id: string
@@ -42,8 +33,6 @@ const markDead = (db: Database, deviceId: string, now: number) =>
 
 const findDevice = (db: Database, deviceId: string) =>
   db.prepare('SELECT * FROM push_test_devices WHERE id = ?').bind(deviceId).first<Device>()
-
-type Body = Record<string, unknown>
 
 /** Turns the test on. The app also repeats it at every start, so the server notices a changed
  *  subscription and the app notices a dead one. */
@@ -100,8 +89,6 @@ export const received = async (db: Database, {pingId, deviceId, receivedAt, repo
     .bind(now - waited, pingId, deviceId).run()
   return DONE
 }
-
-const isGone = (status: number) => status === 404 || status === 410
 
 export const sendPings = async (db: Database, vapid: JsonWebKey, now: () => number = Date.now, fetcher?: typeof fetch): Promise<void> => {
   const {results} = await db.prepare('SELECT * FROM push_test_devices WHERE stopped_at IS NULL AND dead_at IS NULL AND ends_at > ?')
