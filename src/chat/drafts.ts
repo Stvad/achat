@@ -32,6 +32,7 @@ export interface Drafts {
   }
 }
 
+/** Signing out makes room by it (src/engine/device.ts). */
 const TEXT = 'achat.draft '
 /** Signing out deletes every database named `achat…`. */
 const DATABASE = 'achat-drafts'
@@ -134,7 +135,7 @@ export const createDrafts = (userId: string): Drafts => {
     places = new Set([...waiting].flatMap(([one, ids]) => (ids.size ? [one] : [])))
     listeners.forEach(listener => listener())
   }
-  /** Dropped while the first look at the device was still under way. */
+  /** Never used again. A look at the device, or a second try to keep one, can come after it was dropped. */
   const dropped = new Set<string>()
   twice(async () => settled((await open()).transaction(STORE).objectStore(STORE).getAllKeys(startingWith(userId))) as Promise<PieceKey[]>).then(
     keys => keys.forEach(([, part, place, id]) => dropped.has(`${part} ${id}`) || note(part, place, id, true)),
@@ -185,8 +186,10 @@ export const createDrafts = (userId: string): Drafts => {
       },
       newId: () => (lastId = Math.max(lastId + 1, Date.now())),
       keep: (part, place, id, value, piece = 0) => {
+        const isDropped = () => dropped.has(`${part} ${id}`)
+        if (isDropped()) return Promise.resolve()
         note(part, place, id, true)
-        return change(store => store.put(value, [userId, part, place, id, piece] satisfies PieceKey))
+        return change(store => isDropped() || store.put(value, [userId, part, place, id, piece] satisfies PieceKey))
       },
       drop,
       places: () => places,

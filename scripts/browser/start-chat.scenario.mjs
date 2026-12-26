@@ -81,10 +81,10 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.getByLabel('Name', {exact: true}).press('Enter')
   await page.getByLabel('Find a person').press('Enter')
   await page.waitForFunction(() => new Promise(done => requestAnimationFrame(() => done(true))))
-  assert.equal(await page.getByRole('button', {name: /^Leave out/}).count(), 0, 'Enter must not pick anyone')
+  assert.equal(await page.getByRole('button', {name: /Leave out$/}).count(), 0, 'Enter must not pick anyone')
   await page.getByRole('region', {name: 'New group'}).waitFor() // nor create the group
   await page.getByRole('button', {name: new RegExp(bobId)}).click()
-  await page.getByRole('button', {name: `Leave out ${bobId.slice(1).split(':')[0]}`}).waitFor()
+  await page.getByRole('button', {name: `${bobId.slice(1).split(':')[0]} is in it. Leave out`}).waitFor()
   await shot('new-group')
   await page.getByRole('button', {name: 'Create group'}).click()
   await page.getByRole('heading', {name: 'Film night'}).waitFor()

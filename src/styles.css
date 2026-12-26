@@ -64,9 +64,12 @@ label input { color: var(--ink); font-size: 1rem; }
 /* Or they'd lie over the first thing in a panel, too. */
 .room:has(> .panel:not(.thread)) .room-banners { display: none; }
 .timeline-frame { position: relative; flex: 1; min-height: 0; display: flex; }
-.timeline { flex: 1; min-width: 0; overflow-y: auto; overflow-anchor: none; }
+.timeline { isolation: isolate; flex: 1; min-width: 0; overflow-y: auto; overflow-anchor: none; }
 .timeline > ol { display: flex; flex-direction: column; gap: 2px; min-height: 100%; justify-content: flex-end; padding: 1rem; }
 .edge, .day { align-self: center; padding: .6rem; color: var(--quiet); font-size: .8rem; }
+/* Stays in sight while its messages are, or nobody could tell the day of anything in a long one. As wide as
+   the conversation, so that each covers the one before. */
+.day { position: sticky; top: 0; z-index: 1; align-self: stretch; padding: .4rem; background: var(--bg); text-align: center; }
 .message { display: flex; flex-direction: column; align-items: flex-start; max-width: min(36rem, 85%); }
 .message.mine { align-self: flex-end; align-items: flex-end; }
 .message.starts { margin-top: .6rem; }

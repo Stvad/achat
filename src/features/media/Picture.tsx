@@ -32,8 +32,8 @@ const hasFailed = (error: string | undefined, {status}: Message) => error !== un
 const usePreview = (message: Message) => {
   const chat = useChat()
   const [ref, near] = useNearView<HTMLSpanElement>()
-  const {url, error} = useBlobUrl(near ? message.id : null, () => chat.attachments.preview(message), addressOf(message))
-  return {ref, url, failed: hasFailed(error, message)}
+  const {url, error, retry} = useBlobUrl(near ? message.id : null, () => chat.attachments.preview(message), {version: addressOf(message), online: true})
+  return {ref, url, retry, failed: hasFailed(error, message)}
 }
 
 /** A picture in the space its size asks for, with its blur until it's there. */
@@ -55,9 +55,8 @@ export const Picture = ({message}: {message: Message}) => {
   const {threads} = useChat()
   const preview = usePreview(message)
   const [broken, setBroken] = useState(false)
-  // It comes by itself once there's a connection.
-  if (preview.failed && !navigator.onLine) return <p className="quiet">This picture isn’t on this device yet, and there’s no connection.</p>
-  if (broken || preview.failed) return <><p className="quiet">This picture can’t be shown here.</p><SaveFile message={message} /></>
+  if (broken) return <><p className="quiet">This picture can’t be shown here.</p><SaveFile message={message} /></>
+  if (preview.failed) return <><p className="quiet">This picture couldn’t be loaded.</p><button className="chip" onClick={preview.retry}>Try again</button> <SaveFile message={message} /></>
   const sticker = message.kind === 'm.sticker'
   const frame = <Frame message={message} preview={preview} size={frameOf(message.attachment!, sticker)} onError={() => setBroken(true)} />
   if (sticker) return frame
@@ -72,7 +71,7 @@ export const Video = ({message}: {message: Message}) => {
   const preview = usePreview(message)
   const [wanted, setWanted] = useState(false)
   const [broken, setBroken] = useState(false)
-  const {url, error} = useBlobUrl(wanted ? message.id : null, () => chat.media(message), addressOf(message))
+  const {url, error} = useBlobUrl(wanted ? message.id : null, () => chat.media(message), {version: addressOf(message)})
   const size = frameOf(message.attachment!) ?? {width: 280, height: 180}
   const {durationMs} = message.attachment!
   if (broken || hasFailed(error, message)) {

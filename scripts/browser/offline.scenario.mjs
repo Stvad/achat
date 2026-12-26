@@ -57,7 +57,7 @@ export const run = async ({page, browserName, app, context, answers, problems, a
   await shot('thread')
   await goTo(unseen)
   await inConversation(page, 'nobody has looked here').waitFor()
-  await page.getByText('This picture isn’t on this device yet, and there’s no connection.').waitFor({timeout: 30_000})
+  await page.getByText('This picture couldn’t be loaded.').waitFor({timeout: 30_000})
   await shot('unseen')
   await page.evaluate(() => { location.hash = '#/' })
   await find()
