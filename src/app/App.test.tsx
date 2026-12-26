@@ -196,13 +196,14 @@ describe('when syncing gets into trouble', () => {
   it('names whose messages go too', async () => {
     account.backedUp = true
     account.others = [{account_id: 'a2', user_id: '@ann:x'}]
+    vi.stubGlobal('indexedDB', {databases: async () => []})
     await open('#/screen/settings')
     const confirm = vi.fn(() => false)
     vi.stubGlobal('confirm', confirm)
     await press('Sign out')
     await settle()
     account.others = []
-    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/recovery key.*\n\nThis also deletes the messages and keys of @ann:x/s))
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/@ann:x was signed in here before, and their messages and keys are deleted too.*\n\nYour messages come back/s))
   })
 
   it('waits with that until someone has finished recording', async () => {
