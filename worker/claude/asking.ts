@@ -166,7 +166,12 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   // With @Claude it's about the latest task here, not about an older one that is being repaired.
   const running = earlier.findLast((run, i) => (isListening(run, now) && !(addressed && run.restarted_at !== null && i < earlier.length - 1)) || (!addressed && mayCallAgain(run, now)))
   if (running && await passOn(desk, running, event, request)) return
-  if (!addressed) return running && refuse('My session here has just ended. To go on, write “@Claude …” here, which starts a new one.')
+  if (!addressed) {
+    const {id, ended_at: endedAt, stop_at: stopAt} = earlier.at(-1)!
+    // Once for each session, and not after every “thanks”. Who stopped it knows.
+    if (stopAt === null) await say(desk, thread, `over-${id}-${endedAt}`, 'My session here has ended, so nobody has read that. To go on, write “@Claude …” here, which starts a new one.', [event.sender])
+    return
+  }
 
   // Before claiming, because a failure after that can't be tried again: a session may have started.
   const {texts, isClear, pictures, lookBecause, missing} = await read(desk, event, thread, request.refersTo)

@@ -205,10 +205,20 @@ describe('the end', () => {
     }
     expect(world.sent).toHaveLength(3)
     expect(world.last()).toMatchObject({body: expect.stringMatching(/^This session has ended\. .*@Claude/), content: {msgtype: 'm.notice'}})
-    await add(OWNER, 'nice!')
-    expect(world.sent).toHaveLength(3)
+    // A plain answer would get lost, so it says so. Once, because the next one may be a “thanks”.
+    for (const words of ['yes, please', 'thanks']) await add(OWNER, words)
+    expect(world.sent).toHaveLength(4)
+    expect(world.last()).toMatchObject({body: expect.stringMatching(/ended.*@Claude/), content: {'m.mentions': {user_ids: [OWNER]}}})
     await add(OWNER, '@Claude in bold')
     expect(world.briefs[1]).toMatchObject({request: '@Claude in bold', earlier_requests_in_this_thread: [{request: '@Claude show the weekday', said_since: []}]})
+  })
+
+  it('isn’t brought up again after somebody’s “stop”', async () => {
+    await add(OWNER, 'stop')
+    await world.session()
+    const said = world.sent.length
+    await add(OWNER, 'what a pity')
+    expect(world.sent).toHaveLength(said)
   })
 
   it('doesn’t come before the session has everything', async () => {
@@ -277,7 +287,7 @@ describe('the end', () => {
     })
     const slowly = {is_falling_back: false, 'm.in_reply_to': {event_id: '$slow'}}
     await add(OWNER, 'in bold', slowly)
-    expect(world.last().body).toContain('just ended')
+    expect(world.last().body).toContain('has ended, so nobody')
     await world.session()
     await add(OWNER, '@Claude in green', slowly)
     expect(world.briefs[1]).toMatchObject({request: '@Claude in green', refers_to: ['@Claude show the weekday', 'like this']})
@@ -544,7 +554,7 @@ describe('a change that could merge by itself', () => {
         return world.fakeFetch(url, init)
       })
       await add(OWNER, 'not that', {is_falling_back: false, 'm.in_reply_to': {event_id: '$slow'}})
-      expect(world.last().body).toContain('just ended')
+      expect(world.last().body).toContain('has ended, so nobody')
     }, 'was written'],
     ['something newer was asked for in its thread', async () => { await world.openPull(); await world.session({state: 'leaving'}); pass(1); await add(OWNER, '@Claude undo that') }, 'was written'],
   ])('waits when %s', async (_, act, why) => {
