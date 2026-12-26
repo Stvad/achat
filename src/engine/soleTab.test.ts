@@ -67,6 +67,15 @@ it('gives the claim up only after the engine has ended', async () => {
   expect(await next).toBeDefined()
 })
 
+it('knows that a claim it gave up isn’t held, also when the same tab claims again', async () => {
+  setUp()
+  const first = await claimTab(async () => {})
+  first.release()
+  const second = await claimTab(async () => {})
+  expect(await first.isHeld()).toBe(false)
+  expect(await second.isHeld()).toBe(true)
+})
+
 it('never takes the claim from a tab that is awake, however long its engine takes to end', async () => {
   const locks = setUp()
   const ended = Promise.withResolvers<void>()

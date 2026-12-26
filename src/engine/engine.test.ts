@@ -34,9 +34,9 @@ it('gives the engine time to save its login, but ends one that never finishes', 
     terminate = terminate
   })
   void startEngine().stop()
-  await vi.advanceTimersByTimeAsync(15_000)
+  await vi.advanceTimersByTimeAsync(18_000)
   expect(terminate).not.toHaveBeenCalled()
-  await vi.advanceTimersByTimeAsync(10_000)
+  await vi.advanceTimersByTimeAsync(7000)
   expect(terminate).toHaveBeenCalled()
 })
 

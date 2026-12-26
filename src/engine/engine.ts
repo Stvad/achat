@@ -45,8 +45,8 @@ export interface Engine {
   stop(atOnce?: boolean): Promise<void>
 }
 
-/** Longer than the engine takes to stop syncing (up to 10 seconds) and then to save its login. The next
- *  start is signed out if that's cut off. Less than `ENDS_WITHIN_MS` in soleTab.ts. */
+/** The engine first ends its tasks (up to 5 seconds) and its syncing (up to 10), and then saves its login.
+ *  The next start is signed out if that's cut off. Less than `ENDS_WITHIN_MS` in soleTab.ts. */
 const STOP_MS = 20_000
 
 /** The engine reads the sizes of the file and its thumbnail (8 bytes each) and the thumbnail's
