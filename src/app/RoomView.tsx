@@ -14,7 +14,7 @@ import {TrustNote} from './TrustNote'
 const Extras = ({message, place}: {message: Message; place: MessageExtra['place']}) =>
   <Contributions items={useFacet(messageExtrasFacet).filter(extra => extra.place === place)} props={{message}} />
 
-const STATUS: Partial<Record<Message['status'], string>> = {sending: 'Sending…', waiting: 'Not sent yet. Trying again…', failed: 'Not sent'}
+const STATUS: Partial<Record<Message['status'], string>> = {sending: 'Sending…', waiting: 'Not sent yet. Trying again…'}
 
 const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup: boolean}) => {
   const chat = useChat()
@@ -34,7 +34,9 @@ const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup:
         {message.trustIssue && <TrustNote issue={message.trustIssue} />}
         <span className="meta">
           {message.edited && 'edited · '}
-          {STATUS[message.status] ?? formatTime(message.sentAt)}
+          {message.status === 'failed'
+            ? <button className="not-sent" onClick={() => setMenu(true)}><b>Not sent</b>{message.notSentBecause && `: ${message.notSentBecause}`} ›</button>
+            : STATUS[message.status] ?? formatTime(message.sentAt)}
         </span>
         {actions.length > 0 && <button className="more" aria-label="Message options" onClick={() => setMenu(true)}>⋯</button>}
       </div>

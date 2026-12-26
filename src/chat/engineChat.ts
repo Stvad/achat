@@ -9,6 +9,7 @@ import {applyDiffs} from './diffs'
 import {follow, type Followed} from './follow'
 import {safeMimeType} from './mimeType'
 import {createNotifications} from './notifications'
+import {createOutbox, reasonNotSent} from './outbox'
 import {createPeople} from './people'
 
 const NOTIFY_MS = 200
@@ -73,6 +74,7 @@ export const toMessage = (item: TimelineItemView, roomId: string, me: string): M
     sentAt: item.timestamp,
     reactions: item.reactions.map(({key, senders}) => ({key, count: senders.length, mine: senders.includes(me)})),
     status: statusOf(item),
+    notSentBecause: reasonNotSent(item),
     trustIssue: toTrustIssue(item.shield),
     content: item.content,
   }
@@ -230,6 +232,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       if (typeof source !== 'string') throw new Error('This message has no file.')
       return new Blob([await engine.media(source)], {type: safeMimeType(mime)})
     },
+    outbox: createOutbox(core),
     changes: createChanges(core),
     people: createPeople(core),
     notifications: createNotifications(core),

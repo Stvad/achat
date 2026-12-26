@@ -91,6 +91,7 @@ label input { color: var(--ink); font-size: 1rem; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .meta { display: block; color: var(--quiet); font-size: .7rem; text-align: right; }
 [data-status=failed] .meta { color: var(--error); }
+.not-sent { min-height: 44px; margin: -.4rem 0; padding: 0; border: 0; background: none; font-size: .8rem; text-align: right; }
 [data-status=sending] .bubble, [data-status=waiting] .bubble { opacity: .7; }
 .trust { display: block; color: var(--quiet); font-size: .75rem; }
 .trust.warning { color: var(--error); font-weight: 600; }

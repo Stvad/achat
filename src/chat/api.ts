@@ -47,6 +47,8 @@ export interface Message {
   reactions: readonly Reaction[]
   /** `waiting`: a try failed, for example offline, and it will be tried again. `failed`: it won't. */
   status: 'sent' | 'sending' | 'waiting' | 'failed'
+  /** Why it failed, if that's known and worth saying. */
+  notSentBecause: string | null
   /** Why the shown content may not be what the sender wrote. The shell displays this, not
    *  renderers, so a custom one can't hide it. A `sign` is a small mark that explains itself. */
   trustIssue: {text: string; level: 'warning' | 'note' | 'sign'} | null
@@ -80,6 +82,14 @@ export interface ChatApi {
   markRead(roomId: string): Promise<void>
   join(roomId: string): Promise<void>
   media(message: Message): Promise<Blob>
+  /** Your messages that haven't been sent (src/chat/outbox.ts). */
+  outbox: {
+    canRetry(message: Message): boolean
+    retry(message: Message): Promise<void>
+    canDrop(message: Message): boolean
+    /** Rejects when it was sent after all. */
+    drop(message: Message): Promise<void>
+  }
   /** Changes to messages already sent (src/chat/changes.ts). */
   changes: {
     canEdit(message: Message): boolean
