@@ -31,8 +31,9 @@ const CODES: Record<string, MessageShieldView['code']> = {
   InsecureSource: 'authenticity_not_guaranteed',
 }
 
-/** The same for an event looked up by itself, for which the engine only gives the raw details of its encryption. */
-export const trustIssueOfSource = ({encrypted, encryption}: {encrypted: boolean; encryption: string | null}): TrustIssue | null => {
+/** The same for an event looked up by itself, for which the engine only gives the raw details of its encryption.
+ *  `strict` is for what matters more than a message: it also says that you haven't verified the sender. */
+export const trustIssueOfSource = ({encrypted, encryption}: {encrypted: boolean; encryption: string | null}, {strict = false} = {}): TrustIssue | null => {
   if (!encrypted) return toTrustIssue({code: 'sent_in_clear', critical: true})
   try {
     const {event, verification_state_now} = JSON.parse(encryption ?? '') as Record<string, unknown> & {event?: {verification_state?: unknown}}
@@ -40,6 +41,7 @@ export const trustIssueOfSource = ({encrypted, encryption}: {encrypted: boolean;
     if (state === 'Verified') return null
     const level = state.Unverified
     const code = CODES[typeof level === 'object' ? level.None ?? '' : level ?? '']
+    if (strict && code === 'unverified_identity') return {text: SHIELD_TEXT[code], level: 'note'}
     // As severe as the engine makes them for loaded messages.
     return code ? toTrustIssue({code, critical: code !== 'authenticity_not_guaranteed'}) : UNCHECKED
   } catch {

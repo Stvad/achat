@@ -94,17 +94,16 @@ fuzz('merges only what an admin approved, as it was described, with its checks p
   expect(world.merges.length).toBeLessThanOrEqual(1)
 }, {ownerSkipsApproval})))
 
-const words = fc.oneof(fc.string({unit: 'binary', maxLength: 60}), fc.array(fc.constantFrom('\n', '\r', '\r\n', '\u2028', '\u0085', '\v', '\u202E', '<!--', '-->', '## What changed', '## Not tested', 'Ready, and the checks passed.', '![x](y)', '│ ', '<', '"', '\\', 'abc'), {maxLength: 12}).map(all => all.join('')))
+const words = fc.oneof(fc.string({unit: 'binary', maxLength: 60}), fc.array(fc.constantFrom('\n', '\r', '\r\n', '\u2028', '\u0085', '\v', '\u202E', '<!--', '-->', '## What changed', '## Not tested', 'The checks passed. It waits for an admin', 'The pull request is ready for review. It says:', '![x](y)', '│ ', '<', '"', '\\', 'abc'), {maxLength: 12}).map(all => all.join('')))
 
 fuzz('marks every line that a pull request says about itself as not Claude’s words', 60, fc.asyncProperty(words, words, words, (title, changed, untested) => inWorld(async world => {
   await world.write(OWNER, '@Claude show the weekday')
   await world.openPull({title, body: `## What changed\n${changed}\n\n## Not tested\n${untested}`})
   await world.finishChecks('success')
   const {body} = world.last()
-  const [own, said] = body.split('What the pull request says:\n')
-  expect(own).toMatch(/^Ready, and the checks passed\. [^\n]+\n\n1 file, \+3 −1 lines\.\n\S+\n\n$/)
-  for (const line of said.split(/\r\n|[\n\r\u2028\u2029\u0085\v\f]/)) expect(line.startsWith('│ ')).toBe(true)
-  expect(said).not.toMatch(/[\u202a-\u202e\u2066-\u2069]/)
+  const own = body.split(/\r\n|[\n\r\u2028\u2029\u0085\v\f]/).filter(line => !line.startsWith('│ '))
+  expect(own).toEqual(['The pull request is ready for review. It says:', '', '1 file, +3 −1 lines.', 'https://github.com/Stvad/achat/pull/12', '', expect.stringMatching(/^The checks passed\. It waits for .+ to put a ✅ on this message, because /)])
+  expect(body).not.toMatch(/[\u202a-\u202e\u2066-\u2069]/)
 })))
 
 fuzz('gives a session the words as they are, with nothing that could end the block they are in', 60, fc.asyncProperty(words, words, (request, earlier) => inWorld(async world => {

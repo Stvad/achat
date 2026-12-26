@@ -1,7 +1,7 @@
-// New messages stop arriving: because the engine got stuck over what it has stored, or because the
-// server refuses. The first achat gets out of by itself. The second it can only wait out, gently.
+// New messages stop arriving: because the engine is stuck, or because the server refuses. The first
+// achat gets out of by itself. The second it can only wait out, gently.
 import assert from 'node:assert/strict'
-import {openRoom, plainText, sendInThread, until} from './fixture.mjs'
+import {inConversation, openRoom, PATIENCE, plainText, sendInThread} from './fixture.mjs'
 
 const isSync = path => /\/sync\?/.test(path)
 
@@ -25,34 +25,54 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await unlock()
   await openRoom(page, /Secret plans/)
   const {event_id: root} = await bob.sendTextMessage(roomId, 'what is this about?')
-  await page.getByRole('listitem').getByText('what is this about?').waitFor()
+  await inConversation(page, 'what is this about?').waitFor()
 
-  // The engine loses track of a thread that has just been opened, when a key arrives late
-  // (https://github.com/Stvad/achat/issues/108). The next answer in the thread then stops every sync.
+  let restarts = 0
+  page.on('console', message => /Syncing is stuck/.test(message.text()) && restarts++)
+  // A key that arrived late made the engine lose track of a thread that had just been opened, and the
+  // next answer in the thread then stopped every sync. engine/patches/matrix-rust-sdk prevents it.
   const letGo = holdKeys()
+  let answerThread
+  const threadHeld = new Promise(resolve => { answerThread = resolve })
+  gate.meddle = request => {
+    if (/\/relations\//.test(request.path)) return {before: () => threadHeld}
+    return bringsKeys(request) && {before: () => keys}
+  }
   await bob.getCrypto().forceDiscardSession(roomId)
   await page.evaluate(ids => { location.hash = `#/room/${ids.map(encodeURIComponent).join('/thread/')}` }, [roomId, root])
   await bob.sendTextMessage(roomId, 'its key comes late')
   await page.getByText('Can’t decrypt this yet').first().waitFor()
   letGo()
   await page.getByRole('main').getByText('its key comes late').first().waitFor({state: 'attached'})
+  answerThread()
   const thread = page.getByRole('region', {name: 'Thread'})
   await thread.getByText('Start of the thread').waitFor()
+  await sendInThread(bob, roomId, root, 'an answer in the thread')
+  await thread.getByText('an answer in the thread').waitFor()
+  await sendInThread(bob, roomId, root, 'another answer')
+  await thread.getByText('another answer').waitFor()
+  assert.equal(restarts, 0, 'the engine got stuck')
+  step('a key that comes late doesn’t get the engine stuck over a thread')
+
+  // Whatever else may get it stuck: here it can't read the answers, until it starts again.
   await page.getByLabel('Reply in the thread', {exact: true}).fill('half a thought')
   let syncs = 0
-  gate.meddle = ({path}) => void (isSync(path) && syncs++)
-  let restarts = 0
-  page.on('console', message => /Syncing is stuck/.test(message.text()) && restarts++)
-  await sendInThread(bob, roomId, root, 'an answer in the thread')
-  await until('the sync that fails', () => syncs)
+  let isFresh = false
+  page.on('worker', () => { isFresh = true })
+  gate.meddle = ({path}) => {
+    if (!isSync(path)) return
+    syncs++
+    if (!isFresh) return {status: 200, json: {pos: 1}}
+  }
+  await sendInThread(bob, roomId, root, 'an answer while it’s stuck')
   await plainText(bob, other, 'said meanwhile')
-  await thread.getByText('an answer in the thread').waitFor({timeout: 20_000})
+  await thread.getByText('an answer while it’s stuck').waitFor({timeout: 20_000 * PATIENCE})
   assert.equal(await page.getByLabel('Reply in the thread', {exact: true}).inputValue(), 'half a thought')
   await page.evaluate(() => { location.hash = '#/' })
   await page.getByRole('link', {name: /Other room.*said meanwhile/s}).waitFor()
-  assert.equal(restarts, 1, 'the engine must have been stuck, or this tests nothing')
+  assert.equal(restarts, 1)
   assert.ok(syncs < 40, `the server was asked ${syncs} times`)
-  step('goes on by itself after a thread got the engine stuck')
+  step('goes on by itself after the engine got stuck')
 
   const notice = page.getByText('New messages aren’t arriving')
   assert.equal(await notice.count(), 0)

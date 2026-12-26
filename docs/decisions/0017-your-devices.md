@@ -1,4 +1,4 @@
-# 15. Your devices
+# 17. Your devices
 
 2026-12-26. **Built**, for your own devices. Verifying other people isn't.
 

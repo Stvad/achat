@@ -1,0 +1,32 @@
+A key that arrives late must not drop what a thread still has to store.
+
+`replace_in_memory_utds` drops the changes it made itself, because they're stored already. But it did so
+even if it had replaced nothing. In a thread that was just opened, that dropped the note that the thread's
+first chunk exists. The next answer in the thread was then for a chunk that the store doesn't know, and
+every sync failed from there on (https://github.com/Stvad/achat/issues/108). A room's own list has always
+dropped them only after replacing something, and this makes threads do the same.
+
+Ours; not in matrix-rust-sdk, nor in Sable's copy of it, on 26 December 2026. It can go once theirs keeps
+those changes. The first step of scripts/browser/sync-trouble.scenario.mjs tells: it fails without this.
+
+The list of pinned messages has the same mistake (caches/pinned_events/mod.rs). It isn't changed here,
+because Sable's core opens that list only in `rooms.open`, which achat doesn't call.
+
+diff --git a/crates/matrix-sdk/src/event_cache/caches/thread/mod.rs b/crates/matrix-sdk/src/event_cache/caches/thread/mod.rs
+index 6f596b8..81fe81d 100644
+--- a/crates/matrix-sdk/src/event_cache/caches/thread/mod.rs
++++ b/crates/matrix-sdk/src/event_cache/caches/thread/mod.rs
+@@ -378,8 +378,11 @@ impl ThreadEventCache {
+         let timeline_event_diffs = state.replace_in_memory_utds(resolved_events)?;
+ 
+         // Drain the updates to the store, events have already been updated
+-        // before calling this method.
+-        let _ = state.thread_linked_chunk_mut().store_updates().take();
++        // before calling this method. If nothing was replaced, then what's
++        // there is something else: a new thread's first chunk, not stored yet.
++        if timeline_event_diffs.is_some() {
++            let _ = state.thread_linked_chunk_mut().store_updates().take();
++        }
+ 
+         state
+             .post_process_upserted_events(

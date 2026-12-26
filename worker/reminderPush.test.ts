@@ -1,28 +1,56 @@
 // @vitest-environment node
 // What the app keeps on this device for reminders, and takes away again.
 import {beforeEach, expect, it, vi} from 'vitest'
+import type {ChatCore} from '@/chat/core'
+import {fakeEngine} from '@/chat/engine.testing'
+import {createNotifications} from '@/chat/notifications'
 import type * as MessagePush from '@/features/messagePush'
 import type * as ReminderPush from '@/features/reminderPush'
 
 const NOW = 1000
 const DAY = 24 * 60 * 60 * 1000
-const SUBSCRIPTION = {endpoint: 'https://web.push.apple.com/phone', keys: {}}
+const SUBSCRIPTION = {endpoint: 'https://web.push.apple.com/phone', keys: {p256dh: 'own-key', auth: 'auth'}}
+const SESSION = 'DEVICE1'
+const ON = JSON.stringify({wanted: true, registered: {key: 'own-key', session: SESSION}})
+const OFF = JSON.stringify({wanted: false})
 const LIST = 'list'
+const achat = (pushkey: string) => ({app_id: 'dev.achat.web', pushkey})
 const planned = (...reminders: ReturnType<typeof reminder>[]) => ({id: LIST, revision: 1, reminders})
 const reminder = (id: string, at = NOW + 1) => ({id, at, roomId: '!r:x', eventId: '$e', roomName: 'Dinner'})
 let told: {path: string; body: Record<string, unknown>}[]
 let online: boolean
+/** Push keys of the devices that the Worker wakes for this list. */
+let woken: string[]
+/** The homeserver's list of all of this person's pushers. Null when it doesn't answer. */
+let pushers: {app_id: string; pushkey: string}[] | null
 let stored: Map<string, string>
 let cached: Map<string, string>
 let shown: string[]
 let clearReadNotifications: typeof MessagePush.clearReadNotifications
-let syncReminderPushes: typeof ReminderPush.syncReminderPushes
+let sync: (planned: ReminderPush.PlannedReminders | null, now?: () => number) => Promise<void>
 let forgetReminderPushes: typeof ReminderPush.forgetReminderPushes
+
+/** As after closing and reopening the app: what's stored survives. */
+const openApp = async () => {
+  vi.resetModules()
+  ;({clearReadNotifications} = await import('@/features/messagePush'))
+  const {engine} = fakeEngine({push: {webPushers: async () => {
+    if (pushers === 'never' as never) return new Promise(() => {})
+    if (!pushers) throw new Error('The homeserver didn’t answer')
+    return pushers
+  }}})
+  const homeserver = createNotifications({engine, deviceId: SESSION} as ChatCore)
+  const reminderPush = await import('@/features/reminderPush')
+  forgetReminderPushes = reminderPush.forgetReminderPushes
+  sync = (planned, now = () => NOW) => reminderPush.syncReminderPushes(planned, homeserver, now)
+}
 
 beforeEach(async () => {
   told = []
   online = true
-  stored = new Map([['achat.notifications', '{"wanted":true}']])
+  woken = []
+  pushers = [achat('own-key')]
+  stored = new Map([['achat.notifications', ON]])
   cached = new Map()
   shown = []
   const registration = {
@@ -41,46 +69,45 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', async (path: string, {body}: {body: string}) => {
     if (!online) throw new TypeError('Failed to fetch')
     told.push({path, body: JSON.parse(body)})
-    return new Response(null, {status: 204})
+    return path.endsWith('/sync') ? Response.json({devices: woken}) : new Response(null, {status: 204})
   })
-  vi.resetModules()
-  ;({clearReadNotifications} = await import('@/features/messagePush'))
-  ;({syncReminderPushes, forgetReminderPushes} = await import('@/features/reminderPush'))
+  await openApp()
 })
 
 it('tells the server when, and keeps what it’s about on this device', async () => {
-  await syncReminderPushes(planned(reminder('one')), () => NOW)
+  await sync(planned(reminder('one')))
   expect(told).toEqual([{path: '/push/reminders/sync', body: {list: LIST, revision: 1, reminders: [{id: 'one', at: NOW + 1}], subscription: SUBSCRIPTION}}])
   expect(JSON.parse(cached.get('achat-reminders-v1')!)).toEqual({one: {roomId: '!r:x', eventId: '$e', roomName: 'Dinner'}})
 })
 
 it('still names one that has just become due, which the server may be about to send', async () => {
-  await syncReminderPushes(planned(reminder('old', NOW), reminder('one', NOW + DAY)), () => NOW + DAY + 5)
+  await sync(planned(reminder('old', NOW), reminder('one', NOW + DAY)), () => NOW + DAY + 5)
   expect(told[0].body.reminders).toEqual([{id: 'one', at: NOW + DAY}])
 })
 
 it('tells the server nothing while notifications are off, except that they were turned off', async () => {
-  stored.set('achat.notifications', '{"wanted":false}')
-  await syncReminderPushes(planned(reminder('one')), () => NOW)
+  stored.set('achat.notifications', OFF)
+  pushers = []
+  await sync(planned(reminder('one')))
   expect(told).toEqual([])
   stored.set('achat.reminder-push', JSON.stringify({list: LIST, endpoint: SUBSCRIPTION.endpoint}))
-  await syncReminderPushes(planned(reminder('one')), () => NOW)
-  await syncReminderPushes(planned(reminder('one')), () => NOW)
+  await sync(planned(reminder('one')))
+  await sync(planned(reminder('one')))
   expect(told).toEqual([{path: '/push/reminders/forget', body: {list: LIST, endpoint: SUBSCRIPTION.endpoint}}])
 })
 
 it('ends the last person’s reminders here when someone else signs in, and leaves their other devices alone', async () => {
-  await syncReminderPushes(planned(reminder('one')), () => NOW)
-  await syncReminderPushes(null, () => NOW)
+  await sync(planned(reminder('one')))
+  await sync(null)
   expect(told.slice(1)).toEqual([{path: '/push/reminders/forget', body: {list: LIST, endpoint: SUBSCRIPTION.endpoint}}])
 })
 
 it('takes down notifications only of reminders that were dealt with', async () => {
   shown = ['reminder:one', 'reminder:two', '!r:x']
-  await syncReminderPushes(planned(reminder('one', 1)), () => NOW)
+  await sync(planned(reminder('one', 1)))
   expect(shown).toEqual(['reminder:one', '!r:x'])
   vi.stubGlobal('navigator', {...navigator, setAppBadge: async () => {}})
-  await syncReminderPushes(planned(reminder('one')), () => NOW)
+  await sync(planned(reminder('one')))
   expect(shown, 'moved to a later time').toEqual(['!r:x'])
   shown = ['reminder:one', '!r:x']
   await clearReadNotifications([{id: '!r:x', unread: 0}])
@@ -89,20 +116,182 @@ it('takes down notifications only of reminders that were dealt with', async () =
 
 it('leaves nothing behind when signing out, even offline', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  await syncReminderPushes(planned(reminder('one')), () => NOW)
+  await sync(planned(reminder('one')))
   shown = ['reminder:one']
   online = false
   await forgetReminderPushes()
-  expect([stored.has('achat.reminder-push'), cached.size, shown]).toEqual([false, 0, []])
+  expect([[...stored.keys()], cached.size, shown]).toEqual([['achat.notifications'], 0, []])
   online = true
-  await syncReminderPushes(planned(reminder('one')), () => NOW)
+  await sync(planned(reminder('one')))
   await forgetReminderPushes()
   expect(told.at(-1)).toEqual({path: '/push/reminders/forget', body: {list: LIST, endpoint: SUBSCRIPTION.endpoint}})
 })
 
 it('also ends what a change still running told the server while signing out', async () => {
-  const saving = syncReminderPushes(planned(reminder('one')), () => NOW)
+  const saving = sync(planned(reminder('one')))
   await Promise.all([forgetReminderPushes(), saving])
   expect(told.map(({path}) => path)).toEqual(['/push/reminders/sync', '/push/reminders/forget'])
   expect([stored.has('achat.reminder-push'), cached.size]).toEqual([false, 0])
+})
+
+const paths = () => told.map(({path, body}) => [path.split('/').at(-1), body.key ?? body.subscription ?? null])
+
+it('tells the server what changed where notifications are off, if they are on elsewhere, without a push address', async () => {
+  stored.set('achat.notifications', OFF)
+  pushers = [achat('phone-key')]
+  woken = ['phone-key']
+  await sync(planned(reminder('one')))
+  expect(told).toEqual([{path: '/push/reminders/sync', body: {list: LIST, revision: 1, reminders: [{id: 'one', at: NOW + 1}]}}])
+})
+
+it('ends the reminders of a device that was signed out from elsewhere, whether notifications are on here or not', async () => {
+  woken = ['own-key', 'phone-key']
+  await sync(planned(reminder('one')))
+  expect(paths()).toEqual([['sync', SUBSCRIPTION], ['forget', 'phone-key']])
+  expect(told[1].body).toEqual({list: LIST, key: 'phone-key'})
+  stored.set('achat.notifications', OFF)
+  stored.delete('achat.reminder-push')
+  told = []
+  pushers = [achat('tablet-key')]
+  woken = ['tablet-key', 'phone-key']
+  await sync(planned(reminder('one')))
+  expect(paths()).toEqual([['sync', null], ['forget', 'phone-key']])
+})
+
+it('says once that nobody is left to wake, and nothing after that', async () => {
+  stored.set('achat.notifications', OFF)
+  pushers = [achat('phone-key')]
+  woken = ['phone-key']
+  await sync(planned(reminder('one')))
+  told = []
+  pushers = []
+  await sync(planned(reminder('one')))
+  expect(paths()).toEqual([['sync', null], ['forget', 'phone-key']])
+  told = []
+  await sync(planned(reminder('one')))
+  expect(told).toEqual([])
+})
+
+it('never tells the server about other apps’ pushers', async () => {
+  const element = {app_id: 'im.vector.app.android', pushkey: 'element-key'}
+  pushers = [element]
+  stored.set('achat.notifications', OFF)
+  await sync(planned(reminder('one')))
+  expect(told, 'they aren’t a reason to tell it anything either').toEqual([])
+  pushers = [achat('phone-key'), element, achat('new-key')]
+  woken = ['phone-key', 'old-key']
+  await sync(planned(reminder('one')))
+  expect(paths()).toEqual([['sync', null], ['forget', 'old-key']])
+  expect(JSON.stringify(told)).not.toMatch(/element-key|new-key/)
+})
+
+it('ends nobody’s reminders when the homeserver doesn’t answer, or leaves out this very device', async () => {
+  woken = ['own-key', 'phone-key']
+  pushers = null
+  await expect(sync(planned(reminder('one')))).rejects.toThrow('didn’t answer')
+  pushers = []
+  await expect(sync(planned(reminder('one')))).rejects.toThrow('doesn’t list this device')
+  expect(paths(), 'the times it still tells').toEqual([['sync', SUBSCRIPTION], ['sync', SUBSCRIPTION]])
+})
+
+it('doesn’t need the homeserver while this is the only device to wake', async () => {
+  woken = ['own-key']
+  pushers = null
+  await sync(planned(reminder('one')))
+  expect(paths()).toEqual([['sync', SUBSCRIPTION]])
+})
+
+it('goes on with the next change when the homeserver never answers', async () => {
+  vi.useFakeTimers()
+  try {
+    woken = ['own-key', 'phone-key']
+    const answers = pushers
+    pushers = 'never' as never
+    const first = sync(planned(reminder('one'))).catch((error: Error) => error.message)
+    const second = sync(planned())
+    await vi.waitFor(() => expect(told).toHaveLength(1))
+    pushers = answers
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(await first).toMatch('in time')
+    await second
+    expect(paths().map(([path]) => path)).toEqual(['sync', 'sync', 'forget'])
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('goes by a homeserver’s list that is newer than what the server knows, so a phone that has just registered stays', async () => {
+  stored.set('achat.notifications', OFF)
+  pushers = [achat('old-key')]
+  const {fetch: answer} = globalThis
+  vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+    // While this device is telling it, the phone registers a new key at the homeserver, then here.
+    pushers = [achat('new-key')]
+    woken = ['new-key']
+    return answer(...args)
+  })
+  await sync(planned(reminder('one')))
+  expect(paths()).toEqual([['sync', null]])
+})
+
+it('has the server wake this device only once the homeserver has its key, so nobody takes it for one that’s gone', async () => {
+  for (const registered of [undefined, {key: 'old-key', session: SESSION}, {key: 'own-key', session: 'BEFORE'}]) {
+    stored.set('achat.notifications', JSON.stringify({wanted: true, registered}))
+    await sync(planned(reminder('one')))
+    expect(told.pop()!.body, JSON.stringify(registered)).not.toHaveProperty('subscription')
+  }
+  stored.set('achat.notifications', ON)
+  await sync(planned(reminder('one')))
+  expect(told.pop()!.body).toHaveProperty('subscription')
+})
+
+it('tells the server what changed even where the browser has no notifications at all', async () => {
+  pushers = [achat('phone-key')]
+  woken = ['phone-key']
+  // The second is Safari on an iPhone, where achat isn't on the home screen.
+  for (const serviceWorker of [undefined, {getRegistration: async () => ({})}]) {
+    vi.stubGlobal('navigator', {userAgent: 'iPhone', platform: 'iPhone', maxTouchPoints: 5, serviceWorker})
+    await sync(planned(reminder('one')))
+  }
+  expect(paths()).toEqual([['sync', null], ['sync', null]])
+})
+
+it('knows of the other devices even if it was one of them until now', async () => {
+  woken = ['own-key', 'phone-key']
+  pushers = [achat('own-key'), achat('phone-key')]
+  await sync(planned(reminder('one')))
+  // Its own notifications are turned off, and the phone is signed out, before it says anything again.
+  stored.set('achat.notifications', OFF)
+  await openApp()
+  told = []
+  woken = ['phone-key']
+  pushers = []
+  await sync(planned(reminder('one')))
+  expect(told.map(({body}) => body.endpoint ?? body.key ?? null)).toEqual([SUBSCRIPTION.endpoint, null, 'phone-key'])
+})
+
+it('goes on telling the server about a phone that the server hears of only later', async () => {
+  stored.set('achat.notifications', OFF)
+  pushers = [achat('phone-key')]
+  await sync(planned(reminder('one')))
+  woken = ['phone-key']
+  pushers = []
+  await sync(planned(reminder('one')))
+  expect(paths()).toEqual([['sync', null], ['sync', null], ['forget', 'phone-key']])
+})
+
+it('doesn’t take itself for another device where notifications are blocked by now', async () => {
+  vi.stubGlobal('Notification', {permission: 'denied'})
+  await sync(planned(reminder('one')))
+  expect(told).toEqual([])
+})
+
+it('asks again who is to be woken when the list is another', async () => {
+  stored.set('achat.notifications', OFF)
+  pushers = [achat('phone-key')]
+  await sync(planned(reminder('one')))
+  told = []
+  pushers = []
+  await sync({...planned(reminder('one')), id: 'other list'})
+  expect(told).toEqual([])
 })

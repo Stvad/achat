@@ -17,7 +17,7 @@ export const keepServerInformed = (chat: ChatApi): (() => void) => {
   let push = messagePushState()
   const sync = () => {
     if (planned === null) return
-    void syncReminderPushes(JSON.parse(planned)).catch(e => console.warn('The server wasn’t told about the reminders', e))
+    void syncReminderPushes(JSON.parse(planned), chat.notifications).catch(e => console.warn('The server wasn’t told about the reminders', e))
     // So that this device rings for the very first one too, even if that's set on another.
     if (planned === 'null' && push.kind === 'on') void chat.reminders.prepare().catch(e => console.warn('No list for reminders could be made', e))
   }

@@ -1,6 +1,6 @@
 # The engine
 
-achat's Matrix engine is [Sable](https://git.sable.moe/SableClient/sable-next)'s Rust core, compiled to WebAssembly. Our fork is a pinned upstream commit (`upstream.json`) plus `patches/`, applied in name order. The bundle has two modules: the engine, and `sable_search_worker`, which holds the search index. It isn't in git: `lock.json` names it by a hash of its inputs, and it's stored on a GitHub release of this repo.
+achat's Matrix engine is [Sable](https://git.sable.moe/SableClient/sable-next)'s Rust core, compiled to WebAssembly. Our fork is a pinned upstream commit (`upstream.json`) plus `patches/`, applied in name order. Most of its work is done by a library, [matrix-rust-sdk](https://git.sable.moe/SableClient/matrix-rust-sdk), which Sable takes from git. `patches/matrix-rust-sdk/` changes that in the same way. The bundle has two modules: the engine, and `sable_search_worker`, which holds the search index. It isn't in git: `lock.json` names it by a hash of its inputs, and it's stored on a GitHub release of this repo.
 
 ```bash
 pnpm engine:fetch        # put the locked bundle in src/engine/generated/; silent when it's there
@@ -9,7 +9,7 @@ pnpm engine:build --dev  # quick and unoptimised, from .local/engine/source as i
 pnpm engine:publish      # upload the locked bundle, so CI and other machines can fetch it
 ```
 
-Building needs an Apple silicon Mac, `brew install llvm` and about 6 GB, or 8 with `--dev`. The rest goes into `.local/engine/`, which every checkout shares, so run one build at a time. Builds run at low priority with 4 jobs; `CARGO_BUILD_JOBS` changes that. Downloads are checked against `upstream.json`.
+Building needs an Apple silicon Mac, `brew install llvm` and about 6 GB, or 8 with `--dev`. The rest goes into `.local/engine/`, which every checkout shares, so run one build at a time. Builds run at low priority with 4 jobs; `CARGO_BUILD_JOBS` changes that. They stop when less than 2 GB of disk is left. Downloads are checked against `upstream.json`.
 
 Cloudflare refuses files over 25 MiB, and `sable_wasm_bg.wasm` is close to that.
 
@@ -30,9 +30,11 @@ To change the last patch instead, write `git diff HEAD~1` over it.
 
 The build refuses to touch the source while it has changes that no patch contains.
 
+The library is next to it, in `.local/engine/matrix-rust-sdk`, and changing it goes the same way: `git -C .local/engine/matrix-rust-sdk diff`, into `engine/patches/matrix-rust-sdk/`. Begin such a patch with why it's there and when it can go, and keep that when you change it. Cargo gets our copy through options (`withOurLibrary` in `scripts/engine-build.mjs`), so Sable's own files stay as they are.
+
 ## Moving to a newer upstream
 
-Put the new commit in `upstream.json`, and the Rust and wasm-bindgen versions it uses (`rust-toolchain.toml`, `Cargo.lock`; its `.mise/mise.lock` has checksums to compare). Then `pnpm engine:build`. If a patch no longer applies:
+Put the new commit in `upstream.json`, and the Rust and wasm-bindgen versions it uses (`rust-toolchain.toml`, `Cargo.lock`; its `.mise/mise.lock` has checksums to compare). `library` has the commit of matrix-rust-sdk that its `Cargo.toml` names. Then `pnpm engine:build`. If a patch no longer applies:
 
 ```bash
 cd .local/engine/source
@@ -40,6 +42,8 @@ git checkout --detach <new commit>
 git apply --3way <checkout>/engine/patches/0001-….patch   # fix the conflicts
 git diff HEAD > <checkout>/engine/patches/0001-….patch
 ```
+
+For the library it's the same, in `.local/engine/matrix-rust-sdk`. Read there first whether the patch is still needed.
 
 Commit in the source before going on to the next patch. Never resolve `protocol.ts` by hand: `pnpm engine:build --dev` writes it.
 
@@ -53,4 +57,4 @@ achat contains Sable's code, so the app as a whole is under the same terms:
 
 - Everyone we give it to, which includes everyone who opens the web app, may have the source of the version they got: this repo at that commit, with `engine/`. Because we changed the engine, the app itself has to offer that (section 13): under About in Settings (`src/app/Settings.tsx`).
 - They may share it and change it. Nothing is owed to people who never got the app. The repository is public by choice.
-- Upstream's part is at the commit in `upstream.json`. If their server goes away, we still owe it: `.local/engine/source` has a copy.
+- Upstream's part is at the commits in `upstream.json`. If their server goes away, we still owe it: `.local/engine/source` and `.local/engine/matrix-rust-sdk` have copies.

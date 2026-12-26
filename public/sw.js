@@ -22,6 +22,10 @@ const page = async request => {
   return Promise.race([fresh.catch(() => cached), timeout])
 }
 
+/** For the offer to reload (src/app/updates.ts). Told from here because this sees every part that's asked
+ *  for, also those that a package or a worker loads by itself. */
+const tellMissing = async () => (await self.clients.matchAll({type: 'window'})).forEach(open => open.postMessage('part-missing'))
+
 const asset = async request => {
   const cache = await caches.open(CACHE)
   const cached = await cache.match(request)
@@ -29,7 +33,8 @@ const asset = async request => {
   // For a file that a deploy took away, the server answers with the app's page. Keeping that, here or
   // in the browser's own cache, would break the file for good if another deploy brings it back.
   const response = await fetch(request, {cache: 'no-cache'})
-  if (response.ok && !response.headers.get('content-type')?.startsWith('text/html')) void cache.put(request, response.clone())
+  if (response.headers.get('content-type')?.startsWith('text/html')) void tellMissing()
+  else if (response.ok) void cache.put(request, response.clone())
   return response
 }
 
@@ -49,12 +54,25 @@ const keepShared = async request => {
   return Response.redirect(`${self.location.origin}/#/screen/share`, 303)
 }
 
+// Extensions of rooms that the person turned on (src/app/extensions/approvals.ts). The address ends with
+// the hash of the code. Nothing else may be answered here: not the network, not the app's page.
+const EXTENSIONS = 'achat-extensions-v1'
+
+const extension = async pathname => {
+  const code = await (await (await caches.open(EXTENSIONS)).match(pathname))?.arrayBuffer()
+  const hash = code && [...new Uint8Array(await crypto.subtle.digest('SHA-256', code))].map(byte => byte.toString(16).padStart(2, '0')).join('')
+  return hash && pathname.endsWith(`/${hash}.js`)
+    ? new Response(code, {headers: {'Content-Type': 'text/javascript'}})
+    : new Response(null, {status: 404})
+}
+
 self.addEventListener('fetch', event => {
   const {request} = event
   const url = new URL(request.url)
   if (request.method === 'POST' && url.origin === self.location.origin && url.pathname === '/share') return event.respondWith(keepShared(request))
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/push/')) return
-  if (request.mode === 'navigate') event.respondWith(page(request))
+  if (url.pathname.startsWith('/extension/')) event.respondWith(extension(url.pathname))
+  else if (request.mode === 'navigate') event.respondWith(page(request))
   else if (url.pathname.startsWith('/assets/')) event.respondWith(asset(request))
 })
 

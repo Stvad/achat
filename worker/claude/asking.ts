@@ -1,7 +1,7 @@
 // From a message to a running session.
 import {mayAsk, say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
-import {hasLink, parseRequest, pictureOf, seenText, WORDLESS, type Request} from './request'
+import {hasLink, parseRequest, pictureOf, seenText, textOf, WORDLESS, type Request} from './request'
 import {A_LINK, A_PICTURE, OTHERS_WORDS, type Run, type Runs} from './runs'
 import {createKey, isListening, isPending, isStop, mayCallAgain, picturesBy, stop} from './talk'
 
@@ -39,10 +39,12 @@ const start = async ({builder, runs}: Desk, run: Run, referred: string[]): Promi
   return runs.update(run, outcome.started ? {state: 'working', session_url: outcome.sessionUrl} : {state: 'failed', problem: outcome.problem})
 }
 
+const QUOTED = 'What’s quoted here are the session’s own words, which I haven’t checked.'
+
 const answerFor = ({state, problem, session_url: sessionUrl}: Run, isFirst: boolean): string => {
   if (state === 'failed') return `I couldn’t start: ${problem}`
-  if (!sessionUrl) return 'I tried to start, but got no clear answer, so I don’t know whether anyone is working on this. If no pull request shows up here in an hour, please ask again.'
-  return `On it, in a new session${isFirst ? '' : ' that knows what was said here before'}. You can watch here: ${sessionUrl}\nWrite in this thread to add or ask something, or “stop” to stop me. I’ll say so here when there’s something to look at.`
+  if (!sessionUrl) return `I don’t know whether anyone is working on this: I tried to start, but got no clear answer. If no pull request shows up here in an hour, please ask again. ${QUOTED}`
+  return `On it, in a new session${isFirst ? '' : ' that knows what was said here before'}. You can watch here: ${sessionUrl}\nWrite in this thread to add or ask something, or “stop” to stop me. I’ll say so here when there’s something to look at.\n${QUOTED}`
 }
 
 /** Gives the first answer, unless that has happened, and returns the run as it is then. Safe to repeat. */
@@ -61,7 +63,9 @@ export const answer = async (desk: Desk, run: Run, note = ''): Promise<Run> => {
 /** What the asker answers or continues, as people see it. A text is null if that may differ between apps. */
 const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: string, ids: string[]) => {
   const messages = (await Promise.all(ids.map(id => matrix.event(id)))).filter(other => other !== null)
-  const texts = messages.map(({type, content}) => (type === 'm.room.message' ? seenText(content, settings.claude) : '')).filter(text => text !== null)
+  // Claude's own say the same in both versions, the addresses of links included.
+  const textIn = ({type, sender, content}: MatrixEvent) => (type !== 'm.room.message' ? '' : sender === settings.claude ? textOf(content) : seenText(content, settings.claude))
+  const texts = messages.map(textIn).filter(text => text !== null)
   // Claude's own messages quote pull requests, so what came into the thread they're in counts as well. And
   // about one that nobody asked for here, there's no telling whose words are in it.
   const own = messages.filter(({sender}) => sender === settings.claude)
@@ -72,7 +76,7 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const before = [...await runs.inThread(thread), ...quoted.flat()]
   const bringsOthersWords = isElsewhere || messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
     || before.some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS)
-  const bringsLink = [event, ...messages].some(({content}) => hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)
+  const bringsLink = [event, ...messages].some(({sender, content}) => sender !== settings.claude && hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)
   const bringsPicture = pictures.length > 0 || before.some(({look_because: because}) => because === A_PICTURE)
   return {
     texts, isClear: texts.length === messages.length, pictures,
@@ -81,7 +85,7 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   }
 }
 
-const UNCLEAR = 'Apps may show this message, or one it refers to, in different ways, so I can’t be sure that I read what you see. Please ask again as plain text, without formatting, and not as an answer to that message.'
+const UNCLEAR = 'Please ask again as plain text, without formatting, and not as an answer to another message. Apps may show this message, or one it refers to, in different ways, so I can’t be sure that I read what you see.'
 
 /** Hands a message to the session at work in its thread. False if that has just ended, or was told to stop. */
 const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, answers}: Request): Promise<boolean> => {
@@ -171,7 +175,7 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
     const lastHeard = (run: Run) => run.heard_at ?? run.created_at
     const last = (await runs.inThread(thread)).reduce((a, b) => (lastHeard(b) >= lastHeard(a) ? b : a))
     // Once after each session and for each person, not after every “thanks”. Who stopped it knows.
-    if (last.stop_at === null && (running || earlier.some(isPending))) await say(desk, thread, `over-${lastHeard(last)}-${event.sender}`, 'My session here has ended, so nobody has read that. To go on, write “@Claude …” here, which starts a new one.', [event.sender])
+    if (last.stop_at === null && (running || earlier.some(isPending))) await say(desk, thread, `over-${lastHeard(last)}-${event.sender}`, 'Nobody has read that, because my session here has ended. To go on, write “@Claude …” here, which starts a new one.', [event.sender])
     return
   }
 
