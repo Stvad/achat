@@ -28,6 +28,9 @@ const within = (drafts: Drafts, threadId: string): Drafts => {
       newId: drafts.files.newId,
       keep: (part, place, ...rest) => drafts.files.keep(part, at(place), ...rest),
       drop: (part, place, id) => drafts.files.drop(part, at(place), id),
+      // Asked only from outside.
+      places: drafts.files.places,
+      subscribe: drafts.files.subscribe,
     },
   }
 }

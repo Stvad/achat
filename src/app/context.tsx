@@ -1,5 +1,6 @@
 import {createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode} from 'react'
 import type {ChatApi, Message} from '@/chat/api'
+import {placeOf} from '@/chat/timeline'
 import type {Facet, FacetRuntime} from '@/facets/facet.js'
 import {hasRoomBeside} from './beside'
 import {createComposers, type Composers, type Draft} from './composers'
@@ -45,6 +46,12 @@ export const ThreadProvider = ({roomId, threadId, children}: {roomId: string; th
   return <Context value={value}>{children}</Context>
 }
 
+const Covered = createContext(false)
+/** Says that something lies over what's inside. */
+export const CoveredProvider = Covered.Provider
+/** Whether something lies over this conversation, such as a thread. The browser can't tell: to it, a covered message is in view. */
+export const useIsCovered = (): boolean => useContext(Covered)
+
 export const useChat = (): ChatApi => useApp().chat
 /** Always the one with everything, for what there's one of for each sign-in, such as the sound that's playing. */
 export const useWholeChat = (): ChatApi => useApp().wholeChat
@@ -54,10 +61,18 @@ export const useDraft = (roomId: string): Draft => {
   return useSyncExternalStore(composers.subscribe, () => composers.read(roomId))
 }
 let newestJump = 0
-/** What's half written in a room's threads, by thread. */
+/** What waits unsent in a room's threads, by thread: its text, or nothing where it's only files or a recording.
+ *  Not those too big to be kept on the device. */
 export const useThreadDrafts = (roomId: string): ReadonlyMap<string, string> => {
-  const {composers} = viewOf(useWholeChat())
-  return useSyncExternalStore(composers.subscribe, () => composers.inThreads(roomId))
+  const whole = useWholeChat()
+  const {composers} = viewOf(whole)
+  const texts = useSyncExternalStore(composers.subscribe, () => composers.inThreads(roomId))
+  const places = useSyncExternalStore(whole.drafts.files.subscribe, whole.drafts.files.places)
+  return useMemo(() => {
+    const start = placeOf(roomId, '')
+    const withFiles = [...places].flatMap(place => (place.startsWith(start) ? [place.slice(start.length)] : []))
+    return new Map([...texts, ...withFiles.filter(threadId => !texts.has(threadId)).map(threadId => [threadId, ''] as const)])
+  }, [roomId, texts, places])
 }
 /** Returns a function that shows a message, given the server's id, in its room or in the thread it's in.
  *  `messageHref` is the link for it. */

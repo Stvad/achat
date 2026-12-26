@@ -5,6 +5,12 @@ export const createDevice = () => {
   const texts = new Map<string, string>()
   const files = new Map<string, KeptFile & {part: string}>()
   let count = 0
+  let places: ReadonlySet<string> = new Set()
+  const listeners = new Set<() => void>()
+  const changed = () => {
+    places = new Set([...files.values()].map(({place}) => place))
+    listeners.forEach(listener => listener())
+  }
   const reopen = (): Drafts => ({
     saved: part => new Map([...texts].flatMap(([key, value]) => {
       const [itsPart, place] = JSON.parse(key) as [string, string]
@@ -23,8 +29,17 @@ export const createDevice = () => {
         const pieces = [...files.get(key)?.pieces ?? []]
         pieces[piece] = value
         files.set(key, {part, place, id, pieces})
+        changed()
       },
-      drop: async (part, place, id) => { files.delete(JSON.stringify([part, place, id])) },
+      drop: async (part, place, id) => {
+        files.delete(JSON.stringify([part, place, id]))
+        changed()
+      },
+      places: () => places,
+      subscribe: listener => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
     },
   })
   return {reopen, isEmpty: () => texts.size === 0 && files.size === 0}

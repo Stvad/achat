@@ -60,6 +60,8 @@ label input { color: var(--ink); font-size: 1rem; }
 
 /* Over the conversation, so that nothing being read moves. */
 .room-banners { position: relative; z-index: 1; height: 0; }
+/* Or they'd lie over the first thing in a panel, too. */
+.room:has(> .panel:not(.thread)) .room-banners { display: none; }
 .timeline-frame { position: relative; flex: 1; min-height: 0; display: flex; }
 .timeline { flex: 1; min-width: 0; overflow-y: auto; overflow-anchor: none; }
 .timeline > ol { display: flex; flex-direction: column; gap: 2px; min-height: 100%; justify-content: flex-end; padding: 1rem; }
@@ -134,7 +136,7 @@ label input { color: var(--ink); font-size: 1rem; }
 
 .shell > nav, .shell > main { position: relative; }
 .panel { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
-.panel > :not(.bar, .timeline-frame, .composer) { overflow-y: auto; }
+.panel > :not(.bar, .room-banners, .timeline-frame, .composer) { overflow-y: auto; }
 .panel .back { display: grid; }
 /* There the room list and the gear are beside it, and lead back. */
 @media (min-width: 701px) { .shell > main > .screen .back { display: none; } }

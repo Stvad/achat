@@ -26,6 +26,9 @@ export interface Drafts {
     /** `piece` counts from 0. Never rejects: what can't be kept can still be sent. */
     keep(part: string, place: string, id: number, value: unknown, piece?: number): Promise<void>
     drop(part: string, place: string, id: number): Promise<void>
+    /** Everywhere that something waits, whatever part it belongs to. The same object until it changes. */
+    places(): ReadonlySet<string>
+    subscribe(listener: () => void): () => void
   }
 }
 
@@ -118,7 +121,29 @@ export const createDrafts = (userId: string): Drafts => {
       console.warn('What isn’t sent yet couldn’t be kept', error)
     }
   }
-  const drop: Drafts['files']['drop'] = (part, place, id) => change(store => store.delete(startingWith(userId, part, place, id)))
+  /** What waits in each place. */
+  const waiting = new Map<string, Set<string>>()
+  let places: ReadonlySet<string> = new Set()
+  const listeners = new Set<() => void>()
+  const note = (part: string, place: string, id: number, isThere: boolean) => {
+    const there = waiting.get(place) ?? new Set()
+    if (isThere) there.add(`${part} ${id}`)
+    else there.delete(`${part} ${id}`)
+    waiting.set(place, there)
+    if (there.size > 0 === places.has(place)) return
+    places = new Set([...waiting].flatMap(([one, ids]) => (ids.size ? [one] : [])))
+    listeners.forEach(listener => listener())
+  }
+  /** Dropped while the first look at the device was still under way. */
+  const dropped = new Set<string>()
+  twice(async () => settled((await open()).transaction(STORE).objectStore(STORE).getAllKeys(startingWith(userId))) as Promise<PieceKey[]>).then(
+    keys => keys.forEach(([, part, place, id]) => dropped.has(`${part} ${id}`) || note(part, place, id, true)),
+    error => console.warn('Files that wait can’t be looked up', error))
+  const drop: Drafts['files']['drop'] = (part, place, id) => {
+    dropped.add(`${part} ${id}`)
+    note(part, place, id, false)
+    return change(store => store.delete(startingWith(userId, part, place, id)))
+  }
   let lastId = 0
   return {
     saved: part => {
@@ -159,8 +184,16 @@ export const createDrafts = (userId: string): Drafts => {
         return files.sort((a, b) => a.id - b.id)
       },
       newId: () => (lastId = Math.max(lastId + 1, Date.now())),
-      keep: (part, place, id, value, piece = 0) => change(store => store.put(value, [userId, part, place, id, piece] satisfies PieceKey)),
+      keep: (part, place, id, value, piece = 0) => {
+        note(part, place, id, true)
+        return change(store => store.put(value, [userId, part, place, id, piece] satisfies PieceKey))
+      },
       drop,
+      places: () => places,
+      subscribe: listener => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
     },
   }
 }
