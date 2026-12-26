@@ -1,7 +1,7 @@
 // What someone wrote, picked or recorded is still there after achat closed, in each way that can happen.
 // Whatever else can hold something unsent belongs here too.
 import assert from 'node:assert/strict'
-import {menuOf, openRoom, PASSWORD, post, until} from './fixture.mjs'
+import {menuOf, openRoom, openSettings, PASSWORD, post, until} from './fixture.mjs'
 export {prepare} from './voice-recording.scenario.mjs'
 
 export const run = async ({page: first, context, app, homeserver, gate, me, bob, roomId, signIn, unlock, step, shot}) => {
@@ -128,8 +128,22 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   assert.equal(await about.getByLabel('Topic').inputValue(), 'Thursdays at')
   await about.getByRole('button', {name: 'Cancel'}).click()
   await about.getByRole('button', {name: 'Edit'}).waitFor()
+  await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}`)
+  const remind = page.getByRole('region', {name: 'Remind me'})
+  const ownTime = remind.getByLabel('Another time')
+  const askToBeReminded = async () => (await menuOf(page, 'are you coming?')).getByRole('button', {name: 'Remind me'}).click()
+  await askToBeReminded()
+  await ownTime.fill('2090-05-04T15:30')
+  await page.reload()
+  await ownTime.waitFor()
+  assert.equal(await ownTime.inputValue(), '2090-05-04T15:30')
+  await remind.getByRole('button', {name: 'Set', exact: true}).click()
+  await remind.waitFor({state: 'detached'})
+  await askToBeReminded()
+  await remind.getByText('You’ll be reminded').waitFor()
+  assert.equal(await ownTime.inputValue(), '', 'a time that was set must not come back')
   await page.goto(`${app}/#/`)
-  step('half-filled forms are still there')
+  step('half-filled forms are still there, and so is a time for a reminder')
 
   assert.equal((await post(`${homeserver}/_matrix/client/v3/logout`, gate.token)).status, 200)
   await page.getByRole('button', {name: 'Sign in again'}).click()
@@ -147,7 +161,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
     resolve(dialog.message())
     void dialog.accept()
   }))
-  await page.getByRole('button', {name: 'Sign out'}).click()
+  await (await openSettings(page)).getByRole('button', {name: 'Sign out'}).click()
   assert.match(await warning, /haven’t sent is deleted too/)
   await page.getByLabel('Server').waitFor()
   assert.deepEqual(await page.evaluate(async () => [Object.keys(localStorage).filter(key => key.startsWith('achat.draft')), (await indexedDB.databases()).filter(({name}) => name === 'achat-drafts')]), [[], []])

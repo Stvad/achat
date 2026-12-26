@@ -1,71 +1,86 @@
-import {useEffect, useState, useSyncExternalStore} from 'react'
-import {useChat, useChatData} from '@/app/context'
-import {noticesFacet, sidePanelItemsFacet} from '@/app/extensionPoints'
+import {useSyncExternalStore} from 'react'
+import {useChat} from '@/app/context'
+import {backgroundFacet, noticesFacet, settingsFacet} from '@/app/extensionPoints'
+import {SettingsSection} from '@/app/SettingsSection'
+import type {ChatApi, RoomSummary} from '@/chat/api'
 import {
   clearReadNotifications, declineMessagePush, keepMessagePushWorking, messagePushState, rememberRoomNames, subscribeToState,
   turnOffMessagePush, turnOnMessagePush,
 } from './messagePush'
+import {useAttempt} from './useAttempt'
+
+/** Names the rooms for the service worker, and takes down notifications for what has been read. */
+const followRooms = (chat: ChatApi): (() => void) => {
+  let done: readonly RoomSummary[] | null = null
+  const follow = () => {
+    // A list that is still loading would clear every name and notification.
+    if (!chat.ready() || messagePushState().kind !== 'on' || chat.rooms() === done) return
+    done = chat.rooms()
+    rememberRoomNames(done).catch(e => console.warn('Room names not saved for notifications', e))
+    clearReadNotifications(done).catch(e => console.warn('Old notifications not cleared', e))
+  }
+  follow()
+  const endings = [chat.subscribe(follow), subscribeToState(follow)]
+  return () => endings.forEach(end => end())
+}
 
 const useMessagePush = () => {
   const {notifications} = useChat()
   const state = useSyncExternalStore(subscribeToState, messagePushState)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const run = (change: Promise<void>) => {
-    setBusy(true)
-    setError('')
-    change.catch(e => setError((e as Error).message)).finally(() => setBusy(false))
+  const {busy, error, attempt} = useAttempt()
+  return {
+    state, busy, error,
+    turnOn: () => void attempt(() => turnOnMessagePush(notifications)),
+    turnOff: () => void attempt(() => turnOffMessagePush(notifications)),
   }
-  return {state, busy, error, turnOn: () => run(turnOnMessagePush(notifications)), turnOff: () => run(turnOffMessagePush(notifications))}
 }
 
-const Ask = () => {
-  const {state, busy, error, turnOn} = useMessagePush()
-  if (state.kind !== 'off' || state.asked) return null
+const TEXT = {
+  on: 'Notifications are on.',
+  off: 'Notifications are off.',
+  blocked: 'Notifications are blocked for achat. Allow them in the phone’s settings, then turn them on again here.',
+  broken: 'Notifications stopped working on this device.',
+  'needs-home-screen': 'To get notifications, add achat to your home screen (Share, then Add to Home Screen) and open it from there.',
+}
+
+/** Asks once, and says when they stopped, each until it's answered. */
+const Notice = () => {
+  const {state, busy, error, turnOn, turnOff} = useMessagePush()
+  const {kind} = state
+  if (kind === 'unsupported' || kind === 'on' || ('asked' in state && state.asked)) return null
   return (
     <aside className="banner">
-      <span>Get notified about new messages on this device?</span>
+      <span>{kind === 'off' ? 'Get notified about new messages on this device?' : TEXT[kind]}</span>
       <span className="choices">
-        <button className="chip" onClick={declineMessagePush}>Not now</button>
-        <button className="primary" disabled={busy} onClick={turnOn}>{busy ? 'Turning on…' : 'Turn on'}</button>
+        {'asked' in state ? <button className="chip" onClick={declineMessagePush}>{kind === 'off' ? 'Not now' : 'OK'}</button>
+          : <button className="chip" disabled={busy} onClick={turnOff}>Turn off</button>}
+        {kind !== 'needs-home-screen' && <button className="primary" disabled={busy} onClick={turnOn}>{busy ? 'One moment…' : 'Turn on'}</button>}
       </span>
       {error && <p className="error" role="alert">{error}</p>}
     </aside>
   )
 }
 
-const TEXT = {
-  on: 'Notifications are on.',
-  off: 'Notifications are off.',
-  blocked: 'Notifications are blocked for achat. Allow them in the phone’s settings.',
-  broken: 'Notifications stopped working on this device.',
-  'needs-home-screen': 'To get notifications, add achat to your home screen (Share, then Add to Home Screen) and open it from there.',
-}
-
-const Status = () => {
-  const chat = useChat()
-  const {state, busy, error, turnOn, turnOff} = useMessagePush()
-  const rooms = useChatData(c => (c.ready() ? c.rooms() : null), [])
-  useEffect(() => keepMessagePushWorking(chat.notifications), [chat])
-  useEffect(() => {
-    // An empty list that is still loading would clear every name and notification.
-    if (!rooms || messagePushState().kind !== 'on') return
-    rememberRoomNames(rooms).catch(e => console.warn('Room names not saved for notifications', e))
-    clearReadNotifications(rooms).catch(e => console.warn('Old notifications not cleared', e))
-  }, [rooms, state])
-
-  if (state.kind === 'unsupported' || (state.kind === 'off' && !state.asked)) return null // `Ask` covers the second
+const Notifications = () => {
+  const {state: {kind}, busy, error, turnOn, turnOff} = useMessagePush()
+  if (kind === 'unsupported') return null
   return (
-    <div className="setting">
-      <span>{TEXT[state.kind]}</span>
-      {state.kind === 'on' && <button className="chip" disabled={busy} onClick={turnOff}>Turn off</button>}
-      {(state.kind === 'off' || state.kind === 'broken') && <button className="chip" disabled={busy} onClick={turnOn}>Turn on</button>}
+    <SettingsSection title="Notifications">
+      <p>{TEXT[kind]}</p>
+      {busy ? <p role="status">One moment…</p> : kind !== 'needs-home-screen' && (
+        <span className="choices">
+          {kind !== 'on' && <button className="secondary" onClick={turnOn}>Turn on</button>}
+          {kind !== 'off' && <button className="secondary" onClick={turnOff}>Turn off</button>}
+        </span>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
-    </div>
+    </SettingsSection>
   )
 }
 
 export const messageNotificationsFeature = [
-  noticesFacet.of({id: 'ask-for-notifications', Component: Ask}),
-  sidePanelItemsFacet.of({id: 'notifications', Component: Status}),
+  backgroundFacet.of({id: 'keep-notifications-working', start: chat => keepMessagePushWorking(chat.notifications)}),
+  backgroundFacet.of({id: 'notifications-follow-rooms', start: followRooms}),
+  noticesFacet.of({id: 'ask-for-notifications', Component: Notice}),
+  settingsFacet.of({id: 'notifications', Component: Notifications}),
 ]

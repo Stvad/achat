@@ -3,7 +3,7 @@ import {ActionSheet, type SheetAction} from '@/app/ActionSheet'
 import {useChat, useChatData, useFacet, useKept} from '@/app/context'
 import {panelsFacet, roomMenuFacet} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
-import {panelHref, roomHref} from '@/app/route'
+import {panelHref, roomHref, roomListHref} from '@/app/route'
 import type {ChatApi, NotifyMode, Person, RoomPerson, RoomSummary} from '@/chat/api'
 import {PersonRow, PersonSearch} from './PersonSearch'
 import {useAttempt} from './useAttempt'
@@ -15,7 +15,7 @@ type Allowed = Awaited<ReturnType<ChatApi['roomSettings']['allowed']>>
 const leave = async (room: RoomSummary, {chat}: {chat: ChatApi}) => {
   if (!confirm(`Leave “${room.name}”? You’ll need a new invitation to come back, and may not be able to read its history again.`)) return
   await chat.joining.leave(room.id)
-  if (location.hash.startsWith(roomHref(room.id))) location.hash = '#/'
+  if (location.hash.startsWith(roomHref(room.id))) location.hash = roomListHref
 }
 
 const NOTIFY: {mode: NotifyMode; label: string}[] = [{mode: 'all', label: 'All'}, {mode: 'mentions', label: 'Mentions'}, {mode: 'none', label: 'None'}]

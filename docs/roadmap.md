@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Status:** current, last checked against the code 2026-12-26.
+> **Status:** current, last checked against the code 2026-12-26. This is the direction. What's left to do is in the [issues](https://github.com/Stvad/achat/issues).
 
 ## 1. A client we can install — in progress
 
@@ -9,19 +9,15 @@
 - [x] Text, links, images, video, voice messages with speed control, files
 - [x] Shows edits and reactions
 - [x] Installs as an app, opens offline, notices new versions
-- [ ] Confirmed on a real iPhone and a real Android phone
 - [x] Keeps what isn't sent yet when achat closes ([how](decisions/0012-keeping-what-isnt-sent.md))
-- [ ] Confirmed on a real iPhone and a real Android phone, with a recording and a large video
 - [x] Notifications about new messages (below)
-- [ ] Confirmed that they arrive on real phones
 - [x] Takes what other apps share, on Android ([how](architecture.md#sharing-into-achat))
-- [ ] Confirmed on a real Android phone, with a link, a place from Google Maps, and photos
-- [ ] On the iPhone, check that the room header stays visible while the keyboard is open
+- [ ] Confirmed on real phones ([Android](https://github.com/Stvad/achat/issues/21), [iPhone and iPad](https://github.com/Stvad/achat/issues/22))
 - [ ] Images on matrix.org load. If they don't, look at `connect-src` first: its signed-in media endpoint may redirect to another host
 
 ### Notifications
 
-The app asks once, after signing in; later it's a switch below the room list. A notification names the room and says "New message". How it works and who learns what is in [architecture.md](architecture.md#notifications).
+The app asks once, after signing in; later it's in Settings. A notification names the room and says "New message". How it works and who learns what is in [architecture.md](architecture.md#notifications).
 
 Tested against a real Synapse, a fake push service, and Chromium. Not tested: matrix.org calling the gateway, the real push services, and real phones, including whether an iPhone hides a notification that the app takes down at once because it's already open.
 
@@ -29,7 +25,7 @@ It doesn't show the message or its sender. The homeserver can't read them either
 
 #### The delivery test
 
-iPhone web apps are reported to lose their subscriptions silently, so measure before relying on push. It shares one subscription with message notifications, and either can be turned off without the other. Anyone who turns on "Notification test", below the room list, gets four notifications a day for two weeks. The server records when each arrives and every time a subscription is lost. It involves no Matrix account or message.
+iPhone web apps are reported to lose their subscriptions silently, so measure before relying on push. It shares one subscription with message notifications, and either can be turned off without the other. Anyone who turns on "Notification test", in Settings, gets four notifications a day for two weeks. The server records when each arrives and every time a subscription is lost. It involves no Matrix account or message.
 
 Set up on 2026-12-26: the D1 database `achat`, its migrations, and the Worker secret `VAPID_PRIVATE_KEY` (made with `pnpm vapid`). Replacing that key ends every subscription.
 
@@ -50,16 +46,17 @@ Afterwards, delete the test: `worker/deliveryTest.ts`, its tables and routes, `s
 
 The engine already does nearly all of this, so it's mostly interface. Done: editing and deleting, who is in a room, messages that keep trying when the server is busy or the phone is offline, replies, reactions, mentions, formatted text, opening at the first unread message, read receipts and typing notices.
 
-- **Talking:** done, but not tried on real phones. Left out: mentioning everyone, skin tones for emoji, and a view for threads, whose messages show in the room, marked.
-- **Voice and media:** done, but not tried on real phones ([decision 6](decisions/0006-voice-and-media.md) says what to check). Left out: several photos as one message, and playing a video before all of it has arrived.
+- **Talking:** done, but not tried on real phones. The messages of threads show in the room, marked.
+- **Voice and media:** done, but not tried on real phones ([decision 6](decisions/0006-voice-and-media.md) says what to check).
 - **Locations:** done, but not tried on real phones ([decision 10](decisions/0010-locations.md)). Left out: sharing live from achat, and pictures of maps.
 - **Rooms and people:** done, except changing roles, banning, managing spaces, and choosing a picture for yourself.
-- **Trust:** verifying a person or a device by comparing emoji, seeing your devices, setting up recovery.
+- **Reminders:** done, but not tried on real phones ([decision 11](decisions/0011-reminders.md) says what to check). They need the recovery key.
+- **Trust:** setting up recovery is being built. Verifying a person or a device and seeing your devices come after.
 - **Voice transcription:** version 1 works on the device, in English ([decision 5](decisions/0005-voice-transcription.md)). The model's own demo runs on an iPhone; achat with it hasn't been tried on a phone.
 
 Calls only if someone misses them.
 
-Before inviting friends: offer the source code in the app, which the engine's license requires (`engine/README.md`), and set up recovery inside achat, because today that takes Element.
+What has to be there before friends join is in [one issue](https://github.com/Stvad/achat/issues/56).
 
 Own homeserver: staying on matrix.org for now (decided 2026-12-26). Decide again before inviting friends, because accounts can't move between servers and a server's name can never change.
 

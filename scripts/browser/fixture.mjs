@@ -224,6 +224,17 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
 
+export const openSettings = async page => {
+  await page.getByRole('link', {name: 'Settings', exact: true}).click()
+  return page.getByRole('region', {name: 'Settings', exact: true})
+}
+export const signOut = async page => {
+  const settings = await openSettings(page)
+  page.once('dialog', dialog => dialog.accept())
+  await settings.getByRole('button', {name: 'Sign out'}).click()
+  await page.getByLabel('Server').waitFor()
+}
+
 export const onScreen = row => until(`${row} to be on screen`, async () => await row.count() && row.evaluate(element => {
   const {top, bottom} = element.getBoundingClientRect()
   return top >= 0 && bottom <= innerHeight && getComputedStyle(element).visibility === 'visible'

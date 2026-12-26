@@ -1,0 +1,167 @@
+import {afterEach, expect, it, vi} from 'vitest'
+import type {Message} from './api'
+import type {ChatCore} from './core'
+import {fakeEngine} from './engine.testing'
+import {createReminders, parseSaved} from './reminders'
+
+const LIST = 'list'
+const about = {roomId: '!r:x', eventId: '$a', senderName: 'Bea', trustIssue: null}
+const message = (over: object = {}) => ({...about, kind: 'm.text', caption: null, body: 'coming?', status: 'sent', ...over}) as unknown as Message
+const reminder = (over: object = {}) => ({id: 'one', ...about, text: 'coming?', at: 1000, ...over})
+const saved = (revision: number, ...reminders: object[]) => ({id: LIST, revision, reminders})
+
+const setUp = ({content = null as unknown, state = 'plain', can_seal = true, sync = 'live'} = {}) => {
+  const server = {content, state, can_seal, sync}
+  const setSealedData = vi.fn(async ({content}: {content: unknown}) => {
+    Object.assign(server, {content, state: 'sealed'})
+    return null
+  })
+  const {engine, emit} = fakeEngine({
+    account: {sealedData: async () => ({content: server.content, state: server.state, can_seal: server.can_seal}), setSealedData},
+    session: {syncStatus: async () => ({state: server.sync})},
+  })
+  const changed = vi.fn(async () => {})
+  const reminders = createReminders({engine, changed, onDispose: () => {}} as unknown as ChatCore)
+  return {reminders, server, setSealedData, emit, changed, engine}
+}
+const read = (reminders: ReturnType<typeof setUp>['reminders']) => vi.waitFor(() => {
+  const list = reminders.list()
+  expect(list).not.toBeNull()
+  return list!
+})
+afterEach(() => void vi.useRealTimers())
+
+it('keeps one reminder for each message, soonest first', async () => {
+  const {reminders, server} = setUp()
+  await reminders.set(message(), 3000)
+  await reminders.set(message({eventId: '$b'}), 2000)
+  const [, first] = reminders.list()!
+  await reminders.set(message(), 1000)
+  expect(reminders.list()!.map(({eventId, at}) => [eventId, at])).toEqual([['$a', 1000], ['$b', 2000]])
+  expect(reminders.list()![0].id, 'setting it again must not make another').toBe(first.id)
+  expect(server.content).toEqual({...reminders.version(), reminders: reminders.list()})
+  expect(reminders.version()!.revision).toBe(3)
+  await reminders.move(first.id, 4000)
+  expect(reminders.list()!.map(({eventId, at}) => [eventId, at])).toEqual([['$b', 2000], ['$a', 4000]])
+  await reminders.remove(first.id)
+  expect(reminders.list()!.map(({eventId}) => eventId)).toEqual(['$b'])
+})
+
+it('makes an empty list once, for other devices to know of', async () => {
+  const {reminders, setSealedData} = setUp()
+  await reminders.prepare()
+  const {id} = reminders.version()!
+  expect([reminders.version(), reminders.list()]).toEqual([{id, revision: 1}, []])
+  await reminders.set(message(), 1)
+  await reminders.prepare()
+  expect(setSealedData).toHaveBeenCalledTimes(2)
+  expect([reminders.version(), reminders.list()!.length]).toEqual([{id, revision: 2}, 1])
+})
+
+it('keeps what the message said, with its warning, so that nobody has to be asked for it later', async () => {
+  const {reminders} = setUp()
+  const trustIssue = {text: 'Not encrypted', level: 'warning'}
+  const kept = async (over: object) => {
+    await reminders.set(message(over), 1)
+    return reminders.list()![0]
+  }
+  expect(await kept({trustIssue})).toMatchObject({senderName: 'Bea', text: 'coming?', trustIssue})
+  expect((await kept({body: 'a.jpg', caption: 'look'})).text).toBe('look')
+  expect((await kept({body: '👍'.repeat(200)})).text).toBe(`${'👍'.repeat(140)}…`)
+  expect((await kept({kind: 'unsupported', body: 'poll'})).text, 'the engine’s name for it says nothing').toBe('')
+})
+
+it('saves nothing without the key that encrypts it, and says what to do', async () => {
+  for (const locked of [{can_seal: false}, {state: 'locked', can_seal: false}, {state: 'locked'}]) {
+    const {reminders, setSealedData} = setUp(locked)
+    await expect(reminders.set(message(), 1)).rejects.toThrow('recovery key')
+    expect(setSealedData).not.toHaveBeenCalled()
+    expect([reminders.list(), reminders.version()]).toEqual([null, null])
+  }
+})
+
+it('shows them once the recovery key is entered', async () => {
+  const {reminders, server, emit} = setUp({state: 'locked', can_seal: false})
+  expect(reminders.list()).toBeNull()
+  Object.assign(server, {state: 'sealed', can_seal: true, content: saved(1, reminder())})
+  emit({type: 'encryption_status', status: {}})
+  expect(await read(reminders)).toEqual([reminder()])
+})
+
+it('doesn’t believe a list that isn’t encrypted, because only the server can have made it', async () => {
+  const {reminders} = setUp({content: saved(1, reminder()), state: 'plain'})
+  expect(await read(reminders)).toEqual([])
+})
+
+it('doesn’t take a list that hasn’t arrived yet for an empty one', async () => {
+  const {reminders, server, emit, changed} = setUp({sync: 'syncing'})
+  reminders.list()
+  await vi.waitFor(() => expect(changed).toHaveBeenCalled())
+  expect(reminders.list()).toBeNull()
+  Object.assign(server, {sync: 'live', state: 'sealed', content: saved(1, reminder())})
+  emit({type: 'sync_status', state: 'live'})
+  expect(await read(reminders)).toEqual([reminder()])
+})
+
+it('waits for the connection before a change, but not forever', async () => {
+  vi.useFakeTimers()
+  const {reminders, server, emit, setSealedData} = setUp({sync: 'syncing'})
+  const saving = reminders.set(message(), 5)
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(setSealedData).not.toHaveBeenCalled()
+  server.sync = 'live'
+  emit({type: 'sync_status', state: 'live'})
+  await saving
+  expect(setSealedData).toHaveBeenCalledOnce()
+  server.sync = 'offline'
+  const failing = expect(reminders.set(message(), 6)).rejects.toThrow('offline')
+  await vi.advanceTimersByTimeAsync(10_000)
+  await failing
+  expect(reminders.list()![0].at).toBe(5)
+})
+
+it('changes nothing when it couldn’t be saved', async () => {
+  const {reminders, setSealedData} = setUp({state: 'sealed', content: saved(1, reminder())})
+  setSealedData.mockRejectedValue(new Error('no'))
+  await expect(reminders.set(message(), 2)).rejects.toThrow('no')
+  await expect(reminders.remove('one')).rejects.toThrow('no')
+  expect(reminders.list()).toEqual([reminder()])
+})
+
+it('keeps to its own newer list until the server has that or a later one', async () => {
+  const {reminders, server, emit, setSealedData} = setUp({state: 'sealed', content: saved(4, reminder())})
+  setSealedData.mockResolvedValue(null) // saved, but not back with a sync yet
+  await reminders.set(message(), 7)
+  await reminders.set(message(), 8)
+  const synced = async (revision: number, at: number) => {
+    server.content = saved(revision, reminder({at}))
+    emit({type: 'account_data_changed', event_type: 'dev.achat.reminders'})
+    await new Promise(resolve => setImmediate(resolve))
+    return reminders.list()![0].at
+  }
+  expect(await synced(5, 7)).toBe(8)
+  expect(await synced(7, 9), 'made after ours, on another device').toBe(9)
+})
+
+it('goes by the latest look at the list, whichever answers first', async () => {
+  const {reminders, emit, engine} = setUp({state: 'sealed', content: saved(1, reminder())})
+  await read(reminders)
+  const answers: ((value: unknown) => void)[] = []
+  engine.rpc.account.sealedData = (() => new Promise(resolve => answers.push(resolve))) as never
+  const changed = () => emit({type: 'account_data_changed', event_type: 'dev.achat.reminders'})
+  changed()
+  changed()
+  answers[1]({state: 'sealed', can_seal: true, content: saved(3, reminder({at: 3}))})
+  await new Promise(resolve => setImmediate(resolve))
+  answers[0]({state: 'sealed', can_seal: true, content: saved(2, reminder({at: 2}))})
+  await new Promise(resolve => setImmediate(resolve))
+  expect(reminders.list()![0].at).toBe(3)
+})
+
+it('leaves out what another version of achat may have written differently', () => {
+  const odd = [null, 3, {}, reminder({at: '5'}), reminder({at: NaN}), reminder({roomId: ''}), reminder({eventId: 7}), reminder({text: null})]
+  expect(parseSaved(saved(2, reminder(), ...odd as object[], {...reminder({id: 'two', at: 1, trustIssue: {text: 'x', level: 'loud'}}), more: 1})))
+    .toEqual(saved(2, reminder({id: 'two', at: 1}), reminder()))
+  for (const none of [null, undefined, 3, [], {}, {id: LIST, revision: '2', reminders: []}, {id: LIST, revision: 2, reminders: {}}, {revision: 2, reminders: []}])
+    expect(parseSaved(none)).toBeNull()
+})
