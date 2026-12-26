@@ -128,7 +128,9 @@ const run = async () => {
   const list = {list: crypto.randomUUID(), revision: 1, reminders: [reminder], subscription: {endpoint: 'https://web.push.apple.com/abc', keys: phone.keys}}
   assert.equal((await sync(list, 'https://example.com')).status, 403)
   assert.equal((await sync({...list, subscription: {...list.subscription, endpoint: `${service.url}/push`}})).status, 400)
-  assert.equal((await sync(list)).status, 204)
+  const answer = await sync(list)
+  assert.equal(answer.status, 200)
+  assert.deepEqual(await answer.json(), {devices: [phone.keys.p256dh]})
   step('only the app itself can ask to be woken, and only through a real push service')
 
   // Behind the Worker's back, because it rightly refuses this address.
@@ -146,7 +148,7 @@ const run = async () => {
 
   service.status = 410
   const other = {...list, list: crypto.randomUUID(), reminders: [{...reminder, id: crypto.randomUUID()}]}
-  assert.equal((await sync(other)).status, 204)
+  assert.equal((await sync(other)).status, 200)
   redirectAndMakeDue()
   assert.equal((await minute()).length, 1)
   assert.deepEqual(sql('SELECT list FROM reminder_devices'), [{list: list.list}])

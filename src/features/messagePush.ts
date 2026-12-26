@@ -52,6 +52,12 @@ const save = (saved: Saved) => {
   setState(readState())
 }
 
+/** This device's push key, once the homeserver has it from this sign-in. */
+export const registeredKey = (session: string): string | undefined => {
+  const registered = load()?.registered
+  return registered?.session === session ? registered.key : undefined
+}
+
 export const messagePushState = (): MessagePushState => (state ??= readState())
 export const subscribeToState = (listener: () => void): (() => void) => {
   listeners.add(listener)
@@ -91,17 +97,29 @@ export const turnOffMessagePush = (registrar: Registrar): Promise<void> =>
 
 export const declineMessagePush = (): void => save({wanted: false})
 
-/** For every app start. Registers again each time, since subscriptions vanish. Tries twice, because
- *  until a new one is registered the homeserver sends everything to the old one. */
-export const renewMessagePush = async (registrar: Registrar): Promise<void> => {
-  if (readState().kind !== 'on') return
-  try {
-    await exclusively(() => connect(registrar).catch(() => connect(registrar)))
-  } catch (error) {
-    console.warn('Notifications could not be renewed', error)
-    // Offline is not broken: the subscription is still there and the next start tries again.
-    const subscription = await pushManager().then(manager => manager.getSubscription()).catch(() => null)
-    if (!subscription && navigator.onLine) setState({kind: 'broken'})
+/** Keeps it working from app start on: registers again each time, since subscriptions vanish,
+ *  and after two failures when the person or the connection comes back. Returns a function that stops this. */
+export const keepMessagePushWorking = (registrar: Registrar): (() => void) => {
+  let failed = false
+  const check = () => {
+    failed = false
+    if (readState().kind !== 'on') return
+    // Twice, because until a new one is registered the homeserver sends everything to the old one.
+    exclusively(() => connect(registrar).catch(() => connect(registrar))).catch(async error => {
+      failed = true
+      console.warn('Notifications could not be renewed', error)
+      // Offline is not broken: the subscription is still there and the next start tries again.
+      const subscription = await pushManager().then(manager => manager.getSubscription()).catch(() => null)
+      if (!subscription && navigator.onLine) setState({kind: 'broken'})
+    })
+  }
+  const tryAgain = () => { if (failed && document.visibilityState === 'visible') check() }
+  check()
+  addEventListener('online', tryAgain)
+  document.addEventListener('visibilitychange', tryAgain)
+  return () => {
+    removeEventListener('online', tryAgain)
+    document.removeEventListener('visibilitychange', tryAgain)
   }
 }
 

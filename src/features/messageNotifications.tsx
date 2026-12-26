@@ -4,7 +4,7 @@ import {backgroundFacet, noticesFacet, settingsFacet} from '@/app/extensionPoint
 import {SettingsSection} from '@/app/SettingsSection'
 import type {ChatApi, RoomSummary} from '@/chat/api'
 import {
-  clearReadNotifications, declineMessagePush, messagePushState, rememberRoomNames, renewMessagePush, subscribeToState,
+  clearReadNotifications, declineMessagePush, keepMessagePushWorking, messagePushState, rememberRoomNames, subscribeToState,
   turnOffMessagePush, turnOnMessagePush,
 } from './messagePush'
 import {useAttempt} from './useAttempt'
@@ -22,11 +22,6 @@ const followRooms = (chat: ChatApi): (() => void) => {
   follow()
   const endings = [chat.subscribe(follow), subscribeToState(follow)]
   return () => endings.forEach(end => end())
-}
-
-const renew = ({notifications}: ChatApi) => {
-  void renewMessagePush(notifications)
-  return () => {}
 }
 
 const useMessagePush = () => {
@@ -84,7 +79,7 @@ const Notifications = () => {
 }
 
 export const messageNotificationsFeature = [
-  backgroundFacet.of({id: 'renew-notifications', start: renew}),
+  backgroundFacet.of({id: 'keep-notifications-working', start: chat => keepMessagePushWorking(chat.notifications)}),
   backgroundFacet.of({id: 'notifications-follow-rooms', start: followRooms}),
   noticesFacet.of({id: 'ask-for-notifications', Component: Notice}),
   settingsFacet.of({id: 'notifications', Component: Notifications}),

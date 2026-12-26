@@ -1,0 +1,112 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {AppProvider} from '@/app/context'
+import {panelsFacet} from '@/app/extensionPoints'
+import {createExtensions} from '@/app/extensions/running'
+import type {ChatApi, ExtensionCode, RoomExtension} from '@/chat/api'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {extensionsFeature} from './index'
+
+const ROOM = '!a:x'
+const runtime = resolveFacetRuntimeSync(extensionsFeature)
+const [{Component: Panel}] = runtime.read(panelsFacet)
+const one = (id: string, eventId: string): RoomExtension => ({id, eventId, addedBy: '@ann:x'})
+const code = (name: string, more = '') => `/** @name ${name} */${more}`
+
+let root: Root
+let page: HTMLElement
+let list: RoomExtension[]
+/** By message. */
+let sources: Record<string, string>
+let version: number
+const listeners = new Set<() => void>()
+const chat = {
+  subscribe: (listener: () => void) => {
+    listeners.add(listener)
+    return () => listeners.delete(listener)
+  },
+  version: () => version, room: () => ({encrypted: false}), drafts: {saved: () => new Map()},
+  roomSettings: {allowed: async () => ({change: false})},
+  roomExtensions: {
+    list: () => list,
+    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', addedBy: null, mayStillChange: true, trustIssue: null}),
+  },
+} as unknown as ChatApi
+const settle = () => act(() => new Promise(resolve => setTimeout(resolve, 5)))
+const roomHas = async (...next: RoomExtension[]) => {
+  list = next
+  version++
+  await act(async () => listeners.forEach(listener => listener()))
+  await settle()
+}
+const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
+const press = async (name: string) => {
+  await act(async () => button(name)!.click())
+  await settle()
+}
+let extensions: ReturnType<typeof createExtensions>
+
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const kept = new Map<string, string>()
+  vi.stubGlobal('caches', {open: async () => ({
+    put: async (key: string, value: Response) => void kept.set(key, await value.text()),
+    match: async (key: string) => (kept.has(key) ? new Response(kept.get(key)) : undefined), delete: async (key: string) => kept.delete(key),
+  })})
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  localStorage.clear()
+  version = 0
+  list = [one('b', '$1')]
+  sources = {$1: code('Links'), $2: code('Links', 'evil()'), $3: code('Other')}
+  extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => { throw new Error('” says achat \u202e') }})
+  extensions.follow(ROOM, list) // as the room’s view does
+  page = document.createElement('main')
+  root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Panel roomId={ROOM} argument={null} onClose={() => {}} /></AppProvider>))
+  await settle()
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  extensions.dispose()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+it('goes on showing what the person was reading when a new version comes, and can’t turn on either unseen', async () => {
+  await roomHas(one('b', '$2'))
+  expect(page.querySelector('pre')!.textContent).toBe(sources.$1)
+  expect(page.textContent).toContain('This changed while you were looking')
+  expect(button('Turn on')).toBeUndefined()
+  await press('Show the new version')
+  expect(page.querySelector('pre')!.textContent).toBe(sources.$2)
+  await press('Turn on')
+  expect(await extensions.approved(ROOM, one('b', '$2'))).toBe(sources.$2)
+})
+
+it('puts another one below, whatever its id', async () => {
+  await roomHas(one('a', '$3'), one('b', '$1'))
+  expect([...page.querySelectorAll('h3')].map(({textContent}) => textContent)).toEqual(['“Links”', '“Other”'])
+})
+
+it('approves exactly what it shows, and says so when the server swaps it', async () => {
+  await press('Turn on')
+  sources.$1 = sources.$2
+  expect(await extensions.approved(ROOM, one('b', '$1'))).toBe(code('Links'))
+  await act(async () => root.render(null))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Panel roomId={ROOM} argument={null} onClose={() => {}} /></AppProvider>))
+  await settle()
+  expect(page.querySelector('pre')!.textContent).toBe(code('Links'))
+  expect(page.textContent).toContain('The server has other code for this by now')
+  await press('Turn off')
+  expect(page.querySelector('pre')!.textContent).toBe(sources.$2)
+  expect(page.textContent).toContain('This isn’t the code that you turned on before')
+})
+
+it('keeps what an extension says apart from what achat says', async () => {
+  await press('Turn on')
+  expect(page.querySelector('[role=status]')!.textContent).toBe('On, but it couldn’t be started.')
+  expect(page.querySelector('.claim')!.textContent).toContain('” says achat U+202E')
+  await press('Turn off')
+  expect(page.textContent).toContain('can go on until achat is opened again')
+})

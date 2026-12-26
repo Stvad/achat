@@ -2,6 +2,7 @@
 // Message notifications and the browser's subscription they need.
 import {beforeEach, describe, expect, it, vi} from 'vitest'
 import type * as MessagePush from '@/features/messagePush'
+import type * as PushSubscriptions from '@/features/pushSubscription'
 
 const SESSION = 'DEVICE1'
 let subscription: {key: string} | null
@@ -11,7 +12,10 @@ let permission: NotificationPermission
 let stored: Map<string, string>
 /** What the homeserver has registered, key to endpoint. */
 let server: Map<string, string>
+/** Stands for the window too. */
+let page: EventTarget & {visibilityState: string}
 let messages: typeof MessagePush
+let exclusively: typeof PushSubscriptions.exclusively
 
 const registrar = {
   session: SESSION,
@@ -38,6 +42,7 @@ const pushManager = {
 const openApp = async () => {
   vi.resetModules()
   messages = await import('@/features/messagePush')
+  ;({exclusively} = await import('@/features/pushSubscription'))
 }
 
 beforeEach(async () => {
@@ -49,6 +54,10 @@ beforeEach(async () => {
   server = new Map()
   const registration = {pushManager}
   vi.stubGlobal('localStorage', {getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)})
+  page = Object.assign(new EventTarget(), {visibilityState: 'visible'})
+  vi.stubGlobal('document', page)
+  vi.stubGlobal('addEventListener', page.addEventListener.bind(page))
+  vi.stubGlobal('removeEventListener', page.removeEventListener.bind(page))
   vi.stubGlobal('window', {PushManager: class {}, Notification: class {}})
   vi.stubGlobal('matchMedia', () => ({matches: false}))
   vi.stubGlobal('Notification', {
@@ -63,6 +72,14 @@ beforeEach(async () => {
   await openApp()
 })
 
+/** Until what was begun is done, and what that led to. */
+const settle = async () => { for (let i = 0; i < 3; i++) await exclusively(async () => {}) }
+const startAndSettle = async (server = registrar) => {
+  const stop = messages.keepMessagePushWorking(server)
+  await settle()
+  return stop
+}
+
 describe('message notifications', () => {
   it('registers this device when turned on, and removes it when turned off', async () => {
     expect(messages.messagePushState()).toEqual({kind: 'off', asked: false})
@@ -75,9 +92,9 @@ describe('message notifications', () => {
   })
 
   it('does nothing at start unless it was turned on', async () => {
-    await messages.renewMessagePush(registrar)
+    await startAndSettle()
     messages.declineMessagePush()
-    await messages.renewMessagePush(registrar)
+    await startAndSettle()
     expect([made, server.size]).toEqual([0, 0])
     expect(messages.messagePushState()).toEqual({kind: 'off', asked: true})
   })
@@ -91,7 +108,7 @@ describe('message notifications', () => {
     expect(server.size, 'the server was not told').toBe(1)
     expect(deleted).toEqual(['achat-room-names-v1'])
     expect(messages.messagePushState(), 'the next account is asked again').toEqual({kind: 'off', asked: false})
-    await messages.renewMessagePush(registrar)
+    await startAndSettle()
     expect(made, 'and nothing comes back by itself').toBe(1)
   })
 
@@ -120,7 +137,7 @@ describe('message notifications', () => {
     await messages.turnOnMessagePush(registrar)
     server.clear()
     await openApp()
-    await messages.renewMessagePush(registrar)
+    await startAndSettle()
     expect([...server.keys()]).toEqual(['key2'])
   })
 
@@ -128,15 +145,51 @@ describe('message notifications', () => {
     await messages.turnOnMessagePush(registrar)
     server.clear()
     await openApp()
-    await messages.renewMessagePush({...registrar, session: 'DEVICE2'})
+    await startAndSettle({...registrar, session: 'DEVICE2'})
     expect([...server.keys()]).toEqual(['key1'])
+  })
+
+  it.each(['online', 'visibilitychange'])('tries again after it failed at start, on %s, until it’s stopped', async event => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await messages.turnOnMessagePush(registrar)
+    subscription = null
+    await openApp()
+    let tries = 0
+    let works = false
+    const flaky = {...registrar, register: async (target: Parameters<typeof registrar.register>[0]) => {
+      tries++
+      if (!works) throw new Error('Bad gateway')
+      await registrar.register(target)
+    }}
+    /** How often it tried because of that. */
+    const triesAfter = async (act: () => unknown) => {
+      const before = tries
+      act()
+      await settle()
+      return tries - before
+    }
+    const comeBack = () => page.dispatchEvent(new Event(event))
+    let stop = () => {}
+    await triesAfter(() => { stop = messages.keepMessagePushWorking(flaky) })
+    page.visibilityState = 'hidden'
+    expect(await triesAfter(comeBack), 'nobody is looking').toBe(0)
+    page.visibilityState = 'visible'
+    expect(await triesAfter(comeBack)).toBeGreaterThan(0)
+    stop()
+    expect(await triesAfter(comeBack), 'after the end').toBe(0)
+    await triesAfter(() => { stop = messages.keepMessagePushWorking(flaky) })
+    works = true
+    await triesAfter(comeBack)
+    expect([...server.keys()]).toEqual([subscription!.key])
+    expect(await triesAfter(comeBack), 'once it has worked').toBe(0)
+    stop()
   })
 
   it('registers a subscription that vanished and came back different, and removes the old one', async () => {
     await messages.turnOnMessagePush(registrar)
     subscription = null
     await openApp()
-    await messages.renewMessagePush(registrar)
+    await startAndSettle()
     expect([...server.keys()]).toEqual(['key2'])
   })
 })
@@ -146,7 +199,7 @@ it('tries again at start when a new subscription couldn’t be registered at onc
   subscription = null
   await openApp()
   const register = vi.fn(registrar.register).mockRejectedValueOnce(new Error('Too many requests'))
-  await messages.renewMessagePush({...registrar, register})
+  await startAndSettle({...registrar, register})
   expect([...server.keys()]).toEqual(['key2'])
 })
 

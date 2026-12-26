@@ -36,6 +36,10 @@ fuzz('what achat says about notifications is true', 30, fc.asyncProperty(fc.arra
   }
   const registration = {pushManager, getNotifications: async () => []}
   vi.stubGlobal('localStorage', {getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)})
+  const page = Object.assign(new EventTarget(), {visibilityState: 'visible'})
+  vi.stubGlobal('document', page)
+  vi.stubGlobal('addEventListener', page.addEventListener.bind(page))
+  vi.stubGlobal('removeEventListener', page.removeEventListener.bind(page))
   vi.stubGlobal('window', {PushManager: class {}, Notification: class {}})
   vi.stubGlobal('matchMedia', () => ({matches: false}))
   vi.stubGlobal('caches', {delete: async () => true})
@@ -49,6 +53,7 @@ fuzz('what achat says about notifications is true', 30, fc.asyncProperty(fc.arra
   const settle = async () => { for (let i = 0; i < 40; i++) await new Promise(resolve => setImmediate(resolve)) }
 
   let app: typeof MessagePush
+  let stop = () => {}
   const registrar = (mine: number) => {
     // Signing out ends the engine first, and with it every call that is still open.
     const call = <T>(act: () => T) => ask(() => {
@@ -64,10 +69,11 @@ fuzz('what achat says about notifications is true', 30, fc.asyncProperty(fc.arra
   }
   /** Storage survives, everything in memory doesn't. */
   const start = async () => {
+    stop()
     await settle()
     vi.resetModules()
     app = await import('@/features/messagePush')
-    void app.renewMessagePush(registrar(session))
+    stop = app.keepMessagePushWorking(registrar(session))
   }
   const works = () => subscription !== null && !dead.has(subscription) && server.get(subscription) === session
   try {
@@ -82,6 +88,8 @@ fuzz('what achat says about notifications is true', 30, fc.asyncProperty(fc.arra
       else if (act === 'rejected') { if (subscription && server.delete(subscription)) dead.add(subscription) }
       else {
         // The server forgets the device if it hears about it. This one must be quiet either way.
+        stop()
+        stop = () => {}
         if (online) server.forEach((of, key) => of === session && server.delete(key))
         session++
         await app!.forgetNotifications()
@@ -97,6 +105,7 @@ fuzz('what achat says about notifications is true', 30, fc.asyncProperty(fc.arra
     expect(['on', 'off']).toContain(kind)
     expect(works()).toBe(kind === 'on')
   } finally {
+    stop()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   }

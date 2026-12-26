@@ -1,5 +1,7 @@
 import type {AppExtension} from '@/facets/facet.js'
 import {captionsFeature} from './captions'
+import {devicesFeature} from './devices'
+import {extensionsFeature} from './extensions'
 import {mediaFeature} from './media'
 import {mentionsFeature} from './mentions'
 import {messageActionsFeature} from './messageActions'
@@ -26,6 +28,8 @@ import {voiceFeature} from './voice'
 export const features: AppExtension[] = [
   textFeature,
   captionsFeature,
+  devicesFeature,
+  extensionsFeature,
   mediaFeature,
   mentionsFeature,
   repliesFeature,
