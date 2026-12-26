@@ -26,7 +26,7 @@ const lost = (html: string, body: string): Piece => ({html, body, isKept: false}
 const link = (href: string, label: string) => `<a href="${href}">${label}</a>`
 const [ROOM, MESSAGE] = ['https://matrix.to/#/!room:x.org?via=x.org', 'https://matrix.to/#/!room:x.org/$event']
 
-const piece = fc.constantFrom<Piece>(
+const PIECES = [
   kept('words', 'words'), kept('2*3', '2*3'), kept('<br>', '\n'),
   kept('<strong>loud</strong>', '**loud**'), kept('<b>loud</b>', '**loud**'), lost('<b>loud</b>', 'loud'),
   kept('<em>soft</em>', '*soft*'), kept('<code>x_y_z</code>', '`x_y_z`'), lost('<code>x</code>', 'x'),
@@ -40,7 +40,9 @@ const piece = fc.constantFrom<Piece>(
   kept(link('https://matrix.to/#/@ann:x.org', 'Ann'), '[Ann](https://matrix.to/#/@ann:x.org)'),
   kept(link('matrix:u/bob:x.org', '@Bob Lee'), '@Bob Lee'), lost(link('https://matrix.to/#/@bob:x.org', 'Bob'), 'Robert'),
   kept('<a href="matrix:u/cleo:x.org" data-bare-user-id="">@cleo:x.org</a>', '@cleo:x.org'),
-)
+]
+/** Half of the messages have nothing to ask about, or few would get as far as being sent. */
+const written = fc.oneof(...[PIECES, PIECES.filter(({isKept}) => isKept)].map(some => fc.array(fc.constantFrom(...some), {minLength: 1, maxLength: 6})))
 
 /** Everything in it that a reader can tell apart, other than the words. Without addresses written out: every app makes links of those. */
 const marksIn = (body: Element) => [...body.querySelectorAll<HTMLElement>('*:not(span, br, p), .mention')]
@@ -49,7 +51,7 @@ const marksIn = (body: Element) => [...body.querySelectorAll<HTMLElement>('*:not
 const draw = (html: string) => new DOMParser().parseFromString(renderToStaticMarkup(<Formatted html={html} />), 'text/html').body
 const words = (body: Element) => body.textContent.replace(/\s|\(matrix\.to\)/g, '')
 
-fuzz('sends an edited message as it was, or asks first', 200, fc.property(fc.array(piece, {minLength: 1, maxLength: 6}), fc.constantFrom('m.text', 'caption'), (pieces, kind) => {
+fuzz('sends an edited message as it was, or asks first', 200, fc.property(written, fc.constantFrom('m.text', 'caption'), (pieces, kind) => {
   const [html, body] = [pieces.map(piece => piece.html).join(' '), pieces.map(piece => piece.body).join(' ')]
   const message = {kind: 'm.text', body: kind === 'caption' ? 'photo.jpg' : body, ...(kind === 'caption' && {caption: body}), content: {html}} as unknown as Message
   const compose = vi.fn<(mode: ComposerMode) => void>()

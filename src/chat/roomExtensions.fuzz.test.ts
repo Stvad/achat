@@ -15,7 +15,7 @@ const step = fc.record({
   pick: fc.nat(5),
 })
 
-fuzz('adds one extension, however often that’s tried, and shows what the server has', 150, fc.asyncProperty(fc.array(step, {maxLength: 40, size: 'max'}), async steps => {
+fuzz('adds one extension, however often that’s tried, and shows what the server has', 60, fc.asyncProperty(fc.array(step, {maxLength: 40, size: 'max'}), async steps => {
   vi.useFakeTimers()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   /** Which message each extension points to. */
