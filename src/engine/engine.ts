@@ -21,7 +21,10 @@ export class EngineError extends Error {
 export interface Engine {
   /** Every call the engine offers, typed. */
   rpc: Rpc
-  media(source: string): Promise<Uint8Array<ArrayBuffer>>
+  /** With a size, a thumbnail at least that wide and high where the server can make one. */
+  media(source: string, sizePx?: number): Promise<Uint8Array<ArrayBuffer>>
+  /** Puts a file on the server, unencrypted, and gives its address. For pictures of rooms and people. */
+  upload(file: Blob): Promise<string>
   sendAttachment(details: AttachmentDetails, file: Blob): Promise<void>
   onEvent(listener: (event: CoreEvent) => void): () => void
   /** Calls back once if the engine crashes. It can't be used after that. */
@@ -87,7 +90,11 @@ export const startEngine = (): Engine => {
 
   return {
     rpc: createRpc((method: string, params: unknown) => ask(method, {kind: 'call', method, params})),
-    media: source => ask('media', {kind: 'media', source}),
+    media: (source, sizePx = 0) => ask('media', {kind: 'media', source, sizePx}),
+    upload: async file => {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      return ask('upload', {kind: 'upload', mime: file.type, bytes}, [bytes.buffer])
+    },
     sendAttachment: async (details, file) => {
       const bytes = await frameAttachment(file)
       await ask('attachment', {kind: 'attachment', details, bytes}, [bytes.buffer])

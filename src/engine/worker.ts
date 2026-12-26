@@ -3,6 +3,7 @@
 // results and events out, and keeps the engine's saved session in IndexedDB.
 import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable_wasm.js'
 import type {EngineReply, EngineRequest} from './messages'
+import {attachSearchIndex} from './searchIndex'
 
 const STORE_ID = 'achat'
 const SESSION_DB = 'achat-session'
@@ -48,6 +49,7 @@ const engine = init().then(() => {
     true,
   )
   setLogHandler((line: string) => /^\s*ERROR\s/.test(line) && send({log: line}))
+  attachSearchIndex(core)
   core.subscribeEvents((json: string) => send({events: JSON.parse(json)}))
   return core
 })
@@ -59,9 +61,11 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
     case 'call':
       return {value: JSON.parse(await core.call(request.method, JSON.stringify(request.params ?? {})))}
     case 'media': {
-      const bytes = await core.fetchMedia(request.source, 0, 0, false)
+      const bytes = await core.fetchMedia(request.source, request.sizePx, request.sizePx, false)
       return {value: bytes, transfer: [bytes.buffer]}
     }
+    case 'upload':
+      return {value: await core.uploadMedia(request.mime, request.bytes)}
     case 'attachment':
       await core.sendAttachment(JSON.stringify(request.details), request.bytes)
       return {value: null}
