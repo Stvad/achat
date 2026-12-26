@@ -1,7 +1,7 @@
 // From a message to a running session.
 import {say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
-import {readable, showsItsText, type Request} from './request'
+import {seenText, type Request} from './request'
 import {OTHERS_WORDS, type Run, type Runs} from './runs'
 
 const MINUTE = 60 * 1000
@@ -9,17 +9,17 @@ const MINUTE = 60 * 1000
 /** What the session gets. JSON without `<`, so that no message can pretend to be another part of it,
  *  or to end the block that Anthropic puts around it.
  *  The saved prompt explains the fields (worker/claude/task-prompt.md). */
-const writeBrief = async (runs: Runs, run: Run, referred: MatrixEvent[]): Promise<string> => {
+const writeBrief = async (runs: Runs, run: Run, referred: string[]): Promise<string> => {
   const earlier = (await runs.inThread(run.thread_id)).filter(({id}) => id !== run.id)
   return JSON.stringify({
     request_id: run.id,
     request: run.request,
-    refers_to: referred.map(({type, content}) => (type === 'm.room.message' ? readable(content) : '')).filter(Boolean),
+    refers_to: referred.filter(Boolean),
     earlier_requests_in_this_thread: earlier.map(({request, state, pull_number: pull}) => ({request, state, pull_request: pull})),
   }, null, 2).replaceAll('<', '\\u003c')
 }
 
-const start = async ({builder, runs}: Desk, run: Run, referred: MatrixEvent[]): Promise<Run> => {
+const start = async ({builder, runs}: Desk, run: Run, referred: string[]): Promise<Run> => {
   const outcome = await builder.start(await writeBrief(runs, run, referred))
   if (outcome.started === 'unknown') return runs.update(run, {state: 'working'})
   return runs.update(run, outcome.started ? {state: 'working', session_url: outcome.sessionUrl} : {state: 'failed', problem: outcome.problem})
@@ -55,8 +55,9 @@ export const ask = async (desk: Desk, event: MatrixEvent, request: Request): Pro
   if (known) return void await answer(desk, known)
   // Before claiming, because a failure after that can't be tried again: a session may have started.
   const referred = (await Promise.all(request.refersTo.map(id => matrix.event(id)))).filter(other => other !== null)
-  if (![event, ...referred].every(({content}) => showsItsText(content)))
-    return refuse('Not every app shows the same text for this message, or for one it refers to, so I might read something you don’t see. Please ask again as plain text, without formatting, and not as an answer to that message.')
+  const texts = referred.map(({type, content}) => (type === 'm.room.message' ? seenText(content) : '')).filter(text => text !== null)
+  if (request.text === null || texts.length < referred.length)
+    return refuse('Apps may show this message, or one it refers to, in different ways, so I can’t be sure that I read what you see. Please ask again as plain text, without formatting, and not as an answer to that message.')
   const earlier = await runs.inThread(request.thread)
   // Claude's own messages quote pull requests, so what came into the thread they're in counts as well.
   const quoted = await Promise.all(referred.filter(({sender}) => sender === settings.claude).map(message => runs.inThread(threadOf(message))))
@@ -68,5 +69,5 @@ export const ask = async (desk: Desk, event: MatrixEvent, request: Request): Pro
     return refuse(`That’s all for today: I take ${settings.dailyLimit} requests a day from each person. Please ask again tomorrow.`)
   }
   const hasPicture = [event, ...referred].some(({content}) => content.msgtype === 'm.image')
-  await answer(desk, await start(desk, claimed, referred), hasPicture ? '\nI can’t pass on pictures yet, so whoever builds this only sees your words.' : '')
+  await answer(desk, await start(desk, claimed, texts), hasPicture ? '\nI can’t pass on pictures yet, so whoever builds this only sees your words.' : '')
 }

@@ -37,53 +37,38 @@ const decode = (html: string) => html.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|
   const code = decimal ? Number(decimal) : hex ? parseInt(hex, 16) : null
   return code === null ? ENTITIES[name] ?? all : code <= 0x10FFFF ? String.fromCodePoint(code) : all
 })
-const letters = (text: string) => text.normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, '')
-
 const TAG = /<(\/?)([a-z][a-z0-9]*)((?:\s+[a-z-]+="[^"<>]*")*)\s*\/?>/gi
-const PLAIN_TAGS = new Set('p br hr strong b em i u s del sup sub code pre ul ol li blockquote a h1 h2 h3 h4 h5 h6 span'.split(' '))
-const WEB_ADDRESS = /^https?:\/\/[^\s"<>()]{1,500}$/
-const isPlainAttribute = (tag: string, name: string, value: string) =>
-  (tag === 'a' && name === 'href' && WEB_ADDRESS.test(value)) || (tag === 'code' && name === 'class' && /^language-[\w+-]{1,20}$/.test(value)) || (tag === 'ol' && name === 'start' && /^\d{1,6}$/.test(value))
+const INLINE = new Set('strong b em i u s del sup sub code a span'.split(' '))
+const BLOCK = new Set('p br hr pre ul ol li blockquote h1 h2 h3 h4 h5 h6'.split(' '))
+/** Not `data-mx-spoiler`, colours and the like, which hide things. */
+const ATTRIBUTES: Record<string, string> = {a: 'href', code: 'class', ol: 'start'}
 
-/** The text and links of formatting that hides nothing, or null if there's anything we don't know. */
-const plainFormatting = (html: string): {shown: string; links: string[]} | null => {
-  const links: string[] = []
-  let isPlain = true
-  const shown = html.replace(TAG, (_, _end, name: string, attributes: string) => {
+/** What apps display of a formatted message, or null if that may depend on the app. */
+const display = (html: string): string | null => {
+  let isKnown = true
+  const text = html.replace(TAG, (_, end, name: string, attributes: string) => {
     const tag = name.toLowerCase()
-    isPlain &&= PLAIN_TAGS.has(tag)
-    for (const [, attribute, raw] of attributes.matchAll(/([a-z-]+)="([^"]*)"/gi)) {
-      const value = decode(raw)
-      isPlain &&= isPlainAttribute(tag, attribute.toLowerCase(), value)
-      if (tag === 'a') links.push(value)
-    }
-    return ''
+    isKnown &&= (INLINE.has(tag) || BLOCK.has(tag)) && [...attributes.matchAll(/([a-z-]+)=/gi)].every(([, attribute]) => attribute.toLowerCase() === ATTRIBUTES[tag])
+    return INLINE.has(tag) ? '' : tag === 'li' && !end ? '\n- ' : '\n'
   })
   // What's left of a tag wasn't a tag we understand.
-  return isPlain && !/[<>]/.test(shown) ? {shown: decode(shown), links} : null
+  return isKnown && !/[<>]/.test(text) ? decode(text).replace(/\n\s*\n/g, '\n') : null
 }
 
-/** Whether every app shows the text that we pass on. A message can carry a second, formatted version,
- *  which most apps show instead, and that one can say something else or hide a part. Only marks for
- *  formatting may differ. */
-export const showsItsText = (content: Fields): boolean => {
-  if (!('formatted_body' in content)) return true
-  if (typeof content.formatted_body !== 'string') return false
-  // This also refuses an answer that begins with a copy of the answered message (<mx-reply>). Apps
-  // leave that copy out, and where it ends depends on how they read HTML. New ones no longer send it.
-  const own = plainFormatting(content.formatted_body)
-  if (!own) return false
-  const text = own.links.reduce((rest, address) => rest.replace(`](${address})`, ']'), textOf(content))
-    .replace(/^\s*\d+[.)]\s/gm, '').replace(/^\s*```\w+$/gm, '')
-  return letters(text) === letters(own.shown)
+/** The text of a message as people see it, which is all that the session gets to read. A message can
+ *  carry a second, formatted version, which apps display instead of the first. Null if we can't be
+ *  sure what they display. */
+export const seenText = (content: Fields): string | null => {
+  const text = textOf(content)
+  if (!text || !('formatted_body' in content)) return text
+  const {format, formatted_body: html} = content
+  if (format !== 'org.matrix.custom.html' || typeof html !== 'string') return null
+  return display(html)?.replace(INVISIBLE, '').trim().slice(0, MAX_TEXT) || null
 }
-
-/** What the session gets to read. Without the addresses behind words: people don't see them, whole
- *  sentences fit in there, and the session isn't to follow them anyway. */
-export const readable = (content: Fields): string => textOf(content).replace(/\]\([^()\s]+\)/g, '](…)')
 
 export interface Request {
-  text: string
+  /** Null if we can't be sure that people see the same. */
+  text: string | null
   /** The first message of the thread it was written in, or itself: answers go to that thread. */
   thread: string
   /** Messages it refers to, which the asker may expect Claude to have read. */
@@ -100,7 +85,7 @@ export const parseRequest = ({id, type, content}: MatrixEvent, claude: string): 
   const {event_id: answeredId} = fields(answered)
   const reply = typeof answeredId === 'string' && !(root && isFallback === true) ? answeredId : null
   return {
-    text: readable(content),
+    text: seenText(content),
     thread: root ?? id,
     refersTo: [...new Set([root, reply].filter(other => other !== null))],
   }
