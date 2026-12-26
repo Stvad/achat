@@ -499,7 +499,7 @@ describe('approving', () => {
   it.each([FRIEND, STRANGER])('doesn’t merge for %s', async person => {
     await world.react(person, result)
     expect(world.merges).toEqual([])
-    expect(world.last().body).toContain('Only an admin’s')
+    expect(world.last().body).toContain('Yours can’t merge it')
   })
 
   it('takes only a ✅, and only on a result', async () => {
@@ -710,7 +710,7 @@ describe('merging without a ✅', () => {
     ['the service worker', 'public/sw.js'], ['the service worker', 'src/app/updates.ts'],
     ['the documents', 'AGENTS.md'], ['the documents', '.claude/settings.json'], ['the documents', 'src/features/CLAUDE.md'], ['the documents', 'src/app/agents.md'],
     ['the documents', 'src/chat/CLAUDE.local.md'], ['the documents', 'docs/.claude/skills/x/SKILL.md'], ['the documents', 'docs/asking-claude.md'], ['the documents', 'docs/architecture.md'],
-    ['the checks themselves', 'scripts/check.mjs'], ['the tools', 'scripts/browser/fixture.mjs'], ['the checks themselves', 'vitest.config.ts'], ['the tools', 'src/chat/engine.testing.ts'],
+    ['the checks themselves', 'scripts/check.mjs'], ['the checks themselves', 'scripts/browser/fixture.mjs'], ['the checks themselves', 'vitest.config.ts'], ['the tools', 'src/chat/engine.testing.ts'],
     ['how features plug in', 'src/facets/facet.ts'], ['the app’s icons', 'public/icon.svg'],
   ])('waits for someone when it changes %s: %s', async (words, filename) => {
     await world.write(OWNER, '@Claude show the weekday')

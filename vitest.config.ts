@@ -1,5 +1,5 @@
 import {configDefaults, defineConfig, mergeConfig} from 'vitest/config'
-import app from './vite.config'
+import app from './vite.config.ts'
 
 // Apart from what builds the app, because the owner's ✅ is enough for a change to the tests (docs/decisions/0008-deploying.md).
 export default mergeConfig(app, defineConfig({

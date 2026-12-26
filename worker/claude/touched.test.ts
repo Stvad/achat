@@ -7,7 +7,7 @@ const change = (path: string) => ({files: [{path, removed: 0, isNew: false, line
 const scripts = readdirSync('scripts').filter(name => /\.(mjs|sh)$/.test(name))
 const mergeable = scripts.filter(name => approverOf(change(`scripts/${name}`)))
 
-it('lets the owner’s ✅ merge no script that one it can’t merge relies on', () => {
+it('lets the owner’s ✅ merge no script that one it can’t merge has in it', () => {
   for (const name of scripts.filter(other => !mergeable.includes(other) && !other.includes('.test.'))) {
     const imported = [...readFileSync(`scripts/${name}`, 'utf8').matchAll(/from '\.\/([\w.-]+)'/g)].map(([, other]) => other)
     expect([name, imported.filter(other => mergeable.includes(other))]).toEqual([name, []])
@@ -21,6 +21,9 @@ it('lets it merge none that a workflow runs beside a key', () => {
   expect(run.filter(name => mergeable.includes(name))).toEqual([])
 })
 
-it('knows only scripts that are there', () => {
-  expect(mergeable).toEqual(expect.arrayContaining(['check.mjs', 'check.test.mjs', 'browser-test.mjs', 'claude-test.mjs', 'crowd.mjs', 'fuzz.mjs', 'homeserver.mjs', 'local-worker.mjs', 'mutate.mjs', 'push-test.mjs', 'quick.mjs', 'tasks.mjs', 'styles.test.mjs', 'service-worker.test.mjs']))
+it('lets it merge these scripts, and no others', () => {
+  expect(mergeable.sort()).toEqual([
+    'check.mjs', 'check.test.mjs', 'browser-test.mjs', 'claude-test.mjs', 'crowd.mjs', 'fuzz.mjs', 'homeserver.mjs', 'local-worker.mjs', 'mutate.mjs', 'push-test.mjs', 'quick.mjs', 'tasks.mjs', 'styles.test.mjs', 'service-worker.test.mjs',
+    'crowd.test.mjs', 'fuzz.test.mjs', 'homeserver.test.mjs',
+  ].sort())
 })

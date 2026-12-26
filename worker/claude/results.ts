@@ -174,7 +174,7 @@ const answer = async (desk: Desk, found: Case & {run: Run}, pull: Pull, changes:
   const mergesItself = result.outcome === 'passed' && !reasons.length
   await showScreenshots(desk, found.run, pull.sha).catch(error => console.error('Couldn’t show the screenshots', error))
   const approvers = changes ? everyone(desk, role => mayMerge(role, changes)) : []
-  await tell(desk, found, `${number}-${reported}`, body, result.outcome === 'passed' && reasons.length ? approvers : [], {[RESULT]: result})
+  await tell(desk, found, `${number}-${reported}`, body, result.outcome === 'look' ? everyone(desk, role => role === 'owner') : result.outcome === 'passed' && reasons.length ? approvers : [], {[RESULT]: result})
   const late = mergesItself ? await reasonsToWait(desk, found, pull, changes!) : []
   if (late.length)
     await tell(desk, found, `${number}-${reported}-late`, `I haven’t merged it after all, because ${late.join(', and because ')}. An admin can put a ✅ on the message above to have me do it.`, approvers)
@@ -274,7 +274,7 @@ export const approve = async (desk: Desk, reaction: MatrixEvent, target: string)
   const isResult = result.outcome === 'passed' && result.pull !== undefined && result.sha !== undefined
   const known = result.pull === undefined ? null : await proposals.byNumber(result.pull)
   const reply = async (text: string, occasion = 'approval'): Promise<void> => void await say(desk, threadOf(message), `${occasion}-${reaction.id}`, text, [reaction.sender])
-  if (!mayApprove(settings.people.get(reaction.sender))) return isResult && known?.state !== 'merged' ? reply('Thanks! Only an admin’s ✅ merges it, though.') : undefined
+  if (!mayApprove(settings.people.get(reaction.sender))) return isResult && known?.state !== 'merged' ? reply('Thanks! Yours can’t merge it, though: my message says whose ✅ does.') : undefined
   if (!isResult || known?.state === 'merged' || known?.state === 'closed') {
     const instead = await whatInstead(desk, message, reaction.sentAt)
     return instead === null ? undefined : reply(instead)

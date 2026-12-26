@@ -106,7 +106,7 @@ describe('an approval of something that can’t be approved', () => {
   it('of something Claude said in the thread under a result in the room is given that link, too', async () => {
     const id = await ready({number: 20, ...elsewhere})
     const {said: [thanks]} = await answerTo(FRIEND, id)
-    expect(thanks).toContain('Only an admin')
+    expect(thanks).toContain('Yours can’t merge it')
     expect(await answerTo(ADMIN, world.last().id)).toMatchObject({said: [expect.stringContaining(`https://matrix.to/#/!room:x/${id}`)]})
   })
 
@@ -123,6 +123,15 @@ describe('an approval of something that can’t be approved', () => {
     expect(world.merges).toEqual([])
     await world.react(OWNER, id)
     expect(world.merges).toHaveLength(1)
+  })
+
+  it('isn’t enough for a friend’s request that only the computer can merge, which the owner hears of', async () => {
+    world.invited.set(FRIEND, OWNER)
+    world.files = [{filename: 'scripts/upload.mjs', additions: 1, deletions: 0}]
+    await world.write(FRIEND, '@Claude upload faster')
+    await world.openPull({number: 30})
+    await world.finishChecks('success')
+    expect(world.last()).toMatchObject({body: expect.stringContaining('owner’s computer'), content: {'m.mentions': {user_ids: [FRIEND, OWNER]}}})
   })
 
   it('of one that’s merged already is told that, but not when it was this ✅ that merged it', async () => {
