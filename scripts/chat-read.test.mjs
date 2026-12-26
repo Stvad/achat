@@ -1,6 +1,9 @@
 // @vitest-environment node
-import {describe, expect, it, vi} from 'vitest'
-import {fetchRoom, parseSince, report} from './chat-read.mjs'
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {basename, join} from 'node:path'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {fetchRoom, openFolder, parseSince, report, savePictures} from './chat-read.mjs'
 
 const HOUR = 60 * 60 * 1000
 const NOW = Date.parse('2026-12-25T12:00:00Z')
@@ -126,5 +129,99 @@ describe('how much to read', () => {
   it('says what to do if the key isn’t known', async () => {
     vi.stubGlobal('fetch', async () => new Response(null, {status: 404}))
     await expect(fetchRoom({app: 'https://achat.x', key: 'the-key', since: 0})).rejects.toThrow(/--new-key/)
+  })
+})
+
+describe('saving the pictures', () => {
+  const PNG = Buffer.from('\x89PNG and so on', 'latin1')
+  const since = NOW - 24 * HOUR
+  let outside, folder, files, asked
+  const picture = (file, more) => {
+    const one = message('', {kind: 'm.image', ...more})
+    files.set(one.id, file)
+    return one
+  }
+  const save = (messages, options = {}) => savePictures({app: 'https://achat.x', key: 'the-key', folder}, {messages}, {since, ...options})
+  beforeEach(() => {
+    outside = mkdtempSync(join(tmpdir(), 'achat-pictures-'))
+    folder = openFolder(join(outside, 'new', 'folder'))
+    files = new Map()
+    asked = []
+    vi.stubGlobal('fetch', async (address, options) => {
+      const {origin, pathname, searchParams} = new URL(address)
+      asked.push({where: `${origin}${pathname}`, id: searchParams.get('message'), options, address})
+      const file = files.get(searchParams.get('message'))
+      if (file instanceof Error) throw file
+      return typeof file === 'number' ? new Response('some page', {status: file}) : new Response(file)
+    })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('puts each into a file that only the owner can read, and prints where', async () => {
+    const messages = [picture(PNG), message('no picture'), picture(Buffer.from([0xff, 0xd8, 0xff, 0]), {text: 'like this'}), picture(Buffer.from('GIF89a')), picture(Buffer.from('RIFF1234WEBPVP8 '))]
+    const pictures = await save(messages)
+    const paths = [...pictures.values()].map(({path}) => path)
+    expect(paths.map(path => path.split('.').at(-1))).toEqual(['png', 'jpg', 'gif', 'webp'])
+    expect(readFileSync(paths[0])).toEqual(PNG)
+    expect(readdirSync(folder).sort()).toEqual(paths.map(path => basename(path)).sort())
+    for (const path of paths) expect(statSync(path).mode & 0o777).toBe(0o600)
+    expect(statSync(folder).mode & 0o777).toBe(0o700)
+    const text = show(messages, {pictures})
+    expect(text).toContain(`owner  (a picture: ${paths[0]})\n`)
+    expect(text).toContain(`owner  (a picture: ${paths[1]})\n│ like this`)
+    for (const {where, options, address} of asked) {
+      expect([where, address.includes('the-key')]).toEqual(['https://achat.x/claude/room/picture', false])
+      expect(options).toMatchObject({headers: {authorization: 'Bearer the-key'}, redirect: 'error'})
+    }
+  })
+
+  it('gets only those of messages that it prints', async () => {
+    const [old, other, wanted] = [picture(PNG, {at: NOW - 25 * HOUR}), picture(PNG), picture(PNG, {pulls: [7]})]
+    await save([old, other, wanted], {pull: 7})
+    expect(asked.map(({id}) => id)).toEqual([wanted.id])
+  })
+
+  it('names the files itself, and the same each time', async () => {
+    const one = picture(PNG, {id: '$/../../evil .sh', text: 'evil.sh'})
+    const [first, second] = [await save([one]), await save([one])]
+    expect([...first.values()]).toEqual([...second.values()])
+    expect(readdirSync(folder)).toEqual([expect.stringMatching(/^picture-[0-9a-f]{16}\.png$/)])
+  })
+
+  it('keeps nothing that isn’t a picture, and says of each what went wrong, without ending there', async () => {
+    const messages = [picture('<script>alert(1)</script>'), picture('%PDF-1.7 \x89PNG'), picture(''), picture(404), picture(502), picture(new TypeError('a secret of the network')), picture(PNG)]
+    const pictures = await save(messages)
+    expect(readdirSync(folder)).toHaveLength(1)
+    const text = show(messages, {pictures})
+    expect(text.match(/a picture, not saved: it’s of a kind that you can’t look at/g)).toHaveLength(3)
+    expect(text.match(/a picture, not saved: it isn’t there/g)).toHaveLength(1)
+    expect(text.match(/a picture, not saved: it didn’t arrive, or it’s too large/g)).toHaveLength(2)
+    expect(text).not.toMatch(/script|secret|some page/)
+  })
+
+  it('replaces what has its name, rather than writing to where that leads', async () => {
+    const one = picture(PNG)
+    const [{path}] = (await save([one])).values()
+    const elsewhere = join(outside, 'elsewhere')
+    writeFileSync(elsewhere, 'mine')
+    symlinkSync(elsewhere, `${path}.link`)
+    renameSync(`${path}.link`, path)
+    await save([one])
+    expect([readFileSync(elsewhere, 'utf8'), readFileSync(path)]).toEqual(['mine', PNG])
+  })
+
+  it('ends if they can’t be written at all', async () => {
+    chmodSync(folder, 0o500)
+    await expect(save([picture(PNG)])).rejects.toThrow(/EACCES/)
+  })
+
+  it('takes no folder in a repository, where they could be committed', () => {
+    mkdirSync(join(outside, 'repository/.git'), {recursive: true})
+    mkdirSync(join(outside, 'worktree'))
+    writeFileSync(join(outside, 'worktree/.git'), 'gitdir: elsewhere')
+    symlinkSync(join(outside, 'repository'), join(outside, 'link'))
+    for (const path of ['repository', 'repository/new/pictures', 'worktree/pictures', 'link/pictures']) expect(() => openFolder(join(outside, path))).toThrow(/repository/)
+    expect(() => openFolder('scripts')).toThrow(/repository/)
+    expect(existsSync(openFolder(join(outside, 'fine')))).toBe(true)
   })
 })

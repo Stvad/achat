@@ -101,7 +101,7 @@ Tell friends this before they join. The room isn't encrypted, so what's written 
 - everybody in the room, and whoever runs their homeservers;
 - Claude's account, and so our Worker at Cloudflare. It keeps the text of requests, of answers in their threads, and of what sessions said;
 - the cloud sessions at Anthropic, which get the request, what it refers to, and what's written in its thread;
-- if the owner turns it on, **the owner's own Claude sessions on their Mac**. They can read everything in this room, back to when Claude joined or further if the room allows that, with names, reactions and results. What they read goes to Anthropic like the rest of such a session.
+- if the owner turns it on, **the owner's own Claude sessions on their Mac**. They can read everything in this room, back to when Claude joined or further if the room allows that, with names, pictures, reactions and results. What they read goes to Anthropic like the rest of such a session.
 
 To let the sessions on this Mac read it, run this once, in the main folder of the repository:
 
@@ -111,7 +111,7 @@ pnpm chat:read --new-key
 
 It makes a key, keeps it in the Mac's Keychain, hands it to Cloudflare, and never shows it. Any program that runs under your account on this Mac can use it. Run it again for a new key, after which the old one no longer works. To end it for good: `pnpm exec wrangler secret delete CLAUDE_READ_KEY`.
 
-After that, `pnpm chat:read` prints the last day. `--since 2h` prints less or more, and `--thread 70` only what's about pull request 70. The key opens one address of the Worker, which only reads, and only this room. Without the right key, the Worker answers as if there were no such address. Pictures are mentioned but not shown.
+After that, `pnpm chat:read` prints the last day. `--since 2h` prints less or more, and `--thread 70` only what's about pull request 70. `--pictures <folder>` also saves the pictures of those messages there, up to 50 MB each, and prints where. The folder has to be outside of any repository. The key opens two addresses of the Worker, for the messages and for the picture in one of them. They only read, and only this room. Without the right key, the Worker answers as if there were no such address.
 
 ## How it works
 
