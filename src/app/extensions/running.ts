@@ -93,7 +93,7 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
         queueMicrotask(() => { if (run.state.kind === 'on') become({kind: 'on', problems: [...problems]}) }) // React may be drawing
       }
       const guard = createGuard({
-        onlyIn: run.roomId, watched: watched(key), tell,
+        onlyIn: run.roomId, isOn: isWanted, watched: watched(key), tell,
         onSlow: () => end({kind: 'slow'}), onBroken: error => end({kind: 'broken', why: String(error)}),
       })
       layers.set(key, {kind: 'room', rooms: [run.roomId]}, bring(extension, 'room', guard, tell))

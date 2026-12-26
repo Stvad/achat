@@ -1,28 +1,52 @@
-import {composerModesFacet, messageActionsFacet, type MessageAction} from '@/app/extensionPoints'
-import type {Message} from '@/chat/api'
+import {composerModesFacet, messageActionsFacet, shortcutsFacet, type MessageAction, type ShortcutPlace} from '@/app/extensionPoints'
+import type {ChatApi, Message} from '@/chat/api'
 import {mentionsOf} from './text/Formatted'
 
 const WRITTEN = ['m.text', 'm.notice', 'm.emote']
 const textOf = ({kind, body, caption}: Message) => caption ?? (WRITTEN.includes(kind) ? body : '')
 
-/** Puts what a message says in the text box, to change it. `id` is the `composerModesFacet` contribution that sends it. Asks first if that would lose something. */
-export const rewrite = (id: string, message: Message, label: string, {chat, compose}: Parameters<MessageAction['run']>[1]) => {
+interface Editing {
+  /** The `composerModesFacet` contribution that sends it. */
+  id: string
+  label: string
+}
+export const EDIT: Editing = {id: 'edit', label: 'Editing your message'}
+export const EDIT_CAPTION: Editing = {id: 'edit-caption', label: 'Editing the text'}
+
+/** Puts what a message says in the text box, to change it. Asks first if that would lose something. */
+export const rewrite = ({id, label}: Editing, message: Message, {chat, compose}: Parameters<MessageAction['run']>[1]) => {
   if (chat.changes.losesFormatting(message) && !confirm('achat can’t keep all of this message’s formatting. Words hidden as a spoiler would show. Edit it anyway?')) return
   compose({id, message, label, text: textOf(message), mentions: typeof message.content.html === 'string' ? mentionsOf(message.content.html) : []})
 }
 
+const editingOf = (message: Message, chat: ChatApi) => (chat.changes.canEdit(message) ? EDIT : message.caption !== null && chat.changes.canCaption(message) ? EDIT_CAPTION : null)
+/** Null while it's still being sent, rather than the one before it. */
+const lastWritten = ({chat, roomId}: ShortcutPlace) => {
+  const message = chat.messages(roomId!).findLast(each => each.mine && textOf(each) !== '')
+  const editing = message && editingOf(message, chat)
+  return editing ? {message, editing} : null
+}
+
 export const messageActionsFeature = [
+  shortcutsFacet.of({
+    id: 'edit-last', label: 'Edit your last message, while the text box is empty', group: 'Writing', where: 'writing', keys: 'ArrowUp',
+    applies: at => at.writing!.text === '' && at.writing!.mode === null && lastWritten(at) !== null,
+    run: at => {
+      const {message, editing} = lastWritten(at)!
+      rewrite(editing, message, at)
+    },
+  }),
   messageActionsFacet.of({
-    id: 'copy', label: 'Copy text', applies: message => textOf(message) !== '',
+    id: 'copy', label: 'Copy text', keys: 'Mod+C', applies: message => textOf(message) !== '',
     run: message => navigator.clipboard.writeText(textOf(message)),
   }),
   messageActionsFacet.of({
-    id: 'edit', label: 'Edit', applies: (message, chat) => chat.changes.canEdit(message),
-    run: (message, app) => rewrite('edit', message, 'Editing your message', app),
+    id: 'edit', label: 'Edit', keys: 'e', applies: (message, chat) => chat.changes.canEdit(message),
+    run: (message, app) => rewrite(EDIT, message, app),
   }),
   composerModesFacet.of({id: 'edit', send: (text, message, chat) => chat.changes.edit(message, text)}),
   messageActionsFacet.of({
-    id: 'delete', label: 'Delete for everyone', destructive: true, applies: (message, chat) => chat.changes.canDelete(message),
+    id: 'delete', label: 'Delete for everyone', destructive: true, keys: 'Delete', applies: (message, chat) => chat.changes.canDelete(message),
     run: async (message, {chat}) => {
       if (confirm('Delete this message for everyone?')) await chat.changes.delete(message)
     },

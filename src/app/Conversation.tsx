@@ -11,7 +11,7 @@ export const Conversation = ({roomId, covered, textBox = true}: {roomId: string;
   return (
     <>
       <CoveredProvider value={covered}><Timeline roomId={roomId} covered={covered} /></CoveredProvider>
-      {textBox && <><Contributions items={statuses} props={{roomId}} /><Composer roomId={roomId} /></>}
+      {textBox && <><Contributions items={statuses} props={{roomId}} /><Composer roomId={roomId} covered={covered} /></>}
     </>
   )
 }

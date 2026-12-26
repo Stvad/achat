@@ -115,7 +115,6 @@ export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: s
   }
   useEffect(() => {
     const onKey = ({key}: KeyboardEvent) => {
-      if (key === 'Escape') onClose()
       if (key === 'ArrowLeft') go(-1)
       if (key === 'ArrowRight') go(1)
     }
