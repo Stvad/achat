@@ -1,6 +1,6 @@
 import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent} from 'react'
 import {Boundary, Contributions} from './Boundary'
-import {useChat, useChatData, useComposers, useDraft, useFacet, useJump} from './context'
+import {useChat, useChatData, useComposers, useDraft, useExtensions, useFacet, useJump} from './context'
 import {composerActionsFacet, composerModesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, roomStatusFacet} from './extensionPoints'
 import {Invitation} from './Invitation'
 import {messageIn, panelHref, roomHref, roomListHref} from './route'
@@ -78,6 +78,9 @@ export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: stri
   const banners = useFacet(roomBannersFacet)
   const about = useFacet(panelsFacet).findLast(({aboutRoom}) => aboutRoom)
   const room = useChatData(c => c.room(roomId), [roomId])
+  const extensions = useExtensions()
+  const carried = useChatData(c => c.roomExtensions.list(roomId), [roomId])
+  useEffect(() => extensions.follow(roomId, carried), [extensions, roomId, carried])
   const jump = useJump()
   const messageAsked = messageIn({panel, argument})
   useEffect(() => {

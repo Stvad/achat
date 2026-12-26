@@ -17,6 +17,8 @@ import {startBackground} from './background'
 import {Boundary, Contributions} from './Boundary'
 import {AppProvider, useChatData} from './context'
 import {backgroundFacet, noticesFacet} from './extensionPoints'
+import {forgetExtensions} from './extensions/approvals'
+import {createExtensions} from './extensions/running'
 import {OldVersionBanner} from './OldVersionBanner'
 import {RecoveryBanner} from './RecoveryBanner'
 import {RoomList} from './RoomList'
@@ -35,6 +37,8 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const updateReady = useUpdateReady()
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
   const runtime = useMemo(() => resolveAppRuntimeSync(features, {overrides: new Map()}), [])
+  const extensions = useMemo(() => createExtensions({runtime, userId: session.user_id}), [runtime, session])
+  useEffect(() => extensions.dispose, [extensions])
   useEffect(() => {
     const endBackground = startBackground(runtime.read(backgroundFacet), chat)
     return () => {
@@ -48,7 +52,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
     if (confirm(`Sign out and delete this device’s messages and keys?${warnings.filter(Boolean).join('')}`)) onSignOut()
   }
   return (
-    <AppProvider chat={chat} runtime={runtime}>
+    <AppProvider chat={chat} runtime={runtime} extensions={extensions}>
       <div className="shell" data-view={selected ? 'room' : 'list'}>
         <nav>
           <div className="under-screen" inert={!!screen}>
@@ -86,7 +90,7 @@ const Waiting = ({what}: {what: string}) => {
 }
 
 /** Forgets what features keep outside the engine's databases. */
-const outsideEngine = [forgetDrafts, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetTranscriptions]
+const outsideEngine = [forgetExtensions, forgetDrafts, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetTranscriptions]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 
 type Phase =

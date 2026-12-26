@@ -1,7 +1,8 @@
 // @vitest-environment node
 // The parts of public/sw.js that scripts/push-test.mjs can't reach in a real browser.
+import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
-import {expect, it, vi} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {readShared} from '../src/features/shareTarget/shared.ts'
 
 const ping = {pingId: 'p', deviceId: 'd', sentAt: 0}
@@ -55,6 +56,28 @@ it.each([['text/javascript', 1], ['text/html; charset=utf-8', 0]])('keeps a file
   await fire('fetch', {request, respondWith: promise => (answer = promise)})
   expect(await (await answer).text()).toBe('x')
   expect(stored.size).toBe(kept)
+})
+
+describe('an extension', () => {
+  const [code, hash] = ['export default 1', createHash('sha256').update('export default 1').digest('hex')]
+  const ask = async (kept, path, mode = 'cors') => {
+    const {fire, stored, server} = start()
+    if (kept) stored.set(path, new Response(kept))
+    let answer
+    await fire('fetch', {request: {method: 'GET', url: `https://achat.example${path}`, mode}, respondWith: promise => (answer = promise)})
+    const response = await answer
+    expect(server.fetch, 'the network must never be asked').not.toHaveBeenCalled()
+    return {status: response.status, type: response.headers.get('content-type'), text: await response.text()}
+  }
+  it('is answered from what was approved', async () => {
+    expect(await ask(code, `/extension/any/${hash}.js`)).toEqual({status: 200, type: 'text/javascript', text: code})
+  })
+  it.each([
+    ['other code than the address says', `${code} + 1`, `/extension/any/${hash}.js`], ['nothing', null, `/extension/any/${hash}.js`], ['no hash', code, '/extension/any'],
+  ])('isn’t there with %s', async (_, kept, path) => {
+    expect(await ask(kept, path)).toMatchObject({status: 404, text: ''})
+    expect(await ask(kept, path, 'navigate')).toMatchObject({status: 404, text: ''})
+  })
 })
 
 it('shows a notification for a push with no content', async () => {

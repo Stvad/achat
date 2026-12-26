@@ -22,6 +22,7 @@ import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
 import {createReminders} from './reminders'
+import {createRoomExtensions} from './roomExtensions'
 import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
 import {createSpaces} from './spaces'
@@ -177,6 +178,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     pictures: createPictures(core),
     people: createPeople(core),
     joining: createJoining(core),
+    roomExtensions: createRoomExtensions(core),
     roomSettings: createRoomSettings(core),
     search: createSearch(core),
     spaces: createSpaces(core),
