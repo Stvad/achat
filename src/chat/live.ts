@@ -8,28 +8,49 @@ const QUIET_MS = 500
 /** In a busy room it's never quiet. */
 const LONGEST_MS = 10_000
 
+/** Without news it still answers every half minute. After longer, the device was asleep. */
+const FRESH_MS = 45_000
+
 /** Follows whether the engine is in touch with the server. */
 export const createLive = (core: ChatCore) => {
-  /** When the server first answered about rooms since the engine started or was last cut off. */
-  let since: number | null = null
+  /** When the server first answered about rooms since the engine started, was cut off or slept, and when last. */
+  let [since, last]: (number | null)[] = [null, null]
   const waiting = new Set<() => void>()
+  const inTouch = () => (last !== null && Date.now() - last < FRESH_MS ? since : null)
+  const isLive = () => {
+    const began = inTouch()
+    return began !== null && Date.now() - began >= ARRIVES_MS
+  }
+  const lose = () => {
+    if (since === null) return
+    since = last = null
+    void core.changed()
+  }
   core.onDispose(core.engine.onRoomsAnswered(answered => {
-    if (!answered) return void (since = null)
-    since ??= Date.now()
+    if (!answered) return lose()
+    if (inTouch() === null) {
+      since = Date.now()
+      setTimeout(() => void core.changed(), ARRIVES_MS)
+    }
+    last = Date.now()
     waiting.forEach(resolve => resolve())
     waiting.clear()
   }))
   // The engine can know that there's no network while a request still waits. It says "live" for keys too, so that says nothing.
-  core.onDispose(core.engine.onEvent(event => { if (event.type === 'sync_status' && (event.state === 'offline' || event.state === 'error')) since = null }))
+  core.onDispose(core.engine.onEvent(event => { if (event.type === 'sync_status' && (event.state === 'offline' || event.state === 'error')) lose() }))
   const answer = async (): Promise<number> => {
-    while (since === null) await new Promise<void>(resolve => waiting.add(resolve))
-    return since
+    for (;;) {
+      const began = inTouch()
+      if (began !== null) return began
+      await new Promise<void>(resolve => waiting.add(resolve))
+    }
   }
 
   return {
+    isLive,
     /** For `ChatApi['reading']['missed']`. */
     missedIn: (room: Timeline): Promise<boolean> | null => {
-      if (since !== null && Date.now() - since >= ARRIVES_MS) return null
+      if (isLive()) return null
       const newest = () => room.items.findLast(({event_id, is_own}) => event_id !== null && !is_own)?.event_id
       return (async () => {
         await room.opened

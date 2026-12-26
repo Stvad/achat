@@ -17,11 +17,13 @@ const setUp = async () => {
     return () => {}
   }
   const room = openTimeline(engine, '!r', async () => {})
-  const {missedIn} = createLive({engine, onDispose: () => {}} as unknown as ChatCore)
+  const changed = vi.fn()
+  const {missedIn, isLive} = createLive({engine, onDispose: () => {}, changed} as unknown as ChatCore)
   const change = (...diffs: object[]) => emit({type: 'timeline_diff', subscription: 1, diffs})
   let answer: boolean | undefined
   await pass(0)
   return {
+    isLive, changed,
     /** Whether there's something to wait for. */
     look: async () => {
       const missed = missedIn(room)
@@ -118,4 +120,36 @@ it('has nothing to wait for once that has all come, until the connection is lost
   expect(await look()).toBe(true)
   hear(true)
   expect(await look()).toBe(true)
+})
+
+it('says so once it’s all there', async () => {
+  const {isLive, changed, hear} = await setUp()
+  hear(true)
+  await pass(900)
+  expect([isLive(), changed.mock.calls.length]).toEqual([false, 0])
+  await pass(100)
+  expect([isLive(), changed.mock.calls.length]).toEqual([true, 1])
+  hear(false)
+  expect([isLive(), changed.mock.calls.length]).toEqual([false, 2])
+})
+
+it('starts over after the device was asleep', async () => {
+  const {isLive, look, answer, hear, add} = await setUp()
+  hear(true)
+  for (let i = 0; i < 5; i++) {
+    await pass(30_000) // no news, but an answer
+    expect(isLive()).toBe(true)
+    hear(true)
+  }
+  vi.setSystemTime(Date.now() + 3_600_000)
+  expect(isLive()).toBe(false)
+  expect(await look()).toBe(true)
+  await pass(5000)
+  expect(answer()).toBeUndefined()
+  hear(true)
+  add('one')
+  await pass(500)
+  expect(answer()).toBe(true)
+  await pass(500)
+  expect(isLive()).toBe(true)
 })

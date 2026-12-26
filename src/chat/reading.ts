@@ -78,6 +78,10 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
   const tellEngine = () => account.setReadReceipts({public: sharing.reading})
   let told = tellEngine()
   told.catch(() => {})
+  /** What to share can change while it waits. */
+  const engineKnows = async () => {
+    for (let last: typeof told | undefined; last !== told;) await (last = told)
+  }
 
   const stopListening = core.engine.onEvent(event => {
     if (event.type !== 'typing') return
@@ -99,7 +103,7 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
   const markRead = async (roomId: string, threadId: string | null, {eventId, at}: {eventId: string; at: number}) => {
     readHere.set(placeOf(roomId, threadId), {eventId, at})
     if (threadId !== null) onThreadRead(roomId)
-    await told
+    await engineKnows()
     if (threadId === null) await timeline.markRead({room_id: roomId, event_id: eventId, fully_read: true})
     else await timeline.markRead({room_id: roomId, event_id: eventId, thread_root: threadId})
   }
@@ -113,10 +117,17 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
     sharing: () => sharing,
     share: async change => {
       sharing = {...sharing, ...change}
-      localStorage.setItem(SHARING_KEY, JSON.stringify(sharing))
       void core.changed()
-      told = tellEngine()
-      await told
+      told = tellEngine() // first, because saving can fail
+      told.catch(() => {})
+      let isKept = true
+      try {
+        localStorage.setItem(SHARING_KEY, JSON.stringify(sharing))
+      } catch {
+        isKept = false
+      }
+      await engineKnows()
+      return isKept
     },
   } satisfies Partial<ChatApi['reading']>
 
@@ -130,9 +141,10 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       const {receipt, here} = await lastRead(roomId, threadId)
       const from = receipt ?? here
       if (!from) return null
-      const read = {...from, at: from.at ?? room.items.find(item => item.event_id === from.eventId)?.timestamp ?? null}
+      let read = {...from, at: from.at ?? room.items.find(item => item.event_id === from.eventId)?.timestamp ?? null}
       // Not waited for at first: the messages may show it sooner.
-      const timed = read.at === null && read.eventId !== null ? sentAt(core.engine, roomId, read.eventId).then(at => { read.at = at }, () => {}) : null
+      // If nobody knows when it was sent, what was read here is all there is to go by.
+      const timed = read.at === null && read.eventId !== null ? sentAt(core.engine, roomId, read.eventId).then(at => { read.at = at }, () => { read = here ?? read }) : null
       const latest = () => (here?.at && read.at !== null && here.at > read.at ? here : read)
       const all = () => room.items.find(item => !item.is_own && counts(item))
       const search = () => {
@@ -156,7 +168,7 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       const item = upTo ? core.item(upTo) : loaded.findLast(item => item.event_id !== null && isIn(item, threadId))
       if (item?.event_id && isIn(item, threadId)) return markRead(roomId, threadId, {eventId: item.event_id, at: item.timestamp})
       if (!upTo && loaded.length) return // and so far nobody has seen anything but threads
-      await told
+      await engineKnows()
       if (threadId === null) await timeline.markRead({room_id: roomId, event_id: upTo && eventIdOf(upTo), fully_read: true})
     },
   })

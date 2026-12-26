@@ -16,21 +16,28 @@ afterEach(() => {
 })
 
 /** The real files, on a device that keeps the notifications it shows. */
-const device = ({show = 'message', rooms = ROOMS, windows = [], decryptMessage = async () => undefined, before = async () => {}} = {}) => {
+const device = ({show = 'message', rooms = ROOMS, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}} = {}) => {
   const kept = {'/rooms': rooms, ...(show && {'/show': {show}})}
   const caches = {open: async () => ({match: async path => kept[path] && Response.json(kept[path])})}
   const shown = new Map()
   const history = []
+  const setAppBadge = vi.fn()
   const listeners = {}
   const self = {
-    addEventListener: (type, listener) => (listeners[type] = listener), navigator: {}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
+    addEventListener: (type, listener) => (listeners[type] = listener), navigator: {setAppBadge}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
     registration: {
       showNotification: async (title, {body, tag, data, silent}) => {
         await before(tag)
         history.push({title, body, silent})
-        shown.set(tag, {tag, title, body, data, close: () => shown.delete(tag)})
+        const one = {tag, title, body, data, close: () => shown.get(tag) === one && shown.delete(tag)}
+        shown.set(tag, one)
+        await after()
       },
-      getNotifications: async ({tag} = {}) => (tag === undefined ? [...shown.values()] : [shown.get(tag)].filter(Boolean)),
+      getNotifications: async ({tag} = {}) => {
+        const found = tag === undefined ? [...shown.values()] : [shown.get(tag)].filter(Boolean)
+        await slowly()
+        return found
+      },
     },
   }
   const load = path => new Function('self', 'caches', 'importScripts', readFileSync(`public${path}`, 'utf8'))(self, caches, (...paths) => paths.forEach(load))
@@ -60,7 +67,12 @@ const device = ({show = 'message', rooms = ROOMS, windows = [], decryptMessage =
     kept['/show'] = {show: what}
     shown.clear()
   }
-  return {push, shown, history, now, choose, read}
+  const signOut = () => {
+    delete kept['/show']
+    delete kept['/rooms']
+    shown.clear()
+  }
+  return {push, shown, history, now, choose, read, signOut, setAppBadge}
 }
 const event = (content, type = 'm.room.message') => ({event: {type, content}})
 const text = body => event({msgtype: 'm.text', body})
@@ -133,14 +145,14 @@ it('names whoever takes the group’s name, or they could write for others', asy
   expect(now(GROUP)).toEqual(['Dinner', 'Dinner: Bob: I quit'])
 })
 
-it('makes do with the id of someone without a name, and with nothing', async () => {
+it('makes do with the id of someone without a name, and shows no text from nobody', async () => {
   const {push, now} = device()
   await push({sender: {id: '@bob:x'}, ...text('Hi')})
   expect(now(GROUP)[1]).toBe('@bob:x: Hi')
   const unknown = device()
   await unknown.push({sender: null, ...text('Hi')})
   await unknown.push({sender: null, ...encrypted()})
-  expect(unknown.now(GROUP)[1]).toBe('Hi\nNew message')
+  expect(unknown.now(GROUP)[1]).toBe('2 new messages')
 })
 
 it('can’t be made to show a message of someone else', async () => {
@@ -164,12 +176,30 @@ it('keeps the last few messages of a room together, and rooms apart', async () =
   expect(now(CHAT)).toEqual(['Bob', 'New message'])
 })
 
-it('shows a message once that the homeserver sends again', async () => {
+it('shows a message once that the homeserver sends again, also after another', async () => {
   const {push, now, history} = device()
   await push({eventId: '$same', ...text('Hi')})
   await push({eventId: '$same', ...text('Hi')})
   expect(now(GROUP)[1]).toBe('Bob: Hi')
-  expect(history).toHaveLength(2)
+  await push(text('Are you coming?'))
+  await push({eventId: '$same', ...text('Hi')})
+  expect(now(GROUP)[1]).toBe('Bob: Hi\nBob: Are you coming?')
+  expect(history).toHaveLength(4)
+})
+
+it('keeps both messages when one takes so long that the next doesn’t wait for it', async () => {
+  for (const slow of ['looking', 'showing']) {
+    let calls = 0
+    const once = () => (calls++ ? undefined : new Promise(resolve => setTimeout(resolve, 3000)))
+    const {push, now, history} = device(slow === 'looking' ? {slowly: once} : {before: once})
+    const first = push(text('one'))
+    await push(text('two'), 2500)
+    if (slow === 'looking') expect(now(GROUP)[1], slow).toBe('Bob: two')
+    await vi.advanceTimersByTimeAsync(3000)
+    await first
+    // A browser shows them in the order it was given them. This device doesn't.
+    expect(history.map(({body}) => body.split('\n').toSorted()), slow).toContainEqual(['Bob: one', 'Bob: two'])
+  }
 })
 
 it('reads an encrypted message with the key on the device', async () => {
@@ -260,6 +290,69 @@ it.each([['name', ['Plans', 'New message from Bob']], ['nothing', ['achat', 'New
   setTimeout(choose, 100, show)
   await push({roomId: SECRET, ...encrypted()}, 500)
   expect(now(SECRET), 'without the text from before').toEqual(expected)
+})
+
+it('leaves a newer one alone that came while it was being shown', async () => {
+  for (const change of ['choice', 'screen']) {
+    let calls = 0
+    const windows = [{visibilityState: change === 'screen' ? 'visible' : 'hidden'}]
+    // It's on the screen at once, but says so only much later.
+    const made = device({windows, after: () => (calls++ ? undefined : new Promise(resolve => setTimeout(resolve, 5000)))})
+    const first = made.push(text('one'))
+    await vi.advanceTimersByTimeAsync(100)
+    if (change === 'choice') made.choose('name')
+    windows[0].visibilityState = 'hidden'
+    await made.push(text('two'), 2100)
+    await vi.advanceTimersByTimeAsync(3000)
+    await first
+    expect(made.now(GROUP)[1], change).toBe(change === 'choice' ? '2 new messages from Bob' : 'Bob: one\nBob: two')
+  }
+})
+
+it('begins anew after somebody swiped it away', async () => {
+  const {push, now, shown} = device()
+  await push(text('one'))
+  shown.clear()
+  await push(text('two'))
+  expect(now(GROUP)[1]).toBe('Bob: two')
+})
+
+it('leads to the newest message when an older one is sent again, and knows one from before an update', async () => {
+  const {push, shown} = device()
+  await push({eventId: '$old', ...text('Hi')})
+  const [only] = shown.values()
+  delete only.data.ids
+  await push({eventId: '$old', ...text('Hi')})
+  await push({eventId: '$new', ...text('Hello?')})
+  await push({eventId: '$old', ...text('Hi')})
+  const [{body, data}] = shown.values()
+  expect([body, data.arrived]).toEqual(['Bob: Hi\nBob: Hello?', '$new'])
+})
+
+it('sets no number after signing out', async () => {
+  const {push, signOut, setAppBadge} = device()
+  signOut()
+  await push({unread: 3, ...text('Hi')})
+  expect(setAppBadge).not.toHaveBeenCalled()
+})
+
+it.each(['getting there', 'showing'])('says nothing more when somebody signs out or chooses less while it’s %s', async when => {
+  for (const act of ['signOut', 'choose']) {
+    let made
+    const interrupt = async () => { if (!made.done) made.done = made[act]('nothing') ?? true }
+    made = device(when === 'showing' ? {before: interrupt} : {slowly: interrupt})
+    await made.push(text('Are you coming?'))
+    expect([...made.shown.values()].map(({title, body}) => [title, body])).toEqual([['achat', 'New message']])
+  }
+})
+
+it('leaves the number of unread messages to the app while that’s on screen', async () => {
+  const closed = device()
+  await closed.push({unread: 3, ...text('Hi')})
+  expect(closed.setAppBadge).toHaveBeenCalledWith(3)
+  const open = device({windows: [{visibilityState: 'visible'}]})
+  await open.push({unread: 3, ...text('Hi')})
+  expect(open.setAppBadge).not.toHaveBeenCalled()
 })
 
 it('takes no invitation from an encrypted message, because the homeserver knows of none', async () => {

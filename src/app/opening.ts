@@ -63,7 +63,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     let stale = false
     chat.reading.firstUnread(roomId).then(id => {
       if (stale) return
-      if (id === null) change({showing: true, searching: false, sure: true})
+      if (id === null) change({showing: true, searching: false, unreadFrom: null, sure: true})
       else setOpening(now => ({...now, searching: false, unreadFrom: id, view: now.view === 'theirs' ? 'theirs' : 'ahead'}))
     }, () => !stale && change({showing: true, searching: behind})) // it can work once there's a connection
     return () => { stale = true }

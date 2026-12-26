@@ -196,44 +196,66 @@ let turn = Promise.resolve()
  *  gets stuck or fails doesn't hold up the next. */
 const inTurn = show => (turn = Promise.race([turn, pause(2 * READ_MS)]).then(show, show))
 
-/** What the person chose to see. Nothing if it isn't there, as after signing out. */
-const chosen = async () => await stored(KEPT, '/show', 'show') ?? 'nothing'
+/** How many notifications the browser was given, and what the last of each tag says until it shows. */
+let given = 0
+const onItsWay = new Map()
+/** How many messages a notification knows to be in it. */
+const REMEMBERED = 50
+
+/** What the person chose to see. Undefined after signing out, or once notifications are off. */
+const chosen = () => stored(KEPT, '/show', 'show')
+
+/** A notification with one more message in it than `last`, the data of the one it replaces. `text` is undefined if it can't be told. */
+const compose = ({roomId, eventId, sender, ...push}, {room, text, show = 'nothing', last}) => {
+  const {words} = self
+  const isOpen = show !== 'nothing'
+  const threadId = isOpen ? push.threadId : undefined
+  const who = isOpen ? words.oneLine(sender?.name) || words.oneLine(sender?.id) : ''
+  const roomName = isOpen ? room.name ?? words.oneLine(push.room) : ''
+  const {lines: earlier = [], arrived, ids = [arrived]} = last?.show === show ? last : {}
+  // The homeserver sends one again if it didn't hear that it arrived.
+  const isRepeated = ids.includes(eventId)
+  const lines = isRepeated ? earlier : words.addLine(earlier, {who, text: show === 'message' && who ? text : undefined})
+  const others = lines.some(line => line.who !== who)
+  // A direct chat is usually called what the other person is. The name alone doesn't show that: in a
+  // group anyone can take the group's, and then write "Ann: I quit".
+  const titleSaysWho = !roomName || (sender?.id === room.person && words.oneLine(roomName) === who)
+  const where = roomName || who
+  return {
+    title: threadId && where ? `Thread ${titleSaysWho ? 'with' : 'in'} ${where}` : where || 'achat',
+    body: words.toBody(lines, others || !titleSaysWho),
+    data: {roomId, threadId, arrived: isRepeated ? arrived : eventId, ids: isRepeated ? ids : [...ids, eventId].slice(-REMEMBERED), lines, show},
+  }
+}
 
 const handleMessage = async push => {
-  const {roomId, eventId, unread} = push
-  const {words} = self
+  const {roomId, unread} = push
   const about = stored(KEPT, '/rooms', roomId).then(room => room ?? {})
   const reading = chosen().then(async show => (show === 'message' ? readMessage(push, (await about).encrypted) : undefined))
     .catch(error => console.warn('A message couldn’t be read', error))
   await inTurn(async () => {
-    const [room, read] = await Promise.all([about, reading])
+    const [room, text] = await Promise.all([about, reading])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
-    // Only now, because it may have changed meanwhile.
-    const show = await chosen()
-    const threadId = show === 'nothing' ? undefined : push.threadId
-    const tag = tagOf(roomId, threadId)
-    const [last] = await self.registration.getNotifications({tag}).catch(() => [])
-    const text = show === 'message' ? read : undefined
-    const who = show === 'nothing' ? '' : words.oneLine(push.sender?.name) || words.oneLine(push.sender?.id)
-    const roomName = show === 'nothing' ? '' : room.name ?? words.oneLine(push.room)
-    const {arrived, lines: earlier = []} = last?.data?.show === show ? last.data : {}
-    // The homeserver sends one again if it didn't hear that it arrived.
-    const lines = earlier.length && arrived === eventId ? earlier : words.addLine(earlier, {who, text})
-    const others = lines.some(line => line.who !== who)
-    // A direct chat is usually called what the other person is. The name alone doesn't show that: in a
-    // group anyone can take the group's, and then write "Ann: I quit".
-    const titleSaysWho = !roomName || (push.sender?.id === room.person && words.oneLine(roomName) === who)
-    const where = roomName || who
-    const title = threadId && where ? `Thread ${titleSaysWho ? 'with' : 'in'} ${where}` : where || 'achat'
-    // A newer one replaces the last with this tag.
-    await self.registration.showNotification(title, {
-      body: words.toBody(lines, others || !titleSaysWho),
-      ...LOOK, tag, renotify: !inUse, silent: inUse, data: {roomId, threadId, arrived: eventId, lines, show},
-    })
-    // The app is on screen and shows the message itself.
-    if (inUse) (await self.registration.getNotifications({tag})).forEach(notification => notification.close())
+    for (;;) {
+      const before = given
+      // Only now, because it may have changed meanwhile.
+      const show = await chosen()
+      const tag = tagOf(roomId, (show ?? 'nothing') === 'nothing' ? undefined : push.threadId)
+      const last = onItsWay.get(tag) ?? (await self.registration.getNotifications({tag}).catch(() => []))[0]?.data
+      if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
+      const {title, body, data} = compose(push, {room, text, show, last})
+      given++
+      onItsWay.set(tag, data)
+      // A newer one replaces the last with this tag.
+      await self.registration.showNotification(title, {body, ...LOOK, tag, renotify: !inUse, silent: inUse, data})
+        .finally(() => onItsWay.get(tag) === data && onItsWay.delete(tag))
+      const isOutdated = await chosen() !== show // Signed out, or chose to see less, while it was being put together.
+      // On screen the app shows the message itself, and how many are unread. A newer one stays.
+      if (isOutdated || inUse) (await self.registration.getNotifications({tag})).forEach(shown => shown.data?.arrived === data.arrived && shown.close())
+      else if (show && Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
+      if (!isOutdated) return
+    }
   })
-  if (Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
 }
 
 const handlePush = async (data, receivedAt) => {
