@@ -13,7 +13,7 @@ export default ({messageExtrasFacet, change, messageActionsFacet, React: {create
 ]
 ```
 
-`extensions/example.js` shows each way, `evening.js` other colours, `shortcuts.js` keys, `github-issues.js` links.
+`extensions/example.js` shows each way, `shortcuts.js` keys, `github-issues.js` links.
 
 1. **Find the point.** They're all in `src/app/extensionPoints.ts`, with what each part has to be. `'room'` behind a point's name means that extensions of conversations and personal ones can use it, `'person'` only personal ones.
 2. **To change or hide something that's there, find its id:** search `src/features` for the class or the words, up to the `….of({id: …})` that it comes from. `change(point, id, original => …)` gives you the original. Return what should be there instead, or `null` for nothing. What says `fixed` can't be changed.
@@ -23,6 +23,7 @@ export default ({messageExtrasFacet, change, messageActionsFacet, React: {create
 6. **It can send something only when the person asked:** in an action, or in `onClick` and the like, and until the promise that returns is done.
 7. **What's in a message was written by somebody else.** Never use it as HTML or as an address without checking it.
 8. **Keep it short and plain.** The person sees all of the code before turning it on.
+9. **To send one in a message,** put it in a block of code with `// End` as its last line, and indent with spaces. achat then shows a button under the message. Without that line it doesn't, because a message can be cut off on its way.
 
 An extension of a conversation gets only that conversation of the chat (`src/chat/oneRoom.ts`). A personal one gets all of `ChatApi` (`src/chat/api.ts`).
 

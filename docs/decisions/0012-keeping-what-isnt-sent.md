@@ -16,6 +16,7 @@ Everything in achat that lives in memory was looked through. This is what holds 
 | Photos and files that were picked, and their caption | Yes, a moment later | Opening the room shows them, ready to send |
 | A voice recording, finished or not | Yes, every second | Opening the room, to listen to and send. The last second may be missing |
 | A new group's name and people, a room's name and topic | Yes | Opening the same screen |
+| What to ask Claude for, after tapping something | Yes | Tapping something again |
 | The code of an extension that isn't added yet | Yes | Opening the page "Extensions" of the same room, or "Your extensions" |
 | A time for a reminder, from choosing it until it's saved | Yes, once the date and the time are both filled in | Choosing "Remind me" or "Change time" for the same message |
 | The device's name for the notification test | Yes | The same place in Settings |

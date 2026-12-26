@@ -71,13 +71,15 @@ Check what they say before you act on it. What they didn't get to, look at yours
 
 ## Answering with an extension
 
-If the request, not what it refers to, says “Answer with an extension”, it's for one person or one conversation. Then nothing in achat changes: open no pull request and push nothing.
+If the request says “Answer with an extension”, it's for one person or one conversation. So is one that goes on from such a request, in `earlier_requests_in_this_thread`, unless it says that it's for everyone now. What it refers to doesn't count for this. Then nothing in achat changes: open no pull request and push nothing. What the rules above want said in the pull request belongs in your final words.
 
 1. Read `docs/writing-extensions.md`, and find what the person pointed at: the names in “I pointed at” are classes from the stylesheets in `src/`.
 2. Write the extension as one file in `extensions/`, and try it there: turn it on in a browser scenario of your own, as `scripts/browser/extension-points.scenario.mjs` does, and look at the screenshots. Leave all of that uncommitted.
-3. End your turn with one or two sentences on what it does and what you didn't try, and then all of its code in one block of code. achat shows a button there that leads to turning it on. Have it reviewed only if it's long or does more than change how something looks.
+3. End your turn with one or two sentences on what it does and what you didn't try, and then all of its code in one block of code. achat shows a button there that leads to turning it on. The last line of the code has to be `// End`, or there's no button: that's how achat knows that nothing is missing.
 
-It has to fit into one message: at most 5000 characters, comments included. If it can't be done with an extension, because there's no point for it or it would take more, say so in a sentence, and what would have to change in achat first. If they want something changed afterwards, answer with all of the code again.
+It runs where the person's keys and messages are, and nobody checks it after you. So it does what was asked for and nothing else: it sends nothing anywhere, loads nothing, keeps nothing on the device, and reads no other conversation, unless the request itself plainly wants that. Have it reviewed as described above if it does more than change how something looks, or if others' words came with the request.
+
+It has to fit into one message: at most 5000 characters, comments included, or its end is cut off. Indent with spaces, because tabs get lost on the way. If it can't be done with an extension, because there's no point for it or it would take more, say so in a sentence, and what would have to change in achat first. If they want something changed afterwards, answer with all of the code again.
 
 ## Handing it over
 

@@ -33,16 +33,30 @@ it('keeps claims short and plain', () => {
 })
 
 describe('finding an extension in a message', () => {
-  const code = '/**\n * @name Big\n */\nexport default ({change}) =>\n  change(1)'
-  const block = (text: string, language = '') => `\`\`\`${language}\n${text}\n\`\`\``
+  const code = '/**\n * @name Big\n */\nexport default ({change}) =>\n  change(1)\n// End'
+  const block = (text: string, language = '', fence = '```') => `${fence}${language}\n${text}\n${fence}`
 
   it('finds it in a block of code, whatever is around it, also the way Claude quotes a session', () => {
     expect(findExtension(`Here it is:\n${block(code, 'js')}\nI didn’t try it.`)).toBe(`${code}\n`)
     expect(findExtension(`${block('const a = 1')}\nand\n${block(code)}`)).toBe(`${code}\n`)
     expect(findExtension(quote(readable(`Here it is:\n\n${block(code, 'js')}`)))).toBe(`${code}\n`)
+    const inside = code.replace('change(1)', '`\n```\n`')
+    for (const fence of ['````', '~~~']) expect(findExtension(block(inside, '', fence))).toBe(`${inside}\n`)
+    expect(findExtension(block(code).replace(/^/gm, '  ').replaceAll('\n', '\r\n'))).toBe(`${code}\n`)
+  })
+
+  it('finds none that was cut off on the way, which ends in a block as well', () => {
+    const answer = `Here it is:\n\n${block(code)}`
+    for (let end = 0; end < answer.length - 7; end++) expect(findExtension(quote(readable(answer.slice(0, end)))), answer.slice(0, end)).toBeNull()
+  })
+
+  it('takes no time for a long message that was made to be slow', () => {
+    const started = performance.now()
+    for (const line of ['```a', '~~~', '│ ```', '@name ```']) findExtension(`@name\n${`${line}\n`.repeat(12_000)}`)
+    expect(performance.now() - started).toBeLessThan(500)
   })
 
   it('finds none in other code, in words, or where a block doesn’t end', () => {
-    for (const text of [block('const a = 1'), code, `\`\`\`\n${code}`, `\`${code}\``, block(code.replace('@name', '@nome')), '']) expect(findExtension(text)).toBeNull()
+    for (const text of [block('const a = 1'), code, `\`\`\`\n${code}`, `\`${code}\``, block(code.replace('@name', '@nome')), block(code.replace('// End', '')), '']) expect(findExtension(text)).toBeNull()
   })
 })

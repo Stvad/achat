@@ -1,23 +1,26 @@
 import type {Route} from '@/app/route'
 
-/** Names from achat's own stylesheets. Each is in only one of them, so they say where something is made. */
-const NAME = /^[a-z][a-z0-9-]*$/
+/** The names in achat's own stylesheets. Each is in only one of them, so they say where something is made. */
+export const ownNames = (sheets: Iterable<CSSStyleSheet> = document.styleSheets): ReadonlySet<string> =>
+  new Set([...sheets].flatMap(sheet => [...sheet.cssRules].flatMap(rule => [...rule.cssText.matchAll(/\.([a-z][a-z0-9-]*)/g)].map(([, name]) => name))))
 const MOST_STEPS = 9
 
 /** What someone pointed at, by the names of the elements around it. Nothing that's written there, not even in labels. */
-export const placeOf = (element: Element): string => {
+export const placeOf = (element: Element, known: ReadonlySet<string>): string => {
   const steps: string[] = []
   for (let at: Element | null = element.closest('svg') ?? element; at && at !== document.body && steps.length < MOST_STEPS; at = at.parentElement) {
-    const names = [...at.classList].filter(name => NAME.test(name)).map(name => `.${name}`).join('')
+    const names = [...at.classList].filter(name => known.has(name)).map(name => `.${name}`).join('')
     // Those without a name say little, except for what it is.
     if (names || !steps.length) steps.unshift(`${at.localName}${names}`)
   }
   return steps.join(' > ')
 }
 
-/** Which page it was on, without what it was about. */
-export const pageOf = ({roomId, threadId, panel, screen}: Route): string =>
-  [roomId === null ? 'the list of conversations' : threadId === null ? 'a conversation' : 'a thread', panel && `its page “${panel}”`, screen && `the page “${screen}”`].filter(Boolean).join(', ')
+/** Which page it was on, without what it was about. `known` are the ids of all pages: an address can say anything. */
+export const pageOf = ({roomId, threadId, panel, screen}: Route, known: ReadonlySet<string>): string => [
+  roomId === null ? 'the list of conversations' : threadId === null ? 'a conversation' : 'a thread',
+  panel && known.has(panel) && `its page “${panel}”`, screen && known.has(screen) && `the page “${screen}”`,
+].filter(Boolean).join(', ')
 
 export type For = 'me' | 'room' | 'everyone'
 const WHO: Record<For, string> = {me: 'only for me', room: 'for one conversation', everyone: 'for everyone'}
@@ -29,9 +32,10 @@ export interface Wish {
   page: string
 }
 
-/** Exactly what is sent. The person sees it before. Claude's side goes by “Answer with an extension” (worker/claude/task-prompt.md). */
+/** Exactly what is sent. The person sees it before. What's most important comes first, because a long message gets cut.
+ *  Claude's side goes by “Answer with an extension” (worker/claude/task-prompt.md). */
 export const requestFor = ({words, whom, place, page}: Wish, version: string): string => [
-  `@Claude Please change this ${WHO[whom]}: ${words.trim()}`,
+  `@Claude Please change this ${WHO[whom]}.${whom === 'everyone' ? '' : ' Answer with an extension.'}`,
   `I pointed at \`${place}\` in ${page}, in version ${version} of achat.`,
-  ...(whom === 'everyone' ? [] : ['Answer with an extension.']),
+  words.trim(),
 ].join('\n\n')

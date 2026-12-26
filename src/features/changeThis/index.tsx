@@ -1,13 +1,14 @@
-import {useEffect, useState, useSyncExternalStore} from 'react'
-import {useChatData, useKept, useWholeChat} from '@/app/context'
-import {overlaysFacet} from '@/app/extensionPoints'
+import {useCallback, useEffect, useState, useSyncExternalStore} from 'react'
+import {useChatData, useFacet, useKept, useWholeChat} from '@/app/context'
+import {overlaysFacet, panelsFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {RoomPicker} from '@/app/RoomPicker'
-import {readRoute, roomHref} from '@/app/route'
+import {readRoute, roomHref, roomListHref} from '@/app/route'
+import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
 import {useAttempt} from '../useAttempt'
 import './changeThis.css'
 import {pointing} from './pointing'
-import {pageOf, placeOf, requestFor, type For} from './request'
+import {ownNames, pageOf, placeOf, requestFor, type For} from './request'
 import {claudesRoom} from './room'
 
 const EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'contextmenu', 'click'] as const
@@ -82,8 +83,8 @@ const Ask = ({picked, onClose}: {picked: Picked; onClose: () => void}) => {
       event.preventDefault()
       void send()
     }}>
-      <label>What should be different?<textarea rows={3} value={words} autoFocus onChange={e => setUnsent({words: e.target.value, whom})} /></label>
-      <fieldset>
+      <label>What should be different?<textarea rows={3} value={words} autoFocus disabled={busy} onChange={e => setUnsent({words: e.target.value, whom})} /></label>
+      <fieldset disabled={busy}>
         <legend>For whom?</legend>
         {CHOICES.map(choice => (
           <label key={choice.whom}><input type="radio" name="whom" checked={whom === choice.whom} onChange={() => setUnsent({words, whom: choice.whom})} /><span>{choice.label}<small className="quiet">{choice.detail}</small></span></label>
@@ -105,10 +106,13 @@ const Ask = ({picked, onClose}: {picked: Picked; onClose: () => void}) => {
 const ChangeThis = () => {
   const now = useSyncExternalStore(pointing.subscribe, pointing.read)
   const [picked, setPicked] = useState<Picked | null>(null)
-  const [pick] = useState(() => (element: Element) => {
-    setPicked({place: placeOf(element), page: pageOf(readRoute(location.hash))})
+  const [panels, screens] = [useFacet(panelsFacet), useFacet(screensFacet)]
+  const pick = useCallback((element: Element) => {
+    const pages = new Set([...panels, ...screens, {id: 'settings'}].map(({id}) => id))
+    setPicked({place: placeOf(element, ownNames()), page: pageOf(readRoute(location.hash), pages)})
     pointing.set('off')
-  })
+  }, [panels, screens])
+  useEffect(() => () => pointing.set('off'), []) // whoever signs in next didn't ask for it
   const over = usePick(now === 'pointing', pick)
   if (picked) return <Sheet label="Change this" wide onClose={() => setPicked(null)}>{close => <div className="change-this-ask"><Ask picked={picked} onClose={close} /></div>}</Sheet>
   if (now === 'off') return null
@@ -124,4 +128,17 @@ const ChangeThis = () => {
   )
 }
 
-export const changeThisFeature = overlaysFacet.of({id: 'change-this', Component: ChangeThis})
+const Start = () => (
+  <SettingsSection title="Change achat">
+    <p>Tap something in achat and tell Claude what should be different, for you, for one conversation or for everyone. For now Claude does that only for achat’s owner. What’s in a menu can’t be tapped: describe it instead.</p>
+    <button className="chip" onClick={() => {
+      pointing.set('ready')
+      location.hash = roomListHref
+    }}>Change something</button>
+  </SettingsSection>
+)
+
+export const changeThisFeature = [
+  overlaysFacet.of({id: 'change-this', Component: ChangeThis}),
+  settingsFacet.of({id: 'change-this', Component: Start}, {precedence: 0.5}),
+]

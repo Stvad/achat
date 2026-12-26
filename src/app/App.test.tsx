@@ -326,7 +326,7 @@ describe('without Settings open', () => {
 describe('Settings', () => {
   it('ends with the account and what the app is', async () => {
     await open('#/screen/settings')
-    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'Notifications', 'What others see', 'Voice messages as text', 'Extensions', 'Notification test', 'Account', 'About'])
+    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'Notifications', 'What others see', 'Voice messages as text', 'Change achat', 'Extensions', 'Notification test', 'Account', 'About'])
     expect(section('Recovery')).toContain('Recovery is on.')
     expect(section('Account')).toContain('@me:x')
     expect(page.querySelector('[aria-label=About] a')?.getAttribute('href')).toMatch(/^https:\/\/github\.com\/Stvad\/achat\/tree\/./)
@@ -351,7 +351,7 @@ describe('Settings', () => {
     useBrowser({serviceWorker: undefined})
     Reflect.deleteProperty(navigator, 'serviceWorker')
     await open('#/screen/settings')
-    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'What others see', 'Voice messages as text', 'Extensions', 'Account', 'About'])
+    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'What others see', 'Voice messages as text', 'Change achat', 'Extensions', 'Account', 'About'])
   })
 })
 

@@ -1,16 +1,16 @@
 import {useEffect, useMemo, useState} from 'react'
 import {useChatData, useExtensions, useKept, useWholeChat} from '@/app/context'
 import {RoomPicker} from '@/app/RoomPicker'
-import {roomListHref, screenHref} from '@/app/route'
+import {screenHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
 import type {ChatApi, Message, OwnExtension, OwnExtensionList, TrustIssue} from '@/chat/api'
-import {pointing} from '../changeThis/pointing'
 import {useAttempt} from '../useAttempt'
 import {findExtension, readClaims} from './code'
 import {Claim, Code, CodeField, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
 
 export const SCREEN = 'extensions'
+const MOST_OF_NAME = 60
 /** Where code waits that isn't added yet. */
 const [PART, PLACE] = ['extension', 'own']
 
@@ -142,18 +142,21 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
 }
 
 /** Opens the page with the code from a message filled in, and who it's from. */
-const look = ({drafts, room}: ChatApi, {senderName, roomId, trustIssue}: Message, source: string) => {
+const look = ({drafts, room}: ChatApi, own: readonly OwnExtension[], {senderName, senderId, roomId, trustIssue}: Message, source: string) => {
   const waiting = drafts.saved(PART).get(PLACE) as Partial<Unsent> | undefined
   if (waiting && isWritten(waiting) && waiting.source !== source && !confirm('There’s other code that you haven’t added yet. Put this in its place?')) return
-  const from = {name: senderName, encrypted: room(roomId)?.encrypted !== false, trustIssue}
-  drafts.save(PART, PLACE, {source, replacing: null, rooms: null, from} satisfies Unsent)
+  const from = {name: senderName, id: senderId, encrypted: room(roomId)?.encrypted === true, trustIssue}
+  const sameName = own.filter(({name}) => name === readClaims(source).name)
+  const [before] = sameName.length === 1 ? sameName : []
+  drafts.save(PART, PLACE, {source, replacing: before?.id ?? null, rooms: before?.rooms ?? null, from} satisfies Unsent)
   location.hash = screenHref(SCREEN, String(Date.now())) // another address each time, for when the page is open already
 }
 /** In a message that has the code of an extension, such as Claude's answer to a request. */
 export const InMessage = ({message}: {message: Message}) => {
   const chat = useWholeChat()
+  const {own} = useExtensions()
   const source = useMemo(() => findExtension(message.body), [message.body])
-  return source && <p><button className="chip" onClick={() => look(chat, message, source)}>Look at this extension</button></p>
+  return source && <p><button className="chip" onClick={() => look(chat, own.list(), message, source)}>Look at this extension</button></p>
 }
 
 /** Code that wasn't added yet. `replacing` is the id of the extension that it's a new version of. */
@@ -162,7 +165,7 @@ interface Unsent {
   replacing: string | null
   rooms: readonly string[] | null
   /** Who sent the message that this code is from, as long as nobody changed it here. */
-  from?: {name: string; encrypted: boolean; trustIssue: TrustIssue | null}
+  from?: {name: string; id: string; encrypted: boolean; trustIssue: TrustIssue | null}
 }
 const isWritten = ({source, replacing, rooms}: Partial<Unsent>) =>
   typeof source === 'string' && source.trim() !== '' && (replacing === null || typeof replacing === 'string') && (rooms === null || Array.isArray(rooms))
@@ -189,7 +192,8 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       <Named name={name!} />
       {description && <Claim title="What its author says">{description}</Claim>}
       <Where rooms={rooms} />
-      {from && <p className="quiet">From a message of {from.name}.{!from.encrypted && ' That conversation isn’t encrypted, so its server could have changed it.'}</p>}
+      {from && <Claim title="From a message of"><Theirs text={`${from.name.slice(0, MOST_OF_NAME)} (${from.id})`} /></Claim>}
+      {from && !from.encrypted && <p className="quiet">That conversation isn’t encrypted, so its server could have changed the code.</p>}
       {from?.trustIssue && <p className={from.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{from.trustIssue.text}. Someone else could have made this, the code included.</p>}
       <Code source={source} />
       <p>{REACH}</p>
@@ -249,13 +253,7 @@ export const OwnSetting = () => {
   return (
     <SettingsSection title="Extensions">
       <p>Small programs that change achat for you, on all of your devices.{on > 0 && ` ${on} ${on === 1 ? 'is' : 'are'} on.`}</p>
-      <div className="choices">
-        <a className="chip" href={screenHref(SCREEN)}>{list.length ? 'Show' : 'Add one'}</a>
-        <button className="chip" onClick={() => {
-          pointing.set('ready')
-          location.hash = roomListHref
-        }}>Ask Claude to change something</button>
-      </div>
+      <a className="chip" href={screenHref(SCREEN)}>{list.length ? 'Show' : 'Add one'}</a>
     </SettingsSection>
   )
 }

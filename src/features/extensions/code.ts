@@ -18,13 +18,26 @@ export const seen = (text: string): (string | {unseen: string})[] => {
 export const countLines = (text: string) => text.split(/\r\n|[\n\r\u2028\u2029]/).length
 
 /** The mark that Claude puts before each line of what isn't its own (worker/claude/words.ts), and Markdown's. */
-const QUOTED = /^(?:│|>) ?/gm
-const BLOCK = /^```[^\n`]*\n([^]*?)\n```[ \t]*$/gm
+const QUOTED = /^(?:│|>) ?/
+const FENCE = /^([ \t]*)(`{3,}|~{3,})/
+/** A message can be cut off on its way without a sign of it. */
+const END = /^\s*\/\/ ?End\.?\s*$/i
 
-/** The code of an extension in the text of a message, in a block that begins as extensions do. */
+/** The code of an extension in the text of a message: in a block of code, from its name to a last line “// End”. */
 export const findExtension = (text: string): string | null => {
-  if (!text.includes('```')) return null
-  for (const [, code] of text.replace(QUOTED, '').matchAll(BLOCK)) if (readClaims(code).name !== null) return `${code}\n`
+  if (!text.includes('@name')) return null
+  let block: {indent: string; fence: string; lines: string[]} | null = null
+  for (const quoted of text.split(/\r?\n/)) {
+    const line = quoted.replace(QUOTED, '')
+    const [, indent, fence] = FENCE.exec(line) ?? []
+    if (!block) {
+      if (fence) block = {indent, fence, lines: []}
+    } else if (fence?.startsWith(block.fence) && line.trim() === fence) {
+      const code = block.lines.join('\n').trimEnd()
+      if (END.test(code.slice(code.lastIndexOf('\n') + 1)) && readClaims(code).name !== null) return `${code}\n`
+      block = null
+    } else block.lines.push(line.startsWith(block.indent) ? line.slice(block.indent.length) : line.trimStart())
+  }
   return null
 }
 

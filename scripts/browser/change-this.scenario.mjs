@@ -6,7 +6,8 @@ const CODE = `/**
  * @name No reactions
  * @description Hides the reactions under messages.
  */
-export default ({change, messageExtrasFacet}) => change(messageExtrasFacet, 'reactions', () => null)`
+export default ({change, messageExtrasFacet}) => change(messageExtrasFacet, 'reactions', () => null)
+// End`
 /** As worker/claude/words.ts quotes what a session says. */
 const quoted = text => text.replace(/^/gm, '│ ')
 
@@ -19,7 +20,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await signIn()
   await unlock()
   await page.goto(`${app}/#/screen/settings`)
-  await page.getByRole('button', {name: 'Ask Claude to change something'}).click()
+  await page.getByRole('button', {name: 'Change something'}).click()
   await openRoom(page, /Workshop/)
   const reactions = page.locator('.message', {hasText: 'a secret plan'}).getByRole('button', {name: /👍/})
   await reactions.waitFor()
@@ -30,9 +31,17 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await sheet.getByRole('button', {name: /Requests/}).click()
   await sheet.getByLabel('What should be different?').fill('hide these')
   const request = await sheet.locator('pre').innerText()
-  assert.match(request, /^@Claude Please change this only for me: hide these\n\nI pointed at `.*\.reactions.*` in a conversation, in version \S+ of achat\.\n\nAnswer with an extension\.$/)
+  assert.match(request, /^@Claude Please change this only for me\. Answer with an extension\.\n\nI pointed at `.*\.reactions.*` in a conversation, in version \S+ of achat\.\n\nhide these$/)
   assert.ok(!/secret|👍|Workshop/.test(request), request)
   await shot('asking')
+  await page.reload()
+  await page.goto(`${app}/#/screen/settings`)
+  await page.getByRole('button', {name: 'Change something'}).click()
+  await openRoom(page, /Workshop/)
+  await reactions.waitFor()
+  await page.getByRole('button', {name: 'I’m there'}).click()
+  await reactions.click()
+  assert.equal(await sheet.locator('pre').innerText(), request, 'what was written is still there after closing achat')
   await sheet.getByRole('button', {name: 'Send'}).click()
   await until('the request to arrive', async () => bob.getRoom(requests).getLiveTimeline().getEvents().some(sent => sent.getContent().body === request))
   await page.locator('.message.mine', {hasText: '@Claude Please'}).waitFor()
@@ -43,7 +52,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   const mine = page.getByRole('region', {name: 'Your extensions'})
   await mine.getByRole('button', {name: 'Next'}).click()
   assert.equal((await mine.locator('pre').innerText()).trim(), CODE)
-  await mine.getByText(/From a message of bob.*isn’t encrypted/).waitFor()
+  await mine.getByText('That conversation isn’t encrypted').waitFor()
   await mine.getByRole('button', {name: 'Turn on'}).click()
   await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
   await mine.getByRole('link', {name: 'Back to rooms'}).click()
