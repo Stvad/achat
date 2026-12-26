@@ -54,7 +54,7 @@ First merge the newest `main`, because others work at the same time: `git fetch 
 
 Then the screenshots, if there are any, as PNG files on a branch of their own, so they don't end up in the app: `git switch --orphan claude/ask-<request_id>-screenshots`, with the files at the top level, named after what they show, such as `after.png`. Push that branch before opening the pull request, because it's read when the checks finish.
 
-After that, push `claude/ask-<request_id>` and open the pull request **as a draft**, so that nobody is asked to approve it yet. `gh pr` doesn't work here: use the GitHub tools you have, or `gh api repos/Stvad/achat/pulls`. The title says what changes for the people using the app, in under 70 characters. The description has exactly these headings, because the first two are quoted in the chat:
+After that, push `claude/ask-<request_id>` and open the pull request **as a draft**, so that nobody is asked to approve it yet: `gh api repos/Stvad/achat/pulls` with `-F draft=true`, because `gh pr` doesn't work here. The title says what changes for the people using the app, in under 70 characters. The description has exactly these headings, because the first two are quoted in the chat:
 
 ```
 ## What changed
@@ -82,6 +82,6 @@ Now two things happen at the same time:
 
 Fix what the review confirms and what the check found together, run `pnpm quick` with the scenarios, push, and wait for the check again. Bring the description up to date, and the screenshots if it looks different now.
 
-When the newest commit has passed and the review is dealt with, mark the pull request as ready. Only then does the person hear what it changes and can approve it. So never end your turn while it's a draft, except to ask something or because you were told to stop. Then end it with one sentence on what you did. The chat hears from us what it changes and how its checks went, so don't repeat that.
+When the newest commit has passed and the review is dealt with, mark the pull request as ready: `gh api -X POST repos/Stvad/achat/pulls/<number>/ccr/ready_for_review`. See that its `draft` is false afterwards. Only then does the person hear what it changes and can approve it. So never end your turn while it's a draft, except to ask something, because you were told to stop, or because marking it fails. In that last case say so: a finished change must not lie there unnoticed. Then end it with one sentence on what you did. The chat hears from us what it changes and how its checks went, so don't repeat that.
 
 If it turns out that no change is needed, or that the request was a question, don't open a pull request. End your turn with a short answer.
