@@ -16,7 +16,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 
 ## The Worker
 
-`worker/` runs on Cloudflare beside the static files and handles only `/push/*`, `/_matrix/push/*` and `/claude/*`; everything else is served as a file, with the headers in `public/_headers`. It holds the push gateway, the times of reminders, the notification delivery test (`docs/roadmap.md`), and Claude's part in the group chat.
+`worker/` runs on Cloudflare beside the static files and handles only `/push/*`, `/_matrix/push/*` and `/claude/*`; everything else is served as a file, with the headers in `public/_headers`. It holds the push gateway, the times of reminders, the notification delivery test (`docs/notification-test.md`), and Claude's part in the group chat.
 
 - `worker/webpush.ts` encrypts and signs pushes. It knows nothing about the test, and will carry real notifications.
 - `worker/reminders.ts` wakes devices when a reminder is due ([decision 11](decisions/0011-reminders.md)).
