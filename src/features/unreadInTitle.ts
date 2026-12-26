@@ -20,7 +20,7 @@ export const showUnreadInTitle = (chat: Pick<ChatApi, 'rooms' | 'subscribe'>): (
   }
   const follow = () => {
     const unread = count()
-    if (unread > shown) {
+    if (unread > shown && !document.hidden) { // nothing is read right away in a tab that nobody looks at
       more ??= setTimeout(() => {
         more = undefined
         show()
@@ -28,7 +28,7 @@ export const showUnreadInTitle = (chat: Pick<ChatApi, 'rooms' | 'subscribe'>): (
       return
     }
     stopWaiting()
-    if (unread < shown) show()
+    if (unread !== shown) show()
   }
   show()
   const stop = chat.subscribe(follow)

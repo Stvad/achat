@@ -6,7 +6,10 @@ beforeEach(() => {
   vi.useFakeTimers()
   document.title = 'achat'
 })
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 
 const start = (...atFirst: number[]) => {
   let rooms = atFirst
@@ -59,4 +62,10 @@ it('leaves nothing behind when someone signs out', () => {
   end()
   vi.runAllTimers()
   expect(document.title).toBe('achat')
+})
+
+it('doesn’t wait while nobody looks at the tab', () => {
+  const {now} = start()
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+  expect(now(1)).toBe('(1) achat')
 })
