@@ -6,14 +6,15 @@ name: Deploy
 on:
   workflow_dispatch:
     inputs:
-      approvals:
-        description: Ids of ✅ reactions, the newest first. They're looked up, not believed.
+      approval:
+        description: Id of the ✅ that led to this, to answer there.
         required: true
 
 permissions: {}
 
 concurrency:
   group: deploy
+  queue: max # otherwise a third one cancels the second, and whoever waits for that hears nothing
 
 env:
   APP: ${{ vars.APP }}
@@ -26,6 +27,7 @@ jobs:
       contents: read
     outputs:
       sha: ${{ steps.decide.outputs.sha }}
+      thread: ${{ steps.decide.outputs.thread }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -43,8 +45,8 @@ jobs:
           node-version: 26
       - id: decide
         run: node deploy.mjs decide achat
-        env: &chat
-          APPROVALS: ${{ inputs.approvals }}
+        env:
+          APPROVAL: ${{ inputs.approval }}
           MATRIX_TOKEN: ${{ secrets.MATRIX_TOKEN }}
           HOMESERVER: ${{ vars.HOMESERVER }}
           ROOM: ${{ vars.ROOM }}
@@ -53,7 +55,8 @@ jobs:
 
   build:
     needs: decide
-    if: needs.decide.outputs.sha != ''
+    # Not again on "Re-run": that would take up an old decision, and could bring back an older version.
+    if: needs.decide.outputs.sha != '' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -85,6 +88,7 @@ jobs:
 
   upload:
     needs: [decide, build]
+    if: github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -115,7 +119,7 @@ jobs:
 
   report:
     needs: [decide, build, upload]
-    if: always() && needs.decide.outputs.sha != ''
+    if: always() && (needs.decide.result == 'failure' || needs.decide.outputs.sha != '')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -127,5 +131,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
-      - run: node deploy.mjs report ${{ needs.decide.outputs.sha }}
-        env: *chat
+      - run: node deploy.mjs report "$SHA"
+        env:
+          SHA: ${{ needs.decide.outputs.sha }}
+          THREAD: ${{ needs.decide.outputs.thread }}
+          MATRIX_TOKEN: ${{ secrets.MATRIX_TOKEN }}
+          HOMESERVER: ${{ vars.HOMESERVER }}
+          ROOM: ${{ vars.ROOM }}

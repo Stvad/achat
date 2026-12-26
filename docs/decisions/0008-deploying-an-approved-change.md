@@ -13,10 +13,10 @@ Nor should the Worker hold that key: it takes calls from anyone, and it's part o
 
 ## Choice
 
-A second private repository, `achat-deploy`, which the sessions have no access to. It holds the Cloudflare key and one job. `deploy/` here is a copy to set it up from. After a merge the Worker starts the job and names the ✅s. The job believes none of it:
+A second private repository, `achat-deploy`, which the sessions have no access to. It holds the Cloudflare key and one job. `deploy/` here is a copy to set it up from. After a merge the Worker starts the job, and that's all it does. The job finds out the rest:
 
 1. **It reads the ✅s from the chat** with a Matrix login of its own, and checks them against its own list of admins.
-2. **It goes through everything new on `rust-engine`** since the version that's live. Each step has to be exactly what merging an approved commit gives. It redoes the merge to compare, because anyone who can push can make a commit that only looks like one.
+2. **It goes through everything new on `rust-engine`** since the version that's live. Each step has to be exactly what merging an approved commit gives, on top of what that commit was compared with when it was described. It redoes the merge to see that, because anyone who can push can make a commit that only looks like one, or move the main branch to hide something.
 3. **If there's more**, such as something merged by hand, it lists that in the chat and waits for a ✅ on the list.
 4. **It tests and builds** on a machine without the Cloudflare key, and uploads from another one that runs none of achat's code.
 
@@ -25,7 +25,7 @@ It leaves two things to a deploy by hand: changes to the database (`worker/migra
 ## What remains
 
 - matrix.org could forge a ✅, because the room isn't encrypted. If that's ever too much trust, the approval has to come from the app, signed with a key on the owner's phone.
-- The Worker writes what a result says. If somebody took it over, a ✅ could be given to a wrong description. The list in step 3 is safe from that: the job compares its text.
+- The Worker writes with Claude's account, and so does the job. If somebody took the Worker over, they could show the admin something else than what the ✅ covers. The job takes only plain messages that weren't edited, and compares the text of its own question, but a message could be edited and the edit deleted again. A separate account for the job would close this for the question, not for the results.
 - A ✅ is worth as much as the look that came before it.
 
 ## Rejected

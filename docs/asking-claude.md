@@ -67,7 +67,7 @@ Optional, and best after a few requests have gone well. Until then, deploy by ha
 pnpm deploy
 ```
 
-**2. The repository.** Make a private one on GitHub named `achat-deploy`, with a `main` branch. Put in it everything from `deploy/`, the hidden `.github` folder included, and `wrangler.jsonc` from achat. Never add it to a scheduled task or a cloud session.
+**2. The repository.** Make a private one on GitHub named `achat-deploy`, with a `main` branch. Put in it everything from `deploy/`, the hidden `.github` folder included, and `wrangler.jsonc` from achat. Never add it to a scheduled task or a cloud session: whoever can write there can deploy.
 
 **3. Three tokens**
 
@@ -77,7 +77,7 @@ pnpm deploy
 | Reading achat | GitHub → Fine-grained tokens. Only achat. Contents *read* | Read the code |
 | Starting the job | GitHub → Fine-grained tokens. Only achat-deploy. Actions *read and write* | Start or stop the job. Not change it, nor read its secrets |
 
-**4. Hand them over.** This asks for the first two and signs Claude in a second time, for the job:
+**4. Hand them over.** This asks for the first two and for your Cloudflare account id, which `pnpm exec wrangler whoami` shows. It signs Claude in a second time, for the job:
 
 ```bash
 pnpm deploy:setup
@@ -91,7 +91,9 @@ pnpm exec wrangler secret put DEPLOY_TOKEN
 
 The job stops and says so in the chat if a change touches the database or `wrangler.jsonc`. Then deploy by hand, and copy a changed `wrangler.jsonc` to `achat-deploy`.
 
-To stop it, delete the Worker's secret `DEPLOY_TOKEN`, or the Cloudflare token to be sure.
+If putting something live fails, take your ✅ away and put it on again. Not GitHub's "Re-run": that could bring back an older version, so the job refuses it. For something you merged on GitHub, a ✅ on Claude's result puts it live too.
+
+To stop all this, delete the Cloudflare token at Cloudflare.
 
 ### Changing it later
 
@@ -105,7 +107,7 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 2. **Checking.** The call only says where to look. The Worker gets the message itself from the homeserver. Then it checks who wrote it and when, the daily limit, and that it hasn't been dealt with.
 3. **Working.** It starts the scheduled task, whose saved prompt is `worker/claude/task-prompt.md`. How work is started is behind `Builder` (`builder.ts`).
 4. **Reporting.** The session puts the request's id in its branch name. GitHub calls the Worker about pull requests and checks, and the Worker looks up what's true. Its own findings come first in the message; lines that begin with │ are quoted from the pull request.
-5. **Merging.** A result carries the commit it describes. A ✅ merges only that commit, and only if its checks still pass.
+5. **Merging.** A result carries the commit it describes, and what that was compared with. A ✅ merges only that, and only if its checks still pass.
 6. **Putting it live.** The Worker asks the job in `achat-deploy`, which looks at the approvals and the changes itself (`deploy/deploy.mjs`).
 
 | If | Then |
@@ -129,7 +131,7 @@ Not there yet: pictures in a request (Claude says so), steering a running sessio
 |---|---|---|
 | A person not on the list | Get a polite no | Start or approve anything |
 | The cloud session | Push to **any** branch of achat and merge, as the owner. GitHub offers no branch rules for a private repository on the free plan, and Anthropic's proxy doesn't limit branches. Only the prompt forbids it | Deploy, read the chat, reach other repositories |
-| The Worker | Speak as Claude in its rooms, start sessions, merge, ask for a deploy | Deploy anything without a ✅ |
+| The Worker | Speak as Claude in its rooms, start sessions, merge, ask for a deploy | Deploy anything without a ✅. If somebody took it over, it could show you something else than what your ✅ covers |
 | The deploy job | Deploy, speak as Claude, read achat | Change achat |
 | matrix.org | Forge a request or a ✅, since the room isn't encrypted. With the deploy job set up, that can put something live | Read or change achat's code |
 | Anyone with the Worker's address | Have it look at a message again, if they know its id and it's less than a day old | Make up a message, or change one |

@@ -18,7 +18,6 @@ export interface Run {
   announced_at: number | null
   overdue_at: number | null
   reported: string | null
-  approved_by: string | null
 }
 // The first 12 digits of a UUID are random.
 const newId = () => crypto.randomUUID().replace('-', '').slice(0, 12)
@@ -33,14 +32,11 @@ export const connectRuns = (db: Database) => {
     byPull: (number: number) => db.prepare('SELECT * FROM claude_runs WHERE pull_number = ?').bind(number).first<Run>(),
     inThread: async (thread: string) =>
       (await db.prepare('SELECT * FROM claude_runs WHERE thread_id = ? ORDER BY created_at').bind(thread).all<Run>()).results,
-    /** Those that may still need something: an answer, a pull request, or a result. */
+    /** Those that may still need something: an answer, a pull request, or a result. A closed one can be
+     *  reopened or replaced. */
     open: async (now: number) => (await db.prepare(
-      "SELECT * FROM claude_runs WHERE answered_at IS NULL OR (state IN ('starting', 'working') AND (pull_number IS NOT NULL OR created_at > ?))",
+      "SELECT * FROM claude_runs WHERE answered_at IS NULL OR (state = 'working' AND pull_number IS NOT NULL) OR (state != 'merged' AND created_at > ?)",
     ).bind(now - 7 * DAY).all<Run>()).results,
-
-    /** The ✅s that changes were merged on, the newest first. */
-    approvals: async () => (await db.prepare('SELECT approved_by FROM claude_runs WHERE approved_by IS NOT NULL ORDER BY created_at DESC LIMIT 50')
-      .all<{approved_by: string}>()).results.map(run => run.approved_by),
 
     /** Null if that message already has a run, or its author has no requests left today. One statement,
      *  so two pushes for one message can't both get a run, nor two messages the last place. */

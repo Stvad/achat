@@ -4,7 +4,6 @@ import {mkdtempSync, rmSync, writeFileSync, mkdirSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
 import {afterEach, beforeEach, describe, expect, it} from 'vitest'
-import {QUESTION} from '../worker/claude/deployer'
 import {RESULT} from '../worker/claude/results'
 import {decide, readApprovals} from './deploy.mjs'
 
@@ -39,32 +38,36 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(folder, {recursive: true, force: true}))
 
-const result = (sha, outcome = 'passed') => ({body: 'Ready', [RESULT]: {run: 'x', pull: 1, sha, outcome}})
+const result = (sha, outcome = 'passed', base = live) => ({body: 'Ready', [RESULT]: {run: 'x', pull: 1, sha, base, outcome}})
 const now = (approved, over = {}) => decide({folder, branch: 'main', live, approved, settings: SETTINGS, ...over})
 const tip = () => git('rev-parse', 'main')
 
 describe('putting changes live', () => {
   it('goes ahead when every new change was approved', () => {
-    const shas = [branch('b.txt', '1')]
-    merge(shas[0])
-    shas.push(branch('c.txt', '1'))
-    merge(shas[1])
-    expect(now(shas.map(sha => result(sha)))).toEqual({sha: tip()})
+    const [first, second] = [branch('b.txt', '1'), branch('c.txt', '1')]
+    merge(first)
+    const between = tip()
+    merge(second)
+    const third = branch('d.txt', '1')
+    const base = tip()
+    merge(third)
+    expect(base).not.toBe(between)
+    expect(now([result(first), result(second), result(third, 'passed', base)])).toEqual({sha: tip()})
   })
 
   it('does nothing when it’s live already', () => {
-    expect(now([])).toEqual({})
+    expect(now([])).toEqual({live})
   })
 
   it('asks about what nobody approved, and goes ahead only on a yes to exactly that', () => {
     const sha = branch('b.txt', '1')
     merge(sha)
     const direct = commit('c.txt', '1', 'Sneak \u202Esomething in')
-    const {ask, from, to} = now([result(sha)])
+    const {ask} = now([result(sha)])
     expect(ask).toContain(`• Sneak something in (${direct.slice(0, 7)})`)
     expect(ask).not.toContain('Merge it')
-    const yes = {body: ask, [QUESTION]: {from, to}}
-    expect(now([yes, result(sha)])).toEqual({sha: to})
+    const yes = {body: ask}
+    expect(now([yes, result(sha)])).toEqual({sha: tip()})
     expect(now([{...yes, body: 'Only a small thing. ✅?'}, result(sha)])).toHaveProperty('ask')
     commit('d.txt', '1', 'And more')
     expect(now([yes, result(sha)])).toHaveProperty('ask')
@@ -84,6 +87,31 @@ describe('putting changes live', () => {
     git('merge', '-q', '--no-ff', '-m', 'Merge', 'main')
     git('branch', '-f', 'main', 'HEAD')
     expect(now([result(sha)])).toHaveProperty('ask')
+  })
+
+  it('isn’t fooled by a main branch that was moved so that the description leaves something out', () => {
+    const evil = commit('evil.txt', '1')
+    const sha = branch('b.txt', '1')
+    git('reset', '-q', '--hard', live)
+    merge(sha)
+    expect(now([result(sha, 'passed', evil)])).toHaveProperty('ask')
+  })
+
+  it('isn’t fooled by an approved commit that takes back another one', () => {
+    const fix = branch('a.txt', 'fixed')
+    git('checkout', '-q', 'work')
+    commit('a.txt', 'one\ntwo\nthree\n')
+    const sha = commit('b.txt', '1')
+    git('checkout', '-q', 'main')
+    merge(fix)
+    merge(sha)
+    expect(git('show', 'main:a.txt')).not.toBe('fixed')
+    expect(now([result(fix), result(sha)])).toHaveProperty('ask')
+  })
+
+  it('doesn’t ask about more than anyone would read', () => {
+    for (let i = 0; i <= 20; i++) commit(`${i}.txt`, '1')
+    expect(now([]).say).toContain('21 other changes')
   })
 
   it('asks when a conflict was solved in the merge', () => {
@@ -125,23 +153,26 @@ describe('putting changes live', () => {
 
 describe('reading approvals', () => {
   const people = {CLAUDE: '@claude:x', ADMINS: '@owner:x, @admin:x'}
-  const reaction = (over = {}, relates = {}) => ({type: 'm.reaction', sender: '@owner:x', content: {'m.relates_to': {rel_type: 'm.annotation', event_id: '$message', key: '✅', ...relates}}, ...over})
-  const message = (over = {}) => ({type: 'm.room.message', sender: '@claude:x', content: {body: 'Ready'}, ...over})
-  const read = (first, second = message()) => readApprovals({event: async id => ({$reaction: first, $message: second})[id] ?? null}, ['$reaction'], people)
+  const reaction = (over = {}, relates = {}) => ({type: 'm.reaction', event_id: '$reaction', sender: '@owner:x', content: {'m.relates_to': {rel_type: 'm.annotation', event_id: '$message', key: '✅', ...relates}}, ...over})
+  const content = {msgtype: 'm.text', body: 'Ready'}
+  const message = (over = {}) => ({type: 'm.room.message', event_id: '$message', sender: '@claude:x', content, ...over})
+  const read = (first, second = message(), ...more) => readApprovals([...more, first, second], people)
 
-  it('takes an admin’s ✅ on a message from Claude', async () => {
-    expect(await read(reaction())).toEqual([{body: 'Ready'}])
-    expect(await read(reaction({sender: '@admin:x'}, {key: '✅\uFE0F'}))).toHaveLength(1)
+  it('takes an admin’s ✅ on a message from Claude', () => {
+    expect(read(reaction())).toEqual([content])
+    expect(read(reaction({sender: '@admin:x'}, {key: '✅\uFE0F'}))).toHaveLength(1)
   })
   it.each([
     ['somebody else’s', reaction({sender: '@friend:x'})],
     ['a similar name’s', reaction({sender: '@owner:x,'})],
     ['another reaction', reaction({}, {key: '👍'})],
     ['one taken back', {...reaction(), content: {}}],
-    ['one that isn’t there', null],
     ['a message', reaction({type: 'm.room.message'})],
     ['one on somebody else’s message', reaction(), message({sender: '@friend:x'})],
-  ])('doesn’t take %s', async (_, first, second) => {
-    expect(await read(first, second)).toEqual([])
+    ['one on a message that apps show differently', reaction(), message({content: {...content, format: 'org.matrix.custom.html', formatted_body: 'Tidy up?'}})],
+    ['one on an edited message', reaction(), message({unsigned: {'m.relations': {'m.replace': {}}}})],
+    ['one on a message edited later', reaction(), message(), message({event_id: '$edit', content: {...content, 'm.relates_to': {rel_type: 'm.replace', event_id: '$message'}}})],
+  ])('doesn’t take %s', (_, first, second, ...more) => {
+    expect(read(first, second, ...more)).toEqual([])
   })
 })

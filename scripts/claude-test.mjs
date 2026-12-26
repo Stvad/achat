@@ -67,7 +67,7 @@ const startGitHub = async history => {
     if (path === 'pulls/7') return [200, github.pull]
     if (path.startsWith('actions/workflows/check.yml/runs?')) return [200, {workflow_runs: [{status: github.checks, conclusion: 'success', created_at: ago(1), pull_requests: [{number: 7, base: {ref: 'rust-engine'}}]}]}]
     if (path.startsWith('issues/7/events?')) return [200, []]
-    if (path.startsWith('compare/rust-engine...')) return [200, {files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}]}]
+    if (path.startsWith('compare/rust-engine...')) return [200, {files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}], merge_base_commit: {sha: history.live}}]
     if (path.startsWith('contents/?ref=')) return [200, [{name: 'after.png', type: 'file', size: PNG.length}]]
     if (path.startsWith('contents/after.png?ref=')) return [200, PNG]
     if (path === 'pulls/7/merge' && request.method === 'PUT') {
@@ -165,7 +165,7 @@ const run = async () => {
   await hears('Only an admin’s', asked)
   assert.deepEqual(github.merges, [])
   await approve(owner)
-  await hears('Merged. Next it’s tested', asked)
+  await hears('It’s being tested once more', asked)
   assert.deepEqual(github.merges, [{sha: history.change, merge_method: 'merge'}])
   step('only the owner’s ✅ merges it, and only that commit')
 
@@ -173,29 +173,29 @@ const run = async () => {
   let live = history.live
   const site = await serve(() => [200, Buffer.from(live)])
   const output = join(history.folder, '.git/output')
-  const job = async (approvals, ...args) => {
+  const job = async (approval, ...args) => {
     writeFileSync(output, '')
-    await promisify(execFile)('node', ['deploy/deploy.mjs', ...args], {env: {...process.env, APPROVALS: approvals, MATRIX_TOKEN: token, HOMESERVER: homeserver.url,
+    await promisify(execFile)('node', ['deploy/deploy.mjs', ...args], {env: {...process.env, APPROVAL: approval, THREAD: asked, MATRIX_TOKEN: token, HOMESERVER: homeserver.url,
       ROOM: room, CLAUDE: claude, ADMINS: '@owner:localhost', APP: site, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: 'Stvad/achat-deploy', GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1'}})
     return readFileSync(output, 'utf8')
   }
-  const decide = ({inputs}) => job(inputs.approvals, 'decide', history.folder)
+  const decide = ({inputs}) => job(inputs.approval, 'decide', history.folder)
   await until('the deploy job to be started', () => github.deploys.length)
   const merged = history.tip()
-  assert.equal(await decide(github.deploys[0]), `sha=${merged}\n`)
-  await job(github.deploys[0].inputs.approvals, 'report', merged)
+  assert.equal(await decide(github.deploys[0]), `thread=${asked}\nsha=${merged}\n`)
+  await job(github.deploys[0].inputs.approval, 'report', '')
   await hears('Putting it live didn’t work', asked)
   live = merged
-  await job(github.deploys[0].inputs.approvals, 'report', merged)
+  await job(github.deploys[0].inputs.approval, 'report', merged)
   await hears('It’s live.', asked)
   step('the deploy job finds the owner’s ✅ and the merge by itself, and says when it’s live')
 
   history.commit('unasked')
-  assert.equal(await decide(github.deploys[0]), '')
+  assert.equal(await decide(github.deploys[0]), `thread=${asked}\n`)
   const question = await hears('• unasked', asked)
   await send(owner, {'m.relates_to': {rel_type: 'm.annotation', event_id: question.event_id, key: '✅'}}, 'm.reaction')
   await until('the deploy job to be started again', () => github.deploys.length === 2)
-  assert.equal(await decide(github.deploys[1]), `sha=${history.tip()}\n`)
+  assert.equal(await decide(github.deploys[1]), `thread=${asked}\nsha=${history.tip()}\n`)
   step('it asks before putting anything else live, and takes the owner’s ✅ for exactly that')
 
   assert.equal(fires.length, 1)

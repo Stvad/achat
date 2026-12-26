@@ -277,6 +277,17 @@ describe('reporting', () => {
     expect(world.last().body).toContain('can’t read GitHub')
   })
 
+  it('finds a pull request that replaced a closed one, when GitHub’s call about it never came', async () => {
+    await world.openPull()
+    Object.assign(world.pull!, {state: 'closed'})
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    world.githubError = 500
+    await world.openPull({number: 14})
+    world.githubError = null
+    await world.checkUp()
+    expect(world.last().body).toContain('/pull/14')
+  })
+
   it('waits while it’s a draft', async () => {
     world.checks = 'success'
     await world.openPull({draft: true})
@@ -416,6 +427,16 @@ describe('approving', () => {
     expect(world.last().body).toContain('couldn’t handle your last ✅')
   })
 
+  it('doesn’t merge what has become another change because the main branch was moved', async () => {
+    world.base = 'base-2'
+    world.files = [{filename: 'src/engine/engine.ts', additions: 1, deletions: 0}]
+    await world.react(OWNER, result)
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain('Look closely: it changes the engine')
+    await world.react(OWNER, world.last().id)
+    expect(world.merges).toHaveLength(1)
+  })
+
   it('doesn’t merge into another branch than the one it was made for', async () => {
     world.pull!.base.ref = 'main'
     await world.react(OWNER, result)
@@ -428,9 +449,11 @@ describe('approving', () => {
     ['more files than GitHub lists', Array.from({length: 300}, (_, i) => ({filename: `src/${i}.ts`, additions: 1, deletions: 0}))],
   ])('leaves a change to %s to GitHub', async (_, files) => {
     world.files = files
-    await world.react(OWNER, result)
+    world.pull!.head.sha = 'bbb'
+    await world.finishChecks('success')
+    expect(world.last().body).toContain('look at it on GitHub')
+    await world.react(OWNER, world.last().id)
     expect(world.merges).toEqual([])
-    expect(world.last().body).toContain('on GitHub')
   })
 
   it.each([[409, 'changed since'], [405, 'refused']])('says so when GitHub answers %i', async (status, words) => {
@@ -474,14 +497,17 @@ describe('putting live', () => {
   it('asks for a deploy after the merge, and names the ✅', async () => {
     const {id} = await world.react(OWNER, result)
     expect(world.deploys).toEqual([id])
-    expect(world.last().body).toContain('put live')
+    expect(world.bodies().slice(-2)).toEqual(['Merged.', expect.stringContaining('put live')])
   })
 
-  it('asks for none without a merge', async () => {
+  it('asks for none without a merge, and doesn’t promise one', async () => {
     await world.react(FRIEND, result)
     world.mergeStatus = 405
     await world.react(OWNER, result)
+    Object.assign(world.pull!, {state: 'closed', merged_at: 'now'})
+    await world.webhook('pull_request', {pull_request: {number: 12}})
     expect(world.deploys).toEqual([])
+    expect(world.last().body).toBe('Merged.')
   })
 
   it('asks again when it was cut off between the merge and the deploy, even if GitHub told of the merge first', async () => {
@@ -491,24 +517,32 @@ describe('putting live', () => {
     await world.webhook('pull_request', {pull_request: {number: 12}})
     world.deployStatus = 204
     expect(await world.push(id)).toBe(200)
-    expect(world.deploys).toHaveLength(1)
+    expect(world.deploys).toEqual([id])
     expect(world.merges).toHaveLength(1)
     expect(world.bodies().filter(body => body.startsWith('Merged'))).toHaveLength(1)
+  })
+
+  it('tries again on a new ✅', async () => {
+    await world.react(OWNER, result)
+    const {id} = await world.react(OWNER, result)
+    expect(world.deploys).toHaveLength(2)
+    expect(world.deploys[1]).toBe(id)
+    expect(world.merges).toHaveLength(1)
   })
 
   it('says so when it may not start a deploy', async () => {
     world.deployStatus = 401
     await world.react(OWNER, result)
-    expect(world.bodies().slice(-2)).toEqual([expect.stringContaining('isn’t live yet'), expect.stringContaining('couldn’t start')])
+    expect(world.last().body).toContain('couldn’t start')
   })
 
   it('starts another when an admin agrees to the job’s question', async () => {
-    const question = world.put(CLAUDE, {msgtype: 'm.text', body: 'More would go live', 'dev.achat.deploy': {from: 'a', to: 'b'}})
+    const question = world.put(CLAUDE, {msgtype: 'm.text', body: 'More would go live', 'dev.achat.deploy': true})
     await world.react(FRIEND, question)
     expect(world.deploys).toEqual([])
     const {id} = await world.react(ADMIN, question)
     expect(world.deploys).toEqual([id])
-    const fake = world.put(FRIEND, {msgtype: 'm.text', body: 'More would go live', 'dev.achat.deploy': {from: 'a', to: 'b'}})
+    const fake = world.put(FRIEND, {msgtype: 'm.text', body: 'More would go live', 'dev.achat.deploy': true})
     await world.react(OWNER, fake)
     expect(world.deploys).toHaveLength(1)
   })

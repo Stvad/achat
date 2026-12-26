@@ -17,6 +17,8 @@ export interface Pull {
 }
 export type Checks = 'passed' | 'failed' | 'running'
 export interface Changes {
+  /** The commit they were compared with: the newest that both sides have. */
+  base: string
   files: number
   /** Every file it touches, renamed ones under both names. */
   paths: string[]
@@ -97,9 +99,11 @@ export const connectGitHub = (token: string, api = 'https://api.github.com'): Gi
       return latest.conclusion === 'success' ? 'passed' : 'failed'
     },
     changes: async sha => {
-      const files = list(fields(await read(`compare/${BASE_BRANCH}...${sha}`)).files)
+      const comparison = fields(await read(`compare/${BASE_BRANCH}...${sha}`))
+      const files = list(comparison.files)
       const sum = (key: string) => files.reduce((total, file) => total + Number(file[key]), 0)
       return {
+        base: text(fields(comparison.merge_base_commit).sha),
         files: files.length,
         paths: files.flatMap(file => [text(file.filename), text(file.previous_filename)]).filter(Boolean),
         added: sum('additions'), removed: sum('deletions'), complete: files.length < LISTED_FILES,

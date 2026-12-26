@@ -37,6 +37,8 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
     /** Of other pull requests with the same commit. */
     otherRuns: [] as object[],
     files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}] as {filename: string; previous_filename?: string; additions: number; deletions: number}[],
+    /** What the main branch and the pull request have in common. */
+    base: 'base-1',
     screenshots: {} as Record<string, Uint8Array<ArrayBuffer>>,
     mergeStatus: 200,
     /** What the deploy job was started with. */
@@ -87,7 +89,7 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
       const run = world.checks === 'running' ? {status: 'in_progress', conclusion: null} : {status: 'completed', conclusion: world.checks}
       return json({workflow_runs: [...world.otherRuns, {...run, created_at: world.checksStartedAt ?? pull!.created_at, pull_requests: [{number: pull!.number, base: {ref: BASE_BRANCH}}]}]})
     }
-    if (path.startsWith(`compare/${BASE_BRANCH}...`)) return json({files: world.files})
+    if (path.startsWith(`compare/${BASE_BRANCH}...`)) return json({files: world.files, merge_base_commit: {sha: world.base}})
     if (path.startsWith('contents/?')) return json(Object.entries(world.screenshots).map(([name, file]) => ({name, type: 'file', size: file.length})))
     if (path.startsWith('contents/')) return new Response(world.screenshots[path.slice('contents/'.length).split('?')[0]])
     const [, number, action] = /^pulls\/(\d+)(\/merge)?$/.exec(path) ?? []
@@ -108,7 +110,7 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
     const repository = `https://api.github.com/repos/${REPOSITORY}/`
     if (url.startsWith(repository)) return github(method, decodeURIComponent(url.slice(repository.length)), init)
     if (url === DEPLOY_JOB) {
-      if (world.deployStatus === 204) world.deploys.push((JSON.parse(String(init.body)) as {inputs: {approvals: string}}).inputs.approvals)
+      if (world.deployStatus === 204) world.deploys.push((JSON.parse(String(init.body)) as {inputs: {approval: string}}).inputs.approval)
       return new Response(null, {status: world.deployStatus})
     }
     if (url === 'https://task.x/fire') {
