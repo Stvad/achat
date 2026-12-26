@@ -1,5 +1,5 @@
 import type {ComponentType} from 'react'
-import type {ChatApi, Mention, Message, RoomSummary} from '@/chat/api'
+import type {ChatApi, Mention, Message, OutgoingText, RoomSummary} from '@/chat/api'
 import {dedupById, defineFacet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
 
@@ -38,6 +38,14 @@ export interface MessageAction {
   run(message: Message, app: {chat: ChatApi; compose(mode: ComposerMode): void}): void | Promise<void>
 }
 export const messageActionsFacet = listFacet<MessageAction>('message-actions')
+
+/** How a `ComposerMode` with this id sends. Apart from the mode itself, because that's kept when achat closes.
+ *  All that's sure about the message by then is who sent it and its `eventId`. */
+export interface ComposerModeSender {
+  id: string
+  send(text: OutgoingText, message: Message, chat: ChatApi): Promise<void>
+}
+export const composerModesFacet = listFacet<ComposerModeSender>('composer-modes')
 
 /** Something above the actions in the menu a message opens. */
 export interface MessageMenuTop {
@@ -158,12 +166,22 @@ export interface Notice {
 }
 export const noticesFacet = listFacet<Notice>('notices')
 
-/** Something at the bottom of the room list panel, for the app as a whole rather than a room. */
-export interface SidePanelItem {
+/** A part of the Settings screen, for the app as a whole rather than a room. */
+export interface Setting {
   id: string
+  /** A `SettingsSection`, or null where the setting doesn't apply. It's there only while Settings is
+   *  open: what has to go on without that belongs in `backgroundFacet`. */
   Component: ComponentType
 }
-export const sidePanelItemsFacet = listFacet<SidePanelItem>('side-panel-items')
+export const settingsFacet = listFacet<Setting>('settings')
+
+/** Work that goes on for as long as someone is signed in, whatever is on the screen. */
+export interface BackgroundWork {
+  id: string
+  /** Returns what ends it. */
+  start(chat: ChatApi): () => void
+}
+export const backgroundFacet = listFacet<BackgroundWork>('background')
 
 /** Messages are written by others, so a feature can meet content it didn't expect. */
 const judge = (check: () => boolean): boolean => {

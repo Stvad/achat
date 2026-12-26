@@ -84,7 +84,7 @@ fuzz('merges only what an admin approved, as it was described, with its checks p
     }
     if (world.merges.length === before) {
       // As far as Claude knows. It may not have heard, or not have been able to say so and note it.
-      wasClosed ||= (world.rows('SELECT state FROM claude_runs')[0] as {state: string}).state === 'closed'
+      wasClosed ||= (world.rows('SELECT state FROM claude_requests')[0] as {state: string}).state === 'closed'
       continue
     }
     const byItself = ownerSkipsApproval && kind === 'plain' && !wasClosed

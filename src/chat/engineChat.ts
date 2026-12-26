@@ -6,6 +6,7 @@ import {createAttachments, fetchFile} from './attachments'
 import {createChanges} from './changes'
 import type {ChatCore} from './core'
 import {applyDiffs} from './diffs'
+import {createDrafts} from './drafts'
 import {follow} from './follow'
 import {createHistory} from './history'
 import {createJoining} from './joining'
@@ -20,6 +21,7 @@ import {createReactions} from './reactions'
 import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
+import {createReminders} from './reminders'
 import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
 import {createSpaces} from './spaces'
@@ -111,7 +113,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
 
   const core: ChatCore = {
     engine, changed, ...session, rooms: () => rooms, onDispose: act => endings.push(act),
-    item: ({roomId, id}) => openRoom(roomId).items.find(item => item.id === id) ?? null,
+    // One that a draft kept is from an earlier page, where the engine counted from the start too.
+    item: ({roomId, id, eventId}) => openRoom(roomId).items.find(item => (eventId === null ? item.id === id : item.event_id === eventId)) ?? null,
   }
   const readers = new Map<string, {own: (item: TimelineItemView) => OwnMessage | null; assemble: ReturnType<typeof createAssembler>}>()
   const readerOf = (roomId: string) => {
@@ -164,9 +167,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     places: createPlaces(core),
     history: createHistory(openRoom),
     reading: reading.api,
+    drafts: createDrafts(session.userId),
     replies: replies.api,
     outbox: createOutbox(core),
     reactions: createReactions(core),
+    reminders: createReminders(core),
     changes: createChanges(core),
     marks: createMarks(core),
     pictures: createPictures(core),

@@ -1,7 +1,9 @@
 import type {Attachment, Attachments} from './attachments'
+import type {Drafts} from './drafts'
 import type {Places} from './places'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
+export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
 
 /**
@@ -77,6 +79,22 @@ export interface Quote {
   /** `unknown` until `replies.load` has fetched and checked it. `gone`: deleted, or nothing that can be shown. */
   state: 'unknown' | 'known' | 'gone'
   /** Show it with the quote: the server can make a reply quote a message it made up. */
+  trustIssue: TrustIssue | null
+}
+
+/** A message to come back to. Each message has at most one. */
+export interface Reminder {
+  /** Random, and the same on all of this person's devices. */
+  id: string
+  roomId: string
+  /** The server's id of the message. */
+  eventId: string
+  /** When to bring it back. Stays after that, until it's removed. */
+  at: number
+  /** The message as it was when the reminder was set. Looking it up later would tell the server which one it is. */
+  senderName: string
+  /** The beginning of it. Empty for one that can't be shown. */
+  text: string
   trustIssue: TrustIssue | null
 }
 
@@ -242,6 +260,8 @@ export interface ChatApi {
     sharing(): Sharing
     share(change: Partial<Sharing>): Promise<void>
   }
+  /** src/chat/drafts.ts */
+  drafts: Drafts
   /** src/chat/replies.ts */
   replies: {
     canReply(message: Message): boolean
@@ -262,8 +282,26 @@ export interface ChatApi {
     canReact(message: Message): boolean
     /** Adds your reaction, or takes it back. */
     toggle(message: Message, key: string): Promise<void>
+    /** The ones you used last on any device, the newest first. Null until that's known. May hold more than emoji. */
+    recent(): readonly string[] | null
     /** The ones you use most, first. */
     frequent(): Promise<readonly string[]>
+  }
+  /** Messages to come back to, on all of this person's devices (src/chat/reminders.ts). */
+  reminders: {
+    /** Soonest first. Null while they can't be read, for example before the history is unlocked. */
+    list(): readonly Reminder[] | null
+    /** Tells copies of the list apart that are kept elsewhere: which list, the same on all devices, and a
+     *  number that goes up with every change. Null while there's no list. */
+    version(): {id: string; revision: number} | null
+    /** Makes sure that there is a list, so that the person's other devices can already know which one
+     *  it is when the first reminder is set. */
+    prepare(): Promise<void>
+    canRemind(message: Message): boolean
+    /** Replaces the one this message has. Like the next two, rejects when it couldn't be saved. */
+    set(message: Message, at: number): Promise<void>
+    move(id: string, at: number): Promise<void>
+    remove(id: string): Promise<void>
   }
   /** Changes to messages already sent (src/chat/changes.ts). */
   changes: {

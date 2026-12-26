@@ -2,8 +2,8 @@
 // Notifications from end to end, on this machine: the real Worker and D1 under `wrangler dev`,
 // a fake push service, a real homeserver, and the real service worker in Chromium.
 import assert from 'node:assert/strict'
-import {execFileSync, spawn} from 'node:child_process'
-import {mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {mkdtempSync, readdirSync, rmSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -12,6 +12,7 @@ import {createPhone, decrypt, readVapid} from '../worker/decrypt.testing.ts'
 import {notify} from '../worker/matrixPush.ts'
 import {createVapidKey, vapidPublicKey} from '../worker/webpush.ts'
 import {freePort, startHomeserver} from './homeserver.mjs'
+import {startWorker, until} from './local-worker.mjs'
 
 const env = {...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false'}
 const dir = mkdtempSync(join(tmpdir(), 'achat-push-'))
@@ -22,18 +23,7 @@ const d1 = (...args) => execFileSync('pnpm', ['exec', 'wrangler', 'd1', ...args,
 const sql = command => JSON.parse(d1('execute', 'DB', '--json', '--command', command))[0].results
 const report = () => JSON.parse(execFileSync('node', ['scripts/push-report.mjs', ...local, '--json'], {env, encoding: 'utf8'}))[0]
 
-/** CI machines are slow, and the browser tests run at the same time. */
-const PATIENCE = process.env.CI ? 4 : 1
-const LIMIT_S = 60 * PATIENCE
-const until = async (what, check, ms = 15_000) => {
-  const deadline = Date.now() + ms * PATIENCE
-  for (;;) {
-    const value = await check()
-    if (value) return value
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`)
-    await new Promise(resolve => setTimeout(resolve, 100))
-  }
-}
+const LIMIT_S = 240
 
 /** Keeps every push it gets, and answers with `status`. */
 const startPushService = async () => {
@@ -46,25 +36,6 @@ const startPushService = async () => {
   }).listen(new URL(service.url).port)
   cleanups.push(() => server.close())
   return service
-}
-
-const startWorker = async vapid => {
-  const secrets = join(dir, 'secrets.env')
-  writeFileSync(secrets, `VAPID_PRIVATE_KEY='${JSON.stringify(vapid)}'\n`)
-  d1('migrations', 'apply', 'DB')
-  const [port, inspector] = [await freePort(), await freePort()]
-  const child = spawn('node_modules/.bin/wrangler', ['dev', ...local, '--ip', '127.0.0.1', '--port', port, '--inspector-port', inspector,
-    '--env-file', secrets, '--show-interactive-dev-session=false'], {env, stdio: ['ignore', 'pipe', 'pipe']})
-  cleanups.push(() => child.kill())
-  let log = ''
-  child.stdout.on('data', chunk => (log += chunk))
-  child.stderr.on('data', chunk => (log += chunk))
-  const url = `http://localhost:${port}`
-  await until('wrangler dev', () => {
-    if (child.exitCode !== null) throw new Error(`wrangler dev stopped:\n${log}`)
-    return fetch(`${url}/push/key`).then(response => response.ok, () => false)
-  }).catch(error => { throw new Error(`${error.message}\n${log}`) })
-  return url
 }
 
 /** Has a real homeserver announce a message to `phone`, and returns what the phone would get.
@@ -85,7 +56,7 @@ const pushFromHomeserver = async phone => {
   }).listen(port, '127.0.0.1')
   cleanups.push(() => gateway.close())
 
-  const homeserver = await startHomeserver("ip_range_whitelist: ['127.0.0.1', '::1']")
+  const homeserver = await startHomeserver({ip_range_whitelist: ['127.0.0.1', '::1']})
   cleanups.push(homeserver.stop)
   const matrix = async (method, path, body, token) => {
     const response = await fetch(`${homeserver.url}/_matrix/client/v3/${path}`, {
@@ -120,12 +91,15 @@ const pushFromHomeserver = async phone => {
 
 const run = async () => {
   const [phone, vapid, service] = [await createPhone(), await createVapidKey(), await startPushService()]
-  const [url, fromHomeserver] = await Promise.all([startWorker(vapid), pushFromHomeserver(phone)])
+  const [url, fromHomeserver] = await Promise.all([
+    startWorker(await freePort(), {VAPID_PRIVATE_KEY: JSON.stringify(vapid)}, dir).then(worker => { cleanups.push(worker.stop); return worker.url }),
+    pushFromHomeserver(phone),
+  ])
   const post = (path, body, origin = url) =>
     fetch(`${url}/push/test/${path}`, {method: 'POST', headers: {origin, 'content-type': 'application/json'}, body: JSON.stringify(body)})
-  const cron = async () => {
+  const cron = async (schedule = '') => {
     const before = service.pushes.length
-    assert.equal(await (await fetch(`${url}/cdn-cgi/handler/scheduled`)).text(), 'ok')
+    assert.equal(await (await fetch(`${url}/cdn-cgi/handler/scheduled?cron=${encodeURIComponent(schedule)}`)).text(), 'ok')
     return service.pushes.slice(before)
   }
 
@@ -159,6 +133,17 @@ const run = async () => {
   const payload = await decrypt(push.body, phone)
   assert.deepEqual(Object.keys(JSON.parse(payload)), ['pingId', 'deviceId', 'sentAt'])
   step('the cron job sends a push the phone can decrypt')
+
+  const reminder = {id: crypto.randomUUID(), at: Date.now() + 60_000}
+  const remind = await fetch(`${url}/push/reminders/sync`, {method: 'POST', headers: {origin: url, 'content-type': 'application/json'},
+    body: JSON.stringify({list: crypto.randomUUID(), revision: 1, reminders: [reminder], subscription: enrolment.subscription})})
+  assert.equal(remind.status, 204)
+  sql(`UPDATE reminder_devices SET endpoint = '${service.url}/push'; UPDATE reminders SET endpoint = '${service.url}/push', due_at = 0`)
+  const [reminderPush] = await cron('* * * * *')
+  const reminderPayload = await decrypt(reminderPush.body, phone)
+  assert.deepEqual(JSON.parse(reminderPayload), {type: 'reminder', id: reminder.id})
+  assert.equal((await cron('* * * * *')).length, 0)
+  step('a reminder wakes the phone once, without saying what about')
 
   const browser = await chromium.launch({channel: 'chromium'})
   cleanups.push(() => browser.close())
@@ -215,6 +200,14 @@ const run = async () => {
   assert.deepEqual(await nextShown('the message notification'), {title: 'Dinner plans', body: 'New message'})
   await page.goto(url)
   step('a message is announced under the room’s name, which only the phone knows')
+
+  await page.evaluate(async ([id, roomId]) => {
+    const notes = await caches.open('achat-reminders-v1')
+    await notes.put('/reminders', new Response(JSON.stringify({[id]: {roomId, eventId: '$e', roomName: 'Dinner plans'}})))
+  }, [reminder.id, fromHomeserver.roomId])
+  await deliver(reminderPayload)
+  assert.deepEqual(await nextShown('the reminder'), {title: 'Dinner plans', body: 'Reminder about a message'})
+  step('a reminder is shown under the room’s name')
 
   const [second] = await cron()
   await context.setOffline(true)

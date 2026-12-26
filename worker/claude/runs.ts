@@ -12,23 +12,16 @@ export interface Run {
   state: 'starting' | 'working' | 'failed' | 'merged' | 'closed'
   problem: string | null
   session_url: string | null
-  pull_number: number | null
+  /** The latest that came of it. Its `state` says what became of that one. Both are read from the pull request's own row. */
+  readonly pull_number: number | null
+  /** 1 if that one is a draft, so that its session isn't done with it. */
+  readonly is_draft: number | null
   created_at: number
   answered_at: number | null
-  announced_at: number | null
   overdue_at: number | null
-  reported: string | null
   /** Why it waits for a ✅ whatever it changes. Finishes the sentence "because …". */
   look_because: string | null
-  merged_sha: string | null
-  merged_at: number | null
-  live_at: number | null
-  deploy_failed_at: number | null
   key_hash: string | null
-  answer_id: string | null
-  answer: string | null
-  /** JSON, a list of texts. */
-  steps: string
   asked_at: number | null
   active_at: number | null
   said_at: number | null
@@ -36,6 +29,8 @@ export interface Run {
   heard_at: number | null
   stop_at: number | null
   ended_at: number | null
+  /** When a later session took it over. */
+  restarted_at: number | null
 }
 /** Something written in the thread for the session that is at work there. */
 interface FollowUp {
@@ -46,6 +41,8 @@ interface FollowUp {
   /** JSON, a list of texts. */
   refers_to: string
   written_at: number
+  /** 1 if nobody wrote it but we did. It counts for nothing about who has to approve. */
+  from_achat: number
 }
 // The first 12 digits of a UUID are random.
 const newId = () => crypto.randomUUID().replace('-', '').slice(0, 12)
@@ -62,20 +59,23 @@ export const connectRuns = (db: Database) => {
   const run = (sql: string, ...values: Value[]) => db.prepare(sql).bind(...values).run()
 
   return {
-    byEvent: (eventId: string) => first('SELECT * FROM claude_runs WHERE event_id = ?', eventId),
-    byId: (id: string) => first('SELECT * FROM claude_runs WHERE id = ?', id),
-    byPull: (number: number) => first('SELECT * FROM claude_runs WHERE pull_number = ?', number),
-    byKey: (hash: string) => first('SELECT * FROM claude_runs WHERE key_hash = ?', hash),
-    inThread: (thread: string) => all('SELECT * FROM claude_runs WHERE thread_id = ? ORDER BY created_at', thread),
-    /** Those that may still need something: an answer, a pull request, a result, or to go live. A closed one can be
-     *  reopened or replaced. */
+    byEvent: (eventId: string) => first('SELECT * FROM claude_requests WHERE event_id = ?', eventId),
+    byId: (id: string) => first('SELECT * FROM claude_requests WHERE id = ?', id),
+    byKey: (hash: string) => first('SELECT * FROM claude_requests WHERE key_hash = ?', hash),
+    inThread: (thread: string) => all('SELECT * FROM claude_requests WHERE thread_id = ? ORDER BY created_at', thread),
+    /** The thread of the request that a message made, or added something to, though it was written elsewhere. */
+    threadBy: async (eventId: string) => (await first<{thread_id: string}>(
+      'SELECT thread_id FROM claude_runs WHERE event_id = ?1 OR id = (SELECT run_id FROM claude_follow_ups WHERE event_id = ?1)', eventId))?.thread_id ?? null,
+    /** Those that there are among these. */
+    among: (ids: string[]) => all('SELECT * FROM claude_requests WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(ids)),
+    /** Those that may still need something: an answer, or a pull request. */
     open: (now: number) => all(
-      "SELECT * FROM claude_runs WHERE answered_at IS NULL OR (state = 'working' AND pull_number IS NOT NULL) OR (live_at IS NULL AND max(created_at, coalesce(merged_at, 0)) > ?)", now - 7 * DAY),
+      "SELECT * FROM claude_requests WHERE answered_at IS NULL OR (state = 'working' AND pull_number IS NULL AND created_at > ?)", now - 7 * DAY),
 
     /** Whether another request with somebody else's words or a link is being worked on, or something happened with it today:
      *  its session can write to every branch as long as it's there. */
-    spreadingReasonAbout: async ({id}: Run, now: number) => await first(
-      "SELECT 1 AS found FROM claude_runs WHERE look_because IN (?, ?) AND id != ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", OTHERS_WORDS, A_LINK, id, now - DAY) !== null,
+    othersWordsAbout: async (id: string | null, now: number) => await first(
+      "SELECT 1 AS found FROM claude_requests WHERE look_because IN (?, ?) AND id IS NOT ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", OTHERS_WORDS, A_LINK, id, now - DAY) !== null,
 
     /** Null if that message already has a run, or its author has no requests left today. One statement,
      *  so two pushes for one message can't both get a run, nor two messages the last place. */
@@ -86,18 +86,30 @@ export const connectRuns = (db: Database) => {
       ON CONFLICT (event_id) DO NOTHING RETURNING *
     `, newId(), event, thread, asker, request, now, now - DAY, dailyLimit, because, askedAt),
 
-    update: async (old: Run, given: Partial<Omit<Run, 'id'>>): Promise<Run> => {
+    update: async (old: Run, given: Partial<Omit<Run, 'id' | 'pull_number' | 'is_draft'>>): Promise<Run> => {
       const change = {...given, active_at: Date.now()}
       const names = Object.keys(change) as (keyof typeof change)[]
       await run(`UPDATE claude_runs SET ${names.map(name => `${name} = ?`).join(', ')} WHERE id = ?`, ...names.map(name => change[name]!), old.id)
       return {...old, ...change}
     },
 
+    /** Lets the session with this key go on with a request. Null if somebody stopped it, or another has taken it over. */
+    takeOver: async (old: Run, hash: string, now: number): Promise<Run | null> => await first<{id: string}>(
+      'UPDATE claude_runs SET key_hash = ?1, restarted_at = ?2, active_at = ?2, ended_at = NULL WHERE id = ?3 AND stop_at IS NULL AND key_hash IS ?4 RETURNING id', hash, now, old.id, old.key_hash)
+      && {...old, key_hash: hash, restarted_at: now, ended_at: null},
+    /** Whether what the session heard last came from us and not from a person. It has all up to `seen`. */
+    isRepairing: async ({id, restarted_at: restartedAt}: Run, seen: number): Promise<boolean> => {
+      const last = await first<FollowUp>('SELECT * FROM claude_follow_ups WHERE run_id = ? AND NOT was_lost AND (settled_at IS NOT NULL OR id <= ?) ORDER BY id DESC LIMIT 1', id, seen)
+      return last ? last.from_achat === 1 || (restartedAt ?? 0) > last.written_at : restartedAt !== null
+    },
+
     // From here on: talking with its session.
 
     /** The session called. If it had ended, it's back, unless it was told to stop. */
     heard: ({id}: Run, now: number) => run('UPDATE claude_runs SET heard_at = ?1, active_at = ?1, ended_at = CASE WHEN stop_at IS NULL THEN NULL ELSE ended_at END WHERE id = ?2', now, id),
-    addStep: async (old: Run, step: string): Promise<Run> => await first("UPDATE claude_runs SET steps = json_insert(steps, '$[#]', ?) WHERE id = ? RETURNING *", step, old.id) ?? old,
+    /** Returns how many there are now. */
+    addStep: async ({id}: Run, step: string): Promise<number> => (await first<{count: number}>(
+      "UPDATE claude_runs SET steps = json_insert(steps, '$[#]', ?) WHERE id = ? RETURNING json_array_length(steps) AS count", step, id))!.count,
     /** False if there's something the session hasn't got yet, so that it stays. */
     end: async ({id}: Run, now: number): Promise<boolean> => await first(`
       UPDATE claude_runs SET ended_at = ?1 WHERE id = ?2
@@ -112,12 +124,18 @@ export const connectRuns = (db: Database) => {
     hasFollowUp: async (eventId: string) => await first('SELECT 1 AS found FROM claude_follow_ups WHERE event_id = ?', eventId) !== null,
     /** False if the session ended a moment ago. One statement, and so is `end`: what's written while
      *  a session is leaving either reaches it, or is known not to. */
-    addFollowUp: async ({id}: Run, {event_id: event, sender, text, refers_to: others, written_at: at}: Omit<FollowUp, 'id'>): Promise<boolean> => await first(`
-      INSERT INTO claude_follow_ups (run_id, event_id, sender, text, refers_to, written_at)
-      SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM claude_runs WHERE id = ?1 AND ended_at IS NULL AND stop_at IS NULL)
+    addFollowUp: async ({id}: Run, {event_id: event, sender, text, refers_to: others, written_at: at, from_achat: fromAchat}: Omit<FollowUp, 'id'>): Promise<boolean> => await first(`
+      INSERT INTO claude_follow_ups (run_id, event_id, sender, text, refers_to, written_at, from_achat)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE EXISTS (SELECT 1 FROM claude_runs WHERE id = ?1 AND ended_at IS NULL AND stop_at IS NULL)
       ON CONFLICT (event_id) DO UPDATE SET run_id = run_id RETURNING id
-    `, id, event, sender, text, others, at) !== null,
-    followUps: ({id}: Run) => all<FollowUp>('SELECT * FROM claude_follow_ups WHERE run_id = ? ORDER BY id', id),
+    `, id, event, sender, text, others, at, fromAchat) !== null,
+    keepWords: ({id}: Run, saidId: string, text: string, now: number) => run(
+      'INSERT INTO claude_said (run_id, said_id, text, said_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', id, saidId, text, now),
+    /** What was said between a session and whoever wrote to it, also what it no longer got. */
+    conversation: async ({id}: Run) => (await all<{who: 'they' | 'session' | 'achat'; text: string; refers_to: string}>(`
+      SELECT who, text, refers_to FROM (SELECT CASE WHEN from_achat THEN 'achat' ELSE 'they' END AS who, text, refers_to, written_at AS at FROM claude_follow_ups WHERE run_id = ?1
+        UNION ALL SELECT 'session', text, '[]', said_at FROM claude_said WHERE run_id = ?1) ORDER BY at
+    `, id)).map(({who, text, refers_to: others}) => ({who, text, ...(others !== '[]' && {refers_to: JSON.parse(others) as string[]})})),
     waiting: ({id}: Run) => all<FollowUp>('SELECT * FROM claude_follow_ups WHERE run_id = ? AND settled_at IS NULL ORDER BY id', id),
     /** The session has all up to `seen`. Returns those that are news. */
     taken: ({id}: Run, seen: number, now: number) => all<FollowUp>(
@@ -129,13 +147,13 @@ export const connectRuns = (db: Database) => {
      *  later, or the last thing isn't known to have reached this session, whatever kept it from that. */
     hasNews: async ({id}: Run, since: number) => await first(`
       SELECT 1 AS found FROM claude_runs WHERE id = ?1
-      AND (written_at > ?2 OR EXISTS (SELECT 1 FROM claude_follow_ups WHERE run_id = ?1 AND (settled_at IS NULL OR was_lost))
-        OR (written_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM claude_follow_ups WHERE run_id = ?1 AND claude_follow_ups.written_at = claude_runs.written_at)))
+      AND (written_at > ?2 OR EXISTS (SELECT 1 FROM claude_follow_ups WHERE run_id = ?1 AND NOT from_achat AND (settled_at IS NULL OR was_lost))
+        OR (written_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM claude_follow_ups WHERE run_id = ?1 AND NOT from_achat AND claude_follow_ups.written_at = claude_runs.written_at)))
     `, id, since) !== null,
     /** Follow-ups for sessions that haven't called since `since`. */
     lost: (since: number) => all<FollowUp & {thread_id: string}>(`
       SELECT f.*, r.thread_id FROM claude_follow_ups f JOIN claude_runs r ON r.id = f.run_id
-      WHERE f.settled_at IS NULL AND f.written_at < ?1 AND max(r.created_at, coalesce(r.heard_at, 0)) < ?1 ORDER BY f.id
+      WHERE f.settled_at IS NULL AND f.written_at < ?1 AND max(r.created_at, coalesce(r.heard_at, 0), coalesce(r.restarted_at, 0)) < ?1 ORDER BY f.id
     `, since),
     giveUp: (id: number, now: number) => run('UPDATE claude_follow_ups SET settled_at = ?, was_lost = 1 WHERE id = ?', now, id),
   }

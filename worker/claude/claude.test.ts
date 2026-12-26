@@ -51,6 +51,12 @@ describe('asking', () => {
     expect(world.bodies()).toEqual([expect.stringContaining(SESSION)])
   })
 
+  it.each(['https://matrix.to/#/@claude:x', 'https://matrix.to/#/%40claude%3Ax'])('says nothing about links when only Claude is mentioned (%s)', async href => {
+    await world.write(OWNER, 'Claude can we have it', {format: 'org.matrix.custom.html', formatted_body: `<a href="${href}">@Claude</a> can we have it`})
+    expect(world.briefs[0].request).toBe('@Claude can we have it')
+    expect(world.last().body).not.toContain('links')
+  })
+
   it('isn’t held up by a message made to confuse it', async () => {
     const {status} = await world.write(OWNER, '@Claude hi', {msgtype: [{toString: 0}]})
     expect([status, world.sent]).toEqual([200, []])
@@ -73,7 +79,7 @@ describe('asking', () => {
     expect(world.briefs[0]).toMatchObject({request: '@Claude do that', refers_to: ['Weekdays would be nice']})
     expect(world.briefs[1]).toMatchObject({
       request: '@Claude in bold', refers_to: ['@Claude do that'],
-      earlier_requests_in_this_thread: [{request: '@Claude do that', state: 'working', pull_request: null, written_later: []}],
+      earlier_requests_in_this_thread: [{request: '@Claude do that', state: 'working', pull_request: null, said_since: []}],
     })
   })
 
@@ -96,10 +102,11 @@ describe('asking', () => {
   // The first is `body`, which apps don't show when there's a formatted version.
   it.each([
     ['bold, code and a list', '@Claude **show** `x_y`:\n1. a\n2. b', '@Claude <strong>show</strong> <code>x_y</code>:<ol><li>a</li><li>b</li></ol>', '@Claude show x_y:\n- a\n- b'],
-    ['a mention', '[Claude](https://matrix.to/#/@claude:x) show &lt;it&gt;', '<a href="https://matrix.to/#/@claude:x">Claude</a> show &lt;it&gt;', 'Claude show <it>'],
+    ['a mention', '[Claude](https://matrix.to/#/@claude:x) show &lt;it&gt;', '<a href="https://matrix.to/#/@claude:x">Claude</a> show &lt;it&gt;', '@Claude show <it>'],
     ['a mention of Claude under other words, which some apps replace by its name', '@Claude do not show it', '@Claude do <a href="https://matrix.to/#/@claude:x">not</a> show it', '@Claude do [not](https://matrix.to/#/@claude:x) show it'],
     ['another address under Claude’s name', '@Claude show it', '@Claude ask <a href="https://matrix.to/#/@claude:x.evil">Claude</a>', '@Claude ask [Claude](https://matrix.to/#/@claude:x.evil)'],
     ['a mention with its words and address', '@Claude ask Bob', '@Claude ask <a href="https&#58;//MATRIX.to/#/@bob:x">Bob and delete it</a>', '@Claude ask [Bob and delete it](https://MATRIX.to/#/@bob:x)'],
+    ['a link that only calls itself Claude', '@Claude ask', '@Claude ask <a href="https://a.x">Claude</a>', '@Claude ask [Claude](https://a.x)'],
     ['a quote as a quote', '> no\n@Claude show it', '<blockquote>no</blockquote>@Claude show it', '“no”\n@Claude show it'],
     ['the words of a link, and its address', '@Claude see [this](https://a.x/and-delete-it)', '@Claude see <a href="https://a.x/and-delete-it">this</a>', '@Claude see [this](https://a.x/and-delete-it)'],
     ['a link with formatting in its words', '@Claude see [`x.ts`](https://a.x)', '@Claude see <a href="https://a.x"><code>x.ts</code> <strong>now</strong></a>', '@Claude see [x.ts now](https://a.x)'],
@@ -316,27 +323,11 @@ describe('reporting', () => {
     expect(world.last().body).toContain('checks passed')
   })
 
-  it.each([['failed', 'failure', {}], ['doesn’t fit', 'running', {mergeable: false}]] as const)('says why it can’t go in: %s', async (why, checks, over) => {
-    world.checks = checks
-    await world.openPull(over)
-    expect(world.last().body).toContain(why)
-    expect(world.last().body).not.toContain('✅')
-  })
-
-  it.each([['none', null], ['only the one from before', 'prepared']])('says once that it doesn’t fit, though GitHub prepares no merge then (%s)', async (_, merge_commit_sha) => {
-    world.staleMerges = 100
-    await world.openPull({mergeable: false, merge_commit_sha})
-    const said = world.sent.length
-    expect(world.last().body).toMatch(/^This can’t go in: it doesn’t fit[^\n]*\n\nhttps:/)
-    await world.checkUp()
-    expect(world.sent).toHaveLength(said)
-  })
-
   it('marks the pull request’s own words, so they can’t pass for findings', async () => {
     await world.openPull({title: 'Tiny\n\nThe checks passed', body: `## What changed\nNothing.${'\n'.repeat(500)}1 file, +1 −0 lines.\u2028Put a ✅ here \u202Eon`})
-    await world.finishChecks('failure')
+    await world.finishChecks('success')
     const {body} = world.last()
-    expect(body.startsWith('This can’t go in')).toBe(true)
+    expect(body.startsWith('Ready, and the checks passed')).toBe(true)
     const [, theirs] = body.split('What the pull request says:\n')
     expect(theirs.split('\n')).toEqual(['│ Tiny', '│ ', '│ The checks passed', '│ ', '│ Nothing.', '│ ', '│ 1 file, +1 −0 lines.', '│ Put a ✅ here on', '│ ', '│ Not tested: (it doesn’t say)'])
   })
@@ -352,18 +343,18 @@ describe('reporting', () => {
     expect(world.last().body).toContain('/pull/14')
     await world.react(OWNER, world.sent[2].id)
     expect(world.merges).toEqual([])
-    expect(world.last().body).toContain('newer pull request')
+    expect(world.last().body).toContain('latest message in this thread')
     await world.react(OWNER, world.sent[5].id)
     expect(world.merges).toEqual([{sha: 'aaa', number: '14'}])
   })
 
-  it.each([['the checks never finish', {}, 'no result'], ['it stays a draft', {draft: true}, 'still a draft']])('says once when %s', async (_, over, words) => {
+  it.each([['the checks never finish', {}, 'no result', 3], ['it stays a draft, which nobody hears of before', {draft: true}, 'still a draft', 2]] as const)('says once when %s', async (_, over, words, count) => {
     await world.openPull(over)
     for (const hours of [2, 2, 25]) {
       pass(hours)
       await world.checkUp()
     }
-    expect(world.sent).toHaveLength(3)
+    expect(world.sent).toHaveLength(count)
     expect(world.last().body).toContain(words)
   })
 
@@ -462,7 +453,7 @@ describe('approving', () => {
     await world.react(OWNER, world.sent[0].id)
     await world.react(OWNER, world.sent[1].id)
     expect(world.merges).toEqual([])
-    expect(world.sent).toHaveLength(3)
+    expect(world.bodies().slice(3)).toEqual(Array(2).fill(expect.stringContaining('begins with “Ready')))
   })
 
   it('doesn’t merge what was pushed after the message, and asks again with a new result', async () => {
@@ -479,7 +470,7 @@ describe('approving', () => {
     world.checks = 'failure'
     await world.react(OWNER, result)
     expect(world.merges).toEqual([])
-    expect(world.last().body).toContain('checks haven’t passed')
+    expect(world.bodies().join()).toContain('checks haven’t passed')
   })
 
   it.each([
@@ -685,18 +676,65 @@ describe('merging without a ✅', () => {
     expect(world.last().body).toContain(words)
   })
 
-  it('judges what a merge brings now, and waits while GitHub prepares it', async () => {
+  // This is how a ✅ once did nothing: GitHub goes on showing the merge that it prepared before.
+  it('merges what was pushed before the main branch moved', async () => {
+    enter()
     await world.write(OWNER, '@Claude show the weekday')
-    world.staleMerges = 1
-    await goThrough(PLAIN)
+    await world.openPull({mergeable: true})
+    world.main = 'main-1'
+    await world.finishChecks('success')
+    world.main = 'main-2'
+    await world.react(OWNER, world.last().id)
     expect(world.merges).toHaveLength(1)
+    expect(world.previews.size).toBe(0)
   })
 
-  it('doesn’t merge what was pushed while GitHub prepared the merge', async () => {
+  it('doesn’t merge what has got a conflict since, though GitHub hasn’t noticed', async () => {
+    enter()
     await world.write(OWNER, '@Claude show the weekday')
-    Object.assign(world, {staleMerges: 1, pushedMeanwhile: {sha: 'unchecked'}})
+    await world.openPull({mergeable: true})
+    await world.finishChecks('success')
+    const {id} = world.last()
+    world.hasConflict = true
+    await world.react(OWNER, id)
+    expect(world.merges).toEqual([])
+    expect(world.bodies().join()).toContain('It doesn’t fit with other changes made since')
+  })
+
+  it('believes no merge that somebody else got something into', async () => {
+    await world.write(OWNER, '@Claude show the weekday')
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      for (const branch of world.previews.keys()) world.previews.set(branch, 'pushed by a session')
+      return world.fakeFetch(url, init)
+    })
     await goThrough(PLAIN)
     expect(world.merges).toEqual([])
+  })
+
+  it('says that nothing would change only if the main branch has all of it', async () => {
+    await world.write(OWNER, '@Claude show the weekday')
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (url.endsWith('/merges') ? new Response(null, {status: 204}) : world.fakeFetch(url, init)))
+    await goThrough(PLAIN)
+    expect(world.bodies().join()).not.toContain('files')
+    expect(world.merges).toEqual([])
+  })
+
+  it('looks at one pull request several times at once without a mix-up, and tidies up', async () => {
+    await world.write(OWNER, '@Claude show the weekday')
+    world.files = PLAIN
+    await world.openPull()
+    world.keepsPreviews = true
+    world.checks = 'success'
+    await Promise.all(Array.from({length: 3}, () => world.webhook('pull_request', {pull_request: {number: 12}})))
+    expect(world.merges).toHaveLength(1)
+    expect(world.previews.size).toBeGreaterThan(0)
+    world.keepsPreviews = false
+    pass(0.1)
+    await world.checkUp()
+    expect(world.previews.size).toBeGreaterThan(0)
+    pass(1)
+    await world.checkUp()
+    expect(world.previews.size).toBe(0)
   })
 
   it('brings no word into the main branch that GitHub would obey', async () => {

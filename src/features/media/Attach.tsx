@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
-import {useAnswering, useChat} from '@/app/context'
+import {useAnswering, useChat, useComposers} from '@/app/context'
 import {formatSize} from '../format'
 import {stagingOf, type Staged} from './staging'
 
@@ -52,6 +52,13 @@ export const Attach = ({roomId}: {roomId: string}) => {
     }
   }, [open, sending])
 
+  const composers = useComposers()
+  useEffect(() => {
+    if (open || !caption) return
+    composers.restore(roomId, {body: caption}, null)
+    staging.setCaption(roomId, '')
+  }, [composers, staging, roomId, open, caption])
+
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       // Copied text can come with a picture of itself, for example from a word processor.
@@ -59,7 +66,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       const files = filesIn(event.clipboardData)
       if (!files.length) return
       event.preventDefault()
-      staging.add(roomId, files)
+      void staging.add(roomId, files)
     }
     const onDragOver = (event: DragEvent) => {
       if (!holdsFiles(event)) return
@@ -71,7 +78,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       if (!holdsFiles(event)) return
       event.preventDefault()
       setDropping(false)
-      staging.add(roomId, filesIn(event.dataTransfer))
+      void staging.add(roomId, filesIn(event.dataTransfer))
     }
     document.addEventListener('paste', onPaste)
     document.addEventListener('dragover', onDragOver)
@@ -97,7 +104,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       <label className="icon-button" title="Send photos or files">
         +
         <input type="file" multiple aria-label="Attach a file" onChange={event => {
-          staging.add(roomId, [...(event.target.files ?? [])])
+          void staging.add(roomId, [...(event.target.files ?? [])])
           event.target.value = ''
         }} />
       </label>
@@ -105,7 +112,11 @@ export const Attach = ({roomId}: {roomId: string}) => {
       <dialog className="sheet staging" ref={dialog} aria-label="Send files" onCancel={event => {
         // Closing follows from having no files. The dialog's own `close` event comes late, when others may have been chosen.
         event.preventDefault()
-        if (!sending) staging.clear(roomId)
+        // On a phone it's the back button, which is easily pressed by mistake.
+        if (!sending && (!caption.trim() || confirm('Throw away what you wrote here?'))) staging.clear(roomId)
+      }} onClose={event => {
+        // The browser may close it whatever was answered. Then what's in it would be out of reach.
+        if (staging.of(roomId).items.length && !event.currentTarget.open) event.currentTarget.showModal()
       }}>
         <ul>
           {items.map(item => (

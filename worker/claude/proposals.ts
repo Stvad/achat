@@ -1,0 +1,91 @@
+// The pull requests that we follow in the chat. The table is in worker/migrations/0006_claude_proposals.sql.
+import type {Database} from '../database'
+
+const MINUTE = 60 * 1000
+const DAY = 24 * 60 * MINUTE
+
+export interface Proposal {
+  number: number
+  /** The request it came from. Null if it didn't start in the chat. */
+  run_id: string | null
+  state: 'open' | 'merged' | 'closed'
+  looked_at: number | null
+  /** For one without a request: the latest message about it in the room. */
+  message_id: string | null
+  /** Why it waits for a ✅ whatever it changes. Finishes the sentence "because …". */
+  look_because: string | null
+  announced_at: number | null
+  overdue_at: number | null
+  reported: string | null
+  merged_sha: string | null
+  merged_at: number | null
+  live_at: number | null
+  deploy_failed_at: number | null
+  /** When it last passed, or a person said what to do. Repairs from before that don't count. */
+  fresh_at: number | null
+  /** Its latest commit, and when we first saw that. */
+  seen_sha: string | null
+  seen_at: number | null
+  is_draft: number
+}
+/** One time that a session was told what's wrong with a pull request. */
+export interface Repair {
+  id: number
+  number: number
+  sha: string
+  key: string
+  at: number
+  is_start: number
+  problem: string | null
+  was_lost: number
+}
+
+export const connectProposals = (db: Database) => {
+  const first = (sql: string, ...values: (string | number | null)[]) => db.prepare(sql).bind(...values).first<Proposal>()
+  const all = async <Row>(sql: string, ...values: (string | number)[]) => (await db.prepare(sql).bind(...values).all<Row>()).results
+  return {
+    byNumber: (number: number) => first('SELECT * FROM claude_proposals WHERE number = ?', number),
+    /** The one without a request that a message in the room is about. */
+    byMessage: (id: string) => first('SELECT * FROM claude_proposals WHERE message_id = ?', id),
+    /** Or the one that's there already. */
+    begin: async ({number, run_id: run, look_because: because}: Pick<Proposal, 'number' | 'run_id' | 'look_because'>): Promise<Proposal> => (await first(
+      "INSERT INTO claude_proposals (number, run_id, state, look_because) VALUES (?, ?, 'open', ?) ON CONFLICT (number) DO UPDATE SET number = number RETURNING *", number, run, because))!,
+    /** Does nothing if another message has come up since `old` was read: then `change` is about an old one. */
+    update: async (old: Proposal, change: Partial<Omit<Proposal, 'number'>>): Promise<Proposal> => {
+      const names = Object.keys(change) as (keyof typeof change)[]
+      await db.prepare(`UPDATE claude_proposals SET ${names.map(name => `${name} = ?`).join(', ')} WHERE number = ? AND message_id IS ?`)
+        .bind(...names.map(name => change[name]!), old.number, old.message_id).run()
+      return {...old, ...change}
+    },
+    repairs: (number: number) => all<Repair>('SELECT * FROM claude_repairs WHERE number = ? ORDER BY id', number),
+    /** Its id, or null if another look was faster, or sessions were started too often today. One
+     *  statement, because several looks come at once, and each start costs something. */
+    claimRepair: async ({number, sha, key, at, is_start: isStart}: Pick<Repair, 'number' | 'sha' | 'key' | 'at' | 'is_start'>, dailyLimit: number): Promise<number | null> => (await db.prepare(`
+      INSERT INTO claude_repairs (number, sha, key, at, is_start) SELECT ?1, ?2, ?3, ?4, ?5
+      WHERE NOT EXISTS (SELECT 1 FROM claude_repairs WHERE number = ?1 AND NOT was_lost AND at > ?4 - ${MINUTE})
+      AND (?5 = 0 OR (SELECT COUNT(*) FROM claude_repairs WHERE is_start AND problem IS NULL AND at > ?4 - ${DAY}) < ?6)
+      RETURNING id
+    `).bind(number, sha, key, at, isStart, dailyLimit).first<{id: number}>())?.id ?? null,
+    repairRefused: (id: number, problem: string) => db.prepare('UPDATE claude_repairs SET problem = ? WHERE id = ?').bind(problem, id).run(),
+    repairLost: (id: number) => db.prepare('UPDATE claude_repairs SET was_lost = 1 WHERE id = ?').bind(id).run(),
+    /** A person said what to do about the pull request of a request, so all of it is worth another try. */
+    freshen: (runId: string, now: number) => db.prepare("UPDATE claude_proposals SET fresh_at = ?, reported = CASE WHEN reported LIKE '%-gave-up' THEN NULL ELSE reported END WHERE run_id = ? AND state = 'open'").bind(now, runId).run(),
+    /** The main branch has moved, so each may have a conflict now, or a result that couldn't be had a moment ago. */
+    lookAtAll: (now: number) => db.prepare("UPDATE claude_proposals SET look_at = ?, look_tries = 0 WHERE state = 'open'").bind(now).run(),
+    /** A look failed. The next one comes after a minute, then two, then four …, and at last with the hourly check. */
+    lookAgain: (number: number, now: number) => db.prepare(`
+      UPDATE claude_proposals SET look_tries = look_tries + 1, look_at = CASE WHEN look_tries < 6 THEN ?1 + ${MINUTE} * (1 << look_tries) END WHERE number = ?2 AND state = 'open'
+    `).bind(now, number).run(),
+    looked: (number: number) => db.prepare('UPDATE claude_proposals SET look_tries = 0 WHERE number = ? AND look_tries > 0').bind(number).run(),
+    /** Takes those whose time has come, the longest waiting first. */
+    due: async (now: number, limit: number) => (await all<{number: number}>(
+      "UPDATE claude_proposals SET look_at = NULL WHERE number IN (SELECT number FROM claude_proposals WHERE look_at <= ? AND state = 'open' ORDER BY look_at, looked_at LIMIT ?) RETURNING number", now, limit)).map(({number}) => number),
+    /** Makes `message` the one about it, and returns it. */
+    movedTo: async (number: number, message: string): Promise<string> => (await first('UPDATE claude_proposals SET message_id = ? WHERE number = ? RETURNING *', message, number))!.message_id!,
+    /** Those that we know of among these. */
+    among: (numbers: number[]) => all<Proposal>('SELECT * FROM claude_proposals WHERE number IN (SELECT value FROM json_each(?))', JSON.stringify(numbers)),
+    /** Merged lately, and not known to be live. */
+    onTheirWay: async (now: number) => (await all<{number: number}>('SELECT number FROM claude_proposals WHERE merged_at > ? AND live_at IS NULL ORDER BY merged_at LIMIT 3', now - 7 * DAY)).map(({number}) => number),
+  }
+}
+export type Proposals = ReturnType<typeof connectProposals>

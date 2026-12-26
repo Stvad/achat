@@ -1,14 +1,13 @@
 import {useEffect, useMemo, useState} from 'react'
-import {useChat} from '@/app/context'
+import {useChat, useKept} from '@/app/context'
 import {roomListButtonsFacet, screensFacet} from '@/app/extensionPoints'
 import {Picture} from '@/app/Picture'
-import {messageHref, roomHref, screenHref} from '@/app/route'
+import {messageHref, roomHref, roomListHref, screenHref} from '@/app/route'
 import type {Person, RoomAddress, RoomPreview} from '@/chat/api'
 import {PersonSearch} from './PersonSearch'
 import {useAttempt} from './useAttempt'
 import './startChat.css'
 
-const ROOM_LIST = '#/'
 const goTo = (href: string) => location.replace(href)
 
 /** Opens the room that `find` gives, in place of this screen, so that the back button returns to the
@@ -42,19 +41,32 @@ const NewChat = () => {
   )
 }
 
+interface Group {
+  name: string
+  people: readonly Person[]
+  encrypted: boolean
+}
+const NO_GROUP: Group = {name: '', people: [], encrypted: true}
+const isBegun = ({name, people, encrypted}: Partial<Group>) => typeof name === 'string' && Array.isArray(people) && typeof encrypted === 'boolean' && (name.trim() !== '' || people.length > 0)
+
 const NewGroup = () => {
   const chat = useChat()
   const {busy, open, error} = useOpening()
-  const [name, setName] = useState('')
-  const [people, setPeople] = useState<readonly Person[]>([])
-  const [encrypted, setEncrypted] = useState(true)
+  const [begun, keep] = useKept('new-group', '', isBegun)
+  const group = begun ?? NO_GROUP
+  const {name, people, encrypted} = group
+  const setPeople = (now: readonly Person[]) => keep({...group, people: now})
   return (
     <form className="new-group" onSubmit={event => {
       event.preventDefault()
-      void open(() => chat.joining.group({name: name.trim(), people: people.map(({id}) => id), encrypted}))
+      void open(async () => {
+        const roomId = await chat.joining.group({name: name.trim(), people: people.map(({id}) => id), encrypted})
+        keep(null)
+        return roomId
+      })
     }}>
       {/* Enter would create the group before anyone is chosen. */}
-      <label className="pad">Name<input required value={name} onChange={e => setName(e.target.value)}
+      <label className="pad">Name<input required value={name} onChange={e => keep({...group, name: e.target.value})}
         onKeyDown={e => e.key === 'Enter' && e.preventDefault()} /></label>
       {people.length > 0 && (
         <div className="picked">
@@ -65,7 +77,7 @@ const NewGroup = () => {
       )}
       <PersonSearch exclude={people.map(({id}) => id)} onPick={person => setPeople([...people, person])} />
       <div className="finish">
-        <label className="switch"><input type="checkbox" checked={encrypted} onChange={e => setEncrypted(e.target.checked)} />
+        <label className="switch"><input type="checkbox" checked={encrypted} onChange={e => keep({...group, encrypted: e.target.checked})} />
           <span>Encrypted{!encrypted && <small className="error"> The servers can read what’s written here.</small>}</span></label>
         <Problem text={error} />
         <button className="primary" disabled={busy || !name.trim()}>{busy ? 'Creating…' : 'Create group'}</button>
@@ -83,7 +95,7 @@ const Room = ({address}: {address: RoomAddress}) => {
     let gone = false
     chat.joining.look(address).then(found => {
       if (gone) return
-      if (found.access === 'joined') goTo(found.space ? ROOM_LIST : address.messageId ? messageHref(found.id, address.messageId) : roomHref(found.id))
+      if (found.access === 'joined') goTo(found.space ? roomListHref : address.messageId ? messageHref(found.id, address.messageId) : roomHref(found.id))
       else setRoom(found)
     }, () => !gone && setHidden(true)) // a room may refuse to be looked at and still let you in
     return () => void (gone = true)
@@ -98,7 +110,7 @@ const Room = ({address}: {address: RoomAddress}) => {
       <p className="quiet">{room ? [room.people !== null && `${room.people} ${room.people === 1 ? 'person' : 'people'}`, room.encrypted === false ? 'not encrypted' : room.encrypted === null && 'may not be encrypted'].filter(Boolean).join(' · ') : 'The server says nothing about this room.'}</p>
       {(!room || room.access === 'maybe') && <p className="quiet">You may need an invitation to join.</p>}
       <Problem text={error} />
-      <button className="primary" disabled={busy} onClick={() => void open(() => chat.joining.join(address), room?.space ? () => ROOM_LIST : roomHref)}>{busy ? 'Joining…' : 'Join'}</button>
+      <button className="primary" disabled={busy} onClick={() => void open(() => chat.joining.join(address), room?.space ? () => roomListHref : roomHref)}>{busy ? 'Joining…' : 'Join'}</button>
     </div>
   )
 }

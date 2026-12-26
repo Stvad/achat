@@ -1,9 +1,9 @@
 import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent} from 'react'
 import {Boundary, Contributions} from './Boundary'
 import {useChat, useChatData, useComposers, useDraft, useFacet, useJump} from './context'
-import {composerActionsFacet, panelsFacet, roomActionsFacet, roomBannersFacet, roomStatusFacet} from './extensionPoints'
+import {composerActionsFacet, composerModesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, roomStatusFacet} from './extensionPoints'
 import {Invitation} from './Invitation'
-import {messageIn, panelHref, roomHref} from './route'
+import {messageIn, panelHref, roomHref, roomListHref} from './route'
 import {Timeline} from './Timeline'
 import {useSuggestions} from './useSuggestions'
 
@@ -12,8 +12,9 @@ const touch = matchMedia('(pointer: coarse)')
 const Composer = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const actions = useFacet(composerActionsFacet)
+  const modes = useFacet(composerModesFacet)
   const composers = useComposers()
-  const {text, mode, mentions} = useDraft(roomId)
+  const {text, mode} = useDraft(roomId)
   const [error, setError] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
@@ -29,16 +30,10 @@ const Composer = ({roomId}: {roomId: string}) => {
   }, [moveTo])
   const suggestions = useSuggestions(roomId, cursor, setMoveTo)
   const send = () => {
-    const body = text.trim()
-    if (!body) return
-    composers.finish(roomId, {sent: true})
     setError('')
-    const outgoing = {body, mentions}
-    const sent = mode ? mode.send(outgoing) : chat.sendText(roomId, outgoing)
-    sent.catch(() => {
-      setError('That didn’t send. Your text is back in the box.')
-      composers.restore(roomId, outgoing, mode)
-    })
+    composers.send(roomId, async (outgoing, about) => (about
+      ? modes.find(({id}) => id === about.id)!.send(outgoing, about.message, chat)
+      : chat.sendText(roomId, outgoing))).catch(() => setError('That didn’t send. Your text is back in the box.'))
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing || suggestions.onKey(event)) return
@@ -94,12 +89,12 @@ export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: stri
     if (!panel) setCameFromRoom(true)
   }, [panel])
   const closePanel = () => (cameFromRoom ? history.back() : location.replace(roomHref(roomId)))
-  if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href="#/">All rooms</a></p>
+  if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href={roomListHref}>All rooms</a></p>
   if (messageAsked) return null // for a moment: the conversation has to know where to open before it does
   return (
     <>
       <header className="bar">
-        <a href="#/" className="icon-button back" aria-label="Back to rooms">‹</a>
+        <a href={roomListHref} className="icon-button back" aria-label="Back to rooms">‹</a>
         <h2>{about && !room.invited ? <a href={panelHref(roomId, about.id)}>{room.name}</a> : room.name}</h2>
         <span className="quiet">{room.encrypted === null ? '' : room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
         <Contributions items={roomActions} props={{roomId}} />

@@ -5,10 +5,11 @@ import {appToken, parseApp} from './app'
 import {answer, ask} from './asking'
 import {cloudSessions} from './builder'
 import type {Desk} from './desk'
-import {connectGitHub, isDeploy, isSigned, pullsIn} from './github'
+import {connectGitHub, isDeploy, isPushToMain, isSigned, pullsIn} from './github'
 import {connectMatrix, fields, type MatrixEvent} from './matrix'
 import {parseApproval, parseRequest} from './request'
-import {approve, catchUp, lookAt, seeIfLive} from './results'
+import {approve, catchUp, look, seeIfLive, worthALook} from './results'
+import {connectProposals} from './proposals'
 import {connectRuns} from './runs'
 import {APP_ID, parseSettings} from './settings'
 import {hear, reportLost, type Reply} from './talk'
@@ -49,6 +50,7 @@ const openDesk = (env: ClaudeEnv): Desk | null => {
       return /^[0-9a-f]{40}$/.test(version) ? version : null
     },
     runs: connectRuns(env.DB),
+    proposals: connectProposals(env.DB),
     now: Date.now(),
   }
 }
@@ -84,11 +86,14 @@ export const pushed = async (env: ClaudeEnv, body: Record<string, unknown>): Pro
     console.error('Claude couldn’t handle a message', error)
     if (!event || desk.now - event.sentAt < 5 * MINUTE) return 502
     // The homeserver would try for a day, and keep everything said later waiting behind this.
-    await desk.matrix.send(`claude-trouble-${event.id}`, {
+    return desk.matrix.send(`claude-trouble-${event.id}`, {
       msgtype: 'm.text', 'm.mentions': {user_ids: [event.sender]},
       body: `Sorry, I couldn’t handle your last ${event.type === 'm.reaction' ? '✅' : 'message'}: something I need isn’t answering. Please try again later. If it goes on, one of my tokens may have run out.`,
-    }).catch(() => {})
-    return 200
+    }).then(() => 200, failure => {
+      // Nobody has heard of it yet, so once more, but not for ever.
+      console.error('Claude couldn’t even say so', failure)
+      return desk.now - event!.sentAt < HOUR ? 502 : 200
+    })
   }
 }
 
@@ -103,8 +108,10 @@ export const webhook = async (env: ClaudeEnv, request: Request, later: (work: Pr
   const payload: unknown = JSON.parse(new TextDecoder().decode(body))
   const event = request.headers.get('x-github-event')
   const attempt = (work: Promise<unknown>) => later(work.catch(error => console.error('Claude couldn’t follow a webhook', error)))
-  for (const number of pullsIn(event, payload)) attempt(lookAt(desk, number))
-  if (isDeploy(event, payload)) for (const run of await desk.runs.open(desk.now)) attempt(seeIfLive(desk, run))
+  for (const number of pullsIn(event, payload)) attempt(look(desk, number))
+  // Nobody tells us which pull requests no longer fit then. A few at a time, `lookSoon` finds out.
+  if (isPushToMain(event, payload)) await desk.proposals.lookAtAll(desk.now)
+  if (isDeploy(event, payload)) for (const number of await desk.proposals.onTheirWay(desk.now)) attempt(seeIfLive(desk, number))
   return 202
 }
 
@@ -133,13 +140,27 @@ export const sessionCalled = async (env: ClaudeEnv, request: Request): Promise<{
 export const checkUp = async (env: ClaudeEnv): Promise<void> => {
   const desk = openDesk(env)
   if (!desk) return
-  const open = await desk.runs.open(desk.now)
   // One that can't be answered must not keep the others waiting, nor its own result.
   const attempt = <T>(work: Promise<T>) => work.catch(error => void console.error('Claude couldn’t check on a request', error))
   await attempt(reportLost(desk))
-  await Promise.all(open.map(async run => {
+  // First, because we may ask others only so much each time, and people wait for this.
+  for (const number of await desk.proposals.onTheirWay(desk.now)) await attempt(seeIfLive(desk, number))
+  await attempt(desk.github.tidy(desk.now))
+  const recent = await attempt(worthALook(desk))
+  for (const number of recent?.numbers ?? []) await attempt(look(desk, number))
+  await Promise.all((await desk.runs.open(desk.now)).map(async run => {
     const current = await attempt(answer(desk, run)) ?? run
-    await attempt(catchUp(desk, current))
-    await attempt(seeIfLive(desk, current))
+    await attempt(catchUp(desk, current, recent?.requests ?? null))
   }))
+}
+
+/** How many pull requests to look at in a minute. Reminders are sent by the same call, and share its limit. */
+const SOON = 2
+
+/** Every minute: looks at pull requests that a push to the main branch may have changed, or that couldn't be looked at before. */
+export const lookSoon = async (env: ClaudeEnv): Promise<void> => {
+  const desk = openDesk(env)
+  if (!desk) return
+  for (const number of await desk.proposals.due(desk.now, SOON))
+    await look(desk, number).catch(error => console.error('Claude couldn’t look at a pull request yet', error))
 }

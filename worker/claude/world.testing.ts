@@ -1,6 +1,7 @@
 // A homeserver, GitHub and Anthropic made of variables, and the real Worker and database between them.
 import {createHmac, createVerify, generateKeyPairSync} from 'node:crypto'
 import {createTestDatabase} from '../database.testing'
+import {vi} from 'vitest'
 import worker from '../index'
 import {APP_ID, BASE_BRANCH, REPOSITORY} from './settings'
 
@@ -51,6 +52,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     mergedBefore: false,
     /** Newer pull requests of strangers, from the same branch. */
     strangers: [] as object[],
+    /** Other pull requests, all like `pull`. */
+    others: [] as {number?: number}[],
     /** How often the app asked for a token. */
     tokens: 0,
     /** What's live: a commit, and all those it contains. */
@@ -58,10 +61,16 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     contained: [] as string[],
     /** The latest run of the deploy workflow. `contains`: whether it has the merged change. */
     deploy: null as null | {status?: string; conclusion: string | null; contains?: boolean},
-    /** How often GitHub still shows the merge it prepared before the main branch moved. */
-    staleMerges: 0,
-    /** What somebody pushes while we wait for that. */
-    pushedMeanwhile: {} as {sha?: string},
+    /** The commit of the main branch. */
+    main: 'main-0',
+    /** Merging `pull` into it now has a conflict, whether or not GitHub has noticed. */
+    hasConflict: false,
+    /** Branches that were made to see what a merge would bring: where each began. */
+    previews: new Map<string, string>(),
+    /** GitHub fails to delete them. */
+    keepsPreviews: false,
+    /** How often GitHub fails to make such a merge. */
+    failedMerges: 0,
     /** Set it to have GitHub answer everything with this error. */
     githubError: null as number | null,
     /** When the pull request was last given another base. */
@@ -112,7 +121,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     const {pull} = world
     if (world.githubError) return json({}, world.githubError)
     if (/^issues\/\d+\/events\?/.test(path)) return json([...Array.from({length: world.otherEvents}, () => ({event: 'labeled', created_at: '2026-12-25T00:00:00Z'})), ...world.retargetedAt ? [{event: 'base_ref_changed', created_at: world.retargetedAt}] : []].slice(0, 100))
-    if (path.startsWith('pulls?')) return json(pull && path.includes(`&head=Stvad:${pull.head.ref}&`) ? [...world.strangers, pull] : [])
+    if (path.startsWith('pulls?')) return json([...world.strangers, ...world.others, ...pull ? [{...pull, mergeable: undefined}] : []])
     if (path.startsWith('actions/workflows/deploy.yml/runs?')) {
       const {contains = true, ...run} = world.deploy ?? {}
       return json({workflow_runs: world.deploy ? [{status: 'completed', ...run, head_sha: contains ? 'deployed' : 'before', html_url: 'https://github.com/deploy/1'}] : []})
@@ -123,16 +132,34 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (path.startsWith('compare/merge-commit...')) return world.contained.includes('merge-commit') ? json({status: 'ahead'}) : json({}, 404)
     if (path.startsWith('actions/workflows/check.yml/runs?')) {
       if (!path.includes(`head_sha=${pull!.head.sha}&`)) return json({workflow_runs: []})
-      const run = world.checks === 'running' ? {status: 'in_progress', conclusion: null} : {status: 'completed', conclusion: world.checks}
-      return json({workflow_runs: [...world.otherRuns, {...run, head_repository: {full_name: REPOSITORY}, created_at: world.checksStartedAt ?? pull!.created_at, pull_requests: [{number: pull!.number, base: {ref: BASE_BRANCH}}]}]})
+      const run = world.checks === 'running' ? {status: 'in_progress', conclusion: null} : {status: 'completed', conclusion: world.checks, html_url: 'https://github.com/checks/1'}
+      return json({workflow_runs: [...world.otherRuns, {...run, head_repository: {full_name: REPOSITORY}, created_at: world.checksStartedAt ?? pull!.created_at, pull_requests: [pull!, ...world.others].map(({number}) => ({number, base: {ref: BASE_BRANCH}}))}]})
     }
-    if (path === 'commits/prepared') return json({parents: [{sha: 'main'}, {sha: pull!.head.sha}]})
-    if (path === `compare/${BASE_BRANCH}...prepared`) {
-      const isStale = world.staleMerges > 0
-      if (isStale) world.staleMerges--
-      if (isStale) Object.assign(pull!.head, world.pushedMeanwhile)
-      return json({behind_by: isStale ? 1 : 0, files: (isStale ? [{filename: 'worker/index.ts', additions: 1, deletions: 0}] as File[] : world.files).map(file => ({status: 'modified', patch: `@@ -1 +1 @@\n+${file.filename}`, sha: 'blob', ...file}))})
+    // GitHub's own prepared merge isn't faked: it keeps showing an old one after the main branch has moved.
+    if (path === `commits/${BASE_BRANCH}`) return json({sha: world.main})
+    if (path === 'git/refs' && method === 'POST') {
+      const {ref, sha} = JSON.parse(String(init.body)) as {ref: string; sha: string}
+      if (world.previews.has(ref)) return json({message: 'Reference already exists'}, 422)
+      world.previews.set(ref, sha)
+      return json({ref}, 201)
     }
+    if (path.startsWith('git/refs/heads/')) {
+      const isThere = world.keepsPreviews || world.previews.delete(path.slice('git/'.length))
+      return isThere && !world.keepsPreviews ? new Response(null, {status: 204}) : json({}, 502)
+    }
+    if (path === 'merges' && method === 'POST') {
+      const {base, head} = JSON.parse(String(init.body)) as {base: string; head: string}
+      if (world.failedMerges > 0) {
+        world.failedMerges--
+        return json({}, 502)
+      }
+      if (world.hasConflict || pull!.mergeable === false) return json({message: 'Merge conflict'}, 409)
+      return world.files.length ? json({sha: 'preview', parents: [{sha: world.previews.get(`refs/heads/${base}`)}, {sha: head}]}, 201) : new Response(null, {status: 204})
+    }
+    if (path === `compare/${world.main}...${world.main}`) return json({files: []})
+    if (path === `compare/${pull?.head.sha}...${world.main}`) return json({status: world.files.length ? 'diverged' : 'ahead'})
+    if (path === 'git/matching-refs/heads/claude-preview/') return json([...world.previews.keys()].map(ref => ({ref})))
+    if (path === `compare/${world.main}...preview`) return json({files: world.files.map(file => ({status: 'modified', patch: `@@ -1 +1 @@\n+${file.filename}`, sha: 'blob', ...file}))})
     if (path.startsWith('contents/?')) return json(Object.entries(world.screenshots).map(([name, file]) => ({name, type: 'file', size: file.length})))
     if (path.startsWith('contents/')) return new Response(world.screenshots[path.slice('contents/'.length).split('?')[0]])
     const [, number, action] = /^pulls\/(\d+)(\/merge)?$/.exec(path) ?? []
@@ -144,11 +171,15 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const answer = world.mergeAnswers.shift()
       if (answer) return json({}, answer)
       if (world.mergeStatus !== 200) return json({}, world.mergeStatus)
+      if (pull!.merged_at) return json({message: 'Pull Request is not mergeable'}, 405)
       world.merges.push({sha, number})
       Object.assign(pull!, MERGED)
       return json({merged: true})
     }
-    if (number) return pull && String(pull.number) === number ? json(pull) : json({}, 404)
+    if (number) {
+      const one = [pull, ...world.others].find(other => String(other?.number) === number)
+      return one ? json(one) : json({}, 404)
+    }
     throw new Error(`Not faked: ${method} ${path}`)
   }
 
@@ -225,10 +256,11 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   const runId = () => (rows('SELECT id FROM claude_runs ORDER BY created_at DESC, rowid DESC')[0] as {id: string}).id
   /** The session opens a pull request, and GitHub tells us. */
   const openPull = async (over: object = {}) => {
+    const {head} = over as {head?: {ref: string; sha: string; repo: {full_name: string}}}
     world.pull = {
-      number: 12, user: {login: 'Stvad'}, created_at: new Date().toISOString(), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: null, merge_commit_sha: 'prepared',
+      number: 12, user: {login: 'Stvad'}, created_at: new Date().toISOString(), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: null, merge_commit_sha: 'from an older main',
       body: '## What changed\nDates show the weekday.\n\n## Not tested\nA real iPhone.\n',
-      head: {ref: `claude/ask-${runId()}`, sha: 'aaa', repo: {full_name: REPOSITORY}}, base: {ref: BASE_BRANCH}, ...over,
+      base: {ref: BASE_BRANCH}, ...over, head: head ? {...head} : {ref: `claude/ask-${runId()}`, sha: 'aaa', repo: {full_name: REPOSITORY}},
     }
     return webhook('pull_request', {pull_request: {number: world.pull.number}})
   }
@@ -251,6 +283,16 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     },
     env, fakeFetch, post, session, push, put, write, react, webhook, openPull, finishChecks, runId,
     checkUp: () => worker.scheduled({cron: '7 * * * *'}, env),
+    /** What happens every minute. */
+    nextMinute: () => {
+      vi.setSystemTime(Date.now() + 60_000)
+      return worker.scheduled({cron: '* * * * *'}, env).catch(() => {}) // reminders lack their key here
+    },
+    /** Somebody pushes to the main branch, which starts the deploy workflow. */
+    pushToMain: (sha: string) => {
+      world.main = sha
+      return webhook('workflow_run', {action: 'requested', workflow_run: {path: '.github/workflows/deploy.yml', pull_requests: []}})
+    },
     last: () => world.sent.at(-1)!,
     bodies: () => world.sent.map(({body}) => body),
   })

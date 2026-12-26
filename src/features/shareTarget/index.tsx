@@ -2,14 +2,13 @@ import {useState, useSyncExternalStore} from 'react'
 import {useChat, useComposers} from '@/app/context'
 import {noticesFacet, screensFacet} from '@/app/extensionPoints'
 import {RoomPicker} from '@/app/RoomPicker'
-import {roomHref, screenHref} from '@/app/route'
+import {roomHref, roomListHref, screenHref} from '@/app/route'
 import {stagingOf} from '../media/staging'
 import {forgetShared, shared, subscribeToShared} from './shared'
 import './shareTarget.css'
 
 /** public/sw.js opens it. */
 const SCREEN = 'share'
-const ROOM_LIST = '#/'
 
 const useShared = () => useSyncExternalStore(subscribeToShared, shared)
 const forget = () => void forgetShared().catch(error => console.warn('What was shared is still on this device', error))
@@ -24,19 +23,21 @@ const SendTo = () => {
   if (!waiting) return <p className="quiet pad">There’s nothing here to send. If you just shared something, try once more.</p>
   const {text, files} = waiting
   const pick = (roomId: string) => {
-    if (files.length) stagingOf(chat).add(roomId, files, text)
-    else composers.restore(roomId, {body: text}, null)
     setDone(true)
-    forget()
+    if (files.length) void stagingOf(chat).add(roomId, files, text).then(forget) // or it could be on neither side if achat closes
+    else {
+      composers.restore(roomId, {body: text}, null)
+      forget()
+    }
     // The list comes first in the history. What's before this screen is an earlier page, and going back
-    // to that would lose what was just put into the wrong conversation.
-    history.replaceState(null, '', ROOM_LIST)
+    // to that would start achat once more.
+    history.replaceState(null, '', roomListHref)
     location.hash = roomHref(roomId)
   }
   const discard = () => {
     setDone(true)
     forget()
-    location.replace(ROOM_LIST)
+    location.replace(roomListHref)
   }
   return (
     <div>

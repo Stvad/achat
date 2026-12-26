@@ -15,7 +15,7 @@ import {installApp, registerApp} from './github-app.mjs'
 import {freePort, startHomeserver} from './homeserver.mjs'
 import {startWorker, until} from './local-worker.mjs'
 
-const LIMIT_S = process.env.CI ? 240 : 60
+const LIMIT_S = 240
 const PASSWORD = 'test-password'
 const SECRET = 'webhook-secret'
 const ago = minutes => new Date(Date.now() - minutes * 60_000).toISOString()
@@ -50,12 +50,16 @@ const startGitHub = async () => {
     }
     if (request.headers.authorization !== 'Bearer installation-token') github.odd.push(`${path} without the token`)
     if (path.startsWith('compare/merge-commit...')) return [200, {status: 'ahead'}]
-    if (path === 'commits/prepared') return [200, {parents: [{sha: 'main'}, {sha: github.pull.head.sha}]}]
+    if (path.startsWith('pulls?')) return [200, []]
+    if (path === 'commits/main') return [200, {sha: 'main-commit'}]
+    if (path === 'git/refs') return [201, {}]
+    if (path.startsWith('git/refs/heads/claude-preview/')) return [204]
+    if (path === 'merges') return [201, {sha: 'preview', parents: [{sha: 'main-commit'}, {sha: JSON.parse(body).head}]}]
     if (path.startsWith('actions/workflows/deploy.yml/runs?')) return [200, {workflow_runs: [{status: 'completed', conclusion: 'success'}]}]
     if (path === `pulls/${github.number}`) return [200, {...github.pull, number: github.number}]
     if (path.startsWith('actions/workflows/check.yml/runs?')) return [200, {workflow_runs: [{status: github.checks, conclusion: 'success', created_at: ago(1), head_repository: {full_name: 'Stvad/achat'}, pull_requests: [{number: github.number, base: {ref: 'main'}}]}]}]
     if (path.startsWith(`issues/${github.number}/events?`)) return [200, []]
-    if (path === 'compare/main...prepared') return [200, {files: [{filename: github.touches, status: 'modified', additions: 3, deletions: 1, patch: '+ weekday'}], behind_by: 0}]
+    if (path === 'compare/main-commit...preview') return [200, {files: [{filename: github.touches, status: 'modified', additions: 3, deletions: 1, patch: '+ weekday'}], behind_by: 0}]
     if (path.startsWith('contents/?ref=')) return [200, [{name: 'after.png', type: 'file', size: PNG.length}]]
     if (path.startsWith('contents/after.png?ref=')) return [200, PNG]
     if (path === `pulls/${github.number}/merge` && request.method === 'PUT') {
@@ -71,7 +75,7 @@ const startGitHub = async () => {
 
 const run = async () => {
   const fires = []
-  const [homeserver, github, port, vapid] = await Promise.all([startHomeserver("ip_range_whitelist: ['127.0.0.1', '::1']"), startGitHub(), freePort(), createVapidKey()])
+  const [homeserver, github, port, vapid] = await Promise.all([startHomeserver({ip_range_whitelist: ['127.0.0.1', '::1']}), startGitHub(), freePort(), createVapidKey()])
   cleanups.push(homeserver.stop)
   const task = await serve((request, body) => {
     fires.push({authorization: request.headers.authorization, version: request.headers['anthropic-version'], brief: JSON.parse(JSON.parse(body).text)})
@@ -150,14 +154,18 @@ const run = async () => {
   const inThread = {'m.relates_to': {rel_type: 'm.thread', event_id: asked, is_falling_back: true, 'm.in_reply_to': {event_id: asked}}}
   await inSession([], {hook_event_name: 'UserPromptSubmit', prompt: `<routine-fire-payload>\n${JSON.stringify(brief, null, 2)}\n</routine-fire-payload>`})
   await inSession(['step', 'Reading how dates are shown'])
-  const {event_id: first} = await hears('https://claude.ai/code/session_1', asked)
-  await until('the step to show', async () => (await lookUp(first)).unsigned['m.relations']?.['m.replace']?.content['m.new_content'].body.endsWith('▸ Reading how dates are shown'))
+  const {event_id: quiet} = await hears('The session says: Reading how dates are shown', asked)
   const addition = await write(owner, 'in bold, please', inThread)
   await until('the session to get it', async () => (await inSession([], {hook_event_name: 'PostToolUse'})).includes('in bold, please'))
   await until('a 👀 on it', async () => (await matrix(owner, 'GET', `${inRoom}/messages?dir=b&limit=100`)).chunk
     .some(({sender, type, content}) => sender === claude && type === 'm.reaction' && content['m.relates_to'].event_id === addition && content['m.relates_to'].key === '👀'))
   const waiting = inSession([], {hook_event_name: 'Stop', last_assistant_message: 'Short or long names?', background_tasks: []})
-  await hears('Short or long names?', asked)
+  const {event_id: question} = await hears('Short or long names?', asked)
+  const notified = await until('the question to notify who asked', async () => {
+    const events = (await matrix(owner, 'GET', 'notifications?limit=100')).notifications.map(({event}) => event.event_id)
+    return events.includes(question) && events
+  })
+  assert.ok(!notified.includes(quiet), 'a step must notify nobody')
   await write(owner, 'short', inThread)
   assert.match(await waiting, /"decision":"block".*short/)
   assert.equal(fires.length, 1)
@@ -171,12 +179,17 @@ const run = async () => {
     assert.equal(response.status, 202)
   }
   github.pull = {
-    number: 7, user: {login: 'Stvad'}, created_at: ago(2), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: true, merge_commit_sha: 'prepared',
+    number: 7, user: {login: 'Stvad'}, created_at: ago(2), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: true, merge_commit_sha: 'from an older main',
     body: '## What changed\nDates show the weekday.\n\n## Not tested\nA real iPhone.\n',
     head: {ref: `claude/ask-${brief.request_id}`, sha: 'aaa', repo: {full_name: 'Stvad/achat'}}, base: {ref: 'main'},
   }
   await webhook('pull_request', {pull_request: {number: 7}})
   await hears('when its checks are done', asked)
+  github.pull.mergeable = false
+  await webhook('pull_request', {pull_request: {number: 7}})
+  await until('the session to hear of the conflict', async () => /from\\?":\\?"achat[^]*newest origin\/main/.test(await inSession([], {hook_event_name: 'PostToolUse'})))
+  github.pull.mergeable = true
+  step('a conflict goes to the session, marked as not from a person')
   github.checks = 'completed'
   await webhook('workflow_run', {workflow_run: {pull_requests: [{number: 7}]}})
   const result = await hears('Dates show the weekday.', asked)
@@ -204,13 +217,31 @@ const run = async () => {
   const plain = await write(owner, '@Claude in bold')
   await until('the second session', () => fires.length === 2)
   github.touches = 'src/features/text/dates.ts'
-  Object.assign(github.pull, {state: 'open', merged_at: null, merge_commit_sha: 'prepared', created_at: ago(2), head: {...github.pull.head, ref: `claude/ask-${fires[1].brief.request_id}`, sha: 'bbb'}})
+  Object.assign(github.pull, {state: 'open', merged_at: null, merge_commit_sha: 'from an older main', created_at: ago(2), head: {...github.pull.head, ref: `claude/ask-${fires[1].brief.request_id}`, sha: 'bbb'}})
   github.number = 8
   await webhook('pull_request', {pull_request: {number: 8}})
   await hears('It merges by itself', plain)
   await hears('Merged.', plain)
   assert.equal(github.merges[1].sha, 'bbb')
   step('a plain request of the owner’s merges without a ✅')
+
+  // One that nobody asked for here, with a change after the result.
+  github.number = 9
+  Object.assign(github.pull, {state: 'open', merged_at: null, merge_commit_sha: 'from an older main', created_at: ago(2), title: 'Send a place', head: {...github.pull.head, ref: 'claude/share-location', sha: 'ccc'}})
+  await webhook('pull_request', {pull_request: {number: 9}})
+  const posted = async () => (await said()).filter(({content}) => content.body.includes('it didn’t start with a request here'))
+  const [outdated] = await until('the pull request to be posted', async () => (await posted()).length === 1 && await posted())
+  assert.equal(outdated.content['m.relates_to'], undefined)
+  Object.assign(github.pull.head, {sha: 'ddd'})
+  await webhook('pull_request', {pull_request: {number: 9}})
+  const latest = await until('the new result', async () => (await posted()).find(({event_id: id}) => id !== outdated.event_id))
+  await until('the old one to say so', async () => (await lookUp(outdated.event_id)).unsigned['m.relations']?.['m.replace']?.content['m.new_content'].body.includes('newer result'))
+  const tick = id => send(owner, {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key: '✅'}}, 'm.reaction')
+  await tick(outdated.event_id)
+  await tick(latest.event_id)
+  await hears('Merged.', latest.event_id)
+  assert.deepEqual(github.merges.slice(2), [{sha: 'ddd', merge_method: 'squash', commit_title: 'Send a place (#9)', commit_message: 'Approved in the group chat.'}])
+  step('a pull request that nobody asked for here is posted in the room, and merges on a ✅ on its latest result only')
 
   assert.deepEqual(github.odd, [])
 }

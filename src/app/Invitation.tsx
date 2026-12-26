@@ -2,7 +2,7 @@ import {useEffect, useState} from 'react'
 import type {Invitation as Details, RoomSummary} from '@/chat/api'
 import {useChat} from './context'
 import {RoomPicture} from './Picture'
-import {roomHref} from './route'
+import {roomHref, roomListHref} from './route'
 import './Invitation.css'
 
 /** What's shown in place of the conversation until an invitation is answered. */
@@ -23,7 +23,7 @@ export const Invitation = ({room}: {room: RoomSummary}) => {
       if (choice === 'join') await chat.joining.join({address: room.id, via: []})
       else {
         await chat.joining.leave(room.id)
-        if (location.hash.startsWith(roomHref(room.id))) location.hash = '#/'
+        if (location.hash.startsWith(roomHref(room.id))) location.hash = roomListHref
       }
     } catch (e) {
       setError((e as Error).message)

@@ -2,6 +2,7 @@
 import type {Builder} from './builder'
 import type {GitHub} from './github'
 import {fields, type Fields, type Matrix, type MatrixEvent} from './matrix'
+import type {Proposals} from './proposals'
 import type {Run, Runs} from './runs'
 import type {Role, Settings} from './settings'
 
@@ -13,6 +14,7 @@ export interface Desk {
   /** The commit that this Worker, and the app beside it, were built from. Null if it can't tell. */
   liveVersion(): Promise<string | null>
   runs: Runs
+  proposals: Proposals
   now: number
 }
 
@@ -36,6 +38,11 @@ export const threadOf = ({id, content}: MatrixEvent): string => {
 export const say = ({matrix}: Desk, thread: string, txn: string, body: string, notify: string[] = [], more: Fields = {}): Promise<string> =>
   // Not m.notice, the usual type for programs: it doesn't notify anyone.
   matrix.send(`claude-${txn}`, {msgtype: 'm.text', body, 'm.mentions': notify.length ? {user_ids: notify} : {}, ...inThread(thread), ...more})
+
+/** Says something in passing, in a notice, which notifies nobody. That's never worth failing anything else for. */
+export const mention = async (desk: Desk, run: Run, occasion: string, body: string): Promise<void> => {
+  await say(desk, run.thread_id, `${run.id}-${occasion}`, body, [], {msgtype: 'm.notice'}).catch(error => console.error('Couldn’t say something in passing', error))
+}
 
 /** Changes what one of Claude's messages says. Its reactions and place stay, and nobody is notified. */
 export const showInstead = ({matrix}: Desk, id: string, txn: string, body: string): Promise<string> =>

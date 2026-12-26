@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react'
 import {useChat, useChatData, useDraft} from '@/app/context'
-import {messageExtrasFacet, roomStatusFacet, sidePanelItemsFacet} from '@/app/extensionPoints'
+import {messageExtrasFacet, roomStatusFacet, settingsFacet} from '@/app/extensionPoints'
+import {SettingsSection} from '@/app/SettingsSection'
 import type {Message, Sharing} from '@/chat/api'
 import {useNames} from '../names'
 import './reading.css'
@@ -66,17 +67,16 @@ const Share = ({what, label, on, off}: {what: keyof Sharing; label: string; on: 
 }
 
 const WhatOthersSee = () => (
-  <details className="sharing">
-    <summary>What others see</summary>
+  <SettingsSection title="What others see">
     <Share what="reading" label="How far you’ve read." on="People in a room see which messages you’ve seen, and roughly when."
       off="Only you know. Your other devices still do, and so does your server." />
     <Share what="typing" label="That you’re typing." on="People in a room see it while you write, not what you write." off="Nobody is told." />
     <p className="quiet">Only for this device. Your others have their own switches.</p>
-  </details>
+  </SettingsSection>
 )
 
 export const readingFeature = [
   messageExtrasFacet.of({id: 'seen-by', place: 'below', Component: SeenBy}),
   roomStatusFacet.of({id: 'typing', Component: Typing}),
-  sidePanelItemsFacet.of({id: 'what-others-see', Component: WhatOthersSee}),
+  settingsFacet.of({id: 'what-others-see', Component: WhatOthersSee}),
 ]

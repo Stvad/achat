@@ -10,20 +10,25 @@ GitHub lets only two in: the lead's key on the owner's Mac, and an app whose key
 - **Later, the owner's request can merge by itself** once its checks pass: `pnpm claude:setup --people` turns that on. It still waits if it changes the engine, sign-in or recovery, trust warnings, the service worker, the Worker, security settings, outside packages, documents that Claude or people work by, or the tools that check and build. Also if a test that was there lost lines, if a line anywhere is about trust, keys, stored data or other addresses, and for any part there's no rule for (`worker/claude/touched.ts`).
 - **It also waits** if the request brings in somebody else's words, such as "@Claude do that" under a friend's message, or a link or a mention, which can say more than apps show. So does everything else for a day after, because every session can write to every branch. Otherwise a text nobody checked could steer a change nobody looked at. A second pull request for one request waits too.
 - **A friend's request always waits** for an admin.
+- **So does a pull request that didn't start in the chat**, whatever the setting above says. The owner chose on 2026-12-26 to approve those in the chat too: their cloud sessions act with the owner's GitHub account, so GitHub's own Merge button has to stay locked.
 - **A ✅ can't merge** a change to the checks themselves or to Wrangler's settings. The first can make them pass, the second can name a program to run beside the key. Nor a hidden file, or one in a place that `worker/claude/touched.ts` doesn't know, because programs obey files that they find. So somebody has to read it and merge it from the Mac.
 
-What a change does is read from the merge that GitHub has prepared, not from comparing branches: a branch can have a history that makes a comparison leave something out. And it's merged as one commit, so that no session's own history becomes part of `main`.
+What a change does is read from a merge into today's `main`, not from comparing branches: a branch can have a history that makes a comparison leave something out. Our app makes that merge on a branch of its own, `claude-preview/…`, and removes it at once. GitHub prepares one too, but goes on showing an old one after `main` has moved. And it's merged as one commit, so that no session's own history becomes part of `main`.
+
+A message that can be approved is never made out of one that can't, by editing it. There may be a ✅ on it already, from somebody who saw something else, and anyone in the room can have Claude look at an old ✅ again. So a new result is a new message, and only outdated ones are edited.
 
 ## How `main` goes live
 
 `.github/workflows/deploy.yml`, on GitHub's machines:
 
-1. `check` runs all checks again, because two changes that pass alone can fail together.
-2. `build` makes the release, on another machine, because a test can change anything where it runs.
-3. `upload` has the Cloudflare key and runs nothing that comes with a change: it installs Wrangler without letting packages run anything, and gives it a folder with only what it uploads, because a `.env` beside it could redirect the key. It applies new database migrations, uploads, and looks whether the new version and the speech model are there.
+1. `check` runs all checks again, because two changes that pass alone can fail together. It's the same workflow as for a pull request (`check.yml`), but never that one's result: a pull request brings its own version of the workflow, so its result can be the change's own word.
+2. `build` makes the release at the same time, on another machine, because a test can change anything where it runs.
+3. `upload` waits for both. It has the Cloudflare key and runs nothing that comes with a change: it installs Wrangler without letting packages run anything, and gives it a folder with only what it uploads, because a `.env` beside it could redirect the key. It applies new database migrations, uploads, and looks whether the new version and the speech model are there.
 
 - **The key** belongs to an environment that GitHub opens only for `main`. A pull request, a stranger's included, runs without any key, and so does a workflow on another branch.
-- **Never backwards.** A session may start workflows, and repeating an old run would bring an old version back. So a repeated run does nothing, and neither does one whose commit is no longer the newest.
+- **Never backwards.** A session may start workflows, and repeating an old run would bring an old version back. So a repeated run does nothing, and a run uploads only if its commit is the newest or contains the one that's live. Being the newest isn't asked of all: while merges come one after another, no run would be it by the time it's done.
+- **One at a time.** A run that checks isn't cancelled for a newer one, which waits. Of several that wait, GitHub keeps the newest.
+- **To stop a bad merge, cancel its deploy, then merge the revert.** The revert alone waits until the bad one has been checked, and that one goes live in between.
 - **By hand is the same three steps**: `pnpm check`, `pnpm release` and `scripts/upload.mjs`. A test fails if one way gets a step the other lacks. It refuses when `main` has something that would be taken away.
 - **A migration must not break the version before it**, because it's applied first, and that version runs for another moment.
 

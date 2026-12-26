@@ -1,9 +1,9 @@
 import {useCallback, useEffect, useState} from 'react'
 import {ActionSheet, type SheetAction} from '@/app/ActionSheet'
-import {useChat, useChatData, useFacet} from '@/app/context'
+import {useChat, useChatData, useFacet, useKept} from '@/app/context'
 import {panelsFacet, roomMenuFacet} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
-import {panelHref, roomHref} from '@/app/route'
+import {panelHref, roomHref, roomListHref} from '@/app/route'
 import type {ChatApi, NotifyMode, Person, RoomPerson, RoomSummary} from '@/chat/api'
 import {PersonRow, PersonSearch} from './PersonSearch'
 import {useAttempt} from './useAttempt'
@@ -15,7 +15,7 @@ type Allowed = Awaited<ReturnType<ChatApi['roomSettings']['allowed']>>
 const leave = async (room: RoomSummary, {chat}: {chat: ChatApi}) => {
   if (!confirm(`Leave “${room.name}”? You’ll need a new invitation to come back, and may not be able to read its history again.`)) return
   await chat.joining.leave(room.id)
-  if (location.hash.startsWith(roomHref(room.id))) location.hash = '#/'
+  if (location.hash.startsWith(roomHref(room.id))) location.hash = roomListHref
 }
 
 const NOTIFY: {mode: NotifyMode; label: string}[] = [{mode: 'all', label: 'All'}, {mode: 'mentions', label: 'Mentions'}, {mode: 'none', label: 'None'}]
@@ -42,10 +42,16 @@ const Notifications = ({room}: {room: RoomSummary}) => {
   )
 }
 
-const Edit = ({room, onDone}: {room: RoomSummary; onDone: () => void}) => {
+/** Only what was changed. Someone else may change the rest before this is saved. */
+interface Details {
+  name?: string
+  topic?: string
+}
+const isChanged = ({name, topic}: Details) => typeof name === 'string' || typeof topic === 'string'
+
+const Edit = ({room, details, onChange, onDone}: {room: RoomSummary; details: Details; onChange: (details: Details) => void; onDone: () => void}) => {
   const chat = useChat()
-  const [name, setName] = useState(room.name)
-  const [topic, setTopic] = useState(room.topic)
+  const {name = room.name, topic = room.topic} = details
   const [picture, setPicture] = useState<File | null | 'remove'>(null)
   const {busy, error, attempt} = useAttempt()
   const save = () => attempt(async () => {
@@ -59,8 +65,8 @@ const Edit = ({room, onDone}: {room: RoomSummary; onDone: () => void}) => {
       event.preventDefault()
       void save()
     }}>
-      <label>Name<input value={name} onChange={e => setName(e.target.value)} /></label>
-      <label>Topic<textarea rows={2} value={topic} onChange={e => setTopic(e.target.value)} /></label>
+      <label>Name<input value={name} onChange={e => onChange({...details, name: e.target.value})} /></label>
+      <label>Topic<textarea rows={2} value={topic} onChange={e => onChange({...details, topic: e.target.value})} /></label>
       <label>Picture<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => setPicture(e.target.files?.[0] ?? null)} /></label>
       {room.picture && <label className="switch"><input type="checkbox" checked={picture === 'remove'} onChange={e => setPicture(e.target.checked ? 'remove' : null)} />Remove the picture</label>}
       <p className="quiet">The name, topic and picture aren’t encrypted, even when the messages are.</p>
@@ -113,7 +119,8 @@ const About = ({roomId}: {roomId: string}) => {
   const panels = useFacet(panelsFacet)
   const [loaded, setLoaded] = useState<{people: readonly RoomPerson[]; allowed: Allowed} | null>(null)
   const [error, setError] = useState('')
-  const [editing, setEditing] = useState(false)
+  /** Null while the form is closed. */
+  const [details, setDetails] = useKept<Details>('room-details', roomId, isChanged)
   const refresh = useCallback(async () => {
     const [people, allowed] = await Promise.all([chat.people.inRoom(roomId), chat.roomSettings.allowed(roomId)])
     setLoaded({people, allowed})
@@ -126,7 +133,7 @@ const About = ({roomId}: {roomId: string}) => {
   if (!room) return null
   return (
     <div className="room-details">
-      {editing ? <Edit room={room} onDone={() => setEditing(false)} /> : (
+      {details ? <Edit room={room} details={details} onChange={setDetails} onDone={() => setDetails(null)} /> : (
         <div className="about">
           <RoomPicture room={room} size="large" />
           <h3>{room.name}</h3>
@@ -134,7 +141,7 @@ const About = ({roomId}: {roomId: string}) => {
           {room.encrypted !== null && <p className="quiet">{room.encrypted ? 'Messages are end-to-end encrypted.' : 'Not encrypted: the servers can read what’s written here.'}</p>}
           <div className="choices">
             {panels.filter(({fromAbout}) => fromAbout).map(({id, title}) => <a key={id} className="chip" href={panelHref(roomId, id)}>{title}</a>)}
-            {loaded?.allowed.change && <button className="chip" onClick={() => setEditing(true)}>Edit</button>}
+            {loaded?.allowed.change && <button className="chip" onClick={() => setDetails({})}>Edit</button>}
           </div>
         </div>
       )}

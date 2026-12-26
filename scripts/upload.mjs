@@ -7,11 +7,11 @@ import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, r
 import {tmpdir} from 'node:os'
 import {dirname, join, resolve} from 'node:path'
 
-const APP = 'https://achat.vlad-ccc.workers.dev'
+export const APP = 'https://achat.vlad-ccc.workers.dev'
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
-const get = async url => {
-  const response = await fetch(url, {signal: AbortSignal.timeout(120_000)})
+const get = async (url, minutes = 2) => {
+  const response = await fetch(url, {signal: AbortSignal.timeout(minutes * 60_000)})
   if (!response.ok) throw new Error(`${url} answered ${response.status}`)
   return Buffer.from(await response.arrayBuffer())
 }
@@ -22,15 +22,29 @@ export const obtain = async ({path, sha256: hash}, urls) => {
   if (!/^\w[\w.-]*(\/\w[\w.-]*)*$/.test(path)) throw new Error(`Not a path: ${path}`)
   const file = join('.local', path)
   if (existsSync(file) && sha256(readFileSync(file)) === hash) return file
+  const problems = []
   for (const url of urls) {
-    const bytes = await get(url).catch(() => null)
-    if (!bytes || sha256(bytes) !== hash) continue
+    const bytes = await get(url, 10).catch(error => void problems.push(`${url}: ${error.message}`)) // a slow line is shared by several
+    if (!bytes) continue
+    if (sha256(bytes) !== hash) {
+      problems.push(`${url} has something else`)
+      continue
+    }
     mkdirSync(dirname(file), {recursive: true})
     writeFileSync(`${file}.part`, bytes)
     renameSync(`${file}.part`, file)
     return file
   }
-  throw new Error(`Nobody has the right ${path}: ${urls.join(', ')}`)
+  throw new Error(`Nobody has the right ${path}. ${problems.join('. ')}`)
+}
+
+const AT_ONCE = 8
+/** `obtain` for many files. `use` gets each with where it is. */
+export const obtainAll = async (files, urlsOf, use = () => {}) => {
+  const waiting = files.values() // which all of them take from
+  await Promise.all(Array.from({length: AT_ONCE}, async () => {
+    for (const file of waiting) use(file, await obtain(file, urlsOf(file)))
+  }))
 }
 
 /** What's missing from the live app, or null. An unknown address gets the app's page, not an error. */
@@ -66,7 +80,7 @@ export const upload = async (wrangler = 'node_modules/.bin/wrangler', app = APP)
   checkSettings()
   const downloads = JSON.parse(readFileSync('out/downloads.json', 'utf8'))
   // The live app usually has them already, from the last deploy.
-  for (const download of downloads) cpSync(await obtain(download, [`${app}/${download.path}`, download.url]), join('dist', download.path))
+  await obtainAll(downloads, ({path, url}) => [`${app}/${path}`, url], ({path}, file) => cpSync(file, join('dist', path)))
   const folder = setApart()
   const run = (...args) => execFileSync(resolve(wrangler), [...args, '--config', 'wrangler.jsonc'],
     {cwd: folder, stdio: 'inherit', env: {...process.env, CI: '1'}}) // or it asks, and goes on after a no as if it had been a yes

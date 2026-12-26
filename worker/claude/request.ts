@@ -25,12 +25,11 @@ export const textOf = (content: Fields): string => {
 
 const isAnswer = (content: Fields) => 'm.in_reply_to' in fields(content['m.relates_to'])
 
-/** The addresses that clients give a mention of someone. */
-const mentionAddresses = (userId: string) => [userId, encodeURIComponent(userId)].map(id => `https://matrix.to/#/${id}`)
+const addressesOf = (userId: string) => [userId, encodeURIComponent(userId)].map(id => `https://matrix.to/#/${id}`)
 
 const linksTo = (html: unknown, userId: string) => {
   const own = typeof html === 'string' ? html.replace(/<mx-reply>[^]*?(<\/mx-reply>|$)/gi, '') : '' // a copied message may mention Claude
-  return mentionAddresses(userId).some(address => own.includes(`${address}"`))
+  return addressesOf(userId).some(address => own.includes(`${address}"`))
 }
 
 /** Whether the message is addressed to Claude by hand. `m.mentions` alone isn't enough: clients also put
@@ -50,10 +49,10 @@ const BLOCK = new Set('p br hr pre ul ol li blockquote h1 h2 h3 h4 h5 h6'.split(
 /** Not `data-mx-spoiler`, colours and the like, which hide things. */
 const ATTRIBUTES: Record<string, string> = {code: 'class', ol: 'start'}
 
-/** A mention of Claude under its own name. It says the same whether an app shows these words or the
- *  name it knows. Under any other words it doesn't. */
+/** Whether a link is what apps insert when somebody picks Claude from a list. With other words in it, some
+ *  apps show those and some show Claude's name. */
 const isOwnMention = (address: string, words: string, claude: string) =>
-  mentionAddresses(claude).includes(address) && ['claude', '@claude', claude.toLowerCase()].includes(words.toLowerCase())
+  addressesOf(claude).includes(address) && ['claude', claude.toLowerCase().slice(1)].includes(words.trim().replace(/^@/, '').toLowerCase())
 
 /** One word, whatever is in it, so that it can't pass for the text after it. */
 const readAddress = (address: string) => decode(address).replace(/[\s<>]/g, encodeURIComponent)
@@ -69,7 +68,7 @@ export const hasLink = ({formatted_body: html}: Fields, claude: string): boolean
 const display = (html: string, claude: string): string | null => {
   let isKnown = true
   const text = html.replace(LINK_OR_TAG, (_, address = '', words = '', end?: string, name?: string, attributes = '') => {
-    if (name === undefined) return isOwnMention(address, words, claude) ? words : `[${words.replace(/<[^<>]*>/g, '')}](${readAddress(address)})`
+    if (name === undefined) return isOwnMention(address, words, claude) ? '@Claude' : `[${words.replace(/<[^<>]*>/g, '')}](${readAddress(address)})`
     const tag = name.toLowerCase()
     isKnown &&= (INLINE.has(tag) || BLOCK.has(tag)) && [...attributes.matchAll(/([a-z-]+)=/gi)].every(([, attribute]) => attribute.toLowerCase() === ATTRIBUTES[tag])
     if (tag === 'blockquote') return end ? '”\n' : '\n“'
@@ -123,9 +122,12 @@ export const parseRequest = ({id, type, content}: MatrixEvent, claude: string): 
   }
 }
 
-/** The message that a ✅ was put on. */
+// Pickers offer several, and nobody means to say something else with another one. Not 👍: that's also "seen".
+const CHECK_MARK = /^[✅✔☑][\uFE0E\uFE0F]?$/u
+
+/** The message that a ✅ was put on, or another check mark. */
 export const parseApproval = ({type, content}: MatrixEvent): string | null => {
   const {rel_type: relation, event_id: related, key} = fields(content['m.relates_to'])
-  const isCheckMark = typeof key === 'string' && key.replace('\uFE0F', '') === '✅'
+  const isCheckMark = typeof key === 'string' && CHECK_MARK.test(key)
   return type === 'm.reaction' && relation === 'm.annotation' && isCheckMark && typeof related === 'string' ? related : null
 }

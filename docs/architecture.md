@@ -10,15 +10,16 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `extensionPoints`, `gestures`, `route`, `Picture`, `RoomPicker`, `Sheet` and `ActionSheet` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `extensionPoints`, `gestures`, `route`, `Picture`, `RoomPicker`, `SettingsSection`, `Sheet` and `ActionSheet` in `src/app` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
 ## The Worker
 
-`worker/` runs on Cloudflare beside the static files and handles only `/push/*`, `/_matrix/push/*` and `/claude/*`; everything else is served as a file, with the headers in `public/_headers`. It holds the push gateway, the notification delivery test (`docs/roadmap.md`), and Claude's part in the group chat.
+`worker/` runs on Cloudflare beside the static files and handles only `/push/*`, `/_matrix/push/*` and `/claude/*`; everything else is served as a file, with the headers in `public/_headers`. It holds the push gateway, the times of reminders, the notification delivery test (`docs/notification-test.md`), and Claude's part in the group chat.
 
 - `worker/webpush.ts` encrypts and signs pushes. It knows nothing about the test, and will carry real notifications.
+- `worker/reminders.ts` wakes devices when a reminder is due ([decision 11](decisions/0011-reminders.md)).
 - `worker/deliveryTest.ts` is the test, with its tables in `worker/migrations`. A random id made by the app stands for a device. Beside it are the name its owner typed, the browser's push address, and when pushes were sent and arrived.
 - `public/sw.js` shows notifications and reports arrivals. `src/features/pushTestDevice.ts` subscribes this device and checks at each start that it still is.
 - `worker/claude/` takes requests from the group chat, has them worked on, and merges them ([asking-claude.md](asking-claude.md)).
@@ -52,6 +53,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `messageActionsFacet` | An entry in the menu a message opens on a long press or right-click. With a `swipeIcon`, swiping the message does it too |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
 | `composerActionsFacet` | A control beside the text box |
+| `composerModesFacet` | How the text box sends in a mode such as replying |
 | `composerSuggestersFacet` | What to offer while writing, such as names after an @ |
 | `roomStatusFacet` | A line above the text box, such as who is typing |
 | `roomActionsFacet` | A control in the room's header |
@@ -62,10 +64,15 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `roomMenuFacet` | An entry in the menu a room opens on a long press or right-click |
 | `searchSectionsFacet` | More results under the rooms that match a search |
 | `roomListButtonsFacet` | A button floating over the room list |
-| `noticesFacet` | A question or warning above the room list |
-| `sidePanelItemsFacet` | A setting below the room list |
+| `noticesFacet` | A question or warning above the room list. For what someone should know without opening Settings, until they answer it |
+| `settingsFacet` | A section of the Settings screen. The shell adds the account, signing out and the source code after them |
+| `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
 
-An action can put the text box in a mode (`ComposerMode`), such as editing: it brings its own text and its own way to send, and the person's draft comes back afterwards.
+An action can put the text box in a mode (`ComposerMode`), such as editing: it can bring its own text, `composerModesFacet` says how it's sent, and the person's draft comes back afterwards.
+
+## What isn't sent yet
+
+`chat.drafts` keeps it on the device ([decision 12](decisions/0012-keeping-what-isnt-sent.md) says what and why), and `useKept` does that for a form. Text is in `localStorage`, files and recordings in the database `achat-drafts`, both by account. Only the tab that signed in or started last may write there.
 
 ## Reading a conversation
 
@@ -89,6 +96,16 @@ The engine reads each room's whole history in the background, for its search ind
 
 A browser gives an app one subscription, so everything that sends notifications shares it through `src/features/pushSubscription.ts`. When the push service reports a subscription dead, the gateway tells the homeserver to forget it, and the app notices at its next start and gets a new one.
 
+### Reminders
+
+A reminder is an entry in an encrypted list in the account's data (`src/chat/reminders.ts`). A device with notifications on also asks our Worker to wake it (`src/features/reminderPush.ts`, `worker/reminders.ts`). [Decision 11](decisions/0011-reminders.md) has the reasons.
+
+| | Learns |
+|---|---|
+| Homeserver | That there is such a list, about how long it is, and when it changes |
+| Our Worker | The push address of each device with notifications on, which of them belong to one person, and when reminders are due. It stores the times until they're sent or removed, and the addresses until notifications are turned off, the device signs out, or the subscription dies |
+| Google, Apple or Mozilla | The same as for a message |
+
 ## Sharing into achat
 
 On Android, an installed achat is in the share sheet of other apps (`share_target` in `public/manifest.webmanifest`). It takes text, links and any files. Apple doesn't let web apps do this.
@@ -99,7 +116,7 @@ On Android, an installed achat is in the share sheet of other apps (`share_targe
 
 Picking doesn't send, for two reasons: the wrong conversation is one slip away, and any website can post to `/share`.
 
-A share opens achat anew, so a message that was half written is lost, as after any reload. Only the newest share waits.
+A share opens achat anew. What was half written is still there afterwards ([decision 12](decisions/0012-keeping-what-isnt-sent.md)). Only the newest share waits.
 
 ## Searching messages
 
@@ -122,23 +139,23 @@ The engine keeps an index of message text on the device, because no server can s
 - **Files** are never shown with a sender-chosen type that can run script (`safeMimeType`).
 - **The recovery key** is held in memory only while an unlock runs.
 - **One tab at a time** (`src/engine/soleTab.ts`). Refresh tokens work once, so two running clients would sign the device out, and both would write to one encryption store. A tab asks the one that has the engine to hand over, and takes its place unasked only if it's silent for 7 seconds, or still hasn't handed over after 30. A frozen tab is silent, and so is one with an open `confirm`, whose worker goes on. So the workers have a lock of their own: a new engine ends the one before, whatever its page is doing.
-- **The push Worker** sends only to the push services of Google, Apple and Mozilla (`parseTarget`), so it can't be used to make requests elsewhere. The delivery test takes changes only from achat's own pages. Anyone may call the Matrix gateway, as the protocol requires, but without a device's subscription that does nothing.
+- **The push Worker** sends only to the push services of Google, Apple and Mozilla (`parseTarget`), so it can't be used to make requests elsewhere. Another site can't make changes to the delivery test or reminders through someone's browser. Anyone may call the Matrix gateway, as the protocol requires, but without a device's subscription that does nothing.
 - **Trust labels** sit in the shell's message row, outside the replaceable renderer, so a customization can't hide that a message wasn't encrypted or its sender can't be confirmed. Messages whose keys came from the server backup get only a small shield that explains itself when tapped, because that's true of all history on a new device. It matters because a dishonest homeserver could add keys to the backup and forge old messages.
 - **Erasing goes on until it's done** (`src/engine/device.ts`). A database can't be deleted while something has it open, such as an engine that is slow to end. achat then reloads itself and erases the rest before it starts an engine. A note in `localStorage` says so, from the moment someone signs out until all of it is gone. Only the tab that has the engine writes one, and each is different. A tab erases only while its own note is there, because one that was frozen meanwhile could otherwise erase a new login, or take away the note of a later erasing.
-- **A forced sign-out erases nothing by itself.** The device may hold the only copy of some keys, so the person chooses. Signing in again as the same person keeps them. The engine does throw away the login itself, so even a server's mistake means signing in again. The cost: signing a lost phone out remotely doesn't wipe it.
+- **A forced sign-out erases nothing by itself.** The device may hold the only copy of some keys, so the person chooses. Signing in again as the same person keeps them. The engine does throw away the login itself, so even a server's mistake means signing in again. The cost: signing a lost phone out remotely doesn't wipe it, and reminders go on ringing there.
 
 - **Locations** are links to Google Maps, never pictures of a map, so Google learns of one only when someone opens it ([decision 10](decisions/0010-locations.md)). Only achat's own page may ask the browser where the device is (`Permissions-Policy`), and it does so only while the sheet for sending a location is open.
 - **Formatted text** arrives as HTML that the sender wrote. `src/features/text/Formatted.tsx` reads it as data and rebuilds it from a list of known elements. A link whose words name another address says where it goes.
 - **A name that two people in a room share** is shown with the Matrix id, because anyone can take any name.
 
-The session token, the encryption keys, decrypted messages and recently opened files sit in browser storage unencrypted, as in other web clients. Whoever has the unlocked device has the messages.
+The session token, the encryption keys, decrypted messages, recently opened files and what isn't sent yet sit in browser storage unencrypted, as in other web clients. Whoever has the unlocked device has the messages.
 
 ## What the engine does unasked
 
 It does more than matrix-js-sdk did. What a person or server might notice:
 
 - Inviting someone to an encrypted room sends them the keys to its earlier messages, if the room lets newcomers read those, which is the default. The app asks first.
-- The server and the people in a room learn what you've read and when you're typing. Both are on by default, as in other messengers, and each has a switch under "What others see". The choices are kept on the device, so another device has its own. With reading turned off, the server still learns it, for your other devices.
+- The server and the people in a room learn what you've read and when you're typing. Both are on by default, as in other messengers, and each has a switch in Settings, under "What others see". The choices are kept on the device, so another device has its own. With reading turned off, the server still learns it, for your other devices.
 - Reactions, and which message one answers, are not encrypted. The server can read them, and could change what a reply points at. So a quote shows its original's own warning, and nothing until that's known.
 - Every sync says you're online, for as long as the app runs.
 - Unlocking with the recovery key adds an encrypted `dev.zirco.msc4483.account_data.key` to the account, which protects Sable's own settings.
