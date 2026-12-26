@@ -16,6 +16,12 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   const events = () => bob.getRoom(roomId).getLiveTimeline().getEvents()
   const written = text => until(`“${text}” to be in the box`, async () => await box().inputValue().catch(() => '') === text)
   const send = () => page.getByRole('button', {name: 'Send', exact: true}).click()
+  /** It takes a moment to be on the device, which nothing on the screen shows. */
+  const kept = count => until(`${count} to be kept`, () => page.evaluate(count => new Promise(resolve => {
+    indexedDB.open('achat-drafts').onsuccess = ({target: {result: database}}) => {
+      database.transaction('pieces').objectStore('pieces').count().onsuccess = ({target}) => { database.close(); resolve(target.result === count) }
+    }
+  }), count))
   await bob.sendTextMessage(roomId, 'are you coming?')
   await box().fill('my old words')
   await send()
@@ -115,11 +121,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await until('the draft in the thread', async () => await inThread().inputValue() === 'I can bring')
   await inThread().fill('I can bring plates')
   await chooseFiles(page, files[0])
-  await until('the file to be kept', () => page.evaluate(() => new Promise(resolve => {
-    indexedDB.open('achat-drafts').onsuccess = ({target: {result: database}}) => {
-      database.transaction('pieces').objectStore('pieces').count().onsuccess = ({target}) => { database.close(); resolve(target.result === 1) }
-    }
-  })))
+  await kept(1)
   await page.reload()
   await staging().getByRole('button', {name: 'Send'}).click()
   await staging().waitFor({state: 'hidden'})
@@ -127,8 +129,9 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   const answer = await until('the answer', () => eventsIn(bob, roomId).find(event => event.getContent().body === 'I can bring plates'))
   assert.equal(answer.getWireContent()['m.relates_to'].rel_type, 'm.thread')
   await until('the file in the thread', () => eventsIn(bob, roomId).filter(event => event.getContent().msgtype === 'm.file' && event.getWireContent()['m.relates_to']?.rel_type === 'm.thread').length === 1)
+  await kept(0)
   await chooseFiles(page, files[0])
-  await staging().waitFor()
+  await kept(1)
   await page.goto(`${app}/#/`)
   await page.reload()
   await page.getByRole('link', {name: /Secret plans/}).click()
