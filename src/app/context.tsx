@@ -1,12 +1,14 @@
-import {createContext, useContext, useMemo, useSyncExternalStore, type ReactNode} from 'react'
-import type {ChatApi} from '@/chat/api'
+import {createContext, useCallback, useContext, useMemo, useSyncExternalStore, type ReactNode} from 'react'
+import type {ChatApi, Message} from '@/chat/api'
 import type {Facet, FacetRuntime} from '@/facets/facet.js'
 import {createComposers, type Composers, type Draft} from './composers'
+import {createJumps, type Jumps} from './jumps'
+import {roomHref} from './route'
 
-const Context = createContext<{chat: ChatApi; runtime: FacetRuntime; composers: Composers} | null>(null)
+const Context = createContext<{chat: ChatApi; runtime: FacetRuntime; composers: Composers; jumps: Jumps} | null>(null)
 
 export const AppProvider = ({chat, runtime, children}: {chat: ChatApi; runtime: FacetRuntime; children: ReactNode}) => {
-  const value = useMemo(() => ({chat, runtime, composers: createComposers()}), [chat, runtime])
+  const value = useMemo(() => ({chat, runtime, composers: createComposers(), jumps: createJumps()}), [chat, runtime])
   return <Context value={value}>{children}</Context>
 }
 
@@ -21,6 +23,32 @@ export const useComposers = (): Composers => useApp().composers
 export const useDraft = (roomId: string): Draft => {
   const composers = useComposers()
   return useSyncExternalStore(composers.subscribe, () => composers.read(roomId))
+}
+/** Returns a function that shows a message, given the server's id, in its room. `messageHref` is the link for it. */
+export const useJump = () => {
+  const {jumps} = useApp()
+  return useCallback((roomId: string, eventId: string, {replace = false} = {}) => {
+    jumps.ask({roomId, eventId})
+    if (location.hash === roomHref(roomId)) return
+    if (replace) location.replace(roomHref(roomId))
+    else location.hash = roomHref(roomId)
+  }, [jumps])
+}
+/** For the room's view: where someone asked to go, and what to call once there. */
+export const useJumpTarget = (roomId: string) => {
+  const {jumps} = useApp()
+  return {jump: useSyncExternalStore(jumps.subscribe, () => jumps.read(roomId)), done: jumps.done}
+}
+/** For controls beside the text box that send something themselves: the message being answered, and
+ *  what to call once the answer is on its way. What's typed stays. */
+export const useAnswering = (roomId: string): {replyTo: Message | undefined; answered: () => void} => {
+  const composers = useComposers()
+  const {mode} = useDraft(roomId)
+  return {
+    replyTo: mode?.replyTo,
+    // Another answer may have been started meanwhile.
+    answered: useCallback(() => { if (mode?.replyTo && composers.read(roomId).mode === mode) composers.finish(roomId) }, [composers, roomId, mode]),
+  }
 }
 export const useFacet = <Input, Output>(facet: Facet<Input, Output>): Output => useApp().runtime.read(facet)
 

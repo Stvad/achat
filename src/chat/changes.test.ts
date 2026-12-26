@@ -26,3 +26,17 @@ it.each([
   expect(await changes.addCaption(message, {body: 'hello'})).toBe(false)
   expect(edit).not.toHaveBeenCalled()
 })
+
+it('formats the text of a file like any other, and tells who is mentioned', async () => {
+  const {edit, changes} = withItem(null)
+  await changes.setCaption(message, {body: '**look**, @Ann', mentions: [{userId: '@ann:x', text: '@Ann'}]})
+  expect(edit).toHaveBeenCalledWith(expect.objectContaining({media_caption: true, mentions: ['@ann:x'], formatted: expect.stringContaining('<strong>look</strong>') as string}))
+  await changes.setCaption(message, null)
+  expect(edit).toHaveBeenLastCalledWith(expect.objectContaining({media_caption: true, body: ''}))
+})
+
+it('adds a transcript as it is, because nobody typed it', async () => {
+  const {edit, changes} = withItem({kind: 'audio', caption: null})
+  await changes.addCaption(message, {body: '2 *times* 3'})
+  expect(edit).toHaveBeenCalledExactlyOnceWith({room_id: '!r:x', event_id: '$x', body: '2 *times* 3', media_caption: true})
+})

@@ -1,0 +1,19 @@
+.reactions { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .2rem; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.reactions .chip { min-height: 32px; }
+.reactions .chip.mine { background: var(--mine); }
+.quick-reactions { display: flex; justify-content: space-between; padding: .25rem .75rem .5rem; border-bottom: 1px solid var(--line); }
+.sheet .quick-reactions button { width: 44px; min-height: 44px; padding: 0; border-radius: 99px; font-size: 1.5rem; text-align: center; }
+.sheet .quick-reactions button[aria-pressed=true] { background: var(--mine); }
+.who-reacted { padding: .5rem 1.25rem; font-size: .9rem; overflow-wrap: anywhere; }
+.who-reacted + ul { border-top: 1px solid var(--line); }
+.who-reacted li { padding: .15rem 0; }
+.who-reacted span { margin-right: .4rem; font-size: 1.1rem; }
+/* The whole sheet is for choosing now. */
+.sheet:has(.emoji-picker) > ul { display: none; }
+.emoji-picker { display: flex; flex-direction: column; height: min(26rem, 60vh); padding: .25rem .75rem 0; }
+.emoji-scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
+.emoji-scroll h3 { padding: .6rem .25rem .2rem; color: var(--quiet); font-size: .8rem; font-weight: 600; }
+/* Nearly two thousand buttons: lay out only the groups near the visible part. */
+.emoji-scroll section { content-visibility: auto; contain-intrinsic-size: auto 30rem; }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
+.sheet .emoji-grid button { width: auto; min-height: 44px; padding: 0; border-radius: 10px; font-size: 1.6rem; text-align: center; }

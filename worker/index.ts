@@ -1,12 +1,15 @@
-import type {Database} from './database'
+import {CHECK_UP, checkUp, isForClaude, pushed, webhook, type ClaudeEnv} from './claude/index'
 import {lost, received, sendPings, subscribe, unsubscribe, type Answer} from './deliveryTest'
 import {notify} from './matrixPush'
 import {vapidPublicKey} from './webpush'
 
-interface Env {
+interface Env extends ClaudeEnv {
   ASSETS: {fetch: typeof fetch}
-  DB: Database
   VAPID_PRIVATE_KEY?: string
+}
+/** Lets work go on after the answer, or after the caller hangs up. */
+interface Context {
+  waitUntil(work: Promise<unknown>): void
 }
 
 const MAX_BODY = 4096
@@ -27,13 +30,19 @@ const readBody = async (request: Request): Promise<Record<string, unknown> | nul
   }
 }
 
-const answer = async (request: Request, env: Env, {origin, pathname}: URL): Promise<Answer> => {
+const answer = async (request: Request, env: Env, context: Context, {origin, pathname}: URL): Promise<Answer> => {
   if (request.method === 'GET' && pathname === '/push/key') return {status: 200, body: {publicKey: vapidPublicKey(vapidKey(env))}}
   if (request.method !== 'POST') return {status: 404}
   if (pathname === '/_matrix/push/v1/notify') {
     const body = await readBody(request)
-    return body ? notify(body, vapidKey(env), origin) : {status: 400}
+    if (!body) return {status: 400}
+    if (!isForClaude(body)) return notify(body, vapidKey(env), origin)
+    const work = pushed(env, body)
+    context.waitUntil(work)
+    // Never rejects the device: the homeserver would forget it, and Claude would hear nothing more.
+    return {status: await work, body: {rejected: []}}
   }
+  if (pathname === '/claude/github') return {status: await webhook(env, request, work => context.waitUntil(work))}
   // Browsers always send Origin with a POST, so another site can't act through someone's browser.
   if (request.headers.get('origin') !== origin) return {status: 403}
   const body = await readBody(request)
@@ -48,15 +57,15 @@ const answer = async (request: Request, env: Env, {origin, pathname}: URL): Prom
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, context: Context = {waitUntil: () => {}}): Promise<Response> {
     const url = new URL(request.url)
-    if (!/^\/(push|_matrix\/push)\//.test(url.pathname)) return env.ASSETS.fetch(request)
-    const {status, body} = await answer(request, env, url)
+    if (!/^\/(push|_matrix\/push|claude)\//.test(url.pathname)) return env.ASSETS.fetch(request)
+    const {status, body} = await answer(request, env, context, url)
     return new Response(body ? JSON.stringify(body) : null, {
       status,
       headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'},
     })
   },
 
-  scheduled: (_event: unknown, env: Env): Promise<void> => sendPings(env.DB, vapidKey(env)),
+  scheduled: ({cron}: {cron: string}, env: Env): Promise<void> => (cron === CHECK_UP ? checkUp(env) : sendPings(env.DB, vapidKey(env))),
 }

@@ -13,6 +13,11 @@ const SCREEN = '#/screen/'
 export const screenHref = (screen: string, argument?: string) =>
   SCREEN + [screen, ...(argument === undefined ? [] : [argument])].map(encodeURIComponent).join('/')
 
+/** Opens a room at a message, given the server's id. It leads on to the room itself, so going back skips it. */
+const MESSAGE = 'message'
+export const messageHref = (roomId: string, eventId: string) => panelHref(roomId, MESSAGE, eventId)
+export const messageIn = ({panel, argument}: Pick<Route, 'panel' | 'argument'>) => (panel === MESSAGE ? argument : null)
+
 export interface Route {
   /** Set only when there's no room. */
   screen: string | null

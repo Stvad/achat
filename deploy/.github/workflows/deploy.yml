@@ -1,0 +1,140 @@
+# Puts achat's main branch live, if everything new on it was approved in the group chat.
+# Three machines, so that no code from achat runs where a key is: `decide` only reads its history,
+# `build` runs it without keys, `upload` sends the result without running it.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      approval:
+        description: Id of the ✅ that led to this, to answer there.
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: deploy
+  queue: max # otherwise a third one cancels the second, and whoever waits for that hears nothing
+
+env:
+  APP: ${{ vars.APP }}
+
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.decide.outputs.sha }}
+      thread: ${{ steps.decide.outputs.thread }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Stvad/achat
+          ref: main
+          path: achat
+          fetch-depth: 0
+          token: ${{ secrets.ACHAT_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+      - id: decide
+        run: node deploy.mjs decide achat
+        env:
+          APPROVAL: ${{ inputs.approval }}
+          MATRIX_TOKEN: ${{ secrets.MATRIX_TOKEN }}
+          HOMESERVER: ${{ vars.HOMESERVER }}
+          ROOM: ${{ vars.ROOM }}
+          CLAUDE: ${{ vars.CLAUDE }}
+          ADMINS: ${{ vars.ADMINS }}
+
+  build:
+    needs: decide
+    # Not again on "Re-run": that would take up an old decision, and could bring back an older version.
+    if: needs.decide.outputs.sha != '' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Stvad/achat
+          ref: ${{ needs.decide.outputs.sha }}
+          token: ${{ secrets.ACHAT_TOKEN }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm engine:fetch
+        env:
+          GH_TOKEN: ${{ secrets.ACHAT_TOKEN }}
+      - run: pnpm exec playwright install --with-deps chromium webkit
+      - run: pnpm check # also leaves a fresh build in dist/
+      - run: pnpm exec wrangler deploy --dry-run --outdir out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: achat
+          path: |
+            dist/
+            out/index.js
+          if-no-files-found: error
+
+  upload:
+    needs: [decide, build]
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          path: own
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+      - run: npm ci --ignore-scripts
+        working-directory: own
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: achat
+          path: built
+      # Our own settings beside achat's files, so nothing achat brings along decides what runs here.
+      - run: |
+          mkdir site
+          cp own/wrangler.jsonc site/
+          cp -R built/dist built/out site/
+          cd site && ../own/node_modules/.bin/wrangler deploy out/index.js --no-bundle --config wrangler.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+
+  report:
+    needs: [decide, build, upload]
+    if: always() && (needs.decide.result == 'failure' || needs.decide.outputs.sha != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+      - run: node deploy.mjs report "$SHA"
+        env:
+          SHA: ${{ needs.decide.outputs.sha }}
+          THREAD: ${{ needs.decide.outputs.thread }}
+          MATRIX_TOKEN: ${{ secrets.MATRIX_TOKEN }}
+          HOMESERVER: ${{ vars.HOMESERVER }}
+          ROOM: ${{ vars.ROOM }}

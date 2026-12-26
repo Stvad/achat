@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
-import {useChat} from '@/app/context'
+import {useAnswering, useChat} from '@/app/context'
 import type {ChatApi} from '@/chat/api'
 import {formatSize} from '../format'
 import {createStaging, type Staged, type Staging} from './staging'
@@ -94,7 +94,8 @@ export const Attach = ({roomId}: {roomId: string}) => {
     }
   }, [staging, roomId])
 
-  const send = () => void staging.send(roomId)
+  const {replyTo, answered} = useAnswering(roomId)
+  const send = () => void staging.send(roomId, replyTo, answered)
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || touch.matches) return
     event.preventDefault()

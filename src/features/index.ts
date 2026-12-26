@@ -1,11 +1,14 @@
 import type {AppExtension} from '@/facets/facet.js'
 import {captionsFeature} from './captions'
 import {mediaFeature} from './media'
+import {mentionsFeature} from './mentions'
 import {messageActionsFeature} from './messageActions'
 import {messageNotificationsFeature} from './messageNotifications'
 import {peopleFeature} from './people'
 import {pushTestFeature} from './pushTest'
 import {reactionsFeature} from './reactions'
+import {readingFeature} from './reading'
+import {repliesFeature} from './replies'
 import {roomMarksFeature} from './roomMarks'
 import {spacesFeature} from './spaces'
 import {startChatFeature} from './startChat'
@@ -20,11 +23,14 @@ export const features: AppExtension[] = [
   textFeature,
   captionsFeature,
   mediaFeature,
+  mentionsFeature,
+  repliesFeature,
   messageActionsFeature,
   messageNotificationsFeature,
   peopleFeature,
   pushTestFeature,
   reactionsFeature,
+  readingFeature,
   roomMarksFeature,
   spacesFeature,
   startChatFeature,

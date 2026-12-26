@@ -1,5 +1,6 @@
 import {messageActionsFacet} from '@/app/extensionPoints'
 import type {ChatApi, Message} from '@/chat/api'
+import {rewrite} from './messageActions'
 
 const applies = (message: Message, chat: ChatApi) => message.caption !== null && chat.changes.canCaption(message)
 
@@ -7,9 +8,7 @@ const applies = (message: Message, chat: ChatApi) => message.caption !== null &&
 export const captionsFeature = [
   messageActionsFacet.of({
     id: 'edit-caption', label: 'Edit text', applies,
-    run: (message, {chat, compose}) => compose({
-      label: 'Editing the text', text: message.caption!, send: text => chat.changes.setCaption(message, text),
-    }),
+    run: (message, app) => rewrite(message, 'Editing the text', app, text => app.chat.changes.setCaption(message, text)),
   }),
   messageActionsFacet.of({id: 'remove-caption', label: 'Remove text', applies, run: (message, {chat}) => chat.changes.setCaption(message, null)}),
 ]

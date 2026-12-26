@@ -1,0 +1,70 @@
+import {lazy, Suspense, useState} from 'react'
+import {useChat} from '@/app/context'
+import {messageExtrasFacet, messageMenuTopFacet} from '@/app/extensionPoints'
+import {useHold} from '@/app/gestures'
+import {Sheet} from '@/app/Sheet'
+import type {ChatApi, Message, Reaction} from '@/chat/api'
+import {useNames} from '../names'
+import './reactions.css'
+
+/** Always the same ones in the same place, so the thumb learns where they are. */
+const QUICK = ['👍', '❤️', '😂', '😮', '😢', '🙏']
+
+// The list of all emoji is most of this feature's size.
+const EmojiPicker = lazy(() => import('./EmojiPicker'))
+
+const toggle = (chat: ChatApi, message: Message, key: string) =>
+  void chat.reactions.toggle(message, key).catch(e => console.warn('The reaction wasn’t sent', e))
+
+const WhoReacted = ({message}: {message: Message}) => {
+  const names = useNames(message.roomId)
+  return (
+    <ul className="who-reacted">
+      {message.reactions.map(({key, by}) => <li key={key}><span>{key}</span> {names(by)}</li>)}
+    </ul>
+  )
+}
+
+const Chip = ({message, reaction: {key, count, mine}, onHold}: {message: Message; reaction: Reaction; onHold: () => void}) => {
+  const chat = useChat()
+  const hold = useHold(onHold)
+  return (
+    <button className={mine ? 'chip mine' : 'chip'} aria-pressed={mine} aria-label={`${key} ${count}`} onClick={() => toggle(chat, message, key)} {...hold}>{key} {count}</button>
+  )
+}
+
+const Reactions = ({message}: {message: Message}) => {
+  const [who, setWho] = useState(false)
+  if (message.reactions.length === 0) return null
+  return (
+    <span className="reactions">
+      {message.reactions.map(reaction => <Chip key={reaction.key} message={message} reaction={reaction} onHold={() => setWho(true)} />)}
+      {who && <Sheet label="Who reacted" onClose={() => setWho(false)}>{() => <WhoReacted message={message} />}</Sheet>}
+    </span>
+  )
+}
+
+const QuickReactions = ({message, close}: {message: Message; close: () => void}) => {
+  const chat = useChat()
+  const [all, setAll] = useState(false)
+  const pick = (key: string) => {
+    toggle(chat, message, key)
+    close()
+  }
+  const mine = new Set(message.reactions.filter(reaction => reaction.mine).map(({key}) => key))
+  if (all) return <Suspense fallback={<p className="quiet pad">Loading…</p>}><EmojiPicker frequent={chat.reactions.frequent} onPick={pick} /></Suspense>
+  return (
+    <>
+      <div className="quick-reactions">
+        {QUICK.map(key => <button key={key} aria-pressed={mine.has(key)} aria-label={`React with ${key}`} onClick={() => pick(key)}>{key}</button>)}
+        <button aria-label="More emoji" onClick={() => setAll(true)}>＋</button>
+      </div>
+      {message.reactions.length > 0 && <WhoReacted message={message} />}
+    </>
+  )
+}
+
+export const reactionsFeature = [
+  messageExtrasFacet.of({id: 'reactions', place: 'below', Component: Reactions}),
+  messageMenuTopFacet.of({id: 'quick-reactions', applies: (message, chat) => chat.reactions.canReact(message), Component: QuickReactions}),
+]

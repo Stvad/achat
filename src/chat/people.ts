@@ -2,6 +2,7 @@ import type {MemberView} from '@/engine/generated/protocol'
 import type {ChatApi, Person, RoomPerson} from './api'
 import type {ChatCore} from './core'
 import {follow} from './follow'
+import {tellApart} from './lookalike'
 import {personIn} from './rooms'
 
 type Profile = Pick<MemberView, 'user_id'> & Partial<Pick<MemberView, 'display_name' | 'avatar_url'>>
@@ -16,10 +17,12 @@ const roleOf = (level: number): RoomPerson['role'] => (level >= ADMIN ? 'admin' 
 const FOUND = 20
 
 export const createPeople = ({engine, engine: {rpc}, userId, rooms}: ChatCore): ChatApi['people'] => ({
+  me: userId,
   inRoom: async roomId => {
     const members = await rpc.members.list({room_id: roomId, memberships: ['join', 'invite']})
+    const names = tellApart(members.map(({user_id: id, display_name}) => ({id, name: display_name})))
     return members
-      .map(member => ({...toPerson(member, userId), role: roleOf(member.power_level), level: member.power_level, invited: member.membership === 'invite'}))
+      .map(member => ({...toPerson(member, userId), name: names.get(member.user_id)!, role: roleOf(member.power_level), level: member.power_level, invited: member.membership === 'invite'}))
       .sort((a, b) => Number(a.invited) - Number(b.invited) || b.level - a.level || a.name.localeCompare(b.name))
   },
   watch: (roomId, changed) => {

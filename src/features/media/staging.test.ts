@@ -69,3 +69,19 @@ it('sends once, however often it’s asked', async () => {
   await Promise.all([staging.send('!a'), staging.send('!a')])
   expect(sent.length).toBe(1)
 })
+
+it('answers a message with the first file only, and says so once that one is in line', async () => {
+  const answers: unknown[] = []
+  const {staging} = setUp(async ({file: {name}, replyTo}) => {
+    if (name === 'refused') throw new Error('too large')
+    answers.push(replyTo)
+  })
+  const [question, answered] = [{id: '1'} as never, vi.fn()]
+  staging.add('!b', [file('refused')])
+  await staging.send('!b', question, answered)
+  expect(answered).not.toHaveBeenCalled()
+  staging.add('!a', [file('one'), file('two')])
+  await staging.send('!a', question, answered)
+  expect(answers).toEqual([question, undefined])
+  expect(answered).toHaveBeenCalledTimes(1)
+})

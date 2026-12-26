@@ -1,4 +1,4 @@
-import type {ChatApi} from '@/chat/api'
+import type {ChatApi, Message} from '@/chat/api'
 import {toBars} from './bars'
 import {webmToOgg} from './oggOpus'
 
@@ -22,8 +22,8 @@ export interface Recorder {
   start(roomId: string): Promise<void>
   /** Ends it and keeps it, to listen to first. */
   finish(roomId: string): Promise<void>
-  /** Ends it if need be. If it can't be sent, it's still there. */
-  send(roomId: string): Promise<void>
+  /** Ends it if need be. If it can't be sent, it's still there. `answered` is called once it's in line. */
+  send(roomId: string, replyTo?: Message, answered?: () => void): Promise<void>
   /** `because` is shown to the person. */
   discard(roomId: string, because?: string): void
 }
@@ -182,14 +182,15 @@ export const createRecorder = (chat: Pick<ChatApi, 'attachments'>, capture: () =
       }
     },
     finish,
-    send: async roomId => {
+    send: async (roomId, replyTo, answered) => {
       await finish(roomId)
       const state = of(roomId)
       if (state.phase !== 'review') return
       const {file, durationMs, waveform} = state.recorded
       set(roomId, {phase: 'sending'})
       try {
-        await chat.attachments.send(roomId, {file, voice: {durationMs, waveform}})
+        await chat.attachments.send(roomId, {file, voice: {durationMs, waveform}, replyTo})
+        answered?.()
         set(roomId, NONE)
       } catch (error) {
         set(roomId, {...state, error: `That didn’t send: ${(error as Error).message}`})

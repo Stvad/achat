@@ -35,15 +35,20 @@ export default tseslint.config(
     files: ['src/features/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: only(
-      '^(?!react$|\\./|\\.\\./(?!\\.|engine|chat|app|facets)|@/chat/api$|@/app/(context|extensionPoints|route|Picture|ActionSheet)$|@/facets/)',
-      'Features may import only react, each other, @/chat/api, @/app/context, @/app/extensionPoints, @/app/route, @/app/Picture, @/app/ActionSheet and @/facets.',
+      '^(?!react$|emojibase-data/|\\./|\\.\\./(?!\\.|engine|chat|app|facets)|@/chat/api$|@/app/(context|extensionPoints|gestures|route|Picture|Sheet|ActionSheet)$|@/facets/)',
+      'Features may import only react, emoji data, each other, @/chat/api, @/facets, and context, extensionPoints, gestures, route, Picture, Sheet and ActionSheet from @/app.',
     ),
   },
   {
     // These outlive the UI framework and the Matrix engine, either of which may be replaced.
-    files: ['src/features/{pushTestDevice,pushSubscription,messagePush}.ts', 'worker/**/*.ts'],
+    files: ['src/features/{pushTestDevice,pushSubscription,messagePush}.ts', 'worker/*.ts'],
     ignores: ['**/*.test.ts', '**/*.testing.ts'],
-    rules: only('^(?!\\./(database|deliveryTest|matrixPush|webpush|pushSubscription)(\\.ts)?$)', 'Push code may use only the platform and other push code.'),
+    rules: only('^(?!\\./(claude/index|database|deliveryTest|matrixPush|webpush|pushSubscription)(\\.ts)?$)', 'Push code may use only the platform and other push code.'),
+  },
+  {
+    files: ['worker/claude/*.ts'],
+    ignores: ['**/*.test.ts', '**/*.testing.ts'],
+    rules: only('^(?!\\./[a-z]+$|\\.\\./database$)', 'Claude’s part of the Worker may use only itself and the database.'),
   },
   {
     files: ['src/chat/**/*.ts', 'src/engine/**/*.ts'],

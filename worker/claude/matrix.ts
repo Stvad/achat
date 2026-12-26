@@ -1,0 +1,59 @@
+// The few requests Claude's Matrix account makes. The room isn't encrypted, so they are plain ones.
+
+export type Fields = Record<string, unknown>
+export const fields = (value: unknown): Fields => (typeof value === 'object' && value !== null ? value as Fields : {})
+
+export interface MatrixEvent {
+  id: string
+  sender: string
+  type: string
+  /** As it reads now, after any edits. */
+  content: Fields
+  sentAt: number
+}
+
+export interface Matrix {
+  /** Null when Claude can't see such an event, or it was deleted. */
+  event(id: string): Promise<MatrixEvent | null>
+  /** Repeating a `txn` within a day sends nothing new and returns the first message's id. */
+  send(txn: string, content: Fields): Promise<string>
+  upload(file: Uint8Array<ArrayBuffer>, type: string): Promise<string>
+}
+
+const TIMEOUT = 20_000
+
+export const connectMatrix = (homeserver: string, room: string, token: string): Matrix => {
+  const call = async (method: string, path: string, body?: BodyInit, type = 'application/json') => {
+    const response = await fetch(`${homeserver}/_matrix/${path}`, {
+      method, body, headers: {Authorization: `Bearer ${token}`, ...(body && {'Content-Type': type})}, signal: AbortSignal.timeout(TIMEOUT),
+    })
+    return {response, answer: fields(await response.json().catch(() => null))}
+  }
+  const failure = (what: string, status: number, {errcode}: Fields) => new Error(`The homeserver wouldn’t ${what}: ${status} ${String(errcode)}`)
+  const inRoom = `client/v3/rooms/${encodeURIComponent(room)}`
+
+  return {
+    event: async id => {
+      const {response, answer} = await call('GET', `${inRoom}/event/${encodeURIComponent(id)}`)
+      if (response.status === 404 || response.status === 403) return null
+      if (!response.ok) throw failure('show a message', response.status, answer)
+      const {event_id: eventId, sender, type, origin_server_ts: sentAt, unsigned} = answer
+      if (eventId !== id || typeof sender !== 'string' || typeof type !== 'string' || typeof sentAt !== 'number') return null
+      const original = fields(answer.content)
+      // The server sends the first version, with the last edit beside it. People see only the latter.
+      const edit = fields(fields(fields(unsigned)['m.relations'])['m.replace'])
+      const {'m.new_content': edited} = fields(edit.content)
+      return {id, sender, type, sentAt, content: edited ? {...fields(edited), 'm.relates_to': original['m.relates_to']} : original}
+    },
+    send: async (txn, content) => {
+      const {response, answer} = await call('PUT', `${inRoom}/send/m.room.message/${encodeURIComponent(txn)}`, JSON.stringify(content))
+      if (!response.ok || typeof answer.event_id !== 'string') throw failure('take a message', response.status, answer)
+      return answer.event_id
+    },
+    upload: async (file, type) => {
+      const {response, answer} = await call('POST', 'media/v3/upload', file, type)
+      if (!response.ok || typeof answer.content_uri !== 'string') throw failure('take a picture', response.status, answer)
+      return answer.content_uri
+    },
+  }
+}

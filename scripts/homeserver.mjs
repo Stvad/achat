@@ -1,14 +1,13 @@
 // A throwaway Synapse on localhost for tests: no federation, no rate limits, data in a temp
 // folder that is deleted on stop. Installed once into .local/ with uv.
 import {execFileSync, spawn} from 'node:child_process'
-import {appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs'
+import {appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync} from 'node:fs'
 import {createServer} from 'node:net'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 
 const VERSION = '1.167.1'
 const VENV = `.local/synapse-${VERSION}`
-const python = join(VENV, 'bin/python')
 
 export const freePort = () =>
   new Promise(resolve => {
@@ -18,10 +17,20 @@ export const freePort = () =>
     })
   })
 
+// Tests that run side by side may both get here first, so each installs into a folder of its own,
+// which gets its name once it's complete.
 const install = () => {
-  if (existsSync(join(VENV, 'bin/synapse_homeserver'))) return
-  execFileSync('uv', ['venv', '--quiet', '--clear', '--python', '3.12', VENV], {stdio: 'inherit'})
-  execFileSync('uv', ['pip', 'install', '--quiet', '--python', python, `matrix-synapse==${VERSION}`], {stdio: 'inherit'})
+  if (existsSync(VENV)) return
+  mkdirSync('.local', {recursive: true})
+  const own = mkdtempSync(`${VENV}-`)
+  try {
+    execFileSync('uv', ['venv', '--quiet', '--clear', '--python', '3.12', own], {stdio: 'inherit'})
+    execFileSync('uv', ['pip', 'install', '--quiet', '--python', join(own, 'bin/python'), `matrix-synapse==${VERSION}`], {stdio: 'inherit'})
+    renameSync(own, VENV)
+  } catch (error) {
+    rmSync(own, {recursive: true, force: true})
+    if (!existsSync(VENV)) throw error // otherwise another was sooner
+  }
 }
 
 /** `extraConfig` is YAML added to the end of homeserver.yaml. */

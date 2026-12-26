@@ -1,9 +1,10 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
-import type {Engine} from '@/engine/engine'
-import type {CoreEvent, RoomListItemView, TimelineItemView, VectorDiff} from '@/engine/generated/protocol'
+import type {RoomListItemView, TimelineItemView, VectorDiff} from '@/engine/generated/protocol'
 import {fuzz} from '@/fuzz.testing'
-import {createEngineChat, toMessage} from './engineChat'
+import {fakeEngine, item as message} from './engine.testing'
+import {createEngineChat} from './engineChat'
+import {toMessage} from './message'
 import {isShown, toRoom} from './rooms'
 
 // The engine sends its lists as a first state and then as changes, some before the first state has
@@ -11,10 +12,8 @@ import {isShown, toRoom} from './rooms'
 // always announced.
 
 const ME = '@me:x'
-const item = (id: string, version: number, hidden: boolean): TimelineItemView => ({
-  id, row: 'message', event_id: `$${id}`, transaction_id: null, sender: '@b:x', sender_name: 'Bea', sender_name_ambiguous: false, is_own: false, timestamp: version,
-  reactions: [], send_state: null, shield: null, content: hidden ? {kind: 'redacted'} : {kind: 'message', msgtype: 'text', body: `${id} ${version}`},
-} as unknown as TimelineItemView)
+const item = (id: string, version: number, hidden: boolean): TimelineItemView =>
+  message(id, {timestamp: version, content: hidden ? {kind: 'redacted'} : {kind: 'message', msgtype: 'text', body: `${id} ${version}`}})
 const room = (id: string, version: number, hidden: boolean): RoomListItemView => ({
   room_id: `!${id}`, display_name: `${id} ${version}`, display_avatar_url: null, state: hidden ? 'left' : 'joined', room_kind: 'room', is_direct: false, direct_targets: [], tags: [],
   encrypted: true, counts: {unread: 0, notifying: 0, highlight: 0, marked: false}, notification: {room: null, default: 'all'}, latest_event: null, unread: 0,
@@ -75,18 +74,13 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
   fc.array(step, {maxLength: 40}), async steps => {
     vi.useFakeTimers()
     try {
-      const listeners = new Set<(event: CoreEvent) => void>()
-      const emit = (event: object) => [...listeners].forEach(listener => listener(event as CoreEvent))
       let subscriptions = 0
       interface Feed<T> {source: Source<T>; subscription: number; answer: (() => void) | null}
       const rooms: Feed<RoomListItemView> = {source: new Source(room, ({room_id}) => room_id), subscription: 0, answer: null}
       const timelines = new Map<string, Feed<TimelineItemView>>()
-      const engine = {
-        onEvent: (listener: (event: CoreEvent) => void) => {
-          listeners.add(listener)
-          return () => listeners.delete(listener)
-        },
-        rpc: {timeline: {
+      const {engine, emit} = fakeEngine({
+        account: {setReadReceipts: async () => null},
+        timeline: {
           subscribeRoomList: () => new Promise(resolve => {
             rooms.subscription = ++subscriptions
             rooms.answer = () => resolve({subscription: rooms.subscription})
@@ -99,8 +93,8 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
             timelines.set(room_id, feed)
           }),
           unsubscribe: async () => null,
-        }},
-      } as unknown as Engine
+        },
+      })
 
       const chat = createEngineChat(engine, {userId: ME, deviceId: 'D'})
       let heard: {rooms: unknown; a: unknown} | null = null
@@ -125,7 +119,10 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
 
       const expected = {
         rooms: rooms.source.list.filter(isShown).map(toRoom),
-        a: timelines.get('a')!.source.list.flatMap(one => toMessage(one, 'a', ME) ?? []),
+        a: timelines.get('a')!.source.list.flatMap(one => {
+          const own = toMessage(one, 'a', ME)
+          return own ? {...own, replyTo: null, seenBy: []} : []
+        }),
       }
       expect(look()).toEqual(expected)
       expect(heard).toEqual(expected)
