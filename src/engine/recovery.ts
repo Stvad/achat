@@ -154,7 +154,8 @@ export const replaceRecoveryKey = async (me: Me): Promise<string> => {
   return makeKeyForWhatIsHere(me, account)
 }
 
-const SECRETS = ['m.cross_signing.master', 'm.cross_signing.self_signing', 'm.cross_signing.user_signing', 'm.megolm_backup.v1']
+/** What a recovery key has to open. The last is the engine's own, and encrypts the reminders. */
+const SECRETS = ['m.cross_signing.master', 'm.cross_signing.self_signing', 'm.cross_signing.user_signing', 'm.megolm_backup.v1', 'dev.zirco.msc4483.account_data.key']
 
 /** Rejects unless the key opens the account as it is now. Being told that it was made isn't enough:
  *  of two devices that make one at the same moment, both are told so. */

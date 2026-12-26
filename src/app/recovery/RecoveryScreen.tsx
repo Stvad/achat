@@ -1,6 +1,7 @@
 import {useState} from 'react'
 import {createRecoveryKey, replaceRecoveryKey, type Me} from '@/engine/recovery'
 import {Boundary} from '../Boundary'
+import {useChat} from '../context'
 import {roomListHref} from '../route'
 import {ScreenFrame} from '../ScreenView'
 import './recovery.css'
@@ -11,6 +12,7 @@ import {useAttempt, useRecovery} from './useRecovery'
 
 const Steps = ({me}: {me: Me}) => {
   const state = useRecovery(me)
+  const chat = useChat()
   /** What the person is doing, whatever the state. A key is only here, so leaving this screen forgets
    *  it. The note in `unsavedKey.ts` then leads to a new one. */
   const [doing, setDoing] = useState<{key: string} | 'starting-over' | 'done' | null>(null)
@@ -18,6 +20,11 @@ const Steps = ({me}: {me: Me}) => {
   const {busy, error, attempt} = useAttempt()
 
   const show = (key: string) => setDoing({key})
+  const saved = () => {
+    setDoing('done')
+    // The keys are now known to be the account's, so what they can't open is lost.
+    chat.reminders.dropUnreadable().catch(e => console.warn('Unreadable reminders are still there', e))
+  }
   const make = (how: typeof createRecoveryKey, label: string) => (
     <button className="primary" disabled={busy} onClick={() => void attempt(async () => show(await how(me)))}>{busy ? 'One moment…' : label}</button>
   )
@@ -28,7 +35,7 @@ const Steps = ({me}: {me: Me}) => {
   if (doing === 'starting-over') return <StartOver me={me} onKey={show} onBack={() => setDoing(null)} />
   if (doing === 'done')
     return <div className="recovery"><h3>You’re all set</h3><p>With this key you can read your messages on any new device.</p><a className="primary" href={roomListHref}>Done</a></div>
-  if (doing) return <SaveKey me={me} recoveryKey={doing.key} onSaved={() => setDoing('done')} />
+  if (doing) return <SaveKey me={me} recoveryKey={doing.key} onSaved={saved} />
   switch (state) {
     case null:
       return <p className="quiet pad">Looking at your account… This needs a connection.</p>

@@ -35,6 +35,10 @@ From others: Element X's banner and wording, and a separate step to check. Whats
 
 Where this device still holds everything, it only makes a new recovery key. Otherwise it replaces the identity and deletes the backup, so it sits behind a warning and needs the password or the server's approval. Without it, an account whose set-up lost its answers would be stuck. It is also the only way on for someone who has lost everything.
 
+## Reminders
+
+They are encrypted with a key of the engine's own, which the recovery key opens. A new recovery key opens the same one, and counts as saved only if it does. After starting over on a device that couldn't read them, nobody can. Then achat gives up the old list, or it would ask for a recovery key for ever.
+
 ## Not done
 
 - The key isn't tied to a passkey, as WhatsApp offers. The engine has no way to.

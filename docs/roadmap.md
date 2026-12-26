@@ -7,8 +7,6 @@
 - [x] Sign in with OAuth (matrix.org) or a password (servers without OAuth)
 - [x] Encrypted rooms, with history unlocked by the recovery key
 - [x] Set up recovery, get a new recovery key, or start over ([decision 13](decisions/0013-recovery-keys.md))
-- [ ] Starting over tried with a test account on matrix.org, whose approval page our test server doesn't have
-- [ ] Saving the recovery key tried on real phones: the password manager on Android, and the file on an iPhone
 - [x] Text, links, images, video, voice messages with speed control, files
 - [x] Shows edits and reactions
 - [x] Installs as an app, opens offline, notices new versions

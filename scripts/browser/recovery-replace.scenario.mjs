@@ -1,17 +1,31 @@
 // A lost recovery key: with another device still signed in, and without one, approved on the
 // server's own page as on matrix.org. The test server has no such page, so the gate plays its part.
 import assert from 'node:assert/strict'
-import {PASSWORD, post} from './fixture.mjs'
+import {menuOf, openRoom, openSettings, PASSWORD, post} from './fixture.mjs'
 import {confirmSaved, isUnlocked, isUpload, keysOnServer, newDevice, openRecovery, shownKey, unlockWith} from './newcomer.mjs'
 
 const APPROVE = 'https://account.example/?action=org.matrix.cross_signing_reset'
 
+const remindOf = async (page, text) => {
+  await openRoom(page, /Secret plans/)
+  await (await menuOf(page, text)).getByRole('button', {name: 'Remind me'}).click()
+  await page.getByRole('region', {name: 'Remind me'}).getByRole('button', {name: /In an hour/}).click()
+  await page.locator('.message', {hasText: text}).getByRole('link', {name: /⏰/}).waitFor()
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+}
+const hasOneReminder = async page => {
+  const settings = await openSettings(page)
+  await settings.getByText('1 reminder').waitFor()
+  await settings.getByRole('link', {name: 'Back to rooms'}).click()
+}
+
 export const run = async world => {
-  const {homeserver, gate, me, alice, recoveryKey, step, shot} = world
+  const {homeserver, gate, me, alice, bob, roomId, recoveryKey, step, shot} = world
   const id = alice.getUserId()
   const phone = await newDevice(world, me)
   await unlockWith(phone.page, recoveryKey)
   await isUnlocked(phone.page)
+  await remindOf(phone.page, 'written before achat existed')
   const before = await keysOnServer(homeserver, id, phone.token)
   await openRecovery(phone.page)
   await shot('ready', phone.page)
@@ -21,7 +35,11 @@ export const run = async world => {
   const after = await keysOnServer(homeserver, id, phone.token)
   assert.deepEqual([after.identity, after.backup], [before.identity, before.backup], 'only the recovery key may change')
   await phone.close()
-  step('a new recovery key takes the place of a lost one, and nothing else changes')
+  const laptop = await newDevice(world, me)
+  await unlockWith(laptop.page, newer)
+  await hasOneReminder(laptop.page)
+  await laptop.close()
+  step('a new recovery key takes the place of a lost one, and opens everything else as it was, reminders too')
 
   const last = await newDevice(world, me)
   let approved = false
@@ -61,6 +79,13 @@ export const run = async world => {
   gate.meddle = null
   const now = await keysOnServer(homeserver, id, last.token)
   assert.ok(now.identity !== after.identity && now.backup !== after.backup)
+  await last.page.getByRole('link', {name: 'Done'}).click()
+  await bob.sendTextMessage(roomId, 'written after starting over')
+  await openRoom(last.page, /Secret plans/)
+  await last.page.getByRole('listitem').getByText('written after starting over').waitFor()
+  await last.page.getByRole('link', {name: 'Back to rooms'}).click()
+  await remindOf(last.page, 'written after starting over')
+  await hasOneReminder(last.page)
   await last.close()
-  step('after the approval there are new keys, and the new recovery key opens them')
+  step('after the approval there are new keys, the new recovery key opens them, and there can be reminders again')
 }

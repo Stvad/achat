@@ -39,7 +39,7 @@ export const StartOver = ({me, onKey, onBack}: {me: Me; onKey: (key: string) => 
           <h3>Start over with new keys</h3>
           <p>Only do this if you can’t find your recovery key and aren’t signed in anywhere else. <strong>It can’t be undone.</strong></p>
           <ul>
-            <li>Encrypted messages from before that this device can’t read now are lost for good.</li>
+            <li>Older encrypted messages and reminders that this device can’t read now are lost for good.</li>
             <li>Your account, rooms and friends stay. Friends may see a notice that your identity changed.</li>
             <li>Your other devices will ask for the new recovery key.</li>
           </ul>
