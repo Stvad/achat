@@ -20,9 +20,12 @@ export interface Matrix {
   send(txn: string, content: Fields): Promise<string>
   react(txn: string, id: string, key: string): Promise<void>
   upload(file: Uint8Array<ArrayBuffer>, type: string): Promise<string>
+  /** The file at an `mxc://` address, as it arrives. Null if it's gone. */
+  download(url: string): Promise<ReadableStream | null>
 }
 
 const TIMEOUT = 20_000
+const DOWNLOAD_TIMEOUT = 60_000
 
 export const connectMatrix = (homeserver: string, room: string, token: string): Matrix => {
   const call = async (method: string, path: string, body?: BodyInit, type = 'application/json') => {
@@ -82,6 +85,13 @@ export const connectMatrix = (homeserver: string, room: string, token: string): 
       const {response, answer} = await call('POST', 'media/v3/upload', file, type)
       if (!response.ok || typeof answer.content_uri !== 'string') throw failure('take a picture', response.status, answer)
       return answer.content_uri
+    },
+    download: async url => {
+      const response = await fetch(`${homeserver}/_matrix/client/v1/media/download/${url.slice('mxc://'.length)}`,
+        {headers: {Authorization: `Bearer ${token}`}, signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT)})
+      if (response.status === 404) return null
+      if (!response.ok) throw failure('give a picture', response.status, {})
+      return response.body
     },
   }
 }

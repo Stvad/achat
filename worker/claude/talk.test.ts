@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {ADMIN, createWorld, FRIEND, OWNER, STRANGER, type World} from './world.testing'
+import {ADMIN, createWorld, FRIEND, OWNER, PNG, STRANGER, type World} from './world.testing'
 
 const MINUTE = 60 * 1000
 const NOTHING = {follow_ups: [], stop: false}
@@ -172,8 +172,27 @@ describe('a message in the thread', () => {
 
   it('says what of it can’t be passed on', async () => {
     await world.write(OWNER, 'like this', {...inThread(), msgtype: 'm.image', filename: 'a.png'})
-    expect(world.last().body).toContain('can’t pass on pictures')
+    expect(world.last().body).toContain('can’t open the picture')
     expect(texts(await world.session())).toEqual(['like this'])
+  })
+
+  it('can be a picture, with or without words, and a later session in the thread gets it too', async () => {
+    world.media = {'x/one': PNG}
+    await world.write(OWNER, 'a.png', {...inThread(), msgtype: 'm.image', url: 'mxc://x/one'})
+    expect(world.sent).toHaveLength(1)
+    expect(await world.session()).toEqual({follow_ups: [{id: 1, text: '(a picture)', refers_to: [], pictures: [1]}], stop: false})
+    expect((await world.picture(1)).status).toBe(200)
+    await world.session({seen: 1, state: 'leaving'})
+    await add(OWNER, '@Claude and in green')
+    expect(world.briefs[1]).toMatchObject({earlier_requests_in_this_thread: [{said_since: [{who: 'they', text: '(a picture)', pictures: [1]}]}]})
+    expect((await world.picture(1)).status).toBe(200)
+  })
+
+  it('is missed when it was only a picture and the session went silent', async () => {
+    await world.write(OWNER, 'a.png', {...inThread(), msgtype: 'm.image', url: 'mxc://x/one'})
+    pass(60)
+    await world.checkUp()
+    expect(world.last().body).toContain('“(a picture)” didn’t reach the session')
   })
 })
 
