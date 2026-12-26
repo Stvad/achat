@@ -4,7 +4,7 @@
 //   node scripts/browser-test.mjs [chromium|webkit]... [--shots <dir>]
 import assert from 'node:assert/strict'
 import {createReadStream, existsSync, readFileSync, statSync} from 'node:fs'
-import {createServer} from 'node:http'
+import {createServer, request as forward} from 'node:http'
 import {extname, join} from 'node:path'
 import {parseArgs} from 'node:util'
 import * as playwright from 'playwright'
@@ -41,6 +41,7 @@ const serveApp = async homeserver => {
   const port = await freePort()
   const server = createServer((request, response) => {
     const {pathname} = new URL(request.url, 'http://x')
+    if (pathname === '/push/key') return response.writeHead(200).end(JSON.stringify({publicKey: 'test'}))
     const wanted = join('dist', pathname)
     const file = pathname !== '/' && existsSync(wanted) && statSync(wanted).isFile() ? wanted : 'dist/index.html'
     response.writeHead(200, {'content-type': types[extname(file)] ?? 'application/octet-stream', 'content-security-policy': csp})
@@ -48,6 +49,37 @@ const serveApp = async homeserver => {
   }).listen(port, '127.0.0.1')
   return {url: `http://localhost:${port}`, stop: () => server.close()}
 }
+
+// Stands between the page and the homeserver, because the page's requests come from a worker,
+// where the test can't reach them.
+const startGate = async homeserver => {
+  const port = await freePort()
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, held: null, stop: () => server.close(),
+    /** Lets one page of history through, then keeps the next ones until the returned function is called. */
+    holdSecondPage: () => {
+      let release
+      gate.pagesAsked = 0
+      gate.held = new Promise(resolve => (release = resolve))
+      return release
+    }}
+  const server = createServer(async (incoming, response) => {
+    gate.token = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1] ?? gate.token
+    if (/\/pushers\/set/.test(incoming.url)) gate.pushersSet++
+    if (/\/messages\?/.test(incoming.url)) {
+      if (++gate.pagesAsked > 1) await gate.held
+    }
+    const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: incoming.headers}, answer => {
+      response.writeHead(answer.statusCode, answer.headers)
+      answer.pipe(response)
+    })
+    outgoing.on('error', () => response.destroy())
+    response.on('close', () => outgoing.destroy())
+    incoming.pipe(outgoing)
+  }).listen(port, '127.0.0.1')
+  return gate
+}
+
+const post = (url, token, body = {}) => fetch(url, {method: 'POST', headers: token ? {Authorization: `Bearer ${token}`} : {}, body: JSON.stringify(body)})
 
 const device = async (homeserver, user, {register = false} = {}) => {
   let secret
@@ -85,7 +117,7 @@ const setUpRecovery = async (client, user) => {
 
 const encryption = {type: 'm.room.encryption', state_key: '', content: {algorithm: 'm.megolm.v1.aes-sha2'}}
 
-const scenario = async (name, homeserver, app) => {
+const scenario = async (name, homeserver) => {
   const step = text => console.log(`[${name}] ${text}`)
   const [alice, bob] = await Promise.all([device(homeserver, `alice-${name}`, {register: true}), device(homeserver, `bob-${name}`, {register: true})])
   const [recoveryKey] = await Promise.all([setUpRecovery(alice, `alice-${name}`), setUpRecovery(bob, `bob-${name}`)])
@@ -104,22 +136,58 @@ const scenario = async (name, homeserver, app) => {
     const response = await fetch(`${homeserver}/_matrix/client/v3/room_keys/version`, {headers: {Authorization: `Bearer ${alice.getAccessToken()}`}})
     return (await response.json()).count > 0
   }, 15_000)
+  const gate = await startGate(homeserver)
+  const {url: app, stop: stopApp} = await serveApp(gate.url)
   const browser = await playwright[name].launch()
   const problems = []
   const logged = []
   try {
     const context = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
+    // Chromium alone, because the others offer no push here. No real push service is reachable from a test.
+    if (name === 'chromium') {
+      await context.grantPermissions(['notifications'], {origin: app})
+      await context.addInitScript(() => {
+        const current = () => {
+          const key = localStorage.getItem('test.push-key')
+          return key && {
+            toJSON: () => ({endpoint: 'https://push.example/device', keys: {p256dh: key, auth: 'auth-secret'}}),
+            unsubscribe: async () => localStorage.removeItem('test.push-key'),
+          }
+        }
+        PushManager.prototype.getSubscription = async () => current()
+        PushManager.prototype.subscribe = async () => {
+          const count = Number(localStorage.getItem('test.push-count')) + 1
+          localStorage.setItem('test.push-count', count)
+          localStorage.setItem('test.push-key', `key-${count}`)
+          return current()
+        }
+      })
+    }
     const page = await context.newPage()
     page.setDefaultTimeout(10_000)
     // WebKit reports a request cut off by going offline, which this test does on purpose, as a page error.
     page.on('pageerror', error => /access control checks/.test(error.message) || problems.push(`page error: ${error.message}`))
     // Taking a screenshot injects a style that WebKit reports as blocked.
-    if (!values.shots) page.on('console', message => /Content.Security.Policy|Refused to/i.test(message.text()) && problems.push(message.text()))
+    // The engine also looks up the server's name, which here is plain "localhost" and no server at all.
+    if (!values.shots) page.on('console', message => /Content.Security.Policy|Refused to/i.test(message.text())
+      && !message.text().includes('/localhost/.well-known/') && problems.push(message.text()))
     page.on('console', message => ['error', 'warning'].includes(message.type()) && logged.push(message.text().trim().slice(0, 300)))
     const shot = async label => values.shots && page.screenshot({path: join(values.shots, `${name}-${label}.png`)})
 
     await page.goto(app)
-    await page.getByLabel('Server').fill(homeserver)
+    // What the matrix-js-sdk version of achat left behind on this device.
+    const old = await (await post(`${homeserver}/_matrix/client/v3/login`, null,
+      {type: 'm.login.password', identifier: {type: 'm.id.user', user: `alice-${name}`}, password: PASSWORD})).json()
+    await page.evaluate(async ({homeserverUrl, user_id: userId, device_id: deviceId, access_token: accessToken}) => {
+      localStorage.setItem('achat.session', JSON.stringify({homeserverUrl, userId, deviceId, accessToken}))
+      for (const name of [`matrix-js-sdk:achat-sync:${userId}:${deviceId}`, `achat-crypto:${userId}:${deviceId}::matrix-sdk-crypto`])
+        await new Promise(resolve => (indexedDB.open(name).onsuccess = event => { event.target.result.close(); resolve() }))
+    }, {...old, homeserverUrl: gate.url})
+    const oldVersionLeft = () => page.evaluate(async () => [
+      ...(localStorage.getItem('achat.session') ? ['session'] : []),
+      ...(await indexedDB.databases()).map(d => d.name).filter(name => /achat-(sync|crypto):/.test(name)),
+    ])
+    await page.getByLabel('Server').fill(gate.url)
     await page.getByRole('button', {name: 'Continue'}).click()
     await page.getByLabel('Username').fill(`alice-${name}`)
     await page.getByLabel('Password').fill(PASSWORD)
@@ -140,6 +208,7 @@ const scenario = async (name, homeserver, app) => {
     await page.getByRole('link', {name: /Secret plans/}).click()
     await page.getByText('Can’t decrypt this yet').waitFor()
     step('a new device can’t read old messages')
+    assert.equal((await oldVersionLeft()).length, 3, 'the old keys must stay until the backup can be read')
     await page.getByRole('link', {name: 'Back to rooms'}).click()
 
     await page.getByRole('button', {name: 'Enter recovery key'}).click()
@@ -153,6 +222,10 @@ const scenario = async (name, homeserver, app) => {
     await page.getByRole('link', {name: /Secret plans/}).click()
     await page.getByRole('listitem').getByText('written before achat existed').waitFor()
     step('the recovery key unlocks them')
+    await until('the old version’s data to go', async () => (await oldVersionLeft()).length === 0)
+    const whoami = await fetch(`${homeserver}/_matrix/client/v3/account/whoami`, {headers: {Authorization: `Bearer ${old.access_token}`}})
+    assert.equal(whoami.status, 401, 'the old session must end')
+    step('then the old version’s login, messages and keys are gone')
 
     const restored = page.getByRole('listitem').filter({hasText: 'written before achat existed'})
     const sign = restored.getByRole('button', {name: /^Restored from backup/})
@@ -205,6 +278,27 @@ const scenario = async (name, homeserver, app) => {
     assert.equal(await ask.count(), 0, '“Not now” must last')
     step('a reload keeps the session and keys')
 
+    if (name === 'chromium') {
+      const pushers = async () => (await (await fetch(`${homeserver}/_matrix/client/v3/pushers`, {headers: {Authorization: `Bearer ${gate.token}`}})).json()).pushers
+        .map(({kind, app_id, pushkey, data}) => ({kind, app_id, pushkey, data}))
+      // What worker/matrixPush.ts reads.
+      const expected = [{kind: 'http', app_id: 'dev.achat.web', pushkey: 'key-1',
+        data: {url: `${app.replace('http:', 'https:')}/_matrix/push/v1/notify`, format: 'event_id_only', endpoint: 'https://push.example/device', auth: 'auth-secret'}}]
+      await page.getByRole('link', {name: 'Back to rooms'}).click()
+      await page.getByRole('button', {name: 'Turn on'}).first().click()
+      await page.getByText('Notifications are on.').waitFor()
+      assert.deepEqual(await pushers(), expected)
+      gate.pushersSet = 0
+      await page.reload()
+      await until('it to register again', () => gate.pushersSet > 0)
+      assert.deepEqual(await pushers(), expected, 'a subscription that still works must be kept')
+      await page.getByRole('button', {name: 'Turn off'}).first().click()
+      await page.getByText('Notifications are off.').waitFor()
+      assert.deepEqual(await pushers(), [])
+      step('notifications are registered with the server, kept, and turned off')
+      await page.getByRole('link', {name: /Secret plans/}).click()
+    }
+
     // A page of history with nothing to show must not stop the loading: rename the room 60 times.
     for (let i = 1; i <= 60; i++) await alice.setRoomName(roomId, i === 60 ? 'Secret plans' : `Name ${i}`)
     // Then miss more messages than one sync returns.
@@ -219,9 +313,13 @@ const scenario = async (name, homeserver, app) => {
       await timeline.evaluate(element => { element.scrollTop = 0 })
       return page.getByText('Start of the conversation').isVisible()
     })
-    const seen = await page.locator('.message .text').allInnerTexts()
     const wanted = ['written before achat existed', ...Array.from({length: 45}, (_, i) => `missed ${i + 1}.`)]
-    assert.deepEqual(wanted.filter(text => !seen.includes(text)), [], 'no message may vanish after a gap')
+    let missing
+    await until('every message', async () => {
+      const seen = await page.locator('.message .text').allInnerTexts()
+      missing = wanted.filter(text => !seen.includes(text))
+      return missing.length === 0
+    }, 3000).catch(() => assert.deepEqual(missing, [], 'no message may vanish after a gap'))
     // The same again without leaving the room, which had already reached its start.
     await context.setOffline(true)
     for (let i = 46; i <= 80; i++) await bob.sendTextMessage(roomId, `missed ${i}.`)
@@ -254,21 +352,12 @@ const scenario = async (name, homeserver, app) => {
     step('only one tab runs at a time')
 
     // Hold back a page of history, so there's a moment to measure before it lands above.
-    // Done inside the page: WebKit doesn't show Playwright requests once a service worker runs.
-    await page.evaluate(() => {
-      const real = window.fetch
-      const held = new Promise(resolve => (window.letThrough = resolve))
-      window.pagesAsked = 0
-      window.fetch = async (...args) => {
-        if (/\/messages\?/.test(String(args[0])) && ++window.pagesAsked > 1) await held
-        return real(...args)
-      }
-    })
+    const letThrough = gate.holdSecondPage()
     await page.getByRole('link', {name: 'Back to rooms'}).click()
     await page.getByRole('link', {name: /Long read/}).click()
     await until('a second page to be asked for', async () => {
       await timeline.evaluate(element => { element.scrollTop = 0 })
-      return page.evaluate(() => window.pagesAsked > 1)
+      return gate.pagesAsked > 1
     })
     const settled = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
     await settled()
@@ -276,7 +365,7 @@ const scenario = async (name, homeserver, app) => {
     const count = await page.locator('.message').count()
     assert.ok(await timeline.evaluate(e => e.scrollHeight - e.clientHeight - e.scrollTop > 100), 'must be scrolled up for this to mean anything')
     const topBefore = (await top.boundingBox()).y
-    await page.evaluate(() => window.letThrough())
+    letThrough()
     await until('older messages above', async () => (await page.locator('.message').count()) > count)
     await settled()
     assert.ok(Math.abs((await top.boundingBox()).y - topBefore) < 2, 'older messages must not push the text away')
@@ -300,13 +389,19 @@ const scenario = async (name, homeserver, app) => {
     page.once('dialog', dialog => dialog.accept())
     await page.getByRole('button', {name: 'Sign out'}).click()
     await page.getByLabel('Server').waitFor()
-    const left = await page.evaluate(async () => ({session: localStorage.getItem('achat.session'), databases: (await indexedDB.databases()).map(d => d.name),
-      names: await caches.has('achat-room-names-v1')}))
-    assert.deepEqual(left, {session: null, databases: [], names: false})
+    const databases = () => page.evaluate(async () => (await indexedDB.databases()).map(d => d.name))
+    // The sign-in screen has a new engine ready, with an empty place for the next session.
+    assert.deepEqual(await databases(), ['achat-session'])
+    assert.equal(await page.evaluate(() => new Promise(resolve => {
+      indexedDB.open('achat-session').onsuccess = ({target: {result: db}}) => {
+        db.transaction('session').objectStore('session').count().onsuccess = event => { db.close(); resolve(event.target.result) }
+      }
+    })), 0)
+    assert.equal(await page.evaluate(() => caches.has('achat-room-names-v1')), false)
     step('signing out leaves no keys or messages behind')
 
     const signIn = async () => {
-      await page.getByLabel('Server').fill(homeserver)
+      await page.getByLabel('Server').fill(gate.url)
       await page.getByRole('button', {name: 'Continue'}).click()
       await page.getByLabel('Username').fill(`alice-${name}`)
       await page.getByLabel('Password').fill(PASSWORD)
@@ -314,12 +409,9 @@ const scenario = async (name, homeserver, app) => {
       await page.getByRole('link', {name: /Secret plans/}).waitFor()
     }
     await signIn()
-    await page.evaluate(async () => {
-      const {homeserverUrl, accessToken} = JSON.parse(localStorage.getItem('achat.session'))
-      await fetch(`${homeserverUrl}/_matrix/client/v3/logout`, {method: 'POST', headers: {Authorization: `Bearer ${accessToken}`}})
-    })
+    assert.equal((await post(`${homeserver}/_matrix/client/v3/logout`, gate.token)).status, 200)
     await page.getByText('this device was signed out').waitFor()
-    assert.ok(await page.evaluate(() => localStorage.getItem('achat.session')), 'nothing may be erased without asking')
+    assert.notDeepEqual(await databases(), [], 'nothing may be erased without asking')
     await page.getByRole('button', {name: 'Erase messages'}).click()
     await signIn()
     step('a forced sign-out asks before erasing, then lets you back in')
@@ -333,6 +425,8 @@ const scenario = async (name, homeserver, app) => {
     bob.stopClient()
     alice.stopClient()
     await browser.close()
+    stopApp()
+    gate.stop()
   }
 }
 
@@ -342,9 +436,7 @@ setTimeout(() => {
   homeserver.stop()
   process.exit(1)
 }, 90_000).unref()
-const app = await serveApp(homeserver.url)
-const results = await Promise.allSettled(browsers.map(name => scenario(name, homeserver.url, app.url)))
-app.stop()
+const results = await Promise.allSettled(browsers.map(name => scenario(name, homeserver.url)))
 homeserver.stop()
 results.forEach((result, i) => result.status === 'rejected' && console.error(`[${browsers[i]}] FAILED`, result.reason))
 const failed = results.some(result => result.status === 'rejected')

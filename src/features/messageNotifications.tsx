@@ -45,10 +45,11 @@ const TEXT = {
 const Status = () => {
   const chat = useChat()
   const {state, busy, error, turnOn, turnOff} = useMessagePush()
-  const rooms = useChatData(c => c.rooms(), [])
+  const rooms = useChatData(c => (c.ready() ? c.rooms() : null), [])
   useEffect(() => keepMessagePushWorking(chat.notifications), [chat])
   useEffect(() => {
-    if (messagePushState().kind !== 'on') return
+    // An empty list that is still loading would clear every name and notification.
+    if (!rooms || messagePushState().kind !== 'on') return
     rememberRoomNames(rooms).catch(e => console.warn('Room names not saved for notifications', e))
     clearReadNotifications(rooms).catch(e => console.warn('Old notifications not cleared', e))
   }, [rooms, state])

@@ -65,6 +65,8 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   const [round, setRound] = useState(0)
   // The code in it works once, so a second start must not use it again.
   const unusedCallback = useRef(callback)
+  /** Resolves once this tab's previous engine has let go of everything. */
+  const previousEnded = useRef(Promise.resolve())
 
   const showSession = useCallback(async (engine: Engine) => {
     const session = await engine.rpc.session.restore()
@@ -79,11 +81,13 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     let stopped = false
     const stop = () => {
       stopped = true
-      // Only once the engine has finished writing may another tab start one.
-      void (engine?.stop() ?? Promise.resolve()).then(() => release?.())
+      // Only once the engine has finished writing may another one start, here or in another tab.
+      previousEnded.current = (engine?.stop() ?? Promise.resolve()).then(() => release?.())
     }
     const run = async () => {
-      if (!wanted && !(await isTabFree())) return setPhase({kind: 'elsewhere'})
+      await previousEnded.current
+      // After signing out this tab goes on, whoever else is waiting.
+      if (!wanted && round === 0 && !(await isTabFree())) return setPhase({kind: 'elsewhere'})
       release = await claimTab(() => {
         stop()
         setPhase({kind: 'taken-over'})

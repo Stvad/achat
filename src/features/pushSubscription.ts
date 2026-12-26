@@ -67,5 +67,5 @@ export const holdSubscription = (user: User): void => localStorage.setItem(USERS
 export const releaseSubscription = async (user: User): Promise<void> => {
   const left = others(user)
   localStorage.setItem(USERS_KEY, JSON.stringify(left))
-  if (!left.length) await (await (await pushManager()).getSubscription())?.unsubscribe()
+  if (!left.length && pushSupport() === 'ok') await (await (await pushManager()).getSubscription())?.unsubscribe()
 }

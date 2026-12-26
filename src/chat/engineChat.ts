@@ -237,7 +237,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       session: session.deviceId,
       register: async ({endpoint, key, auth}) => {
         await rpc.push.setPusher({pusher: {
-          pushkey: key, app_id: PUSH_APP, url: `${location.origin}/_matrix/push/v1/notify`, device_display_name: 'achat',
+          pushkey: key, app_id: PUSH_APP, url: `https://${location.host}/_matrix/push/v1/notify`, device_display_name: 'achat',
           web_push: {endpoint, p256dh: key, auth}, event_id_only: true, append: false,
         }})
       },
