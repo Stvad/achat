@@ -67,6 +67,8 @@ export interface Panel {
   title: string
   /** Opens when the room's name in the header is tapped. The last one that says so wins. */
   aboutRoom?: boolean
+  /** The page about the room links to it, by its title. */
+  fromAbout?: boolean
   /** `onClose` goes back to the conversation, as the button at the top does. */
   Component: ComponentType<{roomId: string; argument: string | null; onClose: () => void}>
 }

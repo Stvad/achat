@@ -50,6 +50,23 @@ it('says that it failed when the search index may be left, and goes on with it o
   expect(isErasing()).toBe(false)
 })
 
+it('lets go of the search index once another tab has finished erasing', async () => {
+  databasesNamed()
+  let wanted: (() => boolean) | undefined
+  vi.mocked(deleteSearchIndex).mockImplementationOnce(async stillWanted => { wanted = stillWanted })
+  await wipe(stopped, [async () => expect(wanted!()).toBe(true)])
+  expect(wanted!()).toBe(false) // the note is gone now
+})
+
+it('doesn’t wait forever for the search index', async () => {
+  vi.useFakeTimers()
+  databasesNamed()
+  vi.mocked(deleteSearchIndex).mockImplementationOnce(() => new Promise(() => {}))
+  const wiped = expect(wipe(stopped, [])).rejects.toThrow('too long')
+  await vi.advanceTimersByTimeAsync(30_000)
+  await wiped
+})
+
 it('finishes on the next start what it couldn’t erase, and only then', async () => {
   const deleted = databasesNamed('achat-account-a1')
   await finishErasing([])

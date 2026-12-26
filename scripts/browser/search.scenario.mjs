@@ -1,8 +1,8 @@
 // Finding messages, in all conversations and in one, encrypted ones included.
 import assert from 'node:assert/strict'
-import {encryption, keysInBackup, openRoom, post, until} from './fixture.mjs'
+import {encryption, keysInBackup, onScreen, openRoom, post, until} from './fixture.mjs'
 
-export const run = async ({page, app, gate, browserName, alice, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, refuseOnce, refusing, gate, browserName, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const {room_id: other} = await bob.createRoom({name: 'Lake house', invite: [alice.getUserId()], initial_state: [encryption]})
   await alice.joinRoom(other)
   await until('Bob to see Alice', () => bob.getRoom(other)?.getJoinedMemberCount() === 2)
@@ -10,14 +10,20 @@ export const run = async ({page, app, gate, browserName, alice, bob, roomId, sig
   const {event_id: meeting} = await bob.sendTextMessage(other, 'We meet at noon')
   await bob.sendMessage(other, {msgtype: 'm.text', body: '* We meet at the jetty', 'm.new_content': {msgtype: 'm.text', body: 'We meet at the jetty'},
     'm.relates_to': {rel_type: 'm.replace', event_id: meeting}})
+  const {room_id: busy} = await bob.createRoom({name: 'Busy room', invite: [alice.getUserId()], initial_state: [encryption]})
+  await alice.joinRoom(busy)
+  await until('Bob to see Alice there', () => bob.getRoom(busy)?.getJoinedMemberCount() === 2)
+  for (let i = 1; i <= 40; i++) await bob.sendTextMessage(busy, `news ${i}`)
+  const {event_id: regretted} = await bob.sendTextMessage(busy, 'something regretted')
   const {event_id: question} = await bob.sendTextMessage(roomId, 'who has a canoe?')
   for (let i = 1; i <= 80; i++) await bob.sendTextMessage(roomId, `line ${i}`)
   // Read, or the conversation would open at the first message instead of at the end.
   const last = await until('Alice to have the last line', () => alice.getRoom(roomId).getLiveTimeline().getEvents().find(e => e.getContent().body === 'line 80'))
   await alice.sendReadReceipt(last)
-  // The new device can read them only once Alice's first one has put both rooms' keys in the backup.
-  await keysInBackup(alice, 2)
+  // The new device can read them only once Alice's first one has put all rooms' keys in the backup.
+  await keysInBackup(alice, 3)
 
+  refuseOnce('sable_search_worker_bg') // as a bad network does
   await page.goto(app)
   await signIn()
   await unlock()
@@ -28,18 +34,15 @@ export const run = async ({page, app, gate, browserName, alice, bob, roomId, sig
   await found.getByRole('link', {name: /Secret plans.*who has a canoe/s}).waitFor({timeout: 60_000})
   assert.equal(await found.locator('mark').first().innerText(), 'canoe')
   await shot('everywhere')
-  step('finds encrypted messages in every conversation, older than what was loaded too')
+  assert.equal(refusing(), false, 'the search worker must have failed to load at first')
+  step('finds encrypted messages in every conversation, older than what was loaded too, even if search didn’t load at first')
 
   const message = text => page.locator('.message', {hasText: text})
-  const onScreen = text => until(`“${text}” to be on screen`, async () => await message(text).count() && message(text).evaluate(element => {
-    const {top, bottom} = element.getBoundingClientRect()
-    return top >= 0 && bottom <= innerHeight && getComputedStyle(element).visibility === 'visible'
-  }))
   const room = `#/room/${encodeURIComponent(roomId)}`
   const oldResult = found.getByRole('link', {name: /who has a canoe/})
   assert.equal(await oldResult.getAttribute('href'), `${room}/message/${encodeURIComponent(question)}`, 'the address may have ids in it, and no words')
   await oldResult.click()
-  await onScreen('who has a canoe?')
+  await onScreen(message('who has a canoe?'))
   assert.equal(new URL(page.url()).hash, room)
   await shot('opened')
   await page.goBack()
@@ -49,12 +52,38 @@ export const run = async ({page, app, gate, browserName, alice, bob, roomId, sig
 
   await search.fill('jetty')
   await found.getByRole('link', {name: /We meet at the jetty/}).click()
-  await onScreen('We meet at the jetty')
+  await onScreen(message('We meet at the jetty'))
   await page.goBack()
+  await search.fill('the jet')
+  await found.getByRole('link', {name: /We meet at the jetty/}).waitFor()
+  assert.equal(await found.getByRole('link').count(), 1, 'not everything with “the”')
   await search.fill('zeppelin')
   await found.getByText('No message with that.').waitFor()
   await search.fill('')
-  step('so does one for a message that was edited since')
+  step('so does one for a message that was edited since, found by several words and the start of the last')
+
+  await search.fill('regretted')
+  await found.getByRole('link', {name: /regretted/}).waitFor()
+  await bob.redactEvent(busy, regretted)
+  await until('the server to have deleted it', async () => !Object.keys((await alice.fetchRoomEvent(busy, regretted)).content).length)
+  await found.getByRole('link', {name: /regretted/}).click()
+  await page.getByText('Couldn’t find that message.').waitFor()
+  await page.locator('.unread-line').waitFor()
+  await page.getByText('Couldn’t find that message.').waitFor({state: 'detached'})
+  await page.goBack()
+  await search.fill('')
+  await page.getByRole('link', {name: /Busy room/}).locator('.badge').waitFor()
+  step('a result that was deleted since says so, and nothing nobody saw counts as read')
+
+  // Looking for one that never was takes over a second, so there is time to leave.
+  await page.evaluate(address => { location.hash = address }, `${room}/message/${encodeURIComponent('$none')}`)
+  await page.locator('.toast.waiting').waitFor()
+  await page.goBack()
+  await openRoom(page, /Secret plans/)
+  await onScreen(message('line 80'))
+  assert.equal(await page.locator('.toast').count(), 0, 'nothing may be looked for any more')
+  await page.goBack()
+  step('a conversation left before the message was found opens as usual the next time')
 
   await openRoom(page, /Secret plans/)
   await page.getByRole('heading', {name: 'Secret plans'}).getByRole('link').click()
@@ -65,8 +94,10 @@ export const run = async ({page, app, gate, browserName, alice, bob, roomId, sig
   await shot('one-room')
   await found.getByRole('link', {name: /who has a canoe/}).click()
   await page.getByLabel('Search in this conversation').waitFor({state: 'detached'})
-  await onScreen('who has a canoe?')
-  step('finds messages in one conversation, and shows them in it')
+  await onScreen(message('who has a canoe?'))
+  await page.goBack()
+  await found.getByRole('link', {name: /who has a canoe/}).waitFor()
+  step('finds messages in one conversation, shows them in it, and back leads to the results')
 
   // Counts files in the browser's file storage that have a message's words in them.
   const filesWith = word => page.evaluate(async wanted => {

@@ -35,7 +35,7 @@ const erase = async (alsoForget: AlsoForget, wanted: () => boolean): Promise<voi
   if (!wanted()) return
   forgetPendingOAuth()
   // Each on its own, so that none can keep another from being deleted.
-  const results = await Promise.allSettled([deleteDatabases(name => name.startsWith(PREFIX) && wanted()), deleteSearchIndex(wanted), eraseOldVersion(),
+  const results = await Promise.allSettled([deleteDatabases(name => name.startsWith(PREFIX) && wanted()), inTime(deleteSearchIndex(wanted)), eraseOldVersion(),
     ...alsoForget.map(forget => inTime(forget()).catch(error => console.warn('Not everything else was forgotten', error)))])
   const failure = results.find(result => result.status === 'rejected')
   if (failure) throw failure.reason

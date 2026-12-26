@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useState} from 'react'
 import {ActionSheet, type SheetAction} from '@/app/ActionSheet'
-import {useChat, useChatData} from '@/app/context'
+import {useChat, useChatData, useFacet} from '@/app/context'
 import {panelsFacet, roomMenuFacet} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref} from '@/app/route'
@@ -110,6 +110,7 @@ const RoomPeople = ({room, people, allowed, refresh}: {room: RoomSummary; people
 const About = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const room = useChatData(c => c.room(roomId), [roomId])
+  const panels = useFacet(panelsFacet)
   const [loaded, setLoaded] = useState<{people: readonly RoomPerson[]; allowed: Allowed} | null>(null)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(false)
@@ -132,7 +133,7 @@ const About = ({roomId}: {roomId: string}) => {
           {room.topic && <p>{room.topic}</p>}
           {room.encrypted !== null && <p className="quiet">{room.encrypted ? 'Messages are end-to-end encrypted.' : 'Not encrypted: the servers can read what’s written here.'}</p>}
           <div className="choices">
-            <a className="chip" href={panelHref(roomId, 'search')}>Search</a>
+            {panels.filter(({fromAbout}) => fromAbout).map(({id, title}) => <a key={id} className="chip" href={panelHref(roomId, id)}>{title}</a>)}
             {loaded?.allowed.change && <button className="chip" onClick={() => setEditing(true)}>Edit</button>}
           </div>
         </div>

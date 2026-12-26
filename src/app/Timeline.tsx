@@ -61,11 +61,11 @@ const rowOf = (scroller: Scroller, id: string) => scroller.current!.querySelecto
  * Finds the first unread message once, when the room opens, and goes there. `showing` is false until
  * that's settled. `sure` is false after giving up on that, or on a lost place (`doubt`): what's on
  * screen then may have unread messages above it, so nothing counts as read until the person does
- * something there (`vouch`).
+ * something there (`vouch`). `jumping` skips all that, unless the message can't be found.
  */
-const useOpening = (roomId: string, scroller: Scroller, messages: readonly Message[], goTo: Steady['goTo'], skip: boolean) => {
+const useOpening = (roomId: string, scroller: Scroller, messages: readonly Message[], goTo: Steady['goTo'], {jumping, failed}: {jumping: boolean; failed: boolean}) => {
   const chat = useChat()
-  const [line, setLine] = useState<{opened: boolean; unreadFrom: string | null; sure: boolean}>({opened: skip, unreadFrom: null, sure: true})
+  const [line, setLine] = useState<{opened: boolean; unreadFrom: string | null; sure: boolean}>({opened: jumping, unreadFrom: null, sure: true})
   useEffect(() => {
     if (line.opened) return
     let settled = false
@@ -81,6 +81,12 @@ const useOpening = (roomId: string, scroller: Scroller, messages: readonly Messa
       clearTimeout(timer)
     }
   }, [chat, roomId, line.opened])
+  const [forJump, setForJump] = useState(jumping)
+  useEffect(() => {
+    if (!forJump || jumping) return
+    setForJump(false)
+    if (failed) setLine({opened: false, unreadFrom: null, sure: true})
+  }, [forJump, jumping, failed])
   const {opened, unreadFrom, sure} = line
   const [landed, setLanded] = useState(false)
   const showing = opened && (landed || !unreadFrom)
@@ -194,19 +200,18 @@ const flash = (row: Element) => row.animate({backgroundColor: ['var(--mine)', 't
 const useJumping = (roomId: string, scroller: Scroller, messages: readonly Message[], goTo: Steady['goTo']) => {
   const chat = useChat()
   const {jump, done} = useJumpTarget(roomId)
-  const [error, setError] = useState('')
+  const [failed, setFailed] = useState<Jump | null>(null)
   const [target, setTarget] = useState<{jump: Jump; id: string} | null>(null)
-  const fail = useCallback((jump: Jump) => {
-    setError('Couldn’t find that message.')
-    done(jump)
-  }, [done])
+  // Only once the failure is known here, or the view would count as read for a moment.
+  useEffect(() => { if (failed) done(failed) }, [failed, done])
+  useEffect(() => () => { if (jump) done(jump) }, [jump, done]) // left before it was found
   useEffect(() => {
     if (!jump) return
     let stale = false
-    setError('')
-    chat.history.loadBackTo(roomId, jump.eventId).then(id => !stale && setTarget({jump, id}), () => !stale && fail(jump))
+    setFailed(null)
+    chat.history.loadBackTo(roomId, jump.eventId).then(id => !stale && setTarget({jump, id}), () => !stale && setFailed(jump))
     return () => { stale = true }
-  }, [chat, roomId, jump, fail])
+  }, [chat, roomId, jump])
   const landing = target?.jump === jump ? target : null
   useLayoutEffect(() => {
     const row = landing && rowOf(scroller, landing.id)
@@ -217,15 +222,15 @@ const useJumping = (roomId: string, scroller: Scroller, messages: readonly Messa
   }, [scroller, landing, messages, goTo, done])
   useEffect(() => {
     if (!landing) return
-    const timer = setTimeout(() => fail(landing.jump), LANDING_MS)
+    const timer = setTimeout(() => setFailed(landing.jump), LANDING_MS)
     return () => clearTimeout(timer)
-  }, [landing, fail])
+  }, [landing])
   useEffect(() => {
-    if (!error) return
-    const timer = setTimeout(() => setError(''), RETRY_MS)
+    if (!failed) return
+    const timer = setTimeout(() => setFailed(null), RETRY_MS)
     return () => clearTimeout(timer)
-  }, [error])
-  return {jump, error}
+  }, [failed])
+  return {jump, failed: failed !== null}
 }
 
 export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) => {
@@ -240,11 +245,11 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
 
   /** Someone scrolled up, so there's a way back to the newest message. */
   const [away, setAway] = useState(false)
-  const {jump, error: jumpError} = useJumping(roomId, scroller, messages, goTo)
-  const {showing, unreadFrom, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, messages, goTo, jump !== null)
+  const {jump, failed} = useJumping(roomId, scroller, messages, goTo)
+  const {showing, unreadFrom, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, messages, goTo, {jumping: jump !== null, failed})
   useKeepPlace(roomId, scroller, messages, steady, doubt)
   const settled = showing && !lost
-  const {read, readSoon} = useMarkRead(roomId, scroller, steady, messages, {ready: settled && sure && !jump && !covered, unreadFrom})
+  const {read, readSoon} = useMarkRead(roomId, scroller, steady, messages, {ready: settled && sure && !jump && !failed && !covered, unreadFrom})
 
   const onScroll = () => {
     remember()
@@ -276,7 +281,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
           <MessageList messages={messages} unreadFrom={unreadFrom} />
         </ol>
       </div>
-      {jumpError ? <p className="toast" role="status">{jumpError}</p> : (jump || !settled) && <p className="toast waiting" role="status">Loading messages…</p>}
+      {failed ? <p className="toast" role="status">Couldn’t find that message.</p> : (jump || !settled) && <p className="toast waiting" role="status">Loading messages…</p>}
       {settled && away && <button className="to-newest" aria-label="Go to the newest message" onClick={showNewest}>↓</button>}
     </div>
   )
