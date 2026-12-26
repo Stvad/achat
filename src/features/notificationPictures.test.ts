@@ -26,11 +26,12 @@ it('keeps the picture of each room, or its letters', async () => {
 
 it('draws only what changed, and forgets rooms that are gone', async () => {
   kept.set('/rooms', {icon: 'not a picture', source: null})
-  await keep(room('!a:x', {picture: 'mxc://a'}), room('!b:x'))
+  const same = room('!same:x', {picture: 'mxc://same'})
+  await keep(same, room('!a:x', {picture: 'mxc://a'}), room('!b:x'))
   draw.mockClear()
-  await keep(room('!a:x', {picture: 'mxc://new'}), room('!c:x', {name: 'C'}))
+  await keep(same, room('!a:x', {picture: 'mxc://new'}), room('!c:x', {name: 'C'}))
   expect(draw.mock.calls.map(([{id}]) => id)).toEqual(['!a:x', '!c:x'])
-  expect(Object.keys(icons())).toEqual(['/rooms', '/picture/!a:x', '/picture/!c:x'])
+  expect(Object.keys(icons())).toEqual(['/rooms', '/picture/!same:x', '/picture/!a:x', '/picture/!c:x'])
 })
 
 it('keeps the old picture when the new one can’t be had, takes letters without one, and tries again', async () => {
