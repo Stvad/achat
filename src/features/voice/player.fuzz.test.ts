@@ -9,7 +9,7 @@ import {createPlayer, type Track} from './player'
 
 const TRACKS = ['a', 'b', 'c', 'd']
 const step = fc.record({
-  act: fc.constantFrom('toggle', 'toggle', 'toggle', 'answer', 'answer', 'answer', 'pause', 'stop', 'seek', 'reach', 'end', 'error', 'phonePauses', 'breaks'),
+  act: fc.constantFrom('toggle', 'toggle', 'toggle', 'answer', 'answer', 'answer', 'pause', 'stop', 'seek', 'reach', 'end', 'error', 'phonePauses', 'breaks', 'sent'),
   id: fc.constantFrom(...TRACKS), pick: fc.nat(12), ok: mostly,
 })
 
@@ -27,8 +27,10 @@ fuzz('shows what is heard, one at a time, and lets go of every file', 300, fc.as
     const audio = new FakeAudio()
     const player = createPlayer(audio as unknown as HTMLAudioElement)
     const {later, answer} = createAnswers()
+    /** What each is called now. */
+    const names = new Map(TRACKS.map(id => [id, id]))
     const track = (id: string): Track => ({
-      id, title: id, roomId: '!r:x', load: () => later(() => new Blob([id])),
+      id: names.get(id)!, title: id, roomId: '!r:x', load: () => later(() => new Blob([id])),
       next: () => { const next = TRACKS[TRACKS.indexOf(id) + 1]; return next ? track(next) : null },
     })
     const settle = () => new Promise(resolve => setImmediate(resolve))
@@ -37,15 +39,20 @@ fuzz('shows what is heard, one at a time, and lets go of every file', 300, fc.as
       else if (act === 'answer') answer(pick, ok)
       else if (act === 'pause') player.pause()
       else if (act === 'stop') player.stop()
-      else if (act === 'seek') player.seek(id, pick)
-      else if (act === 'breaks') audio.broken = !audio.broken
+      else if (act === 'seek') player.seek(names.get(id)!, pick)
+      else if (act === 'sent') {
+        const before = names.get(id)!
+        names.set(id, `${before}+`)
+        player.rename(before, `${before}+`)
+        expect(player.of(before)).toMatchObject({state: 'idle', position: 0})
+      } else if (act === 'breaks') audio.broken = !audio.broken
       else if (audio.src && act === 'reach') audio.reach(pick)
       else if (audio.src && act === 'end') audio.dispatchEvent(new Event('ended'))
       else if (audio.src && act === 'error') audio.dispatchEvent(new Event('error'))
       else if (audio.src && act === 'phonePauses') audio.pause()
       await settle()
 
-      const busy = TRACKS.filter(one => player.of(one).state !== 'idle')
+      const busy = [...names.values()].filter(one => player.of(one).state !== 'idle')
       const current = player.current()
       expect(busy).toEqual(current ? [current.id] : [])
       const state = current && player.of(current.id).state
@@ -54,7 +61,7 @@ fuzz('shows what is heard, one at a time, and lets go of every file', 300, fc.as
       expect(files.size).toBe(audio.src ? 1 : 0)
       if (audio.src) expect(files.has(audio.src)).toBe(true)
       if (!current) expect([audio.src, audio.paused]).toEqual(['', true])
-      for (const one of TRACKS) {
+      for (const one of names.values()) {
         const {position, duration} = player.of(one)
         expect(position >= 0 && (duration === null || position <= Math.max(duration, 12))).toBe(true)
       }
