@@ -16,6 +16,6 @@ export const deleteDatabases = async (matches: (name: string) => boolean): Promi
   // Safari's storage fails now and then, and works again a moment later.
   await Promise.all(names.map(name => deleteDatabase(name).catch(error => {
     if (error instanceof StillOpen) throw error
-    return deleteDatabase(name)
+    if (matches(name)) return deleteDatabase(name) // it may have become another login's meanwhile
   })))
 }

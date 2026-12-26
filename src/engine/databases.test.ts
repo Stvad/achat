@@ -32,3 +32,14 @@ it('tries once more when the browser’s storage fails', async () => {
   failures = 2
   await expect(deleteDatabases(() => true)).rejects.toThrow('internal error')
 })
+
+it('doesn’t try again once the database isn’t meant any more', async () => {
+  const deleteDatabase = vi.fn(() => {
+    const request: {onerror?: () => void; error?: Error} = {error: new Error('internal error')}
+    queueMicrotask(() => request.onerror?.())
+    return request
+  })
+  vi.stubGlobal('indexedDB', {databases: async () => [{name: 'a'}], deleteDatabase})
+  await deleteDatabases(() => !deleteDatabase.mock.calls.length)
+  expect(deleteDatabase).toHaveBeenCalledOnce()
+})
