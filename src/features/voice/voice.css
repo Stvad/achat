@@ -45,7 +45,7 @@
 .recorder-button.destructive { color: var(--error); }
 .recorder-button.send { background: var(--accent); color: var(--on-accent); }
 .recorder-button:disabled { opacity: .5; }
-.recorder-error { flex: 1 1 100%; }
+.recorder-error { order: -1; flex: 1 1 100%; }
 .recorder-hint { flex: 1; color: var(--quiet); font-size: .9rem; }
 .recorder-time { font-variant-numeric: tabular-nums; font-size: .9rem; }
 .recorder-dot { width: 10px; height: 10px; margin-left: .3rem; border-radius: 99px; background: var(--error); animation: voice-waiting 1s ease-in-out infinite alternate; }

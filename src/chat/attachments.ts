@@ -3,7 +3,7 @@ import type {Engine} from '@/engine/engine'
 import type {SendStateView, TimelineItemContentView} from '@/engine/generated/protocol'
 import type {Message} from './api'
 import type {ChatCore} from './core'
-import {measure, UNMEASURED} from './measure'
+import {measure, showable, UNMEASURED} from './measure'
 import {safeMimeType} from './mimeType'
 
 /** What comes with a file, checked: the sender wrote it, so any of it may be missing or untrue. */
@@ -90,7 +90,8 @@ export const createAttachments = (core: ChatCore): Attachments => {
     return null
   }))
   return {
-    send: async (roomId, {file, caption, voice}) => {
+    send: async (roomId, {file: chosen, caption, voice}) => {
+      const file = await showable(chosen)
       const max = await uploadLimit()
       if (max !== null && file.size > max) {
         throw new Error(`${file.name} is too large. This server takes up to ${Math.floor(max / 1_000_000)} MB.`)

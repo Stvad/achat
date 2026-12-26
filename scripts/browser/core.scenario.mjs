@@ -126,6 +126,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   step('a message the server could have forged is flagged')
 
   await page.getByLabel('Attach a file').setInputFiles('public/icon-192.png')
+  await page.getByRole('dialog', {name: 'Send files'}).getByRole('button', {name: 'Send', exact: true}).click()
   const image = page.getByRole('img', {name: 'icon-192.png'})
   await image.waitFor()
   await until('the image to draw', () => image.evaluate(element => element.naturalWidth === 192))

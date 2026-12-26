@@ -44,6 +44,7 @@ export const serveApp = async homeserver => {
 export const startGate = async homeserver => {
   const port = await freePort()
   const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, stop: () => server.close(),
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, sendsToRefuse: 0, held: null, uploadsHeld: null, downloadsHeld: null, stop: () => server.close(),
     /** Lets one page of history through, then keeps the next ones until the returned function is called. */
     holdSecondPage: () => {
       let release
@@ -67,6 +68,8 @@ export const startGate = async homeserver => {
       return response.writeHead(403, {'content-type': 'application/json', 'access-control-allow-origin': '*'})
         .end(JSON.stringify({errcode: 'M_FORBIDDEN', error: 'Not allowed'}))
     }
+    if (/\/media\/.*upload/.test(incoming.url) && incoming.method === 'POST') await gate.uploadsHeld
+    if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
     if (/\/messages\?/.test(incoming.url)) {
       if (++gate.pagesAsked > 1) await gate.held
     }
@@ -203,6 +206,16 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
 
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
+
+/** Keeps every request the gate would hold under `name` waiting until the returned function is called. */
+export const hold = (gate, name) => {
+  let release
+  gate[name] = new Promise(resolve => (release = resolve))
+  return () => {
+    gate[name] = null
+    release()
+  }
+}
 
 /** Opens a message's menu the way a phone does, with a long press. */
 export const menuOf = async (page, text) => {

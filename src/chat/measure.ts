@@ -31,6 +31,8 @@ const draw = (source: CanvasImageSource, width: number, height: number) => {
   return {canvas, context}
 }
 
+const toJpeg = (canvas: HTMLCanvasElement, quality: number) => new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality))
+
 export const fitInside = (width: number, height: number, side: number) => {
   const scale = Math.min(1, side / Math.max(width, height))
   return {width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale))}
@@ -44,7 +46,7 @@ const picture = async (source: CanvasImageSource, width: number, height: number,
   if (!withThumbnail) return measured
   const size = fitInside(width, height, THUMBNAIL_PX)
   const {canvas} = draw(source, size.width, size.height)
-  const file = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.8))
+  const file = await toJpeg(canvas, 0.8)
   return {...measured, thumbnail: file && {file, ...size}}
 }
 
@@ -77,6 +79,25 @@ const played = async (file: Blob, kind: 'video' | 'audio'): Promise<Measured> =>
     element.removeAttribute('src')
     element.load()
     URL.revokeObjectURL(url)
+  }
+}
+
+const HEIC_PX = 4096
+
+/** iPhones store photos as HEIC, which Android and most browsers can't show. A device that can read
+ *  one sends a JPEG instead. */
+export const showable = async (file: File): Promise<File> => {
+  if (!/^image\/hei[cf]$/.test(file.type)) return file
+  try {
+    const bitmap = await createImageBitmap(file, {imageOrientation: 'from-image'})
+    const size = fitInside(bitmap.width, bitmap.height, HEIC_PX) // iPhones refuse to draw much more
+    const {canvas} = draw(bitmap, size.width, size.height)
+    bitmap.close()
+    const jpeg = await toJpeg(canvas, 0.9)
+    return jpeg ? new File([jpeg], file.name.replace(/\.hei[cf]$/i, '') + '.jpg', {type: 'image/jpeg'}) : file
+  } catch (error) {
+    console.warn('Sending a photo as it is, because it can’t be read here', error)
+    return file
   }
 }
 

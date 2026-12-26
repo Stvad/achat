@@ -1,0 +1,17 @@
+import {composerActionsFacet, messageExtrasFacet, messageRenderersFacet, panelsFacet} from '@/app/extensionPoints'
+import type {Message} from '@/chat/api'
+import {Attach} from './Attach'
+import {FileMessage, Picture, Upload, Video} from './Picture'
+import {Viewer} from './Viewer'
+import './media.css'
+
+const kind = (...kinds: string[]) => (message: Message) => kinds.includes(message.kind)
+
+export const mediaFeature = [
+  messageRenderersFacet.of({id: 'image', matches: kind('m.image', 'm.sticker'), Component: Picture}),
+  messageRenderersFacet.of({id: 'video', matches: kind('m.video'), Component: Video}),
+  messageRenderersFacet.of({id: 'file', matches: kind('m.file'), Component: FileMessage}),
+  messageExtrasFacet.of({id: 'upload', place: 'bottom', Component: Upload}),
+  panelsFacet.of({id: 'photo', title: 'Photo', Component: Viewer}),
+  composerActionsFacet.of({id: 'attach-file', Component: Attach}),
+]
