@@ -1,0 +1,164 @@
+// The page on which the owner reads a change and merges it with a passkey. It only shows and passes
+// on: what counts is decided by merge/door.ts, from what the passkey signed.
+//   …/7          a pull request
+//   …/devices    who may merge
+//   …/add#code   lets this device in
+
+const MINUTE = 60_000
+const GITHUB = 'https://github.com/Stvad/achat/pull/'
+const [main, said] = [document.querySelector('main'), document.querySelector('#said')]
+const CHANGED = 'It has changed since you opened this. Please read it again.'
+const NO_ANSWER = 'achat doesn’t answer. Please try again in a minute.'
+
+const say = text => { said.textContent = text }
+/** Everything on the page is made by this, so that no text can be more than text. */
+const make = (tag, props, ...children) => {
+  const element = Object.assign(document.createElement(tag), props)
+  element.append(...children.filter(child => child !== null))
+  return element
+}
+const show = (...parts) => main.replaceChildren(...parts.filter(part => part !== null))
+
+const fromBase64Url = text => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), char => char.charCodeAt(0))
+const toBase64Url = buffer => btoa(String.fromCharCode(...new Uint8Array(buffer))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+
+/** Throws what to say. */
+const call = async (path, body) => {
+  const response = await fetch(path, {method: 'POST', body: JSON.stringify(body), redirect: 'error'}).catch(() => null)
+  const answer = await response?.json().catch(() => null)
+  if (!response?.ok) throw new Error(answer?.problem ?? NO_ANSWER)
+  return answer
+}
+
+const cancelled = what => error => {
+  throw new Error(error.name === 'NotAllowedError' ? `Nothing was done: it was cancelled, or ${what}.` : `This device couldn’t do it: ${error.message}`)
+}
+/** Has the owner sign with a passkey, and has done what they signed. */
+const sign = async challenge => {
+  const {id, response} = await navigator.credentials.get({publicKey: {challenge: fromBase64Url(challenge), rpId: location.hostname, userVerification: 'required'}})
+    .catch(cancelled('this device has no passkey for this page yet'))
+  return call('act', {id, clientData: toBase64Url(response.clientDataJSON), authenticatorData: toBase64Url(response.authenticatorData), signature: toBase64Url(response.signature)})
+}
+
+/** A button that works once at a time, and says what went wrong. */
+const button = (label, work) => {
+  const element = make('button', {type: 'button', onclick: async () => {
+    element.disabled = true
+    say('')
+    try {
+      await work()
+    } catch (error) {
+      say(error.message)
+    }
+    element.disabled = false
+  }}, label)
+  return element
+}
+
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
+
+const showPull = async number => {
+  let [seen, openedAt] = [null, 0]
+  // Also when the page is loaded anew, as after reading on GitHub and going back.
+  const [note, isNews] = [`read-${number}`, version => version !== undefined && ![null, version].includes(sessionStorage.getItem(`read-${number}`))]
+  const isShown = view => JSON.stringify(view) === JSON.stringify(seen?.view)
+  const load = async () => {
+    const {challenge, ...view} = await call('open', {pull: number})
+    openedAt = Date.now()
+    const isNew = !isShown(view)
+    if (!seen && isNews(view.change?.version)) say(CHANGED)
+    seen = {view, challenge}
+    if (view.change) sessionStorage.setItem(note, view.change.version)
+    if (isNew) draw(view)
+  }
+  const merge = async () => {
+    // Compared with this after each wait, because the page can load anew by itself at the same time.
+    const {view: read} = seen
+    // What there is to sign lasts five minutes. If the change is still the same, there's nothing new to read.
+    if (Date.now() - openedAt > 4 * MINUTE) await load()
+    if (!isShown(read)) return say(CHANGED)
+    const problem = await sign(seen.challenge).then(() => null, error => error.message)
+    await load().catch(() => {})
+    say(problem === null ? 'Merged. The chat says when it’s live.' : isShown(read) ? problem : `${problem} ${CHANGED}`)
+  }
+  const draw = ({state, change}) => {
+    // Up to the commit that gets merged, whatever is pushed meanwhile.
+    const link = make('a', {href: `${GITHUB}${number}/files${change ? `/${change.commit}` : ''}`, rel: 'noreferrer', target: '_blank'}, 'Read all of it on GitHub')
+    if (!change) return show(make('h1', {}, `#${number}`), make('p', {}, {
+      merged: 'This is merged.', closed: 'This was closed without merging.', open: 'There’s nothing to merge here now: its checks haven’t passed, or it doesn’t fit with other changes made since.',
+    }[state]), link)
+    const {title, what, notTested, files, parts, problem} = change
+    const count = key => files.reduce((sum, file) => sum + file[key], 0)
+    show(
+      make('h1', {}, `#${number}: ${title}`),
+      parts.length ? make('section', {className: 'warning'}, make('h2', {}, 'Look closely: it changes'), ...parts.map(part => make('p', {}, part))) : null,
+      make('section', {}, make('h2', {}, 'What changed, in its own words'), make('p', {}, what)),
+      make('section', {}, make('h2', {}, 'Not tested'), make('p', {}, notTested)),
+      make('details', {open: files.length <= 12}, make('summary', {}, `${plural(files.length, 'file')}, +${count('added')} −${count('removed')} lines`),
+        make('ul', {}, ...files.map(({path, added, removed}) => make('li', {}, `${path}  +${added} −${removed}`)))),
+      link,
+      problem ? make('p', {}, problem) : button(`Merge #${number}`, merge),
+    )
+  }
+  await load()
+  // It may have been in the background for a day.
+  document.addEventListener('visibilitychange', () => {
+    const {view: read} = seen
+    if (document.visibilityState === 'visible' && Date.now() - openedAt > MINUTE) load().then(() => isShown(read) || say(CHANGED), () => {})
+  })
+}
+
+const showDevices = () => {
+  const ask = button('Show them', async () => draw(await sign((await call('open', {devices: true})).challenge)))
+  const draw = ({devices, invite}) => {
+    if (!devices.length) return show(make('h1', {}, 'Devices that may merge'), make('p', {}, 'This one no longer may.'))
+    // What there is to sign lasts five minutes.
+    const shownAt = Date.now()
+    const signInTime = async challenge => {
+      if (Date.now() - shownAt < 4 * MINUTE) return sign(challenge)
+      showDevices()
+      throw new Error('This was open for too long. Please show them again.')
+    }
+    const add = button('Let another device in', async () => {
+      const {link} = await signInTime(invite)
+      const copy = button('Copy the link', async () => {
+        await navigator.clipboard.writeText(link)
+        say('Copied.')
+      })
+      add.replaceWith(make('section', {}, make('p', {}, 'Open this on the other device within ten minutes. It works once, and whoever has it can let themselves in.'), make('p', {}, link), copy))
+    })
+    show(make('h1', {}, 'Devices that may merge'), make('ul', {className: 'devices'}, ...devices.map(({name, at, isThis, remove}) =>
+      make('li', {}, `${name}${isThis ? ', the one you just used' : ''}, since ${new Date(at).toLocaleDateString()}`, button('Remove', async () => {
+        if (confirm(`Remove ${name}? It can’t merge any more then.`)) draw(await signInTime(remove))
+      })))), add)
+  }
+  show(make('h1', {}, 'Devices that may merge'), make('p', {}, 'Use your passkey to see them.'), ask)
+}
+
+const showAdd = async code => {
+  let {challenge} = await call('open', {code})
+  const add = async () => {
+    const {id, response} = await navigator.credentials.create({publicKey: {
+      challenge: fromBase64Url(challenge), rp: {id: location.hostname, name: 'Merge into achat'},
+      // Always the same, so that a device has one of them and not a row of old ones.
+      user: {id: new TextEncoder().encode('owner'), name: 'Merge into achat', displayName: 'Merge into achat'},
+      pubKeyCredParams: [{type: 'public-key', alg: -7}], authenticatorSelection: {residentKey: 'required', userVerification: 'required'}, attestation: 'none',
+    }}).catch(cancelled('this device can’t make a passkey'))
+    try {
+      await call('add', {code, answer: {id, clientData: toBase64Url(response.clientDataJSON), authenticatorData: toBase64Url(response.getAuthenticatorData())}})
+    } catch (error) {
+      challenge = (await call('open', {code})).challenge
+      throw error
+    }
+    show(make('h1', {}, 'This device can merge now'), make('p', {}, 'So can your others, if they share its passkeys, as with iCloud. The chat says that it was added.'))
+  }
+  show(make('h1', {}, 'Let this device merge'), make('p', {}, 'It makes a passkey. From then on, your fingerprint, face or code here can merge changes into achat.'), button('Make a passkey', add))
+}
+
+const place = location.pathname.split('/').at(-1)
+const code = location.hash.slice(1)
+// So that it's neither in the history nor in a screenshot.
+if (code) history.replaceState(null, '', location.pathname)
+document.querySelector('footer').hidden = place === 'devices'
+const open = /^\d+$/.test(place) ? () => showPull(Number(place)) : place === 'add' ? () => showAdd(code) : showDevices
+Promise.resolve().then(open).catch(error => say(error.message))
