@@ -103,6 +103,15 @@ export interface ComposerAction {
 }
 export const composerActionsFacet = listFacet<ComposerAction>('composer-actions')
 
+/** Something to send that isn't text, in the menu of the plus beside the text box. It either asks the
+ *  device for files, or opens something in place of the menu. */
+export type PlusItem = {id: string; label: string; Icon: ComponentType} & (
+  /** `accept` is that of a file input. `chat` is the room's or the thread's, wherever the plus is. */
+  | {accept: string; onFiles(files: readonly File[], roomId: string, chat: ChatApi): void}
+  | {Component: ComponentType<{roomId: string; onClose: () => void}>}
+)
+export const plusMenuFacet = listFacet<PlusItem>('plus-menu')
+
 /** Something to offer while writing, such as people's names after an @. */
 export interface ComposerSuggestion {
   id: string

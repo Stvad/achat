@@ -20,6 +20,5 @@
 .reminders time.due { color: var(--accent); font-weight: 600; }
 /* Beside the room, the list of rooms shows it already. */
 @media (min-width: 701px) { .room-banners .reminder-due { display: none; } }
-/* In a room it lies over the conversation, so it's small there, and out of the way of a panel. */
+/* In a room it lies over the conversation, so it's small there. */
 .room-banners .reminded span { -webkit-line-clamp: 1; }
-.room-banners:has(~ .panel) .reminder-due { display: none; }

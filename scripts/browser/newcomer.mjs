@@ -1,0 +1,93 @@
+// For the recovery scenarios: people who only ever used achat, each on a device of their own.
+import {openSettings, PASSWORD, PATIENCE, post} from './fixture.mjs'
+
+export const register = async (homeserver, user) => {
+  const {user_id: id} = await (await post(`${homeserver}/_matrix/client/v3/register`, null, {username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}})).json()
+  return {user, id}
+}
+
+/** Signs in on a new device. `kept` collects what the person took out of the app: copied, put in the password manager, or saved. */
+export const newDevice = async ({context, app, gate, problems}, user) => {
+  const own = await context.browser().newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
+  const kept = {copied: [], managed: [], saved: [], logged: []}
+  await own.exposeFunction('keepForTest', (how, text) => void kept[how].push(text))
+  await own.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {value: {writeText: async text => window.keepForTest('copied', text)}})
+    navigator.canShare = () => false
+    window.PasswordCredential = class { constructor(data) { this.data = data } }
+    Object.defineProperty(navigator, 'credentials', {value: {store: async ({data}) => window.keepForTest('managed', JSON.stringify(data))}})
+    const real = URL.createObjectURL
+    URL.createObjectURL = blob => {
+      if (blob.type === 'text/plain') void blob.text().then(text => window.keepForTest('saved', text))
+      return real.call(URL, blob)
+    }
+  })
+  own.setDefaultTimeout(10_000 * PATIENCE)
+  const page = await own.newPage()
+  page.on('pageerror', error => /access control checks/.test(error.message) || problems.push(`page error: ${error.message}`))
+  page.on('console', message => kept.logged.push(message.text()))
+  await page.goto(app)
+  await page.getByLabel('Server').fill(gate.url)
+  await page.getByRole('button', {name: 'Continue'}).click()
+  await page.getByLabel('Username').fill(user)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', {name: 'Sign in'}).click()
+  await page.locator('.shell').waitFor()
+  return {page, kept, token: gate.token, close: () => own.close()}
+}
+
+const KEY = /^(\w{4} ){11}\w{4}$/
+export const shownKey = async page => {
+  const key = (await page.getByLabel('Recovery key', {exact: true}).innerText()).replace(/\s+/g, ' ').trim()
+  if (!KEY.test(key)) throw new Error(`That is no recovery key: ${key.length} characters`)
+  return key
+}
+
+/** Shows that the key was saved. */
+export const confirmSaved = async (page, key) => {
+  await page.getByRole('button', {name: 'I saved it'}).click()
+  await page.getByLabel(/last 4 characters/).fill(key.slice(-4))
+  await page.getByRole('button', {name: 'Done'}).click()
+  await page.getByText('You’re all set').waitFor()
+}
+
+export const unlockWith = async (page, key) => {
+  await page.getByRole('button', {name: 'Enter recovery key'}).click()
+  await page.getByLabel('Recovery key or passphrase').fill(key)
+  await page.getByRole('button', {name: 'Unlock'}).click()
+}
+/** Settings says so, and leads to the screen for the key. */
+export const openRecovery = async (page, says) => {
+  const settings = await openSettings(page)
+  const section = settings.getByRole('region', {name: 'Recovery'})
+  if (says) await section.getByText(says).waitFor()
+  await section.getByRole('link').click()
+  await settings.waitFor({state: 'detached'}) // it has a part of the same name
+}
+export const isUnlocked = async page => {
+  const settings = await openSettings(page)
+  await settings.getByText('Recovery is on.').waitFor()
+  await settings.getByRole('link', {name: 'Back to rooms'}).click()
+}
+
+/** The public keys and the backup that the server has for someone. */
+export const keysOnServer = async (homeserver, id, token) => {
+  const headers = {Authorization: `Bearer ${token}`}
+  const {master_keys: masters} = await (await post(`${homeserver}/_matrix/client/v3/keys/query`, token, {device_keys: {[id]: []}})).json()
+  const backup = await (await fetch(`${homeserver}/_matrix/client/v3/room_keys/version`, {headers})).json()
+  const {key} = await (await fetch(`${homeserver}/_matrix/client/v3/user/${encodeURIComponent(id)}/account_data/m.secret_storage.default_key`, {headers})).json()
+  return {identity: Object.keys(masters?.[id]?.keys ?? {})[0], backup: backup.version, recoveryKey: key}
+}
+
+/** Whether another app counts all of someone's devices as verified by their owner. */
+export const seesAsVerified = async (client, id, deviceId) => {
+  const status = await client.getCrypto().getDeviceVerificationStatus(id, deviceId)
+  return !!status?.signedByOwner
+}
+
+export const isUpload = ({method, path}) => method === 'POST' && /\/keys\/device_signing\/upload/.test(path)
+export const makeKey = page => page.getByRole('button', {name: 'Make my recovery key'}).click()
+export const openSetUp = async page => {
+  await page.getByRole('link', {name: 'Set it up'}).click()
+  await page.getByRole('button', {name: 'Make my recovery key'}).waitFor()
+}

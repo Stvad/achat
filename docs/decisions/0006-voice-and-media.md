@@ -49,6 +49,7 @@ Phones write the place into photos and videos. achat takes it out before sending
 
 ## To check on real phones
 
+- Whether “Photos and videos” under the plus still says where a photo was taken: Android's own picture picker may leave that out before achat gets the file, and then there's nothing to keep. “File” should still have it.
 - That a photo and a video taken with the phone arrive without a place in the friend's photo app, and with it once a chat keeps it.
 
 - Recording: the microphone question, the sound itself, and what a phone call or a locked screen does to it.

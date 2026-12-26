@@ -1,7 +1,7 @@
 import {useState} from 'react'
 import {useChat} from '@/app/context'
 import type {Message} from '@/chat/api'
-import {save} from './save'
+import {save} from '@/app/save'
 
 export const SaveFile = ({message}: {message: Message}) => {
   const chat = useChat()

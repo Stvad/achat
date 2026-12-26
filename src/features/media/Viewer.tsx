@@ -1,9 +1,9 @@
 import {useEffect, useRef, useState, type PointerEvent} from 'react'
 import {useChat, useChatData} from '@/app/context'
 import {goInstead, panelHref} from '@/app/route'
+import {save} from '@/app/save'
 import type {Message} from '@/chat/api'
 import {canForward, openForward} from './Forward'
-import {save} from './save'
 import {useBlobUrl} from './useBlobUrl'
 import {FIT, keepInside, zoomAt, type View} from './zoom'
 

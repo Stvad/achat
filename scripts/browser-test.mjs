@@ -5,7 +5,9 @@
 // A scenario is a file scripts/browser/<name>.scenario.mjs that exports `run`, and `prepare` if it
 // has to change the browser before the page opens. Each gets its own people, room and page.
 import assert from 'node:assert/strict'
-import {readdirSync} from 'node:fs'
+import {mkdtempSync, readdirSync, rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {parseArgs} from 'node:util'
 import * as playwright from 'playwright'
@@ -23,7 +25,7 @@ if (unknown) throw new Error(`There is no scenario called ${unknown}.`)
 const [nth, parts] = part.split('/').map(Number)
 
 // The longest first, so they aren't left for the end, nor all in one part.
-const LONGEST = ['replies', 'message-actions', 'reading', 'core', 'search']
+const LONGEST = ['recovery-unfinished', 'replies', 'message-actions', 'reading', 'core', 'search']
 const wanted = (only ?? all).sort((a, b) => LONGEST.indexOf(b) - LONGEST.indexOf(a))
   .flatMap(scenario => browserNames.map(browserName => ({browserName, scenario})))
   .filter((_, i) => i % parts === nth - 1)
@@ -53,9 +55,22 @@ const withHomeserver = async use => {
 }
 
 // A browser for each scenario: when WebKit's storage fails, it fails for every page of that browser.
-const browsers = new Set()
+// WebKit gets a profile on disk, as the installed app has. Without one it's a private window, which has
+// no file storage, so that nobody would see whether the search index gets erased.
+const contexts = new Set()
+const openBrowser = (browserName, profile) => async options => {
+  const context = browserName === 'webkit' ? await playwright.webkit.launchPersistentContext(profile, options)
+    : await (await playwright[browserName].launch(process.env.REAL_SPEECH ? {channel: browserName} : {})).newContext(options) // the usual one has no graphics chip
+  contexts.add(context)
+  return context
+}
+const closeBrowser = async context => {
+  await context.close()
+  await context.browser()?.close()
+  contexts.delete(context)
+}
 const stop = async () => {
-  await Promise.all([...browsers].map(browser => browser.close()))
+  await Promise.all([...contexts].map(closeBrowser))
   await Promise.allSettled([...homeservers].map(async ({started}) => (await started).stop()))
 }
 
@@ -66,9 +81,8 @@ const inTime = (work, seconds = LIMIT_S) => Promise.race([work, sleep(seconds * 
 const attempt = async ({browserName, scenario}, homeserver) => {
   const started = performance.now()
   const {run, prepare} = await import(`./browser/${scenario}.scenario.mjs`)
-  const browser = await playwright[browserName].launch(process.env.REAL_SPEECH ? {channel: browserName} : {}) // the usual one has no graphics chip
-  browsers.add(browser)
-  const world = await setUp({browser, browserName, scenario, homeserver: homeserver.url, shots,
+  const profile = mkdtempSync(join(tmpdir(), 'achat-profile-'))
+  const world = await setUp({openBrowser: openBrowser(browserName, profile), browserName, scenario, homeserver: homeserver.url, shots,
     prepare: context => prepare?.(context, {browserName})})
   try {
     await inTime(run(world))
@@ -81,8 +95,8 @@ const attempt = async ({browserName, scenario}, homeserver) => {
     return false
   } finally {
     await world.finish()
-    browsers.delete(browser)
-    await browser.close()
+    await closeBrowser(world.context)
+    rmSync(profile, {recursive: true, force: true})
   }
 }
 

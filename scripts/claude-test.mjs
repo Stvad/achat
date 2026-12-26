@@ -10,6 +10,7 @@ import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createVapidKey} from '../worker/webpush.ts'
+import {fetchRoom, report} from './chat-read.mjs'
 import {client, connect, signIn} from './claude-setup.mjs'
 import {installApp, registerApp} from './github-app.mjs'
 import {freePort, startHomeserver} from './homeserver.mjs'
@@ -18,6 +19,7 @@ import {startWorker, until} from './local-worker.mjs'
 const LIMIT_S = 240
 const PASSWORD = 'test-password'
 const SECRET = 'webhook-secret'
+const READ_KEY = 'a-key-to-read-the-room-with-in-tests'
 const ago = minutes => new Date(Date.now() - minutes * 60_000).toISOString()
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 // As GitHub hands it out, which isn't the format the Worker can read.
@@ -127,7 +129,7 @@ const run = async () => {
   const worker = await startWorker(port, {
     VAPID_PRIVATE_KEY: JSON.stringify(vapid), CLAUDE_MATRIX_TOKEN: token, CLAUDE_TASK_URL: `${task}/fire`, CLAUDE_TASK_TOKEN: 'task-token',
     CLAUDE_SETTINGS: JSON.stringify({homeserver: homeserver.url, room, claude, owner: '@owner:localhost', ownerSkipsApproval: true}),
-    GITHUB_APP: JSON.stringify({...registered, installation}), GITHUB_WEBHOOK_SECRET: webhookSecret, GITHUB_API: github.url,
+    GITHUB_APP: JSON.stringify({...registered, installation}), GITHUB_WEBHOOK_SECRET: webhookSecret, GITHUB_API: github.url, CLAUDE_READ_KEY: READ_KEY,
   })
   cleanups.push(worker.stop)
   await hears('https://claude.ai/code/session_1', asked)
@@ -198,10 +200,10 @@ const run = async () => {
 
   const approve = from => send(from, {'m.relates_to': {rel_type: 'm.annotation', event_id: result.event_id, key: '✅'}}, 'm.reaction')
   await approve(friend)
-  await hears('Only an admin’s', asked)
+  await hears('Yours can’t merge it', asked)
   assert.deepEqual(github.merges, [])
   await approve(owner)
-  await hears('Merged. Next, all checks run once more', asked)
+  await hears('Merged. It goes live in a few minutes', asked)
   assert.deepEqual(github.merges, [{sha: 'aaa', merge_method: 'squash', commit_title: 'Show the weekday (#7)', commit_message: 'Asked for in the group chat.'}])
   step('only the owner’s ✅ merges it, and only that commit')
 
@@ -256,6 +258,19 @@ const run = async () => {
   await hears('https://claude.ai/code/session_1', await write(friend, '@Claude make it pink'))
   assert.equal(fires[3].brief.request, '@Claude make it pink')
   step('the owner’s invite lets an unlisted member start the same scheduled task')
+
+  const deleted = await write(friend, 'never mind')
+  await matrix(friend, 'PUT', `${inRoom}/redact/${encodeURIComponent(deleted)}/${count++}`, {})
+  const read = await fetchRoom({app: worker.url, key: READ_KEY, since: 0})
+  const texts = read.messages.map(({text}) => text)
+  assert.deepEqual([texts.slice(0, 3), texts.includes('never mind')], [['nobody is addressed here', 'weekdays!', '@Claude show them'], false])
+  assert.ok(read.messages.some(({kind, role}) => kind === 'm.image' && role === 'claude'))
+  assert.ok(texts.some(text => text.includes('newer result')), 'Claude’s own messages must read as they were edited')
+  const about = report(read, {since: 0, pull: 7})
+  assert.match(about, /━━ #7 ━━\n.* owner {2}\(answers owner, .*\)\n│ @Claude show them\n[^]*✅ member @friend:localhost, ✅ owner/)
+  assert.ok(!about.includes('in bold\n│'), 'only the thread that was asked for')
+  await assert.rejects(fetchRoom({app: worker.url, key: `${READ_KEY}x`, since: 0}), /doesn’t know/)
+  step('who has the key can read the room, as people see it')
 
   assert.deepEqual(github.odd, [])
 }

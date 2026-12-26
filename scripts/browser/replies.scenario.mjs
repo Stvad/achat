@@ -1,6 +1,6 @@
 // Answering a message, and going from the answer to the original.
 import assert from 'node:assert/strict'
-import {menuOf, onScreen, openRoom, plainText, sendInThread, until} from './fixture.mjs'
+import {chooseFiles, menuOf, onScreen, openRoom, plainText, sendInThread, until} from './fixture.mjs'
 
 const swipe = async (page, context, browserName, bubble) => {
   const {x, y, width, height} = await bubble.boundingBox()
@@ -104,7 +104,7 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await box.fill('')
   await (await menuOf(page, 'a late answer')).getByRole('button', {name: 'Reply', exact: true}).click()
   await page.getByRole('button', {name: 'Record a voice message'}).waitFor()
-  await page.getByLabel('Attach a file').setInputFiles('public/icon-192.png')
+  await chooseFiles(page, 'public/icon-192.png')
   await page.getByRole('dialog', {name: 'Send files'}).getByRole('button', {name: 'Send'}).click()
   const lateId = bob.getRoom(longRoom).getLiveTimeline().getEvents().find(e => e.getContent().body === 'a late answer').getId()
   const picture = await until('the picture', () => bob.getRoom(longRoom).getLiveTimeline().getEvents().find(e => e.getContent().msgtype === 'm.image'))

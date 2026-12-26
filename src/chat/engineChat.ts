@@ -11,7 +11,7 @@ import {follow} from './follow'
 import {createHistory} from './history'
 import {createJoining} from './joining'
 import {toOutgoing} from './markdown'
-import {didFail, isMessage, messageId, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
+import {isMessage, messageId, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
 import {createNotifications} from './notifications'
 import {createOutbox} from './outbox'
 import {createPeople} from './people'
@@ -27,8 +27,7 @@ import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
 import {createSpaces} from './spaces'
 import {createThreadNews, createThreadsSince} from './threadNews'
-import {createThreadList, createThreads, NO_THREAD, type ThreadIn} from './threads'
-import {possibleTime} from './time'
+import {createThreadList, createThreads, NO_THREAD, summarizeThreads, type ThreadIn} from './threads'
 import {openTimeline, placeOf, type Timeline} from './timeline'
 
 const NOTIFY_MS = 200
@@ -151,20 +150,6 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     shownRooms = null
     void changed(roomId)
   }})
-  /** By their first message. Counted here, because the engine's own count is missing for threads from further
-   *  back. What's loaded goes up to the newest message, so with a thread's first one come all the others. */
-  const threadsIn = (roomId: string, items: readonly TimelineItemView[]): Map<string, ThreadSummary> => {
-    const threads = new Map<string, ThreadSummary>()
-    items.forEach(item => {
-      const threadId = repliesTo(item)
-      if (threadId === null || !isMessage(item)) return
-      const thread = threads.get(threadId) ?? {replies: 0, lastAt: 0, unread: news.of(roomId, threadId).unread, failed: false}
-      if (didFail(item)) thread.failed = true
-      else Object.assign(thread, {replies: thread.replies + 1, lastAt: possibleTime(item.timestamp)})
-      threads.set(threadId, thread)
-    })
-    return threads
-  }
   const asDeleted = remembered((item: TimelineItemView): TimelineItemView => ({...item, reactions: [],
     content: {kind: 'redacted', reason: null, redacted_by: null, redaction_id: null, pruned: false}}))
   /** When the message a thread is about is deleted, the engine tells the room, but often not the thread. */
@@ -185,7 +170,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const isHere = (item: TimelineItemView) => threadId !== null || repliesTo(item) === null
     const seen = seenBy(items, item => isHere(item) && isMessage(item))
     if (threadId === null) news.learnLoaded(roomId, items)
-    const begun = threadId === null ? threadsIn(roomId, items) : new Map<string, ThreadSummary>()
+    const begun = threadId === null ? summarizeThreads(items, own, id => news.of(roomId, id).unread) : new Map<string, ThreadSummary>()
     const messages = assemble(items.filter(isHere).flatMap(item => {
       const eventId = item.event_id ?? ''
       const message = own(item) ?? (begun.has(eventId) || eventId === threadId ? deleted(item) : null)

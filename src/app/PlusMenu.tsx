@@ -1,0 +1,52 @@
+import {useRef, useState} from 'react'
+import {Boundary} from './Boundary'
+import {useChat, useFacet} from './context'
+import {plusMenuFacet} from './extensionPoints'
+import './plusMenu.css'
+import {Sheet} from './Sheet'
+
+/** What can be sent besides text, behind one button. */
+export const PlusMenu = ({roomId}: {roomId: string}) => {
+  const chat = useChat()
+  const items = useFacet(plusMenuFacet)
+  const button = useRef<HTMLButtonElement>(null)
+  const inputs = useRef(new Map<string, HTMLInputElement>())
+  const [menu, setMenu] = useState<DOMRect | null>(null)
+  const [openId, setOpenId] = useState<string | null>(null)
+  const opened = items.find(({id}) => id === openId)
+  if (!items.length) return null
+  return (
+    <>
+      <button className="icon-button" ref={button} aria-label="Photos, files and more" title="Photos, files and more" aria-haspopup="dialog"
+        onClick={() => setMenu(button.current!.getBoundingClientRect())}>+</button>
+      {/* Not in the menu: a phone can take a while to hand over a video, and by then the menu is gone. */}
+      {items.map(item => 'accept' in item && (
+        <input key={item.id} type="file" multiple hidden accept={item.accept || undefined} ref={input => {
+          if (input) inputs.current.set(item.id, input)
+          else inputs.current.delete(item.id)
+        }} onChange={({target}) => {
+          const files = [...target.files ?? []]
+          target.value = '' // or choosing the same one again would do nothing
+          if (files.length) item.onFiles(files, roomId, chat)
+        }} />
+      ))}
+      {menu && (
+        <Sheet label="Send" above={menu} onClose={() => setMenu(null)}>{close => (
+          <ul className="plus-menu">
+            {items.map(({id, label, Icon}) => (
+              <li key={id}>
+                <button className="plus-item" onClick={() => {
+                  close() // first, so that the plus gets the focus back when whatever comes next is done
+                  const input = inputs.current.get(id)
+                  if (input) input.click() // from the tap itself, or a phone wouldn't open its picker
+                  else setOpenId(id)
+                }}><Icon />{label}</button>
+              </li>
+            ))}
+          </ul>
+        )}</Sheet>
+      )}
+      {opened && 'Component' in opened && <Boundary key={opened.id} fallback={null}><opened.Component roomId={roomId} onClose={() => setOpenId(null)} /></Boundary>}
+    </>
+  )
+}

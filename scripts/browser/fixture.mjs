@@ -2,6 +2,7 @@
 import {createReadStream, existsSync, readFileSync, statSync} from 'node:fs'
 import {createServer, request as forward} from 'node:http'
 import {extname, join} from 'node:path'
+import {text} from 'node:stream/consumers'
 import * as sdk from 'matrix-js-sdk'
 import {RustBackupManager} from 'matrix-js-sdk/lib/rust-crypto/backup.js'
 import {freePort} from '../homeserver.mjs'
@@ -11,7 +12,7 @@ RustBackupManager.maxBackupLoopStartDelayMillis = 0
 
 const silent = {trace() {}, debug() {}, info() {}, warn() {}, error() {}, getChild: () => silent}
 /** CI machines are slow, and every scenario loads the whole engine. */
-const PATIENCE = process.env.CI ? 4 : 1
+export const PATIENCE = process.env.CI ? 4 : 1
 export const PASSWORD = 'test-password'
 
 export const until = async (what, check, ms = 10_000) => {
@@ -55,7 +56,12 @@ export const serveApp = async homeserver => {
 // where the test can't reach them.
 export const startGate = async homeserver => {
   const port = await freePort()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, downloadsHeld: null, syncsHeld: null, stop: () => server.close(),
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, downloadsHeld: null,
+    /** Answers already on their way wait too, so the page hears nothing at all. */
+    syncsHeld: null, stop: () => server.close(),
+    /** Sees each request with its body first. It may answer with `{status, json}` itself, or say 'lose':
+     *  then the server does what was asked, and its answer never arrives. With `{before}` the answer waits for that. */
+    meddle: null,
     /** Lets one page of history through, then keeps the next ones until the returned function is called. */
     holdSecondPage: () => {
       gate.pagesAsked = 0
@@ -78,19 +84,28 @@ export const startGate = async homeserver => {
         .end(JSON.stringify({errcode: 'M_FORBIDDEN', error: 'Not allowed'}))
     }
     if (/\/send\//.test(incoming.url)) await gate.sendsHeld
-    if (/\/sync(\?|$)/.test(incoming.url)) await gate.syncsHeld
     if (/\/media\/.*upload/.test(incoming.url) && incoming.method === 'POST') await gate.uploadsHeld
     if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
+    if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
     if (/\/messages\?/.test(incoming.url)) {
       if (++gate.pagesAsked > 1) await gate.held
     }
-    const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: incoming.headers}, answer => {
+    const gone = Symbol('the page closed meanwhile')
+    const body = gate.meddle && incoming.method !== 'OPTIONS' ? await text(incoming).catch(() => gone) : null
+    if (body === gone) return response.destroy()
+    const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body, token: gate.token})
+    if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
+    const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: incoming.headers}, async answer => {
+      if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
+      await told?.before?.()
+      if (told === 'lose') return answer.resume().on('end', () => response.destroy())
       response.writeHead(answer.statusCode, answer.headers)
       answer.pipe(response)
     })
     outgoing.on('error', () => response.destroy())
     response.on('close', () => outgoing.destroy())
-    incoming.pipe(outgoing)
+    if (body === null) incoming.pipe(outgoing)
+    else outgoing.end(body)
   }).listen(port, '127.0.0.1')
   return gate
 }
@@ -168,6 +183,9 @@ export const keysInBackup = (client, wanted) => until('the key backup', async ()
   return (await response.json()).count >= wanted
 }, 15_000)
 
+export const deviceIdOf = async (homeserver, token) =>
+  (await (await fetch(`${homeserver}/_matrix/client/v3/account/whoami`, {headers: {Authorization: `Bearer ${token}`}})).json()).device_id
+
 const setUpPeople = async (homeserver, name) => {
   const [me, friend] = [`alice-${name}`, `bob-${name}`]
   const [alice, bob] = await Promise.all([device(homeserver, `${me}`, {register: true}), device(homeserver, `${friend}`, {register: true})])
@@ -196,12 +214,12 @@ const cutOff = ({name, message}) => /access control checks/.test(message)
  * is the friend. They share the encrypted room "Secret plans", where Bob has already written
  * "written before achat existed". Call `signIn()` and `unlock()` to get to a working app.
  */
-export const setUp = async ({browser, browserName, scenario, homeserver, shots, prepare}) => {
+export const setUp = async ({openBrowser, browserName, scenario, homeserver, shots, prepare}) => {
   const people = await setUpPeople(homeserver, `${browserName}-${scenario}`)
   const {me, alice, bob, recoveryKey} = people
   const gate = await startGate(homeserver)
   const {url: app, stop: stopApp, refuseOnce, refusing} = await serveApp(gate.url)
-  const context = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
+  const context = await openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
   // Desktop WebKit plays through the speakers, even without a window.
   await context.addInitScript(() => {
     const hush = element => { element.volume = 0 }
@@ -217,7 +235,9 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
   const page = await context.newPage()
   const problems = []
   const logged = []
-  page.on('pageerror', error => cutOff(error) || problems.push(`page error: ${error.message}`))
+  // WebKit also logs like that when its storage process ended, although the app handles it. What nobody handles has another name.
+  const isLogged = ({name}) => name === 'Cache API operation failed'
+  page.on('pageerror', error => cutOff(error) || isLogged(error) || problems.push(`page error: ${error.message}`))
   // Taking a screenshot injects a style that WebKit reports as blocked.
   // The engine also looks up the server's name, which here is plain "localhost" and no server at all.
   if (!shots) page.on('console', message => /Content.Security.Policy|Refused to/i.test(message.text())
@@ -230,6 +250,9 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
     await page.getByLabel('Password').fill(PASSWORD)
     await page.getByRole('button', {name: 'Sign in'}).click()
     await page.getByRole('link', {name: /Secret plans/}).waitFor()
+    // What he sends before that isn't encrypted for this device, so it could never read it.
+    const [aliceId, deviceId] = [alice.getUserId(), await deviceIdOf(homeserver, gate.token)]
+    await until('Bob’s app to hear of this device', async () => (await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.has(deviceId))
   }
   const unlock = async () => {
     await page.getByRole('button', {name: 'Enter recovery key'}).click()
@@ -241,12 +264,11 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
     ...people, homeserver, browserName, app, refuseOnce, refusing, gate, context, page, problems, signIn, unlock,
     shot: async (label, of = page) => shots && of.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),
     step: text => console.log(`[${browserName}] ${scenario}: ${text}`),
-    /** What the page shows and logged, for a failure. */
-    describe: async () => `${await context.pages().at(-1).locator('body').innerText().catch(() => '')}\n${[...problems, ...logged.slice(-20)].join('\n')}`,
+    /** What the pages show and logged, for a failure. */
+    describe: async () => `${(await Promise.all(context.browser().contexts().flatMap(each => each.pages()).map(each => each.locator('body').innerText().catch(() => '')))).join('\n---\n')}\n${[...problems, ...logged.slice(-20)].join('\n')}`,
     finish: async () => {
       bob.stopClient()
       alice.stopClient()
-      await context.close()
       stopApp()
       gate.stop()
     },
@@ -255,6 +277,27 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
 
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
+
+const openPlus = where => where.getByRole('button', {name: 'Photos, files and more'}).click()
+/** `where` is the page, or the thread beside its room. */
+export const chooseFiles = async (where, files, kind = 'File') => {
+  await openPlus(where)
+  const page = where.page?.() ?? where
+  const menu = page.getByRole('dialog', {name: 'Send', exact: true})
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menu.getByRole('button', {name: kind, exact: true}).click()])
+  await menu.waitFor({state: 'detached'}) // as on a phone, which can take a while to hand over a file
+  await chooser.setFiles(files)
+}
+export const chooseLocation = async where => {
+  await openPlus(where)
+  await where.getByRole('button', {name: 'Your location'}).click()
+}
+
+/** On a computer, a screen of the shell has the place of a conversation. Waited for, because both are drawn again for the new size. */
+export const isBesideRooms = (page, screen) => until('it to have its place beside the rooms', async () => {
+  const [list, beside] = await Promise.all([page.locator('nav').boundingBox(), page.getByRole('region', {name: screen, exact: true}).boundingBox()])
+  return list && beside && beside.x >= list.x + list.width && beside.width > list.width
+})
 
 export const openSettings = async page => {
   await page.getByRole('link', {name: 'Settings', exact: true}).click()
