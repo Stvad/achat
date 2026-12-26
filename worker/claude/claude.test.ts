@@ -112,6 +112,7 @@ describe('asking', () => {
     ['a mention with formatting in it', '@Claude ask <a href="https://matrix.to/#/@bob:x">Bob<!-- and --></a>'],
     ['a mention around a hidden start', '@Claude ask <a href="https://matrix.to/#/@bob:x">Bob<font color="#fff"></a> and more'],
     ['an address written in a way we can’t read', '@Claude ask <a href="https&colon;//matrix.to/#/@bob:x">Bob and more</a>'],
+    ['an address with a part we can’t read', '@Claude ask <a href="https://matrix&period;to/#/@bob:x">Bob and more</a>'],
     ['an address without the end of a character', '@Claude ask <a href="https&#58//matrix.to/#/@bob:x">Bob and more</a>'],
     ['an address of another kind', '@Claude ask <a href="matrix.to/#/@bob:x">Bob and more</a>'],
     ['a mention without an end', '@Claude show it<a href="https://matrix.to/#/@bob:x"> and more'],
