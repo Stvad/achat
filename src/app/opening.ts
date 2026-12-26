@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useLayoutEffect, useState, type RefObject} from 'react'
-import {useChat} from './context'
+import {useChat, useChatData} from './context'
 import type {useSteadyScroll} from './steadyScroll'
 
 /** How long someone may look at an empty screen. */
@@ -24,9 +24,9 @@ const DONE: Opening = {showing: true, searching: false, unreadFrom: null, sure: 
 const TOUCHES = ['pointerdown', 'wheel', 'keydown'] as const
 
 /**
- * Finds the first unread message once, when the room opens, and goes there. After a while it shows the
- * end instead, and still goes there when it's found, unless the person has done anything by then: that
- * only draws the line. `sure` is false until it's found, and after giving up a lost place (`doubt`):
+ * Finds the first unread message once, when the room opens, and goes there. After a while, or once the
+ * server refuses, it shows the end instead, and still goes there when it's found, unless the person has
+ * done anything by then: that only draws the line. `sure` is false until it's found, and after giving up a lost place (`doubt`):
  * nothing counts as read then until the person does something in the conversation (`vouch`).
  * `jumping` skips all that, unless the message can't be found.
  */
@@ -47,6 +47,9 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       clearTimeout(timer)
     }
   }, [chat, roomId, searching, change])
+
+  const isHeldUp = useChatData(c => c.history.isHeldUp(roomId), [roomId])
+  useEffect(() => { if (searching && isHeldUp) change({showing: true}) }, [searching, isHeldUp, change])
 
   const [forJump, setForJump] = useState(jumping)
   useEffect(() => {
