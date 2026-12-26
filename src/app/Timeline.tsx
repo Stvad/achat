@@ -73,6 +73,13 @@ const useKeepPlace = (roomId: string, scroller: Scroller, messages: readonly Mes
       clearTimeout(timer)
     }
   }, [chat, roomId, lost, letGo, doubt])
+  // Meanwhile nothing shows, and this can take as long as the server likes.
+  const isHeldUp = useChatData(c => c.history.isHeldUp(roomId), [roomId])
+  useEffect(() => {
+    if (!lost || !isHeldUp) return
+    doubt()
+    letGo()
+  }, [lost, isHeldUp, letGo, doubt])
   useLayoutEffect(() => {
     const row = lost && found?.lost === lost && rowOf(scroller, found.id)
     if (row) goTo(row, lost.top)
