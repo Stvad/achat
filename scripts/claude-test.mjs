@@ -14,6 +14,8 @@ import {fetchRoom, report, savePictures} from './chat-read.mjs'
 import {client, connect, signIn} from './claude-setup.mjs'
 import {installApp, registerApp} from './github-app.mjs'
 import {freePort, startHomeserver} from './homeserver.mjs'
+import {chromium} from 'playwright'
+import {invite, list, remove, runIn} from './merge-device.mjs'
 import {startWorker, until} from './local-worker.mjs'
 
 const LIMIT_S = 240
@@ -127,7 +129,7 @@ const run = async () => {
   await send(owner, {msgtype: 'm.text', body: '* weekdays!', 'm.new_content': {msgtype: 'm.text', body: 'weekdays!'}, 'm.relates_to': {rel_type: 'm.replace', event_id: idea}})
   const asked = await write(owner, '@Claude show them', {'m.relates_to': {'m.in_reply_to': {event_id: idea}}})
   const worker = await startWorker(port, {
-    VAPID_PRIVATE_KEY: JSON.stringify(vapid), CLAUDE_MATRIX_TOKEN: token, CLAUDE_TASK_URL: `${task}/fire`, CLAUDE_TASK_TOKEN: 'task-token',
+    VAPID_PRIVATE_KEY: JSON.stringify(vapid), MERGE_PAGE: `http://localhost:${port}/merge/`, CLAUDE_MATRIX_TOKEN: token, CLAUDE_TASK_URL: `${task}/fire`, CLAUDE_TASK_TOKEN: 'task-token',
     CLAUDE_SETTINGS: JSON.stringify({homeserver: homeserver.url, room, claude, owner: '@owner:localhost', ownerSkipsApproval: true}),
     GITHUB_APP: JSON.stringify({...registered, installation}), GITHUB_WEBHOOK_SECRET: webhookSecret, GITHUB_API: github.url, CLAUDE_READ_KEY: READ_KEY,
   })
@@ -276,6 +278,56 @@ const run = async () => {
   assert.ok([...pictures.values()].every(picture => picture.path), 'Claude’s own pictures too')
   assert.ok(report(read, {since: 0, pictures}).includes(`(a picture: ${path})\n│ @Claude move this button`))
   step('who has the key can read the room, as people see it, with its pictures')
+
+  // The owner merges with a passkey what no ✅ can. The app is open first, with its service worker.
+  const page = `http://localhost:${port}/merge/`
+  github.number = 10
+  github.touches = 'worker/reminders.ts'
+  Object.assign(github.pull, {state: 'open', merged_at: null, title: 'Remind later', head: {...github.pull.head, ref: 'claude/remind-later', sha: 'eee'}})
+  await webhook('pull_request', {pull_request: {number: 10}})
+  const [asking] = await until('the pull request for the passkey', async () => {
+    const found = (await said()).filter(({content}) => content.body.includes(`fingerprint: ${page}10`))
+    return found.length > 0 && found
+  })
+  assert.match(asking.content.body, /a ✅ can’t merge it, because it changes the server part/)
+  const browser = await chromium.launch()
+  cleanups.push(() => browser.close())
+  const context = await browser.newContext()
+  const tab = await context.newPage()
+  const devtools = await context.newCDPSession(tab)
+  await devtools.send('WebAuthn.enable')
+  await devtools.send('WebAuthn.addVirtualAuthenticator', {options: {protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true}})
+  await tab.goto(`http://localhost:${port}/`)
+  await tab.evaluate(() => navigator.serviceWorker.ready)
+  await tab.reload()
+  assert.ok(await tab.evaluate(() => navigator.serviceWorker.controller !== null))
+  const run = runIn(...worker.database)
+  await tab.goto(invite(run, page, Date.now()))
+  await tab.getByRole('button', {name: 'Make a passkey'}).click()
+  await tab.getByText('This device can merge now').waitFor()
+  await until('the chat to hear of the device', async () => (await said()).some(({content}) => content.body.startsWith('A new device can merge now')))
+  const response = await tab.goto(`${page}10`)
+  assert.deepEqual([response.fromServiceWorker(), response.headers()['cross-origin-opener-policy']], [false, 'same-origin'])
+  await tab.getByRole('heading', {name: 'Remind later'}).waitFor()
+  const merges = github.merges.length
+  await tab.getByRole('button', {name: 'Merge #10'}).click()
+  await tab.getByText('This is merged.').waitFor()
+  assert.deepEqual(github.merges.slice(merges).map(({sha, commit_message: words}) => [sha, words]), [['eee', 'Approved with the owner’s passkey.']])
+  await until('the chat to say so', async () => (await said()).some(({content}) => content.body.includes('#10, which the owner approved with their passkey')))
+  // An extension puts a page of its own in the place of achat's, without the header that keeps it from asking.
+  await tab.goto(`http://localhost:${port}/`)
+  await tab.evaluate(async () => (await caches.open('achat-shell-v1')).put('/', new Response('<!doctype html><title>false</title>', {headers: {'content-type': 'text/html'}})))
+  await context.setOffline(true)
+  await tab.goto(`http://localhost:${port}/`)
+  assert.equal(await tab.title(), 'false')
+  const refused = await tab.evaluate(() => navigator.credentials.get({publicKey: {challenge: new Uint8Array(32), rpId: 'localhost'}}).then(() => 'signed', error => error.message))
+  assert.match(refused, /not enabled in this document/)
+  await assert.rejects(tab.goto(`${page}10`), /ERR_INTERNET_DISCONNECTED/) // and not what the app kept
+  const [device, ...others] = list(run)
+  assert.deepEqual(others, [])
+  remove(run, device.id)
+  assert.deepEqual(list(run), [])
+  step('the owner merges with a passkey, on a page of its own that the app’s service worker leaves alone')
 
   assert.deepEqual(github.odd, [])
 }

@@ -43,7 +43,7 @@ export default tseslint.config(
     // These outlive the UI framework and the Matrix engine, either of which may be replaced.
     files: ['src/features/{pushSubscription,messagePush,reminderPush}.ts', 'worker/*.ts'],
     ignores: ['**/*.test.ts', '**/*.testing.ts'],
-    rules: only('^(?!\\./(answer|claude/index|database|matrixPush|webpush|reminders|pushSubscription|messagePush)(\\.ts)?$)', 'Push code may use only the platform and other push code.'),
+    rules: only('^(?!\\.\\./merge/serve$|\\./(answer|claude/index|database|matrixPush|webpush|reminders|pushSubscription|messagePush)(\\.ts)?$)', 'Push code may use only the platform and other push code.'),
   },
   {
     files: ['worker/claude/*.ts'],

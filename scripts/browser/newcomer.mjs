@@ -91,3 +91,11 @@ export const openSetUp = async page => {
   await page.getByRole('link', {name: 'Set it up'}).click()
   await page.getByRole('button', {name: 'Make my recovery key'}).waitFor()
 }
+
+/** The id of the one achat that someone has besides `but`. The gate's token can't tell: every page goes through it. */
+export const ownDevice = async (homeserver, user, client, but) => {
+  const {devices} = await (await fetch(`${homeserver}/_matrix/client/v3/devices`, {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})).json()
+  const found = devices.filter(({device_id: id, display_name: name}) => name === 'achat' && !but.includes(id))
+  if (found.length !== 1) throw new Error(`${user} has ${found.length} such devices`)
+  return found[0].device_id
+}

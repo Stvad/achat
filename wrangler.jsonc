@@ -8,8 +8,11 @@
     "not_found_handling": "single-page-application",
     "binding": "ASSETS",
     // Everything else is served as before, with the headers in public/_headers.
-    "run_worker_first": ["/push/*", "/_matrix/push/*", "/claude/*"]
+    "run_worker_first": ["/push/*", "/_matrix/push/*", "/claude/*", "/merge/*"]
   },
+  // The page on which the owner merges with a passkey (docs/decisions/0015-merging-with-a-passkey.md). The
+  // passkeys belong to this address: with another one, they have to be made again.
+  "vars": {"MERGE_PAGE": "https://achat.vlad-ccc.workers.dev/merge/"},
   "d1_databases": [
     {"binding": "DB", "database_name": "achat", "database_id": "7325f47c-5beb-4ad7-9353-cd08fd4c1340", "migrations_dir": "worker/migrations"}
   ],

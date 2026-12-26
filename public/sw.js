@@ -12,9 +12,20 @@ const NETWORK_WAIT_MS = 4000
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()))
 
+/** As in public/_headers. Extensions can write to the cache, and the browser goes by the headers from there:
+ *  with others, a page of theirs could ask for the passkey that merges (docs/decisions/0015-merging-with-a-passkey.md). */
+const PERMISSIONS = 'camera=(), geolocation=(self), microphone=(self), publickey-credentials-get=(), publickey-credentials-create=()'
+const keptPage = async cache => {
+  const kept = await cache.match('/')
+  if (!kept) return null
+  const headers = new Headers(kept.headers)
+  headers.set('Permissions-Policy', PERMISSIONS)
+  return new Response(kept.body, {headers})
+}
+
 const page = async request => {
   const cache = await caches.open(CACHE)
-  const cached = await cache.match('/')
+  const cached = await keptPage(cache)
   const fresh = fetch(request).then(response => {
     if (response.ok) void cache.put('/', response.clone())
     return response
@@ -73,6 +84,8 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url)
   if (request.method === 'POST' && url.origin === self.location.origin && url.pathname === '/share') return event.respondWith(keepShared(request))
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/push/')) return
+  // Not part of the app: the owner merges there with a passkey (merge/). Only the server may say what it is.
+  if (url.pathname.startsWith('/merge/')) return
   if (url.pathname.startsWith('/extension/')) event.respondWith(extension(url.pathname))
   else if (request.mode === 'navigate') event.respondWith(page(request))
   else if (url.pathname.startsWith('/assets/')) event.respondWith(asset(request))

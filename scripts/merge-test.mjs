@@ -5,25 +5,26 @@
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {createServer} from 'node:http'
-import {extname, join} from 'node:path'
+import {join} from 'node:path'
 import {parseArgs} from 'node:util'
 import {chromium} from 'playwright'
 import {createServer as createVite} from 'vite'
 
 const {shots} = parseArgs({options: {shots: {type: 'string'}}}).values
 const step = text => console.log(`merge-test: ${text}`)
-const PAGE = 'merge/page'
-const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css'}
-const HEADERS = Object.fromEntries(readFileSync(join(PAGE, '_headers'), 'utf8').split('\n').filter(line => line.startsWith('  ')).map(line => line.trim().split(/: (.*)/)))
+// What stands under `/*`, which the app's page gets.
+const APP_HEADERS = Object.fromEntries(readFileSync('public/_headers', 'utf8').split('\n\n')[0].split('\n').slice(1).map(line => line.trim().split(/: (.*)/)))
+const ASSETS = {'page.txt': ['index.html', 'text/plain'], 'page.js': ['page.js', 'text/javascript'], 'page.css': ['page.css', 'text/css']} // as vite.config.ts makes them
 const APPROVED = {pull: 7, sha: 'aaa', changes: 'c', words: 'w'}
 const CHANGE = {
-  commit: 'aaa', version: 'one',
+  commit: 'aaa', since: Date.parse('2026-12-26T20:15:00'), version: 'one',
   title: 'Show the weekday <b>beside</b> each date', what: 'Dates in a chat say which day of the week it was.\n\n- also in search', notTested: 'A real iPhone.',
   files: [{path: 'src/app/dates.ts', added: 3, removed: 1}, {path: 'worker/reminders.ts', added: 12, removed: 0}], parts: ['the server part, which also decides who may approve'], problem: null,
 }
 
 const vite = await createVite({configFile: false, server: {middlewareMode: true, ws: false}, appType: 'custom', optimizeDeps: {noDiscovery: true}, logLevel: 'error'})
-const {hashOf, INVITED, knock} = await vite.ssrLoadModule('/merge/door.ts')
+const {hashOf, INVITED} = await vite.ssrLoadModule('/merge/door.ts')
+const {serve} = await vite.ssrLoadModule('/merge/serve.ts')
 const {createTestDatabase} = await vite.ssrLoadModule('/worker/database.testing.ts')
 
 const world = {merged: [], told: [], change: CHANGE, state: 'open', problem: null, late: 0}
@@ -38,18 +39,18 @@ const main = {
   },
   tell: async (_, words) => void world.told.push(words),
 }
-// Under a folder, as it would be inside achat. At an address of its own there is none.
 const BASE = '/merge/'
+const assets = {fetch: async url => {
+  const [file, type] = ASSETS[url.split('/').at(-1)]
+  return new Response(readFileSync(join('merge/page', file)), {headers: {'content-type': type}})
+}}
 const server = createServer(async (request, response) => {
   const chunks = []
   for await (const chunk of request) chunks.push(chunk)
-  const path = request.url.slice(BASE.length)
-  if (request.method === 'POST') {
-    const {status, body} = await knock({page, db, main, now: Date.now() + world.late}, path, new Request(`${origin}${request.url}`, {method: 'POST', body: Buffer.concat(chunks), headers: request.headers}))
-    return response.writeHead(status, {'content-type': 'application/json'}).end(body && JSON.stringify(body))
-  }
-  const file = ['page.js', 'page.css'].includes(path) ? path : 'index.html'
-  response.writeHead(200, {...HEADERS, 'content-type': TYPES[extname(file)]}).end(readFileSync(join(PAGE, file)))
+  if (!request.url.startsWith(BASE)) return response.writeHead(200, {...APP_HEADERS, 'content-type': 'text/html'}).end('<!doctype html><title>achat</title><a href="/merge/7">the link</a>')
+  const {method, headers} = request
+  const answer = await serve({page, db, main, now: Date.now() + world.late}, request.url.slice(BASE.length), new Request(`${origin}${request.url}`, {method, headers, ...(method === 'POST' && {body: Buffer.concat(chunks)})}), assets)
+  response.writeHead(answer.status, Object.fromEntries(answer.headers)).end(Buffer.from(await answer.arrayBuffer()))
 })
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 const origin = `http://localhost:${server.address().port}`
@@ -79,6 +80,8 @@ const run = async () => {
   const phone = await openPhone()
   await phone.tab.goto(`${page}7`)
   await phone.reads('Show the weekday <b>beside</b> each date')
+  await phone.reads('only on this page')
+  await phone.reads(/last changed on Dec 26, 2026, 8:15/)
   await phone.reads('the server part, which also decides')
   await shoot(phone, 'change')
   await phone.press('Merge #7')
@@ -196,6 +199,29 @@ const run = async () => {
   await phone.reads('isn’t one of those')
   assert.equal(world.merged.length, 1)
   step('a device can let in another and remove one, which then merges nothing')
+
+  // Code in achat's page, such as an extension of a room, at the same address.
+  const evil = await openPhone()
+  await evil.tab.goto(origin)
+  const attempts = await evil.tab.evaluate(async () => {
+    const {challenge} = await (await fetch('/merge/open', {method: 'POST', body: '{"pull":7}'})).json()
+    const ask = place => place.navigator.credentials.get({publicKey: {challenge: new TextEncoder().encode(challenge), rpId: location.hostname}})
+    const frame = src => new Promise(resolve => {
+      const element = Object.assign(document.createElement('iframe'), {onload: () => resolve(element.contentWindow), ...(src && {src})})
+      document.body.append(element)
+    })
+    const places = {page: async () => window, 'empty frame': () => frame(), 'frame of the page': () => frame('/merge/7'), 'window of the page': async () => {
+      const opened = open('/merge/7')
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      return opened
+    }}
+    const results = {}
+    for (const [name, place] of Object.entries(places)) results[name] = await place().then(ask).then(() => 'worked', error => (error.message.includes('not enabled in this document') ? 'forbidden' : error.name))
+    return results
+  })
+  assert.deepEqual(attempts, {page: 'forbidden', 'empty frame': 'forbidden', 'frame of the page': 'SecurityError', 'window of the page': 'SecurityError'})
+  problems.length = 0 // the browser says so, too
+  step('code in achat’s own page can’t ask for the passkey there, nor in the page for merging')
 
   world.change = {...CHANGE, problem: 'It changes how checks and deploys run, and GitHub doesn’t let me merge that. It needs the owner’s computer.'}
   await phone.tab.goto(`${page}7`)
