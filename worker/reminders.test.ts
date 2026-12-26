@@ -37,11 +37,14 @@ beforeEach(() => {
 const env = () => ({ASSETS: {fetch}, DB: database.db, VAPID_PRIVATE_KEY: JSON.stringify(vapid)})
 const address = (device: string) => `https://web.push.apple.com/${device}`
 const subscription = (device: string) => ({endpoint: address(device), keys: phone.keys})
-const post = async (path: string, body: object, origin = APP) =>
-  (await worker.fetch(new Request(`${APP}/push/reminders/${path}`, {method: 'POST', headers: {origin}, body: JSON.stringify(body)}), env())).status
+const send = (path: string, body: object, origin = APP) =>
+  worker.fetch(new Request(`${APP}/push/reminders/${path}`, {method: 'POST', headers: {origin}, body: JSON.stringify(body)}), env())
+const post = async (...args: Parameters<typeof send>) => (await send(...args)).status
 type Times = Record<string, number>
-const sync = (device: string, revision: number, times: Times, list = LIST) =>
-  post('sync', {list, revision, reminders: Object.entries(times).map(([id, at]) => ({id, at})), subscription: subscription(device)})
+const toList = (times: Times) => Object.entries(times).map(([id, at]) => ({id, at}))
+const sync = (device: string, revision: number, times: Times, list = LIST) => post('sync', {list, revision, reminders: toList(times), subscription: subscription(device)})
+/** From a device with notifications off. */
+const tell = (revision: number, times: Times) => post('sync', {list: LIST, revision, reminders: toList(times)})
 const minute = async () => {
   pushes = []
   await worker.scheduled({cron: EVERY_MINUTE}, env())
@@ -51,13 +54,13 @@ const rows = () => database.rows('SELECT id, endpoint, due_at FROM reminders ORD
 const devices = () => database.rows('SELECT endpoint FROM reminder_devices ORDER BY endpoint').map(({endpoint}) => (endpoint as string).split('/').at(-1))
 
 it('wakes a device once, when its reminder is due, and tells it nothing but which one', async () => {
-  expect(await sync('phone', 1, {[ONE]: START + HOUR})).toBe(204)
+  expect(await sync('phone', 1, {[ONE]: START + HOUR})).toBe(200)
   expect(await minute()).toEqual([])
   now += HOUR
   expect(await minute()).toEqual(['phone'])
   expect(pushes[0].payload).toEqual({type: 'reminder', id: ONE})
   expect(await minute()).toEqual([])
-  expect(await sync('phone', 1, {[ONE]: START + HOUR}), 'it’s still in the list until it’s dealt with').toBe(204)
+  expect(await sync('phone', 1, {[ONE]: START + HOUR}), 'it’s still in the list until it’s dealt with').toBe(200)
   expect(await minute()).toEqual([])
 })
 
@@ -83,7 +86,7 @@ it('wakes all of a person’s devices, whichever set, moved or removed it, and t
 
 it('doesn’t let a device with an old list undo what others changed since', async () => {
   await sync('phone', 5, {[ONE]: START + HOUR, [TWO]: START + 2 * HOUR})
-  expect(await sync('laptop', 4, {[ONE]: START + 9 * HOUR})).toBe(204)
+  expect(await sync('laptop', 4, {[ONE]: START + 9 * HOUR})).toBe(200)
   expect(rows()).toEqual([[ONE, 'phone', START + HOUR], [TWO, 'phone', START + 2 * HOUR]])
   await sync('laptop', 5, {[ONE]: START + HOUR, [TWO]: START + 2 * HOUR})
   expect(rows()).toHaveLength(4)
@@ -97,6 +100,44 @@ it('goes by the newest list any device ever sent, whoever sends an old one again
   await post('forget', {list: LIST, endpoint: address('laptop')})
   await sync('phone', 4, {[ONE]: START + HOUR})
   expect(rows(), 'a phone that hasn’t heard of what a device did that is gone').toEqual([])
+})
+
+it('takes changes over from a device that isn’t to be woken, and keeps nothing of it', async () => {
+  expect(await tell(1, {[ONE]: START + HOUR})).toBe(200)
+  expect([rows(), devices()], 'nobody is to be woken').toEqual([[], []])
+  await sync('phone', 2, {[ONE]: START + HOUR, [TWO]: START + HOUR})
+  await tell(3, {[TWO]: START + 2 * HOUR, [id(3)]: START + 3 * HOUR})
+  expect(rows()).toEqual([[TWO, 'phone', START + 2 * HOUR], [id(3), 'phone', START + 3 * HOUR]])
+  expect(devices()).toEqual(['phone'])
+})
+
+it('lets two devices tell it in any order, whether they are to be woken or not', async () => {
+  await sync('phone', 5, {[ONE]: START + HOUR})
+  await tell(4, {[ONE]: START + 9 * HOUR, [TWO]: START + HOUR})
+  expect(rows(), 'an old list').toEqual([[ONE, 'phone', START + HOUR]])
+  await tell(6, {})
+  await sync('phone', 5, {[ONE]: START + HOUR})
+  expect(rows(), 'a phone that hasn’t heard yet').toEqual([])
+})
+
+it('says whom it wakes, and changes anything, only for someone who knows the list', async () => {
+  const wakes = async (list: string) => (await send('sync', {list, revision: 9, reminders: []})).json()
+  await sync('phone', 1, {[ONE]: START + HOUR})
+  expect(await wakes(OTHER_LIST)).toEqual({devices: []})
+  expect(await post('forget', {list: OTHER_LIST, key: phone.keys.p256dh})).toBe(204)
+  expect([rows(), devices()]).toEqual([[[ONE, 'phone', START + HOUR]], ['phone']])
+  expect(await wakes(LIST)).toEqual({devices: [phone.keys.p256dh]})
+})
+
+it('forgets a device by its push key, but not one that has a new key by now', async () => {
+  await sync('phone', 1, {[ONE]: START + HOUR})
+  await post('sync', {list: LIST, revision: 1, reminders: [], subscription: {...subscription('phone'), keys: (await createPhone()).keys}})
+  const before = [rows(), devices()]
+  await post('forget', {list: LIST, key: phone.keys.p256dh})
+  expect([rows(), devices()]).toEqual(before)
+  await sync('phone', 1, {[ONE]: START + HOUR})
+  await post('forget', {list: LIST, key: phone.keys.p256dh})
+  expect([rows(), devices()]).toEqual([[], []])
 })
 
 it('forgets one device, but only for someone who knows its list', async () => {
@@ -166,13 +207,13 @@ it('sends a few at a time, and the rest after that', async () => {
 
 it('takes a hundred, and stops taking more once the table is full', async () => {
   const hundred = (from: number) => Object.fromEntries(Array.from({length: 100}, (_, n) => [id(from + n), START + 1000 * HOUR]))
-  for (let person = 0; person < 10; person++) expect(await sync(`phone${person}`, 1, hundred(1000 * person), id(900_000 + person))).toBe(204)
+  for (let person = 0; person < 10; person++) expect(await sync(`phone${person}`, 1, hundred(1000 * person), id(900_000 + person))).toBe(200)
   expect(await sync('one more', 1, {}, id(999_999))).toBe(409)
   const [first, second] = Object.keys(hundred(0))
   expect(await sync('phone0', 2, {[first]: START + HOUR, [second]: START + 1000 * HOUR}, id(900_000))).toBe(409)
   expect(rows().filter(([, device]) => device === 'phone0'), 'what’s moved or removed must not ring as before')
     .toEqual([[first, 'phone0', START + HOUR], [second, 'phone0', START + 1000 * HOUR]])
-  expect(await sync('one more', 1, {}, id(999_999))).toBe(204)
+  expect(await sync('one more', 1, {}, id(999_999))).toBe(200)
 })
 
 it('refuses other sites, and what isn’t a list of reminders', async () => {
@@ -181,6 +222,6 @@ it('refuses other sites, and what isn’t a list of reminders', async () => {
   for (const bad of [{list: 'one'}, {revision: undefined}, {revision: -1}, {revision: 1.5}, {reminders: undefined}, {reminders: [{id: 'one', at: 1}]}, {reminders: [{id: ONE, at: '5'}]}, {reminders: [null]},
     {reminders: Array.from({length: 101}, (_, n) => ({id: id(n), at: 1}))}, {subscription: null}, {subscription: {...subscription('x'), endpoint: 'https://example.com/'}}])
     expect(await post('sync', {...valid, ...bad}), JSON.stringify(bad)).toBe(400)
-  expect([await post('forget', {endpoint: address('phone')}), await post('forget', {list: LIST}), await post('nothing', {})]).toEqual([400, 400, 404])
+  expect([await post('forget', {endpoint: address('phone')}), await post('forget', {list: LIST}), await post('forget', {list: LIST, key: 5}), await post('nothing', {})]).toEqual([400, 400, 400, 404])
   expect([rows(), devices()]).toEqual([[], []])
 })
