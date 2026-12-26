@@ -1,4 +1,5 @@
 import {useSyncExternalStore} from 'react'
+import {useStill} from '@/app/context'
 import {SettingsSection} from '@/app/SettingsSection'
 import {CRASHED} from './CrashNotice'
 import * as device from './device'
@@ -7,14 +8,15 @@ import {useDownload, useWhyNot} from './useTranscription'
 
 /** Transcribing without a tap, for this device. */
 export const AutomaticSwitch = () => {
-  const reason = useWhyNot()
+  const reason = useStill(useWhyNot())
   if (reason === undefined) return null
   return <SettingsSection title="Voice messages as text">{reason ? <p className="quiet">{reason}</p> : <Choices />}</SettingsSection>
 }
 
 const Choices = () => {
   const {automatic, crashed} = useSyncExternalStore(device.subscribe, device.current)
-  const {work, here, turnOn, remove} = useDownload()
+  const {work, here: found, turnOn, remove} = useDownload()
+  const here = useStill(found)
   return (
     <>
       {crashed && <p role="status">{CRASHED}</p>}
