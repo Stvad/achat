@@ -7,7 +7,7 @@ import {createDevice} from '@/chat/drafts.testing'
 // Settings, and what Settings shows.
 
 const chat = vi.hoisted(() => ({
-  listeners: new Set<() => void>(), count: 0, settled: true, rooms: [] as {id: string; name: string; unread: number}[],
+  listeners: new Set<() => void>(), count: 0, settled: true, rooms: [] as {id: string; name: string; unread: number; personId?: string}[],
 }))
 vi.mock('@/chat/engineChat', () => ({
   createEngineChat: () => ({
@@ -98,7 +98,7 @@ beforeEach(() => {
   registered.clear()
   chat.listeners.clear()
   chat.settled = true
-  chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 1}, {id: '!b:x', name: 'Work', unread: 0}]
+  chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 1}, {id: '!b:x', name: 'Work', personId: '@w:x', unread: 0}]
   ;[subscription, permission, needsTap, names, shown] = [null, 'granted', false, null, []]
   vi.stubGlobal('PushManager', class {})
   vi.stubGlobal('Notification', {get permission() { return permission }, requestPermission: async () => permission})
@@ -203,15 +203,15 @@ describe('without Settings open', () => {
     expect(headings()).toEqual([])
   })
 
-  it('keeps the names of rooms for the service worker, and takes down notifications for what was read', async () => {
+  it('keeps what a notification needs to know about rooms for the service worker, and takes down notifications for what was read', async () => {
     const closed: string[] = []
     shown = ['!a:x', '!b:x'].map(tag => ({tag, close: () => closed.push(tag)}))
     wantNotifications()
     await open()
-    await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Dinner","direct":false},"!b:x":{"name":"Work","direct":false}}'))
+    await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Dinner"},"!b:x":{"name":"Work","person":"@w:x"}}'))
     expect(closed).toEqual(['!b:x'])
     await changeRooms([{id: '!a:x', name: 'Supper', unread: 0}])
-    await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Supper","direct":false}}'))
+    await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Supper"}}'))
     expect(closed).toContain('!a:x')
   })
 

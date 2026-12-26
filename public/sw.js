@@ -161,9 +161,12 @@ const handleMessage = async push => {
     // The homeserver sends one again if it didn't hear that it arrived.
     const lines = earlier.length && arrived === eventId ? earlier : words.addLine(earlier, {who, text})
     const others = lines.some(line => line.who !== who)
+    // A direct chat is usually called what the other person is. The name alone doesn't show that: in a
+    // group anyone can take the group's, and then write "Ann: I quit".
+    const titleSaysWho = !roomName || (push.sender?.id === room.person && words.oneLine(roomName) === who)
     // One notification per room: a newer one replaces the last.
     await self.registration.showNotification(roomName || who || 'achat', {
-      body: words.toBody(lines, others || (!!roomName && !room.direct)),
+      body: words.toBody(lines, others || !titleSaysWho),
       icon: '/icon-192.png', tag: roomId, renotify: !inUse, silent: inUse, data: {roomId, arrived: eventId, lines, show},
     })
     // The app is on screen and shows the message itself.
