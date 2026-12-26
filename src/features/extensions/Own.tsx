@@ -181,7 +181,7 @@ export const OwnExtensions = () => {
   return (
     <div className="extensions">
       <p>An extension is a small program that changes achat. These are only yours: nobody else notices, and all of your devices have them.{!list.length && !asking && readable && ' You have none.'}</p>
-      {isUntold && <p className="quiet">{readable ? 'Your other devices don’t know yet what you changed here. achat tells them when it can.'
+      {isUntold && <p className="quiet untold">{readable ? 'Your other devices don’t know yet what you changed here. achat tells them when it can.'
         : 'What you change here counts only on this device for now. Your other devices hear of it once achat is connected, and you’ve entered your recovery key on this one, in Settings under “Recovery”.'}</p>}
       {asking && <Asked key={JSON.stringify(asking)} list={asking} />}
       {unsent ? <Add unsent={unsent} onChange={setUnsent} onDone={() => setUnsent(null)} />

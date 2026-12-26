@@ -13,6 +13,8 @@ export const createAccount = () => {
   const server = {
     lists, code,
     online: true,
+    /** What happens between a device asking to change the list and that being done. Once. */
+    meanwhile: async () => {},
     /** Which list it shows. Normally the last one. */
     shows: null as OwnExtensionList | null | undefined,
   }
@@ -31,7 +33,9 @@ export const createAccount = () => {
     ownExtensions: {
       list: hear,
       update: async make => {
-        await Promise.resolve()
+        const {meanwhile} = server
+        server.meanwhile = async () => {}
+        await meanwhile()
         need()
         const next = make(hear())
         if (!next) return

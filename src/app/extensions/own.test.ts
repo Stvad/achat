@@ -67,6 +67,30 @@ it('runs nothing from another device until the person has seen it, and then what
   expect([runs(), own.asking(), own.isUntold()], 'both are kept').toEqual([['code', 'mine'], null, false])
 })
 
+it('runs nothing from a list that arrives while it saves its own', async () => {
+  await (await account.createDevice().open()).own.put(put('code'), 'one')
+  await settle()
+  const list = account.server.lists.at(-1)!
+  account.server.lists.push(null)
+  const tablet = account.createDevice()
+  const {own, runs} = await tablet.open()
+  account.server.meanwhile = async () => { account.server.lists.push(list) }
+  await own.put(put('mine'), 'two')
+  await settle()
+  expect([runs(), [...tablet.ran], own.asking()?.items.map(({id}) => id)]).toEqual([['mine'], ['mine'], ['one']])
+  expect(account.server.lists.at(-1), 'nor does it write over it').toEqual(list)
+})
+
+it('names no code in the account that isn’t there, when more is decided while it saves', async () => {
+  const {own} = await account.createDevice().open()
+  account.server.meanwhile = () => own.put(put('second'), 'two')
+  await own.put(put('first'), 'one')
+  await settle()
+  const hashes = account.server.lists.flatMap(list => list?.items.map(({hash}) => hash) ?? [])
+  expect(hashes).toHaveLength(2)
+  expect(hashes.filter(hash => !account.server.code.has(hash))).toEqual([])
+})
+
 it('leaves off one whose code couldn’t be shown, until it has been', async () => {
   await (await account.createDevice().open()).own.put(put('code'), 'one')
   await settle()
