@@ -4,9 +4,9 @@
 
 ## The problem
 
-The cloud session works on GitHub as the owner. It can push to `rust-engine`, merge, and change and start this repository's workflows, which can read its secrets. So neither of these is safe:
+The cloud session works on GitHub as the owner. It can push to `main`, merge, and change and start this repository's workflows, which can read its secrets. So neither of these is safe:
 
-- deploying whenever `rust-engine` changes, including Cloudflare's own connection to GitHub
+- deploying whenever `main` changes, including Cloudflare's own connection to GitHub
 - keeping the key that deploys among this repository's secrets
 
 Nor should the Worker hold that key: it takes calls from anyone, and it's part of what gets changed.
@@ -16,7 +16,7 @@ Nor should the Worker hold that key: it takes calls from anyone, and it's part o
 A second private repository, `achat-deploy`, which the sessions have no access to. It holds the Cloudflare key and one job. `deploy/` here is a copy to set it up from. After a merge the Worker starts the job, and that's all it does. The job finds out the rest:
 
 1. **It reads the ✅s from the chat** with a Matrix login of its own, and checks them against its own list of admins.
-2. **It goes through everything new on `rust-engine`** since the version that's live. Each step has to be exactly what merging an approved commit gives, on top of what that commit was compared with when it was described. It redoes the merge to see that, because anyone who can push can make a commit that only looks like one, or move the main branch to hide something.
+2. **It goes through everything new on `main`** since the version that's live. Each step has to be exactly what merging an approved commit gives, on top of what that commit was compared with when it was described. It redoes the merge to see that, because anyone who can push can make a commit that only looks like one, or move the main branch to hide something.
 3. **If there's more**, such as something merged by hand, it lists that in the chat and waits for a ✅ on the list.
 4. **It tests and builds** on a machine without the Cloudflare key, and uploads from another one that runs none of achat's code.
 

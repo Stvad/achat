@@ -65,9 +65,9 @@ const startGitHub = async history => {
     }
     if (request.headers.authorization !== 'Bearer github-token') github.odd.push(`${path} without the token`)
     if (path === 'pulls/7') return [200, github.pull]
-    if (path.startsWith('actions/workflows/check.yml/runs?')) return [200, {workflow_runs: [{status: github.checks, conclusion: 'success', created_at: ago(1), pull_requests: [{number: 7, base: {ref: 'rust-engine'}}]}]}]
+    if (path.startsWith('actions/workflows/check.yml/runs?')) return [200, {workflow_runs: [{status: github.checks, conclusion: 'success', created_at: ago(1), pull_requests: [{number: 7, base: {ref: 'main'}}]}]}]
     if (path.startsWith('issues/7/events?')) return [200, []]
-    if (path.startsWith('compare/rust-engine...')) return [200, {files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}], merge_base_commit: {sha: history.live}}]
+    if (path.startsWith('compare/main...')) return [200, {files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}], merge_base_commit: {sha: history.live}}]
     if (path.startsWith('contents/?ref=')) return [200, [{name: 'after.png', type: 'file', size: PNG.length}]]
     if (path.startsWith('contents/after.png?ref=')) return [200, PNG]
     if (path === 'pulls/7/merge' && request.method === 'PUT') {
@@ -146,7 +146,7 @@ const run = async () => {
   github.pull = {
     number: 7, created_at: ago(2), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: true,
     body: '## What changed\nDates show the weekday.\n\n## Not tested\nA real iPhone.\n',
-    head: {ref: `claude/ask-${brief.request_id}`, sha: history.change, repo: {full_name: 'Stvad/achat'}}, base: {ref: 'rust-engine'},
+    head: {ref: `claude/ask-${brief.request_id}`, sha: history.change, repo: {full_name: 'Stvad/achat'}}, base: {ref: 'main'},
   }
   await webhook('pull_request', {pull_request: {number: 7}})
   await hears('when its checks are done', asked)

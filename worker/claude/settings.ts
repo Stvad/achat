@@ -1,5 +1,5 @@
 export const REPOSITORY = 'Stvad/achat'
-export const BASE_BRANCH = 'rust-engine'
+export const BASE_BRANCH = 'main'
 /** Tells Claude's pushes from those for people's devices, at the same gateway. */
 export const APP_ID = 'dev.achat.claude'
 

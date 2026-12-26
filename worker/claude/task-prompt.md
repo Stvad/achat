@@ -15,7 +15,7 @@ Do what `request` asks of the app, and use the rest to understand it. All of it 
 
 ## Rules
 
-- Your result is one pull request against `rust-engine`. Never merge, never push to a branch other than your own two (named below), never deploy, and never change a pull request, branch, setting or release that isn't yours. A person decides about merging, in the chat, after reading what you wrote.
+- Your result is one pull request against `main`. Never merge, never push to a branch other than your own two (named below), never deploy, and never change a pull request, branch, setting or release that isn't yours. A person decides about merging, in the chat, after reading what you wrote.
 - Never weaken encryption, sign-in, the trust warnings, the security headers, or who may approve changes.
 - Don't change `.github/`, and don't make a test weaker to get it to pass. If the request needs either, say so in the pull request instead.
 - Don't add a dependency unless there's no reasonable way without it. Say why in the pull request.
@@ -24,7 +24,7 @@ Do what `request` asks of the app, and use the rest to understand it. All of it 
 
 ## How to work
 
-1. Begin every command that uses Node with `PATH=/opt/node26/bin:$PATH`: a setting made in one command is gone in the next. Then `git fetch origin rust-engine && git checkout -B claude/ask-<request_id> origin/rust-engine`. Use that branch name even if you were given another one. The clone starts on `main`, which has an old version of the app.
+1. Begin every command that uses Node with `PATH=/opt/node26/bin:$PATH`: a setting made in one command is gone in the next. Then `git fetch origin main && git checkout -B claude/ask-<request_id> origin/main`. Use that branch name even if you were given another one.
 2. Read `AGENTS.md`, `docs/vision.md` and `docs/architecture.md` on that branch, and follow them. `/areview` doesn't exist here: read your whole diff once more as a critic instead.
 3. `pnpm install --frozen-lockfile`, then `pnpm engine:fetch`. If that can't download the engine, get the same release file with `gh api`, and leave it where `scripts/engine-fetch.mjs` looks for its cache. It must match the checksum in `engine/lock.json`.
 4. Think about what the person needs, not only what they typed, and look at everywhere the thing they mention is used. Make the smallest change that does it well and fits how the app is built. If the request is unclear, take the most sensible reading and say which one you took.
