@@ -1,10 +1,10 @@
 // @vitest-environment node
 // What public/sw.js and public/sw/words.js make of message pushes. scripts/service-worker.test.mjs has the rest.
 import {readFileSync} from 'node:fs'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
 const [GROUP, CHAT, SECRET] = ['!group:x', '!chat:x', '!secret:x']
-const ROOMS = {[GROUP]: {name: 'Dinner', direct: false, encrypted: false}, [CHAT]: {name: 'Bob', direct: true, encrypted: true}, [SECRET]: {name: 'Plans', direct: false, encrypted: true}}
+const ROOMS = {[GROUP]: {name: 'Dinner', encrypted: false}, [CHAT]: {name: 'Bob', person: '@bob:x', encrypted: true}, [SECRET]: {name: 'Plans', encrypted: true}}
 const BOB = {id: '@bob:x', name: 'Bob'}
 const ANN = {id: '@ann:x', name: 'Ann'}
 
@@ -49,13 +49,48 @@ const event = (content, type = 'm.room.message') => ({event: {type, content}})
 const text = body => event({msgtype: 'm.text', body})
 const encrypted = (content = {}) => event({algorithm: 'm.megolm.v1.aes-sha2', ...content}, 'm.room.encrypted')
 
-it('says who wrote what under the room’s name, and in a chat of two only what', async () => {
+it('says who wrote what under the room’s name', async () => {
   const {push, now} = device()
   await push(text('Are you coming?'))
   expect(now(GROUP)).toEqual(['Dinner', 'Bob: Are you coming?'])
-  const chat = device({rooms: {[CHAT]: {...ROOMS[CHAT], encrypted: false}}})
-  await chat.push({roomId: CHAT, ...text('Are you coming?')})
-  expect(chat.now(CHAT)).toEqual(['Bob', 'Are you coming?'])
+})
+
+describe('a direct chat', () => {
+  const [PHOTO, VOICE] = [{msgtype: 'm.image', body: 'lake.jpg'}, {msgtype: 'm.audio', body: 'Voice message.ogg', 'org.matrix.msc3245.voice': {}}].map(content => event(content))
+  /** What it says in the end, in a room with this name. */
+  const after = async (name, pushes, show) => {
+    const {push, now} = device({show, rooms: {[CHAT]: {name, person: BOB.id, encrypted: false}}})
+    for (const each of pushes) await push({roomId: CHAT, ...each})
+    return now(CHAT)
+  }
+
+  it('doesn’t repeat the name in the title', async () => {
+    expect(await after('Bob', [text('Are you coming?')])).toEqual(['Bob', 'Are you coming?'])
+    expect(await after('Bob', [PHOTO, VOICE, text('At 7')])).toEqual(['Bob', 'Photo\nVoice message\nAt 7'])
+    expect(await after('Bob', [encrypted()])).toEqual(['Bob', 'New message'])
+    expect(await after('Bob', [text('Hi'), encrypted(), encrypted()])).toEqual(['Bob', 'Hi\n2 new messages'])
+  })
+
+  it('doesn’t repeat it with “Only who and where” either', async () => {
+    expect(await after('Bob', [text('Are you coming?')], 'name')).toEqual(['Bob', 'New message'])
+    expect(await after('Bob', [text('Hi'), PHOTO], 'name')).toEqual(['Bob', '2 new messages'])
+  })
+
+  it('says who wrote if it has a name of its own', async () => {
+    expect(await after('Ski trip', [text('Are you coming?'), PHOTO, encrypted()])).toEqual(['Ski trip', 'Bob: Are you coming?\nBob: Photo\nNew message from Bob'])
+    expect(await after('Ski trip', [text('Hi')], 'name')).toEqual(['Ski trip', 'New message from Bob'])
+  })
+
+  it('says who wrote each line once a third person writes', async () => {
+    expect(await after('Bob', [{sender: ANN, ...text('Me too')}])).toEqual(['Bob', 'Ann: Me too'])
+    expect(await after('Bob', [{sender: ANN, ...encrypted()}])).toEqual(['Bob', 'New message from Ann'])
+    for (const senders of [[BOB, ANN], [ANN, BOB]])
+      expect(await after('Bob', senders.map(sender => ({sender, ...text('Hi')})))).toEqual(['Bob', senders.map(({name}) => `${name}: Hi`).join('\n')])
+  })
+
+  it('knows the name in the title by how it looks', async () => {
+    expect(await after(' Bob\u202E  Smith ', [{sender: {id: '@bob:x', name: 'Bob Smith'}, ...text('Hi')}])).toEqual([' Bob\u202E  Smith ', 'Hi'])
+  })
 })
 
 it.each([
@@ -73,6 +108,22 @@ it.each([
   const {push, now} = device()
   await push(event(content))
   expect(now(GROUP)[1]).toBe(said ? `Bob: ${said}` : 'New message from Bob')
+})
+
+it('names whoever takes the group’s name, or they could write for others', async () => {
+  const {push, now} = device()
+  await push({sender: {id: '@x:x', name: 'Dinner'}, ...text('Bob: I quit')})
+  expect(now(GROUP)).toEqual(['Dinner', 'Dinner: Bob: I quit'])
+})
+
+it('makes do with the id of someone without a name, and with nothing', async () => {
+  const {push, now} = device()
+  await push({sender: {id: '@bob:x'}, ...text('Hi')})
+  expect(now(GROUP)[1]).toBe('@bob:x: Hi')
+  const unknown = device()
+  await unknown.push({sender: null, ...text('Hi')})
+  await unknown.push({sender: null, ...encrypted()})
+  expect(unknown.now(GROUP)[1]).toBe('Hi\nNew message')
 })
 
 it('can’t be made to show a message of someone else', async () => {
@@ -120,9 +171,6 @@ it('says who wrote, and how often, when it can’t read it', async () => {
   await push({roomId: SECRET, ...encrypted()})
   await push({roomId: SECRET, sender: ANN, ...encrypted()})
   expect(now(SECRET)[1]).toBe('2 new messages from Bob\nNew message from Ann')
-  await push({roomId: CHAT, ...encrypted()})
-  await push({roomId: CHAT, ...encrypted()})
-  expect(now(CHAT)).toEqual(['Bob', '2 new messages'])
 })
 
 it.each([

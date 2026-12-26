@@ -160,7 +160,7 @@ const rememberShown = async (cache?: Cache) => (cache ?? await caches.open(KEPT)
 export interface KnownRoom {
   id: string
   name: string
-  /** The other person in a chat of two, whose name is then the room's. */
+  /** The other person in a direct chat. */
   personId: string | null
   encrypted: boolean | null
 }
@@ -169,7 +169,7 @@ export const rememberRooms = async (rooms: readonly KnownRoom[]): Promise<void> 
   // Opened once: if signing out deletes it meanwhile, nothing of this comes back.
   const cache = await caches.open(KEPT)
   await rememberShown(cache)
-  await cache.put('/rooms', Response.json(Object.fromEntries(rooms.map(({id, name, personId, encrypted}) => [id, {name, direct: !!personId, encrypted}]))))
+  await cache.put('/rooms', Response.json(Object.fromEntries(rooms.map(({id, name, personId, encrypted}) => [id, {name, person: personId, encrypted}]))))
 }
 
 /** Those for messages carry a room's id. Reminders (reminderPush.ts) stay until they're dealt with. */
