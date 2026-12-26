@@ -36,8 +36,10 @@ describe('what the page shows', () => {
     world.files = [...SERVER, {filename: 'src/app/dates.ts', additions: 3, deletions: 1}]
     await ready({title: 'Show \u202ethe weekday'})
     vi.stubGlobal('fetch', () => Promise.reject(new Error('Nobody may be asked')))
+    const {approve} = await shown()
     expect(await shown()).toEqual({
       view: {state: 'open', change: {
+        commit: 'aaa', version: `aaa-${approve!.changes}-${approve!.words}`,
         title: 'Show the weekday', what: 'Dates show the weekday.', notTested: 'A real iPhone.', problem: null,
         files: [{path: 'scripts/upload.mjs', added: 1, removed: 2}, {path: 'src/app/dates.ts', added: 3, removed: 1}], parts: ['the tools that test, build and deploy'],
       }},

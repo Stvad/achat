@@ -17,6 +17,7 @@ const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 const HEADERS = Object.fromEntries(readFileSync(join(PAGE, '_headers'), 'utf8').split('\n').filter(line => line.startsWith('  ')).map(line => line.trim().split(/: (.*)/)))
 const APPROVED = {pull: 7, sha: 'aaa', changes: 'c', words: 'w'}
 const CHANGE = {
+  commit: 'aaa', version: 'one',
   title: 'Show the weekday <b>beside</b> each date', what: 'Dates in a chat say which day of the week it was.\n\n- also in search', notTested: 'A real iPhone.',
   files: [{path: 'src/app/dates.ts', added: 3, removed: 1}, {path: 'worker/reminders.ts', added: 12, removed: 0}], parts: ['the server part, which also decides who may approve'], problem: null,
 }
@@ -28,7 +29,7 @@ const {createTestDatabase} = await vite.ssrLoadModule('/worker/database.testing.
 const world = {merged: [], told: [], change: CHANGE, state: 'open', problem: null, late: 0}
 const {db} = createTestDatabase()
 const main = {
-  show: async pull => (pull === 7 ? {view: {state: world.state, change: world.change}, approve: world.change && !world.change.problem ? {...APPROVED, sha: world.change.title} : null} : null),
+  show: async pull => (pull === 7 ? {view: {state: world.state, change: world.change}, approve: world.change && !world.change.problem ? {...APPROVED, sha: world.change.commit} : null} : null),
   merge: async (...approved) => {
     if (world.problem) return world.problem
     world.merged.push(approved)
@@ -111,19 +112,31 @@ const run = async () => {
   await phone.tab.clock.install()
   await phone.tab.goto(`${page}7`)
   await phone.reads('Show the weekday')
-  world.change = {...CHANGE, title: 'Something else'}
+  // Other code, though all that the page shows of it is the same.
+  world.change = {...CHANGE, commit: 'bbb', version: 'two'}
   world.late = 6 * 60_000
   await phone.tab.clock.fastForward(6 * 60_000)
   await phone.press('Merge #7')
-  await phone.reads('It has changed. Please read it again.')
-  await phone.reads('Something else')
+  await phone.reads('It has changed since you opened this.')
+  assert.match(await phone.tab.getByRole('link', {name: /GitHub/}).getAttribute('href'), /pull\/7\/files\/bbb$/)
   assert.deepEqual(world.merged, [])
+  world.change = {...world.change, commit: 'ccc', version: 'three'}
   world.late *= 2
+  await phone.tab.clock.fastForward(6 * 60_000)
+  await phone.tab.locator('#said').evaluate(element => { element.textContent = '' })
+  await phone.tab.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await phone.reads('It has changed since you opened this.')
+  world.change = {...world.change, commit: 'bbb', version: 'two'}
+  world.problem = 'So I didn’t.'
+  await phone.press('Merge #7')
+  await phone.reads('So I didn’t. It has changed')
+  world.problem = null
+  world.late += 6 * 60_000
   await phone.tab.clock.fastForward(6 * 60_000)
   await phone.press('Merge #7')
   await phone.reads('Merged. The chat says')
   await phone.reads('This is merged.')
-  assert.deepEqual(world.merged, [[{...APPROVED, sha: 'Something else'}, 'iPhone']])
+  assert.deepEqual(world.merged, [[{...APPROVED, sha: 'bbb'}, 'iPhone']])
   step('a page that was open for long shows what changed before it merges, and merges what it shows')
 
   const mac = await openPhone({viewport: {width: 900, height: 700}, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', colorScheme: 'dark'})

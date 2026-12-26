@@ -17,6 +17,7 @@ export const foundOf = (pull: Pull, changes: Changes, words: string): Found => {
   const {title, changed, untested} = partsOf(pull)
   return {
     change: {
+      commit: pull.sha, version: `${pull.sha}-${changes.fingerprint}-${words}`,
       title: plain(title), what: plain(changed), notTested: plain(untested),
       files: changes.files.map(({path, added, removed}) => ({path: plain(path), added, removed})), parts: sensitiveParts(changes), problem: whyNoButton(changes),
     },

@@ -12,6 +12,9 @@ export interface View {
   state: 'open' | 'merged' | 'closed'
   /** What there is to read. Null if nothing is ready. */
   change: null | {
+    commit: string
+    /** Stands for all that is signed. If it's another one, there's something new to read, though the rest may look the same. */
+    version: string
     title: string
     what: string
     notTested: string

@@ -7,6 +7,7 @@
 const MINUTE = 60_000
 const GITHUB = 'https://github.com/Stvad/achat/pull/'
 const [main, said] = [document.querySelector('main'), document.querySelector('#said')]
+const CHANGED = 'It has changed since you opened this. Please read it again.'
 const NO_ANSWER = 'achat doesn’t answer. Please try again in a minute.'
 
 const say = text => { said.textContent = text }
@@ -58,6 +59,7 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 const showPull = async number => {
   let [seen, openedAt] = [null, 0]
+  /** False if there's something new to read. */
   const load = async () => {
     const {challenge, ...view} = await call('open', {pull: number})
     openedAt = Date.now()
@@ -68,16 +70,14 @@ const showPull = async number => {
   }
   const merge = async () => {
     // What there is to sign lasts five minutes. If the change is still the same, there's nothing new to read.
-    if (Date.now() - openedAt > 4 * MINUTE && !await load()) return say('It has changed. Please read it again.')
-    try {
-      await sign(seen.challenge)
-      say('Merged. The chat says when it’s live.')
-    } finally {
-      await load().catch(() => {})
-    }
+    if (Date.now() - openedAt > 4 * MINUTE && !await load()) return say(CHANGED)
+    const problem = await sign(seen.challenge).then(() => null, error => error.message)
+    const isSame = await load().catch(() => true)
+    say(problem === null ? 'Merged. The chat says when it’s live.' : isSame ? problem : `${problem} ${CHANGED}`)
   }
   const draw = ({state, change}) => {
-    const link = make('a', {href: `${GITHUB}${number}/files`, rel: 'noreferrer'}, 'Read all of it on GitHub')
+    // Up to the commit that gets merged, whatever is pushed meanwhile.
+    const link = make('a', {href: `${GITHUB}${number}/files${change ? `/${change.commit}` : ''}`, rel: 'noreferrer'}, 'Read all of it on GitHub')
     if (!change) return show(make('h1', {}, `#${number}`), make('p', {}, {
       merged: 'This is merged.', closed: 'This was closed without merging.', open: 'There’s nothing to merge here now: its checks haven’t passed, or it doesn’t fit with other changes made since.',
     }[state]), link)
@@ -97,7 +97,7 @@ const showPull = async number => {
   await load()
   // It may have been in the background for a day.
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && Date.now() - openedAt > MINUTE) load().catch(() => {})
+    if (document.visibilityState === 'visible' && Date.now() - openedAt > MINUTE) load().then(isSame => isSame || say(CHANGED), () => {})
   })
 }
 
