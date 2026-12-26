@@ -3,9 +3,9 @@ import type {Message} from '@/chat/api'
 import {Formatted, Plain} from './Formatted'
 import {useTextLinks} from './textLinks'
 
-const Words = ({message: {roomId, content}, plain}: {message: Message; plain: string}) => {
+const Words = ({message: {roomId, content, highlighted}, plain}: {message: Message; plain: string}) => {
   const find = useTextLinks(roomId)
-  return typeof content.html === 'string' ? <Formatted html={content.html} find={find} /> : <span className="as-typed"><Plain text={plain} find={find} /></span>
+  return typeof content.html === 'string' ? <Formatted html={content.html} find={find} isLoud={highlighted} /> : <span className="as-typed"><Plain text={plain} find={find} isLoud={highlighted} /></span>
 }
 
 const Text = ({message, message: {kind, body, senderName, content}}: {message: Message}) => (

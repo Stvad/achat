@@ -21,12 +21,13 @@ const marked = (text: string): string =>
 /** Takes finished pieces out of the text so nothing else is done to them, and puts them back in the end. */
 const FIRST = 0xE100
 const PLACES = 0xF7FF - FIRST + 1
+const SHELVED = /[\uE000\uE001]([\uE100-\uF7FF])/g
 const createShelf = () => {
   const pieces: string[] = []
   // From Unicode's private area, which `toOutgoing` removes from what people write.
   const put = (kind: string) => (html: string) => `${kind}${String.fromCharCode(FIRST + (pieces.push(html) - 1) % PLACES)}`
   // One piece can contain another, such as code in the words of a link.
-  const restore = (text: string): string => text.replace(/[\uE000\uE001]([\uE100-\uF7FF])/g, (_, at: string) => restore(pieces[at.charCodeAt(0) - FIRST]))
+  const restore = (text: string): string => text.replace(SHELVED, (_, at: string) => restore(pieces[at.charCodeAt(0) - FIRST]))
   return {
     put: put('\uE000'),
     /** For one that takes up lines of its own. */
@@ -182,6 +183,14 @@ const blocks = (lines: readonly string[], depth = 0, from = 0): string => {
   return html.join('')
 }
 
+/** The word for everyone in a room, in every app. Not the start of an address or of a longer word. */
+export const EVERYONE = '@room'
+const EVERYONE_WORD = /(?<![\p{L}\p{N}_@/.-])@room(?![:./-]?[\p{L}\p{N}_])/gu
+/** Where it starts, in text without code. */
+export const everyoneIn = (text: string): number[] => [...text.matchAll(EVERYONE_WORD)].map(({index}) => index)
+/** Who quotes somebody doesn't call everyone again. A piece on the shelf is part of the word it touches. */
+const callsEveryone = (text: string) => text.replace(SHELVED, 'x').split('\n').some(line => !/^\s*>/.test(line) && everyoneIn(line).length > 0)
+
 /** Everything typed is escaped, so any other tag means that something was formatted. */
 const FORMATTED = /<(?!\/?p>|br>)/
 
@@ -193,8 +202,9 @@ const toBlocks = (text: string) => blocks(text.replace(/^(?:[^\S\n]*\n)+/, '').t
  * What someone typed, in the engine's own names. `formatted` is HTML for other clients, or null when
  * it's plain text. Covers bold, italic, struck out, code, quotes, lists, links, headings, tables and
  * lines (---); anything else stays as typed. Mentions are those whose words are in the text, outside code and addresses.
+ * `@room` needs no picking: that word is how other apps show it too, so a draft or an edit keeps it by itself.
  */
-export const toOutgoing = ({body, mentions = []}: Typed): {body: string; formatted: string | null; mentions: string[]} => {
+export const toOutgoing = ({body, mentions = []}: Typed): {body: string; formatted: string | null; mentions: string[]; mentions_room: boolean} => {
   const shelf = createShelf()
   const typed = clean(body)
   const mentioned = new Set<string>()
@@ -204,7 +214,7 @@ export const toOutgoing = ({body, mentions = []}: Typed): {body: string; formatt
     return shelf.put(link(`https://matrix.to/#/${encodeURIComponent(mention.userId)}`, escape(mention.text)))
   }), shelveWhole(typed, shelf))
   const html = shelf.restore(toBlocks(text))
-  return {body, formatted: FORMATTED.test(html) && !shelf.isTooFull() ? html : null, mentions: [...mentioned]}
+  return {body, formatted: FORMATTED.test(html) && !shelf.isTooFull() ? html : null, mentions: [...mentioned], mentions_room: callsEveryone(text)}
 }
 
 export const toHtml = (body: string): string | null => toOutgoing({body}).formatted

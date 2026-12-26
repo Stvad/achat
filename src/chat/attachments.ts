@@ -4,7 +4,7 @@ import type {SendStateView, TimelineItemContentView} from '@/engine/generated/pr
 import type {Message} from './api'
 import type {ChatCore} from './core'
 import {createLocation, withoutLocation, type Location} from './location'
-import {toHtml} from '../../shared/markdown'
+import {toOutgoing} from '../../shared/markdown'
 import {isHeic, measure, showable, UNMEASURED} from './measure'
 import {safeMimeType} from './mimeType'
 import {answerTo} from './replies'
@@ -106,9 +106,10 @@ export const createAttachments = (core: ChatCore): Attachments => {
       if (max !== null && file.size > max) {
         throw new Error(`${file.name} is too large. This server takes up to ${Math.floor(max / 1_000_000)} MB.`)
       }
+      const {formatted, mentions_room} = toOutgoing({body: caption ?? ''})
       const {thumbnail, ...measured} = voice ? {...UNMEASURED, duration_ms: Math.round(voice.durationMs)} : await measure(file)
       await engine.sendAttachment({
-        room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream', caption: caption || null, formatted_caption: caption ? toHtml(caption) : null, ...answerTo({replyTo, threadId}),
+        room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream', caption: caption || null, formatted_caption: formatted, ...answerTo({replyTo, threadId}), mentions_room,
         info: {...measured, voice: !!voice, waveform: voice ? [...voice.waveform] : null, animated: null, audio_metadata: null, gif: false},
       }, file, thumbnail)
     },

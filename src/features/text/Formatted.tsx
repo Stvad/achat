@@ -1,6 +1,6 @@
 import {createElement, Fragment, useMemo, useState, type ReactNode} from 'react'
 import {useChat} from '@/app/context'
-import type {Mention} from '@/chat/api'
+import {EVERYONE, everyoneIn, type Mention} from '@/chat/api'
 import './text.css'
 
 /** A stretch of a text that leads somewhere. */
@@ -26,6 +26,7 @@ interface Look {
   parts: ReadonlyMap<Node, readonly Part[]>
   /** What the reader takes for the words of each link that the sender made. */
   words: ReadonlyMap<Node, string>
+  isLoud: boolean
 }
 
 // Senders write this HTML. It's read as data and rebuilt from the elements below, never inserted:
@@ -197,16 +198,30 @@ const lookAt = (body: Node, find: FindLinks): Pick<Look, 'parts' | 'words'> => {
   return {parts, words}
 }
 
-const drawText = (text: string, parts: readonly Part[]): ReactNode => {
-  if (!parts.length) return text
-  const drawn = parts.flatMap(({start, end, ...link}, i) => [text.slice(parts[i - 1]?.end ?? 0, start), <Link key={start} {...link}>{text.slice(start, end)}</Link>])
-  return [...drawn, text.slice(parts.at(-1)!.end)]
+/** `@room` in a message that this person was told about. Only then: from someone who may not call everyone it's a word. */
+const drawWords = (text: string, isLoud: boolean): ReactNode[] => {
+  const found = isLoud ? everyoneIn(text) : []
+  const after = (at: number) => at + EVERYONE.length
+  return [
+    ...found.flatMap((at, i) => [text.slice(i ? after(found[i - 1]) : 0, at), <span key={`everyone ${at}`} className="mention me">{EVERYONE}</span>]),
+    text.slice(found.length ? after(found.at(-1)!) : 0),
+  ]
+}
+
+const drawText = (text: string, parts: readonly Part[], isLoud: boolean): ReactNode => {
+  const drawn = parts.flatMap(({start, end, ...link}, i) => [
+    <Fragment key={`before ${start}`}>{drawWords(text.slice(parts[i - 1]?.end ?? 0, start), isLoud)}</Fragment>, <Link key={start} {...link}>{text.slice(start, end)}</Link>,
+  ])
+  return [...drawn, <Fragment key="rest">{drawWords(text.slice(parts.at(-1)?.end ?? 0), isLoud)}</Fragment>]
 }
 
 const drawAll = (parent: Node, look: Look, depth: number): ReactNode[] => [...parent.childNodes].map((node, i) => <Fragment key={i}>{draw(node, look, depth + 1)}</Fragment>)
 
 const draw = (node: Node, look: Look, depth: number): ReactNode => {
-  if (node.nodeType === Node.TEXT_NODE) return drawText(node.textContent ?? '', look.parts.get(node) ?? [])
+  if (node.nodeType === Node.TEXT_NODE) {
+    const parts = look.parts.get(node) // none in code and links
+    return parts ? drawText(node.textContent ?? '', parts, look.isLoud) : node.textContent
+  }
   if (depth > DEEPEST) return node.textContent
   if (!(node instanceof Element)) return null
   const tag = node.localName
@@ -234,17 +249,17 @@ const draw = (node: Node, look: Look, depth: number): ReactNode => {
 }
 
 /** Text with formatting, from HTML that a sender wrote. */
-export const Formatted = ({html, find = NONE}: {html: string; find?: FindLinks}) => {
+export const Formatted = ({html, find = NONE, isLoud = false}: {html: string; find?: FindLinks; isLoud?: boolean}) => {
   const {people: {me}} = useChat()
   return useMemo(() => {
     const body = parse(html)
-    return drawAll(body, {me, ...lookAt(body, find)}, 0)
-  }, [html, me, find])
+    return drawAll(body, {me, isLoud, ...lookAt(body, find)}, 0)
+  }, [html, me, find, isLoud])
 }
 
 /** The same for text without any. */
-export const Plain = ({text, find}: {text: string; find: FindLinks}) =>
-  useMemo(() => drawText(text, find(text).map(link => ({...link, words: wordsAround(text, link.start, link.end), isLast: true}))), [text, find])
+export const Plain = ({text, find, isLoud = false}: {text: string; find: FindLinks; isLoud?: boolean}) =>
+  useMemo(() => drawText(text, find(text).map(link => ({...link, words: wordsAround(text, link.start, link.end), isLast: true})), isLoud), [text, find, isLoud])
 
 /** Who a message's text mentions, by the words that stand for them, so editing it can keep that. */
 export const mentionsOf = (html: string): Mention[] =>

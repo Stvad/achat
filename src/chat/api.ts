@@ -5,6 +5,7 @@ import type {Places} from './places'
 export type {Attachment, OutgoingAttachment} from './attachments'
 export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
+export {EVERYONE, everyoneIn} from '../../shared/markdown'
 
 /**
  * The chat domain: what every part of achat above the Matrix layer talks to.
@@ -162,6 +163,8 @@ export interface Message {
   status: 'sent' | 'sending' | 'waiting' | 'failed'
   /** Why it failed, if that's known and worth saying. */
   notSentBecause: string | null
+  /** It mentions this person, or everyone, or a word they chose to be told about. */
+  highlighted: boolean
   /** The shell displays this, not renderers, so a custom one can't hide it. */
   trustIssue: TrustIssue | null
   /** For a photo, video, sound, file or sticker. */
@@ -518,6 +521,8 @@ export interface ChatApi {
   roomSettings: {
     /** What this person may do there. */
     allowed(roomId: string): Promise<{invite: boolean; change: boolean; remove(person: RoomPerson): boolean}>
+    /** Whether `@room` in a message of this person tells everyone. From others it's only a word. */
+    mayMentionEveryone(roomId: string): Promise<boolean>
     /** Whether someone new can read what was written before they came. Inviting them gives them the keys. */
     newcomersReadHistory(roomId: string): Promise<boolean>
     rename(roomId: string, name: string): Promise<void>

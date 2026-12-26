@@ -1,6 +1,6 @@
 import {renderToStaticMarkup} from 'react-dom/server'
 import {expect, it, vi} from 'vitest'
-import {Formatted, mentionedUser, mentionsOf} from './Formatted'
+import {Formatted, mentionedUser, mentionsOf, Plain} from './Formatted'
 
 vi.mock('@/app/context', () => ({useChat: () => ({people: {me: '@me:x.org'}})}))
 const shown = (html: string) => renderToStaticMarkup(<Formatted html={html} />)
@@ -56,4 +56,13 @@ it('shows people as people, and me differently', () => {
   expect(mentionedUser('https://matrix.to/#/%E0%A4%A')).toBeNull()
   expect(mentionsOf('<a href="matrix:u/bob:x.org" data-bare-user-id="">@bob:x.org</a>'), 'an id written out mentions nobody').toEqual([])
   expect(mentionsOf('hi <a href="matrix:u/bob:x.org">@Bob</a> <a href="https://x.org">x</a>')).toEqual([{userId: '@bob:x.org', text: '@Bob'}])
+})
+
+it('shows @room as a mention only where it told this person', () => {
+  const loud = (html: string) => renderToStaticMarkup(<Formatted html={html} isLoud />)
+  const pill = '<span class="mention me">@room</span>'
+  expect(loud('hi @room, <b>@room</b>')).toBe(`hi ${pill}, <b>${pill}</b>`)
+  expect(loud('<code>@room</code> <a href="https://x.org">@room</a> me@room')).not.toContain(pill)
+  expect(shown('hi @room')).toBe('hi @room')
+  expect(renderToStaticMarkup(<Plain text={'@room and\n@room'} find={() => []} isLoud />)).toBe(`${pill} and\n${pill}`)
 })
