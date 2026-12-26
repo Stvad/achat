@@ -211,12 +211,12 @@ const cutOff = ({name, message}) => /access control checks/.test(message)
  * is the friend. They share the encrypted room "Secret plans", where Bob has already written
  * "written before achat existed". Call `signIn()` and `unlock()` to get to a working app.
  */
-export const setUp = async ({browser, browserName, scenario, homeserver, shots, prepare}) => {
+export const setUp = async ({openBrowser, browserName, scenario, homeserver, shots, prepare}) => {
   const people = await setUpPeople(homeserver, `${browserName}-${scenario}`)
   const {me, alice, bob, recoveryKey} = people
   const gate = await startGate(homeserver)
   const {url: app, stop: stopApp, refuseOnce, refusing} = await serveApp(gate.url)
-  const context = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
+  const context = await openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
   // Desktop WebKit plays through the speakers, even without a window.
   await context.addInitScript(() => {
     const hush = element => { element.volume = 0 }
@@ -232,7 +232,9 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
   const page = await context.newPage()
   const problems = []
   const logged = []
-  page.on('pageerror', error => cutOff(error) || problems.push(`page error: ${error.message}`))
+  // WebKit also logs like that when its storage process ended, although the app handles it. What nobody handles has another name.
+  const isLogged = ({name}) => name === 'Cache API operation failed'
+  page.on('pageerror', error => cutOff(error) || isLogged(error) || problems.push(`page error: ${error.message}`))
   // Taking a screenshot injects a style that WebKit reports as blocked.
   // The engine also looks up the server's name, which here is plain "localhost" and no server at all.
   if (!shots) page.on('console', message => /Content.Security.Policy|Refused to/i.test(message.text())
@@ -257,11 +259,10 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
     shot: async (label, of = page) => shots && of.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),
     step: text => console.log(`[${browserName}] ${scenario}: ${text}`),
     /** What the pages show and logged, for a failure. */
-    describe: async () => `${(await Promise.all(browser.contexts().flatMap(each => each.pages()).map(each => each.locator('body').innerText().catch(() => '')))).join('\n---\n')}\n${[...problems, ...logged.slice(-20)].join('\n')}`,
+    describe: async () => `${(await Promise.all(context.browser().contexts().flatMap(each => each.pages()).map(each => each.locator('body').innerText().catch(() => '')))).join('\n---\n')}\n${[...problems, ...logged.slice(-20)].join('\n')}`,
     finish: async () => {
       bob.stopClient()
       alice.stopClient()
-      await context.close()
       stopApp()
       gate.stop()
     },
