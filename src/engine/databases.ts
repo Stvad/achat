@@ -11,5 +11,6 @@ const deleteDatabase = (name: string): Promise<void> =>
 
 export const deleteDatabases = async (matches: (name: string) => boolean): Promise<void> => {
   const names = (await indexedDB.databases()).flatMap(({name}) => (name && matches(name) ? name : []))
-  await Promise.all(names.map(deleteDatabase))
+  // Safari's storage fails now and then, and works again a moment later.
+  await Promise.all(names.map(name => deleteDatabase(name).catch(() => deleteDatabase(name))))
 }

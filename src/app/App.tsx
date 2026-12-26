@@ -55,6 +55,23 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   )
 }
 
+const SLOW_START_MS = 15_000
+
+/** Starting depends on the browser's storage, which can hang. Then only a fresh page helps. */
+const Starting = () => {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_START_MS)
+    return () => clearTimeout(timer)
+  }, [])
+  return (
+    <main className="gate">
+      <p className="quiet">Starting…</p>
+      {slow && <><p>This is taking longer than it should.</p><button className="primary" onClick={() => location.reload()}>Try again</button></>}
+    </main>
+  )
+}
+
 type Phase =
   | {kind: 'elsewhere' | 'starting' | 'taken-over'}
   | {kind: 'signed-out'; engine: Engine; error?: string}
@@ -137,7 +154,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
 
   switch (phase.kind) {
     case 'starting':
-      return <main className="gate"><p className="quiet">Starting…</p></main>
+      return <Starting />
     case 'elsewhere':
       return <main className="gate"><p>achat is open in another tab.</p><button className="primary" onClick={() => { setPhase({kind: 'starting'}); setWanted(true) }}>Use it here</button></main>
     case 'taken-over':
