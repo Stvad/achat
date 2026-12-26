@@ -9,12 +9,17 @@ import {stagingOf} from './staging'
 const KINDS = ['m.image', 'm.video', 'm.file']
 export const canForward = ({kind, attachment, eventId}: Message) => KINDS.includes(kind) && !!attachment && eventId !== null
 
+/** What a picture or video is called if its sender gave no usable type. Which kind matters less: whatever
+ *  shows it looks at the bytes. */
+const USUAL: Record<string, string> = {'m.image': 'image/jpeg', 'm.video': 'video/mp4'}
+
 /** `chat.media` keeps only types that are safe to show. Other apps still need the rest, to know what opens the
- *  file. A picture has to stay one whatever its sender said, or it goes as a file, and its place may not be
- *  found. Which kind of picture matters less: whatever shows it looks at the bytes. */
+ *  file. A picture or video has to stay one whatever its sender said, or it goes as a file, and its place may
+ *  not be found. */
 const typeOf = ({kind, attachment}: Message, {type}: Blob): string => {
   const said = attachment?.mime?.toLowerCase() ?? ''
-  if (kind === 'm.image') return type.startsWith('image/') || said.includes('svg') ? type : 'image/jpeg'
+  const usual = USUAL[kind]
+  if (usual) return type.startsWith(usual.split('/')[0]) || said.includes('svg') ? type : usual
   return type !== 'application/octet-stream' || /^(image|video|audio)\//.test(said) ? type : said || type
 }
 
@@ -38,7 +43,7 @@ export const Forward = ({roomId, argument}: {roomId: string; argument: string | 
   const pick = (target: string) => void attempt(async () => {
     const blob = await chat.media(message)
     if (!wanted.current) return
-    stagingOf(chat).add(target, [new File([blob], message.attachment!.filename, {type: typeOf(message, blob)})])
+    void stagingOf(chat).add(target, [new File([blob], message.attachment!.filename, {type: typeOf(message, blob)})])
     // In place of this panel, so that going back leads to where the file came from.
     location.replace(roomHref(target))
   })

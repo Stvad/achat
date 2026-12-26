@@ -3,6 +3,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import type {ChatApi, Message, RoomSummary} from '@/chat/api'
+import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {canForward, Forward} from './Forward'
 import {stagingOf} from './staging'
@@ -33,6 +34,7 @@ beforeEach(async () => {
     subscribe: (listener: () => void) => { changed = listener; return () => {} }, version: () => version, ready: () => true, messages: () => shown, media: () => media.promise,
     rooms: () => ['a', 'b'].map(id => ({id, name: `Room ${id}`, encrypted: true, invited: false, preview: '', lastActivity: 0}) as RoomSummary),
     attachments: {location: {has: async () => false}, send: vi.fn()},
+    drafts: createDevice().reopen(),
   } as unknown as ChatApi
   location.hash = FROM
   page = document.body.appendChild(document.createElement('div'))
@@ -75,6 +77,9 @@ it.each([
   ['a picture without a type', 'm.image', null, 'image/jpeg'],
   ['a picture with a common wrong type', 'm.image', 'image/jpg', 'image/jpeg'],
   ['a picture said to be unknown', 'm.image', 'application/octet-stream', 'image/jpeg'],
+  ['a video without a type', 'm.video', null, 'video/mp4'],
+  ['a video said to be a sound', 'm.video', 'audio/mpeg', 'video/mp4'],
+  ['a video that could run script', 'm.video', 'video/svg+xml', 'application/octet-stream'],
   ['a picture that could run script', 'm.image', 'image/svg+xml', 'application/octet-stream'],
 ])('says what it is, for %s', async (_, kind, mime, expected) => {
   await change([{...picture, kind, attachment: {...picture.attachment!, mime}}])
