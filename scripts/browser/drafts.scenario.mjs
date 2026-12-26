@@ -131,7 +131,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}`)
   const remind = page.getByRole('region', {name: 'Remind me'})
   const ownTime = remind.getByLabel('Another time')
-  const askToBeReminded = async () => (await menuOf(page, 'are you coming?')).getByRole('button', {name: 'Remind me'}).click()
+  const askToBeReminded = async () => (await menuOf(page, 'bring cake')).getByRole('button', {name: 'Remind me'}).click()
   await askToBeReminded()
   await ownTime.fill('2090-05-04T15:30')
   await page.reload()
