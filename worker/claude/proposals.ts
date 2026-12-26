@@ -32,7 +32,8 @@ export interface Proposal {
   found: string | null
   /** The message that asks for a ✅ since before the checks passed. Null if there's none that counts. */
   offer_id: string | null
-  offers: number
+  /** Why that one no longer counts, until the chat has heard. */
+  ended_because: string | null
 }
 /** One time that a session was told what's wrong with a pull request. */
 export interface Repair {
@@ -66,11 +67,27 @@ export const connectProposals = (db: Database) => {
     /** Notes on which device the owner signed the commit that is merged now, or that it wasn't merged after all. */
     sign: (number: number, sha: string, device: string | null) => db.prepare('UPDATE claude_proposals SET signed_by = ?, signed_sha = ? WHERE number = ?').bind(device, sha, number).run(),
     signerOf: async (number: number, sha: string) => (await db.prepare('SELECT signed_by FROM claude_proposals WHERE number = ? AND signed_sha = ?').bind(number, sha).first<{signed_by: string | null}>())?.signed_by ?? null,
-    /** Given while the checks run. The same one can come twice. */
-    keepApproval: ({id, message_id: message, person, at, pull, sha, changes, words}: Approval) => db.prepare(
-      'INSERT INTO claude_approvals (id, message_id, person, at, pull, sha, changes, words) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING').bind(id, message, person, at, pull, sha, changes, words).run(),
+    // Several looks come at once, so each of these is one statement that says whether it did something.
+    /** False if somebody else has asked in the meantime. */
+    beginOffer: async ({number, announced_at: announcedAt}: Proposal, message: string, reported: string, now: number): Promise<boolean> => await first(
+      'UPDATE claude_proposals SET offer_id = ?, reported = ?, announced_at = ? WHERE number = ? AND offer_id IS NULL AND ended_because IS NULL AND announced_at IS ? RETURNING *', message, reported, now, number, announcedAt) !== null,
+    moveOffer: async ({number, offer_id: offer, reported: old}: Proposal, reported: string | null): Promise<boolean> => await first(
+      'UPDATE claude_proposals SET reported = ? WHERE number = ? AND offer_id = ? AND reported IS ? AND ended_because IS NULL RETURNING *', reported, number, offer, old) !== null,
+    endOffer: async ({number, offer_id: offer}: Proposal, why: string): Promise<boolean> => await first(
+      'UPDATE claude_proposals SET ended_because = ? WHERE number = ? AND offer_id IS ? AND ended_because IS NULL RETURNING *', why, number, offer) !== null,
+    closeOffer: async (old: Proposal): Promise<Proposal> => {
+      await db.prepare('DELETE FROM claude_approvals WHERE pull = ?').bind(old.number).run()
+      return (await first('UPDATE claude_proposals SET offer_id = NULL, ended_because = NULL, reported = NULL WHERE number = ? RETURNING *', old.number))!
+    },
+    /** Of earlier pull requests for the same request. */
+    replacedOffers: (run: string, number: number) => all<Proposal>('SELECT * FROM claude_proposals WHERE run_id = ? AND number < ? AND offer_id IS NOT NULL', run, number),
+    /** False if what it was put on no longer counts. The same one can come twice. */
+    keepApproval: async ({id, pull, message_id: message, person, at, about}: Approval): Promise<boolean> => await first(`
+      INSERT INTO claude_approvals (id, pull, message_id, person, at, about) SELECT ?1, ?2, ?3, ?4, ?5, ?6
+      WHERE EXISTS (SELECT 1 FROM claude_proposals WHERE number = ?2 AND offer_id = ?3 AND ended_because IS NULL)
+      ON CONFLICT (id) DO UPDATE SET id = id RETURNING *
+    `, id, pull, message, person, at, about) !== null,
     approvals: (number: number) => all<Approval>('SELECT * FROM claude_approvals WHERE pull = ? ORDER BY at', number),
-    takeBack: (id: string) => db.prepare('DELETE FROM claude_approvals WHERE id = ?').bind(id).run(),
     forgetApprovals: (number: number) => db.prepare('DELETE FROM claude_approvals WHERE pull = ?').bind(number).run(),
     repairs: (number: number) => all<Repair>('SELECT * FROM claude_repairs WHERE number = ? ORDER BY id', number),
     /** Its id, or null if another look was faster, or sessions were started too often today. One

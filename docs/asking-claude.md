@@ -152,7 +152,7 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | Our Worker is away | The homeserver tries again for 24 hours, in order (tried for some seconds, the 24 hours are from Synapse's source) |
 | An admin puts a ✅, ✔️ or ☑️ on a result | A 👀 at once, then "Merged" or why not. A 👍 doesn't count, because it also means "seen" |
 | It's put there while the checks still run | The message says that there's a ✅, and it's merged as soon as they pass. If it's taken back before that, nothing is merged |
-| After that, something is pushed, the description or what merging it does changes, it's a draft again, the checks fail, or somebody writes in the thread | It isn't merged. Claude says so once and why, and that message no longer counts. A new one asks for a new ✅ when there's something to approve |
+| After that, anything about it changes, its checks fail, or somebody writes something in the thread | It isn't merged. Claude says so once and why, and that message no longer counts. A new one asks for a new ✅ when there's something to approve. [Decision 8](decisions/0008-deploying.md) has the list |
 | An admin puts one on another message of Claude's | Claude says which message to use, or that there's nothing to merge |
 | Apps may show a message in different ways, such as with a spoiler | Claude refuses it. Otherwise it reads what apps display and where links go, and nothing else that's in the message |
 | A message has a link, or a mention of somebody else than Claude | The session gets its words and its address. Apps may not show all of that, so this counts like somebody else's words: the change waits for a ✅, and so do others while that session is about. An address simply written out doesn't count |
@@ -179,7 +179,7 @@ A picture reaches the session if `@Claude …` is its caption, if a message with
 
 ### Pull requests that started elsewhere
 
-When a pull request from a branch of this repository, opened with the owner's account, is ready and its checks have passed, Claude posts it in the room: what changed, what isn't tested, its size, and the link. Not before they have passed, as for a request: these often get more commits after they're marked as ready, and each would take a ✅ back. It never merges by itself. An admin's ✅ on the message merges it, and Claude says in a thread there when it's live. Drafts, forks and other people's never show up.
+When a pull request from a branch of this repository, opened with the owner's account, is ready and its checks have passed, Claude posts it in the room: what changed, what isn't tested, its size, and the link. It doesn't ask before they have passed, as it does for a request. It never merges by itself. An admin's ✅ on the message merges it, and Claude says in a thread there when it's live. Drafts, forks and other people's never show up.
 
 | If | Then |
 |---|---|

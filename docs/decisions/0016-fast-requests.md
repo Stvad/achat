@@ -24,7 +24,7 @@ The machine was ready after 13 seconds, and thinking took two to five minutes. S
 | | |
 |---|---|
 | **One full check** | The session runs `pnpm quick` and the browser scenarios its change concerns. GitHub runs everything, on seven machines at once |
-| **Review meanwhile** | Other agents review the change as soon as it's written, while it's tried in a browser and GitHub checks it. They have three minutes each, but no limit for anything delicate, such as keys, messages, sign-in, the server part or the engine. It stays a draft until both are done, so nobody is asked for a ✅ before |
+| **Review meanwhile** | Other agents review the change as soon as it's written, while it's tried in a browser and GitHub checks it. They have three minutes each, but no limit for anything delicate, such as keys, messages, sign-in, the server part or the engine. It stays a draft until the review is dealt with, so nobody is asked for a ✅ before |
 | **Not the same code twice** | A deploy leaves the checks out if exactly this code has passed them ([decision 8](0008-deploying.md)) |
 | **A faster upload** | The release is built during the checks, and large files are fetched eight at a time |
 

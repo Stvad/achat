@@ -33,8 +33,8 @@ const push = () => change(() => {
   world.checks = 'running'
 })
 /** The message that asks for a ✅ while the checks run. */
-const offered = async (over: object = {}) => {
-  await world.openPull(over)
+const offered = async () => {
+  await world.openPull()
   pass(1)
   return world.last().id
 }
@@ -55,7 +55,7 @@ describe('while the checks run', () => {
     world.screenshots = {'after.png': PNG}
     const said = await since(() => world.openPull())
     expect(said.map(({content}) => content.msgtype)).toEqual(['m.image', 'm.text'])
-    expect(said[1].body).toMatch(/ready for review[^]*│ Dates show the weekday\.[^]*Not tested: A real iPhone[^]*Its checks are still running\. An admin can put a ✅ on this message already, and I’ll merge it as soon as they pass/)
+    expect(said[1].body).toMatch(/ready for review[^]*│ Dates show the weekday\.[^]*Not tested: A real iPhone[^]*Its checks are still running, but an admin can put a ✅ on this message already, and I’ll merge it as soon as they pass/)
     expect(said[1].content['m.mentions']).toEqual({user_ids: [OWNER, ADMIN]})
   })
 
@@ -135,12 +135,30 @@ describe('while the checks run', () => {
       expect(isAsking()).toBe(true)
     })
 
-    it('but does if only achat wrote to the session', async () => {
-      await world.openPull({draft: true, mergeable: false})
-      expect(world.rows('SELECT * FROM claude_follow_ups WHERE from_achat')).toHaveLength(1)
-      await change(() => Object.assign(world.pull!, {mergeable: true, draft: false}))
-      expect(isAsking()).toBe(true)
+  })
+
+  it('doesn’t ask while something is being repaired, so that each try isn’t one more message', async () => {
+    await offered()
+    await world.finishChecks('failure')
+    const said = await since(async () => {
+      for (const sha of ['bbb', 'ccc', 'ddd']) {
+        await world.session({seen: 100})
+        await change(() => Object.assign(world, {checks: 'running', pull: {...world.pull!, head: {...world.pull!.head, sha}}}))
+        await change(() => { world.checks = 'failure' })
+      }
     })
+    expect(said.filter(({body}) => body.includes('✅'))).toEqual([])
+    expect(said.filter(({body}) => body.includes('can’t go in'))).toHaveLength(1)
+    await change(() => Object.assign(world, {checks: 'success', pull: {...world.pull!, head: {...world.pull!.head, sha: 'eee'}}}))
+    expect(world.last().body).toContain('The checks passed')
+    await change(() => Object.assign(world, {checks: 'running', pull: {...world.pull!, head: {...world.pull!.head, sha: 'fff'}}}))
+    expect(world.last().body).toContain('still running')
+  })
+
+  it('says only quietly that there’s a pull request when it doesn’t ask yet', async () => {
+    world.files = [{filename: 'worker/index.ts', additions: 1, deletions: 0}]
+    await world.openPull()
+    expect(world.last()).toMatchObject({body: expect.stringContaining('There’s a pull request'), content: {msgtype: 'm.notice', 'm.mentions': {}}})
   })
 
   it('doesn’t ask about one that no longer goes into the main branch', async () => {
@@ -157,14 +175,22 @@ describe('while the checks run', () => {
     expect(found()).not.toBeNull()
   })
 
-  it('doesn’t ask again when they run once more after they passed, and takes no ✅ meanwhile', async () => {
+  it('says in the message that it’s merged', async () => {
+    const {id} = await approved()
+    await world.finishChecks('success')
+    expect(world.shown(id)).toMatch(/│ Dates show the weekday\.[^]*There was a ✅, and it’s merged\.$/)
+    expect(world.shown(id)).not.toContain('still running')
+  })
+
+  it('doesn’t ask again when they run once more after they passed, but takes a ✅', async () => {
     const id = await offered()
     await world.finishChecks('success')
     expect(await since(() => change(() => { world.checks = 'running' }))).toEqual([])
     expect(world.shown(id)).toContain('The checks passed')
-    await world.react(OWNER, id)
-    expect(world.last().body).toContain('its checks haven’t passed')
-    expect(world.rows('SELECT * FROM claude_approvals')).toEqual([])
+    expect(await since(() => world.react(OWNER, id))).toEqual([])
+    expect(world.shown(id)).toContain('There’s a ✅')
+    await world.finishChecks('success')
+    expect(world.merges).toHaveLength(1)
   })
 
   it('no longer asks in that message if it turns out that no ✅ can merge it', async () => {
@@ -202,7 +228,7 @@ describe('who may approve', () => {
   it('is the same: only the owner for the checks themselves', async () => {
     world.files = [{filename: 'scripts/check.mjs', additions: 1, deletions: 0}]
     const id = await offered()
-    expect(world.shown(id)).toContain('The owner can put a ✅')
+    expect(world.shown(id)).toContain('but the owner can put a ✅')
     await world.react(ADMIN, id)
     expect(world.last().body).toContain('Only the owner’s')
     await world.finishChecks('success')
@@ -258,10 +284,10 @@ describe('an early ✅ no longer counts', () => {
     expect(world.merges).toHaveLength(1)
   })
 
-  it('when the same commit is checked again after that, until it’s given again', async () => {
+  it('when it was a draft in between, until it’s given again on a new message', async () => {
     const {id} = await approved()
-    await world.finishChecks('failure')
-    await change(() => { world.checks = 'running' })
+    await change(() => { world.pull!.draft = true })
+    await change(() => { world.pull!.draft = false })
     const again = world.last()
     expect([again.id === id, again.body.includes('still running')]).toEqual([false, true])
     await world.react(OWNER, again.id)
@@ -292,6 +318,67 @@ describe('an early ✅ no longer counts', () => {
     expect(world.merges).toEqual([])
   })
 
+  it('when no ✅ can merge it any more, which whoever gave it hears', async () => {
+    await approved(ADMIN)
+    const said = await since(() => change(() => { world.onPage = [] }))
+    expect(said[0]).toMatchObject({body: over('a ✅ can no longer merge it'), content: {'m.mentions': {user_ids: [OWNER, ADMIN]}}})
+  })
+
+  it('when its session opens another pull request for the same', async () => {
+    const {id} = await approved(ADMIN)
+    world.others = [{...world.pull!, number: 12}]
+    const said = await since(() => world.openPull({number: 14, head: {...world.pull!.head, sha: 'bbb'}}))
+    expect(said[0].body).toEqual(over('there’s a newer pull request for this'))
+    expect(world.shown(id)).toContain('no longer counts')
+  })
+
+  const inThread = {'m.relates_to': {rel_type: 'm.thread', get event_id() { return thread }}}
+  it.each<[string, () => unknown]>([
+    ['the admin who gave it, who may not ask', () => writeInThread(ADMIN, 'wait')],
+    ['a friend', () => writeInThread(FRIEND, 'wait')],
+    ['a voice message', () => world.put(OWNER, {msgtype: 'm.audio', body: 'voice.ogg', ...inThread})],
+    ['an answer to somebody else', () => world.put(OWNER, {msgtype: 'm.text', body: 'no, wait', 'm.relates_to': {...inThread['m.relates_to'], 'm.in_reply_to': {event_id: world.put(FRIEND, {msgtype: 'm.text', body: 'nice'})}}})],
+    ['an answer outside of the thread', () => world.put(ADMIN, {msgtype: 'm.text', body: 'no, wait', 'm.relates_to': {'m.in_reply_to': {event_id: world.last().id}}})],
+    ['an edit of the request', () => world.put(OWNER, {msgtype: 'm.text', body: '* no', 'm.new_content': {msgtype: 'm.text', body: 'no'}, 'm.relates_to': {rel_type: 'm.replace', event_id: thread}})],
+  ])('when it’s followed by %s, whether or not we heard of that', async (_, act) => {
+    await approved(ADMIN)
+    await act()
+    pass(1)
+    const said = await since(() => world.finishChecks('success'))
+    expect(world.merges).toEqual([])
+    expect(said[0].body).toEqual(over('something was written here since'))
+  })
+
+  it('not for what’s written elsewhere in the room', async () => {
+    await approved()
+    const elsewhere = world.put(FRIEND, {msgtype: 'm.text', body: 'lunch?'})
+    world.put(FRIEND, {msgtype: 'm.text', body: 'yes', 'm.relates_to': {rel_type: 'm.thread', event_id: elsewhere}})
+    world.put(FRIEND, {msgtype: 'm.text', body: '* lunch', 'm.new_content': {msgtype: 'm.text', body: 'lunch'}, 'm.relates_to': {rel_type: 'm.replace', event_id: elsewhere}})
+    await world.finishChecks('success')
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('not for what Claude or the session says there', async () => {
+    await approved()
+    await world.session({doing: 'Waiting for the checks'})
+    await world.finishChecks('success')
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('and never counts for anything but what it was kept for', async () => {
+    await approved()
+    world.rows("UPDATE claude_approvals SET about = 'another' RETURNING *")
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+  })
+
+  it('also when more was said in the room since than we read', async () => {
+    await approved()
+    for (let count = 0; count < 600; count++) world.put(FRIEND, {msgtype: 'm.text', body: 'lunch?'})
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+  })
+
   it.each(['wait, not on Sundays', 'stop'])('when somebody writes “%s” after it', async words => {
     await approved()
     await writeInThread(OWNER, words)
@@ -309,6 +396,150 @@ describe('an early ✅ no longer counts', () => {
     await world.finishChecks('success')
     expect(world.merges).toHaveLength(1)
   })
+})
+
+describe('an early ✅ that ended stays ended', () => {
+  it.each([['telling so', 'I haven’t merged it'], ['editing the message', 'm.replace']])('though %s fails at first', async (_, words) => {
+    const {id, tick} = await approved()
+    let isFirst = true
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      if (!isFirst || !String(init?.body).includes(words)) return world.fakeFetch(url, init)
+      isFirst = false
+      return Promise.reject(new Error('away'))
+    })
+    await world.finishChecks('failure')
+    world.checks = 'success'
+    await world.nextMinute()
+    await world.push(tick)
+    expect(world.merges).toEqual([])
+    expect(world.shown(id)).toContain('no longer counts')
+    expect(world.bodies().filter(body => body.includes('I haven’t merged it'))).toHaveLength(1)
+  })
+
+  it('though it was closed, nobody could be told, and it’s open again', async () => {
+    const {tick} = await approved()
+    world.refusesMessages = 1
+    await change(() => { world.pull!.state = 'closed' })
+    world.pull!.state = 'open'
+    world.checks = 'success'
+    await look()
+    await world.push(tick)
+    expect(world.merges).toEqual([])
+  })
+
+  it('when it’s pushed again after an objection, before we looked', async () => {
+    const {tick} = await approved(ADMIN)
+    await writeInThread(OWNER, 'wait')
+    world.checks = 'success'
+    const said = await since(() => world.push(tick))
+    expect(world.merges).toEqual([])
+    expect(said[0].body).toMatch(/something was written here after that ✅/)
+  })
+
+  it('when it’s pushed again after a newer one was taken back', async () => {
+    const {id, tick} = await approved(ADMIN)
+    await writeInThread(OWNER, 'wait')
+    pass(1)
+    const {id: newer} = await world.react(OWNER, id)
+    takeBack(newer)
+    await world.finishChecks('success')
+    await world.push(tick)
+    expect(world.merges).toEqual([])
+  })
+
+  it('when a slow edit makes the message look right again', async () => {
+    const {id, tick} = await approved()
+    const {content} = world.events.get(id)!
+    await world.finishChecks('failure')
+    world.events.get(id)!.unsigned = undefined
+    expect(content[RESULT]).toBeDefined()
+    world.checks = 'success'
+    await world.push(tick)
+    await world.react(ADMIN, id)
+    expect(world.merges).toEqual([])
+  })
+
+  /** Has `act` happen in the middle of whatever comes next, at its first call that `when` picks. */
+  const during = (when: (url: string, init?: RequestInit) => boolean, act: () => Promise<unknown>) => {
+    let isFirst = true
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const isNow = isFirst && when(url, init)
+      if (isNow) isFirst = false
+      const response = await world.fakeFetch(url, init)
+      if (isNow) await act()
+      return response
+    })
+  }
+
+  it('when a look that began before that wants to say that there’s a ✅', async () => {
+    const id = await offered()
+    during(url => url.includes('/messages?'), () => world.finishChecks('failure'))
+    await world.react(OWNER, id)
+    expect(world.shown(id)).toContain('no longer counts')
+  })
+
+  it('when it was still being looked at', async () => {
+    const id = await offered()
+    during(url => url.includes('check.yml/runs'), async () => {
+      await world.finishChecks('failure')
+      world.checks = 'success'
+    })
+    const said = await since(() => world.react(ADMIN, id))
+    await look()
+    expect(world.merges).toEqual([])
+    expect(world.rows('SELECT * FROM claude_approvals')).toEqual([])
+    expect(said.map(({body}) => body)).toContainEqual(expect.stringContaining('that message no longer counts'))
+  })
+
+  it('and one that comes while it ends gets an answer', async () => {
+    const {id} = await approved()
+    const late = world.put(ADMIN, {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key: '✅'}}, 'm.reaction')
+    let isFirst = true
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (isFirst && String(init?.body).includes('I haven’t merged it')) {
+        isFirst = false
+        world.checks = 'running'
+        await world.push(late)
+      }
+      return world.fakeFetch(url, init)
+    })
+    await world.finishChecks('failure')
+    expect(world.last().content['m.mentions']).toBeDefined()
+    expect(world.sent.filter(({content}) => (content['m.mentions'] as {user_ids?: string[]}).user_ids?.includes(ADMIN)).length).toBeGreaterThan(1)
+    expect(world.rows('SELECT * FROM claude_approvals')).toEqual([])
+  })
+})
+
+it('keeps a ✅ though something fails right after, and doesn’t say sorry for it', async () => {
+  const id = await offered()
+  const {id: tick} = {id: world.put(OWNER, {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key: '✅'}}, 'm.reaction')}
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (String(init?.body).includes('m.replace') ? Promise.reject(new Error('away')) : world.fakeFetch(url, init)))
+  expect(await since(async () => expect(await world.push(tick)).toBe(200))).toEqual([])
+  vi.stubGlobal('fetch', world.fakeFetch)
+  await world.nextMinute()
+  expect(world.shown(id)).toContain('There’s a ✅')
+  await world.finishChecks('success')
+  expect(world.merges).toHaveLength(1)
+})
+
+it('looks again when the homeserver doesn’t show the ✅ in the room yet', async () => {
+  await approved()
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (url.includes('/messages?') ? Promise.resolve(Response.json({chunk: []})) : world.fakeFetch(url, init)))
+  await world.finishChecks('success')
+  expect(world.merges).toEqual([])
+  vi.stubGlobal('fetch', world.fakeFetch)
+  await world.nextMinute()
+  expect(world.merges).toHaveLength(1)
+})
+
+it('doesn’t merge a description that changes in the last moment', async () => {
+  await approved()
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    if (url.endsWith('/merges')) world.pull!.body = '## What changed\nSomething else.'
+    return world.fakeFetch(url, init)
+  })
+  await world.finishChecks('success')
+  expect(world.merges).toEqual([])
 })
 
 describe('taking an early ✅ back', () => {
@@ -336,7 +567,7 @@ describe('taking an early ✅ back', () => {
     const {id, tick} = await approved()
     takeBack(tick)
     await look()
-    expect(world.shown(id)).toContain('An admin can put a ✅ on this message already')
+    expect(world.shown(id)).toContain('an admin can put a ✅ on this message already')
   })
 
   it('leaves somebody else’s', async () => {
@@ -362,7 +593,7 @@ it('tries once more when GitHub refuses, then says so and asks again', async () 
   const {id} = await approved()
   world.mergeAnswers = [405, 405]
   const said = await since(() => world.finishChecks('success'))
-  expect(said.map(({body}) => body)).toEqual([expect.stringContaining('GitHub didn’t let me'), expect.stringContaining('The checks passed')])
+  expect(said.map(({body}) => body)).toEqual([expect.stringContaining('because GitHub refused'), expect.stringContaining('The checks passed')])
   expect(world.last().id).not.toBe(id)
   await look()
   expect(world.merges).toEqual([])

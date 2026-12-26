@@ -68,7 +68,7 @@ export const describe = (pull: Pull, run: Run | null, changes: Changes | null, o
   const [who, because] = [changes && approverOf(changes) === 'owner' ? 'the owner' : 'an admin', reasons.join(', and because ')]
   const [headline, whatNow] =
     outcome === 'approved' ? ['The pull request is ready for review.', 'There’s a ✅. Its checks are still running, and I’ll merge it as soon as they pass. To stop that, take the ✅ back or write something here.']
-      : outcome === 'running' ? ['The pull request is ready for review.', `Its checks are still running. ${who[0].toUpperCase()}${who.slice(1)} can put a ✅ on this message already, and I’ll merge it as soon as they pass. It waits for that because ${because}.`]
+      : outcome === 'running' ? ['The pull request is ready for review.', `Its checks are still running, but ${who} can put a ✅ on this message already, and I’ll merge it as soon as they pass. It needs a ✅ because ${because}.`]
       : outcome === 'look' && changes?.complete && !changes.isOnPage ? ['The pull request can’t be approved yet.', `The checks passed, but merging it changes something that its page on GitHub may not show, so nobody can approve it like this. ${ask('to merge the newest main branch into it', 'merge the newest main branch into it')}`]
       : outcome === 'look' ? ['The pull request is ready for review.', `The checks passed, but a ✅ can’t merge it, because it changes ${changes?.complete ? sensitiveParts(changes).join('; ') : 'too many files to list'}. ${readAndMerge(button)}`]
       : reasons.length ? ['The pull request is ready for review.', `The checks passed. It waits for ${who} to put a ✅ on this message, because ${because}.${button ? ` Or the owner merges it with their fingerprint: ${button}` : ''}`]
