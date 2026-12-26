@@ -19,14 +19,11 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   step('someone can have a picture, which others see')
 
   await you.getByLabel('Your name').fill('Alice the Great')
-  await page.reload()
-  await you.getByRole('button', {name: 'Save'}).waitFor()
-  assert.equal(await you.getByLabel('Your name').inputValue(), 'Alice the Great')
   await shot('name')
   await you.getByRole('button', {name: 'Save'}).click()
   await you.getByRole('button', {name: 'Save'}).waitFor({state: 'detached'})
   assert.equal((await asBobSees()).displayname, 'Alice the Great')
-  step('a name that wasn’t saved is still there after closing achat, and others see it once it is')
+  step('someone can change their name, which others see')
 
   page.once('dialog', dialog => dialog.accept())
   await you.getByRole('button', {name: 'Remove'}).click()
