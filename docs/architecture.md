@@ -175,7 +175,7 @@ The session token, the encryption keys, decrypted messages, recently opened file
 
 While the server can be reached, the engine repeats a failed sync at once, about 100 times a second, even if the server said to wait. So its worker's requests go through `src/engine/syncBrake.ts`. Asking again from the same position, right after an answer, means that the last answer didn't help. Each time it has to wait longer, up to 15 seconds.
 
-- **The server answered, and the engine still doesn't get on:** it lost track of something it has stored. The app starts a fresh engine, as reloading the page would. If that one gets stuck within ten minutes too, it isn't tried again.
+- **The server answered, and the engine still doesn't get on:** it lost track of something it has stored. The app starts a fresh engine, as reloading the page would. That happens at most every ten minutes, and never while someone records, sends or uploads something, is signing out, or has a new recovery key on the screen.
 - **Whatever the reason,** a line over the app says that new messages aren't arriving, until they do.
 
 The known cause is [an opened thread whose first record is thrown away](https://github.com/Stvad/achat/issues/108) when a key arrives late. Nothing stored is wrong for good, and sending goes on working, so without this it only looks as if nobody writes.

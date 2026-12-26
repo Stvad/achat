@@ -10,7 +10,12 @@ const setUp = () => {
   const server = {status: 200, takes: 10}
   const fetch = brakeSyncs(async input => {
     sent.push(new URL(input instanceof Request ? input.url : input).search)
-    await new Promise(resolve => setTimeout(resolve, server.takes))
+    await new Promise((resolve, reject) => {
+      setTimeout(resolve, server.takes)
+      if (!(input instanceof Request)) return
+      if (input.signal.aborted) reject(input.signal.reason)
+      input.signal.addEventListener('abort', () => reject(input.signal.reason))
+    })
     return new Response('{}', {status: server.status})
   }, state => told.push(state))
   const sync = (position: string | number, connection = 'rooms', signal?: AbortSignal) =>
@@ -72,16 +77,25 @@ it('says that the engine is stuck only if the server did answer', async () => {
   expect(refused.told).toEqual(['failing'])
 })
 
-it('doesn’t call the engine stuck while something is being sent', async () => {
+it.each(['client/v3/rooms/!r/send/m.room.message/1', 'media/v3/upload'])('doesn’t call the engine stuck while something is being sent (%s)', async path => {
   const {told, server, fetch, again} = setUp()
   server.takes = 3000
-  for (const [method, path] of [['PUT', 'client/v3/rooms/!r/send/m.room.message/1'], ['POST', 'media/v3/upload']]) void fetch(`https://x/_matrix/${path}`, {method, body: '{}'})
+  void fetch(`https://x/_matrix/${path}`, {method: 'POST', body: '{}'})
   server.takes = 10
   await again(5)
   expect(told).toEqual([])
   await vi.advanceTimersByTimeAsync(3000)
   await again(1)
   expect(told).toContain('stuck')
+})
+
+it('doesn’t call the engine stuck when the first answer after an outage brings nothing new', async () => {
+  const {told, server, again} = setUp()
+  server.status = 500
+  await again(6)
+  server.status = 200
+  await again(2)
+  expect(told).toEqual(['failing'])
 })
 
 it('says when it goes on, and only that connection counts', async () => {
@@ -134,13 +148,56 @@ it('doesn’t hold back a request that the engine gave up', async () => {
   }
   const before = sent.length
   const abort = new AbortController()
-  void sync(1, 'rooms', abort.signal)
+  void sync(1, 'rooms', abort.signal).catch(() => {})
   await vi.advanceTimersByTimeAsync(1)
   expect(sent.length).toBe(before)
   abort.abort()
   await vi.advanceTimersByTimeAsync(1)
   expect(sent.length).toBe(before + 1)
+  const atOnce = new AbortController()
+  let isOver = false
+  void sync(1, 'rooms', atOnce.signal).catch(() => { isOver = true })
+  atOnce.abort()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(isOver).toBe(true)
   await next(2)
+})
+
+it('doesn’t count what the engine gave up itself, such as when a room is opened', async () => {
+  const {sent, told, server, sync} = setUp()
+  server.takes = 30_000
+  for (let i = 0; i < 12; i++) {
+    const abort = new AbortController()
+    const given = sync(1, 'rooms', abort.signal).catch(() => {})
+    await vi.advanceTimersByTimeAsync(2000)
+    abort.abort()
+    await given
+  }
+  expect([sent.length, told]).toEqual([12, []])
+})
+
+it('goes on counting where the engine gives up one sync because the other failed', async () => {
+  const {told, server, sync, again} = setUp()
+  server.status = 500
+  for (let i = 0; i < 8; i++) {
+    await again(1)
+    const abort = new AbortController()
+    const given = sync(1, 'rooms', abort.signal).catch(() => {})
+    await vi.advanceTimersByTimeAsync(5)
+    abort.abort()
+    await given
+  }
+  expect(told).toEqual(['failing'])
+})
+
+it('forgets about failures from a while ago', async () => {
+  const {told, server, again} = setUp()
+  server.status = 500
+  for (let i = 0; i < 4; i++) {
+    await again(3)
+    await vi.advanceTimersByTimeAsync(60_000)
+  }
+  expect(told).toEqual([])
 })
 
 it('leaves everything else alone', async () => {

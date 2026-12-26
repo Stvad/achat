@@ -15,10 +15,11 @@ const FAILING_AFTER = 5
 interface Asked {
   position: string
   tries: number
-  began: number
-  /** Null while there's no answer. */
+  /** Null as long as there's no answer. */
   ended: number | null
-  accepted: boolean
+  tookMs: number
+  /** How many answers in a row the server gave from this position. */
+  answers: number
 }
 
 /** A message or a file on its way out. */
@@ -46,6 +47,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
   }
   const waiting = new Set<() => void>()
   const wait = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
+    if (signal.aborted) return resolve()
     const end = () => {
       clearTimeout(timer)
       signal.removeEventListener('abort', end)
@@ -68,28 +70,35 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     const [connection, position] = [await connectionOf(request), searchParams.get('pos') ?? '']
     const before = last.get(connection)
     const isRepeated = before?.position === position && before.ended !== null
-      && before.ended - before.began < AT_ONCE_MS && Date.now() - before.ended < AT_ONCE_MS
-    const now: Asked = {position, tries: isRepeated ? before.tries + 1 : 0, began: 0, ended: null, accepted: false}
+      && before.tookMs < AT_ONCE_MS && Date.now() - before.ended < AT_ONCE_MS
+    const now: Asked = {position, tries: isRepeated ? before.tries + 1 : 0, ended: null, tookMs: 0, answers: isRepeated ? before.answers : 0}
     last.set(connection, now)
-    if (now.tries >= STUCK_AFTER && before?.accepted && !sending) report('stuck')
-    if (now.tries === FAILING_AFTER) {
+    if (now.answers >= STUCK_AFTER && !sending) report('stuck')
+    if (now.tries >= FAILING_AFTER && !failing.has(connection)) {
       failing.add(connection)
       report('failing')
     }
-    if (!isRepeated) getsOn(connection)
+    if (before?.position !== position) getsOn(connection)
     if (now.tries > FREE_TRIES) await wait(Math.min(FIRST_WAIT_MS * 2 ** (now.tries - FREE_TRIES - 1), LONGEST_WAIT_MS), request.signal)
 
-    now.began = Date.now()
+    const began = Date.now()
     // One that the server keeps open until there's news has been accepted.
     const heldOpen = setTimeout(getsOn, AT_ONCE_MS, connection)
     try {
       const response = await send(request)
-      now.accepted = response.ok
+      now.answers = response.ok ? now.answers + 1 : 0
       if (response.ok) waiting.forEach(end => end()) // the server is back, for the other connection too
       return response
     } finally {
       clearTimeout(heldOpen)
       now.ended = Date.now()
+      now.tookMs = now.ended - began
+      // One that the engine gave up says nothing: it does so to ask for another room too, and when the
+      // other connection failed.
+      if (request.signal.aborted) {
+        if (before) last.set(connection, {...before, ended: before.ended && now.ended})
+        else last.delete(connection)
+      }
     }
   }
 }

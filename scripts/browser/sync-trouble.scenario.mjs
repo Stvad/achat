@@ -41,6 +41,8 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.getByLabel('Reply in the thread', {exact: true}).fill('half a thought')
   let syncs = 0
   gate.meddle = ({path}) => void (isSync(path) && syncs++)
+  let restarts = 0
+  page.on('console', message => /Syncing is stuck/.test(message.text()) && restarts++)
   await sendInThread(bob, roomId, root, 'an answer in the thread')
   await until('the sync that fails', () => syncs)
   await plainText(bob, other, 'said meanwhile')
@@ -48,6 +50,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   assert.equal(await page.getByLabel('Reply in the thread', {exact: true}).inputValue(), 'half a thought')
   await page.evaluate(() => { location.hash = '#/' })
   await page.getByRole('link', {name: /Other room.*said meanwhile/s}).waitFor()
+  assert.equal(restarts, 1, 'the engine must have been stuck, or this tests nothing')
   assert.ok(syncs < 40, `the server was asked ${syncs} times`)
   step('goes on by itself after a thread got the engine stuck')
 

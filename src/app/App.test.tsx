@@ -23,12 +23,12 @@ vi.mock('@/chat/engineChat', () => ({
   }),
 }))
 /** Says how syncing goes, as each engine that was started would. */
-const engines = vi.hoisted(() => [] as {ended: boolean; sync: Set<(state: string) => void>}[])
+const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>}[])
 vi.mock('@/engine/engine', () => ({
   startEngine: () => {
-    const own = {ended: false, sync: new Set<(state: string) => void>()}
+    const own = {ended: false, ending: Promise.resolve(), sync: new Set<(state: string) => void>()}
     engines.push(own)
-    return {onCrash: () => {}, onEvent: () => {}, stop: async () => { own.ended = true },
+    return {onCrash: () => {}, onEvent: () => {}, stop: () => { own.ended = true; return own.ending },
       onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
       session: {restore: async () => ({user_id: '@me:x', device_id: 'D1'})},
       encryption: {status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true})},
@@ -136,6 +136,43 @@ describe('when syncing gets into trouble', () => {
     await say('failing')
     expect(engines.length).toBe(before + 1)
     expect(notice()).toContain('New messages aren’t arriving')
+  })
+
+  it('starts none before the one before has finished writing', async () => {
+    await open()
+    let finish = () => {}
+    const before = engines.length
+    engines.at(-1)!.ending = new Promise(resolve => { finish = resolve })
+    await say('stuck')
+    await settle()
+    expect([engines.length, engines.at(-1)!.ended]).toEqual([before, true])
+    finish()
+    await isRunning()
+    expect(engines.length).toBe(before + 1)
+  })
+
+  it('tries again after a while, for an app that stays open for days', async () => {
+    await open()
+    await say('stuck')
+    await isRunning()
+    const before = engines.length
+    const now = Date.now()
+    vi.spyOn(Date, 'now').mockReturnValue(now + 11 * 60_000)
+    await say('stuck')
+    await isRunning()
+    expect(engines.length).toBe(before + 1)
+  })
+
+  it('leaves someone alone who is asked whether to sign out', async () => {
+    await open('#/screen/settings')
+    const before = engines.length
+    vi.stubGlobal('confirm', () => {
+      engines.at(-1)!.sync.forEach(listener => listener('stuck'))
+      return false
+    })
+    await press('Sign out')
+    await settle()
+    expect(engines.length).toBe(before)
   })
 
   it('waits with that until someone has finished recording', async () => {

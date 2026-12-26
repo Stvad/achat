@@ -27,7 +27,7 @@ import {goInstead, RECOVERY, roomListHref, SETTINGS, useRoute} from './route'
 import {ScreenView} from './ScreenView'
 import {Settings, SettingsLink} from './Settings'
 import {SignIn, type PasswordSignIn} from './SignIn'
-import {mayInterrupt} from './stayOpen'
+import {mayInterrupt, stayOpen} from './stayOpen'
 import {SyncNotice} from './SyncNotice'
 import {useUpdateReady} from './updates'
 
@@ -48,9 +48,11 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
     }
   }, [runtime, chat])
   const askToSignOut = async () => {
+    const asked = stayOpen()
     const [keys, unsent] = await Promise.all([losesKeys(engine, session.user_id), hasDrafts()])
     const warnings = [keys && ' Some keys may exist only here. Without them you can never read those messages again.', unsent && ' What you started writing and haven’t sent is deleted too.']
     if (confirm(`Sign out and delete this device’s messages and keys?${warnings.filter(Boolean).join('')}`)) onSignOut()
+    asked()
   }
   return (
     <AppProvider chat={chat} runtime={runtime}>
@@ -76,7 +78,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
 }
 
 const SLOW_MS = 15_000
-/** If a fresh engine gets stuck this soon, another won't help either. */
+/** If a fresh engine gets stuck too, starting one after the other would only be in the way. */
 const RESTART_AGAIN_MS = 10 * 60_000
 
 /** For what depends on the browser's storage, which can hang. Then only a fresh page helps. */
@@ -193,6 +195,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
 
   const startOver = async (erase: typeof signOut, engine: Engine) => {
     const isMine = () => claim.current?.isHeld()
+    const done = stayOpen()
     try {
       // While the question was open, another tab may have taken over, and may have another login by now.
       if (!(await isMine())) return
@@ -204,6 +207,8 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       console.warn('Not everything was erased', e)
       if (isErasing()) return location.reload() // which finishes it
       return setPhase({kind: 'failed', message: ERASING_FAILED})
+    } finally {
+      done()
     }
     setPhase({kind: 'starting'})
     setRound(n => n + 1)
