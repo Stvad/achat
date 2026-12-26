@@ -98,6 +98,7 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | Something we need fails | It's tried again for five minutes. Then Claude says it couldn't, so that later messages don't wait |
 | Anthropic gives no clear answer | It's not tried again, because that could start two sessions. Claude says it doesn't know |
 | A pull request is a draft for three hours, or its checks have no result | Claude says so once. That a request's pull request is a draft, it doesn't say before |
+| GitHub is still preparing a merge, which it does anew whenever `main` has moved | Claude looks again after one minute, then two, then four, for up to an hour |
 | GitHub's call never comes | An hourly check looks, at three pull requests each time, the longest unseen first |
 | Nothing comes of it for 3 hours | Claude says so, with the link: the session may have a question |
 | Something is pushed after the result, or merging would do something else than it says | It isn't merged, and a new result comes |
@@ -137,7 +138,7 @@ If a request's pull request no longer fits with `main`, or its checks fail on Gi
 - After three tries, or three hours in which nothing changed, Claude says once that it needs somebody. That's forgotten when the checks pass again, or when somebody writes to the session what to do.
 - After a `stop`, nobody works on it. The thread says once, quietly, that it can't go in.
 
-Nobody tells us which pull requests a change to `main` has broken. So Claude looks at some after each deploy, and every hour.
+Nobody tells us which pull requests a change to `main` has broken. So after each push to it, Claude looks at all open ones, two each minute.
 
 ### Writing in the thread
 

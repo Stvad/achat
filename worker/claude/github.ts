@@ -188,9 +188,14 @@ export const isSigned = async (body: Uint8Array<ArrayBuffer>, signature: string 
   return crypto.subtle.verify('HMAC', key, Uint8Array.from(hex.match(/../g)!, byte => parseInt(byte, 16)), body)
 }
 
+const isAboutDeploy = (event: string | null, payload: unknown, action: string) =>
+  event === 'workflow_run' && fields(fields(payload).workflow_run).path === `.github/workflows/${DEPLOY}` && fields(payload).action === action
+
 /** Whether a webhook says that a deploy is over. */
-export const isDeploy = (event: string | null, payload: unknown): boolean =>
-  event === 'workflow_run' && fields(fields(payload).workflow_run).path === `.github/workflows/${DEPLOY}` && fields(payload).action === 'completed'
+export const isDeploy = (event: string | null, payload: unknown): boolean => isAboutDeploy(event, payload, 'completed')
+
+/** Whether a webhook says that somebody pushed to the main branch: that starts the deploy, also when it's turned off. */
+export const isPushToMain = (event: string | null, payload: unknown): boolean => isAboutDeploy(event, payload, 'requested')
 
 /** The pull requests a webhook is about. It's only a hint to look: what's true is asked from GitHub. */
 export const pullsIn = (event: string | null, payload: unknown): number[] => {

@@ -241,6 +241,18 @@ export const lookAt = async (desk: Desk, number: number, {attempts = 5, isLastTr
   return run ? answer(desk, {...found, run}, pull, changes, reasons, body, reported, result, isLastTry) : post(desk, found.proposal, body, reported, result)
 }
 
+/** Looks, and has it tried again soon if that fails, usually because GitHub is still working something
+ *  out. It never tells us anything twice. */
+export const look = async (desk: Desk, number: number, options?: Parameters<typeof lookAt>[2]): Promise<void> => {
+  try {
+    await lookAt(desk, number, options)
+  } catch (error) {
+    await desk.proposals.lookAgain(number, desk.now)
+    throw error
+  }
+  await desk.proposals.looked(number)
+}
+
 /** Someone put a ✅ on `target`. It counts only on a result that asked for one, and for that commit. */
 export const approve = async (desk: Desk, reaction: MatrixEvent, target: string): Promise<void> => {
   const {settings, github, matrix, runs, proposals} = desk
@@ -268,7 +280,7 @@ export const approve = async (desk: Desk, reaction: MatrixEvent, target: string)
   if (outcomeOf(pull, await github.checks(pull)) !== 'passed') {
     await reply(`I can’t merge it now: its checks haven’t passed, or it doesn’t fit with other changes made since. ${found.run && found.run.stop_at !== null ? 'Its session was told to stop. To go on, write “@Claude …” here.' : 'I’ll post the new result when that has changed.'}`)
     // The reply is what the ✅ was about. A failure here must not have the homeserver push it again.
-    return lookAt(desk, pull.number).catch(error => console.error('Couldn’t have it repaired', error))
+    return look(desk, pull.number).catch(error => console.error('Couldn’t have it repaired', error))
   }
   const lookAgain = async (why: string) => {
     await reply(`${why}, so I didn’t merge it. Please look at the new result.`)

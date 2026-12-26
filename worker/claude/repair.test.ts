@@ -137,9 +137,12 @@ it('goes to another session when the first went silent before hearing of it', as
   expect(world.bodies().join()).not.toContain('didn’t reach')
 })
 
-it('is noticed when main has moved and a deploy is over', async () => {
+it('is noticed soon after a push to main', async () => {
   world.pull!.mergeable = false
-  await world.finishDeploy('success')
+  await world.nextMinute()
+  expect(await news()).toEqual([])
+  await world.pushToMain('main-1')
+  await world.nextMinute()
   expect(await news()).toHaveLength(1)
 })
 

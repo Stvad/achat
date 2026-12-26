@@ -5,10 +5,10 @@ import {appToken, parseApp} from './app'
 import {answer, ask} from './asking'
 import {cloudSessions} from './builder'
 import type {Desk} from './desk'
-import {connectGitHub, isDeploy, isSigned, pullsIn} from './github'
+import {connectGitHub, isDeploy, isPushToMain, isSigned, pullsIn} from './github'
 import {connectMatrix, fields, type MatrixEvent} from './matrix'
 import {parseApproval, parseRequest} from './request'
-import {approve, catchUp, lookAt, seeIfLive, worthALook} from './results'
+import {approve, catchUp, look, seeIfLive, worthALook} from './results'
 import {connectProposals} from './proposals'
 import {connectRuns} from './runs'
 import {APP_ID, parseSettings} from './settings'
@@ -105,12 +105,10 @@ export const webhook = async (env: ClaudeEnv, request: Request, later: (work: Pr
   const payload: unknown = JSON.parse(new TextDecoder().decode(body))
   const event = request.headers.get('x-github-event')
   const attempt = (work: Promise<unknown>) => later(work.catch(error => console.error('Claude couldn’t follow a webhook', error)))
-  for (const number of pullsIn(event, payload)) attempt(lookAt(desk, number))
-  if (isDeploy(event, payload)) {
-    for (const number of await desk.proposals.onTheirWay(desk.now)) attempt(seeIfLive(desk, number))
-    // The main branch has moved, and nobody tells us which pull requests no longer fit.
-    attempt(worthALook(desk).then(({numbers}) => Promise.all(numbers.map(number => lookAt(desk, number, {attempts: 1})))))
-  }
+  for (const number of pullsIn(event, payload)) attempt(look(desk, number))
+  // Nobody tells us which pull requests no longer fit then. A few at a time, `lookSoon` finds out.
+  if (isPushToMain(event, payload)) await desk.proposals.lookAtAll(desk.now)
+  if (isDeploy(event, payload)) for (const number of await desk.proposals.onTheirWay(desk.now)) attempt(seeIfLive(desk, number))
   return 202
 }
 
@@ -145,9 +143,20 @@ export const checkUp = async (env: ClaudeEnv): Promise<void> => {
   // First, because we may ask others only so much each time, and people wait for this.
   for (const number of await desk.proposals.onTheirWay(desk.now)) await attempt(seeIfLive(desk, number))
   const recent = await attempt(worthALook(desk))
-  for (const number of recent?.numbers ?? []) await attempt(lookAt(desk, number, {attempts: 1}))
+  for (const number of recent?.numbers ?? []) await attempt(look(desk, number, {attempts: 1}))
   await Promise.all((await desk.runs.open(desk.now)).map(async run => {
     const current = await attempt(answer(desk, run)) ?? run
     await attempt(catchUp(desk, current, recent?.requests ?? null))
   }))
+}
+
+/** How many pull requests to look at in a minute. Reminders are sent by the same call, and share its limit. */
+const SOON = 2
+
+/** Every minute: looks at pull requests that a push to the main branch may have changed, or that couldn't be looked at before. */
+export const lookSoon = async (env: ClaudeEnv): Promise<void> => {
+  const desk = openDesk(env)
+  if (!desk) return
+  for (const number of await desk.proposals.due(desk.now, SOON))
+    await look(desk, number, {attempts: 1}).catch(error => console.error('Claude couldn’t look at a pull request yet', error))
 }
