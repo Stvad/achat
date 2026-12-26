@@ -113,11 +113,63 @@ it('never writes over the picture when a value claims to be huge', async () => {
   expect(await changedBytes(before, await withoutLocation(before))).toBeLessThanOrEqual(8)
 })
 
+/** Where the photo says that the latitude is, counted from the start of its EXIF. */
+const latitudePointer = () => {
+  const view = new DataView(jpeg.buffer)
+  const start = new TextDecoder('latin1').decode(jpeg).indexOf('Exif') + 6
+  const list = start + view.getUint32(jpeg.findIndex((byte, i) => byte === 0x88 && jpeg[i + 1] === 0x25) + 8)
+  const entry = Array.from({length: view.getUint16(list)}, (_, i) => list + 2 + i * 12).find(at => view.getUint16(at) === 2)!
+  return {start, at: entry + 8 - start}
+}
+
+it.each(['jpeg', 'png', 'webp', 'webp with the mark of a JPEG', 'avif'])('never follows a value out of the part of the file that EXIF has (%s)', async kind => {
+  const {start, at} = latitudePointer()
+  const length = new DataView(jpeg.buffer).getUint16(start - 8) - 8
+  // Its size has bytes that aren't the same as text.
+  const exif = new Uint8Array(0x8592)
+  exif.set(jpeg.slice(start, start + length))
+  const size = (bytes: number, little = false) => {
+    const four = new Uint8Array(4)
+    new DataView(four.buffer).setUint32(0, bytes, little)
+    return four
+  }
+  const heads: Record<string, BlobPart[]> = {
+    jpeg: [jpeg.slice(0, start - 8), size(exif.length + 8).slice(2), 'Exif\0\0'],
+    png: [size(exif.length), 'eXIf'],
+    webp: ['RIFF....WEBPEXIF', size(exif.length, true)],
+    'webp with the mark of a JPEG': ['RIFF....WEBPEXIF', size(exif.length + 6, true), 'Exif\0\0'],
+    avif: [size(0)],
+  }
+  // The picture begins right after it, except where nothing says how long it is.
+  const outside = kind === 'avif' ? 70_000 : exif.length + 10
+  new DataView(exif.buffer).setUint32(at, outside)
+  const picture = new Uint8Array(100_000).fill(1)
+  const before = new File([...heads[kind], exif, picture], 'photo', {type: `image/${kind.split(' ')[0]}`})
+  const after = await withoutLocation(before)
+  expect(await hasLocation(before)).toBe(true)
+  expect(await hasLocation(after)).toBe(false)
+  expect(new Uint8Array(await after.slice(-picture.length).arrayBuffer())).toEqual(picture)
+
+  // The last bytes of it still count: nothing is given up there.
+  new DataView(exif.buffer).setUint32(at, exif.length - 24)
+  const whole = await withoutLocation(new File([...heads[kind], exif, picture], 'photo', {type: before.type}))
+  expect(await text(whole)).toMatch(/MM\0\*/)
+})
+
+it('takes the start of EXIF away even when its part of the file claims to be empty', async () => {
+  const {start} = latitudePointer()
+  const broken = jpeg.slice()
+  new DataView(broken.buffer).setUint16(start - 8, 2)
+  expect(await text(await withoutLocation(photo(broken, 'image/jpeg')))).not.toContain('Exif\0\0MM')
+})
+
 it('finds the place in raw photos, and in HEIC from programs that leave out the usual mark', async () => {
   const start = new TextDecoder('latin1').decode(jpeg).indexOf('Exif') + 6
   const raw = new File([jpeg.slice(start)], 'raw.dng', {type: 'image/x-adobe-dng'})
   const bare = new File(['....', new Uint8Array(4), jpeg.slice(start)], 'a.heic', {type: 'image/heic'})
-  for (const file of [raw, bare]) {
+  // Browsers don't know most kinds of raw photo, and there are too many to go by the name.
+  const unknown = ['a.nef', 'a.cr2', 'a.arw', 'a.tif', 'a'].map(name => new File([jpeg.slice(start)], name))
+  for (const file of [raw, bare, ...unknown]) {
     expect(await hasLocation(file)).toBe(true)
     expect(await hasLocation(await withoutLocation(file))).toBe(false)
   }

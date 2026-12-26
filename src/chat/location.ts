@@ -18,17 +18,39 @@ export interface Location {
  *  it: a mark, in WebP a mark and four bytes of size, in some HEIC nothing but an offset of zero. In
  *  PNG its checksum no longer fits afterwards. Programs skip such a block and show the picture. */
 const EXIF = /(?:^|\0{4}|Exif\0\0|eXIf|EXIF[^]{4})(?=II\*\0|MM\0\*)/g
+const TIFF_MARK = 4
+/** What says how long EXIF is, right before it: where its size stands and from where that counts, both
+ *  in bytes before the start. */
+const SIZED = [
+  {before: /\xff\xe1[^]{2}Exif\0\0$/, size: 8, from: 8, read: (view: DataView, at: number) => view.getUint16(at)},
+  {before: /[^]{4}eXIf$/, size: 8, from: 0, read: (view: DataView, at: number) => view.getUint32(at)},
+  {before: /EXIF[^]{4}$/, size: 4, from: 0, read: (view: DataView, at: number) => view.getUint32(at, true)},
+  {before: /EXIF[^]{4}Exif\0\0$/, size: 10, from: 6, read: (view: DataView, at: number) => view.getUint32(at, true)},
+]
+/** Where nothing says it. JPEG has no room for more. */
+const MAX_EXIF = 0xffff
 const XMP = /exif:GPS\w+\s*=\s*(["'])[^"']*\1|<exif:(GPS\w+)[^>]*>[^<]*<\/exif:\2>/g
 /** ISO 6709, such as +48.8582+002.2945/, which is how both iPhones and Android write it into videos. */
 const COORDINATES = /[+-]\d{2}\.\d+[+-]\d{3}\.\d+(?:[+-]\d+(?:\.\d+)?)?\/?/g
 
-/** One character for each byte, so that places in the text are places in the bytes. */
+/** One character for each byte, so that places in the text are places in the bytes. The characters
+ *  aren't always the bytes: what's called latin1 here has others for 0x80 to 0x9f. */
 const asText = (bytes: Uint8Array) => new TextDecoder('latin1').decode(bytes)
 
 const blank = (bytes: Uint8Array, text: string, pattern: RegExp): boolean => {
   const found = [...text.matchAll(pattern)]
   found.forEach(({0: {length}, index}) => bytes.fill(0x20, index, index + length))
   return found.length > 0
+}
+
+/** Where the EXIF that begins at `start` ends. What comes after can be the picture. */
+const exifEnd = (bytes: Uint8Array, text: string, start: number): number => {
+  if (start === 0) return bytes.length // a raw photo
+  const before = text.slice(Math.max(0, start - 16), start)
+  const sized = SIZED.find(({before: pattern}) => pattern.test(before))
+  if (!sized) return start + MAX_EXIF
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length)
+  return Math.max(start, start - sized.from + sized.read(view, start - sized.size))
 }
 
 const GPS_TAG = 0x8825
@@ -88,11 +110,12 @@ const blankPlaces = (bytes: Uint8Array): boolean => {
   const text = asText(bytes)
   let found = false
   for (const {index, 0: {length}} of text.matchAll(EXIF)) {
+    const start = index + length
     try {
-      found = blankGps(bytes.subarray(index + length)) || found
+      found = blankGps(bytes.subarray(start, exifEnd(bytes, text, start))) || found
     } catch {
-      // It can't be read here, but might be elsewhere. Without its start nothing can.
-      bytes.fill(0, index + length, index + length + 8)
+      // It can't be read here, but might be elsewhere. Without its mark nothing can.
+      bytes.fill(0, start, start + TIFF_MARK)
       found = true
     }
   }
@@ -130,12 +153,16 @@ const fromVideo = async (file: Blob): Promise<BlobPart[] | null> => {
   return found ? [...parts, file.slice(at)] : null
 }
 
-const cleaned = (file: File): Promise<BlobPart[] | null> => {
+/** Most raw photos are TIFF. */
+const isTiff = async (file: Blob) => /^(II\*\0|MM\0\*)/.test(asText(new Uint8Array(await file.slice(0, TIFF_MARK).arrayBuffer())))
+
+const cleaned = async (file: File): Promise<BlobPart[] | null> => {
   // Browsers and file apps don't know every kind of file, HEIC among them.
   const known = /^(image|video)\//.test(file.type)
   const is = (kind: string, names: RegExp) => (known ? file.type.startsWith(kind) : names.test(file.name))
-  if (is('image/', /\.(jpe?g|hei[cf]s?|webp|avif|png|dng|tiff?)$/i)) return fromPicture(file)
-  return is('video/', /\.(mp4|mov|m4v|3gp|3g2)$/i) ? fromVideo(file) : Promise.resolve(null)
+  if (is('image/', /\.(jpe?g|hei[cf]s?|webp|avif|png)$/i)) return fromPicture(file)
+  if (is('video/', /\.(mp4|mov|m4v|3gp|3g2)$/i)) return fromVideo(file)
+  return !known && await isTiff(file) ? fromPicture(file) : null
 }
 
 export const hasLocation = async (file: File): Promise<boolean> => (await cleaned(file)) !== null
