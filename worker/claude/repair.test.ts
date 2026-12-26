@@ -254,8 +254,8 @@ describe('the brakes', () => {
     expect(world.briefs).toHaveLength(1 + 2)
   })
 
-  it.each([['is there', () => undefined, 1], ['has ended', () => world.session({state: 'leaving'}), 2]] as const)('hold when two looks see different things at the same moment, and the session %s', async (_, prepare, sessions) => {
-    await prepare()
+  it.each([['is there', 'listening', 1], ['has ended', 'leaving', 2]] as const)('hold when two looks see different things at the same moment, and the session %s', async (_, state, sessions) => {
+    await world.session({state})
     world.pull!.mergeable = false
     let moves = 0
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
