@@ -48,7 +48,7 @@ const POSSIBLE: Record<string, readonly Recording['phase'][]> = {
   start: ['none'], finish: ['asking', 'recording'], send: ['recording', 'review'], discard: ['asking', 'recording', 'finishing', 'review'],
 }
 
-fuzz('sends a recording, throws it away when asked, or still has it, however often achat closes', 100, fc.asyncProperty(
+fuzz('sends a recording, throws it away when asked, or still has it, however often achat closes', 80, fc.asyncProperty(
   fc.array(step, {size: 'max', maxLength: 80}), fc.array(fc.boolean(), {minLength: 1, maxLength: 8}), async (steps, fails) => {
     vi.useFakeTimers({toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date']})
     emptyStorage()

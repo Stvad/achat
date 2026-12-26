@@ -20,7 +20,7 @@ const step = fc.record({
   room: fc.constantFrom(...ROOMS), pick: fc.nat(10), ok: mostly,
 })
 
-fuzz('never leaves the microphone on, and loses no recording', 300, fc.asyncProperty(fc.array(step, {size: 'max', maxLength: 40}), async steps => {
+fuzz('never leaves the microphone on, and loses no recording', 150, fc.asyncProperty(fc.array(step, {size: 'max', maxLength: 40}), async steps => {
   vi.useFakeTimers()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {

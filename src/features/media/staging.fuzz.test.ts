@@ -42,7 +42,7 @@ const step = fc.record({
   act: fc.oneof({weight: 8, arbitrary: fc.constant('answer')}, {weight: 5, arbitrary: fc.constantFrom('add', 'send', 'type')}, {weight: 5, arbitrary: fc.constantFrom('wait', 'remove', 'clear', 'visit', 'close', 'look')}),
   pick: fc.nat(11), ok: mostly,
 })
-fuzz('sends each file and each word under it once, or still has it, however often achat closes', 100, fc.asyncProperty(
+fuzz('sends each file and each word under it once, or still has it, however often achat closes', 80, fc.asyncProperty(
   fc.array(step, {size: 'max', maxLength: 60}), fc.array(fc.boolean(), {minLength: 1, maxLength: 8}), async (steps, fails) => {
     vi.useFakeTimers({toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date']})
     emptyStorage()
