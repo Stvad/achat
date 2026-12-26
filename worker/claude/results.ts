@@ -1,6 +1,7 @@
 // From a pull request to a message somebody can approve, and from the approval to the merge.
 // Every step looks up what's true on GitHub and says what hasn't been said yet, so a webhook that
 // comes twice does no harm, and one that never comes is made up for by the hourly check.
+import {QUESTION} from './deployer'
 import {inThread, say, tellAsker, type Desk} from './desk'
 import type {Changes, Checks, Pull} from './github'
 import {fields, type MatrixEvent} from './matrix'
@@ -19,7 +20,7 @@ interface Result {
   sha: string
   outcome: Outcome
 }
-const RESULT = 'dev.achat.result'
+export const RESULT = 'dev.achat.result'
 
 const branchOf = (run: Run) => `claude/ask-${run.id}`
 const requestOf = ({branch}: Pull) => /^claude\/ask-([0-9a-f]{12})$/.exec(branch)?.[1]
@@ -29,6 +30,7 @@ const AREAS: [RegExp, string][] = [
   [/^\.github\//, 'how the checks run'],
   [/^(src\/)?engine\//, 'the engine, which holds keys and messages'],
   [/^worker\//, 'the server part, which also decides who may approve'],
+  [/^deploy\//, 'the copy of the job that puts changes live'],
   [/^(public\/_headers|wrangler\.jsonc)$/, 'the security settings'],
   [/^(package\.json|pnpm-.*\.yaml|\.npmrc|\.pnpmfile.*)$/, 'which code by others achat runs'],
   [/^src\/app\/(SignIn|Recovery)/, 'signing in or recovery'],
@@ -104,7 +106,8 @@ const outcomeOf = ({conflicts, draft}: Pull, checks: Checks): Outcome | null =>
 const finish = async (desk: Desk, run: Run, state: 'merged' | 'closed'): Promise<void> => {
   if (run.state === state) return
   await tellAsker(desk, run, `${run.pull_number}-${state}`, state === 'merged'
-    ? 'Merged. It isn’t live yet: that takes a deploy, which the owner does by hand for now.'
+    ? run.approved_by && desk.deployer ? 'Merged. Next it’s tested once more and put live, which takes some minutes. I’ll say when it’s done.'
+      : 'Merged. It isn’t live yet: the owner has to deploy it by hand.'
     : 'The pull request was closed without merging, so this won’t go in.')
   await desk.runs.update(run, {state})
 }
@@ -155,17 +158,30 @@ export const lookAt = async (desk: Desk, number: number): Promise<void> => {
 
 /** Someone put a ✅ on `target`. It counts only on a result that asked for one, and for that commit. */
 export const approve = async (desk: Desk, reaction: MatrixEvent, target: string): Promise<void> => {
-  const {settings, github, matrix, runs} = desk
+  const {settings, github, matrix, runs, deployer} = desk
   const message = await matrix.event(target)
-  const result = message?.sender === settings.claude ? fields(message.content[RESULT]) as Partial<Result> : {}
-  const run = result.run && result.outcome === 'passed' ? await runs.byId(result.run) : null
-  if (!run || !result.sha || run.state === 'merged') return
-  const reply = async (text: string): Promise<void> => void await say(desk, run.thread_id, `approval-${reaction.id}`, text, [reaction.sender])
+  if (message?.sender !== settings.claude) return
+  if (QUESTION in message.content) {
+    if (deployer && mayApprove(settings.people.get(reaction.sender))) await deployer.start([reaction.id, ...await runs.approvals()])
+    return
+  }
+  const result = fields(message.content[RESULT]) as Partial<Result>
+  let run = result.run && result.outcome === 'passed' ? await runs.byId(result.run) : null
+  // Once merged, only the same ✅ goes on, in case the deploy wasn't asked for before we were cut off.
+  if (!run || !result.sha || (run.state === 'merged' && run.approved_by !== reaction.id)) return
+  const {thread_id: thread} = run
+  const reply = async (text: string): Promise<void> => void await say(desk, thread, `approval-${reaction.id}`, text, [reaction.sender])
   if (!mayApprove(settings.people.get(reaction.sender))) return reply('Thanks! Only an admin’s ✅ merges it, though.')
   if (run.pull_number !== result.pull) return reply('There’s a newer pull request for this, so I didn’t merge that one.')
 
   const pull = await github.pull(result.pull!)
   if (!pull) throw new Error('GitHub no longer shows the pull request')
+  const putLive = async (merged: Run) => {
+    if (!deployer || await deployer.start([reaction.id, ...await runs.approvals()])) return finish(desk, merged, 'merged')
+    await finish({...desk, deployer: null}, merged, 'merged')
+    return reply('I couldn’t start putting it live. My token for that may have run out.')
+  }
+  if (pull.state === 'merged' && run.approved_by === reaction.id) return putLive(run)
   if (pull.state !== 'open') return lookAt(desk, pull.number)
   const changed = 'It has changed since that message, so I didn’t merge it. I’ll post the new result when its checks are done. Please look at that one.'
   if (pull.sha !== result.sha) return reply(changed)
@@ -173,8 +189,10 @@ export const approve = async (desk: Desk, reaction: MatrixEvent, target: string)
   if (outcomeOf(pull, await github.checks(pull)) !== 'passed') return reply('I can’t merge it: its checks haven’t passed, or it doesn’t fit with other changes made since.')
   if (!canMergeFromChat(await github.changes(pull.sha))) return reply('I can’t merge this one from here. Please look at it on GitHub.')
 
+  // Before merging, because GitHub's call about the merge can come before its answer to us.
+  run = await runs.update(run, {approved_by: reaction.id})
   const merge = await github.merge(pull.number, pull.sha)
-  if (merge === 'merged') return finish(desk, run, 'merged')
+  if (merge === 'merged') return putLive(run)
   return reply(merge === 'changed' ? changed : 'GitHub refused to merge it. The pull request says why.')
 }
 

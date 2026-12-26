@@ -3,6 +3,7 @@
 import type {Database} from '../database'
 import {answer, ask} from './asking'
 import {cloudSessions} from './builder'
+import {deployJob} from './deployer'
 import type {Desk} from './desk'
 import {connectGitHub, isSigned, pullsIn} from './github'
 import {connectMatrix, fields, type MatrixEvent} from './matrix'
@@ -19,6 +20,8 @@ export interface ClaudeEnv {
   CLAUDE_TASK_TOKEN?: string
   GITHUB_TOKEN?: string
   GITHUB_WEBHOOK_SECRET?: string
+  /** Without it, deploying stays a thing to do by hand. */
+  DEPLOY_TOKEN?: string
   /** Another address for GitHub, for tests. */
   GITHUB_API?: string
 }
@@ -38,6 +41,7 @@ const openDesk = (env: ClaudeEnv): Desk | null => {
     matrix: connectMatrix(settings.homeserver, settings.room, matrixToken),
     github: connectGitHub(githubToken, env.GITHUB_API),
     builder: cloudSessions(taskUrl, taskToken),
+    deployer: env.DEPLOY_TOKEN ? deployJob(env.DEPLOY_TOKEN, env.GITHUB_API) : null,
     runs: connectRuns(env.DB),
     now: Date.now(),
   }

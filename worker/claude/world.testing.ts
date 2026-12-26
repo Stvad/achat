@@ -4,6 +4,8 @@ import {createTestDatabase} from '../database.testing'
 import worker from '../index'
 import {APP_ID, BASE_BRANCH, REPOSITORY} from './settings'
 
+const DEPLOY_JOB = 'https://api.github.com/repos/Stvad/achat-deploy/actions/workflows/deploy.yml/dispatches'
+
 export const [ROOM, CLAUDE, OWNER, ADMIN, FRIEND, STRANGER] = ['!room:x', '@claude:x', '@owner:x', '@admin:x', '@friend:x', '@stranger:x']
 const SECRET = 'webhook-secret'
 type Content = Record<string, unknown>
@@ -37,6 +39,9 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
     files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}] as {filename: string; previous_filename?: string; additions: number; deletions: number}[],
     screenshots: {} as Record<string, Uint8Array<ArrayBuffer>>,
     mergeStatus: 200,
+    /** What the deploy job was started with. */
+    deploys: [] as string[],
+    deployStatus: 204,
     /** Set it to have GitHub answer everything with this error. */
     githubError: null as number | null,
     /** When the pull request was last given another base. */
@@ -102,6 +107,10 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
     if (url.startsWith('https://hs.x/_matrix/')) return homeserver(method, decodeURIComponent(url.slice('https://hs.x/_matrix/'.length)), init)
     const repository = `https://api.github.com/repos/${REPOSITORY}/`
     if (url.startsWith(repository)) return github(method, decodeURIComponent(url.slice(repository.length)), init)
+    if (url === DEPLOY_JOB) {
+      if (world.deployStatus === 204) world.deploys.push((JSON.parse(String(init.body)) as {inputs: {approvals: string}}).inputs.approvals)
+      return new Response(null, {status: world.deployStatus})
+    }
     if (url === 'https://task.x/fire') {
       const {text} = JSON.parse(String(init.body)) as {text: string}
       const start = world.starts.shift()
@@ -113,7 +122,7 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
     throw new Error(`Not faked: ${method} ${url}`)
   }
 
-  const env = {
+  const env: Parameters<typeof worker.fetch>[1] & {CLAUDE_SETTINGS: string} = {
     ASSETS: {fetch}, DB: db,
     CLAUDE_SETTINGS: JSON.stringify({homeserver: 'https://hs.x', room: ROOM, claude: CLAUDE, owner: OWNER, admins: [ADMIN], friends: [FRIEND], dailyLimit}),
     CLAUDE_MATRIX_TOKEN: 'matrix', CLAUDE_TASK_URL: 'https://task.x/fire', CLAUDE_TASK_TOKEN: 'task', GITHUB_TOKEN: 'github', GITHUB_WEBHOOK_SECRET: SECRET,

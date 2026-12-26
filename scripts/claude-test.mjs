@@ -3,8 +3,13 @@
 // database under `wrangler dev`, and stand-ins for GitHub and Anthropic. The cases are in
 // worker/claude/claude.test.ts; this shows that the pieces fit the real servers.
 import assert from 'node:assert/strict'
+import {execFile, execFileSync} from 'node:child_process'
 import {createHmac} from 'node:crypto'
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {promisify} from 'node:util'
 import {createVapidKey} from '../worker/webpush.ts'
 import {client, connect, signIn} from './claude-setup.mjs'
 import {freePort, startHomeserver} from './homeserver.mjs'
@@ -24,17 +29,40 @@ const serve = async handle => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const [status, body] = handle(request, Buffer.concat(chunks).toString())
-    response.writeHead(status).end(Buffer.isBuffer(body) ? body : JSON.stringify(body))
+    response.writeHead(status).end(status === 204 ? null : Buffer.isBuffer(body) ? body : JSON.stringify(body))
   }).listen(port, '127.0.0.1')
   cleanups.push(() => server.close())
   return `http://127.0.0.1:${port}`
 }
 
-const startGitHub = async () => {
-  const github = {pull: null, checks: 'in_progress', merges: [], odd: []}
+/** achat's history in small: what's live, and a change on a branch of its own. */
+const createHistory = () => {
+  const folder = mkdtempSync(join(tmpdir(), 'achat-history-'))
+  cleanups.push(() => rmSync(folder, {recursive: true, force: true}))
+  const git = (...args) => execFileSync('git', ['-C', folder, '-c', 'user.name=x', '-c', 'user.email=x@x', '-c', 'commit.gpgsign=false', ...args], {encoding: 'utf8'}).trim()
+  const commit = file => {
+    writeFileSync(join(folder, file), file === 'wrangler.jsonc' ? readFileSync(file) : file)
+    git('add', '-A')
+    git('commit', '-qm', file)
+    return git('rev-parse', 'HEAD')
+  }
+  git('init', '-qb', 'main')
+  const live = commit('wrangler.jsonc')
+  git('checkout', '-qb', 'change')
+  const change = commit('weekday')
+  git('checkout', '-q', 'main')
+  return {folder, live, change, commit, tip: () => git('rev-parse', 'main'), merge: () => git('merge', '-q', '--no-ff', '-m', 'Merge pull request #7', change)}
+}
+
+const startGitHub = async history => {
+  const github = {deploys: [], pull: null, checks: 'in_progress', merges: [], odd: []}
   const repository = '/repos/Stvad/achat/'
   github.url = await serve((request, body) => {
     const path = request.url.startsWith(repository) ? request.url.slice(repository.length) : request.url
+    if (path === '/repos/Stvad/achat-deploy/actions/workflows/deploy.yml/dispatches' && request.headers.authorization === 'Bearer deploy-token') {
+      github.deploys.push(JSON.parse(body))
+      return [204, null]
+    }
     if (request.headers.authorization !== 'Bearer github-token') github.odd.push(`${path} without the token`)
     if (path === 'pulls/7') return [200, github.pull]
     if (path.startsWith('actions/workflows/check.yml/runs?')) return [200, {workflow_runs: [{status: github.checks, conclusion: 'success', created_at: ago(1), pull_requests: [{number: 7, base: {ref: 'rust-engine'}}]}]}]
@@ -44,6 +72,7 @@ const startGitHub = async () => {
     if (path.startsWith('contents/after.png?ref=')) return [200, PNG]
     if (path === 'pulls/7/merge' && request.method === 'PUT') {
       github.merges.push(JSON.parse(body))
+      history.merge()
       Object.assign(github.pull, {state: 'closed', merged_at: 'now'})
       return [200, {merged: true}]
     }
@@ -55,7 +84,8 @@ const startGitHub = async () => {
 
 const run = async () => {
   const fires = []
-  const [homeserver, github, port, vapid] = await Promise.all([startHomeserver("ip_range_whitelist: ['127.0.0.1', '::1']"), startGitHub(), freePort(), createVapidKey()])
+  const history = createHistory()
+  const [homeserver, github, port, vapid] = await Promise.all([startHomeserver("ip_range_whitelist: ['127.0.0.1', '::1']"), startGitHub(history), freePort(), createVapidKey()])
   cleanups.push(homeserver.stop)
   const task = await serve((request, body) => {
     fires.push({authorization: request.headers.authorization, version: request.headers['anthropic-version'], brief: JSON.parse(JSON.parse(body).text)})
@@ -93,7 +123,7 @@ const run = async () => {
   const worker = await startWorker(port, {
     VAPID_PRIVATE_KEY: JSON.stringify(vapid), CLAUDE_MATRIX_TOKEN: token, CLAUDE_TASK_URL: `${task}/fire`, CLAUDE_TASK_TOKEN: 'task-token',
     CLAUDE_SETTINGS: JSON.stringify({homeserver: homeserver.url, room, claude, owner: '@owner:localhost', friends: ['@friend:localhost']}),
-    GITHUB_TOKEN: 'github-token', GITHUB_WEBHOOK_SECRET: SECRET, GITHUB_API: github.url,
+    GITHUB_TOKEN: 'github-token', GITHUB_WEBHOOK_SECRET: SECRET, GITHUB_API: github.url, DEPLOY_TOKEN: 'deploy-token',
   })
   cleanups.push(worker.stop)
   await hears('https://claude.ai/code/session_1', asked)
@@ -116,7 +146,7 @@ const run = async () => {
   github.pull = {
     number: 7, created_at: ago(2), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: true,
     body: '## What changed\nDates show the weekday.\n\n## Not tested\nA real iPhone.\n',
-    head: {ref: `claude/ask-${brief.request_id}`, sha: 'aaa', repo: {full_name: 'Stvad/achat'}}, base: {ref: 'rust-engine'},
+    head: {ref: `claude/ask-${brief.request_id}`, sha: history.change, repo: {full_name: 'Stvad/achat'}}, base: {ref: 'rust-engine'},
   }
   await webhook('pull_request', {pull_request: {number: 7}})
   await hears('when its checks are done', asked)
@@ -135,9 +165,38 @@ const run = async () => {
   await hears('Only an admin’s', asked)
   assert.deepEqual(github.merges, [])
   await approve(owner)
-  await hears('Merged. It isn’t live yet', asked)
-  assert.deepEqual(github.merges, [{sha: 'aaa', merge_method: 'merge'}])
+  await hears('Merged. Next it’s tested', asked)
+  assert.deepEqual(github.merges, [{sha: history.change, merge_method: 'merge'}])
   step('only the owner’s ✅ merges it, and only that commit')
+
+  // The deploy job's own steps, as deploy/.github/workflows/deploy.yml runs them.
+  let live = history.live
+  const site = await serve(() => [200, Buffer.from(live)])
+  const output = join(history.folder, '.git/output')
+  const job = async (approvals, ...args) => {
+    writeFileSync(output, '')
+    await promisify(execFile)('node', ['deploy/deploy.mjs', ...args], {env: {...process.env, APPROVALS: approvals, MATRIX_TOKEN: token, HOMESERVER: homeserver.url,
+      ROOM: room, CLAUDE: claude, ADMINS: '@owner:localhost', APP: site, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: 'Stvad/achat-deploy', GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1'}})
+    return readFileSync(output, 'utf8')
+  }
+  const decide = ({inputs}) => job(inputs.approvals, 'decide', history.folder)
+  await until('the deploy job to be started', () => github.deploys.length)
+  const merged = history.tip()
+  assert.equal(await decide(github.deploys[0]), `sha=${merged}\n`)
+  await job(github.deploys[0].inputs.approvals, 'report', merged)
+  await hears('Putting it live didn’t work', asked)
+  live = merged
+  await job(github.deploys[0].inputs.approvals, 'report', merged)
+  await hears('It’s live.', asked)
+  step('the deploy job finds the owner’s ✅ and the merge by itself, and says when it’s live')
+
+  history.commit('unasked')
+  assert.equal(await decide(github.deploys[0]), '')
+  const question = await hears('• unasked', asked)
+  await send(owner, {'m.relates_to': {rel_type: 'm.annotation', event_id: question.event_id, key: '✅'}}, 'm.reaction')
+  await until('the deploy job to be started again', () => github.deploys.length === 2)
+  assert.equal(await decide(github.deploys[1]), `sha=${history.tip()}\n`)
+  step('it asks before putting anything else live, and takes the owner’s ✅ for exactly that')
 
   assert.equal(fires.length, 1)
   assert.deepEqual(github.odd, [])

@@ -460,3 +460,56 @@ describe('approving', () => {
     expect(world.last().body).toContain('Merged')
   })
 })
+
+describe('putting live', () => {
+  let result: string
+  beforeEach(async () => {
+    world.env.DEPLOY_TOKEN = 'deploy'
+    await world.write(OWNER, '@Claude show the weekday')
+    await world.openPull()
+    await world.finishChecks('success')
+    result = world.last().id
+  })
+
+  it('asks for a deploy after the merge, and names the ✅', async () => {
+    const {id} = await world.react(OWNER, result)
+    expect(world.deploys).toEqual([id])
+    expect(world.last().body).toContain('put live')
+  })
+
+  it('asks for none without a merge', async () => {
+    await world.react(FRIEND, result)
+    world.mergeStatus = 405
+    await world.react(OWNER, result)
+    expect(world.deploys).toEqual([])
+  })
+
+  it('asks again when it was cut off between the merge and the deploy, even if GitHub told of the merge first', async () => {
+    world.deployStatus = 502
+    const {id, status} = await world.react(OWNER, result)
+    expect(status).toBe(502)
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    world.deployStatus = 204
+    expect(await world.push(id)).toBe(200)
+    expect(world.deploys).toHaveLength(1)
+    expect(world.merges).toHaveLength(1)
+    expect(world.bodies().filter(body => body.startsWith('Merged'))).toHaveLength(1)
+  })
+
+  it('says so when it may not start a deploy', async () => {
+    world.deployStatus = 401
+    await world.react(OWNER, result)
+    expect(world.bodies().slice(-2)).toEqual([expect.stringContaining('isn’t live yet'), expect.stringContaining('couldn’t start')])
+  })
+
+  it('starts another when an admin agrees to the job’s question', async () => {
+    const question = world.put(CLAUDE, {msgtype: 'm.text', body: 'More would go live', 'dev.achat.deploy': {from: 'a', to: 'b'}})
+    await world.react(FRIEND, question)
+    expect(world.deploys).toEqual([])
+    const {id} = await world.react(ADMIN, question)
+    expect(world.deploys).toEqual([id])
+    const fake = world.put(FRIEND, {msgtype: 'm.text', body: 'More would go live', 'dev.achat.deploy': {from: 'a', to: 'b'}})
+    await world.react(OWNER, fake)
+    expect(world.deploys).toHaveLength(1)
+  })
+})

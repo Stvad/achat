@@ -1,36 +1,35 @@
 # 8. Deploying an approved change
 
-2026-12-25. **Proposed.** Nothing here is built.
+2026-12-25. **Accepted** by the owner: a ✅ in the group chat also puts the change live. Built and tested locally, not set up yet: [what it needs](../asking-claude.md#putting-changes-live).
 
 ## The problem
 
-A ✅ merges a change. Someone then runs `pnpm deploy` on a computer. Friends would expect the ✅ to be enough, and the owner is often on a phone.
-
-But the cloud session works on GitHub as the owner. It can push to `rust-engine`, merge, and change and start this repository's workflows, which can read its secrets. So neither of these is safe:
+The cloud session works on GitHub as the owner. It can push to `rust-engine`, merge, and change and start this repository's workflows, which can read its secrets. So neither of these is safe:
 
 - deploying whenever `rust-engine` changes, including Cloudflare's own connection to GitHub
 - keeping the key that deploys among this repository's secrets
 
 Nor should the Worker hold that key: it takes calls from anyone, and it's part of what gets changed.
 
-## Proposal
+## Choice
 
-**For now, by hand.** Before deploying, look at what's going out, not only at the last change: `git log --first-parent` since the version shown in the app. Do this until some ten requests have gone through.
+A second private repository, `achat-deploy`, which the sessions have no access to. It holds the Cloudflare key and one job. `deploy/` here is a copy to set it up from. After a merge the Worker starts the job and names the ✅s. The job believes none of it:
 
-**Then, a second private repository, `achat-deploy`.** The sessions have no access to it. It holds the Cloudflare key and one workflow:
+1. **It reads the ✅s from the chat** with a Matrix login of its own, and checks them against its own list of admins.
+2. **It goes through everything new on `rust-engine`** since the version that's live. Each step has to be exactly what merging an approved commit gives. It redoes the merge to compare, because anyone who can push can make a commit that only looks like one.
+3. **If there's more**, such as something merged by hand, it lists that in the chat and waits for a ✅ on the list.
+4. **It tests and builds** on a machine without the Cloudflare key, and uploads from another one that runs none of achat's code.
 
-1. The Worker starts it after a merge, naming the ✅. Its GitHub token may start workflows there, and nothing else.
-2. The workflow believes none of that. With a Matrix login of its own, it reads Claude's message and the ✅ from the room, and checks the person against its own list of admins.
-3. It checks that everything on `rust-engine` since the last deploy came from approved changes. If not, it stops and says what else is there, and that takes a second ✅.
-4. It builds and tests in a job without the key. A second job, which runs no code from achat, uploads the result.
+It leaves two things to a deploy by hand: changes to the database (`worker/migrations`) and to `wrangler.jsonc`, which says how achat runs on Cloudflare.
 
-A bug or a break-in in the Worker or in a session then can't deploy anything that no admin approved. What remains is matrix.org, which could forge a ✅ in an unencrypted room. So for changes that say "Look closely", deploying by hand may be right for good. Otherwise the approval has to come from the app, signed with a key on the owner's phone.
+## What remains
 
-## Also worth doing
-
-GitHub Pro has branch rules for private repositories. A rule alone doesn't stop the session, because it has the owner's rights. It needs a separate GitHub account or app for the Worker, and `rust-engine` closed to everyone else, which also changes how the owner's own sessions merge. So: only when friends join.
+- matrix.org could forge a ✅, because the room isn't encrypted. If that's ever too much trust, the approval has to come from the app, signed with a key on the owner's phone.
+- The Worker writes what a result says. If somebody took it over, a ✅ could be given to a wrong description. The list in step 3 is safe from that: the job compares its text.
+- A ✅ is worth as much as the look that came before it.
 
 ## Rejected
 
 - **A second ✅ in GitHub before a deploy** (a protected environment): GitHub offers it for private repositories only on its Enterprise plan, and the session acts with the account that would approve.
 - **The Worker deploys by itself** through Cloudflare's API: then every bug in it is a way to deploy.
+- **Branch rules** (GitHub Pro): a rule alone doesn't stop the session, because it has the owner's rights.

@@ -20,6 +20,7 @@
     "icons": "node scripts/icons.mjs",
     "vapid": "node scripts/vapid.mjs",
     "claude:setup": "node scripts/claude-setup.mjs",
+    "deploy:setup": "node scripts/deploy-setup.mjs",
     "push:report": "node scripts/push-report.mjs",
     "deploy": "node scripts/deploy.mjs"
   },

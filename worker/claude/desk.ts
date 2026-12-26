@@ -1,5 +1,6 @@
 // What every part of this needs at hand, and how Claude talks in the room.
 import type {Builder} from './builder'
+import type {Deployer} from './deployer'
 import type {GitHub} from './github'
 import type {Fields, Matrix} from './matrix'
 import type {Run, Runs} from './runs'
@@ -10,6 +11,8 @@ export interface Desk {
   matrix: Matrix
   github: GitHub
   builder: Builder
+  /** Null while deploying is done by hand. */
+  deployer: Deployer | null
   runs: Runs
   now: number
 }
