@@ -133,6 +133,8 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   const before = await place()
   await openThread(longRoom, longRoot)
   await rowIn(thread, `detail ${LONG - 1}.`).waitFor()
+  await thread.locator('.unread-line').waitFor()
+  assert.match(await thread.locator('.unread-line').evaluate(line => line.nextElementSibling.innerText), /what a thread is about/, 'nothing in it was read yet, there or in the room')
   await until('all of the thread, a page at a time', async () => {
     await thread.locator('.timeline').evaluate(element => { element.scrollTop = 0 })
     return await rowIn(thread, 'what a thread is about').count()
@@ -140,9 +142,11 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await thread.getByText('Start of the thread').waitFor()
   const details = (await thread.locator('.message .text').allInnerTexts()).filter(text => text.startsWith('detail'))
   assert.deepEqual(details.map(text => text.trim()).sort(), Array.from({length: LONG}, (_, i) => `detail ${i}.`).sort(), 'each once, none missing')
+  const tens = details.map(text => Math.floor(parseInt(text.slice('detail '.length), 10) / 10))
+  assert.deepEqual(tens, tens.toSorted((a, b) => a - b), 'in order, apart from those that were sent at once')
   await box.fill('the last word')
   await send.click()
-  await until('what was sent to be on screen', () => rowIn(thread, 'the last word').isVisible())
+  await onScreen(rowIn(thread, 'the last word'))
   const {event_id: newsId} = await inThread(longRoom, longRoot, 'one more detail')
   await rowIn(thread, 'one more detail').waitFor()
   let receipts

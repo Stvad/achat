@@ -171,3 +171,16 @@ it('shows in the thread what was looked up for a quote there', async () => {
   await only.replies.load(only.messages(ROOM)[0])
   expect(quote()).toMatchObject({state: 'known', text: 'long ago'})
 })
+
+it('shows what someone sends at once, though the room has just told of it', async () => {
+  const {chat, only, emit} = await setUp(both)
+  await new Promise(resolve => setTimeout(resolve, 250)) // so that nothing before this is still being told
+  const seen: (string | undefined)[] = []
+  chat.subscribe(() => seen.push(only.messages(ROOM).at(-1)?.status))
+  const echo = item('4', {event_id: null, is_own: true, ...inThread, send_state: {status: 'sending', progress: null}})
+  emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'push_back', value: echo}]})
+  await vi.waitFor(() => expect(seen).toHaveLength(1))
+  emit({type: 'timeline_diff', subscription: 2, diffs: [{op: 'push_back', value: echo}]})
+  await new Promise(resolve => setTimeout(resolve, 20))
+  expect(seen).toEqual(['sent', 'sending'])
+})

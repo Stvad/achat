@@ -47,22 +47,24 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const shown = new Map<string, {encrypted: boolean; messages: readonly Message[]}>()
   let scheduled: ReturnType<typeof setTimeout> | undefined
   let told: Promise<void> = Promise.resolve()
+  let tellResolved = () => {}
   let notifiedAt = 0
 
-  // One sync brings many events. Collapse them into one render, without delaying a lone one,
-  // such as your own message appearing.
-  const changed = (messagesIn?: string): Promise<void> => {
+  // One sync brings many events. Collapse them into one render, without delaying a lone one. What
+  // someone sends doesn't wait for that: the view goes there while it's on its way, which can be short.
+  const changed = (messagesIn?: string, atOnce = false): Promise<void> => {
     // Its threads can quote what changed in a room, or was looked up.
     if (messagesIn) shown.forEach((_, place) => (place === messagesIn || place.startsWith(`${messagesIn} `)) && shown.delete(place))
-    if (scheduled === undefined) told = new Promise(resolve => {
-      scheduled = setTimeout(() => {
-        scheduled = undefined
-        notifiedAt = Date.now()
-        version++
-        listeners.forEach(listener => listener())
-        resolve()
-      }, Math.max(0, notifiedAt + NOTIFY_MS - Date.now()))
-    })
+    if (scheduled === undefined) told = new Promise(resolve => { tellResolved = resolve })
+    else if (!atOnce) return told
+    clearTimeout(scheduled)
+    scheduled = setTimeout(() => {
+      scheduled = undefined
+      notifiedAt = Date.now()
+      version++
+      listeners.forEach(listener => listener())
+      tellResolved()
+    }, atOnce ? 0 : Math.max(0, notifiedAt + NOTIFY_MS - Date.now()))
     return told
   }
 
@@ -97,7 +99,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       open.set(place, known)
       return known
     }
-    const timeline = openTimeline(engine, roomId, () => changed(place), threadId)
+    const timeline = openTimeline(engine, roomId, atOnce => changed(place, atOnce), threadId)
     open.set(place, timeline)
     // Not kept after a failure, so the next look tries again.
     timeline.opened.catch(() => open.get(place) === timeline && open.delete(place))
