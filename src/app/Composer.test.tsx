@@ -67,12 +67,12 @@ it('sends one message however long Enter is held down', async () => {
   expect(went).toEqual(['yes, to $2'])
 })
 
-it('sends what someone types quickly after sending', async () => {
-  await enter(1000)
+it.each([['tapping', tap], ['pressing Enter', enter]])('sends what someone types quickly after sending, by %s', async (_, send) => {
+  await send(1000)
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box(), 'no!')
     box().dispatchEvent(new Event('input', {bubbles: true}))
   })
-  await enter(1300)
+  await send(1300)
   expect(went).toEqual(['yes, to $2', 'no!, to $1'])
 })
