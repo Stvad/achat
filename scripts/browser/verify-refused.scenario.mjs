@@ -26,12 +26,14 @@ export const run = async world => {
     assert.deepEqual(encrypted, [], `${how}: no key may be sent`)
   }
   const line = page.getByText('Did you just sign in somewhere?')
+  /** Gives the request as the other app gets it. Only once the earlier ones are over there: it calls off two that are open at once. */
   const ask = async () => {
+    await until('the last request to be over', () => atElement.every(({phase}) => phase === VerificationPhase.Cancelled))
+    const before = atElement.length
     await other.getByRole('link', {name: 'Use another device'}).click()
     await other.getByRole('button', {name: 'Ask my other devices'}).click()
     await other.getByText('Waiting for your other device').waitFor()
-    const n = atElement.length
-    return until('the request', () => atElement[n] ?? atElement.at(-1))
+    return until('the request', () => atElement[before])
   }
 
   const heard = []
