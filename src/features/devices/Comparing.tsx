@@ -19,7 +19,6 @@ const DEVICES: ComparingWords = {
     stopped: 'It was stopped on the other device, or took longer than a minute. Nothing was verified.',
     different: 'The emoji weren’t the same on both, so nothing was verified. Someone may be in between, or it’s not the device you think. In Settings, under “Your devices”, sign out any that you don’t know.',
     failed: 'That didn’t finish. Try again, or use your recovery key.',
-    both: 'Both devices asked at the same moment. Try again on one of them.',
   },
 }
 

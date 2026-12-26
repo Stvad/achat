@@ -304,7 +304,7 @@ export type Comparison =
   | {step: 'matched'}
   | {step: 'done'}
   /** Nothing was verified, unless it `failed`, which can be half-way. `both`: each asked the other person at the same moment. */
-  | {step: 'ended'; why: 'declined' | 'different' | 'stopped' | 'failed' | 'both'}
+  | {step: 'ended'; why: 'declined' | 'different' | 'stopped' | 'failed'}
 
 /** What's known about who someone is. `verified`: this account compared emoji with them, and nothing has changed
  *  since. `changed`: it did, and that no longer holds. `none`: they have nothing that could be verified yet. */

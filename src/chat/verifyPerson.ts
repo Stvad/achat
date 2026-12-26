@@ -8,8 +8,8 @@ import {personIn} from './rooms'
 /** `roomId`: where they were asked. */
 type WithPerson = Flow & {roomId?: string}
 
-const isDeclined = (flow: Flow | null) => flow?.now.step === 'ended' && flow.now.why === 'declined'
-const BOTH_ASKED: Comparison = {step: 'ended', why: 'both'}
+/** They said no, or both asked at the same moment and the engine called off both. It doesn't always tell which. */
+const CALLED_OFF: Comparison = {step: 'ended', why: 'declined'}
 const CANT_ASK = 'They can’t be asked right now. Try again in a moment.'
 /** Our signature has to come back from the server before the engine counts it. */
 const SIGNED_WITHIN_MS = 30_000
@@ -35,8 +35,6 @@ export const createVerifyPerson = (
   let hasKeys: boolean | null = null
   /** Requests from others that nobody answered yet, by who sent them. */
   const askers = new Map<string, string>()
-  /** Requests that were open for a while. If one of these is called off, that says nothing about one of ours. */
-  const heard = new Set<string>()
   /** When one of their devices calls off a request of ours, their others don't hear it. The request stays open to
    *  them, and they would call off the next one. They do hear it from here. */
   const closeForAll = ({userId: personId, roomId, id, sending}: WithPerson) => {
@@ -70,36 +68,24 @@ export const createVerifyPerson = (
         throw new Error(CANT_ASK, {cause: error})
       })
       const id = await mine.sending
-      heard.add(id)
       if (mine === flows.current) mine.id ??= id
     } catch (error) {
       if (mine !== flows.current) return
-      if (CROSSED.test(String((error as Error).cause))) return show(mine, BOTH_ASKED)
+      if (CROSSED.test(String((error as Error).cause))) return show(mine, CALLED_OFF)
       flows.current = null
       void changed()
       throw error
     }
   }
-  /** The engine calls off both requests then, on both sides. */
-  const bothAsked = (mine: WithPerson) => {
-    if (mine.now.step === 'waiting') closeForAll(mine)
-    show(mine, BOTH_ASKED)
-  }
   const hearRequest = (personId: string, id: string, {initiated_by_us}: Extract<VerificationView, {phase: 'requested'}>) => {
     const mine = flows.current?.userId === personId ? flows.current : null
     if (initiated_by_us) {
-      heard.add(id)
       if (mine?.sending) mine.id ??= id // before that, it's one that was left
       return
     }
     if (id === mine?.id) return
-    if (mine?.now.step === 'waiting' && mine.begins) {
-      // Nothing of ours is open, so theirs does as well.
-      if (!mine.id && !mine.sending) return accept(personId, id)
-      return bothAsked(mine)
-    }
-    // Ours can be called off because of this one, which is called off next.
-    if (!isDeclined(mine)) heard.add(id)
+    // While nothing of ours is open yet, theirs does as well.
+    if (mine?.now.step === 'waiting' && mine.begins && !mine.id && !mine.sending) return accept(personId, id)
     askers.set(personId, id)
     void changed()
   }
@@ -140,10 +126,7 @@ export const createVerifyPerson = (
       void changed()
     }
     const flow = flows.current
-    if (flow?.userId !== personId) return
-    if (id === flow.id) return isOver(flow.now) ? undefined : advance(flow, state)
-    // Theirs, which the engine may tell of only once it has called off both. Ours may have been first.
-    if (state.phase === 'cancelled' && !heard.has(id) && (flow.now.step === 'waiting' || isDeclined(flow))) bothAsked(flow)
+    if (flow?.userId === personId && id === flow.id && !isOver(flow.now)) advance(flow, state)
   }))
 
   const asked = () => {

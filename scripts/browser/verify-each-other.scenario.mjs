@@ -35,8 +35,9 @@ export const run = async world => {
   await until('both to have asked', () => requests() === 2).catch(error => { throw new Error(`${error.message}. Sent: ${sent.join('\n')}`) })
   hearAgain()
   const pages = [page, other]
-  await Promise.all(pages.map(on => on.getByText(/You both asked at the same moment/).waitFor()))
+  await Promise.all(pages.map(on => on.getByText(/you both asked at the same moment/).waitFor()))
   await shot('both')
+  await other.getByRole('button', {name: 'Try again'}).waitFor()
   await page.getByRole('button', {name: 'Try again'}).click()
   await other.getByRole('button', {name: 'Compare emoji now'}).click()
   const [here, there] = await Promise.all(pages.map(emojiOn))

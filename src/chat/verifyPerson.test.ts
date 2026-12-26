@@ -114,17 +114,17 @@ it('mixes up nobody: what one person sends changes nothing about another', async
   expect(calls).toEqual(['request bea'])
 })
 
-const BOTH = {step: 'ended', why: 'both'}
+const CALLED_OFF = {step: 'ended', why: 'declined'}
 const off = {phase: 'cancelled', reason: ''}
 it.each([
   ['theirs is heard of first', async ({hearRequest, hear}: Awaited<ReturnType<typeof device>>) => { await hearRequest('theirs'); await hear('theirs', off); await hear('mine1', off) }],
-  ['theirs is called off first', async ({hear}: Awaited<ReturnType<typeof device>>) => { await hear('theirs', off); await hear('mine1', off) }],
-  ['ours is called off first', async ({hear}: Awaited<ReturnType<typeof device>>) => { await hear('mine1', off); await hear('theirs', off) }],
-])('says so when both asked at the same moment, and %s', async (_, happens) => {
+  ['theirs is never heard of', async ({hear}: Awaited<ReturnType<typeof device>>) => { await hear('mine1', off) }],
+  ['ours is called off first', async ({hear, hearRequest}: Awaited<ReturnType<typeof device>>) => { await hear('mine1', off); await hearRequest('theirs'); await hear('theirs', off) }],
+])('can start over when both asked at the same moment, and %s', async (_, happens) => {
   const world = await device()
   await world.verify.start(BEA)
   await happens(world)
-  expect(world.verify.current()!.now).toEqual(BOTH)
+  expect(world.verify.current()!.now).toEqual(CALLED_OFF)
   expect(world.verify.asked(), 'the engine calls it off').toBeNull()
   expect(world.calls, 'closed once, or their other devices call off the next one').toEqual(['request bea', 'close mine1'])
   await world.hearRequest('next')
@@ -136,7 +136,7 @@ it('says the same when the engine refuses to ask', async () => {
   const {verify, encryption} = await device()
   encryption.requestVerification.mockRejectedValueOnce(CROSSED)
   await verify.start(BEA)
-  expect(verify.current()!.now).toEqual(BOTH)
+  expect(verify.current()!.now).toEqual(CALLED_OFF)
 })
 
 it('takes up their request when it comes before its own went out', async () => {
@@ -149,17 +149,6 @@ it('takes up their request when it comes before its own went out', async () => {
   await vi.advanceTimersByTimeAsync(1000)
   await started
   expect(calls).toEqual(['accept bea theirs'])
-})
-
-it('goes by a No also after the other one had asked before', async () => {
-  const {verify, calls, hear, hearRequest} = await device()
-  await hearRequest('early')
-  await hear('early', off)
-  await verify.start(BEA)
-  await hear('mine1', off)
-  await hear('early', off)
-  expect(verify.current()!.now).toEqual({step: 'ended', why: 'declined'})
-  expect(calls).toEqual(['request bea', 'close mine1'])
 })
 
 it('asks nobody without the account’s keys, and stops when they go', async () => {
@@ -265,13 +254,4 @@ it('closes only requests from here, and only those the other side ended', async 
   await mine.hear('mine1', EMOJI)
   await mine.hear('mine1', off)
   expect(mine.calls, 'their other devices know once it began').toEqual(['request bea'])
-})
-
-it('says that both asked, also when ours is called off before theirs is heard of', async () => {
-  const {verify, hear, hearRequest} = await device()
-  await verify.start(BEA)
-  await hear('mine1', off)
-  await hearRequest('theirs')
-  await hear('theirs', off)
-  expect(verify.current()!.now).toEqual({step: 'ended', why: 'both'})
 })

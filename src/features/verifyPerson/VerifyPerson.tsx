@@ -14,11 +14,10 @@ const words = (name: string): ComparingWords => ({
   look: 'In the same order. Look at each other’s screen, or read them out on a call where you know the voice. Don’t compare them in a chat: whoever is in between could change that too.',
   almost: `${name} has to say so too.`,
   why: {
-    declined: `${name} said no, or it took too long. Nothing was verified.`,
+    declined: `${name} said no, it took too long, or you both asked at the same moment, which calls off both. If so, one of you tries again and the other waits.`,
     stopped: `It was stopped by ${name}, or took longer than a minute. Nothing was verified.`,
     different: `You didn’t see the same, so nothing was verified. Someone may be in between, or it isn’t ${name}’s device. Try once more. If they differ again, don’t write anything private to ${name}.`,
     failed: 'That didn’t finish. Try again.',
-    both: 'You both asked at the same moment, which called off both. Now one of you tries again, and the other waits.',
   },
 })
 
