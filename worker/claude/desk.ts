@@ -16,6 +16,11 @@ export interface Desk {
   now: number
 }
 
+/** Marks every line as somebody else's words. The session wrote them, and may have been talked into anything. */
+export const quote = (text: string): string => text
+  .replace(/[\u2028\u2029]/g, '\n').replace(/[^\P{Cc}\n]|[\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '')
+  .replace(/\n\s*\n/g, '\n\n').trim().replace(/^/gm, '│ ')
+
 export const inThread = (thread: string) => ({
   'm.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}},
 })

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {spawn} from 'node:child_process'
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
@@ -22,6 +22,7 @@ beforeEach(async () => {
     for await (const chunk of request) body += chunk
     reports.push(JSON.parse(body))
     const answer = answers.shift() ?? NOTHING
+    if (answer === 'none') return // it hangs
     response.writeHead(typeof answer === 'number' ? answer : 200).end(JSON.stringify(answer))
   })
   await new Promise(done => server.listen(0, '127.0.0.1', done))
@@ -29,6 +30,7 @@ beforeEach(async () => {
 })
 afterEach(() => {
   server.close()
+  server.closeAllConnections()
   rmSync(folder, {recursive: true, force: true})
 })
 
@@ -41,7 +43,7 @@ const run = (args, input, env = {}) => new Promise(done => {
 })
 const hook = (name, more = {}, env) => run([], JSON.stringify({hook_event_name: name, ...more}), env)
 const begin = () => hook('UserPromptSubmit', {prompt: PROMPT})
-const stop = (more = {}) => hook('Stop', {last_assistant_message: 'Which one?', background_tasks: [], ...more})
+const stop = (more = {}, env = {}) => hook('Stop', {last_assistant_message: 'Which one?', background_tasks: [], ...more}, env)
 
 describe('between two things that Claude does', () => {
   it('hands over what was written in the thread, once, and says that it has it', async () => {
@@ -69,6 +71,29 @@ describe('between two things that Claude does', () => {
     writeFileSync(transcript, `${JSON.stringify({type: 'user', message: {content: PROMPT}})}\n`)
     await hook('PostToolUse', {transcript_path: transcript})
     expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening'}])
+  })
+
+  it('hands it over after something failed, too', async () => {
+    await begin()
+    answers = [{follow_ups: [followUp(1, 'in bold')], stop: false}]
+    expect((await hook('PostToolUseFailure')).answer.hookSpecificOutput).toMatchObject({hookEventName: 'PostToolUseFailure', additionalContext: expect.stringContaining('in bold')})
+  })
+
+  it('puts what’s too long for a hook’s answer into a file, whole', async () => {
+    await begin()
+    const text = `${'long '.repeat(3000)}end`
+    answers = [{follow_ups: [followUp(1, text)], stop: false}]
+    const {additionalContext} = (await hook('PostToolUse')).answer.hookSpecificOutput
+    expect(additionalContext.length).toBeLessThan(1000)
+    const [path] = /\/\S+\.json/.exec(additionalContext)
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual([{text}])
+  })
+
+  it('doesn’t hold up the work when our Worker hangs, and then leaves it alone for a while', async () => {
+    await begin()
+    answers = ['none']
+    for (let i = 0; i < 3; i++) expect(await hook('PostToolUse', {}, {ACHAT_HURRY_S: '0.3'})).toEqual({code: 0, answer: null})
+    expect(reports).toHaveLength(1)
   })
 
   it('stops when told to', async () => {
@@ -114,12 +139,12 @@ describe('when Claude is done', () => {
     expect(reports.slice(1)).toEqual([{key: KEY, seen: 0, state: 'listening'}, {key: KEY, seen: 0, state: 'listening'}, {key: KEY, seen: 1, state: 'listening'}])
   })
 
-  it('says them again when they didn’t get through, as the same ones', async () => {
+  it('says them again until they get through, as the same ones', async () => {
     await begin()
-    answers = [502, 502]
-    await stop()
+    answers = Array(7).fill(502)
+    await stop({}, {ACHAT_WAIT_MS: '2000'})
     const ids = reports.filter(({said}) => said).map(({said}) => said.id)
-    expect(ids).toHaveLength(3)
+    expect(ids).toHaveLength(8)
     expect(new Set(ids).size).toBe(1)
   })
 
@@ -142,6 +167,28 @@ describe('when Claude is done', () => {
     await begin()
     answers = [NOTHING, {follow_ups: [], stop: true}]
     expect((await stop()).answer).toMatchObject({continue: false})
+  })
+
+  it('gives up at once when its key is no longer good', async () => {
+    await begin()
+    answers = [NOTHING, 401]
+    expect((await stop({}, {ACHAT_WAIT_MS: '60000'})).answer).toBeNull()
+    expect(reports).toHaveLength(2)
+  })
+
+  it('has Claude look after a command it left running, once', async () => {
+    await begin()
+    const background_tasks = [{id: 'x', type: 'shell', command: 'pnpm dev'}]
+    expect((await stop({background_tasks})).answer).toMatchObject({decision: 'block', reason: expect.stringContaining('weren’t posted')})
+    expect(reports).toEqual([])
+    expect((await stop({background_tasks, stop_hook_active: true}, {ACHAT_WAIT_MS: '60000'})).answer).toBeNull()
+    expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening', doing: 'Which one?'}])
+  })
+
+  it('posts no more than our Worker takes', async () => {
+    await begin()
+    await stop({last_assistant_message: 'x'.repeat(50_000)})
+    expect(reports[0].said.text).toHaveLength(6000)
   })
 
   it('doesn’t wait while something in the background will wake it, nor call that an answer', async () => {
@@ -177,5 +224,5 @@ it('is put in place by the setup script', async () => {
 
 it('keeps the key where only this session’s user can read it', async () => {
   await begin()
-  expect(existsSync(join(folder, 'state', 'key'))).toBe(true)
+  expect([statSync(join(folder, 'state')).mode & 0o777, statSync(join(folder, 'state', 'key')).mode & 0o777]).toEqual([0o700, 0o600])
 })

@@ -1,7 +1,7 @@
 // From a pull request to a message somebody can approve, and from the approval to the merge.
 // Every step looks up what's true on GitHub and says what hasn't been said yet, so a webhook that
 // comes twice does no harm, and one that never comes is made up for by the hourly check.
-import {everyone, inThread, say, tellAsker, threadOf, type Desk} from './desk'
+import {everyone, inThread, quote, say, tellAsker, threadOf, type Desk} from './desk'
 import type {Changes, Checks, Pull} from './github'
 import {fields, type MatrixEvent} from './matrix'
 import type {Run} from './runs'
@@ -30,10 +30,13 @@ const branchOf = (run: Run) => `claude/ask-${run.id}`
 const requestOf = ({branch}: Pull) => /^claude\/ask-([0-9a-f]{12})$/.exec(branch)?.[1]
 
 /** Why a change that passed its checks waits for a ✅. If there's nothing here, it merges by itself. */
-const reasonsToWait = async ({settings, runs, now}: Desk, run: Run, changes: Changes): Promise<string[]> => {
+const reasonsToWait = async ({settings, runs, now}: Desk, {id}: Run, pull: Pull, changes: Changes): Promise<string[]> => {
   const parts = sensitiveParts(changes)
+  const run = (await runs.byId(id))! // as it is now: something may have been written meanwhile
   return [
-    ...(settings.people.get(run.asker) !== 'owner' ? ['somebody else than the owner asked for it'] : settings.ownerSkipsApproval ? [] : ['for now every change does']),
+    ...(settings.people.get(run.asker) !== 'owner' ? ['somebody else than the owner asked for it'] : !settings.ownerSkipsApproval ? ['for now every change does']
+      : await runs.hasNews(run, Date.parse(pull.createdAt)) ? ['something was written in this thread since, or hasn’t reached its session, so it may not be in here'] : []),
+    ...(run.stop_at === null ? [] : ['its session was told to stop']),
     ...(run.look_because ? [run.look_because] : await runs.othersWordsAbout(run, now) ? ['another request with somebody else’s words is about, and its session can reach this one’s branch'] : []),
     ...(parts.length ? [`it changes ${parts.join('; ')}`] : []),
   ]
@@ -49,11 +52,6 @@ const sectionOf = (body: string, heading: string): string => {
   const text = section?.slice(section.indexOf('\n') + 1).replace(/!\[[^\]]*\]\([^)]*\)/g, '').trim() ?? ''
   return text.length > MAX_SECTION ? `${text.slice(0, MAX_SECTION)} …` : text
 }
-
-/** Marks every line as somebody else's words. The session wrote them, and may have been talked into anything. */
-const quote = (text: string): string => text
-  .replace(/[\u2028\u2029]/g, '\n').replace(/[^\P{Cc}\n]|[\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '')
-  .replace(/\n\s*\n/g, '\n\n').trim().replace(/^/gm, '│ ')
 
 /** Our own findings come first, and only then what the pull request says about itself. */
 const describe = (pull: Pull, run: Run, changes: Changes | null, outcome: Outcome, reasons: string[]): string => {
@@ -169,13 +167,16 @@ export const lookAt = async (desk: Desk, number: number, isLastTry = false): Pro
   const fingerprint = changes?.fingerprint ?? ''
   const reported = `${sha}-${fingerprint}-${outcome}`
   if (run.reported === reported) return
-  const reasons = changes ? await reasonsToWait(desk, run, changes) : []
+  const reasons = changes ? await reasonsToWait(desk, run, pull, changes) : []
   const waits = outcome === 'passed' && reasons.length > 0
   await showScreenshots(desk, run, sha).catch(error => console.error('Couldn’t show the screenshots', error))
   const admins = everyone(desk, mayApprove)
   const result: Result = {run: run.id, pull: number, sha, changes: fingerprint, outcome}
   await tellAsker(desk, run, `${number}-${reported}`, describe(pull, run, changes, outcome, reasons), waits ? admins : [], {[RESULT]: result})
-  if (outcome === 'passed' && !waits && pull.isOurs && await merge(desk, run, pull)) {
+  const late = outcome === 'passed' && !waits ? await reasonsToWait(desk, run, pull, changes!) : []
+  if (late.length)
+    await tellAsker(desk, run, `${number}-${reported}-late`, `I haven’t merged it after all, because ${late.join(', and because ')}. An admin can put a ✅ on the message above to have me do it.`, admins)
+  else if (outcome === 'passed' && !waits && pull.isOurs && await merge(desk, run, pull)) {
     // Usually because something else was merged at the same moment, so everything has to be looked at anew.
     if (!isLastTry) return lookAt(desk, number, true)
     await tellAsker(desk, run, `${number}-${reported}-refused`, 'GitHub didn’t let me merge it. An admin can put a ✅ on the message above to have me try again.', admins)
@@ -215,7 +216,8 @@ export const approve = async (desk: Desk, reaction: MatrixEvent, target: string)
 export const seeIfLive = async (desk: Desk, {id}: Run): Promise<void> => {
   const {github, runs, now} = desk
   const run = await runs.byId(id)
-  if (run?.state !== 'merged' || !run.merged_sha || run.merged_at === null) return
+  // Whatever its state: its session may have opened another one since.
+  if (!run?.merged_sha || run.merged_at === null || run.live_at !== null) return
   const [live, failed] = [await desk.liveVersion(), await github.failedDeploy()]
   const failure = failed && await github.contains(failed.sha, run.merged_sha) ? failed.url : null
   if (live && await github.contains(live, run.merged_sha)) {
@@ -240,7 +242,7 @@ export const catchUp = async (desk: Desk, run: Run): Promise<void> => {
     problem = error
   }
   // If the session said its last words in the thread, or is still at it, there's nothing to wonder about.
-  if (run.ended_at === null && !isListening(run, desk.now) && run.state === 'working' && run.pull_number === null && run.overdue_at === null && desk.now - run.created_at >= PATIENCE) {
+  if (!(run.ended_at !== null && run.said_at !== null) && run.stop_at === null && !isListening(run, desk.now) && run.state === 'working' && run.pull_number === null && run.overdue_at === null && desk.now - run.created_at >= PATIENCE) {
     await tellAsker(desk, run, 'overdue', (problem
       ? 'I can’t read GitHub, so I don’t know whether a pull request came out of this. '
       : 'No pull request has come out of this after three hours. ')

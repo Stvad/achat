@@ -50,7 +50,7 @@ fuzz('loses nothing without a word, and does nothing twice', 150, fc.asyncProper
     for (const [i, {act, minutes}] of steps.entries()) {
       if (act === 'write' || act === 'ask') {
         const text = `${act === 'ask' ? '@Claude ' : ''}message ${i}.`
-        const wasThere = (world.rows('SELECT max(created_at, coalesce(heard_at, 0)) AS at FROM claude_runs WHERE ended_at IS NULL AND stop_at IS NULL ORDER BY created_at') as {at: number}[]).some(({at}) => Date.now() - at < 20 * MINUTE)
+        const wasThere = (world.rows('SELECT max(created_at, coalesce(heard_at, 0)) AS at FROM claude_runs WHERE ended_at IS NULL AND stop_at IS NULL ORDER BY created_at') as {at: number}[]).some(({at}) => Date.now() - at < (act === 'ask' ? 20 : 180) * MINUTE)
         written.push({text, wasThere, before: await write(text)})
       } else if (act === 'stop') {
         await write('stop')

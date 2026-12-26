@@ -51,9 +51,15 @@ To try it without a change: GitHub → Actions → Deploy → Run workflow. To s
 | Prompt | All of `worker/claude/task-prompt.md` |
 | Trigger | API. Copy the Fire URL and the token, which is shown once |
 | Repository | Only achat |
-| Cloud environment | A new one. Setup script: `scripts/cloud-setup.sh`. No variables and no secrets. Network access: Full, or Limited with package managers allowed, plus `cdn.playwright.dev`, `playwright.download.prss.microsoft.com` and `achat.vlad-ccc.workers.dev`, which is how a session reaches its thread |
+| Cloud environment | "achat", with the setup script below. Network access: Full. No variables and no secrets |
 | Skills | Enable `areview` for your account at [claude.ai](https://claude.ai/customize/skills/yours): a session can't use the ones on your Mac. Without it, it reviews its work by the short description in the prompt |
 | Connectors | Remove all of them. They are on by default, and would let a chat request reach your mail and calendar |
+
+The environment's setup script is one line. It fetches the real one, [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh), from `main`, so there's nothing to paste again when that changes. Anthropic keeps a copy of the finished machine for about two days, so a change can take that long to arrive. A ✅ in the chat can't merge a change to it.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Stvad/achat/main/scripts/cloud-setup.sh | bash
+```
 
 GitHub has to be connected to Claude through **its app, not `/web-setup`**. That one hands over your own `gh` login, with which a session could unlock `main`.
 
@@ -78,7 +84,7 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 1. **Hearing.** Claude's Matrix account is in one unencrypted room. Two push rules of its own make its homeserver call our Worker for a message with `@Claude` in it, and for reactions, which are never pushed otherwise. Nothing has to run all the time.
 2. **Checking.** The call only says where to look. The Worker gets the message itself from the homeserver. Then it checks who wrote it and when, the daily limit, and that it hasn't been dealt with.
 3. **Working.** It starts the scheduled task, whose saved prompt is `worker/claude/task-prompt.md`. How work is started is behind `Builder` (`builder.ts`).
-4. **Talking.** Nothing can call a cloud session, so the session calls us, with a key that opens only its own thread. A hook of Claude Code does that after each step (`scripts/cloud-hook.mjs`, put there by the environment's setup script): it brings back what was written in the thread. What the session is doing shows in Claude's first answer, which is edited, so it notifies nobody. When it's done, its last words are posted, and it waits an hour for more. None of this depends on the `Builder`.
+4. **Talking.** Nothing can call a cloud session, so the session calls us, with a key that opens only its own thread. A hook of Claude Code does that after each step (`scripts/cloud-hook.mjs`): it brings back what was written in the thread. What the session is doing shows in Claude's first answer, which is edited, so it notifies nobody. When it's done, its last words are posted, and it waits an hour for more. None of this depends on the `Builder`.
 5. **Reporting.** The session puts the request's id in its branch name. GitHub calls the Worker about pull requests, checks and deploys, and the Worker looks up what's true. Its own findings come first in the message; lines that begin with │ are quoted from the pull request, which anyone on the internet can read.
 6. **Merging.** A result carries the commit it describes, and what that was compared with. Only that is merged, by itself or on a ✅, and only if its checks still pass.
 7. **Going live.** Claude says so when the version that is running contains the change.
@@ -102,10 +108,11 @@ Not there yet: pictures in a request (Claude says so), undoing by asking, reques
 
 | You write | Then |
 |---|---|
-| Anything, while its session is there | It reaches the session after what it's doing right now, which can take some minutes. A 👀 on your message says that it has |
-| `stop` | The session ends after what it's doing right now |
+| Text, while its session is there | It reaches the session after what it's doing right now, which can take some minutes. A 👀 on your message says that it has. Changing or deleting the message afterwards doesn't |
+| `stop` | The session ends after what it's doing right now. A pull request that it has opened already then waits for a ✅ |
+| Something, when there's a pull request already | It waits for a ✅, because what you wrote may not be in it |
 | Something that answers another person's message, or somebody else writes | Claude leaves it alone. With `@Claude`, what you answer goes along, and the change waits for a ✅ |
-| `@Claude …`, after the session has ended | A new session, which knows what was asked before |
+| `@Claude …`, after the session has ended | A new session, which knows what was asked and written in the thread before, but not what was answered |
 | Something the session didn't get before it went silent | Claude says so, within an hour and a half |
 
 While a session waits for you, answer in the chat and not on Anthropic's page: there, your message would wait until the session gives up on the chat.
@@ -116,7 +123,7 @@ While a session waits for you, answer in the chat and not on Anthropic's page: t
 |---|---|---|
 | A person not on the list | Get a polite no | Start or approve anything |
 | Anyone on GitHub | Read everything here, and open pull requests, which run the checks without any key | Have one merged, or have it taken for Claude's |
-| A cloud session | Push to any branch except `main`, and start workflows, as the owner. For three days, write in its own thread as Claude, below “From the session”, and read what's written there for it | Put anything on `main` by itself, read the rest of the chat, or see any other key |
+| A cloud session | Push to any branch except `main`, and start workflows, as the owner. For three days, write in its own thread through Claude, marked with “The session says”, and read what's written there for it | Put anything on `main` by itself, read the rest of the chat, or see any other key |
 | Anyone who gets hold of a session's key | The same in that one thread, for three days | Approve or merge anything |
 | The Worker | Speak as Claude, start sessions, merge | Change the rules, or a workflow |
 | matrix.org | Forge a request or a ✅, since the room isn't encrypted, which can go live | |
@@ -124,4 +131,4 @@ While a session waits for you, answer in the chat and not on Anthropic's page: t
 
 Passing checks show that a change works as its tests say. They don't show that it's harmless: they run what the change contains, so one that sets out to can fake them.
 
-The Worker's database keeps the text of each request, of what was written for its session, and the Matrix id of who asked.
+The Worker's database keeps, and never deletes, the text of each request, of what was written for its session and of the messages that answers, what the session said it was doing, and the Matrix id of who asked.

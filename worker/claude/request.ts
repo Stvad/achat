@@ -83,7 +83,9 @@ export interface Request {
   thread: string
   /** Whether Claude is mentioned. Without that, it's only for a session that is at work in that thread. */
   addressed: boolean
-  /** Messages it refers to, which the asker may expect Claude to have read. */
+  /** The message it answers, if it was written as an answer. */
+  answers: string | null
+  /** That one and the first of the thread, which the asker may expect Claude to have read. */
   refersTo: string[]
 }
 
@@ -102,6 +104,7 @@ export const parseRequest = ({id, type, content}: MatrixEvent, claude: string): 
     text: seenText(content),
     thread: root ?? id,
     addressed,
+    answers: reply,
     refersTo: [...new Set([root, reply].filter(other => other !== null))],
   }
 }

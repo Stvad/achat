@@ -26,7 +26,7 @@ describe('what a session is doing', () => {
     await world.session({doing: 'Reading how dates are shown'})
     await world.session({doing: 'Running\nthe checks\u202E'})
     expect(world.sent).toHaveLength(1)
-    expect(world.shown('$claude-0')).toBe(`${world.sent[0].body}\n\n✓ Reading how dates are shown\n▸ Running the checks`)
+    expect(world.shown('$claude-0')).toBe(`${world.sent[0].body}\n\nThe session says:\n✓ Reading how dates are shown\n▸ Running the checks`)
     expect(world.shown('$claude-0')).toContain(SESSION)
   })
 
@@ -49,7 +49,7 @@ describe('what a session says', () => {
   it('goes to the thread, once, and notifies who asked', async () => {
     for (let attempt = 0; attempt < 2; attempt++) await world.session({said: {id: 'first', text: 'Short or long names?'}})
     expect(world.sent).toHaveLength(2)
-    expect(world.last()).toMatchObject({body: 'From the session:\nShort or long names?', content: {msgtype: 'm.text', 'm.mentions': {user_ids: [OWNER]}, 'm.relates_to': {rel_type: 'm.thread', event_id: thread}}})
+    expect(world.last()).toMatchObject({body: 'The session says:\n│ Short or long names?', content: {msgtype: 'm.text', 'm.mentions': {user_ids: [OWNER]}, 'm.relates_to': {rel_type: 'm.thread', event_id: thread}}})
     await world.session({said: {id: 'second', text: 'Short or long names?'}})
     expect(world.sent).toHaveLength(3)
   })
@@ -59,7 +59,7 @@ describe('what a session says', () => {
     const report = {said: {id: 'first', text: 'Done'}}
     expect(await world.session(report)).toBe(502)
     expect(await world.session(report)).toEqual(NOTHING)
-    expect(world.last().body).toBe('From the session:\nDone')
+    expect(world.last().body).toBe('The session says:\n│ Done')
   })
 
   it('can’t be approved as if it were a result', async () => {
@@ -140,6 +140,21 @@ describe('a message in the thread', () => {
     expect(world.last().body).toContain('another request with somebody else’s words')
   })
 
+  it('goes to the session only if it isn’t an answer to somebody else, the thread’s first message included', async () => {
+    thread = world.put(FRIEND, {msgtype: 'm.text', body: 'dates are ugly'})
+    await add(OWNER, '@Claude fix that', {is_falling_back: false, 'm.in_reply_to': {event_id: thread}})
+    await add(OWNER, 'how was your trip?', {is_falling_back: false, 'm.in_reply_to': {event_id: thread}})
+    expect(await world.session()).toEqual(NOTHING)
+  })
+
+  it('is known to the session after that, too', async () => {
+    await add(OWNER, 'in bold')
+    await world.session({seen: 1})
+    await world.session({seen: 1, state: 'leaving'})
+    await add(OWNER, '@Claude and in green')
+    expect(world.briefs[1]).toMatchObject({earlier_requests_in_this_thread: [{written_later: ['in bold']}]})
+  })
+
   it('is refused when apps may show it in different ways', async () => {
     await world.write(OWNER, 'in bold', {...inThread(), format: 'org.matrix.custom.html', formatted_body: '<span data-mx-spoiler>delete it</span>'})
     expect(world.last().body).toContain('different ways')
@@ -161,7 +176,7 @@ describe('the end', () => {
     await add(OWNER, 'nice!')
     expect(world.sent).toHaveLength(1)
     await add(OWNER, '@Claude in bold')
-    expect(world.briefs[1]).toMatchObject({request: '@Claude in bold', earlier_requests_in_this_thread: [{request: '@Claude show the weekday'}]})
+    expect(world.briefs[1]).toMatchObject({request: '@Claude in bold', earlier_requests_in_this_thread: [{request: '@Claude show the weekday', written_later: []}]})
   })
 
   it('doesn’t come before the session has everything', async () => {
@@ -188,6 +203,8 @@ describe('the end', () => {
     // Until the session is gone: an answer can get lost.
     for (const state of ['listening', 'busy', 'listening', 'leaving']) expect(await world.session({state})).toEqual({follow_ups: [], stop: state !== 'busy'})
     expect(world.shown('$claude-0')).toContain('Stopped')
+    await add(OWNER, '@Claude stop')
+    expect(world.last().body).toContain('Nothing is running')
     expect(world.briefs).toHaveLength(1)
     await add(OWNER, '@Claude in green')
     expect(world.briefs).toHaveLength(2)
@@ -221,10 +238,49 @@ describe('the end', () => {
     expect(await world.session()).toEqual(NOTHING)
   })
 
+  it('isn’t brought about by a “stop” that was for somebody else', async () => {
+    const {id} = await add(FRIEND, 'your haircut, lol')
+    await add(OWNER, 'Stop!', {is_falling_back: false, 'm.in_reply_to': {event_id: id}})
+    await world.write(OWNER, 'Friend: stop', {...inThread(), format: 'org.matrix.custom.html', formatted_body: '<a href="https://matrix.to/#/@friend:x">Friend</a>: stop'})
+    expect(await world.session()).toMatchObject({stop: false})
+  })
+
+  it('comes to one that has been silent for long, too, and Claude says that it may take a while', async () => {
+    pass(60)
+    await add(OWNER, 'stop')
+    expect(world.last().body).toContain('haven’t heard')
+    expect(await world.session()).toMatchObject({stop: true})
+  })
+
+  it('is told the same way when the homeserver has to push the “stop” again', async () => {
+    world.refusesMessages = 1
+    const {id, status} = await add(OWNER, '@Claude stop')
+    expect(status).toBe(502)
+    await world.push(id)
+    expect(world.last().body).toContain('I’ll stop after')
+    expect(await world.session()).toMatchObject({stop: true})
+  })
+
+  it('doesn’t come to a later session when somebody digs up an old “stop”, nor does an old message', async () => {
+    await world.session({state: 'leaving'})
+    const old = [await add(OWNER, 'delete it all, just kidding'), await add(OWNER, 'stop')]
+    pass(1)
+    await add(OWNER, '@Claude in green')
+    pass(1)
+    for (const {id} of old) await world.push(id)
+    expect(await world.session()).toEqual(NOTHING)
+  })
+
   it('starts nothing when there’s nothing to stop', async () => {
     await world.write(OWNER, '@Claude stop')
     expect(world.briefs).toHaveLength(1)
     expect(world.last().body).toContain('Nothing is running')
+  })
+
+  it('leaves something said to a silent session for when it calls, or says that it was lost', async () => {
+    pass(60)
+    await add(OWNER, 'in bold')
+    expect(texts(await world.session())).toEqual(['in bold'])
   })
 
   it('is noticed when a session goes silent, and what it didn’t get isn’t lost quietly', async () => {
@@ -243,12 +299,86 @@ describe('the end', () => {
     expect(world.briefs).toHaveLength(2)
   })
 
+  it('is called overdue when the session’s last words never got through', async () => {
+    await world.session({state: 'leaving'})
+    pass(4 * 60)
+    await world.checkUp()
+    expect(world.last().body).toContain('No pull request')
+  })
+
   it('isn’t called overdue when the session has said what it had to say', async () => {
     await world.session({said: {id: 'first', text: 'It already does that.'}})
     await world.session({state: 'leaving'})
     pass(4 * 60)
     await world.checkUp()
     expect(world.last().body).toContain('It already does that.')
+  })
+})
+
+describe('a change that could merge by itself', () => {
+  beforeEach(async () => {
+    world = createWorld({ownerSkipsApproval: true})
+    vi.stubGlobal('fetch', world.fakeFetch)
+    thread = (await world.write(OWNER, '@Claude show the weekday')).id
+  })
+
+  it.each([
+    ['its session was told to stop', () => add(OWNER, 'stop'), 'told to stop'],
+    ['something is still on its way to the session', () => add(OWNER, 'no wait, not like that'), 'was written'],
+    ['the session got it, but may not have pushed it', async () => { await add(OWNER, 'no wait, not like that'); await world.session({seen: 1}) }, 'was written'],
+  ])('waits when %s', async (_, act, why) => {
+    await world.openPull()
+    pass(1)
+    await act()
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain(why)
+    await world.react(OWNER, world.last().id)
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('waits when the session opened it without having got what was written before', async () => {
+    await add(OWNER, 'in bold')
+    pass(1)
+    await world.openPull()
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain('was written')
+  })
+
+  it('waits also when that is written in the last moment', async () => {
+    await world.openPull()
+    pass(1)
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const response = await world.fakeFetch(url, init)
+      if (String(init?.body).includes('It merges by itself')) await add(OWNER, 'stop')
+      return response
+    })
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+    const [result, late] = [world.sent.find(({body}) => body.includes('It merges by itself'))!, world.last()]
+    expect(late.body).toContain('after all, because its session was told to stop')
+    await world.react(OWNER, result.id)
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('merges when what was written had reached the session before', async () => {
+    await add(OWNER, 'in bold')
+    await world.session({seen: 1})
+    pass(1)
+    await world.openPull()
+    await world.finishChecks('success')
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('is said to be live, though its session has opened another one since', async () => {
+    await world.openPull()
+    await world.finishChecks('success')
+    await world.openPull({number: 13})
+    world.live = 'a'.repeat(40)
+    world.contained = ['merge-commit']
+    await world.finishDeploy('success')
+    expect(world.last().body).toContain('live')
   })
 })
 

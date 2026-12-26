@@ -112,6 +112,7 @@ export const webhook = async (env: ClaudeEnv, request: Request, later: (work: Pr
 export const sessionCalled = async (env: ClaudeEnv, request: Request): Promise<{status: number; body?: Reply}> => {
   const desk = openDesk(env)
   if (!desk) return {status: 503}
+  if (Number(request.headers.get('content-length')) > MAX_REPORT) return {status: 400}
   const text = await request.text()
   let report: Record<string, unknown>
   try {
