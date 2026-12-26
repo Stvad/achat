@@ -88,3 +88,15 @@ it('keeps everything in the box when a reply is cancelled after something didnâ€
   composers.finish('a')
   expect(composers.read('a').text).toBe('didnâ€™t send\ntyped since')
 })
+
+it('adds text under the draft, also while something else is being edited', () => {
+  const composers = createComposers()
+  composers.append('a', 'https://example.com')
+  expect(composers.read('a').text).toBe('https://example.com')
+  composers.setText('a', 'look at this:')
+  composers.start('a', {label: 'Editing', text: 'old words', send})
+  composers.append('a', 'https://example.com')
+  expect(composers.read('a').text).toBe('old words')
+  composers.finish('a')
+  expect(composers.read('a').text).toBe('look at this:\nhttps://example.com')
+})

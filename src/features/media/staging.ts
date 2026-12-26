@@ -31,6 +31,13 @@ export interface Staging {
 
 const EMPTY: Stage = {items: [], caption: '', sending: false, error: ''}
 
+/** One for each sign-in, so nothing of one account is left for the next. */
+const stagings = new WeakMap<ChatApi, Staging>()
+export const stagingOf = (chat: ChatApi): Staging => {
+  if (!stagings.has(chat)) stagings.set(chat, createStaging(chat))
+  return stagings.get(chat)!
+}
+
 /** Files about to be sent, kept outside the page, one set for each room, so going elsewhere in the app
  *  loses nothing. */
 export const createStaging = (chat: Pick<ChatApi, 'attachments'>): Staging => {
