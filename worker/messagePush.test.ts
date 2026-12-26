@@ -1,8 +1,8 @@
 // @vitest-environment node
-// Message notifications and the delivery test sharing one browser subscription.
+// Message notifications and the browser's subscription they need.
 import {beforeEach, describe, expect, it, vi} from 'vitest'
 import type * as MessagePush from '@/features/messagePush'
-import type * as PushTest from '@/features/pushTestDevice'
+import type * as PushSubscriptions from '@/features/pushSubscription'
 
 const SESSION = 'DEVICE1'
 let subscription: {key: string} | null
@@ -16,7 +16,7 @@ let withContents: boolean | undefined
 /** Stands for the window too. */
 let page: EventTarget & {visibilityState: string}
 let messages: typeof MessagePush
-let test: typeof PushTest
+let exclusively: typeof PushSubscriptions.exclusively
 
 const registrar = {
   session: SESSION,
@@ -35,7 +35,8 @@ const asSubscription = (key: string) => ({
 })
 const pushManager = {
   getSubscription: async () => subscription && asSubscription(subscription.key),
-  subscribe: async () => {
+  subscribe: async (options: PushSubscriptionOptionsInit) => {
+    expect(options).toEqual({userVisibleOnly: true, applicationServerKey: 'public'})
     subscription = {key: `key${++made}`}
     return asSubscription(subscription.key)
   },
@@ -45,7 +46,7 @@ const pushManager = {
 const openApp = async () => {
   vi.resetModules()
   messages = await import('@/features/messagePush')
-  test = await import('@/features/pushTestDevice')
+  ;({exclusively} = await import('@/features/pushSubscription'))
 }
 
 beforeEach(async () => {
@@ -56,7 +57,7 @@ beforeEach(async () => {
   stored = new Map()
   server = new Map()
   withContents = undefined
-  const registration = {pushManager, active: {postMessage: () => {}}}
+  const registration = {pushManager}
   vi.stubGlobal('localStorage', {getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)})
   page = Object.assign(new EventTarget(), {visibilityState: 'visible'})
   vi.stubGlobal('document', page)
@@ -72,13 +73,15 @@ beforeEach(async () => {
     userAgent: 'Android', platform: 'Linux', maxTouchPoints: 5, onLine: true,
     serviceWorker: {ready: Promise.resolve(registration), getRegistration: async () => ({...registration, getNotifications: async () => []})},
   })
-  vi.stubGlobal('fetch', async (path: string) => Response.json(path === '/push/key' ? {publicKey: 'public'} : {endsAt: Date.now() + 1e9}))
+  vi.stubGlobal('fetch', async () => Response.json({publicKey: 'public'}))
   await openApp()
 })
 
-const startAndSettle = async () => {
-  const stop = messages.keepMessagePushWorking(registrar)
-  await test.checkOnStart() // queued behind it
+/** Until what was begun is done, and what that led to. */
+const settle = async () => { for (let i = 0; i < 3; i++) await exclusively(async () => {}) }
+const startAndSettle = async (server = registrar) => {
+  const stop = messages.keepMessagePushWorking(server)
+  await settle()
   return stop
 }
 
@@ -137,7 +140,7 @@ describe('message notifications', () => {
     await openApp()
     messages.subscribeToState(see)
     const stop = messages.keepMessagePushWorking(slow)
-    await test.checkOnStart()
+    await settle()
     expect(withContents).toBe(true)
     await messages.showInNotifications(slow, 'nothing')
     expect(withContents).toBe(false)
@@ -211,14 +214,6 @@ describe('message notifications', () => {
     expect(messages.messagePushState()).toEqual({kind: 'off', asked: false})
   })
 
-  it('leaves the delivery test its subscription at sign-out', async () => {
-    vi.stubGlobal('caches', {delete: async () => true})
-    await messages.turnOnMessagePush(registrar)
-    await test.turnOn('Phone')
-    await messages.forgetNotifications()
-    expect(subscription).toEqual({key: 'key1'})
-  })
-
   it('says so when the person refuses permission', async () => {
     mayAsk = false
     await expect(messages.turnOnMessagePush(registrar)).rejects.toThrow('blocked')
@@ -237,8 +232,8 @@ describe('message notifications', () => {
     await messages.turnOnMessagePush(registrar)
     server.clear()
     await openApp()
-    messages.keepMessagePushWorking({...registrar, session: 'DEVICE2'})
-    await vi.waitFor(() => expect([...server.keys()]).toEqual(['key1']))
+    await startAndSettle({...registrar, session: 'DEVICE2'})
+    expect([...server.keys()]).toEqual(['key1'])
   })
 
   it.each(['online', 'visibilitychange'])('tries again after it failed at start, on %s, until it’s stopped', async event => {
@@ -257,7 +252,7 @@ describe('message notifications', () => {
     const triesAfter = async (act: () => unknown) => {
       const before = tries
       act()
-      for (let i = 0; i < 3; i++) await test.checkOnStart() // queued behind it
+      await settle()
       return tries - before
     }
     const comeBack = () => page.dispatchEvent(new Event(event))
@@ -286,32 +281,31 @@ describe('message notifications', () => {
   })
 })
 
-describe('sharing the subscription with the delivery test', () => {
-  it('survives the test being turned off', async () => {
-    await messages.turnOnMessagePush(registrar)
-    await test.turnOn('Phone')
-    await test.turnOff()
-    expect(subscription).toEqual({key: 'key1'})
-    expect(server.has('key1')).toBe(true)
+it('tries again at start when a new subscription couldn’t be registered at once', async () => {
+  await messages.turnOnMessagePush(registrar)
+  subscription = null
+  await openApp()
+  const register = vi.fn(registrar.register).mockRejectedValueOnce(new Error('Too many requests'))
+  await startAndSettle({...registrar, register})
+  expect([...server.keys()]).toEqual(['key2'])
+})
+
+describe('what this browser can do', () => {
+  const iPhone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)'
+  const stateOn = async (browser: object, window: object = {PushManager: class {}, Notification: class {}}) => {
+    vi.stubGlobal('window', window)
+    vi.stubGlobal('navigator', {userAgent: 'Android', platform: 'Linux', maxTouchPoints: 5, serviceWorker: {}, ...browser})
+    await openApp()
+    return messages.messagePushState().kind
+  }
+
+  it('asks for the home screen on an iPhone, even though Safari has no push there', async () => {
+    expect(await stateOn({userAgent: iPhone}, {})).toBe('needs-home-screen')
+    expect(await stateOn({platform: 'MacIntel', userAgent: 'Macintosh'}, {}), 'how an iPad describes itself').toBe('needs-home-screen')
   })
 
-  it('leaves the test working when turned off', async () => {
-    await test.turnOn('Phone')
-    await messages.turnOnMessagePush(registrar)
-    await messages.turnOffMessagePush(registrar)
-    expect(subscription).toEqual({key: 'key1'})
-    expect(server.size).toBe(0)
-    await test.turnOff()
-    expect(subscription).toBeNull()
-  })
-
-  it('follows when the test replaces the subscription', async () => {
-    await messages.turnOnMessagePush(registrar)
-    const stop = await startAndSettle()
-    subscription = null
-    await test.turnOn('Phone')
-    await vi.waitFor(() => expect([...server.keys()]).toEqual(['key2']))
-    expect(made).toBe(2)
-    stop()
+  it('works once installed there, and is hidden where there is no push', async () => {
+    expect(await stateOn({userAgent: iPhone, standalone: true})).toBe('off')
+    expect(await stateOn({}, {})).toBe('unsupported')
   })
 })

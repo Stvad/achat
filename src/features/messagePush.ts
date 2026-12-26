@@ -1,6 +1,6 @@
 // Notifications about new messages, on this device. No UI framework, so it works under any interface.
 import {
-  askPermission, closeNotifications, exclusively, holdSubscription, newSubscription, onSubscriptionReplaced, pushManager, pushSupport, releaseSubscription,
+  askPermission, closeNotifications, endSubscription, exclusively, newSubscription, pushManager, pushSupport,
 } from './pushSubscription'
 
 /** The part of the chat API this needs. */
@@ -88,7 +88,6 @@ const connect = async (registrar: Registrar): Promise<void> => {
   // First, because without it the service worker shows only that something came.
   await rememberShown().catch(error => console.warn('What notifications show couldn’t be saved', error))
   await registrar.register({endpoint: endpoint!, key, auth: keys!.auth, contents: shownInNotifications() !== 'nothing'})
-  holdSubscription('messages')
   save({wanted: true, registered: {key, session: registrar.session}})
   if (before && before.key !== key && before.session === registrar.session) await registrar.unregister(before.key)
 }
@@ -103,7 +102,7 @@ export const turnOffMessagePush = (registrar: Registrar): Promise<void> =>
     const key = load()?.registered?.key
     if (key) await registrar.unregister(key)
     save({wanted: false})
-    await releaseSubscription('messages')
+    await endSubscription()
   })
 
 /** This device goes by it at once. If the homeserver can't be told now, this fails, and the next start tells it. */
@@ -119,14 +118,14 @@ export const showInNotifications = async (registrar: Registrar, show: Shown): Pr
 export const declineMessagePush = (): void => save({wanted: false})
 
 /** Keeps it working from app start on: registers again each time, since subscriptions vanish,
- *  whenever the shared subscription is replaced, and after a failure when the person or the connection
- *  comes back. Returns a function that stops this. */
+ *  and after two failures when the person or the connection comes back. Returns a function that stops this. */
 export const keepMessagePushWorking = (registrar: Registrar): (() => void) => {
   let failed = false
   const check = () => {
     failed = false
     if (readState().kind !== 'on') return
-    exclusively(() => connect(registrar)).catch(async error => {
+    // Twice, because until a new one is registered the homeserver sends everything to the old one.
+    exclusively(() => connect(registrar).catch(() => connect(registrar))).catch(async error => {
       failed = true
       console.warn('Notifications could not be renewed', error)
       // Offline is not broken: the subscription is still there and the next start tries again.
@@ -138,14 +137,7 @@ export const keepMessagePushWorking = (registrar: Registrar): (() => void) => {
   check()
   addEventListener('online', tryAgain)
   document.addEventListener('visibilitychange', tryAgain)
-  const stopFollowing = onSubscriptionReplaced(() => {
-    const known = load()?.registered?.key
-    void pushManager().then(manager => manager.getSubscription()).then(subscription => {
-      if (subscription?.toJSON().keys?.p256dh !== known) check()
-    }, () => {})
-  })
   return () => {
-    stopFollowing()
     removeEventListener('online', tryAgain)
     document.removeEventListener('visibilitychange', tryAgain)
   }
@@ -183,8 +175,7 @@ export const clearReadNotifications = async (rooms: readonly {id: string; unread
 }
 
 /** For signing out: nothing about this account may keep reaching the device. The server may not
- *  have heard about it, for example offline, so this ends the subscription from this side. The
- *  one case left is a device in the delivery test, which keeps the subscription until that ends. */
+ *  have heard about it, for example offline, so this ends the subscription from this side. */
 export const forgetNotifications = async (): Promise<void> => {
   const forget = () => {
     localStorage.removeItem(STORAGE_KEY)
@@ -198,7 +189,7 @@ export const forgetNotifications = async (): Promise<void> => {
     exclusively(async () => {
       forget()
       await caches.delete(KEPT)
-      if (await navigator.serviceWorker?.getRegistration()) await releaseSubscription('messages')
+      if (await navigator.serviceWorker?.getRegistration()) await endSubscription()
     }),
   ])
   const failure = results.find(result => result.status === 'rejected')

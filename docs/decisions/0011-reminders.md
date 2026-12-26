@@ -60,12 +60,12 @@ About people with notifications off everywhere it learns nothing. Only when that
 ## Running it
 
 - **A migration**, `0005_reminders.sql`. It only adds tables, so the version before it isn't affected.
-- **A third cron trigger**, every minute, out of five that the free plan allows for an account.
+- **A cron trigger of its own**, every minute, out of five that the free plan allows for an account.
 - **Free**, by Cloudflare's published limits (looked up 2026-12-26): 1,440 runs a day where 100,000 requests are allowed, and a few rows read each time of 5 million a day. Anyone who finds the address could store rows of their own, so there's a limit of a thousand for everybody together. Filling it, or asking thousands of times a day, would stop new reminders from ringing. achat would still show them, and removing one still works.
 - **How exact:** at the next full minute, plus whatever the push service takes. If that has trouble, again every minute for a day.
 
 ## To check on real phones
 
-- That it arrives with achat closed, and how late. An iPhone that loses its subscription silently ([the notification test](../notification-test.md) looks for that) also misses reminders. They still show when achat is opened.
+- That it arrives with achat closed, and how late. An iPhone that loses its subscription silently also misses reminders. They still show when achat is opened.
 - That tapping the notification leads to the message.
 - How an iPhone shows the empty date and time field.

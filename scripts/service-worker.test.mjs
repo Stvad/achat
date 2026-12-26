@@ -5,17 +5,15 @@ import {readFileSync} from 'node:fs'
 import {describe, expect, it, vi} from 'vitest'
 import {readShared} from '../src/features/shareTarget/shared.ts'
 
-const ping = {pingId: 'p', deviceId: 'd', sentAt: 0}
-
 /** Runs the real file. `fire` resolves when everything passed to waitUntil has settled. */
-const start = ({windows = [], shown = [], reminders, status = 204, showNotification = vi.fn(async () => {})} = {}) => {
+const start = ({windows = [], shown = [], reminders} = {}) => {
   const [listeners, stored] = [{}, new Map()]
   const cache = {
-    keys: async () => [...stored.keys()], match: async key => stored.get(key)?.clone(),
-    put: async (key, value) => void stored.set(key, value), delete: async key => stored.delete(key),
+    match: async key => stored.get(key)?.clone(),
+    put: async (key, value) => void stored.set(key, value),
   }
-  const server = {status, fetch: vi.fn(async () => new Response(null, {status: server.status}))}
-  const [openWindow, setAppBadge] = [vi.fn(), vi.fn()]
+  const server = {fetch: vi.fn(async () => new Response())}
+  const [openWindow, setAppBadge, showNotification] = [vi.fn(), vi.fn(), vi.fn(async () => {})]
   if (reminders) stored.set('/reminders', new Response(JSON.stringify(reminders)))
   const self = {
     addEventListener: (type, listener) => (listeners[type] = listener), location: {origin: 'https://achat.example'},
@@ -31,23 +29,6 @@ const start = ({windows = [], shown = [], reminders, status = 204, showNotificat
   }
   return {fire, stored, server, openWindow, showNotification, setAppBadge}
 }
-
-it('keeps a report while the server is failing', async () => {
-  const {fire, stored, server} = start({status: 503})
-  await fire('push', {data: {json: () => ping}})
-  expect(stored.size).toBe(1)
-  server.status = 204
-  await fire('message', {data: 'send-push-reports'})
-  expect(server.fetch).toHaveBeenCalledTimes(2)
-  expect(stored.size).toBe(0)
-})
-
-it('does not claim arrival when the notification could not be shown', async () => {
-  const {fire, stored, server} = start({showNotification: () => Promise.reject(new Error('blocked'))})
-  await expect(fire('push', {data: {json: () => ping}})).rejects.toThrow('blocked')
-  expect(stored.size).toBe(0)
-  expect(server.fetch).not.toHaveBeenCalled()
-})
 
 it.each([['text/javascript', 1, []], ['text/html; charset=utf-8', 0, ['part-missing']]])('keeps a file of the app, and says so when it gets the page instead of a missing one: %s', async (type, kept, told) => {
   const postMessage = vi.fn()

@@ -17,11 +17,9 @@ import {startWorker, until} from './local-worker.mjs'
 const env = {...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false'}
 const dir = mkdtempSync(join(tmpdir(), 'achat-push-'))
 const cleanups = [() => rmSync(dir, {recursive: true, force: true})]
-const local = ['--local', '--persist-to', dir]
 const step = text => console.log(`push-test: ${text}`)
-const d1 = (...args) => execFileSync('pnpm', ['exec', 'wrangler', 'd1', ...args, ...local], {env, encoding: 'utf8', stdio: 'pipe'})
-const sql = command => JSON.parse(d1('execute', 'DB', '--json', '--command', command))[0].results
-const report = () => JSON.parse(execFileSync('node', ['scripts/push-report.mjs', ...local, '--json'], {env, encoding: 'utf8'}))[0]
+const sql = command => JSON.parse(execFileSync('pnpm', ['exec', 'wrangler', 'd1', 'execute', 'DB', '--local', '--persist-to', dir, '--json', '--command', command],
+  {env, encoding: 'utf8', stdio: 'pipe'}))[0].results
 
 const LIMIT_S = 240
 
@@ -120,11 +118,11 @@ const run = async () => {
     startWorker(await freePort(), {VAPID_PRIVATE_KEY: JSON.stringify(vapid)}, dir).then(worker => { cleanups.push(worker.stop); return worker.url }),
     pushFromHomeserver(phone),
   ])
-  const post = (path, body, origin = url) =>
-    fetch(`${url}/push/test/${path}`, {method: 'POST', headers: {origin, 'content-type': 'application/json'}, body: JSON.stringify(body)})
-  const cron = async (schedule = '') => {
+  const sync = (body, origin = url) =>
+    fetch(`${url}/push/reminders/sync`, {method: 'POST', headers: {origin, 'content-type': 'application/json'}, body: JSON.stringify(body)})
+  const minute = async () => {
     const before = service.pushes.length
-    assert.equal(await (await fetch(`${url}/cdn-cgi/handler/scheduled?cron=${encodeURIComponent(schedule)}`)).text(), 'ok')
+    assert.equal(await (await fetch(`${url}/cdn-cgi/handler/scheduled?cron=${encodeURIComponent('* * * * *')}`)).text(), 'ok')
     return service.pushes.slice(before)
   }
 
@@ -142,42 +140,40 @@ const run = async () => {
   assert.deepEqual(await (await fetch(`${url}/push/key`)).json(), {publicKey: vapidPublicKey(vapid)})
   step('the app is still served with its security headers, beside the Worker')
 
-  const deviceId = crypto.randomUUID()
-  const enrolment = {deviceId, label: 'Test phone', subscription: {endpoint: 'https://web.push.apple.com/abc', keys: phone.keys}}
-  assert.equal((await post('subscribe', enrolment, 'https://example.com')).status, 403)
-  assert.equal((await post('subscribe', {...enrolment, subscription: {...enrolment.subscription, endpoint: `${service.url}/push`}})).status, 400)
-  assert.equal((await post('subscribe', enrolment)).status, 200)
-  step('only the app itself can subscribe, and only with a real push service')
+  const reminder = {id: crypto.randomUUID(), at: Date.now() + 60_000}
+  const list = {list: crypto.randomUUID(), revision: 1, reminders: [reminder], subscription: {endpoint: 'https://web.push.apple.com/abc', keys: phone.keys}}
+  assert.equal((await sync(list, 'https://example.com')).status, 403)
+  assert.equal((await sync({...list, subscription: {...list.subscription, endpoint: `${service.url}/push`}})).status, 400)
+  const answer = await sync(list)
+  assert.equal(answer.status, 200)
+  assert.deepEqual(await answer.json(), {devices: [phone.keys.p256dh]})
+  step('only the app itself can ask to be woken, and only through a real push service')
 
   // Behind the Worker's back, because it rightly refuses this address.
-  sql(`UPDATE push_test_devices SET endpoint = '${service.url}/push'`)
-  const [push] = await cron()
+  const redirectAndMakeDue = () =>
+    sql(`UPDATE reminder_devices SET endpoint = '${service.url}/push'; UPDATE reminders SET endpoint = '${service.url}/push', due_at = 0`)
+  redirectAndMakeDue()
+  const [push] = await minute()
   const {aud, sub, key} = await readVapid(push.headers.authorization)
   assert.deepEqual({aud, sub, key}, {aud: service.url, sub: url, key: vapidPublicKey(vapid)})
-  assert.deepEqual([push.headers.ttl, push.headers.urgency, push.headers['content-encoding']], ['86400', 'high', 'aes128gcm'])
-  const payload = await decrypt(push.body, phone)
-  assert.deepEqual(Object.keys(JSON.parse(payload)), ['pingId', 'deviceId', 'sentAt'])
-  step('the cron job sends a push the phone can decrypt')
-
-  const reminder = {id: crypto.randomUUID(), at: Date.now() + 60_000}
-  const remind = await fetch(`${url}/push/reminders/sync`, {method: 'POST', headers: {origin: url, 'content-type': 'application/json'},
-    body: JSON.stringify({list: crypto.randomUUID(), revision: 1, reminders: [reminder], subscription: enrolment.subscription})})
-  assert.equal(remind.status, 200)
-  assert.deepEqual(await remind.json(), {devices: [enrolment.subscription.keys.p256dh]})
-  sql(`UPDATE reminder_devices SET endpoint = '${service.url}/push'; UPDATE reminders SET endpoint = '${service.url}/push', due_at = 0`)
-  const [reminderPush] = await cron('* * * * *')
-  const reminderPayload = await decrypt(reminderPush.body, phone)
+  assert.deepEqual([push.headers.ttl, push.headers.urgency, push.headers['content-encoding']], ['604800', 'high', 'aes128gcm'])
+  const reminderPayload = await decrypt(push.body, phone)
   assert.deepEqual(JSON.parse(reminderPayload), {type: 'reminder', id: reminder.id})
-  assert.equal((await cron('* * * * *')).length, 0)
+  assert.equal((await minute()).length, 0)
   step('a reminder wakes the phone once, without saying what about')
+
+  service.status = 410
+  const other = {...list, list: crypto.randomUUID(), reminders: [{...reminder, id: crypto.randomUUID()}]}
+  assert.equal((await sync(other)).status, 200)
+  redirectAndMakeDue()
+  assert.equal((await minute()).length, 1)
+  assert.deepEqual(sql('SELECT list FROM reminder_devices'), [{list: list.list}])
+  step('a dead subscription is forgotten')
 
   const browser = await chromium.launch({channel: 'chromium'})
   cleanups.push(() => browser.close())
   const context = await browser.newContext()
   await context.grantPermissions(['notifications'], {origin: url})
-  /** What the Worker says to each report from the service worker. */
-  const answers = []
-  context.on('response', response => { if (response.url() === `${url}/push/test/received`) answers.push(response.status()) })
   const page = await context.newPage()
   await page.goto(url)
   await page.evaluate(async () => { await navigator.serviceWorker.ready })
@@ -204,17 +200,10 @@ const run = async () => {
     const {Title: title, Body: body} = shown.shift()
     return {title, body}
   }
-  const waitingReports = () => page.evaluate(async () => (await (await caches.open('achat-push-reports-v1')).keys()).length)
 
-  await deliver(payload)
-  assert.match((await nextShown('the notification')).body, /^Test notification, sent at/)
-  await until('the report to be sent', () => answers.length)
-  assert.deepEqual(answers, [204])
-  assert.ok(sql('SELECT received_at FROM push_test_pings')[0].received_at)
-  await until('the sent report to be forgotten', async () => (await waitingReports()) === 0)
   await deliver('not json')
   assert.equal((await nextShown('a notification for a push nobody understands')).body, 'Something new.')
-  step('the service worker shows it and reports it')
+  step('the service worker shows a notification for every push')
 
   await page.evaluate(async ({roomId, group}) => {
     const kept = await caches.open('achat-room-names-v1')
@@ -240,26 +229,7 @@ const run = async () => {
   assert.deepEqual(await nextShown('the reminder'), {title: 'Dinner plans', body: 'Reminder about a message'})
   step('a reminder is shown under the room’s name')
 
-  const [second] = await cron()
-  await context.setOffline(true)
-  await deliver(await decrypt(second.body, phone))
-  assert.match((await nextShown('the second notification')).body, /^Test notification, sent at/)
-  await until('the report to be kept', async () => (await waitingReports()) === 1)
-  assert.equal(report().arrived, 1)
-  await context.setOffline(false)
-  await page.evaluate(async () => (await navigator.serviceWorker.ready).active.postMessage('send-push-reports'))
-  await until('the kept report to be sent', async () => (await waitingReports()) === 0)
-  step('a report made offline is kept and sent later')
   assert.deepEqual(closed, [], 'a notification was taken down with the app closed')
-
-  service.status = 410
-  assert.equal((await cron()).length, 1)
-  assert.equal((await cron()).length, 0)
-  const {label, state, sent, arrived, missed, refused, losses, worstDelay} = report()
-  assert.deepEqual({label, state, sent, arrived, missed, refused, losses: losses.map(({kind}) => kind)},
-    {label: 'Test phone', state: 'subscription lost', sent: 2, arrived: 2, missed: 0, refused: 1, losses: ['refused']})
-  assert.ok(worstDelay >= 0 && worstDelay < 60_000, `an odd delay: ${worstDelay}`)
-  step('a dead subscription is recorded and left alone, and the report adds up')
 }
 
 const cleanUp = async () => {

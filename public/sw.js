@@ -94,45 +94,13 @@ self.addEventListener('fetch', event => {
 // Push. iOS takes the subscription away from an app that receives a push without showing a
 // notification, so every push shows one, whatever is in it and whatever else fails.
 //
-// Three kinds arrive: new messages (worker/matrixPush.ts), reminders (worker/reminders.ts) and the
-// delivery test's pings (docs/notification-test.md). The test's reports of what arrived are
-// stored first and deleted once the server has them, so none is lost offline.
-const REPORTS = 'achat-push-reports-v1'
-
+// Two kinds arrive: new messages (worker/matrixPush.ts) and reminders (worker/reminders.ts).
 const readJson = data => {
   try {
     return data.json() ?? {}
   } catch {
     return {}
   }
-}
-
-const readPing = ({pingId, deviceId, sentAt}) =>
-  typeof pingId === 'string' && typeof deviceId === 'string' && Number.isFinite(sentAt) ? {pingId, deviceId, sentAt} : null
-
-const sendReports = async () => {
-  const cache = await caches.open(REPORTS)
-  await Promise.all((await cache.keys()).map(async key => {
-    const report = await (await cache.match(key))?.json()
-    if (!report) return
-    const response = await fetch('/push/test/received', {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...report, reportedAt: Date.now()}),
-    })
-    if (response.status < 500) await cache.delete(key)
-  }))
-}
-
-const storeReport = async report => {
-  const cache = await caches.open(REPORTS)
-  await cache.put(`/push/test/received/${report.pingId}`, new Response(JSON.stringify(report)))
-}
-
-const handlePing = async (ping, receivedAt) => {
-  const time = new Date(ping.sentAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})
-  // Awaited first: a push that couldn't be shown must not be reported as having arrived.
-  await self.registration.showNotification('achat', {body: `Test notification, sent at ${time}. Nothing to do.`, icon: '/icon-192.png'})
-  await storeReport({pingId: ping.pingId, deviceId: ping.deviceId, receivedAt})
-  await sendReports().catch(() => {}) // usually offline; the next push or app start sends it
 }
 
 /** What the app left here under `key`, for what the server can't be told. */
@@ -220,20 +188,14 @@ const handleMessage = async push => {
   if (Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
 }
 
-const handlePush = async (data, receivedAt) => {
+const handlePush = async data => {
   const push = readJson(data)
-  const ping = readPing(push)
-  if (ping) return handlePing(ping, receivedAt)
   if (push.type === 'message' && typeof push.roomId === 'string') return handleMessage(push)
   if (push.type === 'reminder' && typeof push.id === 'string') return handleReminder(push)
   await self.registration.showNotification('achat', {body: 'Something new.', icon: '/icon-192.png'})
 }
 
-self.addEventListener('push', event => event.waitUntil(handlePush(event.data, Date.now())))
-
-self.addEventListener('message', event => {
-  if (event.data === 'send-push-reports') event.waitUntil(sendReports())
-})
+self.addEventListener('push', event => event.waitUntil(handlePush(event.data)))
 
 const openApp = async ({roomId, eventId, arrived} = {}) => {
   const [open] = await openWindows()

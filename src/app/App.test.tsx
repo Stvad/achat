@@ -52,14 +52,12 @@ let permission: NotificationPermission
 /** The browser gives out a subscription only after a tap, whatever the permission says. */
 let needsTap: boolean
 let names: string | null
-/** What the notification test told the server. */
-let testReports: string[]
 let shown: {tag: string; close(): void}[]
 
 const useBrowser = (over: object = {}) => vi.stubGlobal('navigator', {
   userAgent: 'Android', platform: 'Linux', maxTouchPoints: 5, onLine: true, setAppBadge: async () => {}, storage: {},
   serviceWorker: {
-    ready: Promise.resolve({pushManager, active: {postMessage: () => {}}}),
+    ready: Promise.resolve({pushManager}),
     getRegistration: async () => ({getNotifications: async () => shown}),
   }, ...over,
 })
@@ -92,7 +90,6 @@ const headings = () => [...page.querySelectorAll('h3')].map(({textContent}) => t
 const section = (title: string) => page.querySelector(`[aria-label="${title}"]`)?.textContent
 
 const wantNotifications = () => localStorage.setItem('achat.notifications', '{"wanted":true}')
-const takePartInTest = () => localStorage.setItem('achat.push-test', JSON.stringify({deviceId: 'd1', running: {label: 'Phone', endsAt: Date.now() + 1e9}}))
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -102,14 +99,11 @@ beforeEach(() => {
   chat.listeners.clear()
   chat.settled = true
   chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 1}, {id: '!b:x', name: 'Work', personId: '@w:x', unread: 0}]
-  ;[subscription, permission, needsTap, names, testReports, shown] = [null, 'granted', false, null, [], []]
+  ;[subscription, permission, needsTap, names, shown] = [null, 'granted', false, null, []]
   vi.stubGlobal('PushManager', class {})
   vi.stubGlobal('Notification', {get permission() { return permission }, requestPermission: async () => permission})
   vi.stubGlobal('caches', {open: async () => ({put: async (path: string, response: Response) => { if (path === '/rooms') names = await response.text() }})})
-  vi.stubGlobal('fetch', async (path: string) => {
-    if (path.startsWith('/push/test/')) testReports.push(path.slice('/push/test/'.length))
-    return Response.json({publicKey: 'public', endsAt: Date.now() + 1e9})
-  })
+  vi.stubGlobal('fetch', async () => Response.json({publicKey: 'public'}))
   useBrowser()
   root = createRoot(page = document.body.appendChild(document.createElement('div')))
 })
@@ -209,13 +203,6 @@ describe('without Settings open', () => {
     expect(headings()).toEqual([])
   })
 
-  it('checks the notification test at every start', async () => {
-    takePartInTest()
-    await open()
-    await vi.waitFor(() => expect(testReports).toEqual(['lost', 'subscribe']))
-    expect(headings()).toEqual([])
-  })
-
   it('keeps what a notification needs to know about rooms for the service worker, and takes down notifications for what was read', async () => {
     const closed: string[] = []
     shown = ['!a:x', '!b:x'].map(tag => ({tag, close: () => closed.push(tag)}))
@@ -281,14 +268,6 @@ describe('without Settings open', () => {
     expect(section('Notifications')).toContain('home screen')
   })
 
-  it('says when the notification test lost its subscription', async () => {
-    takePartInTest()
-    needsTap = true
-    await open()
-    await vi.waitFor(() => expect(banners()).toContain('The notification test stopped on this device.'))
-    expect(testReports).toEqual(['lost'])
-  })
-
   it('says once that transcribing ended the app', async () => {
     localStorage.setItem('achat.notifications', '{"wanted":false}')
     localStorage.setItem('achat.transcription-loaded', '1')
@@ -304,7 +283,7 @@ describe('without Settings open', () => {
 describe('Settings', () => {
   it('ends with the account and what the app is', async () => {
     await open('#/screen/settings')
-    expect(headings()).toEqual(['Recovery', 'Notifications', 'What others see', 'Voice messages as text', 'Notification test', 'Account', 'About'])
+    expect(headings()).toEqual(['Recovery', 'Notifications', 'What others see', 'Voice messages as text', 'Account', 'About'])
     expect(section('Recovery')).toContain('Recovery is on.')
     expect(section('Account')).toContain('@me:x')
     expect(page.querySelector('[aria-label=About] a')?.getAttribute('href')).toMatch(/^https:\/\/github\.com\/Stvad\/achat\/tree\/./)

@@ -12,7 +12,7 @@ const hkdf = async (salt: Bytes, secret: Bytes, info: Bytes, length: number): Pr
   return new Uint8Array(await crypto.subtle.deriveBits({name: 'HKDF', hash: 'SHA-256', salt, info}, key, length * 8))
 }
 
-export interface Phone {
+interface Phone {
   privateKey: CryptoKey
   publicKey: Bytes
   auth: Bytes
