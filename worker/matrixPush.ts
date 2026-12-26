@@ -18,6 +18,9 @@ export interface MessagePush {
   roomId: string
   eventId: string
   unread: number
+  /** The first message of the thread that it's in, or null if it's in the room itself. Missing if the
+   *  homeserver sent only ids. */
+  threadId?: string | null
   sender?: {id: string; name?: string}
   /** Only what the homeserver calls it. The device may know a better name. */
   room?: string
@@ -30,6 +33,12 @@ const isId = (value: unknown): value is string => typeof value === 'string' && v
 const MAX_NAME = 100
 const MAX_TEXT = 500
 const cut = (value: unknown, length: number) => (typeof value === 'string' && value ? [...value.slice(0, 2 * length)].slice(0, length).join('') : undefined)
+
+/** Not encrypted, even if the message is, because the homeserver keeps count for each thread. */
+const threadIn = (content: Fields): string | null => {
+  const {rel_type, event_id: threadId} = fields(content['m.relates_to'])
+  return rel_type === 'm.thread' && isId(threadId) && threadId.startsWith('$') ? threadId : null
+}
 
 /** The parts of a message that public/sw/ uses. JSON leaves out those that are undefined. */
 const partsOf = (type: string, content: Fields): Fields => {
@@ -47,7 +56,8 @@ const partsOf = (type: string, content: Fields): Fields => {
 }
 
 /** As much as fits in a push. Who and where still help when the message itself is too long. */
-const toPayload = (message: MessagePush, {type, sender, content, sender_display_name: name, room_name: room}: Fields): string => {
+const toPayload = (ids: MessagePush, {type, sender, content, sender_display_name: name, room_name: room}: Fields): string => {
+  const message: MessagePush = isId(type) ? {...ids, threadId: threadIn(fields(content))} : ids
   const named: MessagePush = {...message, sender: isId(sender) ? {id: sender, name: cut(name, MAX_NAME)} : undefined, room: cut(room, MAX_NAME)}
   const whole: MessagePush = {...named, event: isId(type) ? {type, content: partsOf(type, fields(content))} : undefined}
   const fits = (payload: string) => new TextEncoder().encode(payload).length <= MAX_PAYLOAD

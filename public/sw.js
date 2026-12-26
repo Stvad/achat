@@ -179,6 +179,10 @@ const readMessage = async ({roomId, sender, event: {type, content} = {}}, encryp
   return text
 }
 
+/** One notification for each thread, and one for what's said in the room itself. The room's id alone is for
+ *  a message that may be in either. src/features/messagePush.ts takes them down by these. */
+const tagOf = (roomId, threadId) => (threadId === undefined ? roomId : `${roomId} ${threadId ?? 'room'}`)
+
 let turn = Promise.resolve()
 /** One at a time and in the order they came, because each adds to what the last one shows. One that
  *  gets stuck or fails doesn't hold up the next. */
@@ -188,14 +192,15 @@ const inTurn = show => (turn = Promise.race([turn, pause(2 * READ_MS)]).then(sho
 const chosen = async () => await stored(KEPT, '/show', 'show') ?? 'nothing'
 
 const handleMessage = async push => {
-  const {roomId, eventId, unread} = push
+  const {roomId, threadId, eventId, unread} = push
+  const tag = tagOf(roomId, threadId)
   const {words} = self
   const about = stored(KEPT, '/rooms', roomId).then(room => room ?? {})
   const reading = chosen().then(async show => (show === 'message' ? readMessage(push, (await about).encrypted) : undefined))
     .catch(error => console.warn('A message couldn’t be read', error))
   await inTurn(async () => {
     const [room, read] = await Promise.all([about, reading])
-    const [last] = await self.registration.getNotifications({tag: roomId}).catch(() => [])
+    const [last] = await self.registration.getNotifications({tag}).catch(() => [])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
     // Only now, because it may have changed meanwhile.
     const show = await chosen()
@@ -209,13 +214,15 @@ const handleMessage = async push => {
     // A direct chat is usually called what the other person is. The name alone doesn't show that: in a
     // group anyone can take the group's, and then write "Ann: I quit".
     const titleSaysWho = !roomName || (push.sender?.id === room.person && words.oneLine(roomName) === who)
-    // One notification per room: a newer one replaces the last.
-    await self.registration.showNotification(roomName || who || 'achat', {
+    const where = roomName || who
+    const title = threadId && where ? `Thread ${titleSaysWho ? 'with' : 'in'} ${where}` : where || 'achat'
+    // A newer one replaces the last with this tag.
+    await self.registration.showNotification(title, {
       body: words.toBody(lines, others || !titleSaysWho),
-      icon: '/icon-192.png', tag: roomId, renotify: !inUse, silent: inUse, data: {roomId, arrived: eventId, lines, show},
+      icon: '/icon-192.png', tag, renotify: !inUse, silent: inUse, data: {roomId, threadId, arrived: eventId, lines, show},
     })
     // The app is on screen and shows the message itself.
-    if (inUse) (await self.registration.getNotifications({tag: roomId})).forEach(notification => notification.close())
+    if (inUse) (await self.registration.getNotifications({tag})).forEach(notification => notification.close())
   })
   if (Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
 }
@@ -237,7 +244,7 @@ self.addEventListener('message', event => {
 
 const openApp = async ({roomId, eventId, arrived} = {}) => {
   const [open] = await openWindows()
-  // As `messageHref` and `arrivedHref` in src/app/route.ts make it. Only the app can tell whether what arrived is in a thread.
+  // As `messageHref` and `arrivedHref` in src/app/route.ts make it. The app finds the thread of what arrived.
   const place = [roomId, ...(eventId ? ['message', eventId] : arrived ? ['arrived', arrived] : [])]
   if (!open) return self.clients.openWindow(roomId ? `/#/room/${place.map(encodeURIComponent).join('/')}` : '/')
   if (roomId) open.postMessage({openRoom: roomId, atMessage: eventId, arrived})

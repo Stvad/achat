@@ -18,7 +18,7 @@ const followRooms = (chat: ChatApi): (() => void) => {
     if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || chat.rooms() === done) return
     done = chat.rooms()
     rememberRooms(done).catch(e => console.warn('Rooms not saved for notifications', e))
-    clearReadNotifications(done).catch(e => console.warn('Old notifications not cleared', e))
+    clearReadNotifications(done.map(room => ({...room, threads: chat.threads.news(room.id).map(({threadId}) => threadId)}))).catch(e => console.warn('Old notifications not cleared', e))
   }
   follow()
   const endings = [chat.subscribe(follow), subscribeToState(follow)]

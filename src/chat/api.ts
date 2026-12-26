@@ -28,6 +28,8 @@ export interface RoomSummary {
   topic: string
   /** Messages this person wants to be told about, mentions and replies in threads included. */
   unread: number
+  /** Of those, the ones that aren't in a thread. */
+  unreadInRoom: number
   mentions: number
   /** Something new was said, including what `notify` keeps quiet. */
   quietNews: boolean

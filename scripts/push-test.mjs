@@ -103,7 +103,7 @@ const pushFromHomeserver = async phone => {
     const pushes = await Promise.all(sent.map(async ({body}) => decrypt(body, phone)))
     return pushes.find(push => JSON.parse(push).eventId === id)
   }
-  const named = {type: 'message', roomId: group, unread: ignored, sender: {id: '@bob:localhost', name: 'bob'}, room: 'Bob’s birthday'}
+  const named = {type: 'message', roomId: group, threadId: null, unread: ignored, sender: {id: '@bob:localhost', name: 'bob'}, room: 'Bob’s birthday'}
   const text = await read(toGroup)
   assert.deepEqual({...JSON.parse(text), unread: ignored}, {...named, eventId: toGroup, event: {type: 'm.room.message', content: {msgtype: 'm.text', body: 'to all of you'}}})
   const sealed = {algorithm: 'm.megolm.v1.aes-sha2', session_id: 'session', ciphertext: 'AwgAEn'}
@@ -111,7 +111,13 @@ const pushFromHomeserver = async phone => {
   const encrypted = await until('the encrypted message', () => read(toRead))
   assert.deepEqual({...JSON.parse(encrypted), unread: ignored}, {...named, eventId: toRead, event: {type: 'm.room.encrypted', content: sealed}})
   step('with who, where and the message, encrypted if it is')
-  return {payload, roomId, group, text, encrypted}
+
+  const relation = {rel_type: 'm.thread', event_id: toGroup, is_falling_back: true, 'm.in_reply_to': {event_id: toGroup}}
+  const {event_id: toThread} = await matrix('PUT', `rooms/${encodeURIComponent(group)}/send/m.room.encrypted/4`, {...sealed, 'm.relates_to': relation}, bob)
+  const inThread = await until('the message in the thread', () => read(toThread))
+  assert.equal(JSON.parse(inThread).threadId, toGroup)
+  step('and in which thread, also if it’s encrypted')
+  return {payload, roomId, group, text, encrypted, inThread}
 }
 
 const run = async () => {
@@ -229,8 +235,10 @@ const run = async () => {
   assert.deepEqual(await nextShown('the message itself'), {title: 'Birthday', body: 'bob: to all of you'})
   await deliver(fromHomeserver.encrypted)
   assert.deepEqual(await nextShown('one it has no key for'), {title: 'Birthday', body: 'bob: to all of you\nNew message from bob'})
+  await deliver(fromHomeserver.inThread)
+  assert.deepEqual(await nextShown('the one in a thread'), {title: 'Thread in Birthday', body: 'New message from bob'})
   await page.goto(url)
-  step('a message is announced under the name the phone has for the room, with those before it')
+  step('a message is announced under the name the phone has for the room, with those before it, and each thread apart')
 
   await page.evaluate(async ([id, roomId]) => {
     const notes = await caches.open('achat-reminders-v1')

@@ -46,7 +46,8 @@ const notification = fc.record({
   devices: fc.oneof({weight: 8, arbitrary: fc.array(device, {maxLength: 4})}, fc.array(device, {minLength: 11, maxLength: 12}), anything),
   type: fc.oneof(fc.constantFrom('m.room.message', 'm.room.encrypted'), anything), sender: id, sender_display_name: fc.oneof(word, anything), room_name: fc.oneof(word, anything),
   content: fc.oneof(anything, fc.record({msgtype: anything, body: fc.oneof(fc.string({unit: 'binary', maxLength: 5000}), anything), ciphertext: anything, 'm.relates_to': anything})
-    .map(content => ({...content, url: secret, 'm.relates_to': {event_id: secret, 'm.in_reply_to': {event_id: secret}}}))),
+    .map(content => ({...content, url: secret, 'm.relates_to': {event_id: secret, 'm.in_reply_to': {event_id: secret}}}))
+    .chain(content => fc.option(id).map(thread => (thread === null ? content : {...content, 'm.relates_to': {...content['m.relates_to'], rel_type: 'm.thread', event_id: thread}})))),
 }, {requiredKeys: ['devices']})
 
 fuzz('the gateway answers any call, and passes on nothing it needn’t', 200, fc.asyncProperty(
@@ -67,8 +68,9 @@ fuzz('the gateway answers any call, and passes on nothing it needn’t', 200, fc
       expect(new URL(url).href).toMatch(SERVICES)
       const payload = await decrypt(body, phone)
       expect(payload).not.toContain(secret)
-      const {sender, room, event, ...sent} = JSON.parse(payload) as Record<string, unknown>
+      const {sender, room, event, threadId, ...sent} = JSON.parse(payload) as Record<string, unknown>
       expect(sent).toEqual({type: 'message', roomId: (given as {room_id: string}).room_id, eventId: (given as {event_id: string}).event_id, unread: expect.any(Number)})
+      if (threadId !== undefined && threadId !== null) expect(threadId).toMatch(/^\$/)
       for (const named of [sender, event]) expect([undefined, 'object']).toContain(named && typeof named)
       expect([undefined, 'string']).toContain(room && typeof room)
     }

@@ -2,6 +2,7 @@
 // What public/sw.js and public/sw/words.js make of message pushes. scripts/service-worker.test.mjs has the rest.
 import {readFileSync} from 'node:fs'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {clearReadNotifications} from '../src/features/messagePush.ts'
 
 const [GROUP, CHAT, SECRET] = ['!group:x', '!chat:x', '!secret:x']
 const ROOMS = {[GROUP]: {name: 'Dinner', encrypted: false}, [CHAT]: {name: 'Bob', person: '@bob:x', encrypted: true}, [SECRET]: {name: 'Plans', encrypted: true}}
@@ -9,7 +10,10 @@ const BOB = {id: '@bob:x', name: 'Bob'}
 const ANN = {id: '@ann:x', name: 'Ann'}
 
 beforeEach(() => void vi.useFakeTimers())
-afterEach(() => void vi.useRealTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 /** The real files, on a device that keeps the notifications it shows. */
 const device = ({show = 'message', rooms = ROOMS, windows = [], decryptMessage = async () => undefined, before = async () => {}} = {}) => {
@@ -24,9 +28,9 @@ const device = ({show = 'message', rooms = ROOMS, windows = [], decryptMessage =
       showNotification: async (title, {body, tag, data, silent}) => {
         await before(tag)
         history.push({title, body, silent})
-        shown.set(tag, {title, body, data, close: () => shown.delete(tag)})
+        shown.set(tag, {tag, title, body, data, close: () => shown.delete(tag)})
       },
-      getNotifications: async ({tag}) => [shown.get(tag)].filter(Boolean),
+      getNotifications: async ({tag} = {}) => (tag === undefined ? [...shown.values()] : [shown.get(tag)].filter(Boolean)),
     },
   }
   const load = path => new Function('self', 'caches', 'importScripts', readFileSync(`public${path}`, 'utf8'))(self, caches, (...paths) => paths.forEach(load))
@@ -35,15 +39,24 @@ const device = ({show = 'message', rooms = ROOMS, windows = [], decryptMessage =
   let sent = 0
   const push = async (over, wait = 0) => {
     let done
-    const event = {type: 'message', roomId: GROUP, eventId: `$${sent++}`, unread: 1, sender: BOB, ...over}
+    const event = {type: 'message', roomId: GROUP, threadId: null, eventId: `$${sent++}`, unread: 1, sender: BOB, ...over}
     listeners.push({data: {json: () => event}, waitUntil: promise => (done = promise)})
     done.catch(() => {}) // the test hears of it from what's returned
     await vi.advanceTimersByTimeAsync(wait)
     return done
   }
-  const now = roomId => shown.get(roomId) && [shown.get(roomId).title, shown.get(roomId).body]
+  /** What it shows about the room itself or one of its threads. */
+  const now = (roomId, threadId = null) => {
+    const found = [...shown.values()].find(({data}) => data.roomId === roomId && data.threadId === threadId)
+    return found && [found.title, found.body]
+  }
+  /** What the app does once it knows what is unread. */
+  const read = async rooms => {
+    vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => self.registration}})
+    await clearReadNotifications(rooms)
+  }
   const choose = what => { kept['/show'] = {show: what} }
-  return {push, shown, history, now, choose}
+  return {push, shown, history, now, choose, read}
 }
 const event = (content, type = 'm.room.message') => ({event: {type, content}})
 const text = body => event({msgtype: 'm.text', body})
@@ -216,7 +229,7 @@ it('shows several that come at once, in their order', async () => {
 })
 
 it.each([['fails', async () => { throw new Error('no') }], ['gets stuck', () => new Promise(() => {})]])('shows the next one when one %s', async (_, trouble) => {
-  const {push, now} = device({before: async room => room === CHAT && trouble()})
+  const {push, now} = device({before: async tag => tag.startsWith(CHAT) && trouble()})
   void push({roomId: CHAT, ...encrypted()}).catch(() => {})
   await push(text('Hi'), 2000)
   expect(now(GROUP)).toEqual(['Dinner', 'Bob: Hi'])
@@ -259,7 +272,68 @@ it('uses what the homeserver calls a room it doesn’t know yet', async () => {
   expect(now(CHAT)).toEqual(['Bob', 'New message'])
 })
 
-it.each([[{}], [{sender: null, event: null}], [{sender: 1, room: {}, event: {type: 'm.room.message', content: null}}], [event({msgtype: 'constructor', body: {}})], [event([], 'm.room.encrypted')]])('shows one whatever is in the push: %j', async over => {
+describe('threads', () => {
+  const [ONE, TWO] = ['$one', '$two']
+
+  it('have a notification each, beside the one for the room', async () => {
+    const {push, now} = device()
+    await push(text('Who cooks?'))
+    await push({threadId: ONE, ...text('I do')})
+    await push({threadId: TWO, sender: ANN, ...text('At 7')})
+    await push({threadId: ONE, sender: ANN, ...text('Thanks')})
+    expect(now(GROUP)).toEqual(['Dinner', 'Bob: Who cooks?'])
+    expect(now(GROUP, ONE)).toEqual(['Thread in Dinner', 'Bob: I do\nAnn: Thanks'])
+    expect(now(GROUP, TWO)).toEqual(['Thread in Dinner', 'Ann: At 7'])
+  })
+
+  it('are with someone in a direct chat, and in it if it has a name of its own', async () => {
+    const {push, now} = device({rooms: {...ROOMS, [SECRET]: {name: 'Ski trip', person: BOB.id, encrypted: true}}})
+    await push({roomId: CHAT, threadId: ONE, ...encrypted()})
+    expect(now(CHAT, ONE)).toEqual(['Thread with Bob', 'New message'])
+    await push({roomId: SECRET, threadId: ONE, ...encrypted()})
+    expect(now(SECRET, ONE)).toEqual(['Thread in Ski trip', 'New message from Bob'])
+    const unknown = device({rooms: {}})
+    await unknown.push({roomId: CHAT, threadId: ONE, ...encrypted()})
+    expect(unknown.now(CHAT, ONE)).toEqual(['Thread with Bob', 'New message'])
+  })
+
+  it('aren’t told apart where the person chose to see only that something came', async () => {
+    const {push, shown} = device({show: 'nothing'})
+    await push({threadId: undefined})
+    await push({threadId: undefined})
+    expect([...shown.values()].map(({title, body}) => [title, body])).toEqual([['achat', '2 new messages']])
+  })
+
+  it('lose their notification once they’re read, and the room’s goes with the room', async () => {
+    const {push, shown, read} = device()
+    const left = () => [...shown.values()].map(({data: {roomId, threadId}}) => (threadId === null ? roomId : threadId))
+    const all = async () => {
+      await push(text('Who cooks?'))
+      for (const threadId of [ONE, TWO]) await push({threadId, ...text('I do')})
+      await push({roomId: SECRET, ...encrypted()})
+    }
+    await all()
+    await read([{id: GROUP, unread: 1, unreadInRoom: 0, threads: [TWO]}, {id: SECRET, unread: 1, unreadInRoom: 1, threads: []}])
+    expect(left(), 'the room and one thread were read').toEqual([TWO, SECRET])
+    await all()
+    await read([{id: GROUP, unread: 1, unreadInRoom: 1, threads: []}])
+    expect(left(), 'the threads and the other room were read').toEqual([GROUP])
+    await read([{id: GROUP, unread: 0, unreadInRoom: 0, threads: []}])
+    expect(left()).toEqual([])
+  })
+
+  it('leave a notification that doesn’t say where it was until all of the room is read', async () => {
+    const {push, shown, read} = device({show: 'nothing'})
+    await push({threadId: undefined}) // the version before threads left the same
+    expect([...shown.keys()]).toEqual([GROUP])
+    await read([{id: GROUP, unread: 1, unreadInRoom: 0, threads: [ONE]}])
+    expect(shown.size).toBe(1)
+    await read([{id: GROUP, unread: 0, unreadInRoom: 0, threads: []}])
+    expect(shown.size).toBe(0)
+  })
+})
+
+it.each([[{}], [{threadId: {}}], [{threadId: 'room'}], [{threadId: ['$one']}], [{sender: null, event: null}], [{sender: 1, room: {}, event: {type: 'm.room.message', content: null}}], [event({msgtype: 'constructor', body: {}})], [event([], 'm.room.encrypted')]])('shows one whatever is in the push: %j', async over => {
   const {push, history} = device()
   await push(over)
   expect(history).toHaveLength(1)

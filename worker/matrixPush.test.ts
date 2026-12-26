@@ -45,7 +45,7 @@ describe('the Matrix push gateway', () => {
   }
   const base = {type: 'message', roomId: '!room:x', eventId: '$event', unread: 2}
   const from = {sender: '@bob:x', sender_display_name: 'Bob', room_name: 'Dinner'}
-  const [sender, room] = [{id: '@bob:x', name: 'Bob'}, 'Dinner']
+  const [sender, room, threadId] = [{id: '@bob:x', name: 'Bob'}, 'Dinner', null]
 
   it('passes on only the ids and the unread count when it’s told nothing more', async () => {
     expect(await passedOn({})).toEqual(base)
@@ -53,18 +53,26 @@ describe('the Matrix push gateway', () => {
 
   it('passes on who wrote, where, and what', async () => {
     const content = {msgtype: 'm.image', body: 'At the lake', filename: 'lake.jpg', url: 'mxc://x/y', info: {}, 'm.mentions': {}, 'm.relates_to': {'m.in_reply_to': {event_id: '$other'}}}
-    expect(await passedOn({...from, type: 'm.room.message', content})).toEqual({...base, sender, room,
+    expect(await passedOn({...from, type: 'm.room.message', content})).toEqual({...base, threadId, sender, room,
       event: {type: 'm.room.message', content: {msgtype: 'm.image', body: 'At the lake', filename: 'lake.jpg', 'm.relates_to': {'m.in_reply_to': {}}}}})
   })
 
   it('passes on an encrypted message as it is, for the device to read', async () => {
     const content = {algorithm: 'm.megolm.v1.aes-sha2', session_id: 'session', ciphertext: 'AwgAEn'}
-    expect(await passedOn({...from, type: 'm.room.encrypted', content: {...content, device_id: 'PHONE', sender_key: 'key'}})).toEqual({...base, sender, room, event: {type: 'm.room.encrypted', content}})
+    expect(await passedOn({...from, type: 'm.room.encrypted', content: {...content, device_id: 'PHONE', sender_key: 'key'}})).toEqual({...base, threadId, sender, room, event: {type: 'm.room.encrypted', content}})
   })
 
   it('still says who and where if the message doesn’t fit', async () => {
     expect((await passedOn({...from, type: 'm.room.message', content: {msgtype: 'm.text', body: 'é'.repeat(5000)}})).event!.content.body).toHaveLength(500)
-    expect(await passedOn({...from, type: 'm.room.encrypted', content: {ciphertext: 'x'.repeat(5000)}})).toEqual({...base, sender, room})
+    expect(await passedOn({...from, type: 'm.room.encrypted', content: {ciphertext: 'x'.repeat(5000)}})).toEqual({...base, threadId, sender, room})
+  })
+
+  it('says which thread a message is in, encrypted or not, and however long', async () => {
+    const inThread = {'m.relates_to': {rel_type: 'm.thread', event_id: '$first', is_falling_back: true, 'm.in_reply_to': {event_id: '$other'}}}
+    for (const [type, content] of [['m.room.message', {body: 'Hi'}], ['m.room.encrypted', {}], ['m.room.encrypted', {ciphertext: 'x'.repeat(5000)}]] as const)
+      expect(await passedOn({...from, type, content: {...content, ...inThread}})).toMatchObject({threadId: '$first'})
+    for (const relation of [{rel_type: 'm.replace', event_id: '$first'}, {rel_type: 'm.thread', event_id: 'room'}, {rel_type: 'm.thread', event_id: {}}, null])
+      expect(await passedOn({...from, type: 'm.room.message', content: {'m.relates_to': relation}}), JSON.stringify(relation)).toMatchObject({threadId: null})
   })
 
   it('takes the largest message there is, because a homeserver repeats a call that is refused, and nothing else gets through', async () => {

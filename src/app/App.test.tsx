@@ -7,13 +7,13 @@ import {createDevice} from '@/chat/drafts.testing'
 // Settings, and what Settings shows.
 
 const chat = vi.hoisted(() => ({
-  listeners: new Set<() => void>(), count: 0, settled: true, rooms: [] as {id: string; name: string; unread: number; personId?: string}[],
+  listeners: new Set<() => void>(), count: 0, settled: true, rooms: [] as {id: string; name: string; unread: number; unreadInRoom?: number; personId?: string}[], newThreads: ['$new'],
 }))
 vi.mock('@/chat/engineChat', () => ({
   createEngineChat: () => ({
     subscribe: (listener: () => void) => (chat.listeners.add(listener), () => chat.listeners.delete(listener)),
     version: () => chat.count, ready: () => chat.rooms.length > 0, rooms: () => chat.rooms, dispose: () => {},
-    threads: {settled: () => chat.settled},
+    threads: {settled: () => chat.settled, news: (roomId: string) => (roomId === '!a:x' ? chat.newThreads.map(threadId => ({threadId, at: 1})) : [])},
     drafts: createDevice().reopen(),
     reading: {sharing: () => ({reading: true, typing: true})},
     notifications: {
@@ -218,14 +218,15 @@ describe('without Settings open', () => {
 
   it('keeps what a notification needs to know about rooms for the service worker, and takes down notifications for what was read', async () => {
     const closed: string[] = []
-    shown = ['!a:x', '!b:x'].map(tag => ({tag, close: () => closed.push(tag)}))
+    shown = ['!a:x', '!a:x room', '!a:x $new', '!a:x $old', '!b:x'].map(tag => ({tag, close: () => closed.push(tag)}))
     wantNotifications()
     await open()
     await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Dinner"},"!b:x":{"name":"Work","person":"@w:x"}}'))
-    expect(closed).toEqual(['!b:x'])
+    expect(closed).toEqual(['!a:x room', '!a:x $old', '!b:x'])
+    chat.newThreads = []
     await changeRooms([{id: '!a:x', name: 'Supper', unread: 0}])
     await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Supper"}}'))
-    expect(closed).toContain('!a:x')
+    expect(closed).toEqual(expect.arrayContaining(['!a:x', '!a:x $new']))
   })
 
   it('leaves names and notifications alone until the rooms have loaded', async () => {

@@ -351,3 +351,27 @@ export const pressLong = async (page, element) => {
   return page.getByRole('dialog')
 }
 export const menuOf = (page, text) => pressLong(page, page.locator('.message', {hasText: text}).locator('.bubble'))
+
+/** For a scenario's `prepare`. Chromium alone, because the others offer no push here. No real push service is reachable from
+ *  a test. */
+export const pretendPush = async (context, {browserName}) => {
+  if (browserName !== 'chromium') return
+  await context.addInitScript(() => {
+    Object.defineProperty(Notification, 'permission', {get: () => 'granted'})
+    Notification.requestPermission = async () => 'granted'
+    const current = () => {
+      const key = localStorage.getItem('test.push-key')
+      return key && {
+        toJSON: () => ({endpoint: 'https://push.example/device', keys: {p256dh: key, auth: 'auth-secret'}}),
+        unsubscribe: async () => localStorage.removeItem('test.push-key'),
+      }
+    }
+    PushManager.prototype.getSubscription = async () => current()
+    PushManager.prototype.subscribe = async () => {
+      const count = Number(localStorage.getItem('test.push-count')) + 1
+      localStorage.setItem('test.push-count', count)
+      localStorage.setItem('test.push-key', `key-${count}`)
+      return current()
+    }
+  })
+}
