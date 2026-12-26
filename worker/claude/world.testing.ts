@@ -25,6 +25,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   const {db, rows} = createTestDatabase()
   const events = new Map<string, {sender: string; type: string; content: Content; origin_server_ts: number; unsigned?: object}>()
   const byTxn = new Map<string, {id: string; at: number}>()
+  /** The main branch before `pull` was merged, and what that changed. */
+  let before = null as null | {main: string; files: File[]}
   const world = {
     joinedAt: 0,
     invited: new Map<string, string>(),
@@ -167,6 +169,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   }
   const github = (method: string, path: string, init: RequestInit) => {
     const {pull} = world
+    /** What merging `pull` into that commit of the main branch would change. */
+    const changesTo = (main?: string) => (main === world.main ? world.files : main === before?.main ? before?.files : undefined)
     if (world.githubError) return json({}, world.githubError)
     if (/^issues\/\d+\/events\?/.test(path)) return json([...Array.from({length: world.otherEvents}, () => ({event: 'labeled', created_at: '2026-12-25T00:00:00Z'})), ...world.retargetedAt ? [{event: world.retargetedBy, created_at: world.retargetedAt}] : []].slice(0, 100))
     if (path.startsWith('pulls?')) return json([...world.strangers, ...world.others, ...pull ? [{...pull, mergeable: undefined}] : []])
@@ -202,12 +206,14 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
         return json({}, 502)
       }
       if (world.hasConflict || pull!.mergeable === false) return json({message: 'Merge conflict'}, 409)
-      return world.files.length ? json({sha: 'preview', parents: [{sha: world.previews.get(`refs/heads/${base}`)}, {sha: head}]}, 201) : new Response(null, {status: 204})
+      return changesTo(world.previews.get(`refs/heads/${base}`))?.length ? json({sha: 'preview', parents: [{sha: world.previews.get(`refs/heads/${base}`)}, {sha: head}]}, 201) : new Response(null, {status: 204})
     }
     if (path === `compare/${world.main}...${world.main}`) return json({files: []})
     if (path === `compare/${pull?.head.sha}...${world.main}`) return json({status: world.files.length ? 'diverged' : 'ahead'})
     if (path === 'git/matching-refs/heads/claude-preview/') return json([...world.previews.keys()].map(ref => ({ref})))
-    if (path === `compare/${world.main}...preview` || path === `compare/${world.main}...${pull?.head.sha}`) return json({merge_base_commit: {sha: world.hasNewestMain ? world.main : 'older'}, files: (path.endsWith('...preview') ? world.files : world.onPage ?? world.files).map(file => ({status: 'modified', patch: `@@ -1 +1 @@\n+${file.filename}`, sha: 'blob', ...file}))})
+    const [, base] = new RegExp(`^compare/(.+)[.]{3}(preview|${pull?.head.sha})$`).exec(path) ?? []
+    const files = changesTo(base)
+    if (files) return json({merge_base_commit: {sha: world.hasNewestMain ? base : 'older'}, files: (path.endsWith('...preview') ? files : world.onPage ?? files).map(file => ({status: 'modified', patch: `@@ -1 +1 @@\n+${file.filename}`, sha: 'blob', ...file}))})
     if (path.startsWith('contents/?')) return json(Object.entries(world.screenshots).map(([name, file]) => ({name, type: 'file', size: file.length})))
     if (path.startsWith('contents/')) return new Response(world.screenshots[path.slice('contents/'.length).split('?')[0]])
     const [, number, action] = /^pulls\/(\d+)(\/merge)?$/.exec(path) ?? []
@@ -222,6 +228,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       if (pull!.merged_at) return json({message: 'Pull Request is not mergeable'}, 405)
       world.merges.push({sha, number})
       Object.assign(pull!, MERGED)
+      before = {main: world.main, files: world.files}
+      Object.assign(world, {main: `${world.main}-merged`, files: []})
       return json({merged: true})
     }
     if (number) {

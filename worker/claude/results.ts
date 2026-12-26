@@ -277,6 +277,8 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   const isAbandoned = pull.draft && !(run && isListening(run, desk.now))
   const soFar = isAbandoned || (!run && !pull.isOurs) ? null : outcomeOf(pull, checks)
   const merged = (soFar === 'passed' && pull.isOurs) || (run && onlyWaitsForChecks(pull, checks)) ? await github.changes(pull) : null
+  // It changes nothing, so maybe another look has just merged it, and then it's not as it was above.
+  if (merged && merged !== 'conflict' && !merged.count && (await github.pull(number))?.state !== 'open') return lookAt(desk, number, {isLastTry})
   const [state, changes] = merged === 'conflict' ? ['conflict' as const, null] : [soFar, merged]
   const words = await sha256(wordsOf(pull))
   const canBeMerged = state === 'passed' && changes && JSON.stringify(foundOf(pull, changes, words, found.proposal.seen_at!)) || null
@@ -284,6 +286,7 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   const now: Approved = {pull: number, sha: pull.sha, changes: changes?.fingerprint ?? '', words}
   if (run) {
     const proposal = found.proposal = (await proposals.byNumber(number))! // a ✅ or another look may have come meanwhile
+    if (proposal.state === 'merged') return
     const approvals = proposal.offer_id ? (await proposals.approvals(number)).filter(({about}) => about === keyOf(now)) : []
     const why = proposal.offer_id && (whyOver(proposal, pull, state, changes, now)
       ?? ((await desk.matrix.event(proposal.offer_id))?.original[RESULT] ? null : 'my message was deleted'))
