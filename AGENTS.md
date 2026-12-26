@@ -9,8 +9,9 @@ working here:
 
 inner loop:
 - `pnpm engine:fetch` if `src/engine/generated/` is missing or old. Changing the engine itself: `engine/README.md`.
-- one test file: `pnpm vitest run <path>`. Full gate before each commit: `pnpm check`, under a minute. Read its last line (`check: PASS` or `check: FAIL (…)`); a pipe hides the exit code.
-- browser test alone: `pnpm build && node scripts/browser-test.mjs [chromium|webkit] [--shots <dir>]`. It starts its own Matrix server and serves `dist/` with the production headers. Look at the screenshots after changing the interface.
+- after each edit and before each commit: `pnpm quick`, a few seconds. Types, lint, and the unit tests of what the branch changes. Name browser scenarios to run those too: `pnpm quick reading core`. One test file: `pnpm vitest run <path>`.
+- the full gate, once before a pull request is ready: `pnpm check`, about a minute, longer when others are testing here too. GitHub does the same in about two and a half. Read the last line of either (`check: PASS` or `check: FAIL (…)`); a pipe hides the exit code.
+- browser test alone: `pnpm build && node scripts/browser-test.mjs [chromium|webkit] [--only <scenario>] [--shots <dir>]`. It starts its own Matrix server and serves `dist/` with the production headers. Look at the screenshots after changing the interface.
 - push alone: `pnpm build && pnpm test:push`. It runs the Worker and its database locally, with a fake push service and the real service worker.
 - `@Claude` in the group chat alone: `pnpm build && pnpm test:claude`. A real Synapse and the real Worker, with stand-ins for GitHub and Anthropic.
 - `pnpm dev` takes port 5273, or `PORT`, and fails if it's taken. Don't use a server you didn't start.
@@ -34,7 +35,7 @@ testing:
 - after adding a guard, remove it and see a named test fail. A negative test never seen to fail is not evidence. `pnpm mutate <file> <text> <instead> <test file>` does it and puts the file back.
 - logic with many orders or reading what others wrote gets a random test (`*.fuzz.test.ts`, `docs/fuzzing.md`). `pnpm fuzz [files]` tries new cases. Never loosen a failing rule before knowing whether it or the code is wrong.
 - `pnpm test:coverage` shows what no test runs. It's a place to look, not a number to raise. The browser tests aren't in it.
-- wait on outcomes, never on time.
+- wait on outcomes, never on time. A test that fails at random has a cause: find it, don't run it again.
 
 git:
 - work in a worktree and open a ready-for-review pull request. Only the lead commits in the main checkout.
