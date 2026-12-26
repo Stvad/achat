@@ -8,7 +8,7 @@ import type {Desk} from './desk'
 import {connectGitHub, isDeploy, isSigned, pullsIn} from './github'
 import {connectMatrix, fields, type MatrixEvent} from './matrix'
 import {parseApproval, parseRequest} from './request'
-import {approve, catchUp, lookAt, seeIfLive} from './results'
+import {approve, catchUp, lookAt, seeIfLive, worthALook} from './results'
 import {connectProposals} from './proposals'
 import {connectRuns} from './runs'
 import {APP_ID, parseSettings} from './settings'
@@ -135,13 +135,14 @@ export const sessionCalled = async (env: ClaudeEnv, request: Request): Promise<{
 export const checkUp = async (env: ClaudeEnv): Promise<void> => {
   const desk = openDesk(env)
   if (!desk) return
-  const open = await desk.runs.open(desk.now)
   // One that can't be answered must not keep the others waiting, nor its own result.
   const attempt = <T>(work: Promise<T>) => work.catch(error => void console.error('Claude couldn’t check on a request', error))
   await attempt(reportLost(desk))
-  await Promise.all(open.map(async run => {
+  const pulls = await attempt(worthALook(desk))
+  for (const number of pulls ?? []) await attempt(lookAt(desk, number))
+  await Promise.all((await desk.runs.open(desk.now)).map(async run => {
     const current = await attempt(answer(desk, run)) ?? run
-    await attempt(catchUp(desk, current))
+    await attempt(catchUp(desk, current, pulls !== undefined))
   }))
   for (const proposal of await desk.proposals.onTheirWay(desk.now)) await attempt(seeIfLive(desk, proposal))
 }

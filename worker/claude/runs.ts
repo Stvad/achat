@@ -66,8 +66,8 @@ export const connectRuns = (db: Database) => {
 
     /** Whether another request with somebody else's words is being worked on, or something happened with it today:
      *  its session can write to every branch as long as it's there. */
-    othersWordsAbout: async ({id}: Run, now: number) => await first(
-      "SELECT 1 AS found FROM claude_runs WHERE look_because = ? AND id != ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", OTHERS_WORDS, id, now - DAY) !== null,
+    othersWordsAbout: async (id: string | null, now: number) => await first(
+      "SELECT 1 AS found FROM claude_runs WHERE look_because = ? AND id IS NOT ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", OTHERS_WORDS, id, now - DAY) !== null,
 
     /** Null if that message already has a run, or its author has no requests left today. One statement,
      *  so two pushes for one message can't both get a run, nor two messages the last place. */

@@ -5,10 +5,15 @@ const DAY = 24 * 60 * 60 * 1000
 
 export interface Proposal {
   number: number
-  /** The request it came from. */
+  /** The request it came from. Null if it didn't start in the chat. */
   run_id: string | null
   state: 'open' | 'merged' | 'closed'
   created_at: number
+  looked_at: number | null
+  /** For one without a request: the latest message about it in the room. */
+  message_id: string | null
+  /** 1 if that message still counts, and waits for somebody to act. */
+  asks_for_look: number
   /** Why it waits for a ✅ whatever it changes. Finishes the sentence "because …". */
   look_because: string | null
   announced_at: number | null
@@ -24,6 +29,8 @@ export const connectProposals = (db: Database) => {
   const byNumber = (number: number) => db.prepare('SELECT * FROM claude_proposals WHERE number = ?').bind(number).first<Proposal>()
   return {
     byNumber,
+    /** The one without a request that a message in the room is about. */
+    byMessage: (id: string) => db.prepare('SELECT * FROM claude_proposals WHERE message_id = ?').bind(id).first<Proposal>(),
     /** Or the one that's there already. */
     begin: async ({number, run_id: run, look_because: because}: Pick<Proposal, 'number' | 'run_id' | 'look_because'>, now: number): Promise<Proposal> => {
       await db.prepare("INSERT INTO claude_proposals (number, run_id, state, created_at, look_because) VALUES (?, ?, 'open', ?, ?) ON CONFLICT (number) DO NOTHING")

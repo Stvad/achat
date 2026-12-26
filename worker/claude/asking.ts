@@ -50,14 +50,17 @@ export const answer = async (desk: Desk, run: Run, note = ''): Promise<Run> => {
 }
 
 /** What the asker answers or continues, as people see it. A text is null if that may differ between apps. */
-const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: string, ids: string[]) => {
+const read = async ({matrix, runs, proposals, settings}: Desk, event: MatrixEvent, thread: string, ids: string[]) => {
   const messages = (await Promise.all(ids.map(id => matrix.event(id)))).filter(other => other !== null)
   const texts = messages.map(({type, content}) => (type === 'm.room.message' ? seenText(content) : '')).filter(text => text !== null)
-  // Claude's own messages quote pull requests, so what came into the thread they're in counts as well.
-  const quoted = await Promise.all(messages.filter(({sender}) => sender === settings.claude).map(message => runs.inThread(threadOf(message))))
+  // Claude's own messages quote pull requests, so what came into the thread they're in counts as well. And
+  // about one that nobody asked for here, there's no telling whose words are in it.
+  const own = messages.filter(({sender}) => sender === settings.claude)
+  const quoted = await Promise.all(own.map(message => runs.inThread(threadOf(message))))
+  const isElsewhere = (await Promise.all(own.map(({id}) => proposals.byMessage(id)))).some(Boolean)
   return {
     texts, isClear: texts.length === messages.length,
-    bringsOthersWords: messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
+    bringsOthersWords: isElsewhere || messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
       || [...await runs.inThread(thread), ...quoted.flat()].some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS),
     missing: [
       ...([event, ...messages].some(({content}) => content.msgtype === 'm.image') ? ['I can’t pass on pictures yet, so whoever builds this only sees your words.'] : []),
