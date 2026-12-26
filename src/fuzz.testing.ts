@@ -46,6 +46,7 @@ export const mostly = fc.integer({min: 0, max: 5}).map(n => n > 0)
 export const createAnswers = () => {
   const open: ((ok: boolean) => void)[] = []
   return {
+    isOpen: () => open.length > 0,
     later: <T>(value: () => T) => new Promise<T>((resolve, reject) => open.push(ok => (ok ? resolve(value()) : reject(new Error('it failed'))))),
     answer: (pick: number, ok: boolean) => open.splice(pick % (open.length || 1), 1).forEach(act => act(ok)),
     /** All of it, and what is asked because of that. */
@@ -54,6 +55,18 @@ export const createAnswers = () => {
         open.shift()!(true)
         await settle()
       }
+    },
+    /** Goes on until `work` is done. If that never happens, the case fails and is shown, where waiting for it would
+     *  end only with the round, and say nothing. */
+    answerUntil: async <T>(work: Promise<T>, settle: () => Promise<unknown>): Promise<T> => {
+      let isDone = false
+      work.then(() => { isDone = true }, () => { isDone = true })
+      for (let i = 0; !isDone; i++) {
+        if (i > 20_000) throw new Error(`It never ends, with ${open.length} requests to answer`)
+        open.shift()?.(true)
+        await settle()
+      }
+      return work
     },
   }
 }

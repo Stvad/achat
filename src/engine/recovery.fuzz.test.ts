@@ -28,9 +28,8 @@ const together = async (account: Account, acts: readonly Act[], unlocked: number
     network.answer(pick, ok)
     await settle()
   }
-  await network.answerAll(settle)
+  const made = await network.answerUntil(keys, settle)
   online = true
-  const made = await keys
   return {before, results: devices.map(({me}, i) => ({me, key: made[i]}))}
 }
 
@@ -87,15 +86,16 @@ const turnOnTogether = async (count: number, picks: readonly number[], waits: re
     network.answer(pick, true)
     await settle()
   }
-  await network.answerAll(settle)
-  while (vi.getTimerCount()) {
-    vi.advanceTimersToNextTimer()
+  // The waits come last, once nobody else asks for anything.
+  let quiet = 0
+  const result = await network.answerUntil(told, async () => {
+    quiet = network.isOpen() ? 0 : quiet + 1
+    if (quiet > 5 && vi.getTimerCount()) vi.advanceTimersToNextTimer()
     await settle()
-    await network.answerAll(settle)
-  }
+  })
   vi.useRealTimers()
   vi.restoreAllMocks()
-  return {account, key, told: await told}
+  return {account, key, told: result}
 }
 
 const manyAnswers = fc.array(fc.nat(20), {maxLength: 90, size: 'max'})
@@ -129,8 +129,7 @@ fuzz('a key doesn’t count as unsaved when nothing changed, and does when it ma
       network.answer(pick, ok)
       await settle()
     }
-    await network.answerAll(settle)
-    const outcome = await works
+    const outcome = await network.answerUntil(works, settle)
     if (outcome) expect([account.opens(key), isKeyUnsaved('@me:x')]).toEqual([true, false])
     else if (outcome === null) expect(!opened || account.opens(key) || isKeyUnsaved('@me:x')).toBe(true)
     else if (opened) expect([account.opens(key), isKeyUnsaved('@me:x')]).toEqual([true, wasUnsaved])
