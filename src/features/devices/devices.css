@@ -1,0 +1,5 @@
+.devices { display: grid; width: 100%; gap: .9rem; }
+.device { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.device-about { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.device .chip { flex: none; }
+.device-sign-out { display: grid; gap: .6rem; margin-top: .5rem; }

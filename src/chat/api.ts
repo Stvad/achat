@@ -246,6 +246,29 @@ export interface Space {
   roomIds: ReadonlySet<string>
 }
 
+export interface Device {
+  id: string
+  name: string | null
+  /** Null if the server doesn't say. */
+  lastSeen: number | null
+  /** The one achat is running on. */
+  current: boolean
+  /** Null as long as this device isn't verified itself, because then it can't tell. */
+  verified: boolean | null
+  /** Where the server signs it out. Null if there's no such page, for this device, and unless this one `hasKeys`. */
+  signOutPage: string | null
+}
+
+export interface DeviceList {
+  /** This one first, then the last used. */
+  devices: Device[]
+  /** Whether this device can read all that's in the key backup. If not, another may hold the only copy of
+   *  the account's keys. Null while the engine is still finding out. */
+  hasKeys: boolean | null
+  /** The server's own page for the account's devices. */
+  page: string | null
+}
+
 export interface ChatApi {
   /** Calls back after anything visible changed, at most once per frame or so. */
   subscribe(listener: () => void): () => void
@@ -403,6 +426,12 @@ export interface ChatApi {
     profile(personId: string): Promise<Person>
     invite(roomId: string, personId: string): Promise<void>
     remove(roomId: string, personId: string): Promise<void>
+  }
+  /** Where your account is signed in (src/chat/devices.ts). */
+  devices: {
+    list(): Promise<DeviceList>
+    /** Calls back when what this device may say or do about them changes, and when it's connected again. Returns how to stop. */
+    watch(changed: () => void): () => void
   }
   /** Starting, joining and leaving conversations (src/chat/joining.ts). Those that open one give its room id. */
   joining: {
