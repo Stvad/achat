@@ -81,8 +81,8 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   step('⌘K finds a conversation or a message, and without a word leads back to the one before')
 
   await bob.sendTextMessage(canoe, 'are you there?')
-  await page.locator('.rooms li.unread', {hasText: 'Canoe'}).waitFor()
-  await keyboard.press('Alt+Shift+ArrowUp') // it's above by now
+  await page.locator('.rooms li.unread:first-child', {hasText: 'Canoe'}).waitFor() // it can be unread before it moves up
+  await keyboard.press('Alt+Shift+ArrowUp')
   await isIn('Canoe')
   step('⌥⇧ with an arrow goes to what’s unread')
 
