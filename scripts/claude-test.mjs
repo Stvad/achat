@@ -9,9 +9,10 @@ import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {keepRules} from '../shared/pushrules.ts'
 import {createVapidKey} from '../worker/webpush.ts'
 import {fetchRoom, report, savePictures} from './chat-read.mjs'
-import {client, connect, renewRules, signIn} from './claude-setup.mjs'
+import {client, connect, signIn} from './claude-setup.mjs'
 import {installApp, registerApp} from './github-app.mjs'
 import {freePort, startHomeserver} from './homeserver.mjs'
 import {chromium} from 'playwright'
@@ -274,13 +275,15 @@ const run = async () => {
   step('the transcript of a voice message starts a session, which answers in the thread of that message')
 
   await matrix(token, 'DELETE', 'pushrules/global/override/dev.achat.transcript') // as with a setup from before there was that rule
-  await renewRules(homeserver.url, 'claude', PASSWORD)
+  await webhook('workflow_run', {action: 'completed', workflow_run: {path: '.github/workflows/deploy.yml', pull_requests: []}})
+  await until('the Worker to put it back', () => matrix(token, 'GET', 'pushrules/global/override/dev.achat.transcript').catch(() => null))
+  await keepRules((method, path, body) => (method === 'GET' ? matrix(token, method, path) : assert.fail(`${path} isn’t as the Worker wants it: ${JSON.stringify(body)}`)), room)
   rmSync(join(state, 'key'))
   await inSession([], {hook_event_name: 'UserPromptSubmit', prompt: JSON.stringify(fires[4].brief, null, 2)})
   await transcribe(await speak({'m.relates_to': {...inThread['m.relates_to'], event_id: spoken}}), 'Light blue, please.')
   await until('the session to hear of it', async () => (await inSession([], {hook_event_name: 'PostToolUse'})).includes('(transcript) Light blue, please.'))
   assert.equal(fires.length, 5)
-  step('one in the thread reaches the session without the name, once the rules are up to date')
+  step('one in the thread reaches the session without the name, with a push rule that the Worker made by itself')
 
   const deleted = await write(friend, 'never mind')
   await matrix(friend, 'PUT', `${inRoom}/redact/${encodeURIComponent(deleted)}/${count++}`, {})
