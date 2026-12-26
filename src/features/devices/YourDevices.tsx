@@ -18,7 +18,8 @@ const useDevices = (): DeviceList | 'failed' | null => {
       const mine = ++latest
       devices.list().then(found => mine === latest && setList(found), error => {
         console.warn('Your devices', error)
-        if (mine === latest) setList(known => known ?? 'failed')
+        // Not the last list: what it offers may no longer be safe.
+        if (mine === latest) setList('failed')
       })
     }
     const lookAgain = () => document.visibilityState === 'visible' && load()
@@ -62,14 +63,14 @@ const Row = ({device: {name, lastSeen, current, verified, signOutPage}}: {device
   )
 }
 
-/** Why no other device can be signed out from here, if that's so. */
+/** Why no other device can be signed out from here, if that's so, and what to do about a lost one. */
 const WhyNot = ({hasKeys, page}: DeviceList) => {
-  if (!page) return <p className="quiet">Your server has no page for signing out other devices. Sign out on the device itself. If you’ve lost it, ask whoever runs your server.</p>
-  if (hasKeys !== false) return null
+  if (hasKeys && page) return null
   return (
     <>
-      <p className="quiet">You can’t sign out other devices from here yet, because one of them may hold the only copy of your keys. First <a href={recoveryHref}>get recovery working on this one</a>.</p>
-      <p className="quiet">Is a phone lost or stolen? You can sign it out at once on <PageLink href={page} />. Messages that only that phone can read will be lost.</p>
+      {hasKeys === false && <p className="quiet">You can’t sign out other devices from here yet, because one of them may hold the only copy of some keys. First <a href={recoveryHref}>get recovery working on this one</a>.</p>}
+      {hasKeys && <p className="quiet">Your server has no page for signing out other devices. Sign out on the device itself.</p>}
+      <p className="quiet">Is a phone lost or stolen? {page ? <>You can sign it out at once on <PageLink href={page} /></> : 'Another app, such as Element, can sign it out at once with your password'}. Messages that only that phone can read will be lost.</p>
     </>
   )
 }
@@ -78,7 +79,7 @@ export const YourDevices = () => {
   const list = useDevices()
   const [all, setAll] = useState(false)
   if (!list) return null
-  if (list === 'failed') return <SettingsSection title="Your devices"><p className="quiet">Your devices can’t be shown right now. This needs a connection.</p></SettingsSection>
+  if (list === 'failed') return <SettingsSection title="Your devices"><p className="quiet">Your devices can’t be shown right now. They need a connection.</p></SettingsSection>
   const {devices} = list
   return (
     <SettingsSection title="Your devices">

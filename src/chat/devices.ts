@@ -20,7 +20,7 @@ export const createDevices = ({engine}: ChatCore): ChatApi['devices'] => ({
     const {encryption, session} = engine.rpc
     const [{devices}, metadata, status] = await Promise.all([encryption.devices(), session.oauthMetadata(), encryption.status()])
     const state = toEncryptionStatus(status)
-    const hasKeys = state && state === 'ready'
+    const hasKeys = state === null ? null : state === 'ready'
     const verifiedHere = devices.some(device => device.is_own && device.is_verified)
     return {
       hasKeys,
@@ -32,5 +32,5 @@ export const createDevices = ({engine}: ChatCore): ChatApi['devices'] => ({
       })),
     }
   },
-  watch: changed => engine.onEvent(event => event.type === 'encryption_status' && changed()),
+  watch: changed => engine.onEvent(event => (event.type === 'encryption_status' || (event.type === 'sync_status' && event.state === 'live')) && changed()),
 })

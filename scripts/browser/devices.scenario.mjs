@@ -32,14 +32,16 @@ export const run = async ({page, context, app, gate, homeserver, me, alice, sign
   const row = name => devices.getByRole('listitem').filter({hasText: name})
   await row('This device').getByText('Not verified').waitFor()
   assert.equal(await row('Old phone').getByText('Not verified').count(), 0, 'a device that isn’t verified can’t tell about others')
-  await devices.getByText('Your server has no page').waitFor()
+  await devices.getByText('may hold the only copy of some keys').waitFor()
+  await devices.getByText('Another app, such as Element').waitFor()
   assert.equal(await devices.getByRole('button', {name: /^Sign out/}).count(), 0)
-  step('it shows where the account is signed in, and says so when the server has no page for more')
+  step('it shows where the account is signed in, and leads to recovery and to another app when the server has no page')
 
   hasPage = true
   await back(page)
   devices = await open()
-  await devices.getByText('may hold the only copy of your keys').waitFor()
+  await devices.getByText('may hold the only copy of some keys').waitFor()
+  await devices.getByText('Is a phone lost or stolen?').waitFor()
   assert.equal(await devices.getByRole('button', {name: /^Sign out/}).count(), 0)
   assert.equal(await devices.getByRole('link', {name: 'account.test'}).getAttribute('href'), `${PAGE}?action=org.matrix.devices_list`)
   await shot('locked')
@@ -52,6 +54,7 @@ export const run = async ({page, context, app, gate, homeserver, me, alice, sign
   devices = await open()
   await row('Old phone').getByText('Not verified').waitFor()
   assert.equal(await row('This device').getByText('Not verified').count(), 0)
+  await devices.getByRole('button', {name: 'Sign out Old phone'}).waitFor()
   assert.equal(await row('This device').getByRole('button').count(), 0)
   await shot('unlocked')
   await row('Old phone').getByRole('button', {name: 'Sign out'}).click()
@@ -77,6 +80,6 @@ export const run = async ({page, context, app, gate, homeserver, me, alice, sign
   assert.equal(await devices.getByRole('listitem').count(), 2, 'the others are still there')
   step('signing one out happens on the server’s page, and coming back shows it')
 
-  assert.deepEqual(asked.filter(request => /^DELETE|delete_devices/.test(request)), [], 'achat itself must sign nobody out')
+  assert.deepEqual(asked.filter(request => /^DELETE|delete_devices|\/logout/.test(request)), [], 'achat itself must sign nobody out')
   await until('it to still work', async () => (await alice.whoami()).device_id === alice.getDeviceId())
 }

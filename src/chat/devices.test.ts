@@ -1,4 +1,4 @@
-import {expect, it} from 'vitest'
+import {expect, it, vi} from 'vitest'
 import type {ChatCore} from './core'
 import {createDevices} from './devices'
 import {fakeEngine} from './engine.testing'
@@ -43,12 +43,26 @@ it('signs nobody out from a device without the account’s keys, because another
 })
 
 it('doesn’t call others unverified before it can tell', async () => {
-  const {devices} = await list({status: NEW_HERE, devices: [{...HERE, is_verified: false}, {...PHONE, is_verified: false}]})
-  expect(devices.map(({verified}) => verified)).toEqual([false, null])
+  const {devices} = await list({status: NEW_HERE, devices: [{...HERE, is_verified: false}, {...PHONE, is_verified: false}, PHONE]})
+  expect(devices.map(({verified}) => verified)).toEqual([false, null, null])
   expect((await list({devices: [HERE, {...PHONE, is_verified: false}]})).devices[1].verified).toBe(false)
 })
 
 it('doesn’t claim to know what the engine is still finding out', async () => {
   const {hasKeys, devices: [, phone]} = await list({status: {...UNLOCKED, recovery: 'unknown'}})
   expect([hasKeys, phone.signOutPage]).toEqual([null, null])
+})
+
+it('says when to look again', () => {
+  const {engine, emit} = fakeEngine({})
+  const changed = vi.fn()
+  const stop = createDevices({engine} as ChatCore).watch(changed)
+  emit({type: 'sync_status', state: 'offline'})
+  expect(changed).not.toHaveBeenCalled()
+  emit({type: 'sync_status', state: 'live'})
+  emit({type: 'encryption_status'})
+  expect(changed).toHaveBeenCalledTimes(2)
+  stop()
+  emit({type: 'encryption_status'})
+  expect(changed).toHaveBeenCalledTimes(2)
 })

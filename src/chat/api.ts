@@ -430,7 +430,7 @@ export interface ChatApi {
   /** Where your account is signed in (src/chat/devices.ts). */
   devices: {
     list(): Promise<DeviceList>
-    /** Calls back when what this device may say or do about them changes. Returns how to stop. */
+    /** Calls back when what this device may say or do about them changes, and when it's connected again. Returns how to stop. */
     watch(changed: () => void): () => void
   }
   /** Starting, joining and leaving conversations (src/chat/joining.ts). Those that open one give its room id. */
