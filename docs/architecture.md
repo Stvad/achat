@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `Conversation`, `extensionPoints`, `gestures`, `route`, `Picture`, `Sheet` and `ActionSheet` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `extensionPoints`, `gestures`, `route`, `Picture`, `Sheet` and `ActionSheet` in `src/app` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -56,7 +56,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `roomStatusFacet` | A line above the text box, such as who is typing |
 | `roomActionsFacet` | A control in the room's header |
 | `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing |
-| `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`), or that it has a text box of its own (`hasTextBox`) |
+| `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`) |
 | `screensFacet` | The same over the room list, such as starting a chat |
 | `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space |
 | `roomMenuFacet` | An entry in the menu a room opens on a long press or right-click |
@@ -69,7 +69,7 @@ An action can put the text box in a mode (`ComposerMode`), such as editing: it b
 
 ## Reading a conversation
 
-`chat.messages` returns one list, from wherever loading has got to up to the newest message. `useJump` goes to any message, given the server's id, from anywhere in the app: `history.loadBackTo` loads older pages until it's there. The engine can also show only the messages around one, but leaves out those in threads, so achat doesn't use that. Going back thousands of messages takes a while, and it gives up after 5,000.
+`chat.messages` returns one list, from wherever loading has got to up to the newest message. `useJump` goes to any message, given the server's id, from anywhere in the app (inside a thread, to one in it): `history.loadBackTo` loads older pages until it's there. The engine can also show only the messages around one, but leaves out those in threads, so achat doesn't use that. Going back thousands of messages takes a while, and it gives up after 5,000.
 
 A room opens at the first message after your own read receipt. Nothing counts as read unless the view got where it should: after giving up on a slow server, or on finding your place again after a long time offline, only once you do something there.
 
@@ -77,11 +77,11 @@ The engine reads each room's whole history in the background, for its search ind
 
 ### Threads
 
-The room shows messages in threads among all the others, marked, so nobody misses one. A thread also opens by itself, in a panel (`src/features/threads`).
+The room shows messages in threads among all the others, marked, so nobody misses one. A thread also opens by itself, over the room and under any panel, with an address of its own (`threadHref`). The ways in are a feature (`src/features/threads`).
 
-There the app gets a chat object that is limited to the thread (`chat.threads.in`, `src/chat/threads.ts`): for that room, `messages`, `history` and `reading` are about the thread, and what's sent goes into it. The timeline, the text box and whatever features put beside it are the same ones as in the room, and know nothing about threads. A new way to send something has to be added to that object, or it would go to the room. `useChat` gives the limited object inside a thread, and `useWholeChat` the usual one, for what exists once for each sign-in, such as the voice player.
+Inside a thread, `useChat` gives a chat object that is limited to it (`chat.threads.in`, `src/chat/threads.ts`): for that room, `messages`, `history` and `reading` are about the thread, and what's sent goes into it. So the timeline, the text box, panels and whatever features put beside them are the ones from the room. A new way to send something has to be added to that object, or it would go to the room. `useWholeChat` always gives the usual one, for what exists once for each sign-in, such as the voice player.
 
-The server keeps how far you've read apart for each thread. The room's own count goes down only once you've been in the room.
+The room's text box is away while a thread is open, because two would both take what's pasted. The server keeps how far you've read apart for each thread; one you never opened begins where you are in the room. The room's own count goes down only once you've been in the room.
 
 ## Notifications
 

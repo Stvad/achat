@@ -104,7 +104,7 @@ it('goes by the room for a thread that was never read by itself, so nothing new 
 })
 
 it('waits to hear when something was sent that nothing here shows', async () => {
-  let answer = (_: object) => {}
+  let answer: (source: object) => void = () => {}
   const {only} = await setUp({...both, receipts: {main: '$far'}, eventSource: () => new Promise(resolve => { answer = resolve })})
   const settled = vi.fn()
   const first = only.reading.firstUnread(ROOM)
