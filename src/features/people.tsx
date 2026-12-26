@@ -1,10 +1,11 @@
 import {useCallback, useEffect, useState} from 'react'
 import {ActionSheet, type SheetAction} from '@/app/ActionSheet'
-import {useChat, useChatData, useFacet, useKept} from '@/app/context'
+import {useChat, useChatData, useFacet, useKept, useStayOpen} from '@/app/context'
 import {panelsFacet, roomMenuFacet} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref, roomListHref} from '@/app/route'
 import type {ChatApi, NotifyMode, Person, RoomPerson, RoomSummary} from '@/chat/api'
+import {toFile, toKept} from './keptFile'
 import {PersonRow, PersonSearch} from './PersonSearch'
 import {useAttempt} from './useAttempt'
 import './people.css'
@@ -49,15 +50,46 @@ interface Details {
 }
 const isChanged = ({name, topic}: Details) => typeof name === 'string' || typeof topic === 'string'
 
-const Edit = ({room, details, onChange, onDone}: {room: RoomSummary; details: Details; onChange: (details: Details) => void; onDone: () => void}) => {
+const PICTURE = 'room-picture'
+interface Chosen {
+  id: number
+  file: File
+  /** Then it's gone once this page is left. */
+  unkept?: boolean
+}
+/** A picture that was chosen and not saved, which is still there after achat was closed. */
+const useKeptPicture = (roomId: string): [Chosen | null, (file: File | null) => void] => {
+  const {drafts: {files}} = useChat()
+  const [chosen, setChosen] = useState<Chosen | null>(null)
+  useStayOpen(!!chosen?.unkept)
+  useEffect(() => {
+    let left = false
+    files.all(PICTURE).then(all => {
+      const found = all.findLast(({place}) => place === roomId)
+      const file = toFile(found?.pieces[0])
+      if (found && file && !left) setChosen(now => now ?? {id: found.id, file})
+    }).catch(error => console.warn('A picture that wasn’t saved couldn’t be brought back', error))
+    return () => { left = true }
+  }, [files, roomId])
+  return [chosen, file => {
+    if (chosen) void files.drop(PICTURE, roomId, chosen.id)
+    if (!file) return setChosen(null)
+    const id = files.newId()
+    setChosen({id, file})
+    toKept(file).then(kept => files.keep(PICTURE, roomId, id, kept)).catch(() => false)
+      .then(isKept => isKept || setChosen(now => (now?.id === id ? {...now, unkept: true} : now)))
+  }]
+}
+
+const Edit = ({room, details, onChange, chosen, onChoose, onDone}: {room: RoomSummary; details: Details; onChange: (details: Details) => void; chosen: Chosen | null; onChoose: (picture: File | null) => void; onDone: () => void}) => {
   const chat = useChat()
   const {name = room.name, topic = room.topic} = details
-  const [picture, setPicture] = useState<File | null | 'remove'>(null)
+  const [removes, setRemoves] = useState(false)
   const {busy, error, attempt} = useAttempt()
   const save = () => attempt(async () => {
     if (name.trim() !== room.name) await chat.roomSettings.rename(room.id, name.trim())
     if (topic.trim() !== room.topic) await chat.roomSettings.setTopic(room.id, topic.trim())
-    if (picture) await chat.roomSettings.setPicture(room.id, picture === 'remove' ? null : picture)
+    if (chosen || removes) await chat.roomSettings.setPicture(room.id, chosen?.file ?? null)
     onDone()
   })
   return (
@@ -67,8 +99,16 @@ const Edit = ({room, details, onChange, onDone}: {room: RoomSummary; details: De
     }}>
       <label>Name<input value={name} onChange={e => onChange({...details, name: e.target.value})} /></label>
       <label>Topic<textarea rows={2} value={topic} onChange={e => onChange({...details, topic: e.target.value})} /></label>
-      <label>Picture<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => setPicture(e.target.files?.[0] ?? null)} /></label>
-      {room.picture && <label className="switch"><input type="checkbox" checked={picture === 'remove'} onChange={e => setPicture(e.target.checked ? 'remove' : null)} />Remove the picture</label>}
+      <label>Picture<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => {
+        setRemoves(false)
+        onChoose(e.target.files?.[0] ?? null)
+      }} /></label>
+      {chosen && <p className="quiet">Chosen: {chosen.file.name}</p>}
+      {chosen?.unkept && <p className="error" role="alert">This picture isn’t kept on this device, which may be full. Save it before you leave this page.</p>}
+      {room.picture && <label className="switch"><input type="checkbox" checked={removes} onChange={e => {
+        setRemoves(e.target.checked)
+        onChoose(null)
+      }} />Remove the picture</label>}
       <p className="quiet">The name, topic and picture aren’t encrypted, even when the messages are.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
@@ -121,6 +161,7 @@ const About = ({roomId}: {roomId: string}) => {
   const [error, setError] = useState('')
   /** Null while the form is closed. */
   const [details, setDetails] = useKept<Details>('room-details', roomId, isChanged)
+  const [chosen, choose] = useKeptPicture(roomId)
   const refresh = useCallback(async () => {
     const [people, allowed] = await Promise.all([chat.people.inRoom(roomId), chat.roomSettings.allowed(roomId)])
     setLoaded({people, allowed})
@@ -133,7 +174,12 @@ const About = ({roomId}: {roomId: string}) => {
   if (!room) return null
   return (
     <div className="room-details">
-      {details ? <Edit room={room} details={details} onChange={setDetails} onDone={() => setDetails(null)} /> : (
+      {details || chosen ? (
+        <Edit room={room} details={details ?? {}} onChange={setDetails} chosen={chosen} onChoose={choose} onDone={() => {
+          setDetails(null)
+          choose(null)
+        }} />
+      ) : (
         <div className="about">
           <RoomPicture room={room} size="large" />
           <h3>{room.name}</h3>

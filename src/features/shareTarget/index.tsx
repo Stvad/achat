@@ -4,30 +4,36 @@ import {noticesFacet, screensFacet} from '@/app/extensionPoints'
 import {RoomPicker} from '@/app/RoomPicker'
 import {goInstead, roomHref, roomListHref, screenHref} from '@/app/route'
 import {stagingOf} from '../media/staging'
-import {forgetShared, shared, subscribeToShared} from './shared'
+import {forgetOne, setAside, shared, subscribeToShared, type Shared} from './shared'
 import './shareTarget.css'
 
-/** public/sw.js opens it. */
+/** public/sw.js opens it, with this argument if there's nothing to send because it couldn't be kept. */
 const SCREEN = 'share'
+const NOT_KEPT = 'not-kept'
 
 const useShared = () => useSyncExternalStore(subscribeToShared, shared)
-const forget = () => void forgetShared().catch(error => console.warn('What was shared is still on this device', error))
+const forget = (one: Shared) => void forgetOne(one).catch(error => console.warn('What was shared is still on this device', error))
 
 /** Picking a conversation only puts it there, ready to send, as with a file that was chosen or pasted. */
-const SendTo = () => {
+const SendTo = ({argument}: {argument: string | null}) => {
   const chat = useChat()
   const composers = useComposers()
   const waiting = useShared()
   const [done, setDone] = useState(false)
+  if (argument === NOT_KEPT) return <p className="error pad" role="alert">What you just shared didn’t reach achat. This device may be full. Make some room on it, then share it again.</p>
   if (waiting === undefined || done) return null
-  if (!waiting) return <p className="quiet pad">There’s nothing here to send. If you just shared something, try once more.</p>
-  const {text, files} = waiting
+  const [one] = waiting
+  if (!one) return <p className="quiet pad">There’s nothing here to send. If you just shared something, try once more.</p>
+  const {text, files} = one
   const pick = (roomId: string) => {
     setDone(true)
-    if (files.length) void stagingOf(chat).add(roomId, files, text).then(forget) // or it could be on neither side if achat closes
-    else {
+    if (files.length) {
+      setAside(one)
+      // Only now, or it could be on neither side if achat closes. That's also why there's no hurry on a full device.
+      void stagingOf(chat).add(roomId, files, text).then(() => forget(one))
+    } else {
       composers.restore(roomId, {body: text}, null)
-      forget()
+      forget(one)
     }
     // The list comes first in the history. What's before this screen is an earlier page, and going back
     // to that would start achat once more.
@@ -36,7 +42,7 @@ const SendTo = () => {
   }
   const discard = () => {
     setDone(true)
-    forget()
+    forget(one)
     goInstead(roomListHref)
   }
   return (
@@ -53,16 +59,22 @@ const SendTo = () => {
   )
 }
 
-/** For when the screen was left, by going back or for signing in elsewhere. */
-const Waiting = () => useShared() ? (
-  <aside className="banner">
-    <span>Something you shared hasn’t been sent yet.</span>
-    <span className="choices">
-      <button className="chip" onClick={forget}>Discard</button>
-      <button className="primary" onClick={() => { location.hash = screenHref(SCREEN) }}>Choose a conversation</button>
-    </span>
-  </aside>
-) : null
+const nameOf = ({files, text}: Shared) => files.length ? files.map(({name}) => name).join(', ') : text
+
+/** For when the screen was left, by going back or for signing in elsewhere, or when something else was shared since. */
+const Waiting = () => {
+  const [one, ...others] = useShared() ?? []
+  if (!one) return null
+  return (
+    <aside className="banner">
+      <span>Something you shared hasn’t been sent yet: <span className="shared-name">{nameOf(one)}</span>{others.length > 0 && ` (and ${others.length} more)`}</span>
+      <span className="choices">
+        <button className="chip" onClick={() => forget(one)}>Discard</button>
+        <button className="primary" onClick={() => { location.hash = screenHref(SCREEN) }}>Choose a conversation</button>
+      </span>
+    </aside>
+  )
+}
 
 export const shareTargetFeature = [
   screensFacet.of({id: SCREEN, title: 'Send to', Component: SendTo}),

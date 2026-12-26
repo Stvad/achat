@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `Picture`, `RoomPicker`, `SettingsSection`, `Sheet` and `ActionSheet` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `stayOpen`, `Picture`, `RoomPicker`, `SettingsSection`, `Sheet` and `ActionSheet` in `src/app` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 

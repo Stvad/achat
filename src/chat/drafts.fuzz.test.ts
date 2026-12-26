@@ -44,7 +44,7 @@ fuzz('brings back exactly what was neither sent nor thrown away, whenever the st
       const {createDrafts} = await import('./drafts')
       const {files} = createDrafts('@me:x')
       const kept: {id: number; place: string; pieces: string[]; dropped?: true}[] = []
-      const under: Promise<void>[] = []
+      const under: Promise<boolean | void>[] = []
       for (const each of steps) {
         if (each.kind === 'wait') for (let i = 0; i < each.turns; i++) await turn()
         else if (each.kind === 'keep') {
@@ -64,7 +64,7 @@ fuzz('brings back exactly what was neither sent nor thrown away, whenever the st
           }
         }
       }
-      await Promise.all(under)
+      expect(await Promise.all(under), 'all of it must be said to be kept').not.toContain(false)
       const waiting = kept.flatMap(({dropped, ...file}) => (dropped ? [] : [file]))
       expect([...files.places()].sort()).toEqual([...new Set(waiting.map(({place}) => place))].sort())
       expect(await createDrafts('@me:x').files.all('files')).toEqual(waiting)

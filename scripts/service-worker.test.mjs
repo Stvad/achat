@@ -228,22 +228,26 @@ const share = async ({fire}, {files = [], ...texts}, read = async form => form) 
 
 it('keeps what another app shares on the device, and opens the screen that asks where it goes', async () => {
   const app = start()
-  await share(app, {text: 'an earlier one'})
   const answer = await share(app, {title: 'Lake house', text: 'By the water\nhttps://maps.example/x', files: [new File(['jpeg'], 'lake.jpg', {type: 'image/jpeg'})]})
   expect([answer.status, answer.headers.get('location')]).toEqual([303, 'https://achat.example/#/screen/share'])
   expect(app.server.fetch).not.toHaveBeenCalled()
   expect(app.stored.size).toBe(1)
-  const {text, files} = readShared(await app.stored.get('/share').formData())
+  const {text, files} = readShared(await [...app.stored.values()][0].formData())
   expect(text).toBe('Lake house\nBy the water\nhttps://maps.example/x')
   expect([files[0].name, files[0].type, await files[0].text()]).toEqual(['lake.jpg', 'image/jpeg', 'jpeg'])
 })
 
-it('doesn’t offer an earlier share as if it were one that couldn’t be kept', async () => {
+it('keeps what was shared before, and says so when something can’t be kept', async () => {
+  vi.useFakeTimers()
   const app = start()
   await share(app, {text: 'an earlier one'})
+  vi.advanceTimersByTime(1)
+  await share(app, {text: 'another'})
   const answer = await share(app, {text: 'too large'}, () => Promise.reject(new Error('no space')))
-  expect(answer.status).toBe(303)
-  expect(app.stored.size).toBe(0)
+  expect([answer.status, answer.headers.get('location')]).toEqual([303, 'https://achat.example/#/screen/share/not-kept'])
+  const kept = await Promise.all([...app.stored.values()].map(async one => readShared(await one.formData()).text))
+  expect(kept).toEqual(['an earlier one', 'another'])
+  vi.useRealTimers()
 })
 
 it.each([

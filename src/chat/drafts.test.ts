@@ -107,6 +107,25 @@ it('knows after a restart where files wait, but not of one that was dropped mean
   await vi.waitFor(() => expect([...files.places()]).toEqual(['!b']))
 })
 
+it('says whether something is on the device', async () => {
+  vi.resetModules()
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {createDrafts} = await import('./drafts')
+  const {files} = createDrafts('@me:x')
+  expect(await files.keep('files', '!a', 1, 'photo')).toBe(true)
+  const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+  expect(await files.keep('files', '!a', 2, 'another')).toBe(false)
+  // Nothing of that one can be lost.
+  await files.drop('files', '!a', 2)
+  expect(await files.keep('files', '!a', 2, 'another')).toBe(true)
+  put.mockRestore()
+  createDrafts('@me:x') // in another tab
+  expect(await files.keep('files', '!a', 3, 'a third')).toBe(false)
+  expect((await files.all('files')).map(({id}) => id)).toEqual([1])
+})
+
 it('doesn’t bring back a file that was sent while the device was still trying to keep it', async () => {
   vi.resetModules() // the open database is kept there
   vi.stubGlobal('indexedDB', new IDBFactory())

@@ -3,6 +3,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {ChatApi, RoomSummary} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
+import {createCaches} from './cache.testing'
 
 const room = (id: string, more: Partial<RoomSummary> = {}) => ({id, name: `Room ${id}`, encrypted: true, invited: false, preview: 'hello', lastActivity: 0, ...more}) as RoomSummary
 const sendText = vi.fn()
@@ -13,13 +14,16 @@ const chat = {
   attachments: {location: {has: async () => false}, send},
 } as unknown as ChatApi
 
-let kept: FormData | null
+/** What was shared, by its key. */
+const kept = new Map<string, FormData>()
+let newest: FormData
+let device: ReturnType<typeof createDevice>
 let root: Root
 let page: HTMLElement
 let stagingOf: typeof import('../media/staging').stagingOf
 
 /** With fresh modules, because what was shared is read once for each page. */
-const open = async () => {
+const open = async (argument: string | null = null) => {
   vi.resetModules()
   const {AppProvider, useDraft} = await import('@/app/context')
   const {noticesFacet, screensFacet} = await import('@/app/extensionPoints')
@@ -29,17 +33,19 @@ const open = async () => {
   const Draft = () => <output>{useDraft('a').text}</output>
   const runtime = resolveFacetRuntimeSync(shareTargetFeature)
   const [Screen, Notice] = [runtime.read(screensFacet)[0].Component, runtime.read(noticesFacet)[0].Component]
-  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><section><Screen argument={null} /></section><aside><Notice /></aside><Draft /></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><section><Screen argument={argument} /></section><aside><Notice /></aside><Draft /></AppProvider>))
 }
 const press = (name: string, within = 'section') => act(async () => {
   [...page.querySelectorAll<HTMLButtonElement>(`${within} button`)].find(({textContent}) => textContent!.includes(name))!.click()
 })
 
 beforeEach(() => {
-  Object.assign(chat, {drafts: createDevice().reopen()})
+  device = createDevice()
+  Object.assign(chat, {drafts: device.reopen()})
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.stubGlobal('caches', {match: async () => kept && {formData: async () => kept}, delete: async () => { kept = null }})
-  kept = new FormData()
+  kept.clear()
+  vi.stubGlobal('caches', createCaches(kept))
+  kept.set('/share/2', newest = new FormData())
   location.hash = '#/screen/share'
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
@@ -50,7 +56,7 @@ afterEach(async () => {
 })
 
 it('puts shared text into the text box of the conversation picked, and sends nothing', async () => {
-  kept!.set('text', 'https://maps.example/x')
+  newest.set('text', 'https://maps.example/x')
   await open()
   expect(page.querySelector('.shared')!.textContent).toContain('https://maps.example/x')
   expect([...page.querySelectorAll('.pick')].map(({textContent}) => textContent)).toEqual([expect.stringContaining('hello'), expect.stringContaining('Not encrypted'), expect.stringContaining('Room d')])
@@ -58,14 +64,14 @@ it('puts shared text into the text box of the conversation picked, and sends not
   expect(page.querySelector('output')!.textContent).toBe('https://maps.example/x')
   expect(location.hash).toBe('#/room/a')
   expect(sendText).not.toHaveBeenCalled()
-  expect(kept, 'nothing stays behind on the device').toBeNull()
+  expect(kept.size, 'nothing stays behind on the device').toBe(0)
   expect(page.querySelector('aside')!.textContent).toBe('')
 })
 
 it('offers shared files for sending there, with the text as their caption', async () => {
-  kept!.set('text', 'by the lake')
-  kept!.append('files', new File(['1'], 'one.jpg'))
-  kept!.append('files', new File(['2'], 'two.pdf'))
+  newest.set('text', 'by the lake')
+  newest.append('files', new File(['1'], 'one.jpg'))
+  newest.append('files', new File(['2'], 'two.pdf'))
   await open()
   expect(page.querySelector('.shared')!.textContent).toContain('2 files: one.jpg, two.pdf')
   await press('Room a')
@@ -76,10 +82,44 @@ it('offers shared files for sending there, with the text as their caption', asyn
 })
 
 it('keeps it until it’s discarded, and says so when nothing is there', async () => {
-  kept!.set('text', 'words')
+  newest.set('text', 'words')
   await open()
   await press('Discard', 'aside')
-  expect(kept).toBeNull()
+  expect(kept.size).toBe(0)
   expect(page.querySelector('aside')!.textContent).toBe('')
   expect(page.querySelector('section')!.textContent).toContain('nothing here to send')
+})
+
+it('goes on offering the one shared before', async () => {
+  newest.set('text', 'the newer one')
+  kept.clear()
+  kept.set('/share/1', new FormData()).set('/share/2', newest)
+  kept.get('/share/1')!.append('files', new File(['1'], 'lake.jpg'))
+  await open()
+  expect(page.querySelector('.shared')!.textContent).toContain('the newer one')
+  expect(page.querySelector('aside')!.textContent).toContain('the newer one (and 1 more)')
+  await press('Room a')
+  expect([...kept.keys()]).toEqual(['/share/1'])
+  expect(page.querySelector('aside')!.textContent).toContain('lake.jpg')
+})
+
+it('leaves shared files on the device until they’re somewhere else', async () => {
+  newest.append('files', new File(['1'], 'one.jpg'))
+  device.fill()
+  await open()
+  await press('Room a')
+  const staging = stagingOf(chat)
+  await vi.waitFor(() => expect(staging.of('a').items[0].unkept).toBe('device'))
+  expect(kept.size).toBe(1)
+  expect(page.querySelector('aside')!.textContent, 'offering it twice would be confusing').toBe('')
+  await act(async () => staging.clear('a'))
+  await vi.waitFor(() => expect(kept.size).toBe(0))
+})
+
+it('says so when something shared couldn’t be kept, and doesn’t offer an earlier one in its place', async () => {
+  newest.set('text', 'an earlier one')
+  await open('not-kept')
+  expect(page.querySelector('section')!.textContent).toContain('didn’t reach achat')
+  expect(page.querySelector('section')!.textContent).not.toContain('an earlier one')
+  expect(page.querySelector('aside')!.textContent).toContain('an earlier one')
 })

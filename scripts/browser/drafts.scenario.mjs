@@ -16,6 +16,12 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   const events = () => bob.getRoom(roomId).getLiveTimeline().getEvents()
   const written = text => until(`“${text}” to be in the box`, async () => await box().inputValue().catch(() => '') === text)
   const send = () => page.getByRole('button', {name: 'Send', exact: true}).click()
+  /** It takes a moment to be on the device, which nothing on the screen shows. */
+  const kept = count => until(`${count} to be kept`, () => page.evaluate(count => new Promise(resolve => {
+    indexedDB.open('achat-drafts').onsuccess = ({target: {result: database}}) => {
+      database.transaction('pieces').objectStore('pieces').count().onsuccess = ({target}) => { database.close(); resolve(target.result === count) }
+    }
+  }), count))
   await bob.sendTextMessage(roomId, 'are you coming?')
   await box().fill('my old words')
   await send()
@@ -47,7 +53,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await page.goto(app)
   const row = page.getByRole('link', {name: /Secret plans/})
   await row.getByText('my new words').waitFor()
-  await shot('draft-in-list')
+  await shot('draft-in-list', page)
   await row.click()
   await written('my new words')
   await mode().getByText('Editing your message').waitFor()
@@ -62,16 +68,11 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   page.once('dialog', dialog => void dialog.dismiss())
   await staging().press('Escape')
   assert.equal(await staging().getByLabel('Caption').inputValue(), 'the list', 'going back must ask first')
-  // It takes a moment to be on the device, which nothing on the screen shows.
-  await until('the files to be kept', () => page.evaluate(() => new Promise(resolve => {
-    indexedDB.open('achat-drafts').onsuccess = ({target: {result: database}}) => {
-      database.transaction('pieces').objectStore('pieces').count().onsuccess = ({target}) => { database.close(); resolve(target.result === 2) }
-    }
-  })))
+  await kept(2)
   await page.reload()
   await staging().getByText('b.txt').waitFor()
   assert.equal(await staging().getByLabel('Caption').inputValue(), 'the list')
-  await shot('files-again')
+  await shot('files-again', page)
   await staging().getByRole('button', {name: 'Send 2'}).click()
   await until('both files', () => events().filter(event => event.getContent().msgtype === 'm.file').length === 2)
   await staging().waitFor({state: 'hidden'})
@@ -86,7 +87,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
     await until('three seconds', async () => (await bar.getByRole('timer').innerText().catch(() => '')) >= '0:03')
     await page.reload()
     await bar.getByRole('button', {name: 'Play'}).waitFor()
-    await shot('recording-again')
+    await shot('recording-again', page)
     await bar.getByRole('button', {name: 'Play'}).click()
     await bar.getByRole('button', {name: 'Pause'}).waitFor()
     await page.getByRole('button', {name: 'Send voice message'}).click()
@@ -98,6 +99,20 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
     await box().fill('my draft')
     assert.equal(await bar.count(), 0, 'what was sent must not come back')
     step('a recording that was cut off is there up to about the last second')
+
+    await box().fill('')
+    await page.evaluate(() => { IDBObjectStore.prototype.put = () => { throw new DOMException('full', 'QuotaExceededError') } })
+    await page.getByRole('button', {name: 'Record a voice message'}).click()
+    await page.getByText('This recording isn’t kept on this device').waitFor()
+    await shot('recording-not-kept', page)
+    await page.getByRole('button', {name: 'Stop and listen'}).click()
+    await bar.getByRole('button', {name: 'Play'}).waitFor()
+    await page.getByText('This recording isn’t kept on this device').waitFor()
+    await page.getByRole('button', {name: 'Delete recording'}).click()
+    await page.getByText('This recording isn’t kept on this device').waitFor({state: 'detached'})
+    await page.reload()
+    await box().fill('my draft')
+    step('on a device that is full, a recording says that it isn’t kept')
   } else step('this build can’t record, so recordings aren’t tested here')
 
   const thread = () => page.getByRole('region', {name: 'Thread', exact: true})
@@ -115,11 +130,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await until('the draft in the thread', async () => await inThread().inputValue() === 'I can bring')
   await inThread().fill('I can bring plates')
   await chooseFiles(page, files[0])
-  await until('the file to be kept', () => page.evaluate(() => new Promise(resolve => {
-    indexedDB.open('achat-drafts').onsuccess = ({target: {result: database}}) => {
-      database.transaction('pieces').objectStore('pieces').count().onsuccess = ({target}) => { database.close(); resolve(target.result === 1) }
-    }
-  })))
+  await kept(1)
   await page.reload()
   await staging().getByRole('button', {name: 'Send'}).click()
   await staging().waitFor({state: 'hidden'})
@@ -173,7 +184,15 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await page.reload()
   assert.equal(await about.getByLabel('Topic').inputValue(), 'Thursdays at')
   await about.getByRole('button', {name: 'Cancel'}).click()
+  await about.getByRole('button', {name: 'Edit'}).click()
+  await about.getByLabel('Picture', {exact: true}).setInputFiles({name: 'lake.png', mimeType: 'image/png', buffer: Buffer.from('not really')})
+  await kept(1)
+  await page.reload()
+  await about.getByText('Chosen: lake.png').waitFor()
+  await shot('picture-again', page)
+  await about.getByRole('button', {name: 'Cancel'}).click()
   await about.getByRole('button', {name: 'Edit'}).waitFor()
+  await kept(0)
   await about.getByRole('link', {name: 'Extensions'}).click()
   const extensions = page.getByRole('region', {name: 'Extensions'})
   await extensions.getByRole('button', {name: 'Add an extension'}).click()

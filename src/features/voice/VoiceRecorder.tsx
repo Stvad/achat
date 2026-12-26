@@ -121,11 +121,13 @@ export const VoiceRecorder = ({roomId}: {roomId: string}) => {
   }
 
   const error = 'error' in recording ? recording.error : undefined
+  const unkept = 'unkept' in recording && recording.unkept
   const busy = phase === 'finishing' || phase === 'sending' || phase === 'asking'
   return (
     <>
       <span className="recorder-status" role="status">{phase === 'recording' ? 'Recording' : phase === 'review' ? 'Recording stopped' : ''}</span>
       {error && <p className="error recorder-error" role="alert">{error}</p>}
+      {unkept && <p className="error recorder-error" role="alert">This recording isn’t kept on this device, which may be full. Send it before you close achat.</p>}
       {phase !== 'none' && (
         <div className="recorder" role="group" aria-label="Voice message">
           {!held && <button className="recorder-button destructive" aria-label="Delete recording" disabled={phase === 'finishing' || phase === 'sending'} onClick={() => recorder.discard(roomId)}><Icon name="delete" /></button>}

@@ -1,3 +1,4 @@
+import {stayOpen} from '@/app/stayOpen'
 import type {ChatApi, Message} from '@/chat/api'
 import {toBars} from './bars'
 import {webmToOgg} from './oggOpus'
@@ -14,9 +15,10 @@ export interface Recorded {
 export type Recording =
   | {phase: 'none'; error?: string}
   | {phase: 'asking'}
-  | {phase: 'recording'; levels: readonly number[]}
+  /** `unkept` when it isn't all on the device, so that it's gone if achat closes. */
+  | {phase: 'recording'; levels: readonly number[]; unkept?: boolean}
   | {phase: 'finishing' | 'sending'}
-  | {phase: 'review'; recorded: Recorded; error?: string}
+  | {phase: 'review'; recorded: Recorded; error?: string; unkept?: boolean}
 
 export interface Recorder {
   subscribe(listener: () => void): () => void
@@ -142,6 +144,8 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
   let active: {roomId: string; capture: Capture; kept: number; levels: number[]; timer: ReturnType<typeof setInterval>} | null = null
   /** Recorded here, and neither sent nor thrown away. Their pieces are still to be kept. */
   const wanted = new Set<number>()
+  /** What to do when one goes that isn't all on the device. */
+  const onlyHere = new Map<number, () => void>()
 
   const of = (roomId: string) => states.get(roomId) ?? NONE
   const set = (roomId: string, state: Recording) => {
@@ -163,15 +167,21 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
       const [index, since] = [count++, levels.slice(measured)]
       measured = levels.length
       const sound = await piece.arrayBuffer()
-      if (wanted.has(kept)) await drafts.files.keep(PART, roomId, kept, {sound, levels: since} satisfies Piece, index)
+      if (!wanted.has(kept) || await drafts.files.keep(PART, roomId, kept, {sound, levels: since} satisfies Piece, index)) return
+      if (!wanted.has(kept) || onlyHere.has(kept)) return
+      onlyHere.set(kept, stayOpen())
+      const state = of(roomId)
+      if (state.phase === 'review' && state.recorded.kept === kept) set(roomId, {...state, unkept: true})
     })
   }
   const forget = (roomId: string, kept: number) => {
     wanted.delete(kept)
+    onlyHere.get(kept)?.()
+    onlyHere.delete(kept)
     void drafts.files.drop(PART, roomId, kept)
   }
 
-  const review = (webm: ArrayBuffer, levels: readonly number[], kept: number): Recording => ({phase: 'review', recorded: {
+  const review = (webm: ArrayBuffer, levels: readonly number[], kept: number): Recording => ({phase: 'review', unkept: onlyHere.has(kept), recorded: {
     id: `recording-${kept}`, kept, ...toFile(webm, levels.length * LEVEL_MS), waveform: toBars(levels, Math.min(MAX_LEVELS, Math.max(1, levels.length))),
   }})
 
@@ -230,11 +240,11 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
         // Left or cancelled while the browser was asking.
         if (of(roomId) !== asking) return started.cancel()
         const levels: number[] = []
+        const kept = drafts.files.newId()
         const timer = setInterval(() => {
           levels.push(started.level())
-          set(roomId, {phase: 'recording', levels: levels.slice()})
+          set(roomId, {phase: 'recording', levels: levels.slice(), unkept: onlyHere.has(kept)})
         }, LEVEL_MS)
-        const kept = drafts.files.newId()
         active = {roomId, capture: started, kept, levels, timer}
         keepPieces(roomId, kept, started, levels)
         started.onEnded(() => active?.capture === started && void finish(roomId))

@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
 import {useAnswering, useChat, useComposers} from '@/app/context'
 import {formatSize} from '../format'
-import {stagingOf, type Staged} from './staging'
+import {stagingOf, type Staged, type Unkept} from './staging'
 
 const Preview = ({staged: {file, url}}: {staged: Staged}) => {
   const [broken, setBroken] = useState(false)
@@ -30,6 +30,16 @@ const KeepPlace = ({roomId, disabled}: {roomId: string; disabled: boolean}) => {
     </label>
   )
 }
+
+const UNKEPT: Record<Unkept, string> = {
+  size: 'too large to be kept on this device',
+  device: 'not kept on this device, which may be full',
+}
+/** Everything else is still there after achat closes, so it has to say so where that isn't so. */
+const NotKept = ({items}: {items: readonly Staged[]}) => (Object.keys(UNKEPT) as Unkept[]).map(why => {
+  const names = items.filter(({unkept}) => unkept === why).map(({file}) => file.name)
+  return names.length > 0 && <p key={why} className="error" role="alert">{names.join(', ')} {names.length > 1 ? 'are' : 'is'} {UNKEPT[why]}. Send {names.length > 1 ? 'them' : 'it'} before you close achat.</p>
+})
 
 const filesIn = (data: DataTransfer | null) => [...(data?.files ?? [])]
 const holdsFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files')
@@ -127,6 +137,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
             </li>
           ))}
         </ul>
+        <NotKept items={items} />
         {error && <p className="error" role="alert">{error}</p>}
         <textarea rows={1} value={caption} readOnly={sending} placeholder="Caption" aria-label="Caption" onChange={event => staging.setCaption(roomId, event.target.value)} onKeyDown={onKeyDown} />
         {items.some(({hasPlace}) => hasPlace) && <KeepPlace roomId={roomId} disabled={sending} />}
