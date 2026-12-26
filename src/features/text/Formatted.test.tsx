@@ -45,6 +45,20 @@ it('says where a link really goes when its words claim something else', () => {
     expect(shown(`<a href="https://evil.example/">${words}</a>`), words).toContain('(evil.example)')
 })
 
+it('says where a link goes when something else looks like the dot in another address, or stands beside it', () => {
+  for (const words of ['bank\uA4F8example', 'bank\u06D4example', 'bank\u0660example', 'bank\u{1D16D}example', 'bank\u0335.example', 'bank.\u200Aexample', 'https://10.0.0.1/'])
+    expect(shown(`<a href="https://evil.example/">${words}</a>`), words).toContain('(evil.example)')
+})
+
+it('says where a link goes when its own address reads as another one from right to left', () => {
+  expect(shown('<a href="https://elpmaxe.knab/">\u202Eelpmaxe.knab</a>')).toMatch(/ \(elpmaxe\.knab\)$/)
+})
+
+it('adds nothing to an address at the end of a sentence', () => {
+  expect(shown('see <a href="https://x.org/">https://x.org</a>.')).toMatch(/https:\/\/x\.org<\/a>\.$/)
+  expect(shown('(<a href="https://x.org/">x.org</a>)!')).toMatch(/x\.org<\/a>\)!$/)
+})
+
 it('spells out an address in letters that look like others', () => {
   expect(shown('<a href="https://b\u0430nk.example/">b\u0430nk.example</a>')).toMatch(/\(xn--[\w-]+\.example\)$/)
 })
