@@ -1,0 +1,123 @@
+#!/usr/bin/env node
+// The built app with a lived-in account, for looking at it: an invented person, her friends, and ten days of
+// what they wrote. It stays open and runs the JavaScript it's sent, so whoever looks can act on what they see.
+//   node scripts/stage.mjs <name> [--only phone|computer] [--at <folder with dist/ and public/>]
+// It prints its address once it's ready. Then, as often as wanted (see `scripts/stage/README.md`):
+//   curl -s --data-binary @step.js <address>
+import {mkdirSync, mkdtempSync, writeFileSync} from 'node:fs'
+import {createServer} from 'node:http'
+import {tmpdir} from 'node:os'
+import {join, resolve} from 'node:path'
+import {text as bodyOf} from 'node:stream/consumers'
+import {parseArgs, inspect} from 'node:util'
+import {setTimeout as sleep} from 'node:timers/promises'
+import {chromium} from 'playwright'
+import * as fixture from './browser/fixture.mjs'
+import {freePort, startHomeserver} from './homeserver.mjs'
+import {tellStory} from './stage/story.mjs'
+
+const {values: {only, at}, positionals: [name = 'stage']} = parseArgs({allowPositionals: true, options: {only: {type: 'string'}, at: {type: 'string'}}})
+const IDLE_MS = 15 * 60_000
+const shots = resolve(process.env.STAGE_SHOTS ?? join(tmpdir(), 'achat-stage'), name)
+mkdirSync(shots, {recursive: true})
+const clockDir = new URL('stage/clock', import.meta.url).pathname
+if (at) process.chdir(at)
+
+const say = console.log
+for (const method of ['log', 'debug', 'info', 'warn', 'trace']) console[method] = () => {} // the SDK is talkative
+
+const clock = join(mkdtempSync(join(tmpdir(), 'achat-clock-')), 'offset')
+writeFileSync(clock, '0')
+Object.assign(process.env, {STAGE_CLOCK: clock, PYTHONPATH: clockDir})
+/** Sets the server's clock. It may only go forward. */
+const setClock = async date => {
+  writeFileSync(clock, String((date - Date.now()) / 1000))
+  await sleep(120)
+}
+
+const homeserver = await startHomeserver({rc_room_creation: {per_second: 1000, burst_count: 1000}})
+const browser = await chromium.launch()
+const VIEWS = {
+  phone: {viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true, deviceScaleFactor: 2},
+  computer: {viewport: {width: 1280, height: 800}},
+}
+const problems = []
+const openPage = async (view, {user, recoveryKey, room}) => {
+  const gate = await fixture.startGate(homeserver.url)
+  const served = await fixture.serveApp(gate.url)
+  const context = await browser.newContext({...VIEWS[view], permissions: ['geolocation'], geolocation: {latitude: 46.45, longitude: 6.9}})
+  context.setDefaultTimeout(10_000)
+  const page = await context.newPage()
+  page.on('pageerror', error => problems.push(`${view}: ${error.message}`))
+  await page.goto(served.url)
+  await page.getByLabel('Server').fill(gate.url)
+  await page.getByRole('button', {name: 'Continue'}).click()
+  await page.getByLabel('Username').fill(user)
+  await page.getByLabel('Password').fill(fixture.PASSWORD)
+  await page.getByRole('button', {name: 'Sign in'}).click()
+  await page.getByRole('link', {name: room}).first().waitFor({timeout: 40_000})
+  await page.getByRole('button', {name: 'Enter recovery key'}).click()
+  await page.getByLabel('Recovery key or passphrase').fill(recoveryKey)
+  await page.getByRole('button', {name: 'Unlock'}).click()
+  await page.getByText('Unlock your encrypted history').or(page.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached', timeout: 40_000})
+  return {page, gate, served}
+}
+
+const world = {fixture, shots, state: {}, sleep, problems, browser, homeserver, openPage}
+const views = only ? [only] : Object.keys(VIEWS)
+Object.assign(world, await tellStory({homeserver: homeserver.url, browser, setClock, open: async who => {
+  const opened = await Promise.all(views.map(view => openPage(view, who)))
+  views.forEach((view, i) => { world[view] = opened[i].page; world[`${view}Gate`] = opened[i].gate })
+  return opened.map(({page}) => page)
+}}))
+
+let count = 0
+/** Saves a picture and gives its path. `scheme` is 'light' or 'dark'. */
+world.shot = async (page, label, scheme = 'light') => {
+  await page.emulateMedia({colorScheme: scheme})
+  const path = join(shots, `${String(++count).padStart(2, '0')}-${page === world.phone ? 'phone' : 'computer'}-${label}${scheme === 'dark' ? '-dark' : ''}.png`)
+  await page.screenshot({path, animations: 'disabled'})
+  return path
+}
+
+/** Opens a conversation from the list, and waits until its messages show. */
+world.go = async (page, name) => {
+  await page.evaluate(() => { location.hash = '#/' })
+  await page.getByRole('link', {name}).first().click()
+  await page.waitForFunction(() => document.querySelector('.timeline') && !document.querySelector('.timeline').hasAttribute('data-opening'), null, {timeout: 15_000})
+}
+/** Opens the menu of a message: by a long press on the phone, with the pointer on the computer. */
+world.menu = async (page, text) => {
+  const bubble = page.locator('.message', {hasText: text}).last().locator('.bubble')
+  if (page === world.phone) return fixture.pressLong(page, bubble)
+  await bubble.hover()
+  await bubble.getByRole('button', {name: 'Message options'}).click()
+  return page.getByRole('dialog')
+}
+
+const stop = async () => {
+  await browser.close().catch(() => {})
+  await homeserver.stop()
+  process.exit(0)
+}
+let idle = setTimeout(stop, IDLE_MS)
+const port = await freePort()
+createServer(async (request, response) => {
+  clearTimeout(idle)
+  const code = await bodyOf(request)
+  if (code.trim() === 'stop') { response.end('stopped\n'); return void stop() }
+  const lines = []
+  const names = ['log', ...Object.keys(world)]
+  const values = [(...args) => lines.push(args.map(arg => (typeof arg === 'string' ? arg : inspect(arg, {depth: 4}))).join(' ')), ...Object.values(world)]
+  try {
+    const AsyncFunction = (async () => {}).constructor
+    const result = await Promise.race([new AsyncFunction(...names, code)(...values), sleep(90_000).then(() => { throw new Error('This step took over 90 seconds.') })])
+    if (result !== undefined) lines.push(typeof result === 'string' ? result : inspect(result, {depth: 5, maxArrayLength: 200}))
+  } catch (error) {
+    lines.push(`FAILED ${error.stack?.split('\n').slice(0, 6).join('\n')}`)
+  }
+  if (problems.length) lines.push(`The page had errors: ${problems.splice(0).join(' | ')}`)
+  response.end(`${lines.join('\n')}\n`)
+  idle = setTimeout(stop, IDLE_MS)
+}).listen(port, '127.0.0.1')
+say(`READY http://127.0.0.1:${port} pictures in ${shots}`)
