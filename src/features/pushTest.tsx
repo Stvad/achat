@@ -59,7 +59,7 @@ const PushTest = () => {
             <button className="primary" disabled={busy}>{busy ? 'Turning on…' : 'Turn on'}</button>
           </form>
         )}
-        {now.kind === 'on' && <button className="chip" disabled={busy} onClick={() => run(turnOff)}>Turn off</button>}
+        {now.kind === 'on' && <button className="secondary" disabled={busy} onClick={() => run(turnOff)}>Turn off</button>}
         {error && <p className="error" role="alert">{error}</p>}
       </details>
     </SettingsSection>

@@ -22,8 +22,8 @@ const Choices = () => {
       {here && here !== 'all' && <p className="quiet"><DownloadNote /></p>}
       {work && work.phase !== 'failed'
         ? <p role="status">{describeDownload(work)}</p>
-        : <button className="chip" onClick={() => (automatic ? device.setAutomatic(false) : void turnOn())}>{automatic ? 'Only when I tap' : 'Transcribe automatically'}</button>}
-      {here && here !== 'nothing' && !work && <button className="chip" onClick={() => void remove()}>Remove the download</button>}
+        : <button className="secondary" onClick={() => (automatic ? device.setAutomatic(false) : void turnOn())}>{automatic ? 'Only when I tap' : 'Transcribe automatically'}</button>}
+      {here && here !== 'nothing' && !work && <button className="secondary" onClick={() => void remove()}>Remove the download</button>}
       {work?.phase === 'failed' && <p className="error" role="alert">{work.error}</p>}
       <p className="quiet">
         This happens on your device, so no company gets to hear or read anything. The text of your own voice messages is added to them, for everyone in the chat. By itself that happens only to those you send while achat is open here. The text of others only you see.

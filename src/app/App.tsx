@@ -58,7 +58,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
           {screen === SETTINGS ? <Settings userId={session.user_id} onSignOut={() => void askToSignOut()} />
             : screen && <ScreenView key={screen} screen={screen} argument={argument} />}
         </nav>
-        <main>{selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href="#/">All rooms</a></p>}><RoomView roomId={selected} panel={panel} argument={argument} /></Boundary> : <p className="quiet pad">Pick a room.</p>}</main>
+        <main>{selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomView roomId={selected} panel={panel} argument={argument} /></Boundary> : <p className="quiet pad">Pick a room.</p>}</main>
       </div>
     </AppProvider>
   )

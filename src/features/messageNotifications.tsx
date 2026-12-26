@@ -52,11 +52,9 @@ const Notice = () => {
     <aside className="banner">
       <span>{kind === 'off' ? 'Get notified about new messages on this device?' : TEXT[kind]}</span>
       <span className="choices">
-        {kind === 'needs-home-screen' ? <button className="chip" onClick={declineMessagePush}>OK</button> : <>
-          {kind === 'off' ? <button className="chip" onClick={declineMessagePush}>Not now</button>
-            : <button className="chip" disabled={busy} onClick={turnOff}>Turn off</button>}
-          <button className="primary" disabled={busy} onClick={turnOn}>{busy ? 'One moment…' : 'Turn on'}</button>
-        </>}
+        {'asked' in state ? <button className="chip" onClick={declineMessagePush}>{kind === 'off' ? 'Not now' : 'OK'}</button>
+          : <button className="chip" disabled={busy} onClick={turnOff}>Turn off</button>}
+        {kind !== 'needs-home-screen' && <button className="primary" disabled={busy} onClick={turnOn}>{busy ? 'One moment…' : 'Turn on'}</button>}
       </span>
       {error && <p className="error" role="alert">{error}</p>}
     </aside>
@@ -71,8 +69,8 @@ const Notifications = () => {
       <p>{TEXT[kind]}</p>
       {busy ? <p role="status">One moment…</p> : kind !== 'needs-home-screen' && (
         <span className="choices">
-          {kind !== 'on' && <button className="chip" onClick={turnOn}>Turn on</button>}
-          {kind !== 'off' && <button className="chip" onClick={turnOff}>Turn off</button>}
+          {kind !== 'on' && <button className="secondary" onClick={turnOn}>Turn on</button>}
+          {kind !== 'off' && <button className="secondary" onClick={turnOff}>Turn off</button>}
         </span>
       )}
       {error && <p className="error" role="alert">{error}</p>}
