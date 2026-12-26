@@ -127,7 +127,7 @@ const content = fc.record({
 }, {requiredKeys: []})
 
 fuzz('makes a request or an approval only of what is one, whatever a message contains', 400, fc.property(content, fc.constantFrom('m.room.message', 'm.reaction', 'other'), (given, type) => {
-  const event = {id: '$x', sender: STRANGER, type, sentAt: 0, content: given as Record<string, unknown>}
+  const event = {id: '$x', sender: STRANGER, type, sentAt: 0, editedAt: null, original: {}, content: given as Record<string, unknown>}
   const request = parseRequest(event, CLAUDE)
   if (request) {
     expect([type, request.text === null || typeof request.text === 'string', typeof request.thread]).toEqual(['m.room.message', true, 'string'])

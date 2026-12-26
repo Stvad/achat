@@ -11,7 +11,7 @@ const MAX_SAID = 16_000
 
 /** What the session gets. JSON without `<`, so that no message can pretend to be another part of it,
  *  or to end the block that Anthropic puts around it.
- *  The saved prompt explains the fields (worker/claude/task-prompt.md). */
+ *  Its instructions explain the fields (worker/claude/task-prompt.md). */
 const writeBrief = async (runs: Runs, run: Run, referred: string[], key: string, goingOn?: {pull_request: number; now: string}): Promise<string> => {
   const inThread = await runs.inThread(run.thread_id)
   const earlier = inThread.slice(0, inThread.findIndex(({id}) => id === run.id)) // later ones have sessions of their own

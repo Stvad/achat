@@ -145,7 +145,7 @@ describe('findMissing', () => {
 })
 
 const workflow = readFileSync('.github/workflows/deploy.yml', 'utf8')
-const jobs = Object.fromEntries(workflow.split(/^ {2}(?=\w+:$)/m).filter(part => /^(check|build|upload):/.test(part)).map(job => [job.split(':', 1)[0], job]))
+const jobs = Object.fromEntries(workflow.split(/^ {2}(?=\w+:$)/m).filter(part => /^(same|check|build|upload):/.test(part)).map(job => [job.split(':', 1)[0], job]))
 const commandsOf = job => [...jobs[job].matchAll(/^ {6}(?:- | {2})run: (?:\|\n((?: {10}.*\n)+)|(.*)\n)/gm)].map(([, block, line]) => (block ?? line).trim())
 
 // A step that only one of them has goes missing in the other: that's how a deploy would once have
@@ -169,7 +169,7 @@ describe('the key that deploys', () => {
   })
 
   it('uploads nothing that a test could have changed', () => {
-    expect(jobs.upload).toContain('\n    needs: [check, build]\n')
+    expect(jobs.upload).toContain('\n    needs: [same, check, build]\n')
     expect(jobs.build).not.toContain('needs:') // on its own machine
     expect(commandsOf('build').join()).not.toMatch(/check|test|vitest/)
     expect(readFileSync('scripts/release.mjs', 'utf8')).not.toMatch(/run\(.*(check|test)/)
@@ -187,9 +187,32 @@ describe('the key that deploys', () => {
   })
 
   it('brings back no older version: not on a re-run, and not when there is something newer', () => {
-    // Exactly this, because `always()` in there would go on after a failed check.
-    expect(jobs.upload).toContain('\n    if: github.run_attempt == 1\n')
-    for (const job of ['check', 'build']) expect(jobs[job]).toContain("\n    if: vars.DEPLOY == 'on' && github.ref == 'refs/heads/main' && github.run_attempt == 1\n")
+    const allowed = "vars.DEPLOY == 'on' && github.ref == 'refs/heads/main' && github.run_attempt == 1"
+    expect(jobs.build).toContain(`\n    if: ${allowed}\n`)
+    expect(jobs.check).toContain(`\n    if: ${"${{ !cancelled() && "}${allowed} && needs.same.outputs.same != 'true' }}\n`)
+    expect(jobs.same).toContain(`\n    if: ${allowed} && github.event_name == 'push' && github.actor == 'achat-claude[bot]'\n`)
+  })
+
+  // `!cancelled()` goes on after a job that failed or was skipped, so the rest has to say what's enough.
+  it('goes live only if all checks passed, now or before for the same code', () => {
+    const condition = /\n {4}if: \$\{\{ (.*) \}\}\n/.exec(jobs.upload)[1]
+    const mayUpload = (check, build, same, {cancelled = false, attempt = 1} = {}) =>
+      new Function('cancelled', 'github', 'needs', `return ${condition}`)(() => cancelled, {run_attempt: attempt}, {check: {result: check}, build: {result: build}, same: {outputs: {same}}})
+    const all = ['success', 'failure', 'cancelled', 'skipped']
+    const uploads = all.flatMap(check => all.flatMap(build => ['true', undefined].filter(same => mayUpload(check, build, same)).map(same => [check, build, same])))
+    expect(uploads).toEqual([['success', 'success', 'true'], ['success', 'success', undefined], ['skipped', 'success', 'true']])
+    expect(mayUpload('success', 'success', undefined, {cancelled: true})).toBe(false)
+    expect(mayUpload('success', 'success', undefined, {attempt: 2})).toBe(false)
+  })
+
+  it('lets no change say by itself that it was checked', () => {
+    expect(jobs.same).toContain('          ref: ${{ github.event.before }}\n')
+    expect(commandsOf('same')).toEqual(['node scripts/already-checked.mjs "$BEFORE" "$GITHUB_SHA"'])
+    expect(jobs.same).toContain('\n      same: ${{ steps.same.outputs.same }}\n')
+    expect(jobs.same).toContain('          BEFORE: ${{ github.event.before }}\n')
+    expect(jobs.same).not.toMatch(/secrets\.|pnpm|write/)
+    // Or it would run what a ✅ in the chat can change.
+    expect(readFileSync('scripts/already-checked.mjs', 'utf8').match(/from '.*'/g)).toEqual(["from 'node:fs'"])
     const steps = jobs.upload.split(/^ {6}- /m)
     expect(steps.at(-1)).toMatch(/^if: steps\.newer\.outputs\.yes == 'true'\n/)
     expect(steps.filter(step => step.includes('secrets.'))).toEqual([steps.at(-1)])

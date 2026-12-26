@@ -99,7 +99,7 @@ const finish = async (desk: Desk, found: Case, pull: Pull): Promise<void> => {
   const {proposal, run} = found
   const state = pull.state === 'merged' && pull.isOurs ? 'merged' : 'closed' // not if it was merged into some other branch
   if (proposal.state === state) return
-  if (state === 'merged') await tell(desk, found, `${pull.number}-merged`, 'Merged. Next, all checks run once more and it goes live, which takes five to ten minutes. I’ll say so here.')
+  if (state === 'merged') await tell(desk, found, `${pull.number}-merged`, 'Merged. It goes live in a few minutes, and I’ll say so here.')
   else if (run) await tell(desk, found, `${pull.number}-closed`, CLOSED)
   else await withdraw(desk, proposal, CLOSED)
   if (run) await desk.runs.update(run, {}) // notes that something happened with it

@@ -23,6 +23,7 @@ vi.mock('@/chat/engineChat', () => ({
 }))
 vi.mock('./RoomList', () => ({RoomList: () => null}))
 vi.mock('./RecoveryBanner', () => ({RecoveryBanner: () => null}))
+vi.mock('./recovery/RecoverySetting', () => ({RecoverySetting: () => null}))
 vi.mock('./OldVersionBanner', () => ({OldVersionBanner: () => null}))
 vi.mock('./SignIn', () => ({
   SignIn: ({onPassword}: {onPassword: (details: object) => Promise<void>}) => {

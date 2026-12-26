@@ -43,6 +43,11 @@ describe('the Matrix push gateway', () => {
     expect(JSON.parse(await decrypt(pushes[0].init.body as Uint8Array<ArrayBuffer>, phone))).toEqual({type: 'message', roomId: '!room:x', eventId: '$event', unread: 2})
   })
 
+  it('hurries every message, also one that the homeserver gives a low priority', async () => {
+    for (const prio of ['high', 'low', undefined]) await call({notification: notification({prio})})
+    expect(pushes.map(({init}) => new Headers(init.headers).get('urgency'))).toEqual(['high', 'high', 'high'])
+  })
+
   it('sends nothing when only the unread count changed', async () => {
     expect(await call({notification: notification({event_id: undefined, room_id: undefined, counts: {unread: 0}})}))
       .toEqual({status: 200, body: {rejected: []}})

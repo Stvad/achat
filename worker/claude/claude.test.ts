@@ -492,7 +492,7 @@ describe('approving', () => {
     const {id} = await world.react(person, result, '✅\uFE0F')
     await world.push(id)
     expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
-    expect(world.last().body).toContain('Merged. Next, all checks run once more')
+    expect(world.last().body).toContain('Merged. It goes live in a few minutes')
     expect(world.sent).toHaveLength(4)
   })
 
@@ -538,8 +538,8 @@ describe('approving', () => {
     expect(world.merges).toEqual([])
   })
 
-  it('doesn’t count checks from before it got its base', async () => {
-    Object.assign(world, {checksStartedAt: '2026-12-25T01:00:00Z', retargetedAt: '2026-12-25T02:00:00Z'})
+  it.each(['base_ref_changed', 'automatic_base_change_succeeded'])('doesn’t count checks from before it got its base (%s)', async retargetedBy => {
+    Object.assign(world, {checksStartedAt: '2026-12-25T01:00:00Z', retargetedAt: '2026-12-25T02:00:00Z', retargetedBy})
     await world.react(OWNER, result)
     expect(world.merges).toEqual([])
     world.checksStartedAt = '2026-12-25T03:00:00Z'
