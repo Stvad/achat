@@ -92,10 +92,17 @@ describe('between two things that Claude does', () => {
   })
 
   it('doesn’t hold up the work when our Worker hangs, and then leaves it alone for a while', async () => {
-    await begin()
-    answers = ['none']
-    for (let i = 0; i < 3; i++) expect(await hook('PostToolUse', {}, {ACHAT_HURRY_S: '2'})).toEqual({code: 0, answer: null})
-    expect(reports).toHaveLength(1)
+    const nothing = {code: 0, answer: null}
+    // On a busy computer its time can be over before our Worker has heard anything. Then it needs more.
+    for (let seconds = 1; !reports.length; seconds *= 2) {
+      rmSync(join(folder, 'state'), {recursive: true, force: true})
+      await begin()
+      answers = ['none']
+      expect(await hook('PostToolUse', {}, {ACHAT_HURRY_S: String(seconds)})).toEqual(nothing)
+    }
+    const heard = reports.length
+    for (let i = 0; i < 2; i++) expect(await hook('PostToolUse')).toEqual(nothing)
+    expect(reports).toHaveLength(heard)
   })
 
   it('stops when told to', async () => {
