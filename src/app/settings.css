@@ -1,5 +1,5 @@
 .settings-link { margin-right: -.6rem; }
-.settings-link[aria-current] { background: var(--mine); }
+.settings-link[data-open] { background: var(--mine); }
 .settings-link svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 .settings { display: grid; flex: 1; align-content: start; gap: .75rem; padding: .75rem max(1rem, 50% - 20rem) calc(1.5rem + env(safe-area-inset-bottom)); }
 .settings-section { display: grid; min-width: 0; justify-items: start; gap: .7rem; padding: .9rem 1rem 1rem; border-radius: 14px; background: var(--panel); font-size: .9rem; }
