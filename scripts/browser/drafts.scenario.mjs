@@ -1,7 +1,7 @@
 // What someone wrote, picked or recorded is still there after achat closed, in each way that can happen.
 // Whatever else can hold something unsent belongs here too.
 import assert from 'node:assert/strict'
-import {eventsIn, menuOf, openRoom, openSettings, PASSWORD, post, until} from './fixture.mjs'
+import {eventsIn, menuOf, openRoom, openSettings, PASSWORD, post, pressLong, until} from './fixture.mjs'
 export {prepare} from './voice-recording.scenario.mjs'
 
 export const run = async ({page: first, context, app, homeserver, gate, me, bob, roomId, signIn, unlock, step, shot}) => {
@@ -102,7 +102,8 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
 
   const thread = () => page.getByRole('region', {name: 'Thread', exact: true})
   const inThread = () => page.getByLabel('Reply in the thread', {exact: true})
-  await (await menuOf(page, 'are you coming?')).getByRole('button', {name: 'Reply in a thread'}).click()
+  const question = page.locator('.message', {has: page.locator('.text', {hasText: 'are you coming?'})}) // not the reply that quotes it
+  await (await pressLong(page, question.locator('.bubble'))).getByRole('button', {name: 'Reply in a thread'}).click()
   await thread().getByText('are you coming?').waitFor()
   await inThread().fill('I can bring')
   await page.goto(`${app}/#/`)
