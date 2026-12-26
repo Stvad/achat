@@ -1,6 +1,6 @@
 // Finding messages, in all conversations and in one, encrypted ones included.
 import assert from 'node:assert/strict'
-import {encryption, openRoom, post, until} from './fixture.mjs'
+import {encryption, keysInBackup, openRoom, post, until} from './fixture.mjs'
 
 export const run = async ({page, app, gate, browserName, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const {room_id: other} = await bob.createRoom({name: 'Lake house', invite: [alice.getUserId()], initial_state: [encryption]})
@@ -9,10 +9,7 @@ export const run = async ({page, app, gate, browserName, alice, bob, roomId, sig
   await bob.sendTextMessage(other, 'The canoe needs a new paddle')
   for (let i = 1; i <= 30; i++) await bob.sendTextMessage(roomId, i === 3 ? 'who has a canoe?' : `line ${i}`)
   // The new device can read them only once Alice's first one has put both rooms' keys in the backup.
-  await until('both keys in the backup', async () => {
-    const response = await fetch(`${alice.baseUrl}/_matrix/client/v3/room_keys/version`, {headers: {Authorization: `Bearer ${alice.getAccessToken()}`}})
-    return (await response.json()).count > 1
-  }, 15_000)
+  await keysInBackup(alice, 2)
 
   await page.goto(app)
   await signIn()

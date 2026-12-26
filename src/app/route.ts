@@ -49,7 +49,8 @@ export const followNotificationTaps = () =>
 export const followMatrixLinks = () =>
   document.addEventListener('click', event => {
     const link = event.target instanceof Element && event.target.closest<HTMLAnchorElement>('a[href^="https://matrix.to/#/"]')
-    if (!link || event.defaultPrevented) return
+    const elsewhere = event.ctrlKey || event.metaKey || event.shiftKey || event.altKey // asks for a new tab or window
+    if (!link || elsewhere || event.defaultPrevented) return
     event.preventDefault()
     location.hash = screenHref('join', link.href)
   })

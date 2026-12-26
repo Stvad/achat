@@ -102,7 +102,7 @@ export interface RoomMenuItem {
   destructive?: boolean
   applies?(room: RoomSummary, chat: ChatApi): boolean
   /** If it rejects, the menu shows the reason. */
-  run(room: RoomSummary, chat: ChatApi): void | Promise<void>
+  run(room: RoomSummary, app: {chat: ChatApi}): void | Promise<void>
 }
 export const roomMenuFacet = listFacet<RoomMenuItem>('room-menu')
 
@@ -125,7 +125,7 @@ const judge = (check: () => boolean): boolean => {
   try {
     return check()
   } catch (error) {
-    console.warn('A feature couldn’t judge a message', error)
+    console.warn('A feature couldn’t judge a message or room', error)
     return false
   }
 }
@@ -133,5 +133,6 @@ const judge = (check: () => boolean): boolean => {
 export const pickRenderer = (renderers: readonly MessageRenderer[], message: Message): MessageRenderer | undefined =>
   renderers.findLast(renderer => judge(() => renderer.matches(message)))
 
-export const pickActions = (actions: readonly MessageAction[], message: Message, chat: ChatApi): readonly MessageAction[] =>
-  actions.filter(action => judge(() => action.applies?.(message, chat) ?? true))
+export const pickActions = <Subject, Action extends {applies?(subject: Subject, chat: ChatApi): boolean}>(
+  actions: readonly Action[], subject: Subject, chat: ChatApi,
+): readonly Action[] => actions.filter(action => judge(() => action.applies?.(subject, chat) ?? true))

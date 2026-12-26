@@ -94,10 +94,21 @@ label input { color: var(--ink); font-size: 1rem; }
 .composer .error, .mode { flex: 1 1 100%; }
 .mode { display: flex; align-items: center; justify-content: space-between; gap: .5rem; color: var(--quiet); font-size: .85rem; }
 
-.shell > main { position: relative; }
+.shell > nav, .shell > main { position: relative; }
 .panel { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
 .panel > :not(.bar) { overflow-y: auto; }
 .panel .back { display: grid; }
+
+/* Used by several screens. */
+input.search { display: block; flex: none; width: calc(100% - 2rem); margin: .75rem 1rem .5rem; }
+.sheet-heading { padding: .75rem 1.25rem .4rem; overflow: hidden; color: var(--quiet); font-size: .9rem; text-overflow: ellipsis; white-space: nowrap; }
+.bar h2 a { display: block; overflow: hidden; color: inherit; text-decoration: none; text-overflow: ellipsis; }
+.answers { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+.secondary { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-weight: 600; }
+.about { display: flex; flex-direction: column; align-items: center; gap: .6rem; padding: 1.5rem 1rem; text-align: center; overflow-wrap: anywhere; }
+.about > .primary { width: min(20rem, 100%); margin-top: .5rem; }
+label.switch { display: flex; align-items: center; gap: .7rem; min-height: 32px; color: var(--ink); }
+label.switch input { flex: none; width: 1.35rem; height: 1.35rem; accent-color: var(--accent); }
 
 @media (max-width: 700px) {
   .shell { grid-template-columns: 1fr; }

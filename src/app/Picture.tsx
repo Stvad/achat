@@ -1,6 +1,8 @@
 import {useEffect, useRef, useState} from 'react'
+import type {RoomSummary} from '@/chat/api'
 import {useChat} from './context'
 import {hueOf, initialsOf} from './pictureText'
+import './Picture.css'
 
 export interface PictureProps {
   /** Of the room or person: decides the colour behind the initials. */
@@ -33,9 +35,14 @@ export const Picture = ({id, name, picture, shape, size = 'small'}: PictureProps
     }
   }, [chat, picture])
   return (
-    <span ref={element} className={`picture ${shape} ${size}`} data-hue={hueOf(id)} aria-hidden="true">
+    <span ref={element} className={`picture ${shape}${size === 'large' ? ' large' : ''}`} data-hue={hueOf(id)} aria-hidden="true">
       {initialsOf(name)}
       {shown && shown.picture === picture && <img src={shown.url} alt="" draggable={false} />}
     </span>
   )
 }
+
+/** A direct chat looks like the person in it, everywhere. */
+export const RoomPicture = ({room, size}: {room: RoomSummary; size?: PictureProps['size']}) => (
+  <Picture id={room.personId ?? room.id} name={room.name} picture={room.picture} shape={room.direct ? 'person' : 'group'} size={size} />
+)

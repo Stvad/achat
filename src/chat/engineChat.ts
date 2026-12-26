@@ -9,6 +9,7 @@ import {applyDiffs} from './diffs'
 import {follow, type Followed} from './follow'
 import {safeMimeType} from './mimeType'
 import {createJoining} from './joining'
+import {nameOf} from './names'
 import {createNotifications} from './notifications'
 import {createOutbox, reasonNotSent} from './outbox'
 import {createPeople} from './people'
@@ -64,9 +65,6 @@ const statusOf = ({send_state: state}: TimelineItemView): Message['status'] => {
   if (!state) return 'sent'
   return state.status === 'failed' && state.recoverable ? 'waiting' : state.status
 }
-
-/** Anyone can take any name, so where two people could be mixed up, the id tells them apart. */
-const nameOf = (id: string, name: string | null, ambiguous: boolean) => (!name ? id : ambiguous ? `${name} (${id})` : name)
 
 export const toMessage = (item: TimelineItemView, roomId: string, me: string): Message | null => {
   const described = describe(item)
@@ -189,11 +187,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
     version: () => version,
     ready: () => ready || rooms.length > 0,
-    rooms: () => shownRooms ??=
-      rooms.filter(isShown).map(summary).sort((a, b) => Number(b.invited) - Number(a.invited) || b.lastActivity - a.lastActivity),
+    rooms: () => shownRooms ??= rooms.filter(isShown).map(summary),
     room: roomId => {
       const room = rooms.find(({room_id}) => room_id === roomId)
-      return room ? summary(room) : null
+      return room && isShown(room) ? summary(room) : null
     },
     messages: roomId => {
       const room = openRoom(roomId)

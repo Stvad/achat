@@ -1,19 +1,11 @@
 // The room list: pictures, kinds of unread, filters, and the menu on a room.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {encryption, plainText, until} from './fixture.mjs'
+import {encryption, hold, plainText, until} from './fixture.mjs'
 
-/** Opens a room's menu the way a phone does. */
-const menuOf = async (page, name) => {
-  const row = page.getByRole('link', {name})
-  await row.dispatchEvent('pointerdown', {pointerType: 'touch', clientX: 5, clientY: 5})
-  const menu = page.getByRole('dialog', {name: 'Room options'})
-  await menu.waitFor()
-  await row.dispatchEvent('pointerup', {pointerType: 'touch'})
-  return menu
-}
+const menuOf = (page, name) => hold(page, page.getByRole('link', {name}))
 
-export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) => {
+export const run = async ({page, context, browserName, app, alice, bob, signIn, unlock, step, shot}) => {
   const room = async (name, options = {}) => {
     const {room_id: id} = await bob.createRoom({name, invite: [alice.getUserId()], ...options})
     await alice.joinRoom(id)
@@ -23,6 +15,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   const lake = await room('Lake house', {initial_state: [encryption, {type: 'm.room.avatar', state_key: '', content: {url: picture}}]})
   const news = await room('Bulletin')
   const books = await room('Book club')
+  const other = await room('Attic')
   const {room_id: space} = await alice.createRoom({name: 'Village', creation_content: {type: 'm.space'}})
   await alice.sendStateEvent(space, 'm.space.child', {via: ['localhost']}, books)
   const {room_id: direct} = await bob.createRoom({is_direct: true, preset: 'trusted_private_chat', invite: [alice.getUserId()], initial_state: [encryption]})
@@ -50,7 +43,6 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await row(/Bulletin/).getByLabel('Notifications off').waitFor()
   await plainText(bob, news, 'more news')
   await row(/Bulletin.*more news/s).getByLabel('New messages, without notifications').waitFor()
-  assert.ok(!page.url().includes('room'), 'a long press must not open the room')
   step('a muted room says so, and shows a quiet dot')
 
   await (await menuOf(page, /Bulletin/)).getByRole('button', {name: 'Move to low priority'}).click()
@@ -60,12 +52,31 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await until('the server to know', async () => 'm.lowpriority' in (await alice.getRoomTags(news)).tags)
   const menu = await menuOf(page, /Book club/)
   await shot('menu')
+  await plainText(bob, news, 'news while a menu is open')
+  await row(/Bulletin.*news while a menu is open/s).waitFor()
+  await plainText(bob, other, 'this moves to the top')
+  await until('another room to move past it', async () => /Attic/.test(await page.locator('.rooms a').first().innerText()))
   await menu.getByRole('button', {name: 'Add to favourites'}).click()
   await row(/Book club/).getByLabel('Favourite').waitFor()
   await until('the favourite on top', async () => /Book club/.test(await page.locator('.rooms a').first().innerText()))
   await (await menuOf(page, /Book club/)).getByRole('button', {name: 'Mark as unread'}).click()
   await row(/Book club/).getByLabel('Marked unread').waitFor()
   await shot('sorted')
+  if (browserName === 'chromium') {
+    // A real finger, which also makes the browser send a click when it lifts.
+    const cdp = await context.newCDPSession(page)
+    const {x, y} = await row(/Attic/).boundingBox()
+    const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints})
+    await touch('touchStart', [{x: x + 100, y: y + 20}])
+    const sheet = page.getByRole('dialog', {name: 'Room options'})
+    await sheet.waitFor()
+    await touch('touchEnd', [])
+    await page.waitForFunction(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))))
+    assert.ok(await sheet.isVisible(), 'lifting the finger must not close the menu')
+    assert.ok(!page.url().includes('room'), 'a long press must not open the room')
+    await page.keyboard.press('Escape')
+    await sheet.waitFor({state: 'detached'})
+  }
   step('favourites are on top, low priority is folded away, and a room can be marked unread')
 
   await page.getByRole('button', {name: 'Unread', exact: true}).click()
@@ -77,7 +88,8 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await page.getByRole('button', {name: 'Village', exact: true}).click()
   await until('only the space’s room', async () => (await page.locator('.rooms a').count()) === 1 && (await row(/Book club/).count()) === 1)
   await page.getByRole('button', {name: 'Village', exact: true}).click()
-  await page.getByLabel('Search', {exact: true}).fill('bull')
+  await page.getByRole('button', {name: 'People', exact: true}).click()
+  await page.getByLabel('Search', {exact: true}).fill('bull') // which looks past the filter
   await until('one result', async () => (await page.locator('.rooms a').count()) === 1)
   await row(/Bulletin/).waitFor()
   await page.getByLabel('Search', {exact: true}).fill('')

@@ -1,7 +1,7 @@
 import {roomFiltersFacet, roomMenuFacet} from '@/app/extensionPoints'
 import type {RoomSummary} from '@/chat/api'
 
-const isUnread = (room: RoomSummary) => room.unread > 0 || room.mentions > 0 || room.markedUnread
+const isUnread = (room: RoomSummary) => room.unread > 0 || room.markedUnread
 const hasNews = (room: RoomSummary) => isUnread(room) || room.quietNews
 const isJoined = (room: RoomSummary) => !room.invited
 
@@ -9,25 +9,25 @@ export const roomMarksFeature = [
   roomFiltersFacet.of({
     id: 'kinds',
     choices: () => [
-      {id: 'unread', label: 'Unread', matches: isUnread},
+      {id: 'unread', label: 'Unread', matches: room => isUnread(room) || room.invited},
       {id: 'people', label: 'People', matches: room => room.direct},
       {id: 'groups', label: 'Groups', matches: room => !room.direct},
     ],
   }),
   roomMenuFacet.of({
     id: 'unread', label: room => (hasNews(room) ? 'Mark as read' : 'Mark as unread'), applies: isJoined,
-    run: (room, chat) => (hasNews(room) ? chat.markRead(room.id) : chat.marks.unread(room.id)),
+    run: (room, {chat}) => (hasNews(room) ? chat.markRead(room.id) : chat.marks.unread(room.id)),
   }),
   roomMenuFacet.of({
     id: 'favourite', label: room => (room.favourite ? 'Remove from favourites' : 'Add to favourites'), applies: isJoined,
-    run: (room, chat) => chat.marks.favourite(room.id, !room.favourite),
+    run: (room, {chat}) => chat.marks.favourite(room.id, !room.favourite),
   }),
   roomMenuFacet.of({
     id: 'mute', label: room => (room.notify === 'none' ? 'Turn notifications on' : 'Turn notifications off'), applies: isJoined,
-    run: (room, chat) => chat.marks.notify(room.id, room.notify === 'none' ? 'default' : 'none'),
+    run: (room, {chat}) => chat.marks.notify(room.id, room.notify === 'none' ? 'on' : 'none'),
   }),
   roomMenuFacet.of({
     id: 'low-priority', label: room => (room.lowPriority ? 'Move out of low priority' : 'Move to low priority'), applies: isJoined,
-    run: (room, chat) => chat.marks.lowPriority(room.id, !room.lowPriority),
+    run: (room, {chat}) => chat.marks.lowPriority(room.id, !room.lowPriority),
   }),
 ]

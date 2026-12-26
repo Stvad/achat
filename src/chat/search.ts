@@ -1,6 +1,7 @@
 import type {SearchCoverageState, SearchFilter} from '@/engine/generated/protocol'
 import type {ChatApi, SearchReach} from './api'
 import type {ChatCore} from './core'
+import {nameOf} from './names'
 
 const PAGE = 30
 const REACH: Record<SearchCoverageState, SearchReach> = {complete: 'everything', indexing: 'still-reading', partial: 'some-unreadable', stopped: 'full'}
@@ -24,24 +25,25 @@ export const createSearch = ({engine, changed, onDispose, rooms}: ChatCore): Cha
     changed()
   }
   onDispose(engine.onEvent(event => event.type === 'search_coverage' && learn(event.coverage.state)))
-  const names = new Map<string, Promise<string>>()
-  const nameOf = (roomId: string, personId: string) => {
-    const key = `${roomId} ${personId}`
-    const name = names.get(key) ?? rpc.members.member({room_id: roomId, user_id: personId}).then(member => member?.display_name || personId, () => personId)
-    names.set(key, name)
-    return name
+  /** What to call each sender. Two people in a room with the same name are told apart by their ids. */
+  const namesIn = async (roomId: string) => {
+    const members = await rpc.members.list({room_id: roomId}).catch(() => [])
+    const taken = new Map<string, number>()
+    for (const {display_name: name} of members) if (name) taken.set(name, (taken.get(name) ?? 0) + 1)
+    return new Map(members.map(({user_id: id, display_name: name}) => [id, nameOf(id, name, !!name && taken.get(name)! > 1)]))
   }
   return {
     messages: async (text, {roomId, skip = 0} = {}) => {
       const {hits} = await rpc.search.messages({
         query: text, words: wordsOf(text), filter: {...EVERYWHERE, rooms: roomId ? [roomId] : []}, order: 'recent', limit: PAGE, offset: skip,
       })
-      const joined = new Map(rooms().map(room => [room.room_id, room.display_name]))
+      const roomNames = new Map(rooms().map(room => [room.room_id, room.display_name]))
+      const senders = new Map(await Promise.all([...new Set(hits.map(hit => hit.room_id))].map(async id => [id, await namesIn(id)] as const)))
       return {
-        found: await Promise.all(hits.map(async hit => ({
-          id: hit.event_id, roomId: hit.room_id, roomName: joined.get(hit.room_id) ?? '', senderName: await nameOf(hit.room_id, hit.sender),
+        found: hits.map(hit => ({
+          id: hit.event_id, roomId: hit.room_id, roomName: roomNames.get(hit.room_id) ?? '', senderName: senders.get(hit.room_id)?.get(hit.sender) ?? hit.sender,
           body: hit.body, sentAt: hit.origin_server_ts, matched: hit.matched,
-        }))),
+        })),
         more: hits.length === PAGE,
       }
     },

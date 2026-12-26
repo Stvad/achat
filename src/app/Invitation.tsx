@@ -1,7 +1,9 @@
 import {useEffect, useState} from 'react'
 import type {Invitation as Details, RoomSummary} from '@/chat/api'
 import {useChat} from './context'
-import {Picture} from './Picture'
+import {RoomPicture} from './Picture'
+import {roomHref} from './route'
+import './Invitation.css'
 
 /** What's shown in place of the conversation until an invitation is answered. */
 export const Invitation = ({room}: {room: RoomSummary}) => {
@@ -21,7 +23,7 @@ export const Invitation = ({room}: {room: RoomSummary}) => {
       if (choice === 'join') await chat.joining.join({address: room.id, via: []})
       else {
         await chat.joining.leave(room.id)
-        location.hash = '#/'
+        if (location.hash.startsWith(roomHref(room.id))) location.hash = '#/'
       }
     } catch (e) {
       setError((e as Error).message)
@@ -32,9 +34,9 @@ export const Invitation = ({room}: {room: RoomSummary}) => {
   return (
     <div className="invitation">
       <div className="about">
-        <Picture id={room.id} name={room.name} picture={room.picture} shape={room.direct ? 'person' : 'group'} size="large" />
+        <RoomPicture room={room} size="large" />
         <h3>{room.name}</h3>
-        {details?.topic && <p className="quiet">{details.topic}</p>}
+        {room.topic && <p className="quiet">{room.topic}</p>}
         <p>{from ? <>{from.name} invited you.<br /><small className="quiet">{from.id}</small></> : 'You’re invited.'}</p>
         {details?.reason && <blockquote>{details.reason}</blockquote>}
         {from && !details.known && <p className="quiet">You have no other conversation with them, so check that you know this address.</p>}

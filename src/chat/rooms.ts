@@ -19,13 +19,16 @@ const toPreview = ({kind, body, own, sender_label}: LatestEventView): string => 
  *  the old one could hide its history for good. */
 export const isShown = (room: RoomListItemView) => (room.state === 'joined' || room.state === 'invited') && room.room_kind !== 'space'
 
+/** The other person in a direct chat of two. */
+export const personIn = ({is_direct, direct_targets: [id, ...others]}: RoomListItemView): string | null => (is_direct && id && !others.length ? id : null)
+
 export const toRoom = (room: RoomListItemView): RoomSummary => ({
   id: room.room_id,
   name: room.display_name,
-  encrypted: !!room.encrypted,
+  encrypted: room.encrypted,
   invited: room.state === 'invited',
   direct: room.is_direct,
-  personId: room.is_direct && room.direct_targets.length === 1 ? room.direct_targets[0] : null,
+  personId: personIn(room),
   picture: room.display_avatar_url,
   topic: room.topic_preview ?? '',
   unread: room.counts.notifying,
@@ -39,7 +42,7 @@ export const toRoom = (room: RoomListItemView): RoomSummary => ({
   preview: room.latest_event ? toPreview(room.latest_event) : '',
 })
 
-export const createMarks = ({engine: {rpc}}: ChatCore): ChatApi['marks'] => ({
+export const createMarks = ({engine: {rpc}, rooms}: ChatCore): ChatApi['marks'] => ({
   unread: async roomId => {
     await rpc.timeline.markUnread({room_id: roomId})
   },
@@ -53,6 +56,8 @@ export const createMarks = ({engine: {rpc}}: ChatCore): ChatApi['marks'] => ({
     await rpc.rooms.setTag({room_id: roomId, tag: 'low_priority', set: on})
   },
   notify: async (roomId, mode) => {
-    await rpc.notifications.setRoomNotificationMode({room_id: roomId, mode: mode === 'default' ? null : ENGINE_MODE[mode]})
+    const usual = rooms().find(({room_id}) => room_id === roomId)?.notification.default
+    const wanted = mode !== 'on' ? ENGINE_MODE[mode] : usual === 'mute' ? 'all' : null // null follows the account
+    await rpc.notifications.setRoomNotificationMode({room_id: roomId, mode: wanted})
   },
 })

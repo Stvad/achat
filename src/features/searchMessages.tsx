@@ -88,7 +88,7 @@ const Results = ({query, roomId}: {query: string; roomId?: string}) => {
 const SearchRoom = ({roomId}: {roomId: string}) => {
   const [query, setQuery] = useState('')
   return (
-    <div className="search-room">
+    <div>
       <input className="search" type="search" autoFocus placeholder="Search in this conversation" aria-label="Search in this conversation" value={query} onChange={e => setQuery(e.target.value)} />
       <Results query={query.trim()} roomId={roomId} />
     </div>

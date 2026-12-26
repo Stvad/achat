@@ -231,7 +231,7 @@ export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: stri
       <header className="bar">
         <a href="#/" className="icon-button back" aria-label="Back to rooms">‹</a>
         <h2>{about && !room.invited ? <a href={panelHref(roomId, about.id)}>{room.name}</a> : room.name}</h2>
-        <span className="quiet">{room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
+        <span className="quiet">{room.encrypted === null ? '' : room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
         <Contributions items={roomActions} props={{roomId}} />
       </header>
       {room.invited ? <Invitation room={room} /> : <><Timeline roomId={roomId} covered={!!panel} /><Composer roomId={roomId} /></>}

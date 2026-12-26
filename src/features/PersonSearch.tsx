@@ -2,16 +2,19 @@ import {useEffect, useState, type ReactNode} from 'react'
 import {useChat} from '@/app/context'
 import {Picture} from '@/app/Picture'
 import type {Person} from '@/chat/api'
+import './PersonSearch.css'
 
 const TYPING_MS = 300
 const MIN_LETTERS = 2
 
-const PersonRow = ({person, onPick, disabled}: {person: Person; onPick: () => void; disabled?: boolean}) => (
+/** `children` goes at the end of the row. */
+export const PersonRow = ({person, onPick, disabled, children}: {person: Person; onPick: () => void; disabled?: boolean; children?: ReactNode}) => (
   <li>
-    <button className="person-row" disabled={disabled} onClick={onPick}>
+    <button type="button" className="person-row" disabled={disabled} onClick={onPick}>
       <Picture id={person.id} name={person.name} picture={person.picture} shape="person" />
-      <span className="name">{person.name}</span>
+      <span className="name">{person.name}{person.me && ' (you)'}</span>
       <small className="quiet">{person.id}</small>
+      {children}
     </button>
   </li>
 )
@@ -29,6 +32,10 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
   const chat = useChat()
   const [text, setText] = useState('')
   const [answer, setAnswer] = useState<{for: string; people: readonly Person[]; failed?: boolean}>({for: '', people: []})
+  const [chatted, setChatted] = useState<readonly Person[]>([])
+  useEffect(() => {
+    chat.people.known().then(setChatted, e => console.warn('The people you have chats with aren’t known', e))
+  }, [chat])
   const wanted = text.trim()
   const address = chat.joining.addressIn(wanted)
   const personId = address?.kind === 'person' ? address.id : null
@@ -48,13 +55,14 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
     }
   }, [chat, asks, personId, wanted])
   const matches = ({name, id}: Person) => `${name} ${id}`.toLowerCase().includes((personId ?? wanted).toLowerCase())
-  const known = chat.people.known().filter(matches)
+  const known = chatted.filter(matches)
   const others = asks && answer.for === wanted ? answer.people.filter(({id}) => !known.some(person => person.id === id)) : []
   const offered = [...known, ...others].filter(({id}) => !exclude.includes(id))
   return (
     <>
+      {/* Enter would send the form this may be in, before anyone is chosen. */}
       <input className="search" type="search" placeholder="Name, @id:server or link" aria-label="Find a person" autoCapitalize="off" autoCorrect="off" spellCheck={false}
-        value={text} onChange={e => setText(e.target.value)} />
+        value={text} onChange={e => setText(e.target.value)} onKeyDown={e => e.key === 'Enter' && e.preventDefault()} />
       {!wanted && children}
       <ul className="people">
         {offered.map(person => <PersonRow key={person.id} person={person} disabled={disabled} onPick={() => {

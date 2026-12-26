@@ -131,6 +131,11 @@ export const secondOfSilence = () => {
 
 export const encryption = {type: 'm.room.encryption', state_key: '', content: {algorithm: 'm.megolm.v1.aes-sha2'}}
 
+/** Asked over HTTP because the SDK answers from a cache. It waits up to 10s before uploading. */
+export const keysInBackup = (client, wanted) => until('the key backup', async () => {
+  const response = await fetch(`${client.baseUrl}/_matrix/client/v3/room_keys/version`, {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})
+  return (await response.json()).count >= wanted
+}, 15_000)
 
 const setUpPeople = async (homeserver, name) => {
   const [me, friend] = [`alice-${name}`, `bob-${name}`]
@@ -142,11 +147,7 @@ const setUpPeople = async (homeserver, name) => {
   await bob.sendTextMessage(roomId, 'written before achat existed')
   await until('Alice’s first device to read it', () => alice.getRoom(roomId)?.getLiveTimeline().getEvents()
     .some(e => e.getContent().body === 'written before achat existed'))
-  // Asked over HTTP because the SDK answers from a cache. It waits up to 10s before uploading.
-  await until('the key backup', async () => {
-    const response = await fetch(`${homeserver}/_matrix/client/v3/room_keys/version`, {headers: {Authorization: `Bearer ${alice.getAccessToken()}`}})
-    return (await response.json()).count > 0
-  }, 15_000)
+  await keysInBackup(alice, 1)
   return {me, alice, bob, recoveryKey, roomId}
 }
 
@@ -206,11 +207,11 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
 
-/** Opens a message's menu the way a phone does, with a long press. */
-export const menuOf = async (page, text) => {
-  const bubble = page.locator('.message', {hasText: text}).locator('.bubble')
-  await bubble.dispatchEvent('pointerdown', {pointerType: 'touch', clientX: 5, clientY: 5})
+/** Presses long on something, as on a phone, and gives the menu that opens. */
+export const hold = async (page, element) => {
+  await element.dispatchEvent('pointerdown', {pointerType: 'touch', clientX: 5, clientY: 5})
   await page.getByRole('dialog').waitFor()
-  await bubble.dispatchEvent('pointerup', {pointerType: 'touch'})
+  await element.dispatchEvent('pointerup', {pointerType: 'touch'})
   return page.getByRole('dialog')
 }
+export const menuOf = (page, text) => hold(page, page.locator('.message', {hasText: text}).locator('.bubble'))

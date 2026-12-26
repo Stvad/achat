@@ -1,6 +1,7 @@
 import {expect, it} from 'vitest'
 import type {RoomListItemView} from '@/engine/generated/protocol'
-import {toRoom} from './rooms'
+import type {ChatCore} from './core'
+import {createMarks, toRoom} from './rooms'
 
 const room = (over: object = {}) => toRoom({
   room_id: '!r:x', display_name: 'Room', display_avatar_url: null, state: 'joined', is_direct: false, direct_targets: [], tags: [], encrypted: true,
@@ -27,4 +28,15 @@ it('previews who wrote it in a group, and what it is when there are no words', (
   expect(latest({own: true})).toBe('You: hi')
   expect(latest({kind: 'image', body: ''})).toBe('Photo')
   expect(latest({kind: 'image', body: 'the lake'})).toBe('Photo: the lake')
+})
+
+it('can turn notifications on where the account has them off', async () => {
+  const modes: unknown[] = []
+  const inAccountWith = (usual: string) => createMarks({
+    rooms: () => [{room_id: '!r:x', notification: {room: 'mute', default: usual}}],
+    engine: {rpc: {notifications: {setRoomNotificationMode: async ({mode}: {mode: unknown}) => modes.push(mode)}}},
+  } as unknown as ChatCore)
+  await inAccountWith('mentions').notify('!r:x', 'on')
+  await inAccountWith('mute').notify('!r:x', 'on')
+  expect(modes).toEqual([null, 'all'])
 })

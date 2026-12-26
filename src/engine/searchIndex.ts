@@ -20,14 +20,23 @@ export const attachSearchIndex = (core: SableCore) => {
   core.attachSearchPort(port2)
 }
 
+/** Null where there is none, as in a private window. Fails if there was one before. */
+const openStorage = async () => {
+  try {
+    return await navigator.storage.getDirectory()
+  } catch (error) {
+    if (localStorage.getItem(ON_DISK)) throw error
+    return null
+  }
+}
+
 /** Deletes the index, which has the text of messages in it. Rejects if it may still be there. */
 export const deleteSearchIndex = async (): Promise<void> => {
-  if (!localStorage.getItem(ON_DISK)) return
   const deadline = Date.now() + CLOSED_MS
   for (;;) {
     try {
-      const root = await navigator.storage.getDirectory()
-      await root.removeEntry(FOLDER, {recursive: true})
+      const root = await openStorage()
+      await root?.removeEntry(FOLDER, {recursive: true})
       return localStorage.removeItem(ON_DISK)
     } catch (error) {
       if ((error as DOMException).name === 'NotFoundError') return localStorage.removeItem(ON_DISK)

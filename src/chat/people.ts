@@ -2,6 +2,7 @@ import type {MemberView} from '@/engine/generated/protocol'
 import type {ChatApi, Person, RoomPerson} from './api'
 import type {ChatCore} from './core'
 import {follow} from './follow'
+import {personIn} from './rooms'
 
 type Profile = Pick<MemberView, 'user_id'> & Partial<Pick<MemberView, 'display_name' | 'avatar_url'>>
 
@@ -10,7 +11,7 @@ export const toPerson = ({user_id: id, display_name, avatar_url}: Profile, me: s
 
 const MODERATOR = 50
 const ADMIN = 100
-export const roleOf = (level: number): RoomPerson['role'] => (level >= ADMIN ? 'admin' : level >= MODERATOR ? 'moderator' : null)
+const roleOf = (level: number): RoomPerson['role'] => (level >= ADMIN ? 'admin' : level >= MODERATOR ? 'moderator' : null)
 
 const FOUND = 20
 
@@ -26,14 +27,16 @@ export const createPeople = ({engine, engine: {rpc}, userId, rooms}: ChatCore): 
     members.started.catch(error => console.warn('Changes to who is in the room aren’t followed', error))
     return members.stop
   },
-  known: () => {
-    const known = new Map<string, Person>()
+  known: async () => {
+    const chats = new Map<string, string>()
     for (const room of rooms()) {
-      const [id, ...others] = room.direct_targets
-      if (room.state !== 'joined' || !room.is_direct || !id || others.length || known.has(id)) continue
-      known.set(id, {id, name: room.display_name, me: false, picture: room.display_avatar_url})
+      const id = personIn(room)
+      if (room.state === 'joined' && id) chats.set(id, room.room_id)
     }
-    return [...known.values()].sort((a, b) => a.name.localeCompare(b.name))
+    // Not the chat's name, which either of you can set to anything.
+    const people = await Promise.all([...chats].map(async ([id, roomId]) =>
+      toPerson(await rpc.members.member({room_id: roomId, user_id: id}).catch(() => null) ?? {user_id: id}, userId)))
+    return people.sort((a, b) => a.name.localeCompare(b.name))
   },
   find: async text => {
     const {results} = await rpc.account.searchUserDirectory({term: text, limit: FOUND})

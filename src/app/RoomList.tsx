@@ -5,9 +5,9 @@ import {arrangeRooms} from './arrangeRooms'
 import {Contributions} from './Boundary'
 import {useChat, useChatData, useFacet} from './context'
 import {formatWhen} from './dates'
-import {roomFiltersFacet, roomListButtonsFacet, roomMenuFacet, searchSectionsFacet} from './extensionPoints'
+import {pickActions, roomFiltersFacet, roomListButtonsFacet, roomMenuFacet, searchSectionsFacet} from './extensionPoints'
 import {useHoldLink} from './holdLink'
-import {Picture} from './Picture'
+import {RoomPicture} from './Picture'
 import './roomList.css'
 import {roomHref} from './route'
 
@@ -19,16 +19,13 @@ const Badge = ({room}: {room: RoomSummary}) => {
   return null
 }
 
-const RoomRow = memo(({room, selected}: {room: RoomSummary; selected: boolean}) => {
-  const chat = useChat()
-  const items = useFacet(roomMenuFacet).filter(item => item.applies?.(room, chat) ?? true)
-    .toSorted((a, b) => Number(!!a.destructive) - Number(!!b.destructive))
-  const [menu, setMenu] = useState(false)
-  const hold = useHoldLink(() => items.length > 0 && setMenu(true))
+const RoomRow = memo(({room, selected, onMenu}: {room: RoomSummary; selected: boolean; onMenu: (roomId: string) => void}) => {
+  const hasMenu = pickActions(useFacet(roomMenuFacet), room, useChat()).length > 0
+  const hold = useHoldLink(hasMenu ? () => onMenu(room.id) : null)
   return (
     <li className={room.unread > 0 || room.markedUnread ? 'unread' : undefined}>
       <a href={roomHref(room.id)} aria-current={selected ? 'page' : undefined} draggable={false} {...hold}>
-        <Picture id={room.personId ?? room.id} name={room.name} picture={room.picture} shape={room.direct ? 'person' : 'group'} />
+        <RoomPicture room={room} />
         <span className="room-name">{room.name}</span>
         <span className="room-when">
           {room.favourite && <span role="img" aria-label="Favourite">★</span>}
@@ -38,21 +35,27 @@ const RoomRow = memo(({room, selected}: {room: RoomSummary; selected: boolean}) 
         <span className="preview">{room.invited ? 'You’re invited' : room.preview}</span>
         {room.invited ? <span className="badge">New</span> : <Badge room={room} />}
       </a>
-      {items.length > 0 && <button className="more" aria-label={`Options for ${room.name}`} onClick={() => setMenu(true)}>⋯</button>}
-      {menu && (
-        <ActionSheet label="Room options" heading={room.name} onClose={() => setMenu(false)}
-          actions={items.map(item => ({id: item.id, label: item.label(room), destructive: item.destructive, run: () => item.run(room, chat)}))} />
-      )}
+      {hasMenu && <button className="more" aria-label={`Options for ${room.name}`} onClick={() => onMenu(room.id)}>⋯</button>}
     </li>
   )
 })
+
+/** Not inside its row: the browser closes a dialog that moves, and rows move whenever a message arrives. */
+const RoomMenu = ({room, onClose}: {room: RoomSummary; onClose: () => void}) => {
+  const chat = useChat()
+  const items = pickActions(useFacet(roomMenuFacet), room, chat).toSorted((a, b) => Number(!!a.destructive) - Number(!!b.destructive))
+  return (
+    <ActionSheet label="Room options" heading={room.name} onClose={onClose}
+      actions={items.map(item => ({id: item.id, label: item.label(room), destructive: item.destructive, run: () => item.run(room, {chat})}))} />
+  )
+}
 
 const MutedIcon = () => (
   <svg viewBox="0 0 16 16" width="13" height="13"><path d="M4 11V7a4 4 0 0 1 6.6-3M12 7v4l1.2 1.5H5.500M7 14.500h2M2.500 2.500l11 11" /></svg>
 )
 
 /** Rows of rooms kept out of the way. Says on the outside whether there's a mention inside. */
-const LowPriority = ({rooms, selected}: {rooms: readonly RoomSummary[]; selected: string | null}) => {
+const LowPriority = ({rooms, selected, onMenu}: {rooms: readonly RoomSummary[]; selected: string | null; onMenu: (roomId: string) => void}) => {
   const [open, setOpen] = useState(false)
   const mentions = rooms.reduce((sum, room) => sum + room.mentions, 0)
   return (
@@ -64,7 +67,7 @@ const LowPriority = ({rooms, selected}: {rooms: readonly RoomSummary[]; selected
           <span className="quiet">{rooms.length} {open ? '▴' : '▾'}</span>
         </button>
       </li>
-      {open && rooms.map(room => <RoomRow key={room.id} room={room} selected={room.id === selected} />)}
+      {open && rooms.map(room => <RoomRow key={room.id} room={room} selected={room.id === selected} onMenu={onMenu} />)}
     </>
   )
 }
@@ -78,7 +81,9 @@ export const RoomList = ({selected}: {selected: string | null}) => {
   const [query, setQuery] = useState('')
   const [filterId, setFilterId] = useState<string | null>(null)
   const filter = filters.find(({id}) => id === filterId)
-  const {main, low} = useMemo(() => arrangeRooms(filter ? rooms.filter(filter.matches) : rooms, query), [rooms, filter, query])
+  const [menuFor, setMenuFor] = useState<string | null>(null)
+  const menuRoom = rooms.find(({id}) => id === menuFor)
+  const {main, low} = useMemo(() => arrangeRooms(filter && !query.trim() ? rooms.filter(filter.matches) : rooms, query), [rooms, filter, query])
   return (
     <>
       <input className="search" type="search" placeholder="Search" aria-label="Search" value={query} onChange={e => setQuery(e.target.value)} />
@@ -92,12 +97,13 @@ export const RoomList = ({selected}: {selected: string | null}) => {
       <div className="rooms-area">
         <div className="rooms-scroller">
           <ul className="rooms">
-            {main.map(room => <RoomRow key={room.id} room={room} selected={room.id === selected} />)}
-            {low.length > 0 && <LowPriority rooms={low} selected={selected} />}
+            {main.map(room => <RoomRow key={room.id} room={room} selected={room.id === selected} onMenu={setMenuFor} />)}
+            {low.length > 0 && <LowPriority rooms={low} selected={selected} onMenu={setMenuFor} />}
             {!main.length && !low.length && <li className="quiet pad">{!rooms.length ? 'No conversations yet.' : query ? 'No conversation with that name.' : 'Nothing here.'}</li>}
           </ul>
           {query.trim() && <Contributions items={sections} props={{query: query.trim()}} />}
         </div>
+        {menuRoom && <RoomMenu room={menuRoom} onClose={() => setMenuFor(null)} />}
         <div className="floating"><Contributions items={buttons} props={{}} /></div>
       </div>
     </>

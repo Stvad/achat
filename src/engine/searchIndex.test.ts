@@ -36,6 +36,14 @@ it('says so when messages may be left behind', async () => {
   }
 })
 
+it('deletes the index even when it was never noted', async () => {
+  localStorage.clear()
+  const removeEntry = vi.fn(async () => {})
+  storage(removeEntry)
+  await deleteSearchIndex()
+  expect(removeEntry).toHaveBeenCalled()
+})
+
 it('has nothing to delete in a private window, where the index never reached the disk', async () => {
   localStorage.clear()
   noStorage()

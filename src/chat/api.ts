@@ -8,7 +8,8 @@
 export interface RoomSummary {
   id: string
   name: string
-  encrypted: boolean
+  /** Null until it's known. */
+  encrypted: boolean | null
   invited: boolean
   /** A conversation with one person rather than a group. */
   direct: boolean
@@ -104,6 +105,8 @@ export interface RoomPreview {
   /** Null when the server doesn't say, like the next one. */
   people: number | null
   encrypted: boolean | null
+  /** A group of rooms, with no conversation of its own. */
+  space: boolean
   /** `maybe`: only an invitation, or being in some other room, lets you in. */
   access: 'joined' | 'open' | 'maybe'
 }
@@ -113,7 +116,6 @@ export interface Invitation {
   /** Whether you share a room with whoever sent it. */
   known: boolean
   reason: string
-  topic: string
 }
 
 export interface FoundMessage {
@@ -145,6 +147,7 @@ export interface ChatApi {
   version(): number
   /** False until there's something to show, or it's known that there won't be. */
   ready(): boolean
+  /** In no order that means anything. */
   rooms(): readonly RoomSummary[]
   room(roomId: string): RoomSummary | null
   messages(roomId: string): readonly Message[]
@@ -178,8 +181,8 @@ export interface ChatApi {
     unread(roomId: string): Promise<void>
     favourite(roomId: string, on: boolean): Promise<void>
     lowPriority(roomId: string, on: boolean): Promise<void>
-    /** `default` is whatever the account does for rooms without a setting of their own. */
-    notify(roomId: string, mode: NotifyMode | 'default'): Promise<void>
+    /** `on` is what the account does for rooms without a setting of their own, or everything if that's nothing. */
+    notify(roomId: string, mode: NotifyMode | 'on'): Promise<void>
   }
   /** Pictures of rooms and people (src/chat/pictures.ts). */
   pictures: {
@@ -193,7 +196,7 @@ export interface ChatApi {
     /** Calls back when someone joins, leaves or changes. Returns how to stop. */
     watch(roomId: string, changed: () => void): () => void
     /** Everyone you have a direct chat with. */
-    known(): Person[]
+    known(): Promise<Person[]>
     /** Asks the server. It knows people you share a room with, and those who are listed publicly. */
     find(text: string): Promise<Person[]>
     profile(personId: string): Promise<Person>
@@ -204,7 +207,7 @@ export interface ChatApi {
   joining: {
     /** The person or room in a Matrix id, a room's address or a matrix.to link. */
     addressIn(text: string): Address | null
-    /** The chat you already have with this person, or a new encrypted one. */
+    /** The chat you already have with this person, their invitation to one, or a new encrypted one. */
     direct(personId: string): Promise<string>
     group(details: {name: string; people: readonly string[]; encrypted: boolean}): Promise<string>
     invitation(roomId: string): Promise<Invitation>

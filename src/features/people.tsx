@@ -2,16 +2,17 @@ import {useCallback, useEffect, useState} from 'react'
 import {ActionSheet, type SheetAction} from '@/app/ActionSheet'
 import {useChat, useChatData} from '@/app/context'
 import {panelsFacet, roomMenuFacet} from '@/app/extensionPoints'
-import {Picture} from '@/app/Picture'
+import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref} from '@/app/route'
 import type {ChatApi, NotifyMode, Person, RoomPerson, RoomSummary} from '@/chat/api'
-import {PersonSearch} from './PersonSearch'
+import {PersonRow, PersonSearch} from './PersonSearch'
+import {useAttempt} from './useAttempt'
 import './people.css'
 
 type Allowed = Awaited<ReturnType<ChatApi['roomSettings']['allowed']>>
 
 /** Leaving can't be undone in a private room, so it says what's lost. */
-const leave = async (room: RoomSummary, chat: ChatApi) => {
+const leave = async (room: RoomSummary, {chat}: {chat: ChatApi}) => {
   if (!confirm(`Leave “${room.name}”? You’ll need a new invitation to come back, and may not be able to read its history again.`)) return
   await chat.joining.leave(room.id)
   if (location.hash.startsWith(roomHref(room.id))) location.hash = '#/'
@@ -46,21 +47,13 @@ const Edit = ({room, onDone}: {room: RoomSummary; onDone: () => void}) => {
   const [name, setName] = useState(room.name)
   const [topic, setTopic] = useState(room.topic)
   const [picture, setPicture] = useState<File | null | 'remove'>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const save = async () => {
-    setBusy(true)
-    setError('')
-    try {
-      if (name.trim() !== room.name) await chat.roomSettings.rename(room.id, name.trim())
-      if (topic.trim() !== room.topic) await chat.roomSettings.setTopic(room.id, topic.trim())
-      if (picture) await chat.roomSettings.setPicture(room.id, picture === 'remove' ? null : picture)
-      onDone()
-    } catch (e) {
-      setError((e as Error).message)
-      setBusy(false)
-    }
-  }
+  const {busy, error, attempt} = useAttempt()
+  const save = () => attempt(async () => {
+    if (name.trim() !== room.name) await chat.roomSettings.rename(room.id, name.trim())
+    if (topic.trim() !== room.topic) await chat.roomSettings.setTopic(room.id, topic.trim())
+    if (picture) await chat.roomSettings.setPicture(room.id, picture === 'remove' ? null : picture)
+    onDone()
+  })
   return (
     <form className="edit-room" onSubmit={event => {
       event.preventDefault()
@@ -87,7 +80,9 @@ const RoomPeople = ({room, people, allowed, refresh}: {room: RoomSummary; people
   const [chosen, setChosen] = useState<RoomPerson | null>(null)
   const actionsFor = (person: RoomPerson): SheetAction[] => [
     ...(person.me ? [] : [{id: 'message', label: 'Send a message', run: async () => {
-      location.hash = roomHref(await chat.joining.direct(person.id))
+      const here = location.hash
+      const roomId = await chat.joining.direct(person.id)
+      if (location.hash === here) location.hash = roomHref(roomId)
     }}]),
     {id: 'copy', label: 'Copy Matrix id', run: () => navigator.clipboard.writeText(person.id)},
     ...(allowed.remove(person) ? [{id: 'remove', label: person.invited ? 'Take back the invitation' : 'Remove from this room', destructive: true, run: async () => {
@@ -100,16 +95,11 @@ const RoomPeople = ({room, people, allowed, refresh}: {room: RoomSummary; people
     <section aria-label="People">
       <h3>{people.filter(({invited}) => !invited).length} in this room</h3>
       <ul className="people">
-        {allowed.invite && <li><a className="person-row" href={panelHref(room.id, 'invite')}><span className="picture person small" data-hue="3" aria-hidden="true">+</span><span className="name">Add people</span></a></li>}
+        {allowed.invite && <li><a className="person-row" href={panelHref(room.id, 'invite')}><span className="picture person" data-hue="3" aria-hidden="true">+</span><span className="name">Add people</span></a></li>}
         {people.map(person => (
-          <li key={person.id}>
-            <button className="person-row" onClick={() => setChosen(person)}>
-              <Picture id={person.id} name={person.name} picture={person.picture} shape="person" />
-              <span className="name">{person.name}{person.me && ' (you)'}</span>
-              <small className="quiet">{person.id}</small>
-              <span className="role">{person.invited ? 'Invited' : person.role && ROLE[person.role]}</span>
-            </button>
-          </li>
+          <PersonRow key={person.id} person={person} onPick={() => setChosen(person)}>
+            <span className="role">{person.invited ? 'Invited' : person.role && ROLE[person.role]}</span>
+          </PersonRow>
         ))}
       </ul>
       {chosen && <ActionSheet label="Person options" heading={chosen.name} actions={actionsFor(chosen)} onClose={() => setChosen(null)} />}
@@ -137,10 +127,10 @@ const About = ({roomId}: {roomId: string}) => {
     <div className="room-details">
       {editing ? <Edit room={room} onDone={() => setEditing(false)} /> : (
         <div className="about">
-          <Picture id={room.personId ?? room.id} name={room.name} picture={room.picture} shape={room.direct ? 'person' : 'group'} size="large" />
+          <RoomPicture room={room} size="large" />
           <h3>{room.name}</h3>
           {room.topic && <p>{room.topic}</p>}
-          <p className="quiet">{room.encrypted ? 'Messages are end-to-end encrypted.' : 'Not encrypted: the servers can read what’s written here.'}</p>
+          {room.encrypted !== null && <p className="quiet">{room.encrypted ? 'Messages are end-to-end encrypted.' : 'Not encrypted: the servers can read what’s written here.'}</p>}
           <div className="choices">
             <a className="chip" href={panelHref(roomId, 'search')}>Search</a>
             {loaded?.allowed.change && <button className="chip" onClick={() => setEditing(true)}>Edit</button>}
@@ -150,7 +140,7 @@ const About = ({roomId}: {roomId: string}) => {
       <Notifications room={room} />
       {error && <p className="error pad" role="alert">{error}</p>}
       {loaded ? <RoomPeople room={room} {...loaded} refresh={refresh} /> : !error && <p className="quiet pad">Loading…</p>}
-      <button className="leave" onClick={() => void leave(room, chat).catch((e: Error) => setError(e.message))}>Leave this room</button>
+      <button className="leave" onClick={() => void leave(room, {chat}).catch((e: Error) => setError(e.message))}>Leave this room</button>
     </div>
   )
 }

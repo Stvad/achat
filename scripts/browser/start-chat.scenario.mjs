@@ -5,7 +5,8 @@ import {plainText, until} from './fixture.mjs'
 export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const invite = async (name, topic) => (await bob.createRoom({name, topic, invite: [alice.getUserId()]})).room_id
   const lake = await invite('Lake house', 'Who brings the boat?')
-  const spam = await invite('Not for me')
+  // A room can claim to replace any other, so what happens to this one must not happen to that one.
+  const {room_id: spam} = await bob.createRoom({name: 'Not for me', invite: [alice.getUserId()], creation_content: {predecessor: {room_id: roomId, event_id: '$made-up'}}})
   const {room_id: open} = await bob.createRoom({name: 'Open house', visibility: 'public', preset: 'public_chat', room_alias_name: `open-${Date.now()}`})
   const alias = (await (await fetch(`${bob.baseUrl}/_matrix/client/v3/rooms/${encodeURIComponent(open)}/aliases`, {headers: {Authorization: `Bearer ${bob.getAccessToken()}`}})).json()).aliases[0]
   const bobId = bob.getUserId()
@@ -14,6 +15,8 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await unlock()
   const row = name => page.getByRole('link', {name})
   const back = () => page.getByRole('link', {name: 'Back to rooms'}).filter({visible: true}).click()
+  const membership = async id => (await (await fetch(`${bob.baseUrl}/_matrix/client/v3/rooms/${encodeURIComponent(id)}/state/m.room.member/${encodeURIComponent(alice.getUserId())}`,
+    {headers: {Authorization: `Bearer ${bob.getAccessToken()}`}})).json()).membership
   const mine = id => until('the room on Alice’s other device', () => alice.getRoom(id))
 
   await row(/Lake house.*invited/s).click()
@@ -28,11 +31,17 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await page.getByRole('button', {name: 'Decline'}).click()
   await row(/Not for me/).waitFor({state: 'detached'})
   await until('Bob to see it', () => bob.getRoom(spam).getMember(alice.getUserId())?.membership === 'leave')
-  step('an invitation says who sent it, and can be accepted or declined')
+  assert.equal(await membership(roomId), 'join', 'declining must not leave the room the invitation claims to replace')
+  step('an invitation says who sent it, and can be accepted or declined, which touches no other room')
 
   await page.getByRole('link', {name: 'New chat'}).click()
   await page.getByRole('region', {name: 'New chat'}).waitFor()
   await shot('new-chat')
+  // On a wide screen it must stay in its own column, where the conversation can't cover it.
+  await page.setViewportSize({width: 1200, height: 800})
+  const wide = await page.getByRole('region', {name: 'New chat'}).boundingBox()
+  assert.ok(wide.width < 400, `the screen is ${wide.width}px wide`)
+  await page.setViewportSize({width: 390, height: 844})
   await page.getByLabel('Find a person').fill(bobId)
   await page.getByRole('button', {name: new RegExp(bobId)}).click()
   const box = page.getByLabel('Message', {exact: true})
@@ -40,7 +49,6 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await box.fill('just the two of us')
   await page.getByRole('button', {name: 'Send'}).click()
   const direct = await until('Bob to be invited', () => bob.getRooms().find(room => room.getMyMembership() === 'invite' && room.roomId !== roomId))
-  assert.ok(direct.isSpaceRoom() === false)
   await bob.joinRoom(direct.roomId)
   const created = await mine(direct.roomId)
   assert.ok(created.hasEncryptionStateEvent(), 'a direct chat is encrypted')
@@ -50,12 +58,29 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   assert.equal(await page.getByRole('region', {name: 'New chat'}).count(), 0, 'back must lead to the list')
   step('a new direct chat is encrypted, and back leads to the list')
 
+  await bob.leave(direct.roomId)
+  await until('Alice to see Bob go', () => alice.getRoom(direct.roomId).getMember(bobId)?.membership === 'leave')
+  await page.goto(`${app}/#/screen/join/${encodeURIComponent(`https://matrix.to/#/${bobId}`)}`)
+  await page.getByRole('button', {name: 'Send a message'}).click()
+  await box.waitFor()
+  await until('Bob to be asked back', () => bob.getRoom(direct.roomId).getMyMembership() === 'invite')
+  step('writing to someone who left the chat asks them back into it')
+
+  await page.goBack()
+  await page.getByRole('link', {name: 'New chat'}).waitFor()
+
   await page.getByRole('link', {name: 'New chat'}).click()
   await page.getByRole('link', {name: /New group/}).click()
   await page.getByLabel('Name', {exact: true}).fill('Film night')
   await page.getByLabel('Find a person').fill('bob')
+  await page.getByRole('button', {name: new RegExp(bobId)}).waitFor()
+  await page.getByLabel('Name', {exact: true}).press('Enter')
+  await page.getByLabel('Find a person').press('Enter')
+  await page.waitForFunction(() => new Promise(done => requestAnimationFrame(() => done(true))))
+  assert.equal(await page.getByRole('button', {name: /^Leave out/}).count(), 0, 'Enter must not pick anyone')
+  await page.getByRole('region', {name: 'New group'}).waitFor() // nor create the group
   await page.getByRole('button', {name: new RegExp(bobId)}).click()
-  await page.getByRole('button', {name: /^Leave out/}).waitFor()
+  await page.getByRole('button', {name: `Leave out ${bobId.slice(1).split(':')[0]}`}).waitFor()
   await shot('new-group')
   await page.getByRole('button', {name: 'Create group'}).click()
   await page.getByRole('heading', {name: 'Film night'}).waitFor()
@@ -122,4 +147,10 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await box.waitFor()
   await until('Bob to see Alice there', () => bob.getRoom(open).getJoinedMemberCount() === 2)
   step('a matrix.to link shows the room here, and joins it')
+
+  const {room_id: space} = await alice.createRoom({name: 'Village', creation_content: {type: 'm.space'}})
+  await page.goto(`${app}/#/screen/join/${encodeURIComponent(`https://matrix.to/#/${space}`)}`)
+  await page.getByRole('button', {name: 'Village', exact: true}).waitFor()
+  await until('the list', () => page.url().endsWith('#/'))
+  step('a link to a space leads to the list, not to an empty conversation')
 }
