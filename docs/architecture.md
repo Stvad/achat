@@ -71,7 +71,7 @@ An action can put the text box in a mode (`ComposerMode`), such as editing: it b
 
 ## Reading a conversation
 
-`chat.messages` returns one list, from wherever loading has got to up to the newest message. `useJump` goes to any message, given the server's id, from anywhere in the app (inside a thread, to one in it): `history.loadBackTo` loads older pages until it's there. The engine can also show only the messages around one, but leaves out those in threads, so achat doesn't use that. Going back thousands of messages takes a while, and it gives up after 5,000.
+`chat.messages` returns one list, from wherever loading has got to up to the newest message. `useJump` goes to any message, given the server's id, from anywhere in the app: `history.loadBackTo` loads older pages until it's there. The engine can also show only the messages around one, but not those from there to the newest, so achat doesn't use that. Going back thousands of messages takes a while, and it gives up after 5,000.
 
 A room opens at the first message after your own read receipt. Nothing counts as read unless the view got where it should: after giving up on a slow server, or on finding your place again after a long time offline, only once you do something there.
 
@@ -79,11 +79,17 @@ The engine reads each room's whole history in the background, for its search ind
 
 ### Threads
 
-The room shows messages in threads among all the others, marked, so nobody misses one. A thread also opens by itself, over the room and under any panel, with an address of its own (`threadHref`). The ways in are a feature (`src/features/threads`).
+As in Slack ([decision 13](decisions/0013-threads.md)): what's said in a thread shows only there. In the room, the message it's about says how many replies there are, when the last one came, and how many are new. A thread is a level of the address between the room and a panel (`threadHref`). It opens beside its room where there's space for both (`beside.ts`), and over it otherwise. The ways in are a feature (`src/features/threads`).
 
-Inside a thread, `useChat` gives a chat object that is limited to it (`chat.threads.in`, `src/chat/threads.ts`): for that room, `messages`, `history` and `reading` are about the thread, and what's sent goes into it. So the timeline, the text box, panels and whatever features put beside them are the ones from the room. A new way to send something has to be added to that object, or it would go to the room. `useWholeChat` always gives the usual one, for what exists once for each sign-in, such as the voice player.
+Inside a thread, `useChat` gives a chat object that is limited to it (`chat.threads.in`, `src/chat/threads.ts`): for that room, `messages`, `history` and `reading` are about the thread, and what's sent goes into it. So the timeline, the text box, panels and whatever features put beside them are the ones from the room. A new way to send something has to be added to that object, or it would go to the room. A panel about a message needs the message's `threadId` in its address (`panelHref`). `useWholeChat` always gives the usual one, for what exists once for each sign-in, such as the voice player.
 
-The room's text box is away while a thread is open, because two would both take what's pasted. The server keeps how far you've read apart for each thread; one you never opened begins where you are in the room. The room's own count goes down only once you've been in the room.
+The engine's list for a room does have the messages of its threads. achat takes them out (`messagesIn`), and counts replies from them.
+
+**What's new in threads** (`src/chat/threadNews.ts`) is counted here, because the engine's count for a room leaves threads out, and it counts in a thread only once the server knows how far you've read there. That's so after you've opened it or written in it. In any other thread, everything counts as new that came since this device began to show threads apart, or signed in. The cost: a new device doesn't mark what came before that in threads you never opened. Replies you'd be notified about add to the number in the room list. In the room, a chip in the header leads to a list of its threads, because the message a thread is about can be far back.
+
+`useJump` and `messageHref` find out which thread a message is in, so quotes, search results, reminders and links to messages lead into it. A notification leads there too (`arrivedHref`). Neither the push gateway nor the service worker can tell whether a message is in a thread, so the app finds out.
+
+Reading a room tells the server that you've read everything up to there, threads included, because the engine has no way to say "only the room". achat doesn't go by that for threads. Other apps, such as Element, may then show replies as read that you haven't seen.
 
 ## Notifications
 

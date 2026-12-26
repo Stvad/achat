@@ -50,9 +50,9 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   assert.equal(await list.getByText('New', {exact: true}).count(), 0)
   await back(list)
   await rowIn(room, 'who brings what?').waitFor()
-  assert.equal(await news.count() + await start.getByText(/new/).count(), 0)
+  await until('nothing to be marked as new', async () => await news.count() + await start.getByText(/new/).count() === 0)
   await toList()
-  assert.equal(await badge(/Secret plans/).count(), 0)
+  await until('the badge to go', async () => !(await badge(/Secret plans/).count()))
   step('a reply shows on the conversation, on the message it’s about and in the list of threads, until it’s read')
 
   await openRoom(page, /Long read/)

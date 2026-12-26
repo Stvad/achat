@@ -153,6 +153,21 @@ it('marks a room read up to the last message in the room, not the one in a threa
   await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
 })
 
+it('notices that another device has read a thread', async () => {
+  vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']})
+  try {
+    const given: Given = {...both, receipts: {}}
+    const {chat} = await setUp(given)
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+    given.receipts!.thread = '$two'
+    vi.advanceTimersByTime(10_000)
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(0))
+    chat.dispose()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('marks all threads read when asked to', async () => {
   const {chat, markRead} = await setUp({...both, inbox: [notified('$three', 9)]})
   await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(2))

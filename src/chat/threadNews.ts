@@ -41,6 +41,7 @@ export const threadsSince = (deviceId: string): number => {
 }
 
 const MOST_NOTIFIED = 500
+const RECOUNT_MS = 10_000
 
 const fromInbox = ({thread_root, event_id, ts, highlight}: InboxItemView): Reply[] =>
   thread_root === null ? [] : [{threadId: thread_root, eventId: event_id, at: ts, notifying: true, mention: highlight}]
@@ -125,14 +126,11 @@ export const createThreadNews = (core: ChatCore, {since, readHere, changed}: {
   const refreshInbox = () => {
     inboxAsked = (inboxAsked ?? Promise.resolve()).then(readInbox).catch(error => console.warn('Couldn’t look for new replies in threads', error))
   }
-  /** Another device may have read some. */
-  const recount = () => news.forEach((threads, roomId) => threads.size > 0 && refresh(roomId))
-  const stopListening = core.engine.onEvent(event => {
-    if (event.type === 'inbox_changed') refreshInbox()
-    else if (event.type === 'room_list_diff') recount()
-  })
-  const onVisible = () => document.visibilityState === 'visible' && recount()
-  document.addEventListener('visibilitychange', onVisible)
+  /** Another device may have read some. The engine knows, but doesn't say. */
+  const recount = () => document.visibilityState === 'visible' && news.forEach((threads, roomId) => threads.size > 0 && refresh(roomId))
+  const stopListening = core.engine.onEvent(event => event.type === 'inbox_changed' && refreshInbox())
+  const recounting = setInterval(recount, RECOUNT_MS)
+  document.addEventListener('visibilitychange', recount)
   refreshInbox()
 
   const of = (roomId: string, threadId: string): News => news.get(roomId)?.get(threadId) ?? NONE
@@ -167,7 +165,8 @@ export const createThreadNews = (core: ChatCore, {since, readHere, changed}: {
     stop: () => {
       stopped = true
       stopListening()
-      document.removeEventListener('visibilitychange', onVisible)
+      clearInterval(recounting)
+      document.removeEventListener('visibilitychange', recount)
     },
   }
 }
