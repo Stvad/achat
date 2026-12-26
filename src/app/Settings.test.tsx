@@ -11,7 +11,7 @@ import {Settings} from './Settings'
 
 const speech = vi.hoisted(() => ({whyNot: Promise.withResolvers<null>(), downloaded: Promise.withResolvers<string>()}))
 vi.mock('@/features/transcription/parakeet', () => ({
-  DOWNLOAD_MB: 405, openParakeet: () => {},
+  openParakeet: () => {},
   whyNot: () => speech.whyNot.promise, downloaded: () => speech.downloaded.promise,
 }))
 
@@ -19,12 +19,14 @@ let page: HTMLElement
 let root: Root
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.useFakeTimers()
   localStorage.clear()
   root = createRoot(page = document.body.appendChild(document.createElement('div')))
 })
 afterEach(async () => {
   await act(async () => root.unmount())
   page.remove()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -41,13 +43,12 @@ it('stays as it is while someone presses “Sign out”, whatever becomes known 
   const chat = {
     subscribe: (listener: () => void) => (changed = listener, () => {}), version: () => version,
     drafts: createDevice().reopen(), reading: {sharing: () => ({reading: true, typing: true})}, reminders: {list: () => reminders},
-    verification: {current: () => null, stop: () => {}},
+    verification: {current: () => null},
     devices: {list: () => devices.promise, watch: () => () => {}},
   } as unknown as ChatApi
   const encryption = {verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true, account_data_key: true}
-  const signOut = vi.fn()
   await act(async () => root.render(
-    <AppProvider chat={chat} runtime={resolveAppRuntimeSync(features, {overrides: new Map()})}><Settings me={me} onSignOut={signOut} /></AppProvider>))
+    <AppProvider chat={chat} runtime={resolveAppRuntimeSync(features, {overrides: new Map()})}><Settings me={me} onSignOut={() => {}} /></AppProvider>))
 
   const button = [...page.querySelectorAll('button')].find(({textContent}) => textContent === 'Sign out')!
   const happen = (type: string) => act(async () => void button.dispatchEvent(new Event(type, {bubbles: true})))
@@ -60,13 +61,10 @@ it('stays as it is while someone presses “Sign out”, whatever becomes known 
     expect(page.innerHTML).toBe(before)
     await happen('pointerup')
     expect(page.innerHTML).toBe(before)
-    signOut.mockReset()
     await happen('click')
-    expect(signOut).toHaveBeenCalledOnce()
-    await vi.waitFor(async () => {
-      await act(async () => { await new Promise(resolve => setTimeout(resolve)) })
-      for (const text of late) expect(page.innerHTML).toContain(text)
-    })
+    expect(page.innerHTML).toBe(before) // nor has the browser acted on it yet
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    for (const text of late) expect(page.innerHTML).toContain(text)
   }
   await pressWhile(() => {
     status.resolve(encryption)

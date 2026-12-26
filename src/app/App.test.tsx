@@ -23,7 +23,7 @@ vi.mock('@/chat/engineChat', () => ({
   }),
 }))
 /** Says how syncing goes, as each engine that was started would. */
-const account = vi.hoisted(() => ({signedIn: true}))
+const account = vi.hoisted(() => ({signedIn: true, safety: Promise.withResolvers<object>()}))
 const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>}[])
 vi.mock('@/engine/engine', () => ({
   startEngine: () => {
@@ -32,7 +32,7 @@ vi.mock('@/engine/engine', () => ({
     return {onCrash: () => {}, onEvent: () => {}, stop: () => { own.ended = true; return own.ending },
       onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
       session: {restore: async () => (account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null), listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}]},
-      encryption: {status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true})},
+      encryption: {signOutSafety: () => account.safety.promise, status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true})},
     }}
   },
 }))
@@ -69,6 +69,10 @@ const pushManager = {
     if (permission !== 'granted' || needsTap) throw new DOMException('Not allowed', 'NotAllowedError')
     return subscription = {toJSON: () => ({endpoint: 'https://push.example/1', keys: {p256dh: 'key1', auth: 'auth'}}), unsubscribe: async () => (subscription = null, true)}
   },
+}
+const succeed = <T extends object>(request: T) => {
+  setTimeout(() => (request as T & {onsuccess(): void}).onsuccess())
+  return request
 }
 const settle = () => act(async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setTimeout(resolve)) })
 const changeRooms = (rooms: typeof chat.rooms) => act(async () => {
@@ -347,11 +351,61 @@ describe('Settings', () => {
     expect(reachable('.settings-link')).toBe(true)
   })
 
+  it('stays as it is during a tap when notifications turn out to have stopped', async () => {
+    wantNotifications()
+    needsTap = true
+    useBrowser({onLine: false})
+    await open('#/screen/settings')
+    expect(section('Notifications')).toContain('Notifications are on.')
+    const happen = (type: string) => act(async () => void page.dispatchEvent(new Event(type, {bubbles: true})))
+    await happen('pointerdown')
+    useBrowser()
+    await act(async () => void dispatchEvent(new Event('online')))
+    await settle()
+    expect(section('Notifications')).toContain('Notifications are on.')
+    await happen('pointercancel')
+    expect(section('Notifications')).toContain('Notifications stopped working')
+  })
+
   it('has no heading for what this browser can’t do', async () => {
     useBrowser({serviceWorker: undefined})
     Reflect.deleteProperty(navigator, 'serviceWorker')
     await open('#/screen/settings')
     expect(headings()).toEqual(['Recovery', 'What others see', 'Voice messages as text', 'Account', 'About'])
+  })
+})
+
+describe('the question before signing out', () => {
+  const tapSignOut = () => press('Sign out')
+  beforeEach(() => { account.safety = Promise.withResolvers() })
+
+  it('comes once, however often someone taps until the engine has answered, and again after that', async () => {
+    const confirm = vi.fn<(question: string) => boolean>(() => false)
+    vi.stubGlobal('confirm', confirm)
+    await open('#/screen/settings')
+    await tapSignOut()
+    await tapSignOut()
+    account.safety.reject(new Error('no answer'))
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalled())
+    await settle()
+    expect(confirm).toHaveBeenCalledOnce()
+    await tapSignOut()
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(2))
+  })
+
+  it('knows of what was written while the engine took its time', async () => {
+    const confirm = vi.fn<(question: string) => boolean>(() => false)
+    vi.stubGlobal('confirm', confirm)
+    vi.stubGlobal('indexedDB', {open: () => {
+      const request = {result: {transaction: () => ({objectStore: () => ({count: () => succeed({result: 0})})})}}
+      return succeed(request)
+    }})
+    await open('#/screen/settings')
+    await tapSignOut()
+    await settle()
+    localStorage.setItem('achat.draft @me:x text !a:x', '"half"')
+    account.safety.reject(new Error('no answer'))
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining('haven’t sent is deleted too')))
   })
 })
 

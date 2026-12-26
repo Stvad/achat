@@ -1,7 +1,7 @@
 // What someone wrote, picked or recorded is still there after achat closed, in each way that can happen.
 // Whatever else can hold something unsent belongs here too.
 import assert from 'node:assert/strict'
-import {chooseFiles, eventsIn, menuOf, openRoom, openSettings, PASSWORD, post, until} from './fixture.mjs'
+import {chooseFiles, eventsIn, menuOf, openRoom, PASSWORD, post, signOut, until} from './fixture.mjs'
 export {prepare} from './voice-recording.scenario.mjs'
 
 export const run = async ({page: first, context, app, homeserver, gate, me, bob, roomId, signIn, unlock, step, shot}) => {
@@ -212,11 +212,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   step('after the server signed this device out, the draft is there on signing in again')
 
   await page.getByRole('link', {name: 'Back to rooms'}).click()
-  const settings = await openSettings(page)
-  const [warning] = await Promise.all([page.waitForEvent('dialog'), settings.getByRole('button', {name: 'Sign out'}).click()])
-  assert.match(warning.message(), /haven’t sent is deleted too/)
-  await warning.accept()
-  await page.getByLabel('Server').waitFor()
+  assert.match(await signOut(page), /haven’t sent is deleted too/)
   assert.deepEqual(await page.evaluate(async () => [Object.keys(localStorage).filter(key => key.startsWith('achat.draft')), (await indexedDB.databases()).filter(({name}) => name === 'achat-drafts')]), [[], []])
   step('signing out says that it deletes drafts, and does')
 }

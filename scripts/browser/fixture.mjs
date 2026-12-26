@@ -319,11 +319,18 @@ export const openSettings = async page => {
   await page.getByRole('link', {name: 'Settings', exact: true}).click()
   return page.getByRole('region', {name: 'Settings', exact: true})
 }
+/** Gives the question that came before it. Answered at once, because the click can wait for that. */
 export const signOut = async page => {
   const settings = await openSettings(page)
-  page.once('dialog', dialog => dialog.accept())
-  await settings.getByRole('button', {name: 'Sign out'}).click()
+  const [question] = await Promise.all([
+    page.waitForEvent('dialog').then(async dialog => {
+      await dialog.accept()
+      return dialog.message()
+    }),
+    settings.getByRole('button', {name: 'Sign out'}).click(),
+  ])
   await page.getByLabel('Server').waitFor()
+  return question
 }
 
 export const onScreen = row => until(`${row} to be on screen`, async () => await row.count() && row.evaluate(element => {

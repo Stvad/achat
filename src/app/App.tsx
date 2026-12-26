@@ -54,12 +54,17 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
       chat.dispose()
     }
   }, [runtime, chat])
+  const asking = useRef(false)
   const askToSignOut = async () => {
+    if (asking.current) return
+    asking.current = true
     const asked = stayOpen()
-    const [keys, unsent] = await Promise.all([losesKeys(engine, session.user_id), hasDrafts()])
+    const keys = await losesKeys(engine, session.user_id)
+    const unsent = await hasDrafts() // last, because someone can go on writing until the engine has answered
     const warnings = [keys && ' Some keys may exist only here. Without them you can never read those messages again.', unsent && ' What you started writing and haven’t sent is deleted too.']
     if (confirm(`Sign out and delete this device’s messages and keys?${warnings.filter(Boolean).join('')}`)) onSignOut()
     asked()
+    asking.current = false
   }
   /** The shell's own screens have the place of a conversation. The others go over the room list. */
   const own = screen === SETTINGS ? <Settings me={me} onSignOut={() => void askToSignOut()} /> : screen === RECOVERY ? <RecoveryScreen me={me} /> : null
