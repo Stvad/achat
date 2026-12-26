@@ -44,6 +44,8 @@ fuzz('merges only what an admin approved, as it was described, with its checks p
   const writtenAt = new Map<string, string>()
   const note = () => world.sent.forEach(({id}) => writtenAt.has(id) || writtenAt.set(id, now()))
   const approved = new Set<string>()
+  /** Those whose checks still ran. Whatever comes later can merge them. */
+  const early = new Set<string>()
   let wasClosed = false
   const tellGitHub = (heard: boolean) => (heard ? world.webhook('pull_request', {pull_request: {number: 12}}) : null)
   for (const {act, who, pick, heard} of steps) {
@@ -79,7 +81,10 @@ fuzz('merges only what an admin approved, as it was described, with its checks p
     } else {
       const target = world.sent[pick % world.sent.length]
       const isTick = pick % 7 !== 0
-      if (isTick && (who === OWNER || (who === ADMIN && !writtenAt.get(target.id)!.endsWith('checks'))) && (target.content[RESULT] as {outcome?: string} | undefined)?.outcome === 'passed') approved.add(writtenAt.get(target.id)!)
+      if (isTick && (who === OWNER || (who === ADMIN && !writtenAt.get(target.id)!.endsWith('checks'))) && ['passed', 'running'].includes((target.content[RESULT] as {outcome?: string} | undefined)?.outcome ?? '')) {
+        approved.add(writtenAt.get(target.id)!)
+        if (world.checks === 'running') early.add(writtenAt.get(target.id)!)
+      }
       await world.react(who, target.id, !isTick ? '👍' : pick % 2 ? '✅' : '✅\uFE0F')
     }
     if (world.merges.length === before) {
@@ -88,7 +93,7 @@ fuzz('merges only what an admin approved, as it was described, with its checks p
       continue
     }
     const byItself = ownerSkipsApproval && kind === 'plain' && !wasClosed
-    if (!byItself) expect([act, approved.has(now())]).toEqual(['tick', true])
+    if (!byItself) expect([act === 'tick' || early.has(now()), approved.has(now())]).toEqual([true, true])
     expect([world.merges.at(-1)!.sha, world.checks, world.pull!.base.ref, kind !== 'tools']).toEqual([world.pull!.head.sha, 'success', 'main', true])
   }
   expect(world.merges.length).toBeLessThanOrEqual(1)
@@ -100,7 +105,7 @@ fuzz('marks every line that a pull request says about itself as not Claude’s w
   await world.write(OWNER, '@Claude show the weekday')
   await world.openPull({title, body: `## What changed\n${changed}\n\n## Not tested\n${untested}`})
   await world.finishChecks('success')
-  const {body} = world.last()
+  const body = world.shown(world.last().id)
   const own = body.split(/\r\n|[\n\r\u2028\u2029\u0085\v\f]/).filter(line => !line.startsWith('│ '))
   expect(own).toEqual(['The pull request is ready for review. It says:', '', '1 file, +3 −1 lines.', 'https://github.com/Stvad/achat/pull/12', '', expect.stringMatching(/^The checks passed\. It waits for .+ to put a ✅ on this message, because /)])
   expect(body).not.toMatch(/[\u202a-\u202e\u2066-\u2069]/)

@@ -253,7 +253,7 @@ describe('what Claude says about it', () => {
   })
 
   it('is that too for what a ✅ can merge', async () => {
-    expect((await finishWith([{filename: 'src/app/dates.ts', additions: 3, deletions: 1}])).body).toMatch(/Or the owner merges it with their fingerprint: https:\/\/merge\.example\/12$/)
+    expect(world.shown((await finishWith([{filename: 'src/app/dates.ts', additions: 3, deletions: 1}])).id)).toMatch(/Or the owner merges it with their fingerprint: https:\/\/merge\.example\/12$/)
   })
 
   it('is the computer for a workflow, or as long as there’s no page', async () => {

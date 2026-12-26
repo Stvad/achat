@@ -107,9 +107,11 @@ Now wait for both:
 
 After fixing anything, test again as after merging `main`, push, and wait for the new check. Bring the description up to date, and the screenshots if it looks different now.
 
-When the newest commit has passed and the review is dealt with, mark the pull request as ready, unless it is already: `gh api -X POST repos/Stvad/achat/pulls/<number>/ccr/ready_for_review`. Make sure that its `draft` is false afterwards. Then end your turn with one sentence on what you did. The chat hears from us what the change does and how its checks went, so don't repeat that.
+As soon as nothing of the review is left to fix, and all of that is pushed and up to date, mark the pull request as ready, even if the check still runs: `gh api -X POST repos/Stvad/achat/pulls/<number>/ccr/ready_for_review`. Make sure that its `draft` is false afterwards. Then achat asks for a ✅ in the chat, and merges once the check has passed. A ✅ counts only for that commit and that description, so from now on change neither unless you have to.
 
-Until then it's a draft, which nobody hears about or can approve. So don't end your turn with a draft, except in these cases:
+When the newest commit has passed too, end your turn with one sentence on what you did. The chat hears from us what the change does and how its checks went, so don't repeat that.
+
+A draft is something that nobody hears about or can approve. So don't end your turn with a draft, except in these cases:
 
 - You have a question, or were told to stop.
 - You can't get it to pass, or can't mark it as ready. Say so, with the link: a finished change must not lie there unnoticed. Whoever has the repository can press "Ready for review" on GitHub.

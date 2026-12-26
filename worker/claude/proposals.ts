@@ -1,5 +1,6 @@
 // The pull requests that we follow in the chat. The table is in worker/migrations/0006_claude_proposals.sql.
 import type {Database} from '../database'
+import type {Approval} from './early'
 
 const MINUTE = 60 * 1000
 const DAY = 24 * 60 * MINUTE
@@ -29,6 +30,9 @@ export interface Proposal {
   is_draft: number
   /** What the last look found that could be merged: `Found` as JSON. */
   found: string | null
+  /** The message that asks for a ✅ since before the checks passed. Null if there's none that counts. */
+  offer_id: string | null
+  offers: number
 }
 /** One time that a session was told what's wrong with a pull request. */
 export interface Repair {
@@ -62,6 +66,12 @@ export const connectProposals = (db: Database) => {
     /** Notes on which device the owner signed the commit that is merged now, or that it wasn't merged after all. */
     sign: (number: number, sha: string, device: string | null) => db.prepare('UPDATE claude_proposals SET signed_by = ?, signed_sha = ? WHERE number = ?').bind(device, sha, number).run(),
     signerOf: async (number: number, sha: string) => (await db.prepare('SELECT signed_by FROM claude_proposals WHERE number = ? AND signed_sha = ?').bind(number, sha).first<{signed_by: string | null}>())?.signed_by ?? null,
+    /** Given while the checks run. The same one can come twice. */
+    keepApproval: ({id, message_id: message, person, at, pull, sha, changes, words}: Approval) => db.prepare(
+      'INSERT INTO claude_approvals (id, message_id, person, at, pull, sha, changes, words) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING').bind(id, message, person, at, pull, sha, changes, words).run(),
+    approvals: (number: number) => all<Approval>('SELECT * FROM claude_approvals WHERE pull = ? ORDER BY at', number),
+    takeBack: (id: string) => db.prepare('DELETE FROM claude_approvals WHERE id = ?').bind(id).run(),
+    forgetApprovals: (number: number) => db.prepare('DELETE FROM claude_approvals WHERE pull = ?').bind(number).run(),
     repairs: (number: number) => all<Repair>('SELECT * FROM claude_repairs WHERE number = ? ORDER BY id', number),
     /** Its id, or null if another look was faster, or sessions were started too often today. One
      *  statement, because several looks come at once, and each start costs something. */

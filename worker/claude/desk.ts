@@ -42,11 +42,11 @@ export const mention = async (desk: Desk, run: Run, occasion: string, body: stri
   await say(desk, run.thread_id, `${run.id}-${occasion}`, body, [], {msgtype: 'm.notice'}).catch(error => console.error('Couldn’t say something in passing', error))
 }
 
-/** Changes what one of Claude's messages says. Its reactions and place stay, and nobody is notified. */
-export const showInstead = ({matrix}: Desk, id: string, txn: string, body: string): Promise<string> =>
+/** Changes what one of Claude's messages says, and what goes along with it. Its reactions and place stay, and nobody is notified. */
+export const showInstead = ({matrix}: Desk, id: string, txn: string, body: string, more: Fields = {}): Promise<string> =>
   matrix.send(`claude-${txn}`, {
     msgtype: 'm.text', body: `* ${body}`, 'm.mentions': {},
-    'm.new_content': {msgtype: 'm.text', ...inWords(body), 'm.mentions': {}}, 'm.relates_to': {rel_type: 'm.replace', event_id: id},
+    'm.new_content': {msgtype: 'm.text', ...inWords(body), 'm.mentions': {}, ...more}, 'm.relates_to': {rel_type: 'm.replace', event_id: id},
   })
 
 export const mayAsk = async ({settings, matrix}: Desk, person: string, at: number): Promise<boolean> =>

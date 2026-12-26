@@ -18,7 +18,13 @@ GitHub lets only two in: the lead's key on the owner's Mac, and an app whose key
 
 What a change does is read from a merge into today's `main`, not from comparing branches: a branch can have a history that makes a comparison leave something out. Our app makes that merge on a branch of its own, `claude-preview/…`, and removes it at once. GitHub prepares one too, but goes on showing an old one after `main` has moved. And it's merged as one commit, so that no session's own history becomes part of `main`.
 
-A message that can be approved is never made out of one that can't, by editing it. There may be a ✅ on it already, from somebody who saw something else, and anyone in the room can have Claude look at an old ✅ again. So a new result is a new message, and only outdated ones are edited.
+A message that can be approved is never made out of one that can't, by editing it. There may be a ✅ on it already, from somebody who saw something else, and anyone in the room can have Claude look at an old ✅ again. So a new result is a new message, and only outdated ones are edited, or one that goes on asking for the same.
+
+**A ✅ may come while the checks still run** (the owner chose that on 2026-12-26). It's kept, and the change merges once they've passed. No check is left out, and who may approve what is the same.
+
+- **When it's asked for:** when a request's pull request is no longer a draft. Then its review is done and what that found is fixed, so nothing but a failed check or somebody's words can still change it. While it's a draft, most ✅ would be for something that changes a minute later.
+- **What it counts for:** exactly the commit, what merging it changes, and the description that the message showed. All of that is looked up again before merging, and so is whether the ✅ is still there and its giver may still approve.
+- **What ends it for good:** a new commit or description, a draft again, failed checks also if they pass later, a conflict, closing it, and anything written in the thread after it, because that may be an objection. Claude says so once, and asks anew in a new message.
 
 ## How `main` goes live
 

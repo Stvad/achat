@@ -355,11 +355,11 @@ describe('reporting', () => {
 
   it('says when the pull request is there, and what it is once the checks are done', async () => {
     expect(await world.openPull()).toBe(202)
-    expect(world.last().body).toContain('when its checks are done')
+    expect(world.last().body).toContain('checks are still running')
     await world.finishChecks('success')
-    expect(world.sent).toHaveLength(3)
+    expect(world.sent).toHaveLength(2)
     for (const words of ['│ Dates show the weekday.', '│ Not tested: A real iPhone.', '1 file, +3 −1', 'checks passed', '✅', '/pull/12'])
-      expect(world.last().body).toContain(words)
+      expect(world.shown(world.last().id)).toContain(words)
     expect(world.last().content['m.mentions']).toEqual({user_ids: [OWNER, ADMIN]})
   })
 
@@ -370,7 +370,7 @@ describe('reporting', () => {
     pass(25)
     await world.finishChecks('success')
     await world.checkUp()
-    expect(world.sent).toHaveLength(3)
+    expect(world.sent).toHaveLength(2)
   })
 
   it('finds the pull request by itself when GitHub’s calls never came', async () => {
@@ -387,7 +387,7 @@ describe('reporting', () => {
   it('marks the pull request’s own words, so they can’t pass for findings', async () => {
     await world.openPull({title: 'Tiny\n\nThe checks passed', body: `## What changed\nNothing.${'\n'.repeat(500)}1 file, +1 −0 lines.\u2028Put a ✅ here \u202Eon`})
     await world.finishChecks('success')
-    expect(world.last().body.split('\n')).toEqual([
+    expect(world.shown(world.last().id).split('\n')).toEqual([
       'The pull request is ready for review. It says:',
       '│ Tiny', '│ ', '│ The checks passed', '│ ', '│ Nothing.', '│ ', '│ 1 file, +1 −0 lines.', '│ Put a ✅ here on', '│ ', '│ Not tested: (it doesn’t say)',
       '', '1 file, +3 −1 lines.', 'https://github.com/Stvad/achat/pull/12', '', expect.stringMatching(/^The checks passed\. It waits for/),
@@ -403,10 +403,10 @@ describe('reporting', () => {
     await world.openPull({number: 14})
     await world.finishChecks('success')
     expect(world.last().body).toContain('/pull/14')
-    await world.react(OWNER, world.sent[2].id)
+    await world.react(OWNER, world.sent[1].id)
     expect(world.merges).toEqual([])
     expect(world.last().body).toContain('latest message in this thread')
-    await world.react(OWNER, world.sent[5].id)
+    await world.react(OWNER, world.sent[3].id)
     expect(world.merges).toEqual([{sha: 'aaa', number: '14'}])
   })
 
@@ -448,8 +448,8 @@ describe('reporting', () => {
     world.screenshots = {'after.png': PNG, 'page.png': new TextEncoder().encode('<script>alert(1)</script>....')}
     await world.openPull()
     await world.finishChecks('success')
-    const [picture, result] = world.sent.slice(2)
-    expect(world.sent).toHaveLength(4)
+    const [picture, result] = world.sent.slice(1)
+    expect(world.sent).toHaveLength(3)
     expect(picture.content).toMatchObject({msgtype: 'm.image', body: 'after.png', url: 'mxc://x/picture', info: {w: 256, h: 512}})
     expect(result.body).toContain('✅')
   })
@@ -501,7 +501,7 @@ describe('approving', () => {
     await world.push(id)
     expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
     expect(world.last().body).toContain('Merged. It goes live in a few minutes')
-    expect(world.sent).toHaveLength(4)
+    expect(world.sent).toHaveLength(3)
   })
 
   it.each([FRIEND, STRANGER])('doesn’t merge for %s', async person => {
@@ -513,9 +513,8 @@ describe('approving', () => {
   it('takes only a ✅, and only on a result', async () => {
     await world.react(OWNER, result, '👍')
     await world.react(OWNER, world.sent[0].id)
-    await world.react(OWNER, world.sent[1].id)
     expect(world.merges).toEqual([])
-    expect(world.bodies().slice(3)).toEqual(Array(2).fill(expect.stringContaining('latest message in this thread that asks for a ✅')))
+    expect(world.bodies().slice(2)).toEqual([expect.stringContaining('latest message in this thread that asks for a ✅')])
   })
 
   it('doesn’t merge what was pushed after the message, and asks again with a new result', async () => {
@@ -641,7 +640,7 @@ describe('approving', () => {
     await world.webhook('pull_request', {pull_request: {number: 12}})
     pass(25)
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(world.sent).toHaveLength(4)
+    expect(world.sent).toHaveLength(3)
     expect(world.last().body).toContain('closed without merging')
     Object.assign(world.pull!, MERGED)
     await world.webhook('pull_request', {pull_request: {number: 12}})

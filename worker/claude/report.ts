@@ -7,8 +7,9 @@ import {approverOf, sensitiveParts} from './touched'
 
 const MAX_SECTION = 1200
 
-/** `look`: the checks passed, but that says too little for a ✅ in the chat to be enough. */
-export type Outcome = 'passed' | 'look' | 'failed' | 'conflict'
+/** `look`: the checks passed, but that says too little for a ✅ in the chat to be enough. `running`: a ✅
+ *  can be given already, and `approved`: there is one. */
+export type Outcome = 'passed' | 'look' | 'failed' | 'conflict' | 'running' | 'approved'
 
 export const linkTo = (number: number) => `https://github.com/${REPOSITORY}/pull/${number}`
 
@@ -64,10 +65,13 @@ export const describe = (pull: Pull, run: Run | null, changes: Changes | null, o
     return [`The pull request can’t go in: ${why}.\n${quote(titleOf(pull))}`, whatNow, link].join('\n\n')
   }
   const size = !changes ? '' : changes.complete ? `${changes.count} ${changes.count === 1 ? 'file' : 'files'}, +${sum(changes, 'added')} −${sum(changes, 'removed')} lines.\n` : '300 files or more.\n'
+  const [who, because] = [changes && approverOf(changes) === 'owner' ? 'the owner' : 'an admin', reasons.join(', and because ')]
   const [headline, whatNow] =
-    outcome === 'look' && changes?.complete && !changes.isOnPage ? ['The pull request can’t be approved yet.', `The checks passed, but merging it changes something that its page on GitHub may not show, so nobody can approve it like this. ${ask('to merge the newest main branch into it', 'merge the newest main branch into it')}`]
+    outcome === 'approved' ? ['The pull request is ready for review.', 'There’s a ✅. Its checks are still running, and I’ll merge it as soon as they pass. To stop that, take the ✅ back or write something here.']
+      : outcome === 'running' ? ['The pull request is ready for review.', `Its checks are still running. ${who[0].toUpperCase()}${who.slice(1)} can put a ✅ on this message already, and I’ll merge it as soon as they pass. It waits for that because ${because}.`]
+      : outcome === 'look' && changes?.complete && !changes.isOnPage ? ['The pull request can’t be approved yet.', `The checks passed, but merging it changes something that its page on GitHub may not show, so nobody can approve it like this. ${ask('to merge the newest main branch into it', 'merge the newest main branch into it')}`]
       : outcome === 'look' ? ['The pull request is ready for review.', `The checks passed, but a ✅ can’t merge it, because it changes ${changes?.complete ? sensitiveParts(changes).join('; ') : 'too many files to list'}. ${readAndMerge(button)}`]
-      : reasons.length ? ['The pull request is ready for review.', `The checks passed. It waits for ${changes && approverOf(changes) === 'owner' ? 'the owner' : 'an admin'} to put a ✅ on this message, because ${reasons.join(', and because ')}.${button ? ` Or the owner merges it with their fingerprint: ${button}` : ''}`]
+      : reasons.length ? ['The pull request is ready for review.', `The checks passed. It waits for ${who} to put a ✅ on this message, because ${because}.${button ? ` Or the owner merges it with their fingerprint: ${button}` : ''}`]
       : ['The pull request is ready. It merges by itself.', 'The checks passed. It needs no ✅, because the owner asked for it and it changes nothing that needs a second look.']
   return [`${headline} It says:\n${shownWordsOf(pull)}`, `${size}${link}`, whatNow].join('\n\n')
 }

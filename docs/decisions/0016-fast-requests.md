@@ -31,7 +31,7 @@ The machine was ready after 13 seconds, and thinking took two to five minutes. S
 - **Going live before the browser test** was the owner's to decide, and they chose to keep waiting. It would save about a minute, and a broken page here can cost keys, not only a reload.
 - **The review by several agents stays**, for small changes too. In #70 it found that a forwarded photo could give away where it was taken, which no test had noticed.
 - **Leaving small flaws for later**, if they were there before the change, was proposed and turned down by the owner. They're fixed in place, as `AGENTS.md` says, even though a second round takes about five minutes.
-- **A ✅ while the checks still run** was planned and dropped. When the review asks for nothing, it should be done soon after the checks: in #117 it took 1.5 minutes longer. So there's little to gain, for more rules in the one place that decides what may merge.
+- **A ✅ while the checks still run** was dropped at first, because it saves only the time that somebody takes to approve, about a minute in #156. The owner then chose to have it: whoever asked needn't come back when the checks are done ([decision 8](0008-deploying.md)).
 - **A second try for a browser test that failed** was built and dropped (#163). It would have saved 3.5 minutes in #156. But of the failures that came and went until then, those of #73, #115, #124 and #148 were real faults in the app, one of which could leave messages and keys on a device after erasing it. A second try would have hidden them all. Repeating only the failed part would hide nothing, but save nothing either: the three WebKit parts are the slowest and about equally long.
 
 ## Before and after
