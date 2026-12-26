@@ -6,7 +6,7 @@ import './plusMenu.css'
 import {Sheet} from './Sheet'
 
 /** What can be sent besides text, behind one button. */
-export const PlusMenu = ({roomId}: {roomId: string}) => {
+export const PlusMenu = ({roomId, onError}: {roomId: string; onError: (words: string) => void}) => {
   const chat = useChat()
   const items = useFacet(plusMenuFacet)
   const button = useRef<HTMLButtonElement>(null)
@@ -27,7 +27,8 @@ export const PlusMenu = ({roomId}: {roomId: string}) => {
         }} onChange={({target}) => {
           const files = [...target.files ?? []]
           target.value = '' // or choosing the same one again would do nothing
-          if (files.length) item.onFiles(files, roomId, chat)
+          const take = async () => item.onFiles(files, roomId, chat)
+          if (files.length) take().catch((error: Error) => onError(error.message))
         }} />
       ))}
       {menu && (

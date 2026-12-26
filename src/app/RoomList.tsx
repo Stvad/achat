@@ -91,7 +91,7 @@ export const RoomList = ({selected}: {selected: string | null}) => {
   const {main, low} = useMemo(() => arrangeRooms(filter && !query.trim() ? rooms.filter(filter.matches) : rooms, query), [rooms, filter, query])
   return (
     <>
-      <input className="search" type="search" placeholder="Search" aria-label="Search" value={query} onChange={e => setQuery(e.target.value)} />
+      <input className="search" type="search" placeholder="Search" aria-label="Search" value={query} onFocus={e => e.target.select()} onChange={e => setQuery(e.target.value)} />
       {filters.length > 0 && (
         <div className="filters" role="group" aria-label="Show only">
           {filters.map(({id, label}) => (

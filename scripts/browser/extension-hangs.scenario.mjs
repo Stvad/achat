@@ -34,7 +34,7 @@ export const run = async ({browserName, context, openAgain, page, app, alice, bo
   await room.click({timeout: 60_000}) // the page that hangs gets time to answer
   await next.locator('.message', {hasText: 'still here'}).waitFor()
   await next.getByRole('main').getByRole('heading').getByRole('link').click()
-  await next.getByRole('link', {name: 'Extensions'}).click()
+  await next.getByRole('link', {name: 'Extensions', exact: true}).click()
   await next.getByRole('heading', {name: 'Hangs'}).waitFor()
   await next.getByRole('status').getByText('achat got stuck').waitFor()
   await shot('stuck', next)

@@ -16,6 +16,14 @@ it('tells a mention from other unread messages, and those from what makes no noi
   expect(room({counts: counts({marked: true})})).toMatchObject({unread: 0, quietNews: false, markedUnread: true})
 })
 
+it('doesn’t take what the engine calls a room it knows nothing of yet for its name', () => {
+  expect(room({encrypted: null, display_name: 'Empty Room'}).name).toBe('Loading…')
+  expect(room({encrypted: null, display_name: '!r:x'}).name).toBe('Loading…')
+  expect(room({encrypted: null, display_name: 'Dinner'}).name).toBe('Dinner')
+  expect(room({display_name: 'Empty Room'}).name, 'everybody left').toBe('Empty Room')
+  expect(room({encrypted: null, display_name: 'Empty Room', state: 'invited'}).name, 'an invitation never says more').toBe('Empty Room')
+})
+
 it('follows the account’s default until the room has its own notification setting', () => {
   expect(room().notify).toBe('all')
   expect(room({notification: {room: null, default: 'mentions'}}).notify).toBe('mentions')

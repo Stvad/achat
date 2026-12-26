@@ -82,7 +82,7 @@ export const run = async ({page, app, gate, browserName, context, homeserver, al
   await context.setOffline(true)
   for (let i = 0; i < 40; i++) await plainText(bob, roomId, `missed ${i}.`)
   await plainText(bob, roomId, 'welcome back')
-  const {event_id: newest} = await sendPicture(PICTURES)
+  await sendPicture(PICTURES)
   await context.setOffline(false)
   await isAtTheEnd('after coming back', 'welcome back', 1)
   step('after being away for a while')
@@ -103,6 +103,25 @@ export const run = async ({page, app, gate, browserName, context, homeserver, al
   await newer.waitFor({state: 'detached'})
   assert.ok(await below() < 2)
   step('it’s back at the end when the keyboard closes')
+
+  // On a busy device a message can be drawn after somebody has scrolled and before the browser tells of it.
+  const nextScroll = await timeline.evaluateHandle(element => {
+    const told = Promise.withResolvers()
+    addEventListener('scroll', event => {
+      event.stopImmediatePropagation()
+      told.resolve({tell: () => element.dispatchEvent(new Event('scroll'))})
+    }, {capture: true, once: true})
+    element.scrollTop -= 200
+    return told.promise
+  })
+  const {event_id: newest} = await (await plainText(bob, roomId, 'comes just then')).json()
+  await timeline.getByText('comes just then', {exact: true}).waitFor({state: 'attached'})
+  await nextScroll.evaluate(({tell}) => tell())
+  await frames()
+  assert.ok(await below() > 200, `scrolling up was undone: ${await below()} px of messages are below`)
+  await newer.click()
+  await until('the end', async () => await below() < 2)
+  step('a message doesn’t undo that somebody just scrolled up')
 
   await until('it all to count as read', async () => {
     const {'m.read': byPerson = {}} = (await receiptsIn(alice, roomId))[newest] ?? {}

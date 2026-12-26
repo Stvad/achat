@@ -4,6 +4,7 @@ import {placeOf} from '@/chat/timeline'
 import type {Facet, FacetRuntime} from '@/facets/facet.js'
 import {hasRoomBeside} from './beside'
 import {createComposers, type Composers, type Draft} from './composers'
+import {createLayers, type Layers} from './extensions/layers'
 import type {Extensions} from './extensions/running'
 import {createJumps, type Jumps} from './jumps'
 import {goInstead, threadHref} from './route'
@@ -13,7 +14,7 @@ interface App {
   chat: ChatApi
   /** The same as `chat`, except in a thread, where that has only the thread. */
   wholeChat: ChatApi
-  runtime: FacetRuntime
+  layers: Layers
   extensions: Extensions | null
   composers: Composers
   jumps: Jumps
@@ -33,7 +34,7 @@ const viewIn = (whole: ChatApi, roomId: string, threadId: string | null) =>
   threadId === null ? viewOf(whole) : viewOf(whole.threads.in(roomId, threadId), () => viewOf(whole).composers.in(threadId))
 
 export const AppProvider = ({chat, runtime, extensions = null, children}: {chat: ChatApi; runtime: FacetRuntime; extensions?: Extensions | null; children: ReactNode}) => {
-  const value = useMemo(() => ({...viewOf(chat), wholeChat: chat, runtime, extensions}), [chat, runtime, extensions])
+  const value = useMemo(() => ({...viewOf(chat), wholeChat: chat, layers: extensions?.layers ?? createLayers(runtime), extensions}), [chat, runtime, extensions])
   return <Context value={value}>{children}</Context>
 }
 
@@ -118,16 +119,17 @@ export const useAnswering = (roomId: string): {replyTo: Message | undefined; ans
     answered: useCallback(() => { if (mode?.replyTo && composers.read(roomId).mode === mode) composers.finish(roomId) }, [composers, roomId, mode]),
   }
 }
-export const useFacet = <Input, Output>(facet: Facet<Input, Output>): Output => useApp().runtime.read(facet)
+const Room = createContext<string | null>(null)
+/** Around what belongs to a room: inside, its extensions count. */
+export const RoomProvider = Room.Provider
 
-const nothing = () => () => {}
-/** With what the room's own extensions contribute. For what a room may change. */
-export const useRoomFacet = <Input, Output>(facet: Facet<Input, Output>, roomId: string): Output => {
-  const {runtime, extensions} = useApp()
-  const version = useSyncExternalStore(extensions?.subscribe ?? nothing, () => extensions?.version())
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => runtime.read(facet, roomId), [runtime, facet, roomId, version])
+/** As in a room, for what is about one but isn't inside it, such as a message in search results. */
+export const useRoomFacet = <Input, Output>(facet: Facet<Input, Output>, roomId: string | null): Output => {
+  const {layers} = useApp()
+  return useSyncExternalStore(layers.subscribe, () => layers.read(facet, roomId))
 }
+/** Everything contributed to a point, by achat and by extensions: the person's own, and inside a room also the room's. */
+export const useFacet = <Input, Output>(facet: Facet<Input, Output>): Output => useRoomFacet(facet, useContext(Room))
 /** Which extensions of rooms are on, and turning them on and off. Draws again when that changes. */
 export const useExtensions = (): Extensions => {
   const {extensions} = useApp()

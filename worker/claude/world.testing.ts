@@ -23,12 +23,16 @@ export const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0
 
 export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as boolean | undefined} = {}) => {
   const {db, rows} = createTestDatabase()
+  let queries = 0
+  const counted: typeof db = {...db, prepare: sql => { queries++; return db.prepare(sql) }}
   const events = new Map<string, {sender: string; type: string; content: Content; origin_server_ts: number; unsigned?: object}>()
   const byTxn = new Map<string, {id: string; at: number}>()
   const world = {
     joinedAt: 0,
     invited: new Map<string, string>(),
     rows,
+    /** How many the Worker has made. Cloudflare allows 50 a call. */
+    queries: () => queries,
     events,
     sent: [] as Sent[],
     briefs: [] as Record<string, unknown>[],
@@ -108,6 +112,12 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const end = start + Number(query.get('limit'))
       // Whatever `filter` says, so that nothing relies on it.
       return json({chunk: all.slice(start, end), ...(end < all.length && {end: `t${end}`})})
+    }
+    const [, around, limit] = /\/context\/([^?]+)\?.*limit=(\d+)/.exec(path) ?? []
+    if (around) {
+      const all = [...events].map(([id, event]) => ({...event, event_id: id})).reverse()
+      const at = all.findIndex(({event_id: id}) => id === around)
+      return json({events_before: all.slice(at + 1, at + 1 + Math.floor(Number(limit) / 2))}) // whatever `filter` says, as above
     }
     if (path === `client/v3/rooms/${ROOM}/members?membership=join`) return json({chunk: [...world.invited.keys()].map(person => ({
       type: 'm.room.member', state_key: person, sender: person, origin_server_ts: world.joinedAt, content: {membership: 'join'}, unsigned: {replaces_state: `$invite-${person}`},
@@ -258,7 +268,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
 
   const env: Parameters<typeof worker.fetch>[1] & {CLAUDE_SETTINGS: string} = {
     // As Cloudflare does, the app's page for what isn't there.
-    ASSETS: {fetch: async () => new Response(world.live || '<!doctype html>')}, DB: db,
+    ASSETS: {fetch: async () => new Response(world.live || '<!doctype html>')}, DB: counted,
     CLAUDE_SETTINGS: JSON.stringify({homeserver: 'https://hs.x', room: ROOM, claude: CLAUDE, owner: OWNER, admins: [ADMIN], friends: [FRIEND], dailyLimit, ownerSkipsApproval}),
     CLAUDE_MATRIX_TOKEN: 'matrix', CLAUDE_TASK_URL: 'https://task.x/fire', CLAUDE_TASK_TOKEN: 'task', GITHUB_APP: JSON.stringify({id: 5, installation: 7, key: APP_KEY.privateKey}), GITHUB_WEBHOOK_SECRET: SECRET,
   }
