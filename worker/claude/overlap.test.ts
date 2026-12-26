@@ -51,3 +51,26 @@ it('doesn’t ask for a ✅ on what has just been merged, though nobody asked fo
   expect(world.bodies()).toEqual([expect.stringMatching(/^The pull request is ready/), expect.stringMatching(/^Merged\. /)])
   expect(world.shown(world.sent[0].id)).toMatch(/^It’s merged\./)
 })
+
+it('asks for a ✅ only where one counts when the checks pass while it still asks for an early one', async () => {
+  vi.stubGlobal('fetch', world.fakeFetch)
+  await world.write(OWNER, '@Claude show the weekday')
+  holdUp('/contents/', () => world.finishChecks('success')) // the screenshots, right before it asks
+  await world.openPull()
+  const asking = world.sent.filter(({id}) => world.shown(id).includes('put a ✅ on this message'))
+  expect(asking).toHaveLength(1)
+  expect(world.last().body).not.toContain('when its checks are done')
+  await world.react(ADMIN, asking[0].id)
+  expect(world.merges).toHaveLength(1)
+})
+
+it('leaves the early message as it is when two looks post the same one', async () => {
+  vi.stubGlobal('fetch', world.fakeFetch)
+  await world.write(OWNER, '@Claude show the weekday')
+  holdUp('/contents/', () => world.webhook('pull_request', {pull_request: {number: 12}}))
+  await world.openPull()
+  await world.react(ADMIN, world.last().id)
+  expect(world.shown(world.last().id)).toContain('There’s a ✅')
+  await world.finishChecks('success')
+  expect(world.merges).toHaveLength(1)
+})

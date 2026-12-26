@@ -179,7 +179,13 @@ const askEarly = async (desk: Desk, found: Case & {run: Run}, pull: Pull, change
   await showScreenshots(desk, run, pull.sha).catch(error => console.error('Couldn’t show the screenshots', error))
   // With when we last asked, because the same words can be right again after a message that no longer counts.
   const id = await tellAsker(desk, run, `${pull.number}-${proposal.announced_at}-${reported}`, body, everyone(desk, role => mayMerge(role, changes)), result)
-  if (await desk.proposals.beginOffer(proposal, id, reported, desk.now)) found.proposal = {...proposal, offer_id: id, reported, announced_at: desk.now}
+  if (await desk.proposals.beginOffer(proposal, id, reported, desk.now)) {
+    found.proposal = {...proposal, offer_id: id, reported, announced_at: desk.now}
+    return
+  }
+  // Another look has said something meanwhile: the same, and then it's the same message, or how the checks ended.
+  found.proposal = (await desk.proposals.byNumber(pull.number))!
+  if (found.proposal.offer_id !== id) await showInstead(desk, id, `${run.id}-${pull.number}-overtaken-${desk.now}`, around(pull.number, quotedIn(body), 'This doesn’t count, because I’ve posted something else about it meanwhile.'))
 }
 
 /** What we know of a pull request, from now on if it's new. If a session opens another one, that takes
