@@ -81,7 +81,7 @@ export const finishErasing = async (alsoForget: AlsoForget, isMine: IsMine): Pro
 /** Whether signing out may delete the only copy of some keys. */
 export const losesKeys = async ({rpc}: Engine, userId: string): Promise<boolean> => {
   try {
-    const {encryption, backup_uploaded: uploaded, has_encrypted_rooms: encrypted} = await rpc.encryption.signOutSafety()
+    const {encryption, backup_uploaded: uploaded, has_encrypted_rooms: encrypted} = await inTime(rpc.encryption.signOutSafety())
     return encrypted && !(uploaded && encryption.recovery === 'enabled' && !isKeyUnsaved(userId))
   } catch {
     return true

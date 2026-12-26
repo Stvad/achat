@@ -178,6 +178,13 @@ it('notes that it’s erasing before it ends the engine, and erases even if that
   expect(deleted).toEqual(['achat-account-a1', 'achat-account-a1'])
 })
 
+it('asks before signing out also when the engine never says whether that loses keys', async () => {
+  vi.useFakeTimers()
+  const asked = losesKeys({rpc: {encryption: {signOutSafety: () => new Promise(() => {})}}} as unknown as Engine, '@me:x')
+  await vi.runAllTimersAsync()
+  expect(await asked).toBe(true)
+})
+
 it('warns about keys that exist only here, and when it can’t tell', async () => {
   const engine = (answer: object | Error) => ({rpc: {encryption: {signOutSafety: async () => {
     if (answer instanceof Error) throw answer

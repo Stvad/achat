@@ -212,12 +212,10 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   step('after the server signed this device out, the draft is there on signing in again')
 
   await page.getByRole('link', {name: 'Back to rooms'}).click()
-  const warning = new Promise(resolve => page.once('dialog', dialog => {
-    resolve(dialog.message())
-    void dialog.accept()
-  }))
-  await (await openSettings(page)).getByRole('button', {name: 'Sign out'}).click()
-  assert.match(await warning, /haven’t sent is deleted too/)
+  const settings = await openSettings(page)
+  const [warning] = await Promise.all([page.waitForEvent('dialog'), settings.getByRole('button', {name: 'Sign out'}).click()])
+  assert.match(warning.message(), /haven’t sent is deleted too/)
+  await warning.accept()
   await page.getByLabel('Server').waitFor()
   assert.deepEqual(await page.evaluate(async () => [Object.keys(localStorage).filter(key => key.startsWith('achat.draft')), (await indexedDB.databases()).filter(({name}) => name === 'achat-drafts')]), [[], []])
   step('signing out says that it deletes drafts, and does')

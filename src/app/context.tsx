@@ -152,6 +152,9 @@ export const useKept = <T,>(part: string, place: string, isWorth: (value: Partia
   }, [drafts, part, place, isWorth])]
 }
 
+/** For features too. What moves by itself, and could move something else away, must hold still during a tap. */
+export {useStill} from './still'
+
 /** Keeps achat from starting itself again while `busy`, for what that would cut off. */
 export const useStayOpen = (busy: boolean): void => {
   useEffect(() => (busy ? stayOpen() : undefined), [busy])

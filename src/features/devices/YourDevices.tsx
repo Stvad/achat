@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react'
-import {useChat, useChatData} from '@/app/context'
+import {useChat, useChatData, useStill} from '@/app/context'
 import {formatWhen} from '@/app/dates'
 import {recoveryHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
@@ -109,7 +109,7 @@ const Verify = ({device, onClose}: {device: Device; onClose: () => void}) => {
 
 export const YourDevices = () => {
   const [verifying, setVerifying] = useState<Device | null>(null)
-  const list = useDevices(useChatData(chat => chat.verification.current()?.step === 'done', []))
+  const list = useStill(useDevices(useChatData(chat => chat.verification.current()?.step === 'done', [])))
   const [all, setAll] = useState(false)
   if (!list) return null
   const sheet = verifying && <Verify key={verifying.id} device={verifying} onClose={() => setVerifying(null)} />
