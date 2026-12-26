@@ -1,4 +1,4 @@
-import {useEffect} from 'react'
+import {useEffect, useLayoutEffect, useRef} from 'react'
 import {useChat, useIsCovered} from '@/app/context'
 import type {Message} from '@/chat/api'
 import {formatDuration} from '../format'
@@ -17,6 +17,12 @@ const useAround = (message: Message) => {
   const covered = useIsCovered()
   const [ref, near] = useNearView<HTMLDivElement>()
   const id = trackId(message)
+  const known = useRef(id)
+  // Before anything is drawn, or the button would say for a moment that it isn't playing.
+  useLayoutEffect(() => {
+    if (known.current !== id) player.rename(known.current, id)
+    known.current = id
+  }, [player, id])
   // A sound file can be of any size, so that waits for a tap.
   const wanted = near && message.status === 'sent' && message.attachment!.voice
   useEffect(() => {
