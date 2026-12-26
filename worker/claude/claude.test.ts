@@ -164,6 +164,13 @@ describe('asking', () => {
     expect(world.briefs[0].request).toBe('@Claude show the weekday\nplease')
   })
 
+  it('says that it can’t read links, and only then', async () => {
+    await world.write(OWNER, '@Claude do not touch it', html('@Claude do <a href="https://a.x">not</a> touch it'))
+    expect(world.last().body).toContain('can’t read links')
+    await world.write(OWNER, '@Claude show the weekday')
+    expect(world.last().body).not.toContain('can’t read links')
+  })
+
   it('says that pictures aren’t passed on', async () => {
     await world.write(OWNER, '@Claude move this button', {msgtype: 'm.image', filename: 'screen.png'})
     expect(world.last().body).toContain('pictures')

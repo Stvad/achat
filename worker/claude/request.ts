@@ -37,6 +37,8 @@ const decode = (html: string) => html.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|
   const code = decimal ? Number(decimal) : hex ? parseInt(hex, 16) : null
   return code === null ? ENTITIES[name] ?? all : code <= 0x10FFFF ? String.fromCodePoint(code) : all
 })
+/** Stands for a link and its words. */
+export const LINK = '(a link)'
 // Links first, and only with plain text in them: any other `<a` is refused below.
 const LINK_OR_TAG = /<a\s+href="[^"<>]*"\s*>[^<>]*<\/a\s*>|<(\/?)([a-z][a-z0-9]*)((?:\s+[a-z-]+="[^"<>]*")*)\s*\/?>/gi
 // Not `s` and `del`: without its line, crossed-out text says the opposite.
@@ -51,7 +53,7 @@ const display = (html: string): string | null => {
   const text = html.replace(LINK_OR_TAG, (_, end?: string, name?: string, attributes = '') => {
     // Without its words: if the address is a person's, apps display a name instead, and they don't
     // agree on how to read an address.
-    if (name === undefined) return '(a link)'
+    if (name === undefined) return LINK
     const tag = name.toLowerCase()
     isKnown &&= (INLINE.has(tag) || BLOCK.has(tag)) && [...attributes.matchAll(/([a-z-]+)=/gi)].every(([, attribute]) => attribute.toLowerCase() === ATTRIBUTES[tag])
     if (tag === 'blockquote') return end ? '”\n' : '\n“'

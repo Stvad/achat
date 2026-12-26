@@ -1,7 +1,7 @@
 // From a message to a running session.
 import {say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
-import {seenText, type Request} from './request'
+import {LINK, seenText, type Request} from './request'
 import {OTHERS_WORDS, type Run, type Runs} from './runs'
 
 const MINUTE = 60 * 1000
@@ -68,6 +68,9 @@ export const ask = async (desk: Desk, event: MatrixEvent, request: Request): Pro
     if (await runs.byEvent(event.id)) return // the same message, a moment ago
     return refuse(`That’s all for today: I take ${settings.dailyLimit} requests a day from each person. Please ask again tomorrow.`)
   }
-  const hasPicture = [event, ...referred].some(({content}) => content.msgtype === 'm.image')
-  await answer(desk, await start(desk, claimed, texts), hasPicture ? '\nI can’t pass on pictures yet, so whoever builds this only sees your words.' : '')
+  const missing = [
+    ...([event, ...referred].some(({content}) => content.msgtype === 'm.image') ? ['I can’t pass on pictures yet, so whoever builds this only sees your words.'] : []),
+    ...([request.text, ...texts].some(text => text.includes(LINK)) ? ['I can’t read links and mentions, nor the words they’re under. If they matter, ask again with those words written out.'] : []),
+  ]
+  await answer(desk, await start(desk, claimed, texts), missing.map(text => `\n${text}`).join(''))
 }
