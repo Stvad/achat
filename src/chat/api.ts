@@ -119,6 +119,13 @@ export interface ThreadSummary {
   unread: number
   /** Something you wrote there didn't send. */
   failed: boolean
+  /** Who wrote there, the latest first. Empty where only the server has told of the thread, which doesn't say. */
+  people: readonly Pick<Person, 'id' | 'name' | 'picture'>[]
+  /** The last message there, its words cut short. Null in the same case. */
+  last: ThreadEnd | null
+}
+export interface ThreadEnd extends Pick<Message, 'senderName' | 'mine' | 'kind' | 'body' | 'caption' | 'trustIssue'> {
+  voice: boolean
 }
 
 export interface Message {

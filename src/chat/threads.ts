@@ -1,7 +1,7 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
-import type {ChatApi, Drafts, Message, ThreadPage} from './api'
+import type {ChatApi, Drafts, Message, ThreadEnd, ThreadPage, ThreadSummary} from './api'
 import type {ChatCore} from './core'
-import {didFail, repliesTo, toDeleted, toMessage} from './message'
+import {didFail, isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
 import type {ThreadNews} from './threadNews'
 import {possibleTime} from './time'
 import {placeOf} from './timeline'
@@ -68,6 +68,29 @@ export const threadInSource = (source: string): string | null => {
   return relation?.rel_type === 'm.thread' && typeof relation.event_id === 'string' ? relation.event_id : null
 }
 
+/** Enough for a line on a wide screen. */
+const END_CHARS = 200
+const toEnd = ({senderName, mine, kind, body, caption, trustIssue, attachment}: OwnMessage): ThreadEnd =>
+  ({senderName, mine, kind, body: body.slice(0, END_CHARS), caption: caption?.slice(0, END_CHARS) ?? null, trustIssue, voice: attachment?.voice ?? false})
+
+/** The threads in what a room has loaded, by their first message. Counted here, because the engine's own count is
+ *  missing for threads from further back. What's loaded goes up to the newest message, so with a thread's first one
+ *  come all the others. */
+export const summarizeThreads = (items: readonly TimelineItemView[], read: (item: TimelineItemView) => OwnMessage | null, unreadIn: (threadId: string) => number): Map<string, ThreadSummary> => {
+  const replies = items.filter(item => repliesTo(item) !== null && isMessage(item))
+  return new Map([...Map.groupBy(replies, item => repliesTo(item)!)].map(([threadId, all]) => {
+    const sent = all.filter(item => !didFail(item))
+    const latest = sent.toReversed().flatMap(item => read(item) ?? [])
+    const people = new Map<string, ThreadSummary['people'][number]>()
+    latest.forEach(({senderId: id, senderName: name}, i) => people.has(id) || people.set(id, {id, name, picture: sent.at(-1 - i)!.sender_avatar}))
+    return [threadId, {
+      replies: sent.length, lastAt: possibleTime(sent.at(-1)?.timestamp ?? 0), unread: unreadIn(threadId), failed: sent.length < all.length,
+      people: [...people.values()],
+      last: latest[0] ? toEnd(latest[0]) : null,
+    }]
+  }))
+}
+
 /** Someone waits for it with nothing to look at. */
 const ANSWER_MS = 3000
 
@@ -81,7 +104,7 @@ export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {
     const own = toMessage(item, roomId, userId) ?? toDeleted(item, roomId, userId)
     const {num_replies: replies = 0, latest_timestamp: lastAt} = item.thread_summary ?? {}
     if (!own?.eventId || !replies) return []
-    return [{...own, replyTo: null, seenBy: [], thread: {replies, lastAt: possibleTime(lastAt ?? item.timestamp), unread: news.of(roomId, own.eventId).unread, failed: false}}]
+    return [{...own, replyTo: null, seenBy: [], thread: {replies, lastAt: possibleTime(lastAt ?? item.timestamp), unread: news.of(roomId, own.eventId).unread, failed: false, people: [], last: null}}]
   }
   const pageFrom = async (roomId: string, from: string | null): Promise<ThreadPage> => {
     const {roots, next_batch: next} = await timeline.listThreads({room_id: roomId, from})

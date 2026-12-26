@@ -39,9 +39,10 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await inRoom('unrelated: it rains').waitFor()
   const start = inRoom('where shall we eat?').getByRole('link', {name: /repl(y|ies)/})
   await start.getByText('2 new').waitFor()
-  assert.match(await start.innerText(), /^2 replies/)
+  assert.match(await start.innerText(), /2 replies.*\nbob\S* or dumplings$/s)
+  assert.equal(await start.locator('.picture').count(), 1, 'everyone who wrote there is shown once')
   // Not in the whole page: the list of rooms, out of sight here, shows the newest message, in a thread or not.
-  assert.equal(await page.getByRole('main').getByText('or dumplings').count(), 0, 'what’s said in a thread stays in it')
+  assert.equal(await inRoom('or dumplings').count(), 0, 'what’s said in a thread stays in it')
   await shot('room')
   await start.click()
   await rowIn(thread, 'or dumplings').waitFor()
@@ -60,6 +61,8 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   assert.equal(answer.getWireType(), 'm.room.encrypted')
   assert.deepEqual([relation(answer).rel_type, relation(answer).event_id, relation(answer).is_falling_back], ['m.thread', rootId, true])
   await start.getByText(/^3 replies/).waitFor({state: 'attached'})
+  await start.getByText('You dumplings please').waitFor({state: 'attached'})
+  assert.equal(await start.locator('.picture').count(), 2)
   assert.equal(await inRoom('dumplings please').count(), 0)
   step('what’s written there goes into the thread')
 
