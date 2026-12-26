@@ -19,7 +19,7 @@ const start = ({windows = [], shown = [], reminders, status = 204, showNotificat
   if (reminders) stored.set('/reminders', new Response(JSON.stringify(reminders)))
   const self = {
     addEventListener: (type, listener) => (listeners[type] = listener), location: {origin: 'https://achat.example'},
-    registration: {showNotification, getNotifications: async () => shown}, navigator: {setAppBadge}, clients: {matchAll: async () => windows, openWindow},
+    registration: {showNotification, getNotifications: async () => shown}, navigator: {setAppBadge}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one})), openWindow},
   }
   const load = path => new Function('self', 'caches', 'fetch', 'importScripts', readFileSync(`public${path}`, 'utf8'))(
     self, {open: async () => cache, delete: async () => stored.clear()}, server.fetch, (...paths) => paths.forEach(load))
@@ -61,17 +61,30 @@ it.each([['text/javascript', 1, []], ['text/html; charset=utf-8', 0, ['part-miss
   expect(postMessage.mock.calls.flat()).toEqual(told)
 })
 
+it('takes the page for merging for no open conversation: a message there still notifies, and a tap opens the app', async () => {
+  const merging = {url: 'https://achat.example/merge/7', visibilityState: 'visible', postMessage: vi.fn(), focus: vi.fn()}
+  const {fire, showNotification, openWindow} = start({windows: [merging]})
+  await fire('push', {data: {json: () => ({type: 'message', roomId: '!a:x', eventId: '$e'})}})
+  expect(showNotification).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({silent: false}))
+  await fire('notificationclick', {notification: {close: vi.fn(), data: {roomId: '!a:x'}}})
+  expect(openWindow).toHaveBeenCalledWith('/#/room/!a%3Ax')
+  expect([merging.postMessage, merging.focus].flatMap(({mock}) => mock.calls)).toEqual([])
+})
+
 // An extension can put anything into the cache, and the browser goes by the headers that come from there. A
 // page without this one could ask for the owner's passkey, and look like the page for merging.
-it.each([['none', {}], ['others', {'permissions-policy': 'publickey-credentials-get=(self)'}], ['one that can’t be read', {'permissions-policy': '(('}]])('shows the kept page only with the server’s permissions, whatever it was kept with: %s', async (_, headers) => {
+it.each([['none', {}], ['others', {'permissions-policy': 'publickey-credentials-get=(self)'}], ['one that can’t be read', {'permissions-policy': '(('}],
+  ['those of the page for merging', {'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp', 'set-cookie': 'a=b'}]])('shows the kept page with none of the headers that could give it more, whatever it was kept with: %s', async (_, headers) => {
   const {fire, stored, server} = start()
   const [, permissions] = /^ {2}Permissions-Policy: (.*)$/m.exec(readFileSync('public/_headers', 'utf8'))
-  stored.set('/', new Response('kept', {headers: {'content-type': 'text/html', ...headers}}))
+  stored.set('/', new Response('kept', {headers: {'content-type': 'text/html', 'content-security-policy': 'the usual', ...headers}}))
   server.fetch.mockRejectedValue(new TypeError('offline'))
   let answer
   await fire('fetch', {request: {method: 'GET', url: 'https://achat.example/', mode: 'navigate'}, respondWith: promise => (answer = promise)})
   const response = await answer
-  expect([await response.text(), response.headers.get('permissions-policy'), response.headers.get('content-type')]).toEqual(['kept', permissions, 'text/html'])
+  expect([await response.text(), Object.fromEntries(response.headers)]).toEqual(['kept', {
+    'content-type': 'text/html; charset=utf-8', 'content-security-policy': 'the usual', 'permissions-policy': permissions, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
+  }])
 })
 
 // The owner merges with a passkey there, so nothing kept on the device may stand in for it.
@@ -154,6 +167,16 @@ it('leads to the message that was announced, because it can be in a thread', asy
   const open = {focus: vi.fn(), postMessage: vi.fn()}
   await start({windows: [open]}).fire('notificationclick', {notification: {close: vi.fn(), data}})
   expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', arrived: '$e/1'})
+})
+
+it('opens the thread whose notification was tapped, without having to look for it', async () => {
+  const notification = {close: vi.fn(), data: {roomId: '!a:x', threadId: '$t/1', arrived: '$e'}}
+  const closed = start()
+  await closed.fire('notificationclick', {notification})
+  expect(closed.openWindow).toHaveBeenCalledWith('/#/room/!a%3Ax/thread/%24t%2F1')
+  const open = {focus: vi.fn(), postMessage: vi.fn()}
+  await start({windows: [open]}).fire('notificationclick', {notification})
+  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', inThread: '$t/1', arrived: '$e'})
 })
 
 it('opens the room whose notification was tapped', async () => {

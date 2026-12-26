@@ -26,7 +26,7 @@ It isn't a screen of the app. The Worker sends it as it was written, with header
 **What that can't prevent:** a passkey belongs to the address, not to the page. So code that runs in achat, such as an extension of a room or a change to the app that a forged ✅ let in, can still try to get a fingerprint under some pretext, and have another change merged with it.
 
 - achat's own page isn't allowed to ask for passkeys (`public/_headers`), and neither are frames in it. The page for merging can't be shown in a frame, or steered from a window that opened it. All of this is tried in `scripts/merge-test.mjs`.
-- An extension can also put a page into the cache that the app opens from without a network. The service worker (`public/sw.js`) gives whatever is there the server's own permissions, so it can't ask either. A reviewer had made such a page look like the one for merging, address included.
+- An extension can also put a page into the cache that the app opens from without a network. The service worker (`public/sw.js`) gives whatever is there headers of its own, so it can't ask either, nor get hold of the page for merging. Reviewers had done both: a page that looked like the one for merging, address included, and one that could act in the real one.
 - The page says when the change's code last changed. If another commit comes that looks the same, it also says so, but by a note on the device, which code in achat could change.
 - What's left, seen in Chromium: such code can open an empty window at a tap and ask from there. The browser's question looks the same then.
 - So **a question for the fingerprint is only right on the page for merging**, right after pressing its button. The page says that, too.

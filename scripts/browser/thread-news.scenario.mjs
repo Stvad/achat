@@ -1,8 +1,19 @@
 // Finding what's new in threads, and getting to it from everywhere.
 import assert from 'node:assert/strict'
-import {eventsIn, menuOf, onScreen, openRoom, plainText, post, pressLong, receiptsIn, sendInThread, until} from './fixture.mjs'
+import {eventsIn, menuOf, onScreen, openRoom, plainText, post, pressLong, pretendPush, receiptsIn, sendInThread, until} from './fixture.mjs'
 
-export const run = async ({page, app, gate, homeserver, alice, bob, roomId, signIn, unlock, step, shot}) => {
+// With notifications on, and some on the screen: the page sees those that `showing` set.
+export const prepare = async (context, about) => {
+  await pretendPush(context, about)
+  await context.addInitScript(() => {
+    if (!localStorage.getItem('achat.notifications')) localStorage.setItem('achat.notifications', '{"wanted":true}')
+    const tags = () => JSON.parse(localStorage.getItem('test.shown') ?? '[]')
+    const close = tag => localStorage.setItem('test.shown', JSON.stringify(tags().filter(other => other !== tag)))
+    ServiceWorkerRegistration.prototype.getNotifications = async () => tags().map(tag => ({tag, close: () => close(tag)}))
+  })
+}
+
+export const run = async ({browserName, page, app, gate, homeserver, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const {room_id: longRoom} = await alice.createRoom({name: 'Long read', invite: [bob.getUserId()]})
   await bob.joinRoom(longRoom)
   const {event_id: farId} = await (await plainText(bob, longRoom, 'asked long ago')).json()
@@ -23,6 +34,11 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   const toList = () => page.getByRole('link', {name: 'Back to rooms'}).click()
   const badge = name => page.getByRole('link', {name}).locator('.badge')
   const goTo = (...parts) => page.evaluate(address => { location.hash = address }, `#/room/${parts.map(encodeURIComponent).join('/')}`)
+  const showing = tags => page.evaluate(given => localStorage.setItem('test.shown', JSON.stringify(given)), tags)
+  const shows = async (what, ...tags) => {
+    if (browserName !== 'chromium') return // the others offer no push here
+    await until(what, () => page.evaluate(expected => localStorage.getItem('test.shown') === expected, JSON.stringify(tags)))
+  }
   const said = body => until(`Bob to get “${body}”`, () => eventsIn(bob, roomId).find(event => event.getContent().body === body))
   const threadOf = event => (event.getWireContent()['m.relates_to']?.rel_type === 'm.thread' ? event.getWireContent()['m.relates_to'].event_id : null)
 
@@ -58,18 +74,22 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await sendInThread(bob, roomId, rootId, 'I bring the knives')
   const {event_id: besidesId} = await bob.sendTextMessage(roomId, 'who else is coming?')
   await badge(/Secret plans/).getByText('2', {exact: true}).waitFor()
+  const [anywhere, inItself, inItsThread] = [roomId, `${roomId} room`, `${roomId} ${rootId}`] // `tagOf` in public/sw.js
+  await showing([anywhere, inItself, inItsThread, `${roomId} $read`])
   await openRoom(page, /Secret plans/)
   await rowIn(room, 'who else is coming?').waitFor()
   await until('it to count as read in the room', async () => (await receiptsIn(alice, roomId))[besidesId]?.['m.read']?.[alice.getUserId()])
   await toList()
   await badge(/Secret plans/).getByText('1', {exact: true}).waitFor()
+  await shows('only what is about the room itself to go', anywhere, inItsThread)
   await openRoom(page, /Secret plans/)
   await start.getByText('1 new').click()
   await rowIn(thread, 'I bring the knives').waitFor()
   await back(thread)
   await toList()
   await until('the badge to go', async () => !(await badge(/Secret plans/).count()))
-  step('reading the room leaves what’s in a thread marked as new')
+  await shows('the thread’s to go once it’s read')
+  step('reading the room leaves what’s in a thread marked as new, and its notification')
 
   await openRoom(page, /Long read/)
   await rowIn(room, 'filler 119.').waitFor()
@@ -94,9 +114,11 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await until('nothing to be new', async () => !(await badge(/Long read/).count()))
   const {event_id: elsewhereId} = await sendInThread(bob, longRoom, farId, 'read on the other device')
   await badge(/Long read/).waitFor()
+  await showing([`${longRoom} ${farId}`])
   const answer = await post(`${homeserver}/_matrix/client/v3/rooms/${longRoom}/receipt/m.read/${elsewhereId}`, alice.getAccessToken(), {thread_id: farId})
   assert.equal(answer.status, 200)
   await until('what was read elsewhere to be read here', async () => !(await badge(/Long read/).count()))
+  await shows('its notification to go as well')
   step('threads can be marked as read from outside, and those read on another device are read here')
 
   const {event_id: secondId} = await sendInThread(bob, roomId, rootId, 'and some bread')

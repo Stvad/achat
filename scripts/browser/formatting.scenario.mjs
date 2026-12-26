@@ -84,6 +84,7 @@ export const run = async ({page, app, answers, bob, roomId, signIn, unlock, step
   await page.getByRole('link', {name: `${app}/merge/7`}).click()
   await page.waitForURL(`${app}/merge/7`)
   assert.equal(await page.title(), 'Merge into achat', 'and not the app')
+  assert.match(await page.evaluate(() => sessionStorage.getItem('merge-from')), /^#\/room\//)
   await page.goBack()
   await page.getByRole('link', {name: `${app}/merge/7`}).waitFor()
   step('the page for merging opens in place of the app, and “back” leads to the conversation')

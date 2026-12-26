@@ -13,14 +13,16 @@ self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()))
 
 /** As in public/_headers. Extensions can write to the cache, and the browser goes by the headers from there:
- *  with others, a page of theirs could ask for the passkey that merges (docs/decisions/0015-merging-with-a-passkey.md). */
-const PERMISSIONS = 'camera=(), geolocation=(self), microphone=(self), publickey-credentials-get=(), publickey-credentials-create=()'
+ *  with others, a page of theirs could ask for the passkey that merges, or take hold of the window that may
+ *  (docs/decisions/0015-merging-with-a-passkey.md). So all but one are ours. What that one allows, extensions can do anyway. */
+const HEADERS = {
+  'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), geolocation=(self), microphone=(self), publickey-credentials-get=(), publickey-credentials-create=()',
+}
 const keptPage = async cache => {
   const kept = await cache.match('/')
-  if (!kept) return null
-  const headers = new Headers(kept.headers)
-  headers.set('Permissions-Policy', PERMISSIONS)
-  return new Response(kept.body, {headers})
+  const policy = kept?.headers.get('Content-Security-Policy')
+  return kept ? new Response(kept.body, {headers: {...HEADERS, ...(policy && {'Content-Security-Policy': policy})}}) : null
 }
 
 const page = async request => {
@@ -156,7 +158,9 @@ const handleReminder = async ({id}) => {
 
 const READ_MS = 1000
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
-const openWindows = () => self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => [])
+/** Those that show the app. The page for merging is at the same address, but it shows no messages and opens no conversation. */
+const openWindows = async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => []))
+  .filter(({url}) => !new URL(url).pathname.startsWith('/merge/'))
 
 /** What a message says. Undefined, after a second at most, if that can't be told or must not be shown. */
 const readMessage = async ({roomId, sender, event: {type, content} = {}}, encrypted) => {
@@ -179,6 +183,10 @@ const readMessage = async ({roomId, sender, event: {type, content} = {}}, encryp
   return text
 }
 
+/** One notification for each thread, and one for what's said in the room itself. The room's id alone is for
+ *  a message that may be in either. src/features/messagePush.ts takes them down by these. */
+const tagOf = (roomId, threadId) => (threadId === undefined ? roomId : `${roomId} ${threadId ?? 'room'}`)
+
 let turn = Promise.resolve()
 /** One at a time and in the order they came, because each adds to what the last one shows. One that
  *  gets stuck or fails doesn't hold up the next. */
@@ -195,10 +203,12 @@ const handleMessage = async push => {
     .catch(error => console.warn('A message couldn’t be read', error))
   await inTurn(async () => {
     const [room, read] = await Promise.all([about, reading])
-    const [last] = await self.registration.getNotifications({tag: roomId}).catch(() => [])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
     // Only now, because it may have changed meanwhile.
     const show = await chosen()
+    const threadId = show === 'nothing' ? undefined : push.threadId
+    const tag = tagOf(roomId, threadId)
+    const [last] = await self.registration.getNotifications({tag}).catch(() => [])
     const text = show === 'message' ? read : undefined
     const who = show === 'nothing' ? '' : words.oneLine(push.sender?.name) || words.oneLine(push.sender?.id)
     const roomName = show === 'nothing' ? '' : room.name ?? words.oneLine(push.room)
@@ -209,13 +219,15 @@ const handleMessage = async push => {
     // A direct chat is usually called what the other person is. The name alone doesn't show that: in a
     // group anyone can take the group's, and then write "Ann: I quit".
     const titleSaysWho = !roomName || (push.sender?.id === room.person && words.oneLine(roomName) === who)
-    // One notification per room: a newer one replaces the last.
-    await self.registration.showNotification(roomName || who || 'achat', {
+    const where = roomName || who
+    const title = threadId && where ? `Thread ${titleSaysWho ? 'with' : 'in'} ${where}` : where || 'achat'
+    // A newer one replaces the last with this tag.
+    await self.registration.showNotification(title, {
       body: words.toBody(lines, others || !titleSaysWho),
-      icon: '/icon-192.png', tag: roomId, renotify: !inUse, silent: inUse, data: {roomId, arrived: eventId, lines, show},
+      icon: '/icon-192.png', tag, renotify: !inUse, silent: inUse, data: {roomId, threadId, arrived: eventId, lines, show},
     })
     // The app is on screen and shows the message itself.
-    if (inUse) (await self.registration.getNotifications({tag: roomId})).forEach(notification => notification.close())
+    if (inUse) (await self.registration.getNotifications({tag})).forEach(notification => notification.close())
   })
   if (Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
 }
@@ -235,12 +247,12 @@ self.addEventListener('message', event => {
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
 })
 
-const openApp = async ({roomId, eventId, arrived} = {}) => {
+const openApp = async ({roomId, eventId, threadId, arrived} = {}) => {
   const [open] = await openWindows()
-  // As `messageHref` and `arrivedHref` in src/app/route.ts make it. Only the app can tell whether what arrived is in a thread.
-  const place = [roomId, ...(eventId ? ['message', eventId] : arrived ? ['arrived', arrived] : [])]
+  // As `messageHref`, `threadHref` and `arrivedHref` in src/app/route.ts make it. The app looks whether what arrived is in a thread.
+  const place = [roomId, ...(eventId ? ['message', eventId] : threadId ? ['thread', threadId] : arrived ? ['arrived', arrived] : [])]
   if (!open) return self.clients.openWindow(roomId ? `/#/room/${place.map(encodeURIComponent).join('/')}` : '/')
-  if (roomId) open.postMessage({openRoom: roomId, atMessage: eventId, arrived})
+  if (roomId) open.postMessage({openRoom: roomId, atMessage: eventId, inThread: threadId ?? undefined, arrived})
   return open.focus()
 }
 

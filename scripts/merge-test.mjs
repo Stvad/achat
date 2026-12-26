@@ -200,6 +200,21 @@ const run = async () => {
   assert.equal(world.merged.length, 1)
   step('a device can let in another and remove one, which then merges nothing')
 
+  await phone.tab.evaluate(() => sessionStorage.setItem('merge-from', '#/room/!a%3Ax'))
+  await phone.tab.goto(`${page}7`)
+  await phone.tab.getByRole('link', {name: 'Devices that may merge'}).click()
+  await phone.tab.getByRole('link', {name: 'Back to achat'}).click()
+  assert.equal(phone.tab.url(), `${origin}/#/room/!a%3Ax`)
+  const other = await openPhone()
+  for (const from of [null, 'https://elsewhere.example', '//elsewhere.example']) {
+    await other.tab.goto(`${page}7`)
+    if (from) await other.tab.evaluate(given => sessionStorage.setItem('merge-from', given), from)
+    await other.tab.reload()
+    await other.tab.getByRole('link', {name: 'Back to achat'}).click()
+    assert.equal(other.tab.url(), `${origin}/`)
+  }
+  step('“Back to achat” leads to the conversation it was opened from, also by way of the devices, and nowhere else')
+
   // Code in achat's page, such as an extension of a room, at the same address.
   const evil = await openPhone()
   await evil.tab.goto(origin)
@@ -212,7 +227,8 @@ const run = async () => {
     })
     const places = {page: async () => window, 'empty frame': () => frame(), 'frame of the page': () => frame('/merge/7'), 'window of the page': async () => {
       const opened = open('/merge/7')
-      await new Promise(resolve => setTimeout(resolve, 1000))
+      // Out of reach once it has loaded, which looks as if it were closed.
+      while (!opened.closed) await new Promise(resolve => setTimeout(resolve, 20))
       return opened
     }}
     const results = {}

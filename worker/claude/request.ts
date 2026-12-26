@@ -17,6 +17,13 @@ const shownBody = ({msgtype, body, filename}: Fields): string => {
   return ['m.image', 'm.file', 'm.audio', 'm.video'].includes(String(msgtype)) && typeof filename === 'string' && filename !== body ? body : ''
 }
 
+/** Whether it was sent as a voice message, whatever an edit has made of it. */
+export const isVoice = ({type, original}: MatrixEvent): boolean =>
+  type === 'm.room.message' && original.msgtype === 'm.audio' && typeof original['org.matrix.msc3245.voice'] === 'object'
+
+/** Tells the session that a program wrote these words down, so that some can be wrong. */
+export const markSpoken = (event: MatrixEvent, text: string) => (text && isVoice(event) ? `(transcript) ${text}` : text)
+
 /** The new words of a message, without the copy of an answered message that older clients put before them. */
 export const textOf = (content: Fields): string => {
   const text = withoutInvisible(shownBody(content))
@@ -116,9 +123,10 @@ export interface Request {
   refersTo: string[]
 }
 
+/** Of a voice message, only `withFirstWords` tells whether its words count. */
 export const parseRequest = ({id, type, content}: MatrixEvent, claude: string): Request | null => {
   const {rel_type: relation, event_id: related, is_falling_back: isFallback, 'm.in_reply_to': answered} = fields(content['m.relates_to'])
-  if (type !== 'm.room.message' || !(content.msgtype === 'm.text' || content.msgtype === 'm.image')) return null
+  if (type !== 'm.room.message' || !(content.msgtype === 'm.text' || content.msgtype === 'm.image' || content.msgtype === 'm.audio')) return null
   // An edit is a message of its own, so a corrected typo would ask again. And a message that relates
   // to another in any way but a thread can't have a thread to answer in.
   if (relation !== undefined && relation !== 'm.thread') return null

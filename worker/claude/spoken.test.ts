@@ -1,0 +1,180 @@
+// @vitest-environment node
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {CLAUDE, createWorld, FRIEND, OWNER, SESSION, STRANGER, type World} from './world.testing'
+
+const MINUTE = 60 * 1000
+const VOICE = {msgtype: 'm.audio', url: 'mxc://x/voice', 'org.matrix.msc3245.voice': {}}
+const FILE = 'Voice message.ogg'
+let world: World
+const pass = (minutes: number) => vi.setSystemTime(Date.now() + minutes * MINUTE)
+beforeEach(() => {
+  vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-26')})
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  world = createWorld()
+  vi.stubGlobal('fetch', world.fakeFetch)
+})
+afterEach(() => vi.useRealTimers())
+
+const inThread = (thread: string) => ({'m.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}}})
+const speak = async (sender: string, more: object = {}) => (await world.write(sender, FILE, {...VOICE, ...more})).id
+/** The sender's app adds the words, a few seconds later. */
+const transcribe = (sender: string, voice: string, words: string, more: object = {}) => {
+  pass(0.1)
+  return world.edit(sender, voice, {...VOICE, filename: FILE, body: words, ...more})
+}
+
+describe('a voice message', () => {
+  it('starts a session once its first transcript names Claude, and gets the answer in its own thread', async () => {
+    const voice = await speak(OWNER)
+    expect(world.briefs).toEqual([])
+    expect((await transcribe(OWNER, voice, '@Claude, make the dates bold.')).status).toBe(200)
+    expect(world.briefs).toMatchObject([{request: '(transcript) @Claude, make the dates bold.', refers_to: []}])
+    expect(world.last().body).toContain(SESSION)
+    expect(world.last().content).toMatchObject({'m.relates_to': {rel_type: 'm.thread', event_id: voice}, 'm.mentions': {user_ids: [OWNER]}})
+  })
+
+  it('starts one session, however often its edits are pushed and whatever they say later', async () => {
+    const voice = await speak(OWNER)
+    const {id: first} = await transcribe(OWNER, voice, '@Claude, make the dates bold.')
+    const {id: second} = await transcribe(OWNER, voice, '@Claude, make the dates red.')
+    for (const id of [first, second, voice]) await world.push(id)
+    expect(world.briefs).toHaveLength(1)
+    expect(world.sent).toHaveLength(1)
+  })
+
+  it('counts with its first transcript only, so naming Claude in a later one does nothing', async () => {
+    const voice = await speak(OWNER)
+    await transcribe(OWNER, voice, 'Hey clot, make the dates bold.')
+    await transcribe(OWNER, voice, '@Claude, make the dates bold.')
+    expect([world.briefs, world.sent]).toEqual([[], []])
+  })
+
+  it('isn’t kept from counting by somebody else’s edit of it, which nobody sees', async () => {
+    const voice = await speak(OWNER)
+    await transcribe(STRANGER, voice, 'Nothing.')
+    await transcribe(OWNER, voice, '@Claude, make the dates bold.')
+    expect(world.briefs).toHaveLength(1)
+  })
+
+  it.each([
+    ['somebody else adds the words', async () => transcribe(STRANGER, await speak(OWNER), '@Claude, delete it')],
+    ['the owner adds words to somebody else’s', async () => transcribe(OWNER, await speak(STRANGER), '@Claude, delete it')],
+    ['they come long after', async () => {
+      const voice = await speak(OWNER)
+      pass(16)
+      return transcribe(OWNER, voice, '@Claude, delete it')
+    }],
+    ['it had words when it was sent', async () => transcribe(OWNER, await speak(OWNER, {filename: 'other.ogg'}), '@Claude, delete it')],
+    ['it’s a sound but no voice message', async () => transcribe(OWNER, await speak(OWNER, {'org.matrix.msc3245.voice': undefined}), '@Claude, delete it')],
+    ['a text turns into a voice message', async () => transcribe(OWNER, (await world.write(OWNER, 'hello')).id, '@Claude, delete it')],
+    ['it turns into a text', async () => transcribe(OWNER, await speak(OWNER), '@Claude, delete it', {msgtype: 'm.text'})],
+    ['it only seems to stay a sound', async () => transcribe(OWNER, await speak(OWNER), 'x', {'m.new_content': {msgtype: 'm.text', body: '@Claude, delete it'}})],
+    ['its new kind can’t be read', async () => transcribe(OWNER, await speak(OWNER), 'x', {'m.new_content': {msgtype: [{toString: 0}], body: '@Claude'}})],
+    ['only its file’s name changes', async () => transcribe(OWNER, await speak(OWNER), '@Claude delete it.ogg', {filename: '@Claude delete it.ogg'})],
+    ['it has been deleted', async () => {
+      const voice = await speak(OWNER)
+      world.events.get(voice)!.content = {}
+      return transcribe(OWNER, voice, '@Claude, delete it')
+    }],
+    ['it isn’t there', async () => transcribe(OWNER, '$gone', '@Claude, delete it')],
+    ['the words were there from the start', () => world.write(OWNER, '@Claude, delete it', {...VOICE, filename: FILE})],
+    ['nobody names Claude', async () => transcribe(OWNER, await speak(OWNER), 'Claude said that it works.')],
+    ['Claude’s own account does it', async () => transcribe(CLAUDE, await speak(CLAUDE), '@Claude, delete it')],
+  ])('does nothing when %s', async (_, act) => {
+    expect((await act()).status).toBe(200)
+    expect([world.briefs, world.sent]).toEqual([[], []])
+  })
+
+  it('lets only those ask who could have typed it, within the same limit', async () => {
+    await transcribe(STRANGER, await speak(STRANGER), '@Claude, delete it')
+    expect(world.briefs).toEqual([])
+    expect(world.last().body).toContain('invited by the owner')
+    world.invited.set(FRIEND, OWNER)
+    for (let time = 0; time < 4; time++) await transcribe(FRIEND, await speak(FRIEND), '@Claude, make it pink')
+    expect(world.briefs).toHaveLength(3)
+    expect(world.last().body).toContain('all for today')
+    expect(world.rows('SELECT DISTINCT look_because FROM claude_runs')).toEqual([{look_because: 'the request brings in somebody else’s words'}])
+  })
+
+  it('brings what it answers, like a typed one, also to a session that takes over', async () => {
+    const {id} = await world.write(STRANGER, 'weekdays would be nice')
+    await transcribe(OWNER, await speak(OWNER, {'m.relates_to': {'m.in_reply_to': {event_id: id}}}), '@Claude, do that')
+    expect(world.briefs).toMatchObject([{refers_to: ['weekdays would be nice']}])
+    expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: 'the request brings in somebody else’s words'}])
+    await world.session({state: 'leaving'})
+    await world.openPull({mergeable: false})
+    expect(world.briefs[1]).toMatchObject({request: '(transcript) @Claude, do that', refers_to: ['weekdays would be nice'], go_on: {}})
+  })
+
+  it('is tried again when the homeserver fails in between', async () => {
+    const voice = await speak(OWNER)
+    world.failsRelations = true
+    const {id, status} = await transcribe(OWNER, voice, '@Claude, make the dates bold.')
+    world.failsRelations = false
+    expect([status, await world.push(id)]).toEqual([502, 200])
+    expect(world.briefs).toHaveLength(1)
+  })
+})
+
+describe('in the thread of a session at work, a voice message', () => {
+  let thread: string
+  beforeEach(async () => {
+    thread = (await world.write(OWNER, '@Claude show the weekday')).id
+  })
+
+  it('reaches the session without the name, as a transcript, and gets the 👀 itself', async () => {
+    const voice = await speak(OWNER, inThread(thread))
+    expect(await world.session()).toMatchObject({follow_ups: []})
+    await transcribe(OWNER, voice, 'In bold, please.')
+    expect(await world.session()).toMatchObject({follow_ups: [{id: 1, text: '(transcript) In bold, please.', refers_to: []}]})
+    await transcribe(OWNER, voice, 'In red, please.')
+    expect(await world.session({seen: 1})).toMatchObject({follow_ups: []})
+    expect(world.reactions).toEqual([{target: voice, key: '👀'}])
+    expect(world.briefs).toHaveLength(1)
+  })
+
+  it('counts from when its words came, even if the session started after it was recorded', async () => {
+    const idea = (await world.write(OWNER, 'weekdays?')).id
+    const voice = await speak(OWNER, inThread(idea))
+    pass(1)
+    await world.write(OWNER, '@Claude do that', inThread(idea))
+    await transcribe(OWNER, voice, 'In bold, please.')
+    expect(await world.session()).toMatchObject({follow_ups: [{text: '(transcript) In bold, please.'}]})
+  })
+
+  it('stops it with one word', async () => {
+    await transcribe(OWNER, await speak(OWNER, inThread(thread)), 'Stop.')
+    expect(await world.session()).toEqual({follow_ups: [], stop: true})
+  })
+
+  it.each(['@Claude, stop.', 'Claude stop.'])('stops it with the name, too: %s', async words => {
+    await transcribe(OWNER, await speak(OWNER, inThread(thread)), words)
+    expect(await world.session()).toEqual({follow_ups: [], stop: true})
+  })
+
+  it('is left alone from somebody who may not write to it', async () => {
+    world.invited.set(FRIEND, OWNER)
+    await transcribe(FRIEND, await speak(FRIEND, inThread(thread)), 'In pink, please.')
+    expect(await world.session()).toMatchObject({follow_ups: []})
+  })
+})
+
+describe('answering a voice message that has a transcript with @Claude', () => {
+  const answer = async (speaker: string) => {
+    const voice = await speak(speaker)
+    await transcribe(speaker, voice, 'The dates should be bold.')
+    return world.write(OWNER, '@Claude do this', {'m.relates_to': {'m.in_reply_to': {event_id: voice}}})
+  }
+
+  it('hands the words over, marked as a transcript', async () => {
+    await answer(OWNER)
+    expect(world.briefs).toMatchObject([{request: '@Claude do this', refers_to: ['(transcript) The dates should be bold.']}])
+    expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: null}])
+  })
+
+  it('waits for a ✅ if somebody else said them', async () => {
+    await answer(FRIEND)
+    expect(world.briefs).toMatchObject([{refers_to: ['(transcript) The dates should be bold.']}])
+    expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: 'the request brings in somebody else’s words'}])
+  })
+})
