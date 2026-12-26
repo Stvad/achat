@@ -32,7 +32,7 @@ import {ScreenView} from './ScreenView'
 import {Settings, SettingsLink} from './Settings'
 import {SignIn, type PasswordSignIn} from './SignIn'
 import {useStill} from './still'
-import {hasUnsentHere, mayInterrupt, stayOpen} from './stayOpen'
+import {forgetUnsentHere, hasUnsentHere, mayInterrupt, stayOpen} from './stayOpen'
 import {SyncNotice} from './SyncNotice'
 import {useUpdateReady} from './updates'
 
@@ -57,6 +57,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
     return () => {
       endBackground()
       chat.dispose()
+      forgetUnsentHere()
     }
   }, [runtime, chat])
   const askToSignOut = async () => {

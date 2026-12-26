@@ -199,6 +199,15 @@ describe('when syncing gets into trouble', () => {
     expect(asked.mock.calls[1][0]).not.toContain('haven’t sent')
   })
 
+  it('doesn’t hold on to what wasn’t sent once nobody is signed in any more', async () => {
+    await open('#/screen/settings')
+    const {mayInterrupt, stayOpen} = await import('./stayOpen')
+    stayOpen({unsent: true})
+    vi.stubGlobal('confirm', () => true)
+    await press('Sign out')
+    await vi.waitFor(() => expect(mayInterrupt()).toBe(true))
+  })
+
   it('waits with that until someone has finished recording', async () => {
     await open()
     const {stayOpen} = await import('./stayOpen')
