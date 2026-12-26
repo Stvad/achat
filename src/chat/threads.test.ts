@@ -70,7 +70,8 @@ const setUp = async ({receipts = {}, room = [], thread = [], counted = {unread: 
     chat.messages(ROOM)
     await vi.waitFor(() => expect([only.messages(ROOM).length, chat.messages(ROOM).length > 0]).toEqual([thread.length, room.length > 0]))
   }
-  return {chat, only, refreshThread, send, sendLocation, edit, markRead, subscribe, listThreads, emit}
+  const answerAboutRooms = (answered: boolean) => vi.mocked(engine.onRoomsAnswered).mock.calls.forEach(([hear]) => hear(answered))
+  return {chat, only, answerAboutRooms, refreshThread, send, sendLocation, edit, markRead, subscribe, listThreads, emit}
 }
 
 const root = item('0', {event_id: ROOT, timestamp: 1})
@@ -308,6 +309,12 @@ it('begins at the first unread message, in the room and in the thread, each by i
   expect(await first({...both, receipts: {main: '$aside'}}, false), 'what’s in the thread is no news in the room').toBeNull()
 })
 
+it('goes by what was read here when nothing is known of the message read last', async () => {
+  const {chat} = await setUp({...both, receipts: {main: '$gone'}, source: {toJSON: () => { throw new Error('not found') }}})
+  await chat.reading.markRead(ROOM)
+  expect(await chat.reading.firstUnread(ROOM)).toBeNull()
+})
+
 it('opens a thread that is all new at its first reply, without waiting for more', async () => {
   const [start, reply] = [item('0', {...root, timestamp: 5}), item('1', {...one, timestamp: 6})]
   const {only} = await setUp({room: [start, reply], thread: [start, reply]})
@@ -448,17 +455,19 @@ it('asks for missing replies again after a gap in syncing, and once it’s back 
   expect(refreshThread).toHaveBeenCalledTimes(3)
 })
 
-it('doesn’t say what’s unread as long as replies may be missing', async () => {
-  let isDown = true
-  const {only, emit} = await setUp({...both, receipts: {thread: '$one'}, refresh: async () => {
-    if (isDown) throw new Error('no connection')
-    return {added_reply: null, complete: true}
+it('waits with what counts as read until a thread has every reply, and says whether any was missing', async () => {
+  const answers = [new Error('no connection'), {added_reply: '$two', complete: true}]
+  const {only, emit, answerAboutRooms} = await setUp({...both, refresh: async () => {
+    const answer = answers.shift() ?? {added_reply: null, complete: true}
+    if (answer instanceof Error) throw answer
+    return answer
   }})
-  await expect(only.reading.firstUnread(ROOM)).rejects.toThrow('missing')
+  await vi.waitFor(() => expect(answers).toHaveLength(1))
   expect(only.history.isBehind(ROOM)).toBe(true)
-  isDown = false
+  const missed = only.reading.missed(ROOM)
   for (const state of ['offline', 'live']) emit({type: 'sync_status', state})
-  expect(await only.reading.firstUnread(ROOM)).toBe('$two')
+  answerAboutRooms(true)
+  expect(await missed).toBe(true)
   expect(only.history.isBehind(ROOM)).toBe(false)
 })
 

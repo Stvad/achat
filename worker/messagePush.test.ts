@@ -13,6 +13,9 @@ let stored: Map<string, string>
 /** What the homeserver has registered, key to endpoint. */
 let server: Map<string, string>
 let withContents: boolean | undefined
+/** What's on the screen, and the number on the app's icon. */
+let shown: string[]
+let badge: number | undefined
 /** Stands for the window too. */
 let page: EventTarget & {visibilityState: string}
 let messages: typeof MessagePush
@@ -56,7 +59,10 @@ beforeEach(async () => {
   stored = new Map()
   server = new Map()
   withContents = undefined
+  shown = []
+  badge = undefined
   const registration = {pushManager, active: {postMessage: () => {}}}
+  vi.stubGlobal('caches', {open: async () => ({put: async () => {}}), delete: async () => true})
   vi.stubGlobal('localStorage', {getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)})
   page = Object.assign(new EventTarget(), {visibilityState: 'visible'})
   vi.stubGlobal('document', page)
@@ -70,7 +76,8 @@ beforeEach(async () => {
   })
   vi.stubGlobal('navigator', {
     userAgent: 'Android', platform: 'Linux', maxTouchPoints: 5, onLine: true,
-    serviceWorker: {ready: Promise.resolve(registration), getRegistration: async () => ({...registration, getNotifications: async () => []})},
+    serviceWorker: {ready: Promise.resolve(registration), getRegistration: async () => ({...registration, getNotifications: async () => shown.map(tag => ({tag, close: () => { shown = shown.filter(other => other !== tag) }}))})},
+    setAppBadge: async (count: number) => { badge = count },
   })
   vi.stubGlobal('fetch', async (path: string) => Response.json(path === '/push/key' ? {publicKey: 'public'} : {endsAt: Date.now() + 1e9}))
   await openApp()
@@ -209,6 +216,33 @@ describe('message notifications', () => {
     expect(deleted, 'again, because that change may have saved something').toEqual(['achat-room-names-v1', 'achat-room-names-v1'])
     expect(subscription).toBeNull()
     expect(messages.messagePushState()).toEqual({kind: 'off', asked: false})
+  })
+
+  it('leaves no notification and no number when turned off', async () => {
+    await messages.turnOnMessagePush(registrar)
+    shown = ['!a:x room', 'reminder:1']
+    badge = 3
+    await messages.turnOffMessagePush(registrar)
+    expect([shown, badge]).toEqual([['reminder:1'], 0])
+  })
+
+  it('takes down at sign-out also what was shown until the service worker could see that nothing may be', async () => {
+    await messages.turnOnMessagePush(registrar)
+    vi.stubGlobal('caches', {delete: async () => {
+      await new Promise(resolve => setTimeout(resolve, 20))
+      shown = ['!a:x room']
+    }})
+    await messages.forgetNotifications()
+    expect(shown).toEqual([])
+  })
+
+  it('does everything else at sign-out when one thing fails', async () => {
+    await messages.turnOnMessagePush(registrar)
+    shown = ['!a:x room']
+    vi.stubGlobal('caches', {delete: async () => { throw new Error('storage failed') }})
+    vi.stubGlobal('navigator', {...navigator, setAppBadge: async () => { throw new Error('no badge') }})
+    await messages.forgetNotifications().catch(() => {})
+    expect([shown, subscription]).toEqual([[], null])
   })
 
   it('leaves the delivery test its subscription at sign-out', async () => {

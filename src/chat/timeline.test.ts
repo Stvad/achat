@@ -244,6 +244,19 @@ describe('a thread', () => {
     expect(refreshThread).toHaveBeenCalledTimes(6)
   })
 
+  it('says once it’s whole again whether anything was missing, however long that takes', async () => {
+    vi.useFakeTimers()
+    const {timeline} = open(fail, async () => ({added_reply: '$a', complete: true}), async () => done)
+    const whole = vi.fn()
+    void timeline.whole().then(whole)
+    await vi.advanceTimersByTimeAsync(4999)
+    expect(whole).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(whole).toHaveBeenCalledExactlyOnceWith(true)
+    timeline.catchUp()
+    expect(await timeline.whole(), 'only what was missing since').toBe(false)
+  })
+
   it('is behind again when its list starts over, before anybody hears of what’s in it', async () => {
     const {timeline, emit, changed} = open()
     await timeline.caughtUp()

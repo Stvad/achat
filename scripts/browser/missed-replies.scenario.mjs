@@ -77,9 +77,8 @@ export const run = async ({page, app, gate, context, alice, bob, roomId, signIn,
   answer()
   await until('all of it', async () => (await said()).length === missed.length + 3, 30_000)
   assert.deepEqual(await said(), ['where to?', 'the lake', 'or the hills', ...missed])
-  await line.waitFor({state: 'attached'})
-  const order = await thread.locator('.unread-line, .message .text').allInnerTexts()
-  assert.match(order[3], /New messages/i)
+  // Until then it's above the first of those that were here.
+  await until('the line above the first one', async () => /New messages/i.test((await thread.locator('.unread-line, .message .text').allInnerTexts())[3]))
   assert.equal(await readIn(trip), hills, 'they touched it while something was missing, so nothing more counts as read')
   gate.meddle = null
   await shot('filled')

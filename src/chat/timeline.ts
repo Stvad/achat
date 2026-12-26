@@ -36,6 +36,8 @@ export interface Timeline {
   catchUp(): void
   /** Resolves after the next try, whether it worked or not. */
   caughtUp(): Promise<void>
+  /** Resolves once nothing is missing any more, however long that takes, and says whether anything was. */
+  whole(): Promise<boolean>
   /** What's being loaded takes long, for example because the server refused. */
   readonly isHeldUp: boolean
   /** Whether anything changes within this time. */
@@ -59,6 +61,8 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   const waiting = new Set<() => void>()
   let loading: Promise<void> | null = null
   let isBehind = threadId !== null
+  /** Since it fell behind. */
+  let [gotMissing, isWhole] = [false, Promise.withResolvers<void>()]
   let catchingUp: Promise<void> | null = null
   let onceMore = false
   let failures = 0
@@ -153,6 +157,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       const isShown = () => added === null || items.some(item => item.event_id === added)
       const deadline = Date.now() + PAGE_ARRIVES_MS
       while (!isShown() && Date.now() < deadline) await changesWithin(deadline - Date.now())
+      if (added !== null) gotMissing = true
       if (complete) return
       await loadOlder(NEWEST_REPLIES) // fills the gap that's left
     }
@@ -160,13 +165,15 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   }
   const catchUp = () => {
     if (threadId === null || !isOpen) return
-    isBehind = true
+    if (!isBehind) [isBehind, gotMissing, isWhole] = [true, false, Promise.withResolvers()]
     // What this one is for may have come after the answer that's on its way.
     if (catchingUp) return void (onceMore = true)
     clearTimeout(nextTry)
     catchingUp = getMissing(threadId).then(() => {
       failures = 0
-      isBehind = onceMore
+      if (onceMore) return
+      isBehind = false
+      isWhole.resolve()
     }, () => {
       nextTry = setTimeout(catchUp, Math.min(TRY_AGAIN_MS * 2 ** failures++, LONGEST_PAUSE_MS))
     }).then(() => {
@@ -183,6 +190,11 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   return {
     items, changesWithin, loadOlder, catchUp, opened: followed.started,
     caughtUp: async () => { while (catchingUp) await catchingUp },
+    whole: async () => {
+      if (threadId === null) return false
+      while (isBehind) await isWhole.promise
+      return gotMissing
+    },
     close: () => {
       isOpen = false
       clearTimeout(nextTry)
