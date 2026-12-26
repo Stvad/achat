@@ -1,7 +1,7 @@
 import {useEffect, useMemo, useState} from 'react'
 import {useChat, useChatData, useThreadDrafts} from '@/app/context'
-import {formatWhen} from '@/app/dates'
 import {threadHref} from '@/app/route'
+import {When} from '@/app/When'
 import type {Message, ThreadPage, ThreadSummary} from '@/chat/api'
 import {QuoteWarning} from '../replies'
 import {useAttempt} from '../useAttempt'
@@ -18,7 +18,7 @@ const ThreadRow = ({start}: {start: Start}) => {
     <li>
       <a href={threadHref(roomId, eventId!)}>
         <span className="thread-sender">{senderName}{trustIssue && <QuoteWarning issue={trustIssue} />}</span>
-        <time className="quiet">{formatWhen(thread.lastAt)}</time>
+        <When at={thread.lastAt} className="quiet" />
         <span className="thread-about">{wordsOf({...start, voice: attachment?.voice})}</span>
         {thread.last && <LastReply last={thread.last} />}
         <span className="quiet thread-count"><Participants people={thread.people} />{thread.replies === 1 ? '1 reply' : `${thread.replies} replies`}{hasDraft && <b> · Draft</b>}</span>
