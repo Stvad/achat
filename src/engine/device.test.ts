@@ -2,8 +2,10 @@ import {afterEach, expect, it, vi} from 'vitest'
 import {losesKeys, wipe} from './device'
 import type {Engine} from './engine'
 import {eraseOldVersion} from './oldVersion'
+import {deleteSearchIndex} from './searchIndex'
 
 vi.mock('./oldVersion', () => ({eraseOldVersion: vi.fn()}))
+vi.mock('./searchIndex', () => ({deleteSearchIndex: vi.fn()}))
 afterEach(() => vi.unstubAllGlobals())
 
 it('deletes the engine’s data even when erasing the old version’s fails, and says that it failed', async () => {
@@ -22,6 +24,13 @@ it('deletes the engine’s data even when erasing the old version’s fails, and
   await expect(wipe({stop: async () => {}} as Engine)).rejects.toThrow('stuck')
   expect(deleted).toEqual(['achat-session', 'achat-account-a1'])
   expect(localStorage.getItem('achat.oauth-pending')).toBeNull()
+})
+
+it('says that it failed when the search index may be left', async () => {
+  vi.stubGlobal('indexedDB', {databases: async () => []})
+  vi.mocked(eraseOldVersion).mockResolvedValue()
+  vi.mocked(deleteSearchIndex).mockRejectedValue(new Error('still open'))
+  await expect(wipe({stop: async () => {}} as Engine)).rejects.toThrow('still open')
 })
 
 it('warns about keys that exist only here, and when it can’t tell', async () => {

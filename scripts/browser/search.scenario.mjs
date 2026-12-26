@@ -67,4 +67,14 @@ export const run = async ({page, app, gate, browserName, alice, bob, roomId, sig
   await page.getByLabel('Server').waitFor()
   assert.equal(await filesWith('paddle'), 0, 'no message may be left in the index')
   step('erasing this device erases the index')
+
+  await page.goto(`${app}/#/`)
+  await signIn()
+  await unlock()
+  await until('a new index', () => filesWith('paddle'), 30_000)
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', {name: 'Sign out'}).click()
+  await page.getByLabel('Server').waitFor()
+  assert.equal(await filesWith('paddle'), 0, 'no message may be left in the index')
+  step('so does signing out')
 }

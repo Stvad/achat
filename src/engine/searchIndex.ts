@@ -11,7 +11,8 @@ export const noteSearchIndex = () => {
   navigator.storage?.getDirectory?.().then(() => localStorage.setItem(ON_DISK, 'yes'), () => {})
 }
 
-/** Without the index the engine can search only unencrypted rooms, on the server. */
+/** Without the index the engine can search only unencrypted rooms, on the server. It has to be there
+ *  from the start: the engine soon reads how far it got, and without that fetches all history again. */
 export const attachSearchIndex = (core: SableCore) => {
   const worker = new Worker(new URL('./searchWorker.ts', import.meta.url), {type: 'module'})
   worker.onerror = event => console.warn('Search in encrypted rooms doesn’t work here', event.message)

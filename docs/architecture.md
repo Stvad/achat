@@ -82,10 +82,11 @@ The engine keeps an index of message text on the device, because no server can s
 
 - **Where it is.** A SQLite file in the browser's private file storage for this site (OPFS, folder `.opfs-sahpool`), not in IndexedDB with the rest. A second WebAssembly module in a worker of its own holds it (`src/engine/searchWorker.ts`). Like the message store, it isn't encrypted.
 - **Signing out deletes it** (`deleteSearchIndex`), and so does erasing after a forced sign-out. If it can't be deleted, the app says that messages may be left behind.
-- **How it fills.** While the app is open and nothing else is going on, the engine slowly fetches older messages room by room and decrypts them, up to a limit. New messages are added as they arrive. Until it's done, the interface says that some may be missing.
+- **How it fills.** While the app is open and nothing else is going on, the engine slowly fetches older messages room by room and decrypts them, up to a limit. In a test, the oldest of 300 messages could be found after 33 seconds. New messages are added as they arrive. Until it's done, the interface says that some may be missing.
 - **What the server sees.** The search text for a single unencrypted room, because the engine lets the server do those. Never the text for an encrypted room or for all rooms.
 - A result doesn't say whether its message was encrypted. The conversation it opens does.
-- Where the browser has no such storage, as in some private windows, the index lasts until the app closes.
+- Where the browser has no such storage, as in some private windows, the index is only in memory: search works, and starts from nothing each time the app opens.
+- The index starts with the app, not with the first search. The engine reads how far it got soon after starting, and without the index would fetch all history again. Opening the app didn't get measurably slower.
 
 ## Security boundaries
 
