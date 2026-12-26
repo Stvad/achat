@@ -72,13 +72,11 @@ export const forgetOne = async (one: Shared): Promise<void> => {
   await (await caches.open(CACHE)).delete(one.key)
 }
 
+const COUNT_MS = 2000
 /** Whether anything waits on the device. Yes if the browser can't tell. */
 export const hasShared = async (): Promise<boolean> => {
-  try {
-    return (await (await caches.open(CACHE)).keys()).length > 0
-  } catch {
-    return true
-  }
+  const count = async () => (await (await caches.open(CACHE)).keys()).length
+  return Promise.race([count().then(shares => shares > 0), new Promise<true>(resolve => setTimeout(() => resolve(true), COUNT_MS))]).catch(() => true)
 }
 
 /** For signing out. */
