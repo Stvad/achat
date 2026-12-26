@@ -258,6 +258,18 @@ describe('what a program says in passing in a thread', () => {
       chat.dispose()
     })
 
+    it('looks again when the engine hasn’t counted it by then', async () => {
+      const given = {...loaded(root, one), ...read('$one', 0)}
+      const {chat, emit} = await forAWhile(given)
+      emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'push_back', value: two}]})
+      vi.advanceTimersByTime(10_000)
+      await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+      given.counted!.unread = 1
+      vi.advanceTimersByTime(10_000)
+      await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+      chat.dispose()
+    })
+
     it('doesn’t hide one that only the engine knows of', async () => {
       const given = {...loaded(root, one, ...steps), ...read('$one', 2)}
       const {chat} = await forAWhile(given)

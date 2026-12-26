@@ -236,9 +236,9 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
    *  drawn, if it doesn't notify. Rooms with something said in passing are always counted: a reply may have joined it. */
   const recount = () => {
     if (document.visibilityState !== 'visible') return
-    loaded.forEach((_, roomId) => learnLoaded(roomId, itemsIn(roomId)))
     const again = new Set([...unsure, ...[...news.keys()].filter(roomId => news.get(roomId)!.size > 0), ...[...loaded.keys()].filter(hasSteps)])
-    unsure.clear()
+    unsure.clear() // before looking at what's loaded, which can make a room unsure again
+    loaded.forEach((_, roomId) => learnLoaded(roomId, itemsIn(roomId)))
     again.forEach(refresh)
   }
   const stopListening = core.engine.onEvent(event => event.type === 'inbox_changed' && refreshInbox())
