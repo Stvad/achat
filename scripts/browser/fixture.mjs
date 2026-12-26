@@ -166,6 +166,16 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
   const gate = await startGate(homeserver)
   const {url: app, stop: stopApp, refuseOnce, refusing} = await serveApp(gate.url)
   const context = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
+  // Desktop WebKit plays through the speakers, even without a window.
+  await context.addInitScript(() => {
+    const hush = element => { element.volume = 0 }
+    const {play} = HTMLMediaElement.prototype
+    HTMLMediaElement.prototype.play = function () {
+      hush(this)
+      return play.call(this)
+    }
+    addEventListener('play', ({target}) => hush(target), true) // started by its own controls
+  })
   await prepare?.(context)
   context.setDefaultTimeout(10_000 * PATIENCE)
   const page = await context.newPage()

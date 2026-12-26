@@ -2,7 +2,7 @@ import {useCallback, useEffect, useState, useSyncExternalStore} from 'react'
 import {useChat} from '@/app/context'
 import type {ChatApi} from '@/chat/api'
 import * as device from './device'
-import {isDownloaded, openParakeet, removeDecodedSound, removeDownload, whyNot} from './parakeet'
+import {downloaded, openParakeet, removeDecodedSound, removeDownload, whyNot} from './parakeet'
 import {createTranscriber, type Transcriber, type Work} from './transcriber'
 import {createTranscriptions, type Transcription, type Transcriptions} from './transcriptions'
 import {openTranscripts} from './transcripts'
@@ -45,10 +45,18 @@ export const useWhyNot = (): string | null | undefined => {
 export const useDownload = () => {
   const {transcriber} = useCurrent()
   const work = useSyncExternalStore(transcriber.subscribe, () => transcriber.of('model'))
-  const [here, setHere] = useState(false)
-  const look = () => void isDownloaded().then(setHere, () => {})
+  const [here, setHere] = useState<'nothing' | 'part' | 'all'>()
+  const look = useCallback(() => void downloaded().then(setHere, () => {}), [])
   return {
-    work, here, look, download: transcriber.download,
+    work, here, look,
+    /** Downloads the model if needed. Covers what's sent from now on, not from when that's done. */
+    turnOn: async (): Promise<boolean> => {
+      const now = Date.now()
+      const done = await transcriber.download()
+      if (done) device.setAutomatic(true, now)
+      look()
+      return done
+    },
     remove: async () => {
       device.setAutomatic(false)
       transcriber.rest()

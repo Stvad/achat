@@ -1,6 +1,9 @@
 import {useEffect, useState} from 'react'
+import {DOWNLOAD_MB} from './parakeet'
+import type {Work} from './transcriber'
 
-const DOWNLOAD_MB = 405
+export const describeDownload = (work: Work) =>
+  work.phase === 'downloading' ? `Downloading… ${Math.floor(work.fraction * 100)}%` : 'Getting ready…'
 
 /** What someone should know before downloading the model. A browser that's short of space clears
  *  everything a site has stored at once, and here that includes the encryption keys. */

@@ -1,5 +1,6 @@
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
+const OFF = {automatic: false, crashed: false}
 const started: (typeof import('./device'))[] = []
 const start = async () => {
   vi.resetModules()
@@ -19,7 +20,7 @@ beforeEach(() => {
 
 it('is off at first, and remembers being turned on', async () => {
   const device = await start()
-  expect(device.current()).toEqual({automatic: false, crashed: false})
+  expect(device.current()).toEqual(OFF)
   device.setAutomatic(true)
   expect((await start()).current()).toEqual({automatic: true, crashed: false})
 })
@@ -62,7 +63,7 @@ it('sees no crash once the model is gone, even if the app comes to the front lat
 
 it.each(['{', 'null', '{"automatic":"yes"}'])('is off when what was saved is damaged: %s', async saved => {
   localStorage.setItem('achat.transcription', saved)
-  expect((await start()).current()).toEqual({automatic: false, crashed: false})
+  expect((await start()).current()).toEqual(OFF)
 })
 
 it('knows since when it has been on, while the app was open', async () => {
@@ -93,5 +94,59 @@ it('forgets everything at sign-out, so the next account doesn’t publish text u
   device.setAutomatic(true)
   device.setLoaded(true)
   device.forget()
-  expect([device.current(), (await start()).current()]).toEqual([{automatic: false, crashed: false}, {automatic: false, crashed: false}])
+  expect([device.current(), (await start()).current()]).toEqual([OFF, OFF])
+})
+
+describe('offering to do it automatically', () => {
+  beforeEach(() => void vi.useFakeTimers({now: 1000}))
+  afterEach(() => void vi.useRealTimers())
+
+  it('happens under the newest voice message sent since the app was opened', async () => {
+    const device = await start()
+    const changed = vi.fn()
+    device.subscribe(changed)
+    device.sawYours({eventId: 'old', sentAt: 999})
+    expect(device.offeredUnder()).toBeNull()
+    expect(changed).not.toHaveBeenCalled()
+    device.sawYours({eventId: 'first', sentAt: 1001})
+    expect(changed).toHaveBeenCalledOnce()
+    expect(device.offeredUnder()).toBe('first')
+    device.sawYours({eventId: 'second', sentAt: 1002})
+    device.sawYours({eventId: 'first', sentAt: 1001})
+    expect(device.offeredUnder()).toBe('second')
+  })
+
+  it.each([true, false])('ends for good with an answer: %s', async automatic => {
+    const device = await start()
+    device.sawYours({eventId: 'first', sentAt: 1001})
+    device.setAutomatic(automatic)
+    expect(device.offeredUnder()).toBeNull()
+    const later = await start()
+    later.sawYours({eventId: 'second', sentAt: 1002})
+    expect(later.offeredUnder()).toBeNull()
+  })
+
+  it('doesn’t happen after a crash', async () => {
+    (await start()).setLoaded(true)
+    const device = await start()
+    device.sawYours({eventId: 'first', sentAt: 1001})
+    expect(device.offeredUnder()).toBeNull()
+  })
+
+  it('starts over for the next account', async () => {
+    const device = await start()
+    device.setAutomatic(false)
+    device.sawYours({eventId: 'first', sentAt: 1001})
+    device.forget()
+    expect(device.offeredUnder()).toBeNull()
+    device.sawYours({eventId: 'theirs', sentAt: 1001})
+    expect(device.offeredUnder()).toBe('theirs')
+  })
+
+  it('covers what was sent while the model was still downloading', async () => {
+    const device = await start()
+    vi.setSystemTime(5000)
+    device.setAutomatic(true, 1001)
+    expect(device.automaticSince()).toBe(1001)
+  })
 })
