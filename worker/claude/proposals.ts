@@ -27,6 +27,8 @@ export interface Proposal {
   seen_sha: string | null
   seen_at: number | null
   is_draft: number
+  /** What the last look found that could be merged: `Found` as JSON. */
+  found: string | null
 }
 /** One time that a session was told what's wrong with a pull request. */
 export interface Repair {
@@ -57,6 +59,9 @@ export const connectProposals = (db: Database) => {
         .bind(...names.map(name => change[name]!), old.number, old.message_id).run()
       return {...old, ...change}
     },
+    /** Notes on which device the owner signed the commit that is merged now, or that it wasn't merged after all. */
+    sign: (number: number, sha: string, device: string | null) => db.prepare('UPDATE claude_proposals SET signed_by = ?, signed_sha = ? WHERE number = ?').bind(device, sha, number).run(),
+    signerOf: async (number: number, sha: string) => (await db.prepare('SELECT signed_by FROM claude_proposals WHERE number = ? AND signed_sha = ?').bind(number, sha).first<{signed_by: string | null}>())?.signed_by ?? null,
     repairs: (number: number) => all<Repair>('SELECT * FROM claude_repairs WHERE number = ? ORDER BY id', number),
     /** Its id, or null if another look was faster, or sessions were started too often today. One
      *  statement, because several looks come at once, and each start costs something. */

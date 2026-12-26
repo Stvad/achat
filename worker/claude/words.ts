@@ -22,8 +22,8 @@ export const readable = (words: string): string => {
 }
 
 /** The content of a message that says this. What `quote` marked is read as Markdown, inside a quotation
- *  that it can't get out of. Everything else is shown as it is: some of it, such as the steps of a session,
- *  has somebody else's words in it, too. */
+ *  that it can't get out of. Everything else is shown as it is: some of it, such as the start of a message
+ *  that got lost, has somebody else's words in it, too. */
 export const inWords = (body: string): Fields => {
   const parts: {quoted: boolean; lines: string[]}[] = []
   for (const line of body.split('\n')) {
