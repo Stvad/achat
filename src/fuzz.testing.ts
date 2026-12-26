@@ -25,7 +25,10 @@ export const fuzz = <T>(name: string, cases: number, property: fc.IProperty<T> |
   it(name, async () => {
     if (budget === undefined || seed !== undefined) return void await fc.assert(property, {numRuns: cases, seed: seed ?? GATE_SEED, path, endOnFailure: path !== undefined})
     const end = performance.now() + budget
-    do await fc.assert(property, {numRuns: cases, interruptAfterTimeLimit: budget + SPARE_MS / 2})
-    while (performance.now() < end)
+    do {
+      await fc.assert(property, {numRuns: cases, interruptAfterTimeLimit: budget + SPARE_MS / 2})
+      // Memory held weakly, such as happy-dom's documents, is given back only between two tasks.
+      await new Promise(resolve => setImmediate(resolve))
+    } while (performance.now() < end)
   }, (budget ?? 0) + SPARE_MS)
 }

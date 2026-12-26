@@ -31,6 +31,7 @@ fuzz('reads back every link it makes', 200, fc.property(fc.string(), id => {
 ```
 
 - `fuzz` is in `src/fuzz.testing.ts`. The number is how many cases the gate tries: enough to notice a mistake, and well under half a second.
+- Don't write `return expect(…)` in a rule: fast-check takes what comes back for the answer.
 - Say what must hold, not how the code does it. Best is a second way to get the answer: the opposite direction, a plain list beside the clever one, or a rule from a specification.
 - Break the code and see the rule fail (`pnpm mutate`, usage in `scripts/mutate.mjs`). Then check that the cases get to the interesting part at all. A simulation can pass because nothing ever happens in it: the one for tabs did, twice.
 - For things that happen at the same time, keep a list of what still has to answer and let the case choose the order. `recorder.fuzz.test.ts` is a small example.
@@ -39,6 +40,7 @@ fuzz('reads back every link it makes', 200, fc.property(fc.string(), id => {
 
 ## Left out
 
-- `src/app/composers.ts`, until replies are in, which change its rules.
+- Which commits the deploy job lets through (`decide` in `deploy/deploy.mjs`). Each case would need a real git repository, so it has ordinary tests. Who approved what is covered.
+- Search, until it's on `main`.
 - What only passes values on, and the interface, which the browser tests cover.
 - The engine. Its own project tests it.
