@@ -55,22 +55,24 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   )
 }
 
-const SLOW_START_MS = 15_000
+const SLOW_MS = 15_000
 
-/** Starting depends on the browser's storage, which can hang. Then only a fresh page helps. */
-const Starting = () => {
+/** For what depends on the browser's storage, which can hang. Then only a fresh page helps. */
+const Waiting = ({what}: {what: string}) => {
   const [slow, setSlow] = useState(false)
   useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), SLOW_START_MS)
+    const timer = setTimeout(() => setSlow(true), SLOW_MS)
     return () => clearTimeout(timer)
   }, [])
   return (
     <main className="gate">
-      <p className="quiet">Starting…</p>
+      <p className="quiet">{what}</p>
       {slow && <><p>This is taking longer than it should.</p><button className="primary" onClick={() => location.reload()}>Try again</button></>}
     </main>
   )
 }
+
+const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 
 type Phase =
   | {kind: 'elsewhere' | 'starting' | 'erasing' | 'taken-over'}
@@ -105,6 +107,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   useEffect(() => {
     let engine: Engine | null = null
     let release: (() => void) | null = null
+    let erased: Promise<unknown> | null = null
     let stopped = false
     const show = (next: Phase) => {
       if (!stopped) setPhase(next)
@@ -112,7 +115,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     const stop = () => {
       stopped = true
       // Only once the engine has finished writing may another one start, here or in another tab.
-      return previousEnded.current = (engine?.stop() ?? Promise.resolve()).then(() => release?.())
+      return previousEnded.current = Promise.all([engine?.stop(), erased]).then(() => release?.())
     }
     const run = async () => {
       await previousEnded.current
@@ -125,10 +128,12 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       if (stopped) return release()
       if (isErasing()) {
         show({kind: 'erasing'})
-        const failure = await finishErasing().then(() => null, (e: Error) => e)
+        const finished = finishErasing(forgetNotifications).then(() => null, (e: Error) => e)
+        erased = finished
+        const failure = await finished
         if (failure) {
           console.warn('Not everything was erased', failure)
-          return show({kind: 'failed', message: 'Some messages or keys may still be on this device. Try again, or delete this site’s data in the browser’s settings.'})
+          return show({kind: 'failed', message: ERASING_FAILED})
         }
         if (stopped) return release()
         show({kind: 'starting'})
@@ -137,7 +142,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       started.onCrash(message => show({kind: 'failed', message}))
       // Nothing is wiped here: the server can be wrong, and this may be the only copy of some keys.
       started.onEvent(event => {
-        if (event.type !== 'session_ended') return
+        if (event.type !== 'session_ended' || isErasing()) return
         if (event.reason === 'lifecycle_failed') show({kind: 'failed', message: 'Something in achat got stuck.'})
         else findSession(started).then(show, e => show({kind: 'failed', message: (e as Error).message}))
       })
@@ -152,12 +157,12 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
 
   const startOver = async (erased: Promise<void>) => {
     setPhase({kind: 'erasing'})
-    forgetNotifications().catch(e => console.warn('Notifications not cleared', e))
     try {
       await erased
     } catch (e) {
       console.warn('Not everything was erased', e)
-      return location.reload() // which finishes it
+      if (isErasing()) return location.reload() // which finishes it
+      return setPhase({kind: 'failed', message: ERASING_FAILED})
     }
     setPhase({kind: 'starting'})
     setRound(n => n + 1)
@@ -165,9 +170,9 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
 
   switch (phase.kind) {
     case 'starting':
-      return <Starting />
+      return <Waiting key="starting" what="Starting…" />
     case 'erasing':
-      return <main className="gate"><p className="quiet">Erasing this device’s messages and keys…</p></main>
+      return <Waiting key="erasing" what="Erasing this device’s messages and keys…" />
     case 'elsewhere':
       return <main className="gate"><p>achat is open in another tab.</p><button className="primary" onClick={() => { setPhase({kind: 'starting'}); setWanted(true) }}>Use it here</button></main>
     case 'taken-over':
@@ -188,10 +193,10 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
           <p>The server says this device was signed out. Your messages and keys are still here.</p>
           <button className="primary" onClick={() => setPhase({kind: 'signed-out', engine: phase.engine})}>Sign in again</button>
           <small className="quiet">As {phase.userId}, to keep them.</small>
-          <button className="chip" onClick={() => confirm('Delete the messages and keys on this device? Keys that aren’t in your backup are lost for good.') && void startOver(wipe(phase.engine))}>Erase them instead</button>
+          <button className="chip" onClick={() => confirm('Delete the messages and keys on this device? Keys that aren’t in your backup are lost for good.') && void startOver(wipe(phase.engine, forgetNotifications))}>Erase them instead</button>
         </main>
       )
     case 'running':
-      return <Shell engine={phase.engine} session={phase.session} onSignOut={() => void startOver(signOut(phase.engine))} />
+      return <Shell engine={phase.engine} session={phase.session} onSignOut={() => void startOver(signOut(phase.engine, forgetNotifications))} />
   }
 }

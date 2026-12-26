@@ -335,6 +335,15 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.getByLabel('Server').waitFor({timeout: 30_000}) // WebKit's storage can take its time
   assert.deepEqual(await databases(), ['achat-session'])
   step('erasing goes on in a new page when something keeps a database open')
+  await page.evaluate(() => new Promise(resolve => {
+    localStorage.setItem('achat.erasing', 'true')
+    indexedDB.open('achat-account-left').onsuccess = ({target}) => { target.result.close(); resolve() }
+  }))
+  await page.reload()
+  await page.getByLabel('Server').waitFor()
+  assert.deepEqual(await databases(), ['achat-session'])
+  assert.equal(await page.evaluate(() => localStorage.getItem('achat.erasing')), null)
+  step('and at the next start if achat was closed meanwhile')
   await signIn()
   await page.goto(`${app}/#state=stale&code=abc`)
   await page.reload()
