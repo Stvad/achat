@@ -166,7 +166,13 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | The pull request was pointed at another branch before | Its earlier checks don't count. It needs a new push |
 | Putting it live fails, or nothing puts it live for 3 hours | Claude says so, with the link. GitHub → Actions → Deploy → Run workflow tries again |
 
-Not there yet: undoing by asking.
+### Undoing
+
+“@Claude undo that” in the thread makes a pull request that takes the change back. Whoever asked for the change can write that, and the owner. Others ask in the room, without answering a message of that thread. It's a request like any other, with the same approval. As an answer to one of Claude's messages, it means the change that the message is about, and otherwise the latest of the thread. If that isn't merged, there's nothing to take back, and Claude says so.
+
+- The session keeps what others have built since, and says what it couldn't take back. `worker/claude/task-prompt.md` says how. Tried once on a real change that later work had built on, by an agent with those instructions, not yet from the chat.
+- It takes as long as any request. A bad change that can't wait is quicker to undo on GitHub ([decision 8](decisions/0008-deploying.md)).
+- Not taken back: what was stored meanwhile, applied migrations, the engine, and what made achat safer.
 
 ### Pictures
 
