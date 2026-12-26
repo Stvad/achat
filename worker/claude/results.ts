@@ -13,7 +13,7 @@ import {sha256} from './hash'
 import {fields, type Fields, type MatrixEvent} from './matrix'
 import type {Proposal} from './proposals'
 import {repair} from './repair'
-import {brief, describe, linkTo, readAndMerge, wordsOf, type Outcome} from './report'
+import {around, brief, describe, linkTo, readAndMerge, wordsOf, type Outcome} from './report'
 import type {Run} from './runs'
 import {mayApprove, REPOSITORY} from './settings'
 import {isListening} from './talk'
@@ -91,7 +91,8 @@ const showScreenshots = async ({github, matrix}: Desk, run: Run, sha: string): P
 const outcomeOf = ({conflicts, draft}: Pull, {state}: Checks): State =>
   conflicts ? 'conflict' : draft || state === 'running' ? null : state
 
-/** Changes a message about a pull request, but not what it quotes: that's still there to read. */
+/** Changes a message about a pull request, but not what it quotes: that's still there to read, in place of
+ *  the one block that `instead` quotes. */
 const showAround = async (desk: Desk, id: string, occasion: string, instead: string): Promise<void> => {
   const words = await quotedBy(desk, id)
   await showInstead(desk, id, `pull-${occasion}-${desk.now}`, words ? instead.replace(quotedIn(instead), () => words) : instead)
@@ -112,7 +113,7 @@ const sayMerged = async (desk: Desk, run: Run, {number, offer_id: offer, reporte
   const isWhatItSaid = reported?.startsWith(`${pull.sha}-`) && reported.includes(`-${await sha256(wordsOf(pull))}-`)
   const message = isWhatItSaid && await desk.matrix.event(offer!)
   const body = message && typeof message.content.body === 'string' ? [...message.content.body.split('\n\n').slice(0, -1), 'It’s merged.'].join('\n\n')
-    : 'This no longer counts, because it has changed since, and that was merged.'
+    : around(number, await quotedBy(desk, offer!), 'This no longer counts, because it has changed since, and that was merged.')
   await showInstead(desk, offer!, `${run.id}-${number}-merged`, body)
 }
 

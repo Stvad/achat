@@ -143,12 +143,16 @@ describe('after a new push', () => {
   })
 
   it('the old message goes on saying what it was about, not what the pull request says now', async () => {
-    const [{id}] = world.sent
-    world.pull!.title = 'Delete $& drafts'
-    await push('bbb')
-    expect(world.shown(id)).toMatch(/^Not ready[^]*│ Show the weekday/)
+    await open({number: 13, title: 'Show $& weekdays'})
     await world.finishChecks('success')
-    expect(world.shown(id)).toMatch(/^There’s a newer[^]*│ Show the weekday/)
+    const {id} = world.last()
+    world.pull!.title = 'Delete drafts'
+    world.pull!.head.sha = 'bbb'
+    world.checks = 'running'
+    await world.webhook('pull_request', {pull_request: {number: 13}})
+    expect(world.shown(id)).toMatch(/^Not ready[^]*│ Show \$& weekdays/)
+    await world.finishChecks('success')
+    expect(world.shown(id)).toMatch(/^There’s a newer[^]*│ Show \$& weekdays/)
     expect(world.shown(id)).not.toContain('drafts')
   })
 

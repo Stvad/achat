@@ -7,7 +7,7 @@ import type {Changes, Checks, Pull} from './github'
 import {fields, type Fields, type MatrixEvent} from './matrix'
 import type {Proposal} from './proposals'
 import {parseApproval} from './request'
-import {linkTo} from './report'
+import {around} from './report'
 import type {Run} from './runs'
 import {approverOf, mayMerge} from './touched'
 
@@ -54,8 +54,9 @@ export const end = async (desk: Desk, run: Run, proposal: Proposal, why: string)
   // Only now, because from here on none can be added.
   const approvals = await desk.proposals.approvals(number)
   if (approvals.length) await tellAsker(desk, run, `${number}-${approvals.at(-1)!.id}-over`, `I haven’t merged it, because ${why}. So the ✅ no longer counts. I’ll ask for a new one when there’s something to approve.`, approvals.map(({person}) => person))
+  // Without its words if they can't be had: until this is through, nothing is asked anew.
   if (offer) await showInstead(desk, offer, `${run.id}-${number}-over-${desk.now}`,
-    [`This no longer counts, because ${why}. When there’s something to approve, I’ll post a new message.`, await quotedBy(desk, offer), linkTo(number)].filter(Boolean).join('\n\n'))
+    around(number, await quotedBy(desk, offer).catch(() => ''), `This no longer counts, because ${why}. When there’s something to approve, I’ll post a new message.`))
   const closed = await desk.proposals.closeOffer(proposal)
   if (!closed) throw new Error('Another look was faster')
   return closed

@@ -51,8 +51,11 @@ const sessionOf = ({body}: Pull, run: Run | null): string | null =>
 export const readAndMerge = (button: string | null | undefined): string =>
   button ? `The owner merges it with their fingerprint: ${button}` : 'Somebody has to read it and merge it from the owner’s computer.'
 
-/** About one that nobody can approve like this, so its title is enough to know which one it is. */
-export const brief = (pull: Pull, headline: string, ...more: string[]): string => [`${headline}\n${quote(titleOf(pull))}`, ...more, linkTo(pull.number)].join('\n\n')
+/** A message that can't be approved, or no longer. `words`: what it quotes, if anything. */
+export const around = (number: number, words: string, headline: string, ...more: string[]): string =>
+  [words ? `${headline}\n${words}` : headline, ...more, linkTo(number)].join('\n\n')
+/** The same about a pull request that nobody has read about here, or may not have: its title is enough to know which one it is. */
+export const brief = (pull: Pull, headline: string, ...more: string[]): string => around(pull.number, quote(titleOf(pull)), headline, ...more)
 
 /** Only quoted lines are the pull request's words, wherever they stand. `next`: what to do about one that
  *  can't go in, if we know better than to ask its session. `button`: where the owner can merge it with a

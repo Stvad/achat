@@ -49,8 +49,12 @@ export const showInstead = ({matrix}: Desk, id: string, txn: string, body: strin
     'm.new_content': {msgtype: 'm.text', ...inWords(body), 'm.mentions': {}, ...more}, 'm.relates_to': {rel_type: 'm.replace', event_id: id},
   })
 
-/** What one of Claude's messages quotes, so that it can stay there when the rest of it changes. */
-export const quotedBy = async ({matrix}: Desk, id: string): Promise<string> => quotedIn(String((await matrix.event(id))?.content.body ?? ''))
+/** What one of Claude's messages quotes, so that it can stay there when the rest of it changes. Nothing
+ *  if it was deleted, though its server may still show the last edit. */
+export const quotedBy = async ({matrix}: Desk, id: string): Promise<string> => {
+  const message = await matrix.event(id)
+  return message?.original.body ? quotedIn(String(message.content.body)) : ''
+}
 
 export const mayAsk = async ({settings, matrix}: Desk, person: string, at: number): Promise<boolean> =>
   person === settings.owner || matrix.invitedBy(person, settings.owner, at)
