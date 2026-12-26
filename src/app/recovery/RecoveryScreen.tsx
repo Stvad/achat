@@ -9,19 +9,18 @@ import {SaveKey} from './SaveKey'
 import {StartOver} from './StartOver'
 import {UnlockForm} from './UnlockForm'
 import {UnlockWays} from './UnlockWays'
-import {useAttempt, useRecovery, type RecoveryState} from './useRecovery'
+import {useAttempt, useHeld, useRecovery} from './useRecovery'
 
 const Steps = ({me}: {me: Me}) => {
-  const state = useRecovery(me)
+  /** While keys are being made, the account can look as if its keys were lost. Starting over must not
+   *  be offered then, so the screen stays as it was. */
+  const [state, hold] = useHeld(useRecovery(me))
   const chat = useChat()
   /** What the person is doing, whatever the state. A key is only here, so leaving this screen forgets
    *  it. The note in `unsavedKey.ts` then leads to a new one. */
   const [doing, setDoing] = useState<{key: string} | 'starting-over' | 'done' | null>(null)
   // Here rather than with the button, because what goes wrong can change the state and so the screen.
   const {busy, error, attempt} = useAttempt()
-  /** While a key is being made, the account can look as if its keys were lost. Starting over must not
-   *  be offered then, so the screen stays as it was. */
-  const [during, setDuring] = useState<RecoveryState | null>(null)
 
   useStayOpen(busy || (doing !== null && doing !== 'done')) // a key on the screen would be lost
 
@@ -33,8 +32,8 @@ const Steps = ({me}: {me: Me}) => {
   }
   const make = (how: typeof createRecoveryKey, label: string) => (
     <button className="primary" disabled={busy} onClick={() => {
-      setDuring(state)
-      void attempt(async () => show(await how(me))).then(() => setDuring(null))
+      hold(true)
+      void attempt(async () => show(await how(me))).then(() => hold(false))
     }}>{busy ? 'One moment…' : label}</button>
   )
   const startOver = <button className="chip" onClick={() => setDoing('starting-over')}>I can’t get my keys back</button>
@@ -45,7 +44,7 @@ const Steps = ({me}: {me: Me}) => {
   if (doing === 'done')
     return <div className="recovery"><h3>You’re all set</h3><p>With this key you can read your messages on any new device.</p><a className="primary" href={roomListHref}>Done</a></div>
   if (doing) return <SaveKey me={me} recoveryKey={doing.key} onSaved={saved} />
-  switch (during ?? state) {
+  switch (state) {
     case null:
       return <p className="quiet pad">Looking at your account… This needs a connection.</p>
     case 'new':
@@ -81,7 +80,7 @@ const Steps = ({me}: {me: Me}) => {
         <div className="recovery">
           <h3>Enter your recovery key</h3>
           {problem}
-          <UnlockForm me={me} className="recovery-form" />
+          <UnlockForm me={me} className="recovery-form" onHold={hold} />
           <h3>Can’t find it?</h3>
           <p>If you’re still signed in on another phone or computer, use that. You can also make a new key there. In achat it’s under “Recovery”.</p>
           <UnlockWays />

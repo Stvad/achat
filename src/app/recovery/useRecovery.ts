@@ -1,4 +1,4 @@
-import {useEffect, useState, useSyncExternalStore} from 'react'
+import {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react'
 import {EngineError} from '@/engine/engine'
 import {toEncryptionStatus, watchEncryption, watchEncryptionStatus, type EncryptionStatus, type Me} from '@/engine/recovery'
 import {isKeyUnsaved, watchUnsavedKey} from '@/engine/unsavedKey'
@@ -21,6 +21,15 @@ export const useLacksReminderKey = ({engine}: Me): boolean => {
   return lacks
 }
 
+/** Keeps what's shown while something goes on that changes the state, or its error and what comes next would go with it. */
+export const useHeld = <T>(state: T): [shown: T, hold: (on: boolean) => void] => {
+  const [held, setHeld] = useState<{state: T} | null>(null)
+  const latest = useRef(state)
+  useEffect(() => { latest.current = state })
+  const hold = useCallback((on: boolean) => setHeld(on ? {state: latest.current} : null), [])
+  return [held ? held.state : state, hold]
+}
+
 /** What to tell the person. The engine's own words are for the log. */
 const inWords = (error: unknown) =>
   error instanceof Error && !(error instanceof EngineError || error instanceof TypeError || error instanceof DOMException)
@@ -41,5 +50,5 @@ export const useAttempt = () => {
     }
     setBusy(false)
   }
-  return {busy, error, attempt}
+  return {busy, error, attempt, clear: () => setError('')}
 }

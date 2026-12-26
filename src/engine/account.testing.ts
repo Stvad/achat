@@ -34,6 +34,10 @@ export class Account {
   private readonly devices: {signedBy: Keys | null; ask: <T>(call: string, act: () => T) => Promise<T>}[] = []
   /** Someone approved a replacement a moment ago, so the server asks nothing. */
   replaceable = false
+  /** Another app turned the backup off, for the whole account. */
+  isBackupOff = false
+  /** Keys of backups that the account uses no more, which the recovery key still opens. */
+  readonly keptAside = new Set<Keys>()
   private made = 0
 
   opens(text: string) {
@@ -137,21 +141,31 @@ export class Account {
         if (JSON.stringify(how) !== '{"resume_backup":true}') throw new Error('That could delete a backup, or leave one turned off')
         return enable()
       },
-      recoverIdentity: async ({recovery_key: key, new_backup: isNewWanted}: {recovery_key: string; new_backup: boolean}) => {
+      recoverIdentity: async ({recovery_key: key, turn_on_backup: isWanted}: {recovery_key: string; turn_on_backup: boolean}) => {
         if (!this.opensIdentity(key)) throw new EngineError('recover', '{"code":"denied"}')
         here.identity = known.signedBy = this.identity
-        // It goes on if this fails.
-        if (await ask('fetch the backup key', () => this.opens(key)).catch(() => false)) here.backup = this.backup
-        if (!isNewWanted || here.backup) return
-        const backup = {}
-        await ask('create the backup', () => { this.backup = backup })
-        here.backup = backup
-        await storeSecret('backup', this.ids[key])
+        const id = this.ids[key]
+        const stored = await ask('see the backup key', () => this.secrets.backup[id])
+        if (stored && stored === this.backup) {
+          here.backup = stored
+          if (isWanted) this.isBackupOff = false
+          return
+        }
+        if (here.backup !== this.backup) here.backup = null
+        if (!here.backup && !isWanted) return
+        if (stored) await ask('keep the old backup key', () => { this.keptAside.add(stored) })
+        if (!here.backup) {
+          const backup = {}
+          await ask('create the backup', () => { this.backup = backup })
+          here.backup = backup
+        }
+        await storeSecret('backup', id)
       },
     }
     const secret = (kind: 'identity' | 'backup') => ({encrypted: Object.fromEntries(Object.keys(this.secrets[kind]).map(id => [id, {}]))})
     const data = ({event_type: type}: {event_type: string}) => ask(type === 'm.secret_storage.default_key' ? 'see recovery key' : 'see secrets', () => {
       if (type === 'm.secret_storage.default_key') return this.current ? {key: this.current} : this.made ? {} : null
+      if (type === 'm.key_backup') return {enabled: !this.isBackupOff}
       if (type.startsWith('m.secret_storage.key.')) return this.descriptions[type.slice('m.secret_storage.key.'.length)] ?? null
       return secret(type === 'm.megolm_backup.v1' ? 'backup' : 'identity')
     })

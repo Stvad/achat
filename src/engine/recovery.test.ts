@@ -1,7 +1,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {Account, type Turn} from './account.testing'
 import type {EncryptionStatusView} from './generated/protocol'
-import {confirmKeySaved, createRecoveryKey, finishStartingOver, makeNewBackup, replaceRecoveryKey, startOver, toEncryptionStatus, unlockWithRecoveryKey, WrongPassword} from './recovery'
+import {confirmKeySaved, createRecoveryKey, finishStartingOver, replaceRecoveryKey, startOver, toEncryptionStatus, turnOnBackup, unlockWithRecoveryKey, WrongPassword} from './recovery'
 import {isKeyUnsaved, noteUnsavedKey} from './unsavedKey'
 
 const ME = '@me:x'
@@ -224,28 +224,29 @@ describe('unlocking where the key doesn’t open the backup', () => {
   it('says so and leaves the backup alone', async () => {
     const {account, key, backup} = await withBackupFromElsewhere()
     const {me, calls} = account.device()
+    noteUnsavedKey(ME)
     expect(await unlockWithRecoveryKey(me, key)).toBe('closed')
+    expect(isKeyUnsaved(ME)).toBe(true)
     expect(account.backup).toBe(backup)
-    expect(changes(calls)).toEqual(['fetch the backup key'])
+    expect(changes(calls)).toEqual([])
   })
 
-  it('leaves it alone too when only a request failed, and opens it the next time', async () => {
+  it('asks nothing when only a request failed', async () => {
     const account = newAccount()
     const key = await account.setUpElsewhere()
-    const {backup} = account
-    let isBroken = true
-    const {me} = account.device(call => (isBroken ? failingAt('fetch the backup key')(call) : Promise.resolve()))
-    expect(await unlockWithRecoveryKey(me, key)).toBe('closed')
-    isBroken = false
-    expect(await unlockWithRecoveryKey(me, key)).toBe('opened')
-    expect(account.backup).toBe(backup)
+    noteUnsavedKey(ME)
+    await expect(unlockWithRecoveryKey(account.device(failingAt('see the backup key')).me, key)).rejects.toThrow()
+    await expect(unlockWithRecoveryKey(account.device(failingAt('see backup')).me, key)).rejects.toThrow()
+    expect(isKeyUnsaved(ME)).toBe(true)
   })
 
   it('makes a new one only when told to, which the same key opens', async () => {
     const {account, key, backup} = await withBackupFromElsewhere()
+    const [opened] = Object.values(account.secrets.backup)
     const {me} = account.device()
-    await makeNewBackup(me, key)
+    await turnOnBackup(me, key)
     expect(account.backup).not.toBe(backup)
+    expect(account.keptAside, 'the key may still open an older one').toEqual(new Set([opened]))
     expect(account.opens(key)).toBe(true)
     expect(isKeyUnsaved(ME)).toBe(false)
   })
@@ -254,16 +255,53 @@ describe('unlocking where the key doesn’t open the backup', () => {
     const account = newAccount()
     const key = await account.setUpElsewhere()
     const {backup} = account
-    await makeNewBackup(account.device().me, key)
+    await turnOnBackup(account.device().me, key)
     expect(account.backup).toBe(backup)
   })
 
   it('counts the key as unsaved while it may not open the new backup', async () => {
     const {account, key} = await withBackupFromElsewhere()
     const {me} = account.device(failingAt('store'))
-    await expect(makeNewBackup(me, key)).rejects.toThrow()
+    await expect(turnOnBackup(me, key)).rejects.toThrow()
     expect(account.opens(key)).toBe(false)
     expect(isKeyUnsaved(ME)).toBe(true)
+  })
+
+  it('finishes at the next try, with the backup it has made', async () => {
+    const {account, key} = await withBackupFromElsewhere()
+    let isBroken = true
+    const {me} = account.device(call => (isBroken ? failingAt('store')(call) : Promise.resolve()))
+    await expect(turnOnBackup(me, key)).rejects.toThrow()
+    const {backup} = account
+    isBroken = false
+    await turnOnBackup(me, key)
+    expect(account.backup).toBe(backup)
+    expect(account.opens(key)).toBe(true)
+    expect(isKeyUnsaved(ME)).toBe(false)
+  })
+
+  it('doesn’t call it done when another device made a newer one meanwhile', async () => {
+    const {account, key} = await withBackupFromElsewhere()
+    const {me} = account.device(async call => { if (call === 'store answered') account.backup = {} })
+    await expect(turnOnBackup(me, key)).rejects.toThrow('isn’t on yet')
+  })
+
+  it('leaves no note behind when it failed before it changed anything', async () => {
+    const {account, key} = await withBackupFromElsewhere()
+    await expect(turnOnBackup(account.device(failingAt('create the backup')).me, key)).rejects.toThrow()
+    expect(isKeyUnsaved(ME)).toBe(false)
+  })
+
+  it('says when another app turned the backup off, and turns it on when told to', async () => {
+    const account = newAccount()
+    const key = await account.setUpElsewhere()
+    const {backup} = account
+    account.isBackupOff = true
+    const {me} = account.device()
+    expect(await unlockWithRecoveryKey(me, key)).toBe('off')
+    expect(account.isBackupOff).toBe(true)
+    await turnOnBackup(me, key)
+    expect(account).toMatchObject({isBackupOff: false, backup})
   })
 
   it('says when there’s no backup at all', async () => {

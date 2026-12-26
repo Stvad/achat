@@ -3,13 +3,13 @@ import type {Me} from '@/engine/recovery'
 import {isPutOff, putOff} from './recovery/later'
 import {UnlockForm} from './recovery/UnlockForm'
 import {UnlockWays} from './recovery/UnlockWays'
-import {useRecovery, type RecoveryState} from './recovery/useRecovery'
+import {useHeld, useRecovery, type RecoveryState} from './recovery/useRecovery'
 import {recoveryHref} from './route'
 import {useStill} from './still'
 
-const Unlock = ({me}: {me: Me}) => {
+const Unlock = ({me, onHold}: {me: Me; onHold: (on: boolean) => void}) => {
   const [open, setOpen] = useState(false)
-  if (open) return <UnlockForm me={me} className="banner"><a href={recoveryHref}>I can’t find it</a></UnlockForm>
+  if (open) return <UnlockForm me={me} className="banner" onHold={onHold}><a href={recoveryHref}>I can’t find it</a></UnlockForm>
   return (
     <aside className="banner">
       <span>Unlock your encrypted history on this device.</span>
@@ -27,10 +27,10 @@ const INVITATIONS: Partial<Record<RecoveryState, [text: string, action: string]>
 }
 
 export const RecoveryBanner = ({me}: {me: Me}) => {
-  const state = useStill(useRecovery(me))
+  const [state, hold] = useHeld(useStill(useRecovery(me)))
   const [, setPutOff] = useState(0)
   const userId = me.session.user_id
-  if (state === 'locked') return <Unlock me={me} />
+  if (state === 'locked') return <Unlock me={me} onHold={hold} />
   const invitation = state && INVITATIONS[state]
   if (!invitation || isPutOff(userId, state)) return null
   const later = () => {

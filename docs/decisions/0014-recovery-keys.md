@@ -29,11 +29,15 @@ The server alone isn't enough of a guard. Measured with Synapse 1.167:
 
 The SDK's call for this (`recover_and_fix_backup`) deletes all of the account's backups on the server if the stored key doesn't open the current one, and makes an empty one. Measured with Synapse: one failed request while it fetches that key was enough to delete a good backup. The old one may hold the only copy of some keys, or another device may still read it.
 
-So our engine only opens the backup (`engine/patches/0004`). If that doesn't work, achat says so, and leaves the choice to the person:
+So our engine only opens the backup (`engine/patches/0004`). A request that fails is an error like any other. If the key really doesn't open the backup, achat says so, and leaves the choice to the person:
 
-- **Get a key that opens it:** a device that still shows the old messages can make a new recovery key.
-- **Make a new backup.** The old one isn't deleted. Matrix keeps it next to the new one, though apps only use the newest.
+- **Go on at a device that still shows the old messages.** If it has the backup's key, it can make a new recovery key that opens the backup. If not, its new backup gets the keys to those messages.
+- **Make a new backup here.** The old one isn't deleted. Matrix keeps it next to the new one, though apps only use the newest.
 - **Not now.** Nothing changes. Sending and reading new messages works.
+
+The recovery key may still open an older backup, and a device may hold the key to one. Before another key takes its place, it's put into the account's secret storage as `dev.achat.old_backup.<public key>`. Nothing reads that yet, but the recovery key of that time still opens it.
+
+If another app turned the backup off for the whole account, achat asks whether to turn it on again.
 
 Only starting over still deletes backups.
 
@@ -56,4 +60,6 @@ They are encrypted with a key of the engine's own, which the recovery key opens.
 - The key isn't tied to a passkey, as WhatsApp offers. The engine has no way to.
 - Someone whose backup was paused by another app is asked for their recovery key, although this device has everything. "I can't get my keys back" should turn the backup on again without deleting anything (not tried).
 - If the connection drops between uploading a new identity and signing this device with it, only starting over helps, although the keys are here. That takes an account a few seconds old, so there's nothing to lose yet.
+- An older backup's keys aren't moved into the new one, although the recovery key may open it.
+- `userSecurity` for oneself still answers from what the engine last heard ([67](https://github.com/Stvad/achat/issues/67)). achat asks the server itself.
 - What to try on matrix.org and on phones is in [68](https://github.com/Stvad/achat/issues/68).

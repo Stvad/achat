@@ -1,0 +1,90 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {Account, type Turn} from '@/engine/account.testing'
+import type {Engine} from '@/engine/engine'
+import {RecoveryBanner} from '../RecoveryBanner'
+import {mayInterrupt} from '../stayOpen'
+
+type CoreEvent = Parameters<Parameters<Engine['onEvent']>[0]>[0]
+
+vi.mock('../context', async original => ({...await original<object>(), useFacet: () => []}))
+let root: Root
+let page: HTMLElement
+beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true))
+afterEach(async () => {
+  await act(async () => root.unmount())
+  page.remove()
+  vi.unstubAllGlobals()
+  localStorage.clear()
+})
+
+const press = (name: string) => act(async () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)!.click())
+const shows = (text: string) => vi.waitFor(async () => {
+  await act(async () => {})
+  expect(page.textContent).toContain(text)
+})
+
+/** Where another app made a new backup and kept its key, up to the question about it. */
+const askedAboutBackup = (turn?: Turn) => unlocked({says: 'it doesn’t open the backup', change: account => { account.backup = {} }, turn})
+
+const unlocked = async ({says, change, turn}: {says: string; change: (account: Account) => void; turn?: Turn}) => {
+  const account = new Account()
+  vi.stubGlobal('fetch', account.fetch)
+  const key = await account.setUpElsewhere()
+  change(account)
+  const {me} = account.device(async call => {
+    await turn?.(call)
+    if (call === 'see backup answered' && account.isBackupOff) await say(true) // for a moment
+  })
+  let tell: (event: CoreEvent) => void = () => {}
+  const say = (backup: boolean) => act(async () => tell({type: 'encryption_status', status: {verification: 'verified', recovery: 'incomplete', cross_signing_ready: true, backup_unlocked: backup}} as CoreEvent))
+  Object.assign(me.engine, {onEvent: (listener: typeof tell) => { tell = listener; return () => {} }})
+  page = document.body.appendChild(document.createElement('div'))
+  root = createRoot(page)
+  await act(async () => root.render(<RecoveryBanner me={me} />))
+  await say(false)
+  await press('Enter recovery key')
+  const box = page.querySelector('input')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, key)
+    box.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  await press('Unlock')
+  await shows(says)
+  return {account, key, say}
+}
+
+it('leaves the backup alone for whoever doesn’t choose, and forgets the key', async () => {
+  const {account} = await askedAboutBackup()
+  const {backup} = account
+  expect(mayInterrupt(), 'the question would be lost').toBe(false)
+  await press('Not now')
+  expect(page.querySelector('input')!.value).toBe('')
+  expect(mayInterrupt()).toBe(true)
+  expect(account.backup).toBe(backup)
+})
+
+it('stays until the new backup is finished, and shows what went wrong', async () => {
+  let isBroken = true
+  const {account, key, say} = await askedAboutBackup(async call => {
+    if (call === 'store' && isBroken) throw new Error('no connection')
+  })
+  await press('Make a new backup')
+  await say(true) // the engine has a backup now, but the recovery key doesn't open it yet
+  await shows('no connection')
+  isBroken = false
+  await press('Make a new backup')
+  await vi.waitFor(async () => {
+    await act(async () => {})
+    expect(page.textContent).toBe('')
+  })
+  expect(account.opens(key)).toBe(true)
+})
+
+it('asks about a backup that another app turned off, though it opens for a moment', async () => {
+  const {account, say} = await unlocked({says: 'turned off the backup', change: account => { account.isBackupOff = true }})
+  await say(false)
+  await press('Turn it on')
+  await vi.waitFor(() => expect(account.isBackupOff).toBe(false))
+})
