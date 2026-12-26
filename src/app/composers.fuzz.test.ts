@@ -1,19 +1,21 @@
 import fc from 'fast-check'
-import {expect} from 'vitest'
+import {expect, vi} from 'vitest'
 import {createDevice} from '@/chat/drafts.testing'
-import type {Message} from '@/chat/api'
+import type {Mention, Message} from '@/chat/api'
 import {fuzz} from '@/fuzz.testing'
-import {createComposers, type ComposerMode} from './composers'
+import {createComposers, type ComposerMode, type Composers} from './composers'
 
 // What someone wrote for a message goes out for that message, once, or can still be sent for it. That holds
 // for answers and for changes, however many are on their way, and also when achat closes in between. Only the
 // person decides otherwise: by cancelling, by emptying the box, or by answering another message instead.
+// Who goes back to an answer finds there what they had written for it.
 
 const step = fc.record({
   act: fc.constantFrom('type', 'type', 'type', 'reply', 'reply', 'edit', 'cancel', 'empty', 'send', 'send', 'send', 'fails', 'fails', 'arrives', 'closes'),
   pick: fc.nat(5),
 })
 const words = (text: string) => text.split(/\s+/).filter(Boolean)
+const isTyped = (word: string) => word.startsWith('word')
 const PLAIN = 'no message'
 const target = (mode: ComposerMode | null) => (mode ? `${mode.id} ${mode.message.eventId}` : PLAIN)
 
@@ -26,21 +28,22 @@ fuzz('sends each word once, for the message it was written for', 300, fc.asyncPr
   let pending: {text: string; settle: (arrives: boolean) => void; done: Promise<unknown>}[] = []
   const read = () => composers.read('a')
   const inBox = () => words(read().text)
-  const check = (text: string, mode: ComposerMode | null) => {
+  const check = (text: string, mentions: readonly Mention[], mode: ComposerMode | null) => {
     // Words that are for no message may go along with an answer.
     const fits = (its: string | undefined) => its === target(mode) || (its === PLAIN && mode?.id === 'reply')
     expect(words(text).filter(word => !fits(meant.get(word))), `in a text for ${target(mode)}`).toEqual([])
+    expect(mentions.map(mention => mention.text), 'each word stands for somebody').toEqual(expect.arrayContaining(words(text).filter(isTyped)))
   }
   const send = () => {
-    const {text} = read()
-    if (!text.trim()) return
+    if (!read().text.trim()) return
     let settle: (arrives: boolean) => void = () => {}
     const answer = new Promise<void>((resolve, reject) => { settle = arrives => (arrives ? resolve() : reject(new Error('it failed'))) })
-    const done = composers.send('a', ({body}, mode) => {
-      check(body, mode)
-      return answer
-    }).catch(() => {})
-    pending.push({text, settle, done})
+    const act = vi.fn<Parameters<Composers['send']>[1]>(() => answer)
+    const done = composers.send('a', act).catch(() => {})
+    // Not in `act`: what fails there counts as a text that didn't go out, and nobody hears of it.
+    const [{body, mentions = []}, mode] = act.mock.lastCall!
+    check(body, mentions, mode)
+    pending.push({text: body, settle, done})
   }
   const settle = async (pick: number, arrives: boolean) => {
     const [sent] = pending.splice(pick % (pending.length || 1), 1)
@@ -56,10 +59,14 @@ fuzz('sends each word once, for the message it was written for', 300, fc.asyncPr
     if (act === 'type') {
       meant.set(`word${i}`, target(mode))
       composers.setText('a', `${text} word${i}`)
+      composers.mention('a', {userId: `@${i}:x`, text: `word${i}`})
     } else if (act === 'reply') {
       const reply = {id: act, message, label: act}
       if (!changing) inBox().forEach(word => meant.set(word, target(reply)))
       composers.start('a', reply)
+      const gone = [...arrived, ...pending.flatMap(({text}) => words(text))]
+      const written = [...meant].filter(([word, its]) => its === target(reply) && !gone.includes(word)).map(([word]) => word)
+      expect(inBox(), `written for ${target(reply)} before`).toEqual(expect.arrayContaining(written))
     } else if (act === 'edit') {
       const edit = {id: act, message, label: act, text: `old${i}`}
       meant.set(`old${i}`, target(edit))
@@ -75,16 +82,15 @@ fuzz('sends each word once, for the message it was written for', 300, fc.asyncPr
       pending = []
       composers = createComposers(device.reopen())
     } else await settle(pick, act === 'arrives')
-    check(read().text, read().mode)
+    check(read().text, read().mentions, read().mode)
   }
   while (pending.length) await settle(0, false)
   // Whatever waits comes to the box by itself, once what's there is sent.
   while (read().text.trim() || read().mode) {
-    check(read().text, read().mode)
+    check(read().text, read().mentions, read().mode)
     if (!read().text.trim()) composers.finish('a')
     send()
     await settle(0, true)
   }
-  const typed = (word: string) => word.startsWith('word')
-  expect(arrived.filter(typed).toSorted()).toEqual([...meant.keys()].filter(typed).toSorted())
+  expect(arrived.filter(isTyped).toSorted()).toEqual([...meant.keys()].filter(isTyped).toSorted())
 }))
