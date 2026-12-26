@@ -10,12 +10,12 @@ import {sha256} from './hash'
 import {fields, type Fields, type MatrixEvent} from './matrix'
 import type {Proposal} from './proposals'
 import {repair} from './repair'
-import {describe, linkTo, wordsOf, type Outcome} from './report'
+import {describe, linkTo, READY, wordsOf, type Outcome} from './report'
 import type {Run} from './runs'
 import {mayApprove, REPOSITORY} from './settings'
 import {isListening} from './talk'
 import {approverOf, mayMerge, sensitiveParts} from './touched'
-import {inWords} from './words'
+import {inWords, withoutQuotes} from './words'
 
 const HOUR = 60 * 60 * 1000
 const PATIENCE = 3 * HOUR
@@ -142,7 +142,7 @@ const announce = async (desk: Desk, found: Case, {number, draft}: Pull): Promise
     await tell(desk, found, `${number}-announcement`, `There’s a pull request: ${linkTo(number)}\nI’ll say what changed when its checks are done.`)
     await desk.proposals.update(found.proposal, {announced_at: desk.now})
   } else if (overdueAt === null && desk.now - seenAt! >= PATIENCE && !(draft && found.run?.stop_at)) {
-    await tell(desk, found, `${number}-overdue`, `After three hours, ${draft ? 'the pull request is still a draft' : 'the checks still have no result'}, so something may be stuck: ${linkTo(number)}`)
+    await tell(desk, found, `${number}-overdue`, `Something may be stuck: after three hours, ${draft ? 'the pull request is still a draft' : 'the checks still have no result'}. ${linkTo(number)}`)
     await desk.proposals.update(found.proposal, {overdue_at: desk.now})
   }
 }
@@ -250,8 +250,8 @@ export const look = async (desk: Desk, number: number): Promise<void> => {
  *  because it has just been merged, by the same ✅ perhaps, and Claude has said so. */
 const whatInstead = async ({settings, runs, proposals}: Desk, message: MatrixEvent, sentAt: number): Promise<string | null> => {
   const thread = threadOf(message)
-  // Outside of threads, all that Claude writes is about one pull request, and has its link.
-  const [, linked] = thread === message.id ? /\/pull\/(\d+)\b/.exec(String(message.content.body)) ?? [] : []
+  // Outside of threads, all that Claude writes is about one pull request, and has its link. So may what it quotes, with others.
+  const [, linked] = thread === message.id ? /\/pull\/(\d+)\b/.exec(withoutQuotes(String(message.content.body))) ?? [] : []
   const number = linked ? Number(linked) : (await runs.inThread(thread)).findLast(run => run.pull_number !== null)?.pull_number
   const proposal = number ? await proposals.byNumber(number) : await proposals.byMessage(thread)
   if (!proposal) return 'There’s nothing to merge here yet. When there is, I’ll post a message that asks for a ✅.'
@@ -259,7 +259,7 @@ const whatInstead = async ({settings, runs, proposals}: Desk, message: MatrixEve
   if (state === 'merged') return (mergedAt ?? 0) < sentAt ? 'It’s merged already.' : null
   if (state === 'closed') return 'Its pull request was closed without merging, so there’s nothing to merge.'
   if (reported?.endsWith('-passed'))
-    return latest ? `Please put it on the latest message about this one: https://matrix.to/#/${settings.room}/${latest}` : 'Please put it on the latest message in this thread that begins with “Ready, and the checks passed”.'
+    return latest ? `Please put it on the latest message about this one: https://matrix.to/#/${settings.room}/${latest}` : `Please put it on the latest message in this thread that begins with “${READY}”.`
   if (reported?.endsWith('-look')) return `A ✅ can’t merge it. Somebody has to read it and merge it from the owner’s computer: ${linkTo(proposal.number)}`
   if (reported?.endsWith(GAVE_UP)) return 'It can’t go in as it is, and sessions couldn’t put that right. Write “@Claude …” here with what to do.'
   return 'Its result isn’t there yet. I’ll post a message that asks for a ✅ when its checks have passed.'
@@ -287,7 +287,7 @@ export const approve = async (desk: Desk, reaction: MatrixEvent, target: string)
     await mergeIfApproved(desk, reaction.sender, message, result as Result, known, reply)
   } catch (error) {
     // The homeserver pushes it again, and at last `pushed` says that it didn't work.
-    await reply('I’ve seen your ✅, but something I need isn’t ready. I’ll keep trying for five minutes.', 'approval-later').catch(() => {})
+    await reply('I can’t merge it yet, because something I need isn’t ready. I’ll keep trying for five minutes.', 'approval-later').catch(() => {})
     throw error
   }
 }
@@ -297,7 +297,7 @@ const mergeIfApproved = async (desk: Desk, who: string, message: MatrixEvent, re
   const {github, runs, proposals} = desk
 
   const latest = known?.run_id ? (await runs.byId(known.run_id))?.pull_number ?? 0 : 0
-  const replaced = 'There’s a newer pull request for this, so I didn’t merge that one.'
+  const replaced = 'I didn’t merge that one, because there’s a newer pull request for this.'
   if (latest > result.pull) return reply(replaced)
 
   const pull = await github.pull(result.pull)
@@ -305,25 +305,25 @@ const mergeIfApproved = async (desk: Desk, who: string, message: MatrixEvent, re
   if (pull.state !== 'open') return lookAt(desk, pull.number)
   const found = await find(desk, pull)
   if (!found) return reply(replaced)
-  const changed = 'It has changed since that message, so I didn’t merge it. I’ll post the new result when its checks are done. Please look at that one.'
+  const changed = 'I didn’t merge it, because it has changed since that message. I’ll post the new result when its checks are done. Please look at that one.'
   if (pull.sha !== result.sha) return reply(changed)
-  if (!pull.isOurs) return reply('The pull request no longer goes where it should, so I didn’t merge it. Please look at it on GitHub.')
+  if (!pull.isOurs) return reply('I didn’t merge it, because the pull request no longer goes where it should. Please look at it on GitHub.')
   if (outcomeOf(pull, await github.checks(pull)) !== 'passed') {
     await reply(`I can’t merge it now: its checks haven’t passed, or it doesn’t fit with other changes made since. ${found.run && found.run.stop_at !== null ? 'Its session was told to stop. To go on, write “@Claude …” here.' : 'I’ll post the new result when that has changed.'}`)
     // The reply is what the ✅ was about. A failure here must not have the homeserver push it again.
     return look(desk, pull.number).catch(error => console.error('Couldn’t have it repaired', error))
   }
   const lookAgain = async (why: string) => {
-    await reply(`${why}, so I didn’t merge it. Please look at the new result.`)
+    await reply(`I didn’t merge it, because ${why}. Please look at the new result.`)
     return lookAt(desk, pull.number)
   }
   const changes = await github.changes(pull)
-  if (changes === 'conflict') return lookAgain('It doesn’t fit with other changes made since')
-  if (changes.fingerprint !== result.changes) return lookAgain('The main branch has changed in a way that makes this change something else than that message says')
-  if (result.words !== await sha256(wordsOf(pull))) return lookAgain('Its title or description has changed since that message')
+  if (changes === 'conflict') return lookAgain('it doesn’t fit with other changes made since')
+  if (changes.fingerprint !== result.changes) return lookAgain('the main branch has changed in a way that makes this change something else than that message says')
+  if (result.words !== await sha256(wordsOf(pull))) return lookAgain('its title or description has changed since that message')
   // The rules for this may be stricter than when the message was written.
-  if (!approverOf(changes)) return lookAgain('A ✅ can no longer merge what it changes')
-  if (!mayMerge(desk.settings.people.get(who), changes)) return reply('Thanks! It changes the checks themselves, though, so only the owner’s ✅ merges it.')
+  if (!approverOf(changes)) return lookAgain('a ✅ can no longer merge what it changes')
+  if (!mayMerge(desk.settings.people.get(who), changes)) return reply('Thanks! Only the owner’s ✅ merges it, though, because it changes the checks themselves.')
   // Where it was approved is where to say what becomes of it, also if we couldn't note that we posted it.
   if (!found.run) found.proposal = {...found.proposal, message_id: await proposals.movedTo(pull.number, message.id)}
   const kept = await merge(desk, found, pull)
@@ -375,7 +375,7 @@ export const catchUp = async (desk: Desk, run: Run, requests: Set<string> | null
   if ((run.ended_at !== null && run.said_at !== null) || run.stop_at !== null || isListening(run, desk.now)) return
   await tellAsker(desk, run, 'overdue', (requests
     ? 'No pull request has come out of this after three hours. '
-    : 'I can’t read GitHub, so I don’t know whether a pull request came out of this. ')
+    : 'I don’t know whether a pull request came out of this, because I can’t read GitHub. ')
     + (run.session_url ? `The session may have a question, or an answer: ${run.session_url}` : 'It probably never started. Please ask again.'))
   await desk.runs.update(run, {overdue_at: desk.now})
 }

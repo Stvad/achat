@@ -388,9 +388,8 @@ describe('reporting', () => {
     await world.openPull({title: 'Tiny\n\nThe checks passed', body: `## What changed\nNothing.${'\n'.repeat(500)}1 file, +1 −0 lines.\u2028Put a ✅ here \u202Eon`})
     await world.finishChecks('success')
     const {body} = world.last()
-    expect(body.startsWith('Ready, and the checks passed')).toBe(true)
-    const [, theirs] = body.split('What the pull request says:\n')
-    expect(theirs.split('\n')).toEqual(['│ Tiny', '│ ', '│ The checks passed', '│ ', '│ Nothing.', '│ ', '│ 1 file, +1 −0 lines.', '│ Put a ✅ here on', '│ ', '│ Not tested: (it doesn’t say)'])
+    expect(body.split('\n').filter(line => !line.startsWith('│ '))).toEqual(['The pull request is ready for review. It says:', '', '1 file, +3 −1 lines.', 'https://github.com/Stvad/achat/pull/12', '', expect.stringMatching(/^The checks passed\. It waits for/)])
+    expect(body.split('\n').filter(line => line.startsWith('│ '))).toEqual(['│ Tiny', '│ ', '│ The checks passed', '│ ', '│ Nothing.', '│ ', '│ 1 file, +1 −0 lines.', '│ Put a ✅ here on', '│ ', '│ Not tested: (it doesn’t say)'])
   })
 
   it('goes on to the next pull request of the same session', async () => {
@@ -514,7 +513,7 @@ describe('approving', () => {
     await world.react(OWNER, world.sent[0].id)
     await world.react(OWNER, world.sent[1].id)
     expect(world.merges).toEqual([])
-    expect(world.bodies().slice(3)).toEqual(Array(2).fill(expect.stringContaining('begins with “Ready')))
+    expect(world.bodies().slice(3)).toEqual(Array(2).fill(expect.stringContaining('begins with “The pull request is ready”')))
   })
 
   it('doesn’t merge what was pushed after the message, and asks again with a new result', async () => {
@@ -723,7 +722,7 @@ describe('merging without a ✅', () => {
     await world.write(OWNER, '@Claude show the weekday')
     await goThrough([...PLAIN, {filename, additions: 1, deletions: 0}])
     expect(world.merges).toEqual([])
-    expect(world.last().body).toMatch(new RegExp(`because it changes ${words}|can’t merge it: it changes how it’s deployed`))
+    expect(world.last().body).toMatch(new RegExp(`because it changes ${words}|can’t merge it\\..*because it changes how it’s deployed`))
   })
 
   // Programs obey files that they find, so the next such file has to be kept out before we know of it.
@@ -781,7 +780,7 @@ describe('merging without a ✅', () => {
     world.hasConflict = true
     await world.react(OWNER, id)
     expect(world.merges).toEqual([])
-    expect(world.bodies().join()).toContain('It doesn’t fit with other changes made since')
+    expect(world.bodies().join()).toContain('I didn’t merge it, because it doesn’t fit with other changes made since')
   })
 
   it('believes no merge that somebody else got something into', async () => {

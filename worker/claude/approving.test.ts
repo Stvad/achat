@@ -91,7 +91,7 @@ describe('an approval of something that can’t be approved', () => {
   it('of any other message in the thread is shown the right one', async () => {
     const first = world.sent[0].id
     await ready()
-    expect(await answerTo(ADMIN, first)).toMatchObject({said: [expect.stringContaining('begins with “Ready')]})
+    expect(await answerTo(ADMIN, first)).toMatchObject({said: [expect.stringContaining('begins with “The pull request is ready”')]})
     expect(world.merges).toEqual([])
   })
 
@@ -101,6 +101,15 @@ describe('an approval of something that can’t be approved', () => {
     await world.finishChecks('success')
     const {id: latest} = world.last()
     expect(await answerTo(OWNER, old)).toMatchObject({said: [expect.stringContaining(`https://matrix.to/#/!room:x/${latest}`)]})
+  })
+
+  it('of one that failed since is told about that one, not about another that its title names', async () => {
+    const id = await ready({number: 20, ...elsewhere})
+    Object.assign(world.pull!, {title: 'Undo https://github.com/Stvad/achat/pull/3', head: {...world.pull!.head, sha: 'bbb'}})
+    await world.finishChecks('failure')
+    expect(world.shown(id)).toContain('/pull/3')
+    const {said} = await answerTo(OWNER, id)
+    expect(said).toEqual([expect.stringContaining('Its result isn’t there yet')])
   })
 
   it('of something Claude said in the thread under a result in the room is given that link, too', async () => {
@@ -119,7 +128,7 @@ describe('an approval of something that can’t be approved', () => {
     world.files = [{filename: 'scripts/check.mjs', additions: 1, deletions: 0}]
     const id = await ready()
     expect(world.last()).toMatchObject({body: expect.stringMatching(/waits for the owner to put a ✅.*it changes the checks themselves/), content: {'m.mentions': {user_ids: [OWNER]}}})
-    expect(await answerTo(ADMIN, id)).toMatchObject({said: [expect.stringContaining('only the owner’s')]})
+    expect(await answerTo(ADMIN, id)).toMatchObject({said: [expect.stringContaining('Only the owner’s')]})
     expect(world.merges).toEqual([])
     await world.react(OWNER, id)
     expect(world.merges).toHaveLength(1)

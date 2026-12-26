@@ -223,7 +223,7 @@ describe('the end', () => {
   })
 
   it('is said again after a session that came back, but not when nothing is left to do', async () => {
-    const notes = () => world.bodies().filter(body => body.includes('so nobody has read that')).length
+    const notes = () => world.bodies().filter(body => body.includes('Nobody has read that')).length
     for (const count of [1, 2]) {
       await world.session()
       pass(1)
@@ -251,7 +251,7 @@ describe('the end', () => {
     await world.session({state: 'leaving'})
     for (const who of [FRIEND, OWNER]) {
       await add(who, 'in blue')
-      expect(world.last()).toMatchObject({body: expect.stringContaining('so nobody has read that'), content: {'m.mentions': {user_ids: [who]}}})
+      expect(world.last()).toMatchObject({body: expect.stringContaining('Nobody has read that'), content: {'m.mentions': {user_ids: [who]}}})
     }
   })
 
@@ -329,7 +329,7 @@ describe('the end', () => {
     })
     const slowly = {is_falling_back: false, 'm.in_reply_to': {event_id: '$slow'}}
     await add(OWNER, 'in bold', slowly)
-    expect(world.last().body).toContain('has ended, so nobody')
+    expect(world.last().body).toContain('Nobody has read that')
     await world.session()
     await add(OWNER, '@Claude in green', slowly)
     expect(world.briefs[1]).toMatchObject({request: '@Claude in green', refers_to: ['@Claude show the weekday', 'like this']})
@@ -596,7 +596,7 @@ describe('a change that could merge by itself', () => {
         return world.fakeFetch(url, init)
       })
       await add(OWNER, 'not that', {is_falling_back: false, 'm.in_reply_to': {event_id: '$slow'}})
-      expect(world.last().body).toContain('has ended, so nobody')
+      expect(world.last().body).toContain('Nobody has read that')
     }, 'was written'],
     ['something newer was asked for in its thread', async () => { await world.openPull(); await world.session({state: 'leaving'}); pass(1); await add(OWNER, '@Claude undo that') }, 'was written'],
   ])('waits when %s', async (_, act, why) => {
