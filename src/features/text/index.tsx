@@ -1,11 +1,17 @@
 import {messageExtrasFacet, messageRenderersFacet} from '@/app/extensionPoints'
 import type {Message} from '@/chat/api'
 import {Formatted} from './Formatted'
+import {useTextLinks} from './textLinks'
 
-const Text = ({message: {kind, body, senderName, content}}: {message: Message}) => (
+const Words = ({message: {roomId, content}, plain}: {message: Message; plain: string}) => {
+  const words = useTextLinks(roomId)
+  return typeof content.html === 'string' ? <Formatted html={content.html} words={words} /> : <span className="as-typed">{words(plain)}</span>
+}
+
+const Text = ({message, message: {kind, body, senderName, content}}: {message: Message}) => (
   <div className={`text${kind === 'm.notice' ? ' quiet' : ''}${typeof content.jumbo === 'number' ? ' jumbo' : ''}`}>
     {kind === 'm.emote' && <b>{senderName} </b>}
-    {typeof content.html === 'string' ? <Formatted html={content.html} /> : <span className="as-typed">{body}</span>}
+    <Words message={message} plain={body} />
   </div>
 )
 
@@ -18,8 +24,8 @@ const NAMES: Partial<Record<string, string>> = {poll: 'A poll', call_invite: 'A 
 const Unsupported = ({message}: {message: Message}) =>
   <p className="text quiet">{NAMES[message.body] ?? 'Something'} achat can’t show yet.</p>
 
-const Caption = ({message: {caption, content}}: {message: Message}) => caption && (
-  <div className="text">{typeof content.html === 'string' ? <Formatted html={content.html} /> : <span className="as-typed">{caption}</span>}</div>
+const Caption = ({message}: {message: Message}) => message.caption && (
+  <div className="text"><Words message={message} plain={message.caption} /></div>
 )
 
 /** The fallback comes first, so any renderer for a specific kind beats it. */

@@ -1,0 +1,2 @@
+.issue-links { display: grid; gap: .9rem; padding: 1rem; max-width: 36rem; }
+.issue-links .quiet { font-size: .85rem; }

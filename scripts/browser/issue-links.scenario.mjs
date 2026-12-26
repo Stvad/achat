@@ -1,0 +1,77 @@
+// A setting of the room that makes #12 a link, for everyone there.
+import assert from 'node:assert/strict'
+import {openRoom, until} from './fixture.mjs'
+
+export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
+  const {room_id: other} = await bob.createRoom({name: 'Elsewhere', invite: [alice.getUserId()]})
+  await alice.joinRoom(other)
+  await bob.sendTextMessage(other, 'the bus is #12')
+  await page.goto(app)
+  await signIn()
+  await unlock()
+  await openRoom(page, /Secret plans/)
+  await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: 'formatted', format: 'org.matrix.custom.html',
+    formatted_body: '<p>Merged <strong>#12</strong>:</p><ul><li>fixes #7</li><li><code>git show #8</code></li></ul>'})
+  await bob.sendTextMessage(roomId, 'and #34, see https://example.org/page#56 or PR#78')
+  const formatted = page.locator('.message', {hasText: 'Merged'})
+  const plain = page.locator('.message', {hasText: 'and #34'})
+  await plain.waitFor()
+  assert.equal(await page.getByRole('link', {name: /^#\d/}).count(), 0)
+  await shot('before')
+
+  const about = () => page.getByRole('main').getByRole('heading').getByRole('link').click()
+  const closeAbout = async () => {
+    await panel.waitFor({state: 'detached'})
+    await page.getByRole('region', {name: 'About'}).getByRole('button', {name: 'Back to the conversation'}).click()
+  }
+  const panel = page.getByRole('region', {name: 'GitHub links'})
+  await about()
+  await page.getByRole('link', {name: 'GitHub links'}).click()
+  await panel.getByLabel('Repository').fill('not one')
+  await panel.getByRole('button', {name: 'Turn on'}).click()
+  await panel.getByRole('alert').waitFor()
+  await shot('setting')
+  await panel.getByLabel('Repository').fill('https://github.com/octocat/Hello-World')
+  await panel.getByRole('button', {name: 'Turn on'}).click()
+  await closeAbout()
+  await formatted.getByRole('link', {name: '#12'}).waitFor()
+  assert.equal(await formatted.getByRole('link', {name: '#12'}).getAttribute('href'), 'https://github.com/octocat/Hello-World/issues/12')
+  assert.deepEqual(await formatted.getByRole('link').allTextContents(), ['#12', '#7'])
+  assert.deepEqual(await plain.getByRole('link').allTextContents(), ['#34', 'https://example.org/page#56'])
+  await shot('after')
+  await page.setViewportSize({width: 1100, height: 700})
+  await shot('after-wide')
+  await page.setViewportSize({width: 390, height: 844})
+  step('in a room where it’s switched on, #12 is a link')
+
+  const type = 'dev.achat.room.issue-links'
+  assert.deepEqual(await alice.getStateEvent(roomId, type, ''), {repository: 'octocat/Hello-World'})
+  await alice.sendStateEvent(roomId, type, {repository: 'octocat/Spoon-Knife'}, '')
+  await until('the change from another device', async () => /Spoon-Knife/.test(await formatted.getByRole('link', {name: '#12'}).getAttribute('href')))
+  await alice.sendStateEvent(roomId, type, {repository: '../../evil.example'}, '')
+  await until('nonsense to count as nothing', async () => await formatted.getByRole('link').count() === 0)
+  await alice.sendStateEvent(roomId, type, {repository: 'octocat/Hello-World'}, '')
+  await formatted.getByRole('link', {name: '#12'}).waitFor()
+  step('a change by someone else, or on another device, shows without reopening the room')
+
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await openRoom(page, /Elsewhere/)
+  await page.getByRole('listitem').getByText('the bus is #12').waitFor()
+  assert.equal(await page.getByRole('main').getByRole('link', {name: '#12'}).count(), 0)
+  await about()
+  await page.getByRole('link', {name: 'GitHub links'}).click()
+  await panel.getByText('Only admins and moderators').waitFor()
+  assert.equal(await panel.getByRole('button', {name: 'Turn on'}).count(), 0)
+  step('other rooms stay as they are, and someone who may not change it is told so')
+
+  await page.goto(app)
+  await page.reload()
+  await openRoom(page, /Secret plans/)
+  await formatted.getByRole('link', {name: '#12'}).waitFor()
+  await about()
+  await page.getByRole('link', {name: 'GitHub links'}).click()
+  await panel.getByRole('button', {name: 'Turn off'}).click()
+  await closeAbout()
+  await until('the links to go', async () => await formatted.getByRole('link').count() === 0)
+  step('it’s there after starting again, and can be switched off')
+}

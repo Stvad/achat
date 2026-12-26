@@ -15,6 +15,17 @@ export interface MessageRenderer {
 }
 export const messageRenderersFacet = listFacet<MessageRenderer>('message-renderers')
 
+/** Makes links of something people write, such as #12 for an issue. Code and what's a link already stay as they are. */
+export interface TextLinks {
+  id: string
+  /** What becomes a link. Needs the flag `g`. */
+  pattern: RegExp
+  /** What the address begins with. The pattern's first group is its end. Null where there are no such links.
+   *  Asked for every message whenever anything changes, so answer from what `chat` has at hand. */
+  address(roomId: string, chat: ChatApi): string | null
+}
+export const textLinksFacet = listFacet<TextLinks>('text-links')
+
 /** Something shown with every message it applies to, such as what it replies to. Return null when
  *  there's nothing to show. `top` and `bottom` are inside the bubble, `below` is under it. */
 export interface MessageExtra {
