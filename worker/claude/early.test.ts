@@ -276,7 +276,7 @@ describe('an early ✅ no longer counts', () => {
     const said = await since(push)
     expect(said.map(({body}) => body)).toEqual([over('it has changed since'), expect.stringContaining('still running')])
     expect(said[0].content['m.mentions']).toEqual({user_ids: [OWNER, ADMIN]})
-    expect(world.shown(id)).toMatch(/^This no longer counts, because it has changed since/)
+    expect(world.shown(id)).toMatch(/^This no longer counts, because it has changed since[^]*\n\n│ Show the weekday[^]*\n\nhttps:\S+$/)
     await world.finishChecks('success')
     expect(world.merges).toEqual([])
     await world.react(ADMIN, said[1].id)

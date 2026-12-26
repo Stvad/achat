@@ -5,7 +5,7 @@
 // Every step looks up what's true on GitHub and says what hasn't been said yet, so a webhook that
 // comes twice does no harm, and one that never comes is made up for by the hourly check.
 import type {Approved} from '../../merge/door'
-import {everyone, inThread, mention, say, showInstead, tellAsker, threadOf, type Desk} from './desk'
+import {everyone, inThread, mention, quotedBy, say, showInstead, tellAsker, threadOf, type Desk} from './desk'
 import {end, isUnsettled, judge, keyOf, onlyWaitsForChecks, showOffer, whyOver, type State} from './early'
 import type {Changes, Checks, Pull} from './github'
 import {foundOf, type Found} from './found'
@@ -18,7 +18,7 @@ import type {Run} from './runs'
 import {mayApprove, REPOSITORY} from './settings'
 import {isListening} from './talk'
 import {approverOf, mayMerge, sensitiveParts, whyNoButton} from './touched'
-import {inWords, withoutQuotes} from './words'
+import {inWords, quotedIn, withoutQuotes} from './words'
 
 const HOUR = 60 * 60 * 1000
 const PATIENCE = 3 * HOUR
@@ -91,12 +91,18 @@ const showScreenshots = async ({github, matrix}: Desk, run: Run, sha: string): P
 const outcomeOf = ({conflicts, draft}: Pull, {state}: Checks): State =>
   conflicts ? 'conflict' : draft || state === 'running' ? null : state
 
+/** Changes a message about a pull request, but not what it quotes: that's still there to read. */
+const showAround = async (desk: Desk, id: string, occasion: string, instead: string): Promise<void> => {
+  const words = await quotedBy(desk, id)
+  await showInstead(desk, id, `pull-${occasion}-${desk.now}`, words ? instead.replace(quotedIn(instead), () => words) : instead)
+}
+
 /** Replaces what the message about a pull request without a request says. From then on, a ✅ on it does
  *  nothing. Never the other way round, a message that can be approved in place of one that can't:
  *  a ✅ may be there already, from somebody who saw something else. */
 const withdraw = async (desk: Desk, proposal: Proposal, instead: string, reported: string | null = null): Promise<void> => {
   if (!proposal.message_id) return
-  await showInstead(desk, proposal.message_id, `pull-${proposal.number}-${desk.now}`, instead)
+  await showAround(desk, proposal.message_id, String(proposal.number), instead)
   await desk.proposals.update(proposal, {reported})
 }
 
@@ -207,10 +213,8 @@ const isAsking = ({reported}: Proposal) => /-(passed|look)$/.test(reported ?? ''
 
 /** The message about a pull request without a request no longer counts if it has changed since. */
 const seeIfOutdated = async (desk: Desk, proposal: Proposal, pull: Pull): Promise<void> => {
-  const why = !pull.isOurs ? 'the pull request no longer goes into the main branch' : pull.draft ? 'the pull request is a draft again'
-    : proposal.reported?.startsWith(`${pull.sha}-`) ? null : 'the pull request has changed since I posted this'
-  if (why && isAsking(proposal)) await withdraw(desk, proposal, brief(pull, 'Nothing to do here for now. I’ll post this change again when it’s ready:',
-    `Why: ${why}. So what this message said no longer counts, and neither does a ✅ on it.`))
+  const why = !pull.isOurs ? 'no longer goes into the main branch' : pull.draft ? 'is a draft again' : proposal.reported?.startsWith(`${pull.sha}-`) ? null : 'has changed'
+  if (why && isAsking(proposal)) await withdraw(desk, proposal, brief(pull, `Not ready for review right now: the pull request ${why}. I’ll post it again when it’s ready.`))
 }
 
 /** Posts the result of a pull request without a request, if somebody has to look. Otherwise the message
@@ -224,7 +228,7 @@ const post = async (desk: Desk, proposal: Proposal, pull: Pull, changes: Changes
   const id = await desk.matrix.send(`claude-pull-${number}-${reported}-${before ?? ''}`, {msgtype: 'm.text', ...inWords(body), 'm.mentions': notify.length ? {user_ids: notify} : {}, [RESULT]: result})
   await desk.proposals.update(proposal, {message_id: id, reported})
   // Only for tidiness: a ✅ on the old one is for what it was about, and that's compared.
-  if (before) await showInstead(desk, before, `pull-${number}-newer-${desk.now}`, brief(pull, 'There’s a newer result for this change:', `Please look at that message instead: https://matrix.to/#/${desk.settings.room}/${id}`)).catch(error => console.error('Couldn’t replace an old result', error))
+  if (before) await showAround(desk, before, `${number}-newer`, brief(pull, `There’s a newer result for this one: https://matrix.to/#/${desk.settings.room}/${id}`)).catch(error => console.error('Couldn’t replace an old result', error))
 }
 
 /** Says a request's result in its thread, and merges it if it needs nobody's ✅. */

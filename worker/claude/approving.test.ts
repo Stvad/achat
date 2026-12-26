@@ -105,8 +105,8 @@ describe('an approval of something that can’t be approved', () => {
   })
 
   it('of one that failed since is told about that one, not about another that its title names', async () => {
-    const id = await ready({number: 20, ...elsewhere})
-    Object.assign(world.pull!, {title: 'Undo https://github.com/Stvad/achat/pull/3', head: {...world.pull!.head, sha: 'bbb'}})
+    const id = await ready({number: 20, ...elsewhere, title: 'Undo https://github.com/Stvad/achat/pull/3'})
+    world.pull!.head.sha = 'bbb'
     await world.finishChecks('failure')
     expect(world.shown(id)).toContain('/pull/3')
     const {said} = await answerTo(OWNER, id)
