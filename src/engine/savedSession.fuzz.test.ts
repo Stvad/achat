@@ -215,12 +215,13 @@ it('saves the next login although the browser never answers about the one before
   expect(device.wrong).toEqual([])
 })
 
-it('says after a while that a login isn’t saved, and saves it once the storage works', async () => {
+it('says after a while that a login isn’t saved, and saves it once the storage works, minutes later', async () => {
   const device = createDevice()
   device.storage.troubles = Array.from({length: 200}, () => 'the open fails' as const)
   const told = device.session.save(Uint8Array.of(7)).then(() => 'saved', () => 'not saved')
   await device.pass(TOLD_MS)
   expect(await Promise.race([told, 'nothing'])).toBe('not saved')
+  await device.pass(300_000)
   device.storage.troubles = []
   await device.pass(SOON_MS)
   expect(await device.session.load()).toEqual(Uint8Array.of(7))
@@ -253,7 +254,7 @@ it('doesn’t bring back a deleted login when the browser answers late', async (
 
 it('saves a login on storage that is only slow', async () => {
   const device = createDevice()
-  device.storage.troubles = ['slow', 'slow']
+  device.storage.troubles = Array.from({length: 20}, () => 'slow' as const)
   const login = device.login()
   await device.pass(TOLD_MS)
   expect(login.saved).toBe(true)

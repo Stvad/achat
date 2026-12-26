@@ -55,7 +55,6 @@ const keepTrying = async <T>(mode: IDBTransactionMode, act: Act<T>, unwanted: Ab
     try {
       return await Promise.race([tryOnce(mode, act, over.signal), ended])
     } catch (error) {
-      unwanted.throwIfAborted()
       console.warn('The login can’t be saved or read yet', error)
     } finally {
       clearTimeout(timer)
