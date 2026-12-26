@@ -35,6 +35,7 @@ testing:
 
 git:
 - in the main checkout, commit to the current branch after each change, only your own files. In a worktree, open a ready-for-review pull request.
+- once a changeset is complete and committed, whether or not it has a pull request, run one round of `/areview` over it, fix what it confirms, and only then call it done. A changeset is what one pull request would hold; a small fix that belongs to one doesn't need its own round.
 - never merge a pull request unless told to in the request you're acting on.
 - deploying is publishing: `pnpm deploy` when asked to ship, not after every commit.
 

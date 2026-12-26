@@ -1,0 +1,56 @@
+// The menu on a message, panels, and sending when the server is busy.
+import assert from 'node:assert/strict'
+import {menuOf, openRoom, until} from './fixture.mjs'
+
+export const run = async ({page, gate, app, bob, roomId, signIn, unlock, step, shot}) => {
+  await page.goto(app)
+  await signIn()
+  await unlock()
+  await openRoom(page, /Secret plans/)
+  const newest = text => until(`Bob to read “${text}”`, () => bob.getRoom(roomId).getLiveTimeline().getEvents().find(e => e.getContent().body === text))
+  const send = page.getByRole('button', {name: 'Send'})
+  const box = page.getByLabel('Message', {exact: true})
+  await box.fill('first thoughts')
+  await send.click()
+  const received = await newest('first thoughts')
+  await bob.sendTextMessage(roomId, 'a friend’s words')
+  await page.getByRole('listitem').getByText('a friend’s words').waitFor()
+
+  await box.fill('a draft')
+  await (await menuOf(page, 'first thoughts')).getByRole('button', {name: 'Edit'}).click()
+  assert.equal(await box.inputValue(), 'first thoughts')
+  await shot('editing')
+  await box.fill('second thoughts')
+  await send.click()
+  await page.getByRole('listitem').getByText('second thoughts').waitFor()
+  assert.equal(await box.inputValue(), 'a draft', 'the draft must come back')
+  await until('Bob to see the edit', () => bob.getRoom(roomId).findEventById(received.getId())?.getContent().body === 'second thoughts')
+  await box.fill('sent by mistake')
+  await send.click()
+  await until('the mistake to arrive', () => page.locator('.message[data-status=sent]', {hasText: 'sent by mistake'}).count())
+  const menu = await menuOf(page, 'sent by mistake')
+  await shot('menu')
+  page.once('dialog', dialog => dialog.accept())
+  await menu.getByRole('button', {name: 'Delete for everyone'}).click()
+  await page.getByRole('listitem').getByText('sent by mistake').waitFor({state: 'detached'})
+  assert.equal(await (await menuOf(page, 'a friend’s words')).getByRole('button', {name: 'Edit'}).count(), 0, 'only your own messages can be edited')
+  await page.keyboard.press('Escape')
+  step('your own messages can be edited and deleted from a long press')
+
+  gate.sendsToRefuse = 2
+  await box.fill('sent while the server says to slow down')
+  await send.click()
+  await page.getByText('Not sent yet. Trying again…').waitFor()
+  await until('a message to get through a busy server', () => bob.getRoom(roomId).getLiveTimeline().getEvents()
+    .some(e => e.getContent().body === 'sent while the server says to slow down'))
+  assert.equal(gate.sendsToRefuse, 0)
+  step('a message keeps trying while the server asks to slow down')
+
+  await page.getByRole('link', {name: 'People'}).click()
+  await page.getByRole('region', {name: 'People'}).getByText(bob.getUserId()).waitFor()
+  await shot('people')
+  await page.goBack()
+  await box.waitFor()
+  assert.equal(await page.getByRole('region', {name: 'People'}).count(), 0)
+  step('a panel opens over the room, and the back button closes it')
+}

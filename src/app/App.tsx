@@ -116,8 +116,14 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     return stop
   }, [wanted, round, showSession])
 
-  const startOver = () => {
+  const startOver = async (erased: Promise<void>) => {
     forgetNotifications().catch(e => console.warn('Notifications not cleared', e))
+    try {
+      await erased
+    } catch (e) {
+      console.warn('Not everything was erased', e)
+      return setPhase({kind: 'failed', message: 'You’re signed out, but some messages or keys may still be on this device. To remove them, delete this site’s data in the browser’s settings.'})
+    }
     setPhase({kind: 'starting'})
     setRound(n => n + 1)
   }
@@ -144,10 +150,10 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
         <main className="gate">
           <p>The server says this device was signed out.</p>
           <button className="primary" onClick={() => location.reload()}>Try again</button>
-          <button className="chip" onClick={() => void wipe(phase.engine).finally(startOver)}>Erase messages and keys here, then sign in</button>
+          <button className="chip" onClick={() => void startOver(wipe(phase.engine))}>Erase messages and keys here, then sign in</button>
         </main>
       )
     case 'running':
-      return <Shell engine={phase.engine} session={phase.session} onSignOut={() => void signOut(phase.engine).finally(startOver)} />
+      return <Shell engine={phase.engine} session={phase.session} onSignOut={() => void startOver(signOut(phase.engine))} />
   }
 }

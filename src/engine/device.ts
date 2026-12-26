@@ -6,12 +6,14 @@ import {eraseOldVersion} from './oldVersion'
 /** Every database of the engine starts with this (see STORE_ID in worker.ts). */
 const PREFIX = 'achat'
 
-/** Ends the engine and deletes every login, message and key on this device. */
+/** Ends the engine and deletes every login, message and key on this device. Rejects if some may be left. */
 export const wipe = async (engine: Engine): Promise<void> => {
   await engine.stop()
   forgetPendingOAuth()
-  await eraseOldVersion()
-  await deleteDatabases(name => name.startsWith(PREFIX))
+  // Each on its own, so that none can keep another from being deleted.
+  const results = await Promise.allSettled([deleteDatabases(name => name.startsWith(PREFIX)), eraseOldVersion()])
+  const failure = results.find(result => result.status === 'rejected')
+  if (failure) throw failure.reason
 }
 
 /** Ends the session on the server where possible, then wipes this device's local data. */

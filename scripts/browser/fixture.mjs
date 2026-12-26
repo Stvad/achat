@@ -1,0 +1,207 @@
+// What the browser scenarios share: servers, a Matrix client for the far end, and a signed-in page.
+import {createReadStream, existsSync, readFileSync, statSync} from 'node:fs'
+import {createServer, request as forward} from 'node:http'
+import {extname, join} from 'node:path'
+import * as sdk from 'matrix-js-sdk'
+import {freePort} from '../homeserver.mjs'
+
+const silent = {trace() {}, debug() {}, info() {}, warn() {}, error() {}, getChild: () => silent}
+export const PASSWORD = 'test-password'
+
+export const until = async (what, check, ms = 10_000) => {
+  const deadline = Date.now() + ms
+  for (;;) {
+    const value = await check()
+    if (value) return value
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`)
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+}
+
+// Serves dist/ with the production headers, so a CSP that breaks the app fails here. The only
+// change is letting the page reach the test homeserver.
+export const serveApp = async homeserver => {
+  const csp = /Content-Security-Policy: (.*)/.exec(readFileSync('public/_headers', 'utf8'))[1]
+    .replace('connect-src', `connect-src ${homeserver}`)
+  const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
+    '.png': 'image/png', '.webmanifest': 'application/manifest+json'}
+  const port = await freePort()
+  const server = createServer((request, response) => {
+    const {pathname} = new URL(request.url, 'http://x')
+    if (pathname === '/push/key') return response.writeHead(200).end(JSON.stringify({publicKey: 'test'}))
+    const wanted = join('dist', pathname)
+    const file = pathname !== '/' && existsSync(wanted) && statSync(wanted).isFile() ? wanted : 'dist/index.html'
+    response.writeHead(200, {'content-type': types[extname(file)] ?? 'application/octet-stream', 'content-security-policy': csp})
+    createReadStream(file).pipe(response)
+  }).listen(port, '127.0.0.1')
+  return {url: `http://localhost:${port}`, stop: () => server.close()}
+}
+
+// Stands between the page and the homeserver, because the page's requests come from a worker,
+// where the test can't reach them.
+export const startGate = async homeserver => {
+  const port = await freePort()
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, sendsToRefuse: 0, held: null, stop: () => server.close(),
+    /** Lets one page of history through, then keeps the next ones until the returned function is called. */
+    holdSecondPage: () => {
+      let release
+      gate.pagesAsked = 0
+      gate.held = new Promise(resolve => (release = resolve))
+      return release
+    }}
+  const server = createServer(async (incoming, response) => {
+    gate.token = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1] ?? gate.token
+    if (/\/pushers\/set/.test(incoming.url)) gate.pushersSet++
+    if (gate.sendsToRefuse > 0 && incoming.method === 'PUT' && /\/send\//.test(incoming.url)) {
+      gate.sendsToRefuse--
+      incoming.resume()
+      return response.writeHead(429, {'content-type': 'application/json', 'access-control-allow-origin': '*'})
+        .end(JSON.stringify({errcode: 'M_LIMIT_EXCEEDED', error: 'Too Many Requests', retry_after_ms: 200}))
+    }
+    if (/\/messages\?/.test(incoming.url)) {
+      if (++gate.pagesAsked > 1) await gate.held
+    }
+    const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: incoming.headers}, answer => {
+      response.writeHead(answer.statusCode, answer.headers)
+      answer.pipe(response)
+    })
+    outgoing.on('error', () => response.destroy())
+    response.on('close', () => outgoing.destroy())
+    incoming.pipe(outgoing)
+  }).listen(port, '127.0.0.1')
+  return gate
+}
+
+export const post = (url, token, body = {}) => fetch(url, {method: 'POST', headers: token ? {Authorization: `Bearer ${token}`} : {}, body: JSON.stringify(body)})
+
+export const device = async (homeserver, user, {register = false} = {}) => {
+  let secret
+  const anonymous = sdk.createClient({baseUrl: homeserver, logger: silent})
+  const login = register
+    ? await anonymous.registerRequest({username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}})
+    : await anonymous.loginRequest({type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD})
+  const client = sdk.createClient({
+    baseUrl: homeserver, userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
+    logger: silent,
+    cryptoCallbacks: {
+      cacheSecretStorageKey: (id, _info, key) => (secret = [id, key]),
+      getSecretStorageKey: async ({keys}) => (secret && secret[0] in keys ? secret : null),
+    },
+  })
+  await client.initRustCrypto({useIndexedDB: false})
+  await client.startClient()
+  await until('first sync', () => client.isInitialSyncComplete())
+  return client
+}
+
+export const plainText = (client, roomId, body) => fetch(`${client.baseUrl}/_matrix/client/v3/rooms/${roomId}/send/m.room.message/${crypto.randomUUID()}`, {
+  method: 'PUT', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: JSON.stringify({msgtype: 'm.text', body}),
+})
+
+export const setUpRecovery = async (client, user) => {
+  const crypto = client.getCrypto()
+  await crypto.bootstrapCrossSigning({
+    authUploadDeviceSigningKeys: request => request({type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD}),
+  })
+  const key = await crypto.createRecoveryKeyFromPassphrase()
+  await crypto.bootstrapSecretStorage({createSecretStorageKey: async () => key, setupNewKeyBackup: true})
+  return key.encodedPrivateKey
+}
+
+export const secondOfSilence = () => {
+  const wav = Buffer.alloc(44 + 8000)
+  wav.write('RIFF')
+  wav.writeUInt32LE(wav.length - 8, 4)
+  wav.write('WAVEfmt ', 8)
+  // Header size, then PCM and one channel, samples and bytes a second, bytes and bits a sample.
+  new Uint8Array(wav.buffer, wav.byteOffset).set(new Uint8Array(new Uint32Array([16, 1 | 1 << 16, 4000, 8000, 2 | 16 << 16]).buffer), 16)
+  wav.write('data', 36)
+  wav.writeUInt32LE(8000, 40)
+  return wav
+}
+
+export const encryption = {type: 'm.room.encryption', state_key: '', content: {algorithm: 'm.megolm.v1.aes-sha2'}}
+
+
+const setUpPeople = async (homeserver, name) => {
+  const [me, friend] = [`alice-${name}`, `bob-${name}`]
+  const [alice, bob] = await Promise.all([device(homeserver, `${me}`, {register: true}), device(homeserver, `${friend}`, {register: true})])
+  const [recoveryKey] = await Promise.all([setUpRecovery(alice, `${me}`), setUpRecovery(bob, `${friend}`)])
+  const {room_id: roomId} = await alice.createRoom({name: 'Secret plans', invite: [bob.getUserId()], initial_state: [encryption]})
+  await bob.joinRoom(roomId)
+  await until('Bob to see Alice', () => bob.getRoom(roomId)?.getJoinedMemberCount() === 2)
+  await bob.sendTextMessage(roomId, 'written before achat existed')
+  await until('Alice’s first device to read it', () => alice.getRoom(roomId)?.getLiveTimeline().getEvents()
+    .some(e => e.getContent().body === 'written before achat existed'))
+  // Asked over HTTP because the SDK answers from a cache. It waits up to 10s before uploading.
+  await until('the key backup', async () => {
+    const response = await fetch(`${homeserver}/_matrix/client/v3/room_keys/version`, {headers: {Authorization: `Bearer ${alice.getAccessToken()}`}})
+    return (await response.json()).count > 0
+  }, 15_000)
+  return {me, alice, bob, recoveryKey, roomId}
+}
+
+/**
+ * Everything one scenario needs. `alice` is the person in the browser, on her other device; `bob`
+ * is the friend. They share the encrypted room "Secret plans", where Bob has already written
+ * "written before achat existed". Call `signIn()` and `unlock()` to get to a working app.
+ */
+export const setUp = async ({browser, browserName, scenario, homeserver, shots, prepare}) => {
+  const people = await setUpPeople(homeserver, `${browserName}-${scenario}`)
+  const {me, alice, bob, recoveryKey} = people
+  const gate = await startGate(homeserver)
+  const {url: app, stop: stopApp} = await serveApp(gate.url)
+  const context = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
+  await prepare?.(context)
+  const page = await context.newPage()
+  page.setDefaultTimeout(10_000)
+  const problems = []
+  const logged = []
+  // WebKit reports a request cut off by going offline, which this test does on purpose, as a page error.
+  page.on('pageerror', error => /access control checks/.test(error.message) || problems.push(`page error: ${error.message}`))
+  // Taking a screenshot injects a style that WebKit reports as blocked.
+  // The engine also looks up the server's name, which here is plain "localhost" and no server at all.
+  if (!shots) page.on('console', message => /Content.Security.Policy|Refused to/i.test(message.text())
+    && !message.text().includes('/localhost/.well-known/') && problems.push(message.text()))
+  page.on('console', message => ['error', 'warning'].includes(message.type()) && logged.push(message.text().trim().slice(0, 300)))
+  const signIn = async () => {
+    await page.getByLabel('Server').fill(gate.url)
+    await page.getByRole('button', {name: 'Continue'}).click()
+    await page.getByLabel('Username').fill(me)
+    await page.getByLabel('Password').fill(PASSWORD)
+    await page.getByRole('button', {name: 'Sign in'}).click()
+    await page.getByRole('link', {name: /Secret plans/}).waitFor()
+  }
+  const unlock = async () => {
+    await page.getByRole('button', {name: 'Enter recovery key'}).click()
+    await page.getByLabel('Recovery key or passphrase').fill(recoveryKey)
+    await page.getByRole('button', {name: 'Unlock'}).click()
+    await page.getByText('Unlock your encrypted history').or(page.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
+  }
+  return {
+    ...people, homeserver, browserName, app, gate, context, page, problems, signIn, unlock,
+    shot: async label => shots && page.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),
+    step: text => console.log(`[${browserName}] ${scenario}: ${text}`),
+    /** What the page shows and logged, for a failure. */
+    describe: async () => `${await page.locator('body').innerText().catch(() => '')}\n${[...problems, ...logged.slice(-20)].join('\n')}`,
+    finish: async () => {
+      bob.stopClient()
+      alice.stopClient()
+      await context.close()
+      stopApp()
+      gate.stop()
+    },
+  }
+}
+
+/** Opens a room from the list, by any part of its name or preview. */
+export const openRoom = (page, name) => page.getByRole('link', {name}).click()
+
+/** Opens a message's menu the way a phone does, with a long press. */
+export const menuOf = async (page, text) => {
+  const bubble = page.locator('.message', {hasText: text}).locator('.bubble')
+  await bubble.dispatchEvent('pointerdown', {pointerType: 'touch', clientX: 5, clientY: 5})
+  await page.getByRole('dialog').waitFor()
+  await bubble.dispatchEvent('pointerup', {pointerType: 'touch'})
+  return page.getByRole('dialog')
+}

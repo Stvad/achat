@@ -24,11 +24,12 @@ const readSession = (): OldSession | null => {
 
 const ask = async (url: string, init: RequestInit = {}): Promise<Response> => {
   const response = await fetch(url, {...init, signal: AbortSignal.timeout(ANSWER_MS)})
-  if (response.status >= 500) throw new Error(`The server answered ${response.status}`)
+  // A 401 means the server no longer knows the session, which is what we're after.
+  if (!response.ok && response.status !== 401) throw new Error(`The server answered ${response.status}`)
   return response
 }
 
-/** Rejects unless the server answered. A refusal counts: it means the session is already over. */
+/** Rejects unless the session is over. */
 const endSession = async ({homeserverUrl, accessToken, refreshToken, oauthClientId}: OldSession): Promise<void> => {
   if (!oauthClientId) return void await ask(`${homeserverUrl}/_matrix/client/v3/logout`, {method: 'POST', headers: {Authorization: `Bearer ${accessToken}`}})
   const metadata = await (await ask(`${homeserverUrl}/_matrix/client/v1/auth_metadata`)).json() as {revocation_endpoint?: string}

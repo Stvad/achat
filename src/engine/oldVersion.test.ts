@@ -52,9 +52,11 @@ describe('retiring what the matrix-js-sdk version left', () => {
     expect(databases).toEqual(['achat-session'])
   })
 
-  it.each([
+  it.each<[string, (url: string) => Response]>([
     ['the server can’t be reached', () => { throw new TypeError('offline') }],
     ['the server fails', () => new Response(null, {status: 502})],
+    ['the server asks to slow down', () => new Response('{}', {status: 429})],
+    ['the sign-in server refuses', url => (url.endsWith('/auth_metadata') ? metadata() : new Response('{}', {status: 400}))],
   ])('keeps everything to try again when %s', async (_, failure) => {
     save(session)
     answer = failure
