@@ -1,6 +1,8 @@
+import type {Answer} from './answer'
 import {CHECK_UP, checkUp, isForClaude, pushed, sessionCalled, webhook, type ClaudeEnv} from './claude/index'
-import {lost, received, sendPings, subscribe, unsubscribe, type Answer} from './deliveryTest'
+import {lost, received, sendPings, subscribe, unsubscribe} from './deliveryTest'
 import {notify} from './matrixPush'
+import {EVERY_MINUTE, forgetDevice, sendDueReminders, syncReminders} from './reminders'
 import {vapidPublicKey} from './webpush'
 
 interface Env extends ClaudeEnv {
@@ -12,15 +14,18 @@ interface Context {
 }
 
 const MAX_BODY = 4096
+const REMINDERS = '/push/reminders/sync'
+/** Room for a hundred of them. */
+const MAX_REMINDERS = 16_384
 
 const vapidKey = (env: Env): JsonWebKey => {
   if (!env.VAPID_PRIVATE_KEY) throw new Error('The secret VAPID_PRIVATE_KEY is not set')
   return JSON.parse(env.VAPID_PRIVATE_KEY)
 }
 
-const readBody = async (request: Request): Promise<Record<string, unknown> | null> => {
+const readBody = async (request: Request, most = MAX_BODY): Promise<Record<string, unknown> | null> => {
   const text = await request.text()
-  if (text.length > MAX_BODY) return null
+  if (text.length > most) return null
   try {
     const body: unknown = JSON.parse(text)
     return typeof body === 'object' && body !== null ? body as Record<string, unknown> : null
@@ -45,13 +50,15 @@ const answer = async (request: Request, env: Env, context: Context, {origin, pat
   if (pathname === '/claude/session') return sessionCalled(env, request)
   // Browsers always send Origin with a POST, so another site can't act through someone's browser.
   if (request.headers.get('origin') !== origin) return {status: 403}
-  const body = await readBody(request)
+  const body = await readBody(request, pathname === REMINDERS ? MAX_REMINDERS : MAX_BODY)
   if (!body) return {status: 400}
   switch (pathname) {
     case '/push/test/subscribe': return subscribe(env.DB, body, origin, Date.now())
     case '/push/test/lost': return lost(env.DB, body, Date.now())
     case '/push/test/received': return received(env.DB, body, Date.now())
     case '/push/test/unsubscribe': return unsubscribe(env.DB, body, Date.now())
+    case REMINDERS: return syncReminders(env.DB, body, origin, Date.now())
+    case '/push/reminders/forget': return forgetDevice(env.DB, body)
     default: return {status: 404}
   }
 }
@@ -67,5 +74,11 @@ export default {
     })
   },
 
-  scheduled: ({cron}: {cron: string}, env: Env): Promise<void> => (cron === CHECK_UP ? checkUp(env) : sendPings(env.DB, vapidKey(env))),
+  scheduled: ({cron}: {cron: string}, env: Env): Promise<void> => {
+    switch (cron) {
+      case CHECK_UP: return checkUp(env)
+      case EVERY_MINUTE: return sendDueReminders(env.DB, vapidKey(env))
+      default: return sendPings(env.DB, vapidKey(env))
+    }
+  },
 }
