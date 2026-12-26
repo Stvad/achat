@@ -107,7 +107,7 @@ fuzz('the recovery key opens the backup after several devices turned it on, in w
   }))
 
 fuzz('a key doesn’t count as unsaved when nothing changed, and does when it may not open the backup', 60,
-  fc.asyncProperty(fc.constantFrom('replaced', 'off', 'fine'), fc.constantFrom('turn on', 'start over'), fc.boolean(), order, async (backup, act, wasUnsaved, answers) => {
+  fc.asyncProperty(fc.constantFrom('replaced', 'off', 'fine'), fc.constantFrom('turn on', 'start over'), fc.boolean(), fc.boolean(), order, async (backup, act, wasUnsaved, replaceable, answers) => {
     localStorage.clear()
     const account = new Account()
     vi.stubGlobal('fetch', account.fetch)
@@ -118,17 +118,21 @@ fuzz('a key doesn’t count as unsaved when nothing changed, and does when it ma
     if (act === 'turn on') await unlockWithRecoveryKey(me, key)
     if (backup === 'replaced') account.backup = {}
     account.isBackupOff = backup === 'off'
+    account.replaceable = replaceable // without a password
     if (wasUnsaved) noteUnsavedKey('@me:x')
     online = false
     const opened = account.opens(key)
     const works = act === 'turn on' ? turnOnBackup(me, key).then(() => true, () => false)
-      : startOver(me).then(({step}) => (step === 'done' ? false : cancelStartingOver(me).then(() => false)), () => false)
+      // If it fails, the server may have replaced the keys all the same. If it worked, there's a new recovery key.
+      : startOver(me).then(({step}) => (step === 'done' ? null : cancelStartingOver(me).then(() => false)), () => null)
     for (const [pick, ok] of answers) {
       network.answer(pick, ok)
       await settle()
     }
     await network.answerAll(settle)
-    if (await works) expect([account.opens(key), isKeyUnsaved('@me:x')]).toEqual([true, false])
+    const outcome = await works
+    if (outcome) expect([account.opens(key), isKeyUnsaved('@me:x')]).toEqual([true, false])
+    else if (outcome === null) expect(!opened || account.opens(key) || isKeyUnsaved('@me:x')).toBe(true)
     else if (opened) expect([account.opens(key), isKeyUnsaved('@me:x')]).toEqual([true, wasUnsaved])
   }))
 
