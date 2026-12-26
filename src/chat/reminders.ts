@@ -17,7 +17,8 @@ interface Saved {
   reminders: readonly Reminder[]
 }
 
-/** The engine waits for the server without end, as after sleep, and every later change waits for this one. */
+/** For reading: the engine can wait for minutes, as after sleep, and every later change waits for this one. Not for
+ *  saving, because nobody could say then whether it worked. */
 const inTime = <T,>(answer: Promise<T>): Promise<T> => new Promise((resolve, reject) => {
   const limit = setTimeout(() => reject(new Error('The server doesn’t answer. Try again in a moment.')), ANSWER_MS)
   answer.finally(() => clearTimeout(limit)).then(resolve, reject)
@@ -61,6 +62,7 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
   let known: Saved | null | undefined
   let own: Saved | null = null
   let asked = false
+  let failed = false
   let reads = 0
   let last: Promise<unknown> = Promise.resolve()
 
@@ -80,7 +82,7 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
     const {state, content, can_seal} = await inTime(account.sealedData({event_type: TYPE}))
     if (state === 'sealed') return parseSaved(content)
     // One that isn't encrypted didn't come from achat. The server may have made it up.
-    // And none at all can also mean that the engine hasn't heard of them yet.
+    // And none at all counts only with a connection that works.
     return state === 'plain' && can_seal && await isLive() ? null : undefined
   }
   const read = async (): Promise<Saved | null | undefined> => {
@@ -96,7 +98,7 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
     return now
   }
   const refresh = () => read().catch(error => {
-    asked = false // so that the next look tries again
+    failed = true
     console.warn('The reminders couldn’t be read', error)
   })
 
@@ -125,15 +127,17 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
       const {id, revision} = now ?? {id: crypto.randomUUID(), revision: 0}
       const next: Saved = {id, revision: revision + 1, reminders: reminders.sort((a, b) => a.at - b.at)}
       await account.setSealedData({event_type: TYPE, content: next})
-      own = next
-      await read()
+      own = known = next
+      void core.changed()
+      void refresh()
     })
   const change = (make: (now: readonly Reminder[]) => Reminder[]) => save(now => make(now?.reminders ?? NONE))
 
   return {
     list: () => {
-      if (!asked) {
+      if (!asked || failed) {
         asked = true
+        failed = false
         void refresh()
       }
       return known === undefined ? null : known?.reminders ?? NONE
@@ -153,7 +157,7 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
     move: (id, at) => change(now => now.map(reminder => (reminder.id === id ? {...reminder, at} : reminder))),
     remove: id => change(now => now.filter(reminder => reminder.id !== id)),
     dropUnreadable: () => inTurn(async () => {
-      const {state, can_seal} = await account.sealedData({event_type: TYPE})
+      const {state, can_seal} = await inTime(account.sealedData({event_type: TYPE}))
       if (state !== 'locked' || !can_seal) return
       await account.setData({event_type: TYPE, content: {}}) // which counts as no list
       await read()
