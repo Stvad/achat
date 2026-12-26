@@ -1,15 +1,19 @@
 // Where a conversation opens, who has seen what, and who is typing.
 import assert from 'node:assert/strict'
-import {openRoom, openSettings, plainText, receiptsIn, until} from './fixture.mjs'
+import {hold, openRoom, openSettings, plainText, receiptsIn, until} from './fixture.mjs'
 
 export const run = async ({page, app, gate, homeserver, alice, bob, roomId, signIn, unlock, step, shot}) => {
-  const {room_id: busyRoom} = await alice.createRoom({name: 'Busy room', invite: [bob.getUserId()]})
-  await bob.joinRoom(busyRoom)
-  const {event_id: lastRead} = await (await plainText(bob, busyRoom, 'read long ago')).json()
-  await fetch(`${homeserver}/_matrix/client/v3/rooms/${busyRoom}/receipt/m.read.private/${lastRead}`, {
-    method: 'POST', headers: {Authorization: `Bearer ${alice.getAccessToken()}`}, body: '{}',
-  })
-  for (let sent = 0; sent < 80; sent++) await plainText(bob, busyRoom, `news ${sent}.`)
+  const busy = async name => {
+    const {room_id: id} = await alice.createRoom({name, invite: [bob.getUserId()]})
+    await bob.joinRoom(id)
+    const {event_id: lastRead} = await (await plainText(bob, id, 'read long ago')).json()
+    await fetch(`${homeserver}/_matrix/client/v3/rooms/${id}/receipt/m.read.private/${lastRead}`, {
+      method: 'POST', headers: {Authorization: `Bearer ${alice.getAccessToken()}`}, body: '{}',
+    })
+    for (let sent = 0; sent < 80; sent++) await plainText(bob, id, `news ${sent}.`)
+    return id
+  }
+  const busyRoom = await busy('Busy room')
 
   const letHistoryThrough = gate.holdSecondPage()
   await page.goto(app)
@@ -22,6 +26,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
 
   const text = body => page.locator('.message .text', {hasText: body})
   const line = page.locator('.unread-line')
+  const box = page.getByLabel('Message', {exact: true})
   const onScreen = locator => locator.evaluate(element => {
     const [{top, bottom}, frame] = [element.getBoundingClientRect(), document.querySelector('.timeline').getBoundingClientRect()]
     return top >= frame.top && bottom <= frame.bottom
@@ -40,6 +45,29 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await back()
   letHistoryThrough()
   step('when it can’t find the first unread message in time, it marks nothing as read')
+
+  const findsItLate = async (name, meanwhile) => {
+    // Made while the app hears nothing, or it would get the whole room bit by bit, or in the background.
+    const [hearAgain, letHistoryThrough] = [hold(gate, 'syncsHeld'), hold(gate, 'held')]
+    await busy(name)
+    hearAgain()
+    await openRoom(page, new RegExp(`${name}[^]*news 79\\.`)) // it comes in parts
+    await until('it to stop waiting for old messages', opensAtNewest)
+    assert.equal(await line.count(), 0)
+    await meanwhile()
+    letHistoryThrough()
+    await line.waitFor()
+  }
+  await findsItLate('Untouched room', () => {})
+  await until('the first unread message to be on screen', () => onScreen(text('news 0.')))
+  assert.ok(await onScreen(line))
+  await back()
+  step('found later, it goes there')
+
+  await findsItLate('Answered room', () => box.click())
+  await until('the end to be on screen, where somebody has begun to answer', opensAtNewest)
+  await back()
+  step('but it only draws the line for somebody who has begun to answer')
 
   await openRoom(page, /Busy room/)
   await line.waitFor()
@@ -77,7 +105,6 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   step('messages that arrive while you’re further up count as read once you get to them')
 
   await openRoom(page, /Secret plans/)
-  const box = page.getByLabel('Message', {exact: true})
   await box.fill('did you see this?')
   await until('Bob to see her typing', () => bob.getRoom(roomId).getMember(alice.getUserId()).typing)
   await page.getByRole('button', {name: 'Send'}).click()

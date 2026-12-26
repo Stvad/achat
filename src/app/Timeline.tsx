@@ -3,6 +3,7 @@ import type {Message} from '@/chat/api'
 import {useChat, useChatData, useJump, useJumpTarget} from './context'
 import type {Jump} from './jumps'
 import {MessageList} from './MessageList'
+import {LANDING_MS, PATIENCE_MS, useOpening} from './opening'
 import {rowsAt, useSteadyScroll, type Place} from './steadyScroll'
 
 const RETRY_MS = 5000
@@ -47,67 +48,10 @@ const useOlderPages = (scroller: RefObject<Element | null>, marker: RefObject<El
   return {failed: !!error, retry: () => setError('')}
 }
 
-/** How long someone may look at an empty screen. */
-const PATIENCE_MS = 4000
-/** For a message to be drawn, once it's loaded. */
-const LANDING_MS = 1000
-
 type Scroller = RefObject<HTMLElement | null>
 type Steady = ReturnType<typeof useSteadyScroll>
 
 const rowOf = (scroller: Scroller, id: string) => scroller.current!.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)
-
-/**
- * Finds the first unread message once, when the room opens, and goes there. `showing` is false until
- * that's settled. `sure` is false after giving up on that, or on a lost place (`doubt`): what's on
- * screen then may have unread messages above it, so nothing counts as read until the person does
- * something there (`vouch`). `jumping` skips all that, unless the message can't be found.
- */
-const useOpening = (roomId: string, scroller: Scroller, messages: readonly Message[], goTo: Steady['goTo'], {jumping, failed}: {jumping: boolean; failed: boolean}) => {
-  const chat = useChat()
-  const [line, setLine] = useState<{opened: boolean; unreadFrom: string | null; sure: boolean}>({opened: jumping, unreadFrom: null, sure: true})
-  useEffect(() => {
-    if (line.opened) return
-    let settled = false
-    const settle = (unreadFrom: string | null, sure: boolean) => {
-      if (settled) return
-      settled = true
-      setLine({opened: true, unreadFrom, sure})
-    }
-    const timer = setTimeout(() => settle(null, false), PATIENCE_MS)
-    chat.reading.firstUnread(roomId).then(id => settle(id, true), () => settle(null, false))
-    return () => {
-      settled = true
-      clearTimeout(timer)
-    }
-  }, [chat, roomId, line.opened])
-  const [forJump, setForJump] = useState(jumping)
-  useEffect(() => {
-    if (!forJump || jumping) return
-    setForJump(false)
-    if (failed) setLine({opened: false, unreadFrom: null, sure: true})
-  }, [forJump, jumping, failed])
-  const {opened, unreadFrom, sure} = line
-  const [landed, setLanded] = useState(false)
-  const showing = opened && (landed || !unreadFrom)
-  useLayoutEffect(() => {
-    const row = unreadFrom && !landed && scroller.current!.querySelector<HTMLElement>('.unread-line')
-    if (!row) return
-    goTo(row, 'top')
-    setLanded(true)
-  }, [scroller, unreadFrom, landed, messages, goTo])
-  useEffect(() => {
-    if (showing || !opened) return
-    const timer = setTimeout(() => setLanded(true), LANDING_MS) // It was deleted just then.
-    return () => clearTimeout(timer)
-  }, [showing, opened])
-  return {
-    showing, unreadFrom, sure,
-    doubt: useCallback(() => setLine({opened: true, unreadFrom: null, sure: false}), []),
-    vouch: useCallback(() => setLine(now => (now.sure ? now : {...now, sure: true})), []),
-    clear: useCallback(() => setLine({opened: true, unreadFrom: null, sure: true}), []),
-  }
-}
 
 /** Goes back to where someone was reading after the list started over with the newest messages, as it
  *  does when too much was missed while offline. */
@@ -253,7 +197,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const pages = useOlderPages(scroller, top, older, () => chat.history.loadOlder(roomId))
 
   const {jump, failed} = useJumping(roomId, scroller, messages, goTo)
-  const {showing, unreadFrom, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, messages, goTo, {jumping: jump !== null, failed})
+  const {showing, unreadFrom, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, messages, steady, {jumping: jump !== null, failed})
   useKeepPlace(roomId, scroller, messages, steady, doubt)
   const settled = showing && !lost
   const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready: settled && sure && !jump && !failed && !covered, unreadFrom})
