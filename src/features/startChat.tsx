@@ -56,6 +56,7 @@ const NewGroup = () => {
   const [begun, keep] = useKept('new-group', '', isBegun)
   const group = begun ?? NO_GROUP
   const {name, people, encrypted} = group
+  const withWhom = !people.length ? '' : people.length === 1 ? ` with ${people[0].name}` : ` with ${people.length} people`
   const setPeople = (now: readonly Person[]) => keep({...group, people: now})
   return (
     <form className="new-group" onSubmit={event => {
@@ -69,10 +70,11 @@ const NewGroup = () => {
       {/* Enter would create the group before anyone is chosen. */}
       <label className="pad">Name<input required value={name} onChange={e => keep({...group, name: e.target.value})}
         onKeyDown={e => e.key === 'Enter' && e.preventDefault()} /></label>
+      <h3 className="who">Who should be in it?</h3>
       {people.length > 0 && (
         <div className="picked">
           {people.map(person => (
-            <button key={person.id} type="button" className="chip" aria-label={`Leave out ${person.name}`} onClick={() => setPeople(people.filter(({id}) => id !== person.id))}>✕ {person.name} <small className="quiet">{person.id}</small></button>
+            <button key={person.id} type="button" className="chip" aria-label={`${person.name} is in it. Leave out`} onClick={() => setPeople(people.filter(({id}) => id !== person.id))}>✕ {person.name} <small className="quiet">{person.id}</small></button>
           ))}
         </div>
       )}
@@ -81,7 +83,7 @@ const NewGroup = () => {
         <label className="switch"><input type="checkbox" checked={encrypted} onChange={e => keep({...group, encrypted: e.target.checked})} />
           <span>Encrypted{!encrypted && <small className="error"> The servers can read what’s written here.</small>}</span></label>
         <Problem text={error} />
-        <button className="primary" disabled={busy || !name.trim()}>{busy ? 'Creating…' : 'Create group'}</button>
+        <button className="primary" disabled={busy || !name.trim()}>{busy ? 'Creating…' : `Create group${withWhom}`}</button>
       </div>
     </form>
   )
