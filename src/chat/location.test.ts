@@ -292,6 +292,14 @@ it('leaves the place out after a quick yes and no, whichever of them has come ba
   expect(await location.isKept('!a')).toBe(false)
 })
 
+it('leaves the place out for as long as the server hasn’t sent back that it should', async () => {
+  const {location, state} = setUp({keep: true})
+  state.setAccountData.mockResolvedValue(null)
+  await location.keep('!a', false)
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 600_000)
+  expect(await location.isKept('!a')).toBe(false)
+})
+
 it('still leaves the place out after a moment in which the engine couldn’t say', async () => {
   const {location, state} = setUp({keep: true})
   state.setAccountData.mockResolvedValue(null)
