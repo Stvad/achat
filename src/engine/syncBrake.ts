@@ -20,6 +20,8 @@ interface Asked {
   tookMs: number
   /** How many answers in a row the server gave from this position. */
   answers: number
+  /** Whether there was one that `hear` hasn't been told of. */
+  unheard: boolean
 }
 
 /** A message or a file on its way out. */
@@ -27,6 +29,8 @@ const isSending = (pathname: string) => /\/(send\/|media\/.*upload)/.test(pathna
 
 const urlOf = (input: RequestInfo | URL) => new URL(input instanceof Request ? input.url : input)
 
+/** What the engine calls the one for rooms, which brings their messages. */
+const ROOMS = 'room-list'
 /** Whom a sync is for: the engine has one for rooms, and one for keys. */
 const connectionOf = async (request: Request): Promise<string> => {
   const body = await request.clone().json().catch(() => null) as {conn_id?: unknown} | null
@@ -37,8 +41,11 @@ const connectionOf = async (request: Request): Promise<string> => {
  * Stands between the engine and the network. While the server can be reached, the engine repeats a sync
  * that failed at once, about 100 times a second, even if the server said to wait. This makes it wait
  * longer each time, and reports that it's in trouble.
+ *
+ * `hear` is told whether the server answers about rooms. True only once the engine asks again, because by then
+ * it has worked through the answer.
  */
-export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => void): typeof fetch => {
+export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => void, hear: (answered: boolean) => void = () => {}): typeof fetch => {
   const last = new Map<string, Asked>()
   const failing = new Set<string>()
   let sending = 0
@@ -73,7 +80,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     const before = last.get(connection)
     const isRepeated = before?.position === position && before.ended !== null
       && before.tookMs < AT_ONCE_MS && Date.now() - before.ended < AT_ONCE_MS
-    const now: Asked = {position, tries: isRepeated ? before.tries + 1 : 0, ended: null, tookMs: 0, answers: isRepeated ? before.answers : 0}
+    const now: Asked = {position, tries: isRepeated ? before.tries + 1 : 0, ended: null, tookMs: 0, answers: isRepeated ? before.answers : 0, unheard: false}
     last.set(connection, now)
     if (now.answers >= STUCK_AFTER && !sending) report('stuck')
     if (now.tries >= FAILING_AFTER && !failing.has(connection)) {
@@ -81,6 +88,10 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       report('failing')
     }
     if (before && before.answers > 0 && before.position !== position) getsOn(connection)
+    if (connection === ROOMS && before?.unheard) {
+      before.unheard = false // asking again after losing the network says nothing
+      hear(true)
+    }
     if (now.tries > FREE_TRIES) await wait(Math.min(FIRST_WAIT_MS * 2 ** (now.tries - FREE_TRIES - 1), LONGEST_WAIT_MS), request.signal)
 
     const began = Date.now()
@@ -89,7 +100,12 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     try {
       const response = await send(request)
       now.answers = response.ok ? now.answers + 1 : 0
+      now.unheard = response.ok
+      if (connection === ROOMS && !response.ok) hear(false)
       return response
+    } catch (error) {
+      if (connection === ROOMS && !request.signal.aborted) hear(false)
+      throw error
     } finally {
       clearTimeout(heldOpen)
       now.ended = Date.now()

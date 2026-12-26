@@ -15,7 +15,6 @@ export const fakeEngine = (rpc: Record<string, Record<string, (params: never) =>
   const engine = {
     rpc: {
       notifications: {inbox: async () => ({items: [], has_more: false})},
-      session: {syncStatus: async () => ({state: 'live'})},
       encryption: {status: () => new Promise(() => {})}, // still finding out
       ...rpc,
     },
@@ -23,6 +22,7 @@ export const fakeEngine = (rpc: Record<string, Record<string, (params: never) =>
       listeners.add(listener)
       return () => void listeners.delete(listener)
     }),
+    onRoomsAnswered: vi.fn(() => () => {}),
   } as unknown as Engine
   return {engine, emit: (event: object) => listeners.forEach(listener => listener(event as CoreEvent)), listeners}
 }

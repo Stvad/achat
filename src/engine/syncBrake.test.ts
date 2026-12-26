@@ -241,3 +241,35 @@ it('leaves everything else alone', async () => {
   await all
   expect([sent.length, told]).toEqual([50, []])
 })
+
+it('tells whether the server answers about rooms, once the engine has worked through that', async () => {
+  const heard: boolean[] = []
+  let answer: () => Promise<Response> = async () => new Response('{}')
+  const fetch = brakeSyncs(() => answer(), () => {}, answered => heard.push(answered))
+  let position = 0
+  const sync = async (connection = 'room-list', signal?: AbortSignal) => {
+    const done = fetch(`https://x/sync?pos=${position++}`, {method: 'POST', body: JSON.stringify({conn_id: connection}), signal}).catch(() => {})
+    await vi.advanceTimersByTimeAsync(0)
+    await done
+  }
+  await sync('encryption')
+  await sync('encryption')
+  await sync()
+  expect(heard).toEqual([])
+  await sync()
+  expect(heard.splice(0)).toEqual([true])
+
+  answer = async () => new Response('{}', {status: 502})
+  await sync()
+  answer = async () => { throw new TypeError('Failed to fetch') }
+  await sync()
+  expect(heard.splice(0)).toEqual([true, false, false])
+  answer = async () => new Response('{}')
+  await sync()
+  expect(heard).toEqual([])
+
+  answer = async () => { throw new DOMException('', 'AbortError') }
+  await sync('room-list', AbortSignal.abort()) // to ask for another room too
+  await sync('room-list', AbortSignal.abort())
+  expect(heard, 'once for each answer').toEqual([true])
+})

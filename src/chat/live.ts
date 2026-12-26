@@ -1,25 +1,30 @@
 import type {ChatCore} from './core'
 import type {Timeline} from './timeline'
 
-/** What comes with the first answer reaches the rooms a moment after the engine says that it's live. */
-const ARRIVES_MS = 2000
-/** It comes in several steps. */
+/** The messages in an answer reach the rooms a moment after the engine has worked through it. On a fast Mac: 30 ms. */
+const ARRIVES_MS = 1000
+/** They come in several steps. */
 const QUIET_MS = 500
-const MOST_STEPS = 20
+/** In a busy room it's never quiet. */
+const LONGEST_MS = 10_000
 
-/** Whether the engine has heard from the server since it started or was last cut off. */
+/** Follows whether the engine is in touch with the server. */
 export const createLive = (core: ChatCore) => {
+  /** When the server first answered about rooms since the engine started or was last cut off. */
   let since: number | null = null
   const waiting = new Set<() => void>()
-  const hear = (state: string) => {
-    if (state !== 'live') return void (since = null)
+  core.onDispose(core.engine.onRoomsAnswered(answered => {
+    if (!answered) return void (since = null)
     since ??= Date.now()
     waiting.forEach(resolve => resolve())
     waiting.clear()
+  }))
+  // The engine can know that there's no network while a request still waits. It says "live" for keys too, so that says nothing.
+  core.onDispose(core.engine.onEvent(event => { if (event.type === 'sync_status' && (event.state === 'offline' || event.state === 'error')) since = null }))
+  const answer = async (): Promise<number> => {
+    while (since === null) await new Promise<void>(resolve => waiting.add(resolve))
+    return since
   }
-  core.onDispose(core.engine.onEvent(event => event.type === 'sync_status' && hear(event.state)))
-  core.engine.rpc.session.syncStatus().then(({state}) => state === 'live' && hear(state), () => {})
-  const live = () => (since === null ? new Promise<void>(resolve => waiting.add(resolve)) : Promise.resolve())
 
   return {
     /** For `ChatApi['reading']['missed']`. */
@@ -29,10 +34,14 @@ export const createLive = (core: ChatCore) => {
       return (async () => {
         await room.opened
         const before = newest()
-        await live()
-        let waits = ARRIVES_MS
-        for (let steps = 0; steps < MOST_STEPS && await room.changesWithin(waits); steps++) waits = QUIET_MS
-        return newest() !== before
+        for (;;) {
+          const answered = await answer()
+          const left = (ms: number) => (since === answered ? Math.max(0, answered + ms - Date.now()) : 0)
+          // Other things change too, such as who has read something.
+          while (newest() === before && left(ARRIVES_MS)) await room.changesWithin(left(ARRIVES_MS))
+          while (left(LONGEST_MS) && await room.changesWithin(QUIET_MS));
+          if (since === answered) return newest() !== before
+        }
       })()
     },
   }

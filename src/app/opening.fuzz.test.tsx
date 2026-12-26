@@ -40,12 +40,17 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
     wasShown ||= opening.showing
     return <div ref={scroller}>{drawn && opening.unreadFrom && <p className="unread-line" />}</div>
   }
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return this.className === 'unread-line' ? new DOMRect(0, -500, 300, 30) : new DOMRect(0, 0, 300, 600)
+  })
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   const show = () => act(async () => root.render(<Room drawn={drawn} />))
   const answer = (settle: () => void) => act(async () => { if (!answered) settle(); answered = true })
   /** As long as something is missing, "everything is read" is about what's stored. */
+  let storedIsRead = false
   const nothingNew = () => {
-    reason ||= !ended && !behind
+    if (behind) storedIsRead = true
+    else reason ||= !ended
     search.resolve(null)
   }
   try {
@@ -59,7 +64,9 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
       else if (now.act === 'arrive' || now.act === 'arriveNothing') {
         if (!behind) continue
         behind = false
-        if (now.act === 'arrive' && atBottom.current) reason = false
+        if (now.act === 'arrive') reason = false
+        else reason ||= storedIsRead && !ended
+        ended = false
         // The search for it starts over.
         search = Promise.withResolvers()
         search.promise.catch(() => {})
@@ -87,7 +94,7 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
       }
       if (behind) expect(opening.sure, 'more may come').toBe(false)
       if (opening.sure) expect(reason, `after ${now.act}`).toBe(true)
-      if (ended && !reason) expect(opening.unreadFrom).toBeNull()
+      if (ended) expect(opening.unreadFrom).toBeNull()
     }
     await act(() => vi.advanceTimersByTimeAsync(PATIENCE_MS + LANDING_MS))
     expect(opening.showing, 'nobody waits for longer').toBe(true)
@@ -96,5 +103,6 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
     document.body.replaceChildren()
     vi.useRealTimers()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   }
 }))

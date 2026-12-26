@@ -40,11 +40,17 @@ export const run = async ({page, app, gate, context, alice, bob, signIn, unlock,
     const hearAgain = hold(gate, 'syncsHeld')
     read = await say(what, many)
     await page.reload()
+    // Answers about keys come first. They say nothing about messages.
+    const hearOfRooms = hold(gate, 'roomsHeld')
+    gate.meddle = ({path, body}) => (path.includes('/sync?') && /"conn_id":"room-list"/.test(body) ? {before: () => gate.roomsHeld} : undefined)
+    hearAgain()
     await openRoom(page, /Holiday/)
     await until('what’s stored', showsRoom)
-    assert.equal(await text(`${what} 0.`).count() + await line.count(), 0)
     await meanwhile()
-    hearAgain()
+    await new Promise(resolve => setTimeout(resolve, 3000)) // Longer than it waits for messages after an answer.
+    assert.equal(await text(`${what} 0.`).count() + await line.count(), 0)
+    gate.meddle = null
+    hearOfRooms()
     await line.waitFor()
     await text(`${what} ${many - 1}.`).waitFor()
   }
@@ -70,10 +76,14 @@ export const run = async ({page, app, gate, context, alice, bob, signIn, unlock,
   await readAll()
   step('stays for somebody who is writing, and takes nothing for read until they look')
 
-  await context.setOffline(true)
+  const hearAgain = hold(gate, 'syncsHeld') // what's on its way would still get through
   read = await say('on the train', 40)
-  await context.setOffline(false)
+  await context.setOffline(true)
   await openRoom(page, /Holiday/)
+  await until('what’s stored', showsRoom)
+  assert.equal(await text('on the train 0.').count(), 0)
+  await context.setOffline(false)
+  hearAgain()
   await line.waitFor()
   await until('the first of them', async () => await text('on the train 0.').count() && isOnScreen(line))
   assert.ok(!await isRead(read))

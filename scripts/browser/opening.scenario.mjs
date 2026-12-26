@@ -117,8 +117,13 @@ export const run = async ({page, app, gate, browserName, context, homeserver, al
     })
     await everythingIsThere(count)
     await frames()
-    const [{y}, frame] = await Promise.all([line.boundingBox(), timeline.boundingBox()])
-    assert.ok(Math.abs(y - frame.y - 60) < 3, `the first unread message is ${y - frame.y} px from the top`)
+    // What was said just before can come a moment after the room has opened.
+    await until('the first unread message to be near the top', async () => {
+      const [{y}, frame] = await Promise.all([line.boundingBox(), timeline.boundingBox()])
+      return Math.abs(y - frame.y - 60) < 3
+    })
+    await frames()
+    assert.ok(Math.abs((await line.boundingBox()).y - (await timeline.boundingBox()).y - 60) < 3, 'it stays there')
   }
   await back()
   for (let i = 0; i < 30; i++) await plainText(bob, roomId, `new ${i}.`)

@@ -10,6 +10,8 @@ vi.mock('./context', () => ({useChat: () => chat}))
 
 const [goTo, atBottom] = [vi.fn(), {current: true}]
 let root: Root
+/** How far the line is above the top of what's on screen. */
+let above = 0
 let opening: ReturnType<typeof useOpening>
 /** Every `showing` that was drawn, to see that a conversation never vanishes. */
 let shown: boolean[]
@@ -31,6 +33,10 @@ beforeEach(async () => {
   atBottom.current = true
   shown = []
   missed = null
+  above = 500
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return this.className === 'unread-line' ? new DOMRect(0, -above, 300, 30) : new DOMRect(0, 0, 300, 600)
+  })
   search = Promise.withResolvers()
   root = createRoot(document.body.appendChild(document.createElement('div')))
 })
@@ -39,6 +45,7 @@ afterEach(async () => {
   document.body.replaceChildren()
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 it('waits for the first unread message and goes there', async () => {
@@ -174,10 +181,25 @@ describe('when what was missed hasn’t arrived yet', () => {
   it('doesn’t go anywhere from the line when nothing carried the view away', async () => {
     await draw()
     await find('$new')
-    atBottom.current = false
+    ;[atBottom.current, above] = [false, -60]
     await arrive(true, '$new')
     isOpen(true, '$new')
     expect(goTo).toHaveBeenCalledOnce()
+  })
+
+  it('goes nowhere until it knows where to, as what it found before may have been read elsewhere', async () => {
+    await draw()
+    await find('$old')
+    search = Promise.withResolvers()
+    await act(async () => missed!.resolve(true))
+    isOpen(false, '$old')
+    await draw({drawn: false}) // the list starts over
+    await pass(LANDING_MS + 500)
+    await draw()
+    expect(goTo).toHaveBeenCalledOnce()
+    await find('$new')
+    isOpen(true, '$new')
+    expect(goTo).toHaveBeenCalledTimes(2)
   })
 
   it('stays for somebody who has done something, and what they had seen by then says nothing about what came', async () => {
@@ -193,6 +215,16 @@ describe('when what was missed hasn’t arrived yet', () => {
     isOpen(true, '$new')
   })
 
+  it('takes a few for read that are on screen with the line, also for somebody who is writing', async () => {
+    await draw()
+    await find(null)
+    await touch()
+    above = -300
+    await arrive(true, '$new')
+    isOpen(true, '$new')
+    expect(goTo).not.toHaveBeenCalled()
+  })
+
   it('takes it all for read as usual when there was nothing', async () => {
     await draw()
     await find('$old')
@@ -202,24 +234,40 @@ describe('when what was missed hasn’t arrived yet', () => {
     expect(goTo).toHaveBeenCalledOnce()
   })
 
-  it('takes nothing for read either after going to a message, or sending one, before it arrived', async () => {
-    await draw({jumping: true})
-    isOpen(false)
+  it.each(['going to a message', 'sending one', 'losing their place'])('only draws the line after %s', async what => {
+    await draw({jumping: what === 'going to a message'})
     await draw()
-    await act(async () => opening.clear())
+    if (what === 'sending one') await act(async () => opening.clear())
+    if (what === 'losing their place') await act(async () => opening.doubt())
     isOpen(false)
     await arrive(true, '$new')
-    isOpen(false)
+    isOpen(false, '$new')
+    expect(goTo).not.toHaveBeenCalled()
     await act(async () => opening.vouch())
+    isOpen(true, '$new')
+  })
+
+  it('is sure after sending a message when all that came has been read', async () => {
+    await draw()
+    await act(async () => opening.clear())
+    await arrive(true, null)
     isOpen(true)
   })
 
-  it('leaves it to the person when that can’t be told', async () => {
+  it('goes by what’s stored when that can’t be told', async () => {
     await draw()
     await find(null)
     await act(async () => missed!.reject(new Error('the room didn’t load')))
-    isOpen(true) // the search was for what's there, and it's all read
-    missed = null
+    isOpen(true)
+  })
+
+  it('shows nothing for no longer than usual when it arrives while still searching', async () => {
+    await draw()
+    await pass(PATIENCE_MS - 100)
+    search = Promise.withResolvers()
+    await act(async () => missed!.resolve(true))
+    await pass(100)
+    isOpen(false)
   })
 
   it('stays open and unsure without a connection', async () => {
