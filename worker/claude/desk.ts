@@ -5,7 +5,7 @@ import {fields, type Fields, type Matrix, type MatrixEvent} from './matrix'
 import type {Proposals} from './proposals'
 import type {Run, Runs} from './runs'
 import type {Role, Settings} from './settings'
-import {inWords} from './words'
+import {inWords, quotedIn} from './words'
 
 export interface Desk {
   settings: Settings
@@ -42,12 +42,19 @@ export const mention = async (desk: Desk, run: Run, occasion: string, body: stri
   await say(desk, run.thread_id, `${run.id}-${occasion}`, body, [], {msgtype: 'm.notice'}).catch(error => console.error('Couldn’t say something in passing', error))
 }
 
-/** Changes what one of Claude's messages says. Its reactions and place stay, and nobody is notified. */
-export const showInstead = ({matrix}: Desk, id: string, txn: string, body: string): Promise<string> =>
+/** Changes what one of Claude's messages says, and what goes along with it. Its reactions and place stay, and nobody is notified. */
+export const showInstead = ({matrix}: Desk, id: string, txn: string, body: string, more: Fields = {}): Promise<string> =>
   matrix.send(`claude-${txn}`, {
     msgtype: 'm.text', body: `* ${body}`, 'm.mentions': {},
-    'm.new_content': {msgtype: 'm.text', ...inWords(body), 'm.mentions': {}}, 'm.relates_to': {rel_type: 'm.replace', event_id: id},
+    'm.new_content': {msgtype: 'm.text', ...inWords(body), 'm.mentions': {}, ...more}, 'm.relates_to': {rel_type: 'm.replace', event_id: id},
   })
+
+/** What one of Claude's messages quotes, so that it can stay there when the rest of it changes. Nothing
+ *  if it was deleted, though its server may still show the last edit. */
+export const quotedBy = async ({matrix}: Desk, id: string): Promise<string> => {
+  const message = await matrix.event(id)
+  return message?.original.body ? quotedIn(String(message.content.body)) : ''
+}
 
 export const mayAsk = async ({settings, matrix}: Desk, person: string, at: number): Promise<boolean> =>
   person === settings.owner || matrix.invitedBy(person, settings.owner, at)

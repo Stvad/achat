@@ -85,6 +85,9 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     homeserverError: null as number | null,
     /** The homeserver can't say which edits a message has. */
     failsRelations: false,
+    pushRules: {override: [], underride: []} as Record<string, Record<string, unknown>[]>,
+    /** It shows them, but changes none. */
+    refusesRules: false,
     /** Set it to have GitHub answer everything with this error. */
     githubError: null as number | null,
     /** When the pull request was last given another base. */
@@ -112,6 +115,13 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     for (const [person, sender] of world.invited) {
       const id = `$invite-${person}`
       if (path === `client/v3/rooms/${ROOM}/event/${id}`) return json({type: 'm.room.member', state_key: person, sender, event_id: id, content: {membership: 'invite'}})
+    }
+    if (path.startsWith('client/v3/pushrules/')) {
+      if (method === 'GET') return json(world.pushRules)
+      if (world.refusesRules) return json({errcode: 'M_FORBIDDEN'}, 403)
+      const [, kind, id] = /global\/(\w+)\/([\w.]+)$/.exec(path)!
+      world.pushRules[kind].push({rule_id: id, enabled: true, ...JSON.parse(String(init.body)) as object})
+      return json({})
     }
     const [, edited] = /^client\/v1\/rooms\/.+\/relations\/(.+)\/m\.replace\?dir=f&/.exec(path) ?? []
     if (edited) return world.failsRelations ? json({errcode: 'M_UNKNOWN'}, 500) : json({chunk: [...events].map(([id, event]) => ({...event, event_id: id})).filter(({content}) => {

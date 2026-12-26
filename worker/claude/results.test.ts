@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {RESULT} from './results'
-import {ADMIN, CLAUDE, createWorld, FRIEND, MERGED, OWNER, type World} from './world.testing'
+import {ADMIN, CLAUDE, createWorld, FRIEND, MERGED, OWNER, ROOM, type World} from './world.testing'
 
 // Pull requests that nobody asked for in the chat, such as from a session started elsewhere.
 
@@ -120,25 +120,63 @@ describe('a pull request that didn’t start in the chat', () => {
 })
 
 describe('after a new push', () => {
+  const WORDS = '│ Show the weekday\n│ \n│ Dates show the weekday.\n│ \n│ Not tested: A real iPhone.'
+  const LINK = 'https://github.com/Stvad/achat/pull/12'
   beforeEach(async () => {
     await open()
     await world.finishChecks('success')
   })
 
-  it('the old message says that it no longer counts, and the new result is a new message', async () => {
+  it('the old message says that it isn’t ready, and the new result is a new message', async () => {
     const [{id: first}] = world.sent
     await push('bbb')
     expect(world.sent).toHaveLength(1)
-    expect(world.shown(first)).toMatch(/no longer counts/)
+    expect(world.shown(first)).toBe(`Not ready for review right now: the pull request has changed. I’ll post it again when it’s ready.\n${WORDS}\n\n${LINK}`)
     await world.react(OWNER, first)
     await world.finishChecks('success')
     expect(world.merges).toEqual([])
     const [, {id: second}] = inRoom()
-    expect(world.shown(first)).toMatch(/newer/)
+    expect(world.shown(first)).toBe(`There’s a newer result for this one, linked below.\n${WORDS}\n\nhttps://matrix.to/#/${ROOM}/${second}\n\n${LINK}`)
     await world.react(OWNER, first)
     expect(world.merges).toEqual([])
     await world.react(OWNER, second)
     expect(world.merges).toEqual([{sha: 'bbb', number: '12'}])
+  })
+
+  it('the old message goes on saying what it was about, not what the pull request says now', async () => {
+    await open({number: 13, title: 'Show $& weekdays'})
+    await world.finishChecks('success')
+    const {id} = world.last()
+    world.pull!.title = 'Delete drafts'
+    world.pull!.head.sha = 'bbb'
+    world.checks = 'running'
+    await world.webhook('pull_request', {pull_request: {number: 13}})
+    expect(world.shown(id)).toMatch(/^Not ready[^]*│ Show \$& weekdays/)
+    await world.finishChecks('success')
+    expect(world.shown(id)).toMatch(/^There’s a newer[^]*│ Show \$& weekdays/)
+    expect(world.shown(id)).not.toContain('drafts')
+  })
+
+  it('the message says when it was merged elsewhere before there was a new result', async () => {
+    const [{id}] = world.sent
+    await push('bbb')
+    Object.assign(world.pull!, MERGED)
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(world.shown(id)).toBe(`It’s merged.\n${WORDS}\n\n${LINK}`)
+  })
+
+  it('the message says so if it goes somewhere else now', async () => {
+    const [{id}] = world.sent
+    world.pull!.base.ref = 'other'
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(world.shown(id)).toMatch(/^Not ready for review right now: the pull request no longer goes into the main branch\./)
+  })
+
+  it('a message from before there was anything quoted in it gets the title', async () => {
+    const [{id}] = world.sent
+    world.events.get(id)!.content.body = 'This no longer counts.'
+    await push('bbb')
+    expect(world.shown(id)).toMatch(/^Not ready[^\n]*\n│ Show the weekday\n\nhttps/)
   })
 
   it('a ✅ from before doesn’t count for what came later, whoever digs it up', async () => {
@@ -178,7 +216,7 @@ describe('after a new push', () => {
       await world.finishChecks('failure')
     }
     expect(world.sent).toHaveLength(1)
-    expect(world.shown(id)).toMatch(/^The pull request can’t go in: its checks failed\.\n│ Show the weekday\n\nWhoever made it has to fix it\.\n\nhttps/)
+    expect(world.shown(id)).toMatch(/^The pull request can’t go in: its checks failed\.\n│ Show the weekday\n[^]*│ Dates show the weekday\.\n[^]*\n\nWhoever made it has to fix it\.\n\nhttps/)
     await push('ddd')
     await world.finishChecks('success')
     expect(inRoom()).toHaveLength(2)
@@ -190,7 +228,7 @@ describe('after a new push', () => {
     let isFirst = true
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       const response = await world.fakeFetch(url, init)
-      if (isFirst && String(init?.body).includes('no longer counts')) {
+      if (isFirst && String(init?.body).includes('Not ready for review right now')) {
         isFirst = false
         await world.finishChecks('success')
       }
@@ -215,7 +253,7 @@ describe('after a new push', () => {
     const [{id}] = world.sent
     world.pull!.draft = true
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(world.shown(id)).toMatch(/no longer counts/)
+    expect(world.shown(id)).toMatch(/^Not ready for review right now: the pull request is a draft again\./)
     world.pull!.draft = false
     await world.webhook('pull_request', {pull_request: {number: 12}})
     expect(inRoom()).toHaveLength(2)
@@ -227,7 +265,7 @@ describe('after a new push', () => {
     const [{id}] = world.sent
     world.pull!.state = 'closed'
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect([world.sent.length, world.shown(id)]).toEqual([1, expect.stringContaining('closed without merging')])
+    expect([world.sent.length, world.shown(id)]).toEqual([1, expect.stringMatching(/closed without merging[^]*\n│ Dates show the weekday/)])
     world.pull!.state = 'open'
     await world.webhook('pull_request', {pull_request: {number: 12}})
     expect(inRoom()).toHaveLength(2)

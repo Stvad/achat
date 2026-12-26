@@ -227,9 +227,9 @@ describe('a signature', () => {
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       if (url.endsWith('/pulls/12/merge') && isFirst) {
         isFirst = false
-        world.mergeAnswers = [405]
+        world.mergeAnswers = [405, 405]
         await world.react(ADMIN, id)
-        expect(world.last().body).toContain('GitHub refused')
+        expect(world.bodies().join()).toContain('GitHub refused')
       }
       return world.fakeFetch(url, init)
     })
@@ -253,7 +253,7 @@ describe('what Claude says about it', () => {
   })
 
   it('is that too for what a ✅ can merge', async () => {
-    expect((await finishWith([{filename: 'src/app/dates.ts', additions: 3, deletions: 1}])).body).toMatch(/Or the owner merges it with their fingerprint: https:\/\/merge\.example\/12$/)
+    expect(world.shown((await finishWith([{filename: 'src/app/dates.ts', additions: 3, deletions: 1}])).id)).toMatch(/Or the owner merges it with their fingerprint: https:\/\/merge\.example\/12$/)
   })
 
   it('is the computer for a workflow, or as long as there’s no page', async () => {

@@ -19,7 +19,7 @@ const together = async (account: Account, acts: readonly Act[], unlocked: number
   let online = true
   const key = unlocked ? await account.setUpElsewhere() : ''
   const devices = acts.map(() => account.device(() => (online ? Promise.resolve() : network.later(() => {}))))
-  for (const {me} of devices.slice(0, unlocked)) await unlockWithRecoveryKey(me.engine, key)
+  for (const {me} of devices.slice(0, unlocked)) await unlockWithRecoveryKey(me, key)
   const before = {identity: account.identity, backup: account.backup}
   online = false
   const keys = Promise.all(acts.map((run, i) => run(devices[i].me).catch(() => null)))

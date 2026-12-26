@@ -92,13 +92,7 @@ It asks for the room, the task and who may do what. The room's id is in Element,
 
 **Try it.** Write `@Claude` and something small.
 
-**After an update that brings new push rules,** run this once. It asks for the password of Claude's Matrix account, changes the rules, and signs out again. Voice messages in a thread need it if Claude was set up before they counted (2026-12-26):
-
-```bash
-pnpm claude:setup --rules
-```
-
-To turn it off, pause the scheduled task. To change who may approve, or to let your plain requests merge without a ✅: `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered.
+To turn it off, pause the scheduled task. To change who may approve, or to let your plain requests merge without a ✅: `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered. After moving Claude to another room that way, it can take up to an hour until it hears what's said there.
 
 ## Merging with a fingerprint
 
@@ -143,13 +137,13 @@ After that, `pnpm chat:read` prints the last day. `--since 2h` prints less or mo
 
 The code is in `worker/claude/`, and `index.ts` there is the way in.
 
-1. **Hearing.** Claude's Matrix account is in one unencrypted room. Push rules of its own make its homeserver call our Worker for a message with `@Claude` in it, for what's written in threads, for the words that are added to a voice message, and for reactions, which are never pushed otherwise. Nothing has to run all the time.
+1. **Hearing.** Claude's Matrix account is in one unencrypted room. Push rules of its own make its homeserver call our Worker for a message with `@Claude` in it, for what's written in threads, for the words that are added to a voice message, and for reactions, which are never pushed otherwise. The Worker keeps these rules as it needs them: it looks when a deploy is over, and every hour. Nothing has to run all the time.
 2. **Checking.** The call only says where to look. The Worker gets the message itself from the homeserver. Then it checks who wrote it and when, the daily limit, and that it hasn't been dealt with.
 3. **Working.** It starts the scheduled task, whose instructions are `worker/claude/task-prompt.md`, read from `main` each time. How work is started is behind `Builder` (`builder.ts`).
 4. **Talking.** Nothing can call a cloud session, so the session calls us, with a key that opens only its own thread. A hook of Claude Code does that after each step (`scripts/cloud-hook.mjs`): it brings back what was written in the thread. What the session is doing comes as replies in the thread, one for each step. They are notices, so they notify nobody. When it's done, its last words are posted, and it waits 20 minutes for more. It can't wait longer, because Anthropic ends a session after 24 minutes of silence. What the session says is always a quotation, because it can claim anything. The room list in achat shows no quotation marks, so there it looks like Claude's own words. None of this depends on the `Builder`.
-5. **Checking its work.** The session runs only the quick checks and the browser scenarios that its change concerns. It has the change reviewed as soon as it's committed, within three minutes unless it touches something delicate. Meanwhile it looks at it in a browser and opens a draft, for which GitHub runs all checks. When both are done, it marks the pull request as ready. Until then nobody is asked to approve it.
+5. **Checking its work.** The session runs only the quick checks and the browser scenarios that its change concerns. It has the change reviewed as soon as it's committed, within three minutes unless it touches something delicate. Meanwhile it looks at it in a browser and opens a draft, for which GitHub runs all checks. When the review is done and its findings are fixed, it marks the pull request as ready, even if the checks still run. Until then nobody is asked to approve it.
 6. **Reporting.** The session puts the request's id in its branch name, so its pull request is reported in the request's thread. Any other gets a message of its own (below). GitHub calls the Worker about pull requests, checks and deploys, and the Worker looks up what's true. The message begins with what happened, then says what the change is, and ends with its size, the link, and who can merge it and why. Lines that begin with │ are quoted from the pull request, which anyone on the internet can read; all others are Claude's own findings. Apps that show formatting show them as a quotation, with lists, bold and code (`worker/claude/words.ts`). Both versions say the same, and a link always shows its address.
-7. **Merging.** A result carries the commit it describes, what merging that changes, and what the pull request said about itself. Only that is merged, by itself or on a ✅, and only if its checks still pass.
+7. **Merging.** A result carries the commit it describes, what merging that changes, and what the pull request said about itself. Only that is merged, by itself or on a ✅, and only if its checks still pass. For a request, Claude asks for the ✅ as soon as nothing but the checks can still change what becomes of it (`worker/claude/early.ts`), and merges once they've passed.
 8. **Going live.** Claude says so when the version that is running contains the change.
 
 | If | Then |
@@ -157,6 +151,8 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | A push comes twice | One session, one answer |
 | Our Worker is away | The homeserver tries again for 24 hours, in order (tried for some seconds, the 24 hours are from Synapse's source) |
 | An admin puts a ✅, ✔️ or ☑️ on a result | A 👀 at once, then "Merged" or why not. A 👍 doesn't count, because it also means "seen" |
+| It's put there while the checks still run | The message says that there's a ✅, and it's merged as soon as they pass. If it's taken back before that, nothing is merged |
+| After that, anything about it changes, its checks fail, or somebody writes something in the thread | It isn't merged. Claude says so once and why, and that message no longer counts. A new one asks for a new ✅ when there's something to approve. [Decision 8](decisions/0008-deploying.md) has the list |
 | An admin puts one on another message of Claude's | Claude says which message to use, or that there's nothing to merge |
 | Apps may show a message in different ways, such as with a spoiler | Claude refuses it. Otherwise it reads what apps display and where links go, and nothing else that's in the message |
 | A message has a link, or a mention of somebody else than Claude | The session gets its words and its address. Apps may not show all of that, so this counts like somebody else's words: the change waits for a ✅, and so do others while that session is about. An address simply written out doesn't count |
@@ -188,22 +184,22 @@ A picture reaches the session if `@Claude …` is its caption, if a message with
 - achat turns the name into `@Claude` if you call Claude at the very start: after “hey”, “hi”, “hello”, “okay” or “at”, or with a request right after the name (“Claude, make …”, “Claude, can you …”). So “Claude said that …” does nothing. If it didn't catch the name, answer the voice message with `@Claude`: the transcript goes along.
 - It knows Claude by the name of its account, in a room that isn't encrypted. If two people there look like Claude, it's nobody.
 - The first transcript counts like something typed, if it comes within 15 minutes of the voice message and from the same person. Correcting it later changes nothing, and neither does adding `@Claude` to it.
-- In the thread of a session at work, it needs no name. That takes the newest push rules (above).
+- In the thread of a session at work, it needs no name.
 - The session is told that it's a transcript, so that it's careful with odd words.
 - Transcripts for other people's voice messages stay on your device, so Claude never gets those.
 
 ### Pull requests that started elsewhere
 
-When a pull request from a branch of this repository, opened with the owner's account, is ready and its checks have passed, Claude posts it in the room: what changed, what isn't tested, its size, and the link. It never merges by itself. An admin's ✅ on the message merges it, and Claude says in a thread there when it's live. Drafts, forks and other people's never show up.
+When a pull request from a branch of this repository, opened with the owner's account, is ready and its checks have passed, Claude posts it in the room: what changed, what isn't tested, its size, and the link. It doesn't ask before they have passed, as it does for a request. It never merges by itself. An admin's ✅ on the message merges it, and Claude says in a thread there when it's live. Drafts, forks and other people's never show up.
 
 | If | Then |
 |---|---|
-| Something is pushed after that, or it's a draft again | The message says that it no longer counts. The next result is a new message, because somebody has to look again |
+| Something is pushed after that, or it's a draft again | The message's first line says so instead of asking. What it said about the change stays. The next result is a new message, which the old one then links to, because somebody has to look again |
 | Its title or description changes | The same, because that's what was approved. This holds for requests too |
 | The checks fail, or it doesn't fit with `main` | The message that's there says so. If there's none, Claude says nothing: it can't reach the session that made it, and nobody else can do anything about it |
 | It changes the checks themselves | Claude says so, and only the owner's own ✅ merges it |
 | A ✅ can't merge it ([decision 8](decisions/0008-deploying.md)) | Claude gives the owner a link to [merge it with their fingerprint](#merging-with-a-fingerprint), or says that it needs their computer |
-| It's closed | The message says so |
+| It's merged or closed | The message says so |
 
 Claude quotes `## What changed` and `## Not tested` from the description. Without the first, it takes what comes before the first heading. If there's a link to the session, Claude passes that on when something has to be fixed.
 

@@ -1,4 +1,5 @@
 // The few requests Claude's Matrix account makes. The room isn't encrypted, so they are plain ones.
+import {keepRules} from '../../shared/pushrules'
 
 export type Fields = Record<string, unknown>
 export const fields = (value: unknown): Fields => (typeof value === 'object' && value !== null ? value as Fields : {})
@@ -16,6 +17,8 @@ export interface MatrixEvent {
 }
 
 export interface Matrix {
+  /** Has the homeserver push what we need from the room, if it doesn't yet. */
+  keepRules(): Promise<void>
   invitedBy(person: string, inviter: string, at: number): Promise<boolean>
   /** Null when Claude can't see such an event, or it was deleted. */
   event(id: string): Promise<MatrixEvent | null>
@@ -69,6 +72,10 @@ export const connectMatrix = (homeserver: string, room: string, token: string): 
   }
 
   return {
+    keepRules: () => keepRules(async (method, path, body) => {
+      const {response, answer} = await call(method, `client/v3/${path}`, body && JSON.stringify(body))
+      return response.ok ? answer : Promise.reject(failure('let us at the push rules', response.status, answer))
+    }, room),
     invitedBy: async (person, inviter, at) => {
       const {response, answer} = await call('GET', `${inRoom}/members?membership=join`)
       if (!response.ok) throw failure('list members', response.status, answer)
