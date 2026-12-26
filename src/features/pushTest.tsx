@@ -1,6 +1,7 @@
 import {useEffect, useState, type FormEvent} from 'react'
 import {sidePanelItemsFacet} from '@/app/extensionPoints'
 import {checkOnStart, currentState, turnOff, turnOn, type PushTestState} from './pushTestDevice'
+import './pushTest.css'
 
 const PushTest = () => {
   const [state, setState] = useState(currentState)

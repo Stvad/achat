@@ -2,21 +2,15 @@
 // Done here rather than in the engine, which keeps a pending sign-in in memory and so can't
 // survive the page being left. The finished sign-in is handed to it (engine/patches/0001).
 
+import type {Rpc} from './generated/protocol'
+
 export interface AuthServer {
   authorization_endpoint: string
   token_endpoint: string
   registration_endpoint: string
 }
 
-export interface OAuthSession {
-  homeserver: string
-  redirect_uri: string
-  client_id: string
-  user_id: string
-  device_id: string
-  access_token: string
-  refresh_token: string | null
-}
+export type OAuthSession = Parameters<Rpc['auth']['adoptOauthSession']>[0]
 
 interface Pending {
   state: string

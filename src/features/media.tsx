@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from 'react'
 import {useChat} from '@/app/context'
 import {composerActionsFacet, messageRenderersFacet} from '@/app/extensionPoints'
 import type {Message} from '@/chat/api'
+import './media.css'
 
 /** Turns true once the element is near the visible part of the conversation, and stays true. */
 const useNearView = () => {
@@ -20,7 +21,7 @@ const useMediaUrl = (message: Message, wanted = true) => {
   const chat = useChat()
   const [state, setState] = useState<{url?: string; error?: string}>({})
   useEffect(() => {
-    // A message that is still sending has a temporary id; wait for the real one.
+    // The file isn't on the server yet.
     if (!wanted || message.status !== 'sent') return
     let url: string | undefined
     let cancelled = false

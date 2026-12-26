@@ -1,25 +1,20 @@
 import type {Engine} from '@/engine/engine'
 import type {
-  MessageShieldView, RoomListItemView, RoomListOptionsView, SubscriptionId, TimelineItemContentView, TimelineItemView,
+  MessageShieldView, RoomListItemView, TimelineItemContentView, TimelineItemView,
 } from '@/engine/generated/protocol'
 import type {ChatApi, Message, RoomSummary} from './api'
 import {createChanges} from './changes'
 import type {ChatCore} from './core'
 import {applyDiffs} from './diffs'
+import {follow, type Followed} from './follow'
 import {safeMimeType} from './mimeType'
+import {createNotifications} from './notifications'
 import {createPeople} from './people'
-import {createReuser} from './reuse'
 
 const NOTIFY_MS = 200
 const PAGE = 40
 /** Rooms kept up to date after leaving them, so going back is instant. */
 const OPEN_ROOMS = 5
-const PUSH_APP = 'dev.achat.web'
-
-const ROOM_LIST: RoomListOptionsView = {
-  room_sort: 'recent', direct_sort: 'recent', space_sort: 'canonical', space_sorts: {}, ungrouped_favourites: [], subspace_depth: 0,
-  badge_default_direct: 'all', badge_default_group: 'all', quiet_rooms: [], shown_rooms: [],
-}
 
 const SHIELD_TEXT: Record<MessageShieldView['code'], string> = {
   authenticity_not_guaranteed: 'Restored from backup, so this device can’t confirm who sent it',
@@ -65,7 +60,7 @@ export const toMessage = (item: TimelineItemView, roomId: string, me: string): M
   const described = describe(item.content)
   if (!described || !item.sender) return null
   return {
-    ...described, id: item.id, roomId,
+    ...described, id: item.id, eventId: item.event_id, roomId,
     senderId: item.sender,
     senderName: item.sender_name ?? item.sender,
     mine: item.is_own,
@@ -91,11 +86,21 @@ const isShown = (room: RoomListItemView) =>
   (room.state === 'joined' || room.state === 'invited') && !room.is_tombstoned && room.room_kind !== 'space'
 
 interface OpenRoom {
-  subscription: SubscriptionId | null
   items: TimelineItemView[]
+  /** `items` as the chat API has them, until they change. */
+  messages: readonly Message[] | null
+  read: (item: TimelineItemView) => Message | null
   reachedStart: boolean
-  /** Resolves once the first messages are in. */
-  opened: Promise<void>
+  timeline: Followed
+}
+
+/** The engine replaces an item when it changes, so one that is the same object has the same result. */
+const remembered = <From extends object, To>(convert: (from: From) => To) => {
+  const known = new WeakMap<From, To>()
+  return (from: From): To => {
+    if (!known.has(from)) known.set(from, convert(from))
+    return known.get(from)!
+  }
 }
 
 export const createEngineChat = (engine: Engine, session: {userId: string; deviceId: string}): ChatApi & {dispose(): void} => {
@@ -117,86 +122,58 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }
 
   const rooms: RoomListItemView[] = []
-  let roomList: SubscriptionId | null = null
+  let shownRooms: readonly RoomSummary[] | null = null
   let ready = false
   const open = new Map<string, OpenRoom>()
-  // Changes can arrive before the answer that names their subscription.
-  const early = new Map<SubscriptionId, (() => void)[]>()
-
-  const listFor = (subscription: SubscriptionId): OpenRoom | undefined => [...open.values()].find(room => room.subscription === subscription)
-  const whenKnown = (subscription: SubscriptionId, act: () => void) => {
-    if (subscription === roomList || listFor(subscription)) act()
-    else early.set(subscription, [...(early.get(subscription) ?? []), act])
-  }
-  const catchUp = (subscription: SubscriptionId) => {
-    early.get(subscription)?.forEach(act => act())
-    early.delete(subscription)
-  }
+  const summary = remembered(toRoom)
 
   const stopListening = engine.onEvent(event => {
-    switch (event.type) {
-      case 'room_list_diff':
-        return whenKnown(event.subscription, () => {
-          applyDiffs(rooms, event.diffs)
-          changed()
-        })
-      case 'timeline_diff':
-        return whenKnown(event.subscription, () => {
-          applyDiffs(listFor(event.subscription)!.items, event.diffs)
-          changed()
-        })
-      case 'timeline_pagination':
-        return whenKnown(event.subscription, () => {
-          // Can turn false again: after a gap, the room restarts from its newest messages.
-          listFor(event.subscription)!.reachedStart = event.reached_start
-          changed()
-        })
-      case 'sync_status':
-        // With nothing saved and no connection there's nothing to wait for.
-        if (event.state !== 'syncing') {
-          ready = true
-          changed()
-        }
-    }
+    // With nothing saved and no connection there's nothing to wait for.
+    if (event.type !== 'sync_status' || event.state === 'syncing') return
+    ready = true
+    changed()
   })
 
-  void rpc.timeline.subscribeRoomList({options: ROOM_LIST}).then(answer => {
-    rooms.push(...answer.rooms)
-    roomList = answer.subscription
-    catchUp(answer.subscription)
+  const roomList = follow(engine, () => rpc.timeline.subscribeRoomList({}), () => {}, event => {
+    if (event.type !== 'room_list_diff') return
+    applyDiffs(rooms, event.diffs)
+    shownRooms = null
     changed()
-  }, error => console.error('The room list didn’t load', error))
-
-  const close = (roomId: string) => {
-    const room = open.get(roomId)
-    open.delete(roomId)
-    void room?.opened.then(() => room.subscription !== null && rpc.timeline.unsubscribe({subscription: room.subscription})).catch(() => {})
-  }
+  })
+  roomList.started.catch(error => console.error('The room list didn’t load', error))
 
   const openRoom = (roomId: string): OpenRoom => {
     const known = open.get(roomId)
     if (known) return known
-    const room: OpenRoom = {subscription: null, items: [], reachedStart: false, opened: Promise.resolve()}
-    open.set(roomId, room)
-    room.opened = rpc.timeline.subscribe({room_id: roomId, hidden_events: false}).then(answer => {
-      room.items.push(...answer.items)
-      room.subscription = answer.subscription
-      catchUp(answer.subscription)
+    const timeline = follow(engine, () => rpc.timeline.subscribe({room_id: roomId, hidden_events: false}), ({items}) => {
+      room.items.push(...items)
+      room.messages = null
+      changed()
+    }, event => {
+      if (event.type === 'timeline_diff') {
+        applyDiffs(room.items, event.diffs)
+        room.messages = null
+      // Can turn false again: after a gap, the room restarts from its newest messages.
+      } else if (event.type === 'timeline_pagination') room.reachedStart = event.reached_start
+      else return
       changed()
     })
+    const room: OpenRoom = {items: [], messages: null, read: remembered(item => toMessage(item, roomId, session.userId)), reachedStart: false, timeline}
+    open.set(roomId, room)
     // Not kept after a failure, so the next look at the room tries again.
-    room.opened.catch(() => open.get(roomId) === room && open.delete(roomId))
+    timeline.started.catch(() => open.get(roomId) === room && open.delete(roomId))
     const [oldest] = open.keys()
-    if (open.size > OPEN_ROOMS) close(oldest)
+    if (open.size > OPEN_ROOMS) {
+      open.get(oldest)!.timeline.stop()
+      open.delete(oldest)
+    }
     return room
   }
 
   const core: ChatCore = {
-    engine, changed, userId: session.userId,
+    engine, changed, ...session,
     item: ({roomId, id}) => open.get(roomId)?.items.find(item => item.id === id) ?? null,
   }
-  const reuseRooms = createReuser<RoomSummary>()
-  const reusers = new Map<string, ReturnType<typeof createReuser<Message>>>()
 
   return {
     subscribe: listener => {
@@ -205,26 +182,25 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
     version: () => version,
     ready: () => ready || rooms.length > 0,
-    rooms: () => reuseRooms(
-      rooms.filter(isShown).map(toRoom).sort((a, b) => Number(b.invited) - Number(a.invited) || b.lastActivity - a.lastActivity)),
+    rooms: () => shownRooms ??=
+      rooms.filter(isShown).map(summary).sort((a, b) => Number(b.invited) - Number(a.invited) || b.lastActivity - a.lastActivity),
     room: roomId => {
       const room = rooms.find(({room_id}) => room_id === roomId)
-      return room ? toRoom(room) : null
+      return room ? summary(room) : null
     },
     messages: roomId => {
-      const reuse = reusers.get(roomId) ?? createReuser<Message>()
-      reusers.set(roomId, reuse)
-      return reuse(openRoom(roomId).items.flatMap(item => toMessage(item, roomId, session.userId) ?? []))
+      const room = openRoom(roomId)
+      return room.messages ??= room.items.flatMap(item => room.read(item) ?? [])
     },
     hasOlder: roomId => !open.get(roomId)?.reachedStart,
     loadOlder: async roomId => {
       const room = openRoom(roomId)
-      await room.opened
-      const {reached_end} = await rpc.timeline.paginate({subscription: room.subscription!, direction: 'backward', count: PAGE})
+      const subscription = await room.timeline.started
+      const {reached_end} = await rpc.timeline.paginate({subscription, direction: 'backward', count: PAGE})
       room.reachedStart = reached_end
       changed()
     },
-    sendText: async (roomId, body) => {
+    sendText: async (roomId, {body}) => {
       await rpc.messages.send({room_id: roomId, body})
     },
     sendFile: async (roomId, file) => {
@@ -244,21 +220,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
     changes: createChanges(core),
     people: createPeople(core),
-    notifications: {
-      session: session.deviceId,
-      register: async ({endpoint, key, auth}) => {
-        await rpc.push.setPusher({pusher: {
-          pushkey: key, app_id: PUSH_APP, url: `https://${location.host}/_matrix/push/v1/notify`, device_display_name: 'achat',
-          web_push: {endpoint, p256dh: key, auth}, event_id_only: true, append: false,
-        }})
-      },
-      unregister: async key => {
-        await rpc.push.removePusher({pushkey: key, app_id: PUSH_APP})
-      },
-      isRegistered: async key => (await rpc.push.webPushers()).some(({app_id, pushkey}) => app_id === PUSH_APP && pushkey === key),
-    },
+    notifications: createNotifications(core),
     dispose: () => {
       stopListening()
+      roomList.stop()
+      open.forEach(({timeline}) => timeline.stop())
       clearTimeout(scheduled)
       listeners.clear()
     },

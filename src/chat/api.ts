@@ -21,8 +21,16 @@ export interface Reaction {
   mine: boolean
 }
 
+/** What someone wrote, on its way out. An object, so that mentions and formatting can join it. */
+export interface OutgoingText {
+  body: string
+}
+
 export interface Message {
+  /** For telling messages apart in this list. It doesn't outlive the app being open. */
   id: string
+  /** The server's id, the same for everyone. Null until the message is sent. */
+  eventId: string | null
   roomId: string
   senderId: string
   senderName: string
@@ -63,7 +71,7 @@ export interface ChatApi {
   hasOlder(roomId: string): boolean
   /** Loads one page, which may contain nothing visible. */
   loadOlder(roomId: string): Promise<void>
-  sendText(roomId: string, body: string): Promise<void>
+  sendText(roomId: string, text: OutgoingText): Promise<void>
   sendFile(roomId: string, file: File): Promise<void>
   markRead(roomId: string): Promise<void>
   join(roomId: string): Promise<void>
@@ -71,7 +79,7 @@ export interface ChatApi {
   /** Changes to messages already sent (src/chat/changes.ts). */
   changes: {
     canEdit(message: Message): boolean
-    edit(message: Message, body: string): Promise<void>
+    edit(message: Message, text: OutgoingText): Promise<void>
     canDelete(message: Message): boolean
     /** For everyone, and for good. */
     delete(message: Message): Promise<void>

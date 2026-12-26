@@ -8,7 +8,7 @@ export const messageActionsFeature = [
   messageActionsFacet.of({
     id: 'edit', label: 'Edit', applies: (message, chat) => chat.changes.canEdit(message),
     run: (message, {chat, compose}) => compose({
-      id: 'edit', label: 'Editing your message', text: message.body, send: text => chat.changes.edit(message, text),
+      label: 'Editing your message', text: message.body, send: text => chat.changes.edit(message, text),
     }),
   }),
   messageActionsFacet.of({
