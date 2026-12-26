@@ -5,10 +5,12 @@ import {useChat, useChatData, useComposers, useDraft, useFacet} from './context'
 import {formatDay, formatTime} from './dates'
 import {
   composerActionsFacet, messageActionsFacet, messageExtrasFacet, messageRenderersFacet, panelsFacet, pickActions, pickRenderer, roomActionsFacet,
+  roomBannersFacet,
   type MessageExtra,
 } from './extensionPoints'
+import {Invitation} from './Invitation'
 import {MessageMenu, useHold} from './MessageMenu'
-import {roomHref} from './route'
+import {panelHref, roomHref} from './route'
 import {TrustNote} from './TrustNote'
 
 const Extras = ({message, place}: {message: Message; place: MessageExtra['place']}) =>
@@ -67,7 +69,8 @@ const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, content: un
   }, [scroller])
 
   const settle = useCallback(() => {
-    const el = scroller.current!
+    const el = scroller.current
+    if (!el) return // the observer below can still report once while the conversation closes
     const shift = atBottom.current ? el.scrollHeight - el.clientHeight - el.scrollTop
       : anchor.current?.element.isConnected ? anchor.current.element.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.current.top : 0
     // Writing scrollTop stops an iPhone's momentum scrolling, so only when it matters.
@@ -207,26 +210,16 @@ const PanelView = ({roomId, panel, argument, onBack}: {roomId: string; panel: st
         <h2>{found?.title ?? 'Nothing here'}</h2>
       </header>
       <Boundary key={`${panel}/${argument}`} fallback={<p className="error pad">This didn’t work. Go back and try again.</p>}>
-        {found && <found.Component roomId={roomId} argument={argument} />}
+        {found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}
       </Boundary>
     </section>
   )
 }
 
-const Invitation = ({roomId}: {roomId: string}) => {
-  const chat = useChat()
-  const [error, setError] = useState('')
-  return (
-    <div className="gate">
-      <p>You’re invited to this room.</p>
-      <button className="primary" onClick={() => void chat.join(roomId).catch((e: Error) => setError(e.message))}>Join</button>
-      {error && <p className="error" role="alert">{error}</p>}
-    </div>
-  )
-}
-
 export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: string | null; argument: string | null}) => {
   const roomActions = useFacet(roomActionsFacet)
+  const banners = useFacet(roomBannersFacet)
+  const about = useFacet(panelsFacet).findLast(({aboutRoom}) => aboutRoom)
   const room = useChatData(c => c.room(roomId), [roomId])
   /** Whether the entry before this one in the history is the room itself. */
   const [cameFromRoom, setCameFromRoom] = useState(!panel)
@@ -239,11 +232,12 @@ export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: stri
     <>
       <header className="bar">
         <a href="#/" className="icon-button back" aria-label="Back to rooms">‹</a>
-        <h2>{room.name}</h2>
-        <span className="quiet">{room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
+        <h2>{about && !room.invited ? <a href={panelHref(roomId, about.id)}>{room.name}</a> : room.name}</h2>
+        <span className="quiet">{room.encrypted === null ? '' : room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
         <Contributions items={roomActions} props={{roomId}} />
       </header>
-      {room.invited ? <Invitation roomId={roomId} /> : <><Timeline roomId={roomId} covered={!!panel} /><Composer roomId={roomId} /></>}
+      <div className="room-banners"><Contributions items={banners} props={{roomId}} /></div>
+      {room.invited ? <Invitation room={room} /> : <><Timeline roomId={roomId} covered={!!panel} /><Composer roomId={roomId} /></>}
       {panel && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={closePanel} />}
     </>
   )

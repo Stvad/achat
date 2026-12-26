@@ -1,5 +1,5 @@
 import type {ComponentType} from 'react'
-import type {ChatApi, Message} from '@/chat/api'
+import type {ChatApi, Message, RoomSummary} from '@/chat/api'
 import {dedupById, defineFacet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
 
@@ -43,11 +43,21 @@ export interface RoomAction {
 }
 export const roomActionsFacet = listFacet<RoomAction>('room-actions')
 
+/** Something under the room's header. It may lie over the conversation, but not push it down. */
+export interface RoomBanner {
+  id: string
+  Component: ComponentType<{roomId: string}>
+}
+export const roomBannersFacet = listFacet<RoomBanner>('room-banners')
+
 /** A screen over the conversation, with its own address, so the phone's back button closes it. */
 export interface Panel {
   id: string
   title: string
-  Component: ComponentType<{roomId: string; argument: string | null}>
+  /** Opens when the room's name in the header is tapped. The last one that says so wins. */
+  aboutRoom?: boolean
+  /** `onClose` goes back to the conversation, as the button at the top does. */
+  Component: ComponentType<{roomId: string; argument: string | null; onClose: () => void}>
 }
 export const panelsFacet = listFacet<Panel>('panels')
 
@@ -57,6 +67,45 @@ export interface ComposerAction {
   Component: ComponentType<{roomId: string}>
 }
 export const composerActionsFacet = listFacet<ComposerAction>('composer-actions')
+
+/** Ways to narrow the room list, offered above it. One is active at a time. */
+export interface RoomFilters {
+  id: string
+  /** Read again on every change, so the choices can depend on what's there. */
+  choices(chat: ChatApi): readonly RoomFilter[]
+}
+export interface RoomFilter {
+  id: string
+  label: string
+  matches(room: RoomSummary): boolean
+}
+export const roomFiltersFacet = listFacet<RoomFilters>('room-filters')
+
+/** A screen over the room list, with its own address (`screenHref`), so the back button closes it. */
+export interface Screen {
+  id: string
+  title: string
+  Component: ComponentType<{argument: string | null}>
+}
+export const screensFacet = listFacet<Screen>('screens')
+
+/** A button floating over the bottom of the room list, where a thumb reaches. */
+export interface RoomListButton {
+  id: string
+  Component: ComponentType
+}
+export const roomListButtonsFacet = listFacet<RoomListButton>('room-list-buttons')
+
+/** Something to do with a room, in the menu it opens in the room list. */
+export interface RoomMenuItem {
+  id: string
+  label(room: RoomSummary): string
+  destructive?: boolean
+  applies?(room: RoomSummary, chat: ChatApi): boolean
+  /** If it rejects, the menu shows the reason. */
+  run(room: RoomSummary, app: {chat: ChatApi}): void | Promise<void>
+}
+export const roomMenuFacet = listFacet<RoomMenuItem>('room-menu')
 
 /** Something to tell or ask the person, above the room list. Render nothing when there's nothing. */
 export interface Notice {
@@ -77,7 +126,7 @@ const judge = (check: () => boolean): boolean => {
   try {
     return check()
   } catch (error) {
-    console.warn('A feature couldn’t judge a message', error)
+    console.warn('A feature couldn’t judge a message or room', error)
     return false
   }
 }
@@ -85,5 +134,6 @@ const judge = (check: () => boolean): boolean => {
 export const pickRenderer = (renderers: readonly MessageRenderer[], message: Message): MessageRenderer | undefined =>
   renderers.findLast(renderer => judge(() => renderer.matches(message)))
 
-export const pickActions = (actions: readonly MessageAction[], message: Message, chat: ChatApi): readonly MessageAction[] =>
-  actions.filter(action => judge(() => action.applies?.(message, chat) ?? true))
+export const pickActions = <Subject, Action extends {applies?(subject: Subject, chat: ChatApi): boolean}>(
+  actions: readonly Action[], subject: Subject, chat: ChatApi,
+): readonly Action[] => actions.filter(action => judge(() => action.applies?.(subject, chat) ?? true))

@@ -1,0 +1,42 @@
+import {expect, it} from 'vitest'
+import type {RoomListItemView} from '@/engine/generated/protocol'
+import type {ChatCore} from './core'
+import {createMarks, toRoom} from './rooms'
+
+const room = (over: object = {}) => toRoom({
+  room_id: '!r:x', display_name: 'Room', display_avatar_url: null, state: 'joined', is_direct: false, direct_targets: [], tags: [], encrypted: true,
+  counts: {unread: 0, notifying: 0, highlight: 0, marked: false}, notification: {room: null, default: 'all'}, latest_event: null, unread: 0, ...over,
+} as unknown as RoomListItemView)
+const counts = (over: object) => ({unread: 0, notifying: 0, highlight: 0, marked: false, ...over})
+const latest = (over: object) => room({latest_event: {sender: '@b:x', own: false, sender_label: null, kind: 'text', body: 'hi', timestamp: 5, ...over}}).preview
+
+it('tells a mention from other unread messages, and those from what makes no noise', () => {
+  expect(room({unread: 3, counts: counts({unread: 3, notifying: 2, highlight: 1})})).toMatchObject({unread: 2, mentions: 1, quietNews: true, markedUnread: false})
+  expect(room({unread: 3, notification: {room: 'mute', default: 'all'}})).toMatchObject({unread: 0, mentions: 0, quietNews: true})
+  expect(room({counts: counts({marked: true})})).toMatchObject({unread: 0, quietNews: false, markedUnread: true})
+})
+
+it('follows the account’s default until the room has its own notification setting', () => {
+  expect(room().notify).toBe('all')
+  expect(room({notification: {room: null, default: 'mentions'}}).notify).toBe('mentions')
+  expect(room({notification: {room: 'mute', default: 'all'}}).notify).toBe('none')
+})
+
+it('previews who wrote it in a group, and what it is when there are no words', () => {
+  expect(latest({})).toBe('hi')
+  expect(latest({sender_label: 'Bea'})).toBe('Bea: hi')
+  expect(latest({own: true})).toBe('You: hi')
+  expect(latest({kind: 'image', body: ''})).toBe('Photo')
+  expect(latest({kind: 'image', body: 'the lake'})).toBe('Photo: the lake')
+})
+
+it('can turn notifications on where the account has them off', async () => {
+  const modes: unknown[] = []
+  const inAccountWith = (usual: string) => createMarks({
+    rooms: () => [{room_id: '!r:x', notification: {room: 'mute', default: usual}}],
+    engine: {rpc: {notifications: {setRoomNotificationMode: async ({mode}: {mode: unknown}) => modes.push(mode)}}},
+  } as unknown as ChatCore)
+  await inAccountWith('mentions').notify('!r:x', 'on')
+  await inAccountWith('mute').notify('!r:x', 'on')
+  expect(modes).toEqual([null, 'all'])
+})

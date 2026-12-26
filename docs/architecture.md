@@ -53,7 +53,12 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `messageActionsFacet` | An entry in the menu a message opens on a long press or right-click |
 | `composerActionsFacet` | A control beside the text box |
 | `roomActionsFacet` | A control in the room's header |
-| `panelsFacet` | A screen over the room with its own address, so the back button closes it |
+| `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing |
+| `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`) |
+| `screensFacet` | The same over the room list, such as starting a chat |
+| `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space |
+| `roomMenuFacet` | An entry in the menu a room opens on a long press or right-click |
+| `roomListButtonsFacet` | A button floating over the room list |
 | `noticesFacet` | A question or warning above the room list |
 | `sidePanelItemsFacet` | A setting below the room list |
 
@@ -92,6 +97,7 @@ The session token, the encryption keys, decrypted messages and recently opened f
 
 It does more than matrix-js-sdk did. What a person or server might notice:
 
+- Inviting someone to an encrypted room sends them the keys to its earlier messages, if the room lets newcomers read those, which is the default. The app asks first.
 - Read receipts are private: the server learns what you've read, the people in the room don't.
 - Every sync says you're online, for as long as the app runs.
 - Unlocking with the recovery key adds an encrypted `dev.zirco.msc4483.account_data.key` to the account, which protects Sable's own settings.

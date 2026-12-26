@@ -3,14 +3,20 @@ import type {
   MessageShieldView, RoomListItemView, TimelineItemView,
 } from '@/engine/generated/protocol'
 import type {ChatApi, Message, RoomSummary} from './api'
+import {createAttachments, fetchFile, toAttachment} from './attachments'
 import {createChanges} from './changes'
 import type {ChatCore} from './core'
 import {applyDiffs} from './diffs'
 import {follow, type Followed} from './follow'
-import {safeMimeType} from './mimeType'
+import {createJoining} from './joining'
+import {nameOf} from './names'
 import {createNotifications} from './notifications'
 import {createOutbox, reasonNotSent} from './outbox'
 import {createPeople} from './people'
+import {createPictures} from './pictures'
+import {createMarks, isShown, toRoom} from './rooms'
+import {createRoomSettings} from './roomSettings'
+import {createSpaces} from './spaces'
 
 const NOTIFY_MS = 200
 const PAGE = 40
@@ -59,9 +65,6 @@ const statusOf = ({send_state: state}: TimelineItemView): Message['status'] => {
   return state.status === 'failed' && state.recoverable ? 'waiting' : state.status
 }
 
-/** Anyone can take any name, so where two people could be mixed up, the id tells them apart. */
-const nameOf = (id: string, name: string | null, ambiguous: boolean) => (!name ? id : ambiguous ? `${name} (${id})` : name)
-
 export const toMessage = (item: TimelineItemView, roomId: string, me: string): Message | null => {
   const described = describe(item)
   const {caption, edited} = item.content as {caption?: string | null; edited?: boolean}
@@ -76,23 +79,10 @@ export const toMessage = (item: TimelineItemView, roomId: string, me: string): M
     status: statusOf(item),
     notSentBecause: reasonNotSent(item),
     trustIssue: toTrustIssue(item.shield),
+    attachment: toAttachment(item.content, item.send_state),
     content: item.content,
   }
 }
-
-const toRoom = (room: RoomListItemView): RoomSummary => ({
-  id: room.room_id,
-  name: room.display_name,
-  encrypted: !!room.encrypted,
-  invited: room.state === 'invited',
-  unread: room.counts.notifying,
-  lastActivity: room.latest_event?.timestamp ?? 0,
-  preview: room.latest_event?.body ?? '',
-})
-
-/** Rooms that were replaced stay: the engine doesn't say whether we're in the new one, and hiding
- *  the old one could hide its history for good. */
-const isShown = (room: RoomListItemView) => (room.state === 'joined' || room.state === 'invited') && room.room_kind !== 'space'
 
 interface OpenRoom {
   items: TimelineItemView[]
@@ -115,6 +105,7 @@ const remembered = <From extends object, To>(convert: (from: From) => To) => {
 export const createEngineChat = (engine: Engine, session: {userId: string; deviceId: string}): ChatApi & {dispose(): void} => {
   const {rpc} = engine
   const listeners = new Set<() => void>()
+  const endings: (() => void)[] = []
   let version = 0
   let scheduled: ReturnType<typeof setTimeout> | undefined
   let notifiedAt = 0
@@ -185,7 +176,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }
 
   const core: ChatCore = {
-    engine, changed, ...session,
+    engine, changed, ...session, rooms: () => rooms, onDispose: act => endings.push(act),
     item: ({roomId, id}) => open.get(roomId)?.items.find(item => item.id === id) ?? null,
   }
 
@@ -196,11 +187,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
     version: () => version,
     ready: () => ready || rooms.length > 0,
-    rooms: () => shownRooms ??=
-      rooms.filter(isShown).map(summary).sort((a, b) => Number(b.invited) - Number(a.invited) || b.lastActivity - a.lastActivity),
+    rooms: () => shownRooms ??= rooms.filter(isShown).map(summary),
     room: roomId => {
       const room = rooms.find(({room_id}) => room_id === roomId)
-      return room ? summary(room) : null
+      return room && isShown(room) ? summary(room) : null
     },
     messages: roomId => {
       const room = openRoom(roomId)
@@ -217,24 +207,19 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     sendText: async (roomId, {body}) => {
       await rpc.messages.send({room_id: roomId, body})
     },
-    sendFile: async (roomId, file) => {
-      const details = {room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream'}
-      await engine.sendAttachment(details, file)
-    },
     markRead: async roomId => {
       await rpc.timeline.markRead({room_id: roomId})
     },
-    join: async roomId => {
-      await rpc.rooms.join({address: roomId, via: []})
-    },
-    media: async message => {
-      const {source, mime} = message.content as {source?: unknown; mime?: string | null}
-      if (typeof source !== 'string') throw new Error('This message has no file.')
-      return new Blob([await engine.media(source)], {type: safeMimeType(mime)})
-    },
+    media: message => fetchFile(engine, message),
+    attachments: createAttachments(core),
     outbox: createOutbox(core),
     changes: createChanges(core),
+    marks: createMarks(core),
+    pictures: createPictures(core),
     people: createPeople(core),
+    joining: createJoining(core),
+    roomSettings: createRoomSettings(core),
+    spaces: createSpaces(core),
     notifications: createNotifications(core),
     dispose: () => {
       stopListening()
@@ -242,6 +227,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       open.forEach(({timeline}) => timeline.stop())
       clearTimeout(scheduled)
       listeners.clear()
+      endings.forEach(act => act())
     },
   }
 }

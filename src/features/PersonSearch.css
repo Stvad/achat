@@ -1,0 +1,8 @@
+.person-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0 .75rem; width: 100%; min-height: 60px; padding: .4rem 1rem; border: 0; background: none; color: inherit; text-align: left; text-decoration: none; }
+.people .picture { grid-row: span 2; }
+.people .name { align-self: end; }
+.people .name:last-child { grid-row: span 2; align-self: center; }
+.people .name { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.people small { grid-column: 2; align-self: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.people .role { grid-column: 3; grid-row: 1 / span 2; color: var(--quiet); font-size: .8rem; }
+.people + p.pad, .search + p.pad { padding-top: .5rem; }

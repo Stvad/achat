@@ -59,9 +59,11 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
     case 'call':
       return {value: JSON.parse(await core.call(request.method, JSON.stringify(request.params ?? {})))}
     case 'media': {
-      const bytes = await core.fetchMedia(request.source, 0, 0, false)
+      const bytes = await core.fetchMedia(request.source, request.within, request.within, false)
       return {value: bytes, transfer: [bytes.buffer]}
     }
+    case 'upload':
+      return {value: await core.uploadMedia(request.mime, request.bytes)}
     case 'attachment':
       await core.sendAttachment(JSON.stringify(request.details), request.bytes)
       return {value: null}
