@@ -76,6 +76,12 @@ it('goes by whichever still says so, and trying isn’t a connection', async () 
   expect(shows()).toBe('fine')
 })
 
+it('doesn’t take a slow start for no connection', async () => {
+  await sync('syncing')
+  await pass(WAIT_MS * 10)
+  expect(shows()).toBe('fine')
+})
+
 it('counts anew when somebody comes back to achat, because what it knows may be hours old', async () => {
   await sync('offline')
   await pass(WAIT_MS)
