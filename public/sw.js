@@ -26,6 +26,9 @@ const keptPage = async () => {
   return kept ? new Response(kept.body, {headers: {...HEADERS, ...(policy && {'Content-Security-Policy': policy})}}) : null
 }
 
+/** The newest page there was, whether all of its parts are here or not. */
+const NEWEST = '/newest'
+
 /** Only with every part it needs to start, which it names itself (vite.config.ts). The connection can drop
  *  before they've all come, or another deploy can take them away. Then the page before still opens. */
 const keepWhole = async (response, start) => {
@@ -34,6 +37,7 @@ const keepWhole = async (response, start) => {
   beingKept++
   try {
     await tidying
+    await (await caches.open(CACHE)).put(NEWEST, response.clone())
     await Promise.all(parts.map(keepPart))
     if (start < newestKept) return
     newestKept = start
@@ -66,9 +70,15 @@ const tidy = async entry => {
   const isOld = ({url}) => new URL(url).pathname.startsWith('/assets/') && !named.has(new URL(url).pathname)
   await Promise.all((await cache.keys()).filter(isOld).map(request => cache.delete(request)))
 }
-/** achat runs, from the script at `entry`. On the very first visit none of it came through here. */
+const engineIn = text => /\bsable_wasm_bg-[\w-]+/.exec(text)?.[0]
+/** achat runs, from the script at `entry`. */
 const settle = async entry => {
-  if (!(await keptPage())) await keepWhole(await fetch('/', {cache: 'no-cache'}), ++starts)
+  const cache = await caches.open(CACHE)
+  const [kept, newest] = await Promise.all(['/', NEWEST].map(async path => await (await cache.match(path))?.text() ?? ''))
+  // An older version mustn't open what a newer engine has written. Until the new one is kept, none does.
+  if (kept && newest.includes(entry) && engineIn(kept) !== engineIn(newest)) await cache.delete('/')
+  // On the very first visit none of it came through here.
+  if (!(await keptPage())) await keepWhole(newest.includes(entry) ? await cache.match(NEWEST) : await fetch('/', {cache: 'no-cache'}), ++starts)
   if (beingKept) return // it may need what would be deleted
   await (tidying = tidy(entry).catch(error => console.warn('Older versions are still here', error)))
 }

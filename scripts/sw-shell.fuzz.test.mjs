@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {readFileSync} from 'node:fs'
 import fc from 'fast-check'
-import {expect, it, vi} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {fuzz} from '../src/fuzz.testing'
 
 // Opening achat again and again, while deploys go out, the connection drops, hangs or crawls at any request,
@@ -23,6 +23,7 @@ const setUp = () => {
     put: async (request, response) => {
       const [body, headers] = [await response.arrayBuffer(), new Headers(response.headers)]
       await works()
+      if (world.isFullFor && pathOf(request).includes(world.isFullFor)) throw new Error('the device is full')
       stored.set(pathOf(request), new Response(body, {headers}))
     },
     keys: async () => {
@@ -142,11 +143,13 @@ it.each(['fails', 'hangs', 'breaks off'])('opens the version before when the con
     expect(await open()).toBe(1)
     await turns(30)
     Object.assign(world, {version: 2, engine: 2, fate: [...Array(at).fill('works'), how]})
-    await open()
+    const version = await open()
     await turns(30)
     if (at === 2) end()
     Object.assign(world, {isOnline: false, fate: []})
-    expect(await open()).toBe(1)
+    const offline = await open()
+    expect(offline, 'the one before, or the new one if all of it came in the end').not.toBeNull()
+    if (version) expect(offline, 'not an older one than has run').toBe(version)
   }
   vi.restoreAllMocks()
 })
@@ -258,4 +261,72 @@ it('keeps a version whole although older files are being deleted just then', asy
   await turns(80)
   world.isOnline = false
   expect(await open()).toBe(1)
+})
+
+describe('when a new version runs that can’t be kept', () => {
+  const run = async engine => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const {world, open} = setUp()
+    expect(await open()).toBe(1)
+    await turns(30)
+    Object.assign(world, {version: 2, engine, isFullFor: 'worker-2'})
+    expect(await open()).toBe(2)
+    await turns(30)
+    world.isOnline = false
+    const version = await open()
+    Object.assign(world, {isOnline: true, isFullFor: null})
+    expect(await open()).toBe(2)
+    await turns(30)
+    world.isOnline = false
+    expect(await open(), 'once there’s space again').toBe(2)
+    vi.restoreAllMocks()
+    return version
+  }
+  it('opens the one before, offline, when that has the same engine', async () => {
+    expect(await run(1)).toBe(1)
+  })
+  it('opens none when the engine is another: it may have changed what’s stored', async () => {
+    expect(await run(2)).toBeNull()
+  })
+})
+
+it('still opens a newer version that was kept while an older one runs', async () => {
+  const {world, ask, open, sayStarted} = setUp()
+  expect(await open()).toBe(1)
+  await turns(30)
+  Object.assign(world, {version: 2, engine: 2, fate: ['crawls']})
+  await ask('/', 'navigate')
+  await turns(60)
+  await sayStarted(1)
+  world.isOnline = false
+  expect(await open()).toBe(2)
+})
+
+it('goes on opening the kept version while a newer one is on its way and an even older one still runs', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {world, ask, open, sayStarted} = setUp()
+  world.version = 2
+  expect(await open()).toBe(2)
+  await turns(30)
+  Object.assign(world, {version: 3, engine: 3, fate: ['works', 'fails', 'fails', 'fails']})
+  await ask('/', 'navigate')
+  await turns(30)
+  await sayStarted(1)
+  world.isOnline = false
+  expect(await open()).toBe(2)
+  vi.restoreAllMocks()
+})
+
+it('keeps a new version from what has come, when the connection goes as soon as it runs', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {world, open} = setUp()
+  expect(await open()).toBe(1)
+  await turns(30)
+  // One part fails at first, so it isn't kept right away, and by the time it runs the connection is gone.
+  Object.assign(world, {version: 2, engine: 2, fate: ['works', 'works', 'fails', 'works', 'works', 'fails']})
+  expect(await open()).toBe(2)
+  world.isOnline = false
+  await turns(30)
+  expect(await open()).toBe(2)
+  vi.restoreAllMocks()
 })
