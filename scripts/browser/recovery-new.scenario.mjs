@@ -1,7 +1,7 @@
 // Someone who has only ever used achat sets up recovery, and gets their messages back on a new device.
 import assert from 'node:assert/strict'
-import {device, encryption, openRoom, openSettings, post, until} from './fixture.mjs'
-import {confirmSaved, deviceIdOf, isUnlocked, newDevice, register, seesAsVerified, openRecovery, shownKey, unlockWith} from './newcomer.mjs'
+import {device, deviceIdOf, encryption, openRoom, openSettings, post, until} from './fixture.mjs'
+import {confirmSaved, isUnlocked, newDevice, register, seesAsVerified, openRecovery, shownKey, unlockWith} from './newcomer.mjs'
 
 /** Everything the page has stored, as text. Bytes are read as Latin-1, so a key among them still shows. */
 const stored = page => page.evaluate(async () => {
