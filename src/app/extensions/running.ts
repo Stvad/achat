@@ -1,23 +1,16 @@
 import type {RoomExtension} from '@/chat/api'
-import type {AppExtension, FacetRuntime} from '@/facets/facet.js'
-import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
-import {textLinksFacet, type TextLinks} from '../extensionPoints'
+import type {FacetRuntime} from '@/facets/facet.js'
 import {createApprovals} from './approvals'
+import {createGuard} from './guard'
+import {createLayers} from './layers'
+import {bring, type Extension} from './offer'
 import {createWatch, takeStuck} from './watch'
-
-/** What an extension gets to contribute to. Each one more has to be read for its room (`useRoomFacet`), and guarded. */
-const OFFERED = {textLinksFacet}
-type Extension = (points: typeof OFFERED) => AppExtension
-
-/** For one line of a message. Anything sensible takes far less. */
-const SLOWEST_MS = 200
-/** Once can be the computer's fault. */
-const SLOW_TIMES = 2
 
 export type ExtensionState =
   /** `new` and `changed` wait for the person's decision. With `safe` it would be on, but achat was started without extensions. */
   | {kind: 'new' | 'changed' | 'off' | 'stuck' | 'safe' | 'starting' | 'on' | 'slow'}
-  | {kind: 'failed'; why: string}
+  /** `failed` couldn't be started. `broken` was running, until something it draws couldn't be drawn. */
+  | {kind: 'failed' | 'broken'; why: string}
 
 interface Run {
   roomId: string
@@ -50,6 +43,7 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
   const approvals = createApprovals(userId, () => disposed)
   const watch = createWatch()
   takeStuck().forEach(approvals.stop)
+  const layers = createLayers(runtime)
   const listeners = new Set<() => void>()
   const runs = new Map<string, Run>()
   let version = 0
@@ -58,28 +52,13 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
     listeners.forEach(listener => listener())
   }
 
-  const contribute = (key: string, roomId: string, links: readonly TextLinks[]) =>
-    runtime.setRuntimeContributions(textLinksFacet, key, links, {workspaceId: roomId})
-
-  /** Its answers, or none where it throws. One that takes too long isn't asked again. */
-  const guarded = (key: string, links: TextLinks, tooSlow: () => void): TextLinks => {
-    let slow = 0
-    return {
-      id: links.id,
-      find: text => {
-        if (slow >= SLOW_TIMES) return []
-        const started = performance.now()
-        try {
-          watch.begin(key)
-          return Array.from(links.find(text), ({start, end, href}) => ({start, end, href}))
-        } catch (error) {
-          console.warn('An extension couldn’t read a message', error)
-          return []
-        } finally {
-          watch.end(key)
-          if (performance.now() - started > SLOWEST_MS && ++slow === SLOW_TIMES) tooSlow()
-        }
-      },
+  /** Runs its code with a note of it, in case it never comes back. */
+  const watched = (key: string) => <Answer>(act: () => Answer): Answer => {
+    try {
+      watch.begin(key)
+      return act()
+    } finally {
+      watch.end(key)
     }
   }
 
@@ -90,18 +69,22 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
       run.state = state
       changed()
     }
+    /** For good, until achat starts again. Later, because React may be drawing. */
+    const end = (state: ExtensionState) => queueMicrotask(() => {
+      if (isWanted()) layers.drop(key)
+      become(state)
+    })
     try {
       watch.begin(key)
       ran.add(key)
       const extension = (await load(run.address)).default
       if (!isWanted()) return
       watch.begin(key) // again, in case achat was put away meanwhile
-      const links = resolveAppRuntimeSync(extension(OFFERED), {overrides: new Map()}).read(textLinksFacet)
-      if (!links.length) throw new Error('It adds nothing that achat knows.')
-      contribute(key, run.roomId, links.map(each => guarded(key, each, () => queueMicrotask(() => { // React may be drawing
-        if (isWanted()) contribute(key, run.roomId, [])
-        become({kind: 'slow'})
-      }))))
+      const guard = createGuard({
+        roomId: run.roomId, watched: watched(key),
+        onSlow: () => end({kind: 'slow'}), onBroken: error => end({kind: 'broken', why: String(error)}),
+      })
+      layers.set(key, run.roomId, bring(extension, 'room', guard, run.roomId))
       become({kind: 'on'})
     } catch (error) {
       console.warn('An extension couldn’t be started', error)
@@ -122,7 +105,7 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
     for (const [key, run] of runs) {
       if (run.roomId !== roomId || wanted.get(key) === run.address) continue
       runs.delete(key)
-      contribute(key, roomId, [])
+      layers.drop(key)
     }
     for (const [key, address] of wanted) {
       if (runs.has(key)) continue
@@ -135,6 +118,8 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
 
   return {
     safe,
+    /** What's contributed to achat, by itself and by extensions. */
+    layers,
     subscribe: (listener: () => void) => {
       listeners.add(listener)
       return () => void listeners.delete(listener)

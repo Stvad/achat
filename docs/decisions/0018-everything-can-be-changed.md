@@ -1,12 +1,12 @@
 # 18. Everything in achat can be changed from inside
 
-2026-12-26. **Proposed.** What's built is in [the architecture](../architecture.md#extension-points). The rest of this file is the plan, in order.
+2026-12-26. **Proposed.** Step 1 is built, and [the architecture](../architecture.md#extension-points) says how it works. The rest is the plan, in order.
 
 [Decision 7](0007-changing-achat-by-asking.md) says who a change is for and how one travels. This one says what can be changed, and what every feature has to do for that.
 
-## What's missing today
+## What was missing
 
-Our features are lists of contributions to extension points, which works well for *adding*. It falls short in four ways:
+Our features are lists of contributions to extension points, which works well for *adding*. It fell short in four ways:
 
 1. **Changing what's there.** An extension can replace a contribution by using its id. It can't put something around one, change only its words, or switch it off.
 2. **Opening a point is work.** Each needs its own guards and its own way to be read for a room. So extensions of rooms get one of 22.

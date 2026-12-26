@@ -16,7 +16,7 @@ import {forgetShared} from '@/features/shareTarget/shared'
 import {forgetTranscriptions} from '@/features/transcription/useTranscription'
 import {startBackground} from './background'
 import {Boundary, Contributions} from './Boundary'
-import {AppProvider, useChatData} from './context'
+import {AppProvider, RoomProvider, useChatData} from './context'
 import {backgroundFacet, noticesFacet} from './extensionPoints'
 import {canStillDraw} from './drawing'
 import {forgetExtensions} from './extensions/approvals'
@@ -79,7 +79,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
           {screen && !own && <ScreenView key={screen} screen={screen} argument={argument} />}
         </nav>
         <main>
-          {own ?? (selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomView roomId={selected} threadId={threadId} panel={panel} argument={argument} /></Boundary>
+          {own ?? (selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomProvider value={selected}><RoomView roomId={selected} threadId={threadId} panel={panel} argument={argument} /></RoomProvider></Boundary>
             : <p className="quiet pad">Pick a room.</p>)}
         </main>
       </div>

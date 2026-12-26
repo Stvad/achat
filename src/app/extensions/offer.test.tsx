@@ -1,0 +1,155 @@
+import {act, type ComponentType} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import type {ChatApi, Message, RoomExtension} from '@/chat/api'
+import {createDevice} from '@/chat/drafts.testing'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {Contributions} from '../Boundary'
+import {AppProvider, RoomProvider, useFacet} from '../context'
+import {messageActionsFacet, messageExtrasFacet, messageRenderersFacet, pickRenderer} from '../extensionPoints'
+import type {Extension} from './offer'
+import {createExtensions} from './running'
+
+const [ROOM, OTHER] = ['!a:x', '!b:x']
+const EXTENSION: RoomExtension = {id: 'one', eventId: '$1', addedBy: '@bob:x'}
+const settle = () => act(() => new Promise(resolve => setTimeout(resolve, 5)))
+const message = {id: '1', roomId: ROOM, kind: 'm.text', body: 'hello'} as Message
+const sent = vi.fn(async () => {})
+const listeners = new Set<() => void>()
+let version = 0
+let said: string[] = []
+const chat = {
+  subscribe: (listener: () => void) => (listeners.add(listener), () => listeners.delete(listener)),
+  version: () => version, sendText: sent, messages: (roomId: string) => (roomId === ROOM ? said.map(body => ({body})) : [{body: 'private'}]),
+  rooms: () => [], room: () => null, ready: () => true, media: async () => new Blob(),
+  reactions: {canReact: () => true, toggle: async () => {}}, people: {me: '@me:x', inRoom: async () => [], watch: () => () => {}},
+  drafts: createDevice().reopen(),
+} as unknown as ChatApi
+
+let root: Root
+let page: HTMLElement
+let running: ReturnType<typeof createExtensions>[]
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('caches', {open: async () => ({put: async () => {}, match: async () => undefined, delete: async () => true})})
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.spyOn(console, 'error').mockImplementation(() => {}) // React tells of what a boundary caught
+  localStorage.clear()
+  sent.mockClear()
+  said = ['one']
+  running = []
+  page = document.createElement('main')
+  root = createRoot(page)
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  running.forEach(each => each.dispose())
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+/** The room's messages as the shell draws them, with what's under them. */
+const Row = () => {
+  const {Component} = pickRenderer(useFacet(messageRenderersFacet), message)!
+  return <><Component message={message} /><Contributions items={useFacet(messageExtrasFacet)} props={{message}} /></>
+}
+const start = async (extension: Extension, base = small()) => {
+  const extensions = createExtensions({runtime: base, userId: '@me:x', safe: false, load: async () => ({default: extension})})
+  running.push(extensions)
+  extensions.follow(ROOM, [EXTENSION])
+  await extensions.turnOn(ROOM, EXTENSION, 'code')
+  await settle()
+  return {
+    extensions, state: () => extensions.state(ROOM, EXTENSION),
+    show: (What: ComponentType = Row, roomId = ROOM) =>
+      act(async () => root.render(<AppProvider chat={chat} runtime={base} extensions={extensions}><RoomProvider value={roomId}><What /></RoomProvider></AppProvider>)),
+  }
+}
+
+/** Only what's asked about here, without what features draw. */
+const small = () => resolveFacetRuntimeSync([
+  messageRenderersFacet.of({id: 'text', matches: () => true, Component: ({message: {body}}) => <p>{body}</p>}),
+  messageActionsFacet.of({id: 'greet', label: 'Greet', run: ({roomId}, {chat: whole}) => { if (whole !== chat) throw new Error('not all of it'); return whole.sendText(roomId, {body: 'hi'}) }}),
+])
+
+it('draws what an extension adds, with state of its own and what’s said in the room', async () => {
+  const {show} = await start(({messageExtrasFacet: extras, React: {createElement, useState}, useChatData}) => extras.of({id: 'count', place: 'below', Component: () => {
+    const [pressed, setPressed] = useState(0)
+    const here = useChatData(c => c.messages(ROOM).length + c.messages(OTHER).length, [])
+    return createElement('button', {onClick: () => setPressed(pressed + 1)}, `${here} said, ${pressed} pressed`)
+  }}))
+  await show()
+  expect(page.textContent).toBe('hello1 said, 0 pressed')
+  await act(async () => page.querySelector('button')!.click())
+  said = ['one', 'two']
+  version++
+  await act(async () => listeners.forEach(listener => listener()))
+  expect(page.textContent).toBe('hello2 said, 1 pressed')
+  await show(Row, OTHER)
+  expect(page.textContent, 'in another room').toBe('hello')
+})
+
+it('puts something around what’s there', async () => {
+  const {show} = await start(({messageRenderersFacet: renderers, change, React: {createElement}}) => change(renderers, 'text', original => {
+    const {Component} = original
+    return {...original, Component: (props: {message: Message}) => createElement('b', null, createElement(Component, props))}
+  }))
+  await show()
+  expect(page.innerHTML).toBe('<b><p>hello</p></b>')
+})
+
+it('goes back to achat’s own when an extension can’t draw, and says why', async () => {
+  const {show, state} = await start(({messageRenderersFacet: renderers}) => renderers.of({id: 'big', matches: () => true, Component: () => { throw new Error('oh no') }}))
+  await show()
+  await settle()
+  expect(page.innerHTML).toBe('<p>hello</p>')
+  expect(state()).toEqual({kind: 'broken', why: 'Error: oh no'})
+})
+
+it('notes which one is drawing, in case it never comes back', async () => {
+  const noted: (string | null)[] = []
+  const {show} = await start(({messageExtrasFacet: extras}) => extras.of({id: 'x', place: 'below', Component: () => {
+    noted.push(localStorage.getItem('achat.extensions-running'))
+    return null
+  }}))
+  await show()
+  expect(noted[0]).toContain(EXTENSION.id)
+  expect(localStorage.getItem('achat.extensions-running')).toBeNull()
+})
+
+it('gives a room’s extension only that room, and achat’s own code everything, also when the extension calls it', async () => {
+  const got = vi.fn()
+  const {extensions} = await start(({messageActionsFacet: actions, change}) => [
+    actions.of({id: 'look', label: 'Look', run: (_, app) => got(app.chat)}),
+    change(actions, 'greet', original => ({...original, run: (about: Message, app: Parameters<typeof original.run>[1]) => {
+      got(app.chat)
+      return original.run(about, app)
+    }})),
+  ])
+  const [greet, look] = extensions.layers.read(messageActionsFacet, ROOM)
+  const app = {chat, compose: () => {}}
+  await look.run(message, app)
+  await greet.run(message, app)
+  expect(got).toHaveBeenCalledTimes(2)
+  for (const [theirs] of got.mock.calls) expect(Object.keys(theirs as object)).not.toContain('drafts')
+  expect(sent).toHaveBeenCalledWith(ROOM, {body: 'hi'})
+})
+
+it('tells the person where it’s from when something they asked for fails', async () => {
+  const {extensions} = await start(({messageActionsFacet: actions}) => actions.of({id: 'fails', label: 'Fails', run: () => { throw new Error('TypeError: x') }}))
+  const action = extensions.layers.read(messageActionsFacet, ROOM).at(-1)!
+  await expect(action.run(message, {chat, compose: () => {}})).rejects.toThrow('comes from an extension')
+})
+
+it.each<[string, Extension, string]>([
+  ['a point for personal ones', ({noticesFacet}) => noticesFacet.of({id: 'n', Component: () => null}), 'Only your own extensions can use noticesFacet'],
+  ['a change to such a point', ({noticesFacet, change}) => change(noticesFacet, 'reminder-due', () => null), 'Only your own extensions can use noticesFacet'],
+  ['a point that’s closed', ({unlockWaysFacet}) => unlockWaysFacet.of({id: 'n', label: '', href: '', applies: () => true}), 'No extension can use unlockWaysFacet'],
+  ['a part that isn’t what it should be', ({messageActionsFacet: actions}) => actions.of({id: 'a', label: 7, run: () => {}} as never), 'messageActionsFacet: “label” should be text'],
+  ['a missing part', ({messageExtrasFacet: extras}) => extras.of({id: 'a', Component: () => null} as never), '“place” should be one of top, bottom, below'],
+  ['making it fixed', ({roomBannersFacet}) => roomBannersFacet.of({id: 'a', fixed: true, Component: () => null}), '“fixed” is only for achat itself'],
+  ['no function', 7 as never, 'isn’t a function'],
+])('refuses %s, and says what’s wrong', async (_, extension, why) => {
+  const {state} = await start(extension)
+  expect(state()).toMatchObject({kind: 'failed', why: expect.stringContaining(why) as string})
+})

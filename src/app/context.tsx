@@ -111,16 +111,19 @@ export const useAnswering = (roomId: string): {replyTo: Message | undefined; ans
     answered: useCallback(() => { if (mode?.replyTo && composers.read(roomId).mode === mode) composers.finish(roomId) }, [composers, roomId, mode]),
   }
 }
-export const useFacet = <Input, Output>(facet: Facet<Input, Output>): Output => useApp().runtime.read(facet)
+const Room = createContext<string | null>(null)
+/** Around what belongs to a room: inside, its extensions count. */
+export const RoomProvider = Room.Provider
 
 const nothing = () => () => {}
-/** With what the room's own extensions contribute. For what a room may change. */
-export const useRoomFacet = <Input, Output>(facet: Facet<Input, Output>, roomId: string): Output => {
+/** As in a room, for what is about one but isn't inside it, such as a message in search results. */
+export const useRoomFacet = <Input, Output>(facet: Facet<Input, Output>, roomId: string | null): Output => {
   const {runtime, extensions} = useApp()
-  const version = useSyncExternalStore(extensions?.subscribe ?? nothing, () => extensions?.version())
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => runtime.read(facet, roomId), [runtime, facet, roomId, version])
+  const layers = extensions?.layers
+  return useSyncExternalStore(layers?.subscribe ?? nothing, () => (layers ?? runtime).read(facet, roomId))
 }
+/** Everything contributed to a point, by achat and by extensions: the person's own, and inside a room also the room's. */
+export const useFacet = <Input, Output>(facet: Facet<Input, Output>): Output => useRoomFacet(facet, useContext(Room))
 /** Which extensions of rooms are on, and turning them on and off. Draws again when that changes. */
 export const useExtensions = (): Extensions => {
   const {extensions} = useApp()

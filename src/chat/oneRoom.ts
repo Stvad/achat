@@ -1,0 +1,54 @@
+import type {ChatApi, Message} from './api'
+
+/** What an extension of a room gets of the chat. The names and arguments are those of `ChatApi`, so the same
+ *  code works for a person's own extension, which has all of it. */
+export type RoomChat = Pick<ChatApi, 'subscribe' | 'version' | 'ready' | 'rooms' | 'room' | 'messages' | 'sendText' | 'media'> & {
+  reactions: Pick<ChatApi['reactions'], 'canReact' | 'toggle'>
+  people: Pick<ChatApi['people'], 'me' | 'inRoom' | 'watch'>
+}
+
+const limited = new WeakMap<ChatApi, Map<string, RoomChat>>()
+const wholes = new WeakMap<object, ChatApi>()
+
+/**
+ * The chat with only one room in it. Code that runs in the page can get around this, so it's no protection.
+ * It keeps an extension from reaching further by mistake, and is what a sandbox would hand on.
+ */
+export const onlyRoom = (chat: ChatApi, roomId: string): RoomChat => {
+  const byRoom = limited.get(chat) ?? new Map<string, RoomChat>()
+  limited.set(chat, byRoom)
+  const known = byRoom.get(roomId)
+  if (known) return known
+  const isHere = (id: string) => id === roomId
+  const here = <Given extends unknown[], Answer>(roomOf: (given: Given) => string, act: (...given: Given) => Promise<Answer>) =>
+    async (...given: Given) => {
+      if (!isHere(roomOf(given))) throw new Error('An extension of a conversation can’t reach another conversation.')
+      return act(...given)
+    }
+  const ofMessage = ([{roomId: id}]: [Message, ...unknown[]]) => id
+  const only: RoomChat = {
+    subscribe: chat.subscribe,
+    version: chat.version,
+    ready: chat.ready,
+    rooms: () => chat.rooms().filter(({id}) => isHere(id)),
+    room: id => (isHere(id) ? chat.room(id) : null),
+    messages: id => (isHere(id) ? chat.messages(id) : []),
+    sendText: here(([id]) => id, chat.sendText),
+    media: here(ofMessage, chat.media),
+    reactions: {
+      canReact: message => isHere(message.roomId) && chat.reactions.canReact(message),
+      toggle: here(ofMessage, chat.reactions.toggle),
+    },
+    people: {
+      me: chat.people.me,
+      inRoom: here(([id]) => id, chat.people.inRoom),
+      watch: (id, changed) => (isHere(id) ? chat.people.watch(id, changed) : () => {}),
+    },
+  }
+  byRoom.set(roomId, only)
+  wholes.set(only, chat)
+  return only
+}
+
+/** For achat's own code that an extension calls with what it got. */
+export const wholeOf = (chat: ChatApi | RoomChat): ChatApi => wholes.get(chat) ?? chat as ChatApi

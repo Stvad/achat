@@ -28,6 +28,7 @@ const WORDS = {
   stuck: 'Off, because achat got stuck while it was running.',
   safe: 'Off for now, because achat was started without extensions.',
   slow: 'Off until achat starts again, because it took too long over messages.',
+  broken: 'Off until achat starts again, because something it shows couldn’t be drawn.',
   failed: 'On, but it couldn’t be started.',
   starting: 'Starting…',
   on: 'On.',
@@ -80,7 +81,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       <h3>{name ? `“${name}”` : source === null ? 'An extension' : 'An extension without a name'}</h3>
       {description && <figure className="claim"><figcaption>What its author says</figcaption><blockquote>{description}</blockquote></figure>}
       {!hasNewer && <p role="status">{WORDS[state.kind]}</p>}
-      {state.kind === 'failed' && <figure className="claim"><figcaption>What went wrong</figcaption><blockquote><Theirs text={state.why.slice(0, MOST_OF_ERROR)} /></blockquote></figure>}
+      {(state.kind === 'failed' || state.kind === 'broken') && <figure className="claim"><figcaption>What went wrong</figcaption><blockquote><Theirs text={state.why.slice(0, MOST_OF_ERROR)} /></blockquote></figure>}
       {!isOn && extensions.hasRun(roomId, extension) && <p>What it started can go on until achat is opened again. <button className="chip" onClick={() => location.reload()}>Open again now</button></p>}
       {shown && <p className="quiet">
         {shown.code.addedBy ? `Written by ${shown.code.writtenBy} and, as the server says, added by ${shown.code.addedBy}.` : `Added by ${shown.code.writtenBy}.`}
@@ -186,6 +187,6 @@ const Undecided = ({roomId}: {roomId: string}) => {
 }
 
 export const extensionsFeature = [
-  panelsFacet.of({id: PANEL, title: 'Extensions', fromAbout: true, Component: RoomExtensions}),
-  roomBannersFacet.of({id: 'undecided-extension', Component: Undecided}),
+  panelsFacet.of({fixed: true, id: PANEL, title: 'Extensions', fromAbout: true, Component: RoomExtensions}),
+  roomBannersFacet.of({fixed: true, id: 'undecided-extension', Component: Undecided}),
 ]

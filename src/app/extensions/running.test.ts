@@ -19,8 +19,8 @@ const load = vi.fn(async (address: string) => {
   if (source === undefined || !(source in programs)) throw new Error('not there')
   return {default: programs[source] as never}
 })
-const linking = (find: (text: string) => unknown = () => [{start: 0, end: 1, href: 'https://x.example/'}]) =>
-  ({textLinksFacet: points}: {textLinksFacet: typeof textLinksFacet}) => points.of({id: 'links', find: find as never})
+const linking = (find: (text: string) => unknown = () => [{start: 0, end: 1, href: 'https://x.example/'}], id = 'links') =>
+  ({textLinksFacet: points}: {textLinksFacet: typeof textLinksFacet}) => points.of({id, find: find as never})
 
 beforeEach(() => {
   kept = new Map()
@@ -52,7 +52,7 @@ const start = ({userId = ME, safe = false, hung = false} = {}) => {
   pages.push(extensions)
   return {
     extensions, runtime,
-    links: (roomId = ROOM) => runtime.read(textLinksFacet, roomId).flatMap(({find}) => find('text')).length,
+    links: (roomId = ROOM) => extensions.layers.read(textLinksFacet, roomId).flatMap(({find}) => find('text')).length,
     state: (extension = one(), roomId = ROOM) => extensions.state(roomId, extension).kind,
   }
 }
@@ -187,9 +187,9 @@ it('says when one can’t be started', async () => {
 
 it('takes no answer for text it throws on, and goes on with the next', async () => {
   programs = {picky: linking(text => { if (text === 'text') throw new Error('unexpected'); return [{start: 0, end: 1, href: ''}] })}
-  const {runtime, links, state} = await running('picky')
+  const {extensions, links, state} = await running('picky')
   expect(links()).toBe(0)
-  expect(runtime.read(textLinksFacet, ROOM)[0].find('else')).toHaveLength(1)
+  expect(extensions.layers.read(textLinksFacet, ROOM)[0].find('else')).toHaveLength(1)
   expect(state()).toBe('on')
 })
 
@@ -208,7 +208,7 @@ it('turns one off that is too slow, until the next start', async () => {
   await settle()
   expect(quick.state()).toBe('on')
   const slow = await running('slow')
-  const [{find}] = slow.runtime.read(textLinksFacet, ROOM)
+  const [{find}] = slow.extensions.layers.read(textLinksFacet, ROOM)
   find('text')
   await settle()
   expect(slow.state(), 'once can be the computer’s fault').toBe('on')
@@ -217,7 +217,7 @@ it('turns one off that is too slow, until the next start', async () => {
   expect(clock, 'not asked a third time').toBe(2 * 199 + 2 * 201)
   await settle()
   expect(slow.state()).toBe('slow')
-  expect(slow.runtime.read(textLinksFacet, ROOM)).toEqual([])
+  expect(slow.extensions.layers.read(textLinksFacet, ROOM)).toEqual([])
   const next = start()
   next.extensions.follow(ROOM, [one()])
   await settle()
@@ -232,7 +232,7 @@ const hangs = () => {
 
 it('leaves off what achat got stuck in at the last start, however late, and only that', async () => {
   let stuck = () => {}
-  programs = {good: linking(), bad: linking(text => { if (text === 'text') stuck = hangs(); return [] })}
+  programs = {good: linking(), bad: linking(text => { if (text === 'text') stuck = hangs(); return [] }, 'others')}
   const both = [one(), one('$2', 'a\nb')]
   const page = start()
   page.extensions.follow(ROOM, both)
