@@ -13,6 +13,7 @@ CREATE INDEX claude_repairs_number ON claude_repairs (number);
 ALTER TABLE claude_proposals ADD COLUMN fresh_at INTEGER; -- when it last passed, or a person said what to do: repairs before that don't count
 ALTER TABLE claude_proposals ADD COLUMN seen_sha TEXT;    -- its latest commit
 ALTER TABLE claude_proposals ADD COLUMN seen_at INTEGER;  -- when we first saw that
+ALTER TABLE claude_proposals ADD COLUMN is_draft INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE claude_proposals ADD COLUMN look_at INTEGER;   -- when to look at it again, if soon
 ALTER TABLE claude_proposals ADD COLUMN look_tries INTEGER NOT NULL DEFAULT 0; -- how often that failed in a row
 ALTER TABLE claude_follow_ups ADD COLUMN from_achat INTEGER NOT NULL DEFAULT 0; -- 1 if nobody wrote it but we did
@@ -23,5 +24,5 @@ CREATE VIEW claude_requests AS
     r.look_because, r.key_hash, r.asked_at, r.active_at, r.said_at, r.written_at, r.heard_at, r.stop_at, r.ended_at, r.restarted_at,
     -- For the version before this one, which still runs for a moment.
     r.answer_id, r.answer, r.steps,
-    p.number AS pull_number, CASE p.state WHEN 'open' THEN 'working' WHEN 'merged' THEN 'merged' WHEN 'closed' THEN 'closed' ELSE r.state END AS state
+    p.is_draft, p.number AS pull_number, CASE p.state WHEN 'open' THEN 'working' WHEN 'merged' THEN 'merged' WHEN 'closed' THEN 'closed' ELSE r.state END AS state
   FROM claude_runs r LEFT JOIN claude_proposals p ON p.number = (SELECT max(number) FROM claude_proposals WHERE run_id = r.id);

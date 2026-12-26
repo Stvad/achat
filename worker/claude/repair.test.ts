@@ -228,6 +228,48 @@ describe('after a “stop”', () => {
   })
 })
 
+describe('a draft', () => {
+  const draft = async (over: object = {}) => {
+    Object.assign(world.pull!, {draft: true, ...over})
+    await look()
+  }
+
+  it('that conflicts is brought up to date by the session that works on it', async () => {
+    await draft({mergeable: false})
+    expect(await news()).toHaveLength(1)
+  })
+
+  it('that was left is nobody else’s to finish, because it would then be offered for a ✅', async () => {
+    await draft()
+    await world.session({state: 'leaving'})
+    pass(1)
+    await draft({mergeable: false})
+    await world.finishChecks('failure')
+    expect(world.briefs).toHaveLength(1)
+    pass(4 * 60)
+    await world.checkUp()
+    expect(mentions().at(-1)).toContain('still a draft')
+  })
+
+  it('has what its session says at the end notify who asked, also after a repair', async () => {
+    await draft({mergeable: false})
+    await world.session()
+    await world.session({seen: 1, said: {id: 'one', text: 'I can’t mark it as ready.'}})
+    expect(world.last()).toMatchObject({content: {msgtype: 'm.text', 'm.mentions': {user_ids: [OWNER]}}})
+  })
+
+  it('is left alone after a “stop”, and Claude says no more about it', async () => {
+    await draft()
+    await write('stop')
+    expect(world.last().body).toContain('is a draft, so nothing more happens')
+    const said = world.sent.length
+    pass(4 * 60)
+    await draft({mergeable: false})
+    await world.checkUp()
+    expect([world.sent.length, world.briefs.length]).toEqual([said, 1])
+  })
+})
+
 describe('the brakes', () => {
   it('aren’t let go when GitHub hasn’t worked out yet that main broke it', async () => {
     await world.finishChecks('success')
