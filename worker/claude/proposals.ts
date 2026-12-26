@@ -85,7 +85,7 @@ export const connectProposals = (db: Database) => {
     /** Those that we know of among these. */
     among: (numbers: number[]) => all<Proposal>('SELECT * FROM claude_proposals WHERE number IN (SELECT value FROM json_each(?))', JSON.stringify(numbers)),
     /** Merged lately, and not known to be live. */
-    onTheirWay: async (now: number) => (await all<{number: number}>('SELECT number FROM claude_proposals WHERE merged_at > ? AND live_at IS NULL ORDER BY merged_at LIMIT 5', now - 7 * DAY)).map(({number}) => number),
+    onTheirWay: async (now: number) => (await all<{number: number}>('SELECT number FROM claude_proposals WHERE merged_at > ? AND live_at IS NULL ORDER BY merged_at LIMIT 3', now - 7 * DAY)).map(({number}) => number),
   }
 }
 export type Proposals = ReturnType<typeof connectProposals>

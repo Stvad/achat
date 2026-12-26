@@ -1,4 +1,5 @@
 import {useState, useSyncExternalStore, type FormEvent} from 'react'
+import {useKept} from '@/app/context'
 import {backgroundFacet, noticesFacet, settingsFacet} from '@/app/extensionPoints'
 import {settingsHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
@@ -34,11 +35,20 @@ const Stopped = () => hasStopped(usePushTest()) && (
   </aside>
 )
 
+interface Named {
+  label: string
+}
+const isNamed = ({label}: Partial<Named>) => typeof label === 'string' && label !== ''
+
 const PushTest = () => {
   const now = usePushTest()
-  const [label, setLabel] = useState(now.kind === 'on' ? now.label : '')
+  const [typed, keep] = useKept<Named>('push-test', 'device', isNamed)
+  const [label, setLabel] = useState(typed?.label ?? (now.kind === 'on' ? now.label : ''))
   const {busy, error, attempt} = useAttempt()
-  const run = (change: () => Promise<PushTestState>) => void attempt(async () => adopt(await change()))
+  const run = (change: () => Promise<PushTestState>) => void attempt(async () => {
+    adopt(await change())
+    keep(null)
+  })
   const submit = (event: FormEvent) => {
     event.preventDefault()
     run(() => turnOn(label))
@@ -55,7 +65,10 @@ const PushTest = () => {
         {broken && <p role="status">This device stopped getting notifications. Turn them on again to keep testing.</p>}
         {(now.kind === 'off' || broken) && (
           <form onSubmit={submit}>
-            <label>Device name<input value={label} onChange={e => setLabel(e.target.value)} placeholder="Kitchen iPhone" maxLength={40} required /></label>
+            <label>Device name<input value={label} onChange={({target: {value}}) => {
+              setLabel(value)
+              keep({label: value})
+            }} placeholder="Kitchen iPhone" maxLength={40} required /></label>
             <button className="primary" disabled={busy}>{busy ? 'Turning on…' : 'Turn on'}</button>
           </form>
         )}

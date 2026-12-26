@@ -23,9 +23,9 @@ jobs:
     uses: ./.github/workflows/check.yml
 
   # On a machine of its own, because tests can do anything where they run, and nobody may have read them.
+  # So it needn't wait for them. `upload` does.
   build:
-    needs: check
-    if: github.run_attempt == 1
+    if: vars.DEPLOY == 'on' && github.ref == 'refs/heads/main' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -55,7 +55,7 @@ jobs:
           retention-days: 1
 
   upload:
-    needs: build
+    needs: [check, build]
     if: github.run_attempt == 1
     environment: production
     # Not two at once.

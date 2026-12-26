@@ -51,13 +51,15 @@ const startGitHub = async () => {
     if (request.headers.authorization !== 'Bearer installation-token') github.odd.push(`${path} without the token`)
     if (path.startsWith('compare/merge-commit...')) return [200, {status: 'ahead'}]
     if (path.startsWith('pulls?')) return [200, []]
-    if (path === 'commits/main') return [200, {sha: 'main'}]
-    if (path === 'commits/prepared') return [200, {parents: [{sha: 'main'}, {sha: github.pull.head.sha}]}]
+    if (path === 'commits/main') return [200, {sha: 'main-commit'}]
+    if (path === 'git/refs') return [201, {}]
+    if (path.startsWith('git/refs/heads/claude-preview/')) return [204]
+    if (path === 'merges') return [201, {sha: 'preview', parents: [{sha: 'main-commit'}, {sha: JSON.parse(body).head}]}]
     if (path.startsWith('actions/workflows/deploy.yml/runs?')) return [200, {workflow_runs: [{status: 'completed', conclusion: 'success'}]}]
     if (path === `pulls/${github.number}`) return [200, {...github.pull, number: github.number}]
     if (path.startsWith('actions/workflows/check.yml/runs?')) return [200, {workflow_runs: [{status: github.checks, conclusion: 'success', created_at: ago(1), head_repository: {full_name: 'Stvad/achat'}, pull_requests: [{number: github.number, base: {ref: 'main'}}]}]}]
     if (path.startsWith(`issues/${github.number}/events?`)) return [200, []]
-    if (path === 'compare/main...prepared') return [200, {files: [{filename: github.touches, status: 'modified', additions: 3, deletions: 1, patch: '+ weekday'}], behind_by: 0}]
+    if (path === 'compare/main-commit...preview') return [200, {files: [{filename: github.touches, status: 'modified', additions: 3, deletions: 1, patch: '+ weekday'}], behind_by: 0}]
     if (path.startsWith('contents/?ref=')) return [200, [{name: 'after.png', type: 'file', size: PNG.length}]]
     if (path.startsWith('contents/after.png?ref=')) return [200, PNG]
     if (path === `pulls/${github.number}/merge` && request.method === 'PUT') {
@@ -177,7 +179,7 @@ const run = async () => {
     assert.equal(response.status, 202)
   }
   github.pull = {
-    number: 7, user: {login: 'Stvad'}, created_at: ago(2), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: true, merge_commit_sha: 'prepared',
+    number: 7, user: {login: 'Stvad'}, created_at: ago(2), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: true, merge_commit_sha: 'from an older main',
     body: '## What changed\nDates show the weekday.\n\n## Not tested\nA real iPhone.\n',
     head: {ref: `claude/ask-${brief.request_id}`, sha: 'aaa', repo: {full_name: 'Stvad/achat'}}, base: {ref: 'main'},
   }
@@ -215,7 +217,7 @@ const run = async () => {
   const plain = await write(owner, '@Claude in bold')
   await until('the second session', () => fires.length === 2)
   github.touches = 'src/features/text/dates.ts'
-  Object.assign(github.pull, {state: 'open', merged_at: null, merge_commit_sha: 'prepared', created_at: ago(2), head: {...github.pull.head, ref: `claude/ask-${fires[1].brief.request_id}`, sha: 'bbb'}})
+  Object.assign(github.pull, {state: 'open', merged_at: null, merge_commit_sha: 'from an older main', created_at: ago(2), head: {...github.pull.head, ref: `claude/ask-${fires[1].brief.request_id}`, sha: 'bbb'}})
   github.number = 8
   await webhook('pull_request', {pull_request: {number: 8}})
   await hears('It merges by itself', plain)
@@ -225,7 +227,7 @@ const run = async () => {
 
   // One that nobody asked for here, with a change after the result.
   github.number = 9
-  Object.assign(github.pull, {state: 'open', merged_at: null, merge_commit_sha: 'prepared', created_at: ago(2), title: 'Send a place', head: {...github.pull.head, ref: 'claude/share-location', sha: 'ccc'}})
+  Object.assign(github.pull, {state: 'open', merged_at: null, merge_commit_sha: 'from an older main', created_at: ago(2), title: 'Send a place', head: {...github.pull.head, ref: 'claude/share-location', sha: 'ccc'}})
   await webhook('pull_request', {pull_request: {number: 9}})
   const posted = async () => (await said()).filter(({content}) => content.body.includes('it didn’t start with a request here'))
   const [outdated] = await until('the pull request to be posted', async () => (await posted()).length === 1 && await posted())

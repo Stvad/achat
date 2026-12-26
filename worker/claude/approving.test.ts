@@ -58,6 +58,17 @@ describe('an approval', () => {
     expect(world.merges).toHaveLength(1)
   })
 
+  it('is told in the end that it didn’t work, also when the homeserver refuses that at first', async () => {
+    const id = await ready()
+    world.githubError = 502
+    const {id: tick} = await world.react(OWNER, id)
+    pass(6)
+    world.refusesMessages = 2
+    expect(await world.push(tick)).toBe(502)
+    expect(await world.push(tick)).toBe(200)
+    expect(world.last().body).toContain('Sorry, I couldn’t handle your last ✅')
+  })
+
   it('that can’t be dealt with yet is told so at once, and once, and works when it’s pushed again', async () => {
     const id = await ready()
     world.githubError = 502

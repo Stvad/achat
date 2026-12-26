@@ -137,6 +137,13 @@ it('goes to another session when the first went silent before hearing of it', as
   expect(world.bodies().join()).not.toContain('didn’t reach')
 })
 
+it('is a conflict also when GitHub hasn’t noticed it', async () => {
+  world.pull!.mergeable = true
+  world.hasConflict = true
+  await world.finishChecks('success')
+  expect(await news()).toEqual([expect.objectContaining({text: expect.stringContaining('newest origin/main')})])
+})
+
 it('is noticed soon after a push to main', async () => {
   world.pull!.mergeable = false
   await world.nextMinute()
@@ -284,7 +291,7 @@ describe('the brakes', () => {
       await world.session({state: 'leaving'})
       world.main = `main-${hour}`
       Object.assign(world.pull!, {mergeable: null})
-      world.staleMerges = 100
+      world.failedMerges = 1
       await world.finishDeploy('success')
       await conflict()
     }

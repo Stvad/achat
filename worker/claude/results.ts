@@ -18,8 +18,8 @@ import {canMergeFromChat, sensitiveParts} from './touched'
 
 const HOUR = 60 * 60 * 1000
 const PATIENCE = 3 * HOUR
-/** How many pull requests the hourly check looks at, each once and without waiting for GitHub:
- *  Cloudflare's free plan allows 50 requests to others each time. */
+/** How many pull requests the hourly check looks at. Each takes about ten requests to others, and
+ *  Cloudflare's free plan allows 50 each time. */
 const LOOKS = 3
 /** Said once that a request's pull request can't go in, after sessions have tried. */
 const GAVE_UP = 'gave-up'
@@ -146,19 +146,6 @@ const announce = async (desk: Desk, found: Case, {number, draft}: Pull): Promise
   }
 }
 
-/** GitHub needs a moment to prepare the merge, again each time that the main branch moves. */
-const settled = async ({github}: Desk, pull: Pull, attempts = 5): Promise<Changes> => {
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    if (attempt) await new Promise(resolve => setTimeout(resolve, 1000))
-    const now = attempt ? await github.pull(pull.number) : pull
-    // Everything else that's known, the checks for one, is about the commit from before.
-    if (now?.sha !== pull.sha || !now.isOurs) throw new Error('The pull request changed while we looked at it')
-    const changes = await github.changes(now)
-    if (changes) return changes
-  }
-  throw new Error('GitHub hasn’t prepared the merge yet')
-}
-
 const isAsking = ({reported}: Proposal) => /-(passed|look)$/.test(reported ?? '')
 
 /** The message about a pull request without a request no longer counts if it has changed since. */
@@ -201,8 +188,8 @@ const answer = async (desk: Desk, found: Case & {run: Run}, pull: Pull, changes:
 }
 
 /** Does what's next about a pull request: says that it's there, what it changes, and merges what needs
- *  nobody's ✅. Safe to repeat. `attempts`: how often to ask GitHub for the merge it prepares. */
-export const lookAt = async (desk: Desk, number: number, {attempts = 5, isLastTry = false} = {}): Promise<void> => {
+ *  nobody's ✅. Safe to repeat. */
+export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {}): Promise<void> => {
   const {github, proposals} = desk
   const pull = await github.pull(number)
   const found = pull && await find(desk, pull)
@@ -217,20 +204,23 @@ export const lookAt = async (desk: Desk, number: number, {attempts = 5, isLastTr
   if (!found.proposal.look_because && await desk.runs.othersWordsAbout(run?.id ?? null, desk.now)) found.proposal = await proposals.update(found.proposal, {look_because: OTHERS_ABOUT})
 
   const checks = await github.checks(pull)
-  // And one whose session has left it as a draft isn't finished, so nobody else goes on with it by themselves.
+  // About a draft without a request nobody hears anything. And one whose session has left it isn't
+  // finished, so nobody else goes on with it by themselves.
   const isAbandoned = pull.draft && !(run && isListening(run, desk.now))
-  const state = isAbandoned || (!run && !pull.isOurs) ? null : outcomeOf(pull, checks)
-  if (!state) return run ? announce(desk, found, pull) : seeIfOutdated(desk, found.proposal, pull)
+  const soFar = isAbandoned || (!run && !pull.isOurs) ? null : outcomeOf(pull, checks)
+  if (!soFar) return run ? announce(desk, found, pull) : seeIfOutdated(desk, found.proposal, pull)
+  if (!pull.isOurs) throw new Error('A request’s pull request goes somewhere else')
+  const merged = soFar === 'passed' ? await github.changes(pull) : null
+  const [state, changes] = merged === 'conflict' ? ['conflict' as const, null] : [soFar, merged]
   if (run && state !== 'passed') {
     if (found.proposal.reported?.endsWith(GAVE_UP)) return
     const why = await repair(desk, run, found.proposal, pull, state, checks.url)
     if (!why) return
-    const [occasion, body] = [`${number}-${pull.sha}-${GAVE_UP}`, `${describe(pull, run, null, state, [], why)}`]
+    const [occasion, body] = [`${number}-${pull.sha}-${GAVE_UP}`, describe(pull, run, null, state, [], why)]
     if ((await desk.runs.byId(run.id))!.stop_at === null) await tell(desk, found, occasion, body)
     else await mention(desk, run, occasion, body)
     return void await proposals.update(found.proposal, {reported: `${pull.sha}-${GAVE_UP}`})
   }
-  const changes = state === 'conflict' ? null : await settled(desk, pull, attempts) // GitHub prepares no merge with conflicts
   const outcome = state === 'passed' && changes && !canMergeFromChat(changes) ? 'look' : state
   const result: Result = {pull: number, sha: pull.sha, changes: changes?.fingerprint ?? '', words: await sha256(wordsOf(pull)), outcome}
   // The words only matter to somebody who may approve them.
@@ -245,9 +235,9 @@ export const lookAt = async (desk: Desk, number: number, {attempts = 5, isLastTr
 
 /** Looks, and has it tried again soon if that fails, usually because GitHub is still working something
  *  out. It never tells us anything twice. */
-export const look = async (desk: Desk, number: number, options?: Parameters<typeof lookAt>[2]): Promise<void> => {
+export const look = async (desk: Desk, number: number): Promise<void> => {
   try {
-    await lookAt(desk, number, options)
+    await lookAt(desk, number)
   } catch (error) {
     await desk.proposals.lookAgain(number, desk.now)
     throw error
@@ -326,7 +316,8 @@ const mergeIfApproved = async (desk: Desk, message: MatrixEvent, result: Result,
     await reply(`${why}, so I didn’t merge it. Please look at the new result.`)
     return lookAt(desk, pull.number)
   }
-  const changes = await settled(desk, pull)
+  const changes = await github.changes(pull)
+  if (changes === 'conflict') return lookAgain('It doesn’t fit with other changes made since')
   if (changes.fingerprint !== result.changes) return lookAgain('The main branch has changed in a way that makes this change something else than that message says')
   if (result.words !== await sha256(wordsOf(pull))) return lookAgain('Its title or description has changed since that message')
   // The rules for this may be stricter than when the message was written.

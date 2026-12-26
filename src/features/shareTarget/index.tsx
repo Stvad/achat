@@ -23,12 +23,14 @@ const SendTo = () => {
   if (!waiting) return <p className="quiet pad">There’s nothing here to send. If you just shared something, try once more.</p>
   const {text, files} = waiting
   const pick = (roomId: string) => {
-    if (files.length) stagingOf(chat).add(roomId, files, text)
-    else composers.restore(roomId, {body: text}, null)
     setDone(true)
-    forget()
+    if (files.length) void stagingOf(chat).add(roomId, files, text).then(forget) // or it could be on neither side if achat closes
+    else {
+      composers.restore(roomId, {body: text}, null)
+      forget()
+    }
     // The list comes first in the history. What's before this screen is an earlier page, and going back
-    // to that would lose what was just put into the wrong conversation.
+    // to that would start achat once more.
     history.replaceState(null, '', roomListHref)
     location.hash = roomHref(roomId)
   }
