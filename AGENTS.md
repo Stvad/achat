@@ -3,7 +3,7 @@ working here:
 - give real opinions and push back. Say which claims you measured and which you reasoned.
 - keys and messages are paramount. Never let a change drop the encryption store or a session, or answer an edge case by signing someone out. Element on another device may be the only other copy.
 - never sign a development build in to a real account: use the test homeserver. Never ask for a password or recovery key.
-- nothing private in commits, docs or tests: no real names, room names, message text, Matrix ids or account ids.
+- this repository is public, history and pull requests included. Nothing private in commits, docs, tests or pull requests: no real names, room names, message text, Matrix ids or account ids.
 - avoid machinery for marginal cases. This is for a small group of friends, and rollouts can be coordinated.
 - fix small adjacent problems within the task and say so. Suggest larger refactorings instead of doing them unasked.
 

@@ -20,3 +20,9 @@ The browser tests start a private Matrix server on localhost, which needs [uv](h
 - [Decisions](docs/decisions/): choices made, with the alternatives
 - [The engine](engine/README.md): Sable's Rust core with our patches, how to change it, and its license
 - [AGENTS.md](AGENTS.md): how to work in this repo
+
+## License
+
+Copyright (C) 2026 Vladyslav Sitalo, and the contributors to [Sable](https://git.sable.moe/SableClient/sable-next), whose engine achat contains.
+
+achat is free software under the [GNU Affero General Public License](LICENSE), version 3 or later. It comes without any warranty. `src/facets` comes from Knowledge Medium, by the same author, and is under this license here.
