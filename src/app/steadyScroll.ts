@@ -1,0 +1,99 @@
+import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
+
+const NEAR_BOTTOM_PX = 80
+/** Enough to see that something comes before. */
+const TOP_GAP_PX = 60
+
+/** The messages' rows, and which of them is the first to end below `y`. Rows are in order, so few need measuring. */
+export const rowsAt = (scroller: Element, y: number) => {
+  const rows = scroller.querySelectorAll<HTMLElement>('.message')
+  let [from, to] = [0, rows.length]
+  while (from < to) {
+    const middle = (from + to) >> 1
+    if (rows[middle].getBoundingClientRect().bottom > y) to = middle
+    else from = middle + 1
+  }
+  return {rows, first: from}
+}
+
+/** A message that was on screen, and how far below the top. */
+export interface Place {
+  eventId: string
+  top: number
+}
+
+const HELD_ROWS = 20
+
+/** Follows new messages at the bottom. Anywhere else, keeps what's being read in place when messages
+ *  are added above or below it, or images above finish loading. When all rows on screen are gone at
+ *  once, because the list started over, `lost` is the place to go back to, until `goTo` or `letGo`. */
+export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, content: unknown) => {
+  const atBottom = useRef(true)
+  const held = useRef<{element: HTMLElement; top: number}[]>([])
+  /** True at once, while `lost` takes until the next drawing. */
+  const isLost = useCallback(() => !atBottom.current && held.current.length > 0 && held.current.every(({element}) => !element.isConnected), [])
+  const [lost, setLost] = useState<Place | null>(null)
+
+  const remember = useCallback(() => {
+    // The browser moved the view because the rows were gone. Nobody scrolled.
+    if (isLost()) return
+    const el = scroller.current!
+    atBottom.current = el.scrollHeight - el.clientHeight - el.scrollTop < NEAR_BOTTOM_PX
+    const {top: edge, bottom} = el.getBoundingClientRect()
+    const {rows, first} = rowsAt(el, edge)
+    held.current = []
+    for (let i = first; i < Math.min(rows.length, first + HELD_ROWS); i++) {
+      const {top} = rows[i].getBoundingClientRect()
+      if (top > bottom) break
+      held.current.push({element: rows[i], top: top - edge})
+    }
+  }, [scroller, isLost])
+
+  const settle = useCallback(() => {
+    const el = scroller.current
+    if (!el) return // the observer below can still report once while the conversation closes
+    if (isLost()) {
+      const known = held.current.find(({element}) => element.dataset.event)
+      if (known) setLost(now => now ?? {eventId: known.element.dataset.event!, top: known.top})
+      else held.current = []
+      return
+    }
+    // One of them may have been deleted, so the first that's still there.
+    const anchor = held.current.find(({element}) => element.isConnected)
+    const shift = atBottom.current ? el.scrollHeight - el.clientHeight - el.scrollTop
+      : anchor ? anchor.element.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.top : 0
+    // Writing scrollTop stops an iPhone's momentum scrolling, so only when it matters.
+    if (Math.abs(shift) >= 1) el.scrollTop += shift
+  }, [scroller, isLost])
+
+  useLayoutEffect(settle, [settle, content])
+  useEffect(() => {
+    const el = scroller.current!
+    const observer = new ResizeObserver(settle) // images load and the keyboard opens later
+    observer.observe(el)
+    observer.observe(el.firstElementChild!)
+    return () => observer.disconnect()
+  }, [scroller, settle])
+
+  /** Gives up a lost place. */
+  const letGo = useCallback(() => {
+    held.current = []
+    setLost(null)
+  }, [])
+  /** Puts a row in the middle, near the top, or so far from it, and stays there. */
+  const goTo = useCallback((row: Element, where: 'middle' | 'top' | number) => {
+    const el = scroller.current!
+    const {top, height} = row.getBoundingClientRect()
+    const space = where === 'middle' ? Math.max(0, (el.clientHeight - height) / 2) : where === 'top' ? TOP_GAP_PX : where
+    letGo()
+    el.scrollTop += top - el.getBoundingClientRect().top - space
+    remember()
+  }, [scroller, remember, letGo])
+  const goToBottom = useCallback(() => {
+    letGo()
+    atBottom.current = true
+    settle()
+  }, [settle, letGo])
+
+  return {atBottom, lost, isLost, remember, goTo, goToBottom, letGo}
+}

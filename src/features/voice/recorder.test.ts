@@ -125,3 +125,16 @@ it('turns the microphone off when recording fails to start', async () => {
   expect(track.stop).toHaveBeenCalled()
   vi.unstubAllGlobals()
 })
+
+it('can answer a message, which goes on being answered while the recording can’t be sent', async () => {
+  const [question, answered] = [{id: '1'} as never, vi.fn()]
+  const failing = setUp({send: () => Promise.reject(new Error('offline'))}).recorder
+  await failing.start('!a')
+  await failing.send('!a', question, answered)
+  expect(answered).not.toHaveBeenCalled()
+  const {recorder, sent} = setUp()
+  await recorder.start('!a')
+  await recorder.send('!a', question, answered)
+  expect(sent).toHaveBeenCalledWith('!a', expect.objectContaining({replyTo: question}))
+  expect(answered).toHaveBeenCalledTimes(1)
+})

@@ -2,9 +2,8 @@ import {useEffect, useMemo, useState} from 'react'
 import {useChat} from '@/app/context'
 import {roomListButtonsFacet, screensFacet} from '@/app/extensionPoints'
 import {Picture} from '@/app/Picture'
-import {roomHref, screenHref} from '@/app/route'
+import {messageHref, roomHref, screenHref} from '@/app/route'
 import type {Person, RoomAddress, RoomPreview} from '@/chat/api'
-import {openMessageHref} from './openMessage'
 import {PersonSearch} from './PersonSearch'
 import {useAttempt} from './useAttempt'
 import './startChat.css'
@@ -84,7 +83,7 @@ const Room = ({address}: {address: RoomAddress}) => {
     let gone = false
     chat.joining.look(address).then(found => {
       if (gone) return
-      if (found.access === 'joined') goTo(found.space ? ROOM_LIST : address.messageId ? openMessageHref(found.id, address.messageId) : roomHref(found.id))
+      if (found.access === 'joined') goTo(found.space ? ROOM_LIST : address.messageId ? messageHref(found.id, address.messageId) : roomHref(found.id))
       else setRoom(found)
     }, () => !gone && setHidden(true)) // a room may refuse to be looked at and still let you in
     return () => void (gone = true)

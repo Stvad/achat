@@ -22,8 +22,11 @@ const d1 = (...args) => execFileSync('pnpm', ['exec', 'wrangler', 'd1', ...args,
 const sql = command => JSON.parse(d1('execute', 'DB', '--json', '--command', command))[0].results
 const report = () => JSON.parse(execFileSync('node', ['scripts/push-report.mjs', ...local, '--json'], {env, encoding: 'utf8'}))[0]
 
+/** CI machines are slow, and the browser tests run at the same time. */
+const PATIENCE = process.env.CI ? 4 : 1
+const LIMIT_S = 60 * PATIENCE
 const until = async (what, check, ms = 15_000) => {
-  const deadline = Date.now() + ms
+  const deadline = Date.now() + ms * PATIENCE
   for (;;) {
     const value = await check()
     if (value) return value
@@ -161,6 +164,9 @@ const run = async () => {
   cleanups.push(() => browser.close())
   const context = await browser.newContext()
   await context.grantPermissions(['notifications'], {origin: url})
+  /** What the Worker says to each report from the service worker. */
+  const answers = []
+  context.on('response', response => { if (response.url() === `${url}/push/test/received`) answers.push(response.status()) })
   const page = await context.newPage()
   await page.goto(url)
   await page.evaluate(async () => { await navigator.serviceWorker.ready })
@@ -191,8 +197,10 @@ const run = async () => {
 
   await deliver(payload)
   assert.match((await nextShown('the notification')).body, /^Test notification, sent at/)
-  await until('the report to be sent', async () => sql('SELECT received_at FROM push_test_pings')[0].received_at)
-  assert.equal(await waitingReports(), 0)
+  await until('the report to be sent', () => answers.length)
+  assert.deepEqual(answers, [204])
+  assert.ok(sql('SELECT received_at FROM push_test_pings')[0].received_at)
+  await until('the sent report to be forgotten', async () => (await waitingReports()) === 0)
   await deliver('not json')
   assert.equal((await nextShown('a notification for a push nobody understands')).body, 'Something new.')
   step('the service worker shows it and reports it')
@@ -234,9 +242,9 @@ const cleanUp = async () => {
   for (const cleanup of cleanups.reverse()) await cleanup()
 }
 setTimeout(() => {
-  console.log('push-test: FAIL (took over 60s)')
+  console.log(`push-test: FAIL (took over ${LIMIT_S}s)`)
   void cleanUp().finally(() => process.exit(1))
-}, 60_000).unref()
+}, LIMIT_S * 1000).unref()
 const error = await run().then(() => null, e => e)
 if (error) console.error(error)
 await cleanUp()
