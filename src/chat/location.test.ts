@@ -1,0 +1,112 @@
+import {afterEach, expect, it, vi} from 'vitest'
+import {createLocation, hasLocation, withoutLocation} from './location'
+import type {ChatCore} from './core'
+import {heic, jpeg} from './photos.testing'
+
+const text = (file: Blob) => file.arrayBuffer().then(bytes => new TextDecoder('latin1').decode(bytes))
+const photo = (bytes: Uint8Array<ArrayBuffer>, type: string) => new File([bytes], 'photo', {type, lastModified: 5})
+const box = (type: string, content: string) => {
+  const bytes = new Uint8Array(8 + content.length)
+  new DataView(bytes.buffer).setUint32(0, bytes.length)
+  bytes.set(new TextEncoder().encode(type + content), 4)
+  return bytes
+}
+afterEach(() => vi.restoreAllMocks())
+
+it.each([{type: 'image/jpeg', bytes: jpeg}, {type: 'image/heic', bytes: heic}])('takes the place out of a photo and leaves the rest ($type)', async ({type, bytes}) => {
+  const before = photo(bytes, type)
+  expect(await hasLocation(before)).toBe(true)
+  const after = await withoutLocation(before)
+  expect(await hasLocation(after)).toBe(false)
+  expect([after.size, after.type, after.name, after.lastModified]).toEqual([before.size, type, 'photo', 5])
+  expect(await text(after)).toContain('2026:12:25 10:11:12')
+  // Only where the place was, which is a small part.
+  const [a, b] = [await text(before), await text(after)]
+  const changed = [...a].filter((letter, i) => letter !== b[i]).length
+  expect(changed).toBeGreaterThan(20)
+  expect(changed).toBeLessThan(200)
+})
+
+it('knows a photo by its name when the browser doesn’t say what it is, and reads WebP', async () => {
+  expect(await hasLocation(await withoutLocation(new File([heic], 'IMG_1.HEIC')))).toBe(false)
+  expect(await hasLocation(new File([heic], 'IMG_1.HEIC'))).toBe(true)
+  const exif = jpeg.slice(new TextDecoder('latin1').decode(jpeg).indexOf('Exif') + 6)
+  const webp = new File(['RIFF\0\0\0\0WEBPEXIF\x01\x02\0\0', exif], 'a.webp', {type: 'image/webp'})
+  expect(await hasLocation(webp)).toBe(true)
+  const after = await withoutLocation(webp)
+  expect(await hasLocation(after)).toBe(false)
+  expect((await text(after)).slice(0, 20)).toBe((await text(webp)).slice(0, 20))
+})
+
+it('gives back the very same file when it says nothing about a place', async () => {
+  for (const file of [await withoutLocation(photo(jpeg, 'image/jpeg')), new File(['x'], 'x.png', {type: 'image/png'}), new File(['+48.8582+002.2945/'], 'notes.txt', {type: 'text/plain'})]) {
+    expect(await withoutLocation(file)).toBe(file)
+  }
+})
+
+it('finds the place that photo editors write as text', async () => {
+  const xmp = '<x exif:GPSLatitude="48,51.5N" exif:GPSLongitude = \'2,17.6E\' tiff:Make="A"><exif:GPSAltitude>35/1</exif:GPSAltitude></x>'
+  const after = await text(await withoutLocation(new File([xmp], 'a.jpg', {type: 'image/jpeg'})))
+  expect(after).not.toMatch(/GPS|48,51|2,17|35\/1/)
+  expect(after).toContain('tiff:Make="A"')
+  expect(after.length).toBe(xmp.length)
+})
+
+it('hides information about a photo that it can’t read, rather than sending it unread', async () => {
+  const broken = jpeg.slice()
+  const at = new TextDecoder('latin1').decode(broken).indexOf('Exif\0\0') + 6
+  new DataView(broken.buffer).setUint32(at + 4, 0xffffff) // the first directory is far outside the file
+  const after = await withoutLocation(photo(broken, 'image/jpeg'))
+  expect(await text(after)).not.toContain('Exif\0\0MM')
+})
+
+it.each(['+48.8582+002.2945/', '-33.8568+151.2153+005.000/'])('takes the place out of a video, wherever the part with it is (%s)', async place => {
+  const parts = [box('ftyp', 'isom'), box('mdat', 'pictures and sound'), box('moov', `before xyz ${place} after`)]
+  const after = await withoutLocation(new File(parts, 'clip.mp4', {type: 'video/mp4'}))
+  const [expected, found] = [await text(new Blob(parts)), await text(after)]
+  expect(found).toBe(expected.replace(place, ' '.repeat(place.length)))
+  expect(await withoutLocation(after)).toBe(after)
+})
+
+it('takes out a place that a video has as numbers', async () => {
+  const place = box('loci', '\0\0\0\0\x15\x47name\0\0' + '\0\x02\x4b\x64' + '\0\x30\x5b\x22' + '\0\x23\0\0' + 'earth\0\0')
+  const movie = box('moov', `before ${String.fromCharCode(...place)} after, by the way loci`)
+  const after = await withoutLocation(new File([movie], 'clip.mp4', {type: 'video/mp4'}))
+  const found = await text(after)
+  expect(found).toMatch(/before \0\0\0.free\0+ after, by the way loci$/s)
+  expect(found.length).toBe(movie.length)
+  expect(await hasLocation(after)).toBe(false)
+})
+
+it('copes with a video that is cut off or isn’t one', async () => {
+  for (const content of ['', 'short', '\0\0\0\0mdat to the end', '\0\0\0\x02moov too small', '\xff\xff\xff\xffmoov too large']) {
+    const file = new File([Uint8Array.from(content, letter => letter.charCodeAt(0))], 'a.mov', {type: 'video/quicktime'})
+    expect(await withoutLocation(file)).toBe(file)
+  }
+})
+
+const setUp = (saved: unknown = null) => {
+  const state = {accountData: vi.fn(async () => saved), setAccountData: vi.fn(async () => null)}
+  return {state, location: createLocation({engine: {rpc: {room_state: state}}} as unknown as ChatCore)}
+}
+
+it('leaves the place out unless this chat was set to keep it', async () => {
+  expect(await setUp().location.isKept('!a')).toBe(false)
+  expect(await setUp({keep: 'yes'}).location.isKept('!a')).toBe(false)
+  expect(await setUp({keep: true}).location.isKept('!a')).toBe(true)
+  // Sending turns HEIC into JPEG, which leaves everything but the picture behind.
+  expect(await setUp().location.has(photo(heic, 'image/heic'))).toBe(false)
+  const {location, state} = setUp()
+  state.accountData.mockRejectedValue(new Error('offline'))
+  expect(await location.isKept('!a')).toBe(false)
+})
+
+it('goes by the latest choice at once, for that chat alone, even if it can’t be saved', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {location, state} = setUp()
+  state.setAccountData.mockRejectedValue(new Error('offline'))
+  await location.keep('!a', true)
+  expect([await location.isKept('!a'), await location.isKept('!b')]).toEqual([true, false])
+  await location.keep('!a', false)
+  expect(await location.isKept('!a')).toBe(false)
+})

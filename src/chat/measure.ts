@@ -103,12 +103,13 @@ const played = async (file: Blob, kind: 'video' | 'audio', signal: AbortSignal):
   }
 }
 
+export const isHeic = ({type}: Blob) => /^image\/hei[cf]$/.test(type)
 const HEIC_PX = 4096
 
 /** iPhones store photos as HEIC, which Android and most browsers can't show. A device that can read
  *  one sends a JPEG instead. */
 export const showable = async (file: File): Promise<File> => {
-  if (!/^image\/hei[cf]$/.test(file.type)) return file
+  if (!isHeic(file)) return file
   try {
     const bitmap = await createImageBitmap(file, {imageOrientation: 'from-image'})
     const size = fitInside(bitmap.width, bitmap.height, HEIC_PX) // iPhones refuse to draw much more
