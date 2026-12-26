@@ -1,7 +1,7 @@
 // When a request's pull request can't go in as it is, its session deals with that, not the person who
 // asked. If the session has ended, another one goes on with the request.
 import {goOn} from './asking'
-import {mention, type Desk} from './desk'
+import {mayAsk, mention, type Desk} from './desk'
 import type {Pull} from './github'
 import type {Proposal} from './proposals'
 import type {Run} from './runs'
@@ -23,11 +23,10 @@ const instructions = (problem: Problem, checks: string): string => problem === '
 /** Has a session deal with it, unless one is at it already. Returns why somebody has to look instead, or
  *  null if nobody has to. */
 export const repair = async (desk: Desk, {id}: Run, {fresh_at: freshAt}: Proposal, {number, sha}: Pull, problem: Problem, checks: string): Promise<string | null> => {
-  const {github, builder, settings, runs, proposals, now} = desk
+  const {github, settings, runs, proposals, now} = desk
   const run = (await runs.byId(id))! // as it is now: somebody may have said “stop” a moment ago
   if (run.stop_at !== null) return 'Its session was told to stop, so nobody is looking into it. To go on, write “@Claude …” here.'
-  const role = settings.people.get(run.asker)
-  if (!role || !builder.worksFor(role)) return 'I can’t have that looked into for whoever asked. An admin can take it over.'
+  if (!await mayAsk(desk, run.asker, run.asked_at ?? run.created_at)) return 'I can’t have that looked into for whoever asked. The owner can take it over.'
 
   const isThere = isListening(run, now)
   const made = (await proposals.repairs(number)).filter(({at}) => at >= (freshAt ?? 0))

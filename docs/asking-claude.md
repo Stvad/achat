@@ -2,7 +2,7 @@
 
 > **Status:** step 1 of [decision 7](decisions/0007-changing-achat-by-asking.md). Built and tested against a local Synapse, with stand-ins for GitHub and Anthropic. Not yet set up with real accounts.
 
-In one group chat, the owner writes `@Claude …`. Claude answers in a thread, where the work can be followed and steered while it goes on, and then says what the change does. An admin's ✅ on that message merges it. Later, the owner's plain requests can merge without one. Pull requests that started elsewhere, such as in a cloud session, are posted there for a ✅ too. What's merged goes live by itself, and Claude says when. [Decision 8](decisions/0008-deploying.md) has the rules and the reasons.
+In one group chat, the owner and people they directly invited can write `@Claude …`. Claude answers in a thread, where the work can be followed and steered while it goes on, and then says what the change does. An admin's ✅ on that message merges it. Later, the owner's plain requests can merge without one. Pull requests that started elsewhere, such as in a cloud session, are posted there for a ✅ too. What's merged goes live by itself, and Claude says when. [Decision 8](decisions/0008-deploying.md) has the rules and the reasons.
 
 ## Setting it up
 
@@ -75,7 +75,7 @@ It asks for the room, the task and who may do what. Then it opens GitHub twice: 
 
 **Try it.** Write `@Claude` and something small. The first run also shows what couldn't be tested here: whether the cloud session can do all that the prompt asks, and whether GitHub lets the app merge.
 
-To turn it off, pause the scheduled task. To change who may ask or approve, or to let your plain requests merge without a ✅: `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered.
+To turn it off, pause the scheduled task. To change who may approve, or to let your plain requests merge without a ✅: `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered.
 
 ## How it works
 
@@ -108,7 +108,7 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | The pull request was pointed at another branch before | Its earlier checks don't count. It needs a new push |
 | Putting it live fails, or nothing puts it live for 3 hours | Claude says so, with the link. GitHub → Actions → Deploy → Run workflow tries again |
 
-Not there yet: undoing by asking, requests by friends.
+Not there yet: undoing by asking.
 
 ### Pictures
 
@@ -168,9 +168,13 @@ While a session waits for you, answer in the chat and not on Anthropic's page: t
 
 ## Who can do what
 
+An invitation from the owner lets someone use the same scheduled task once they join, including people invited before the update. The Worker checks the current membership and follows profile updates back to the invitation. If it cannot verify who invited someone, they cannot ask. Removing them stops new requests, follow-ups and repairs. A session already working can finish.
+
+An invitation never grants approval rights. An invitee’s changes wait for an admin’s ✅. While a session with someone else’s words could affect other branches, the usual safeguard makes those wait too. See [decision 14](decisions/0014-workshop-invitations.md) for the subscription caveat.
+
 | | Can | Can't |
 |---|---|---|
-| A person not on the list | Get a polite no | Start or approve anything |
+| A current member invited directly by the owner | Ask for a change and steer their own request | Approve a merge unless also an admin |
 | Anyone on GitHub | Read everything here, and open pull requests, which run the checks without any key | Have one merged, or have it taken for Claude's |
 | A cloud session | Push to any branch except `main`, and start workflows, as the owner. For three days, write in its own thread through Claude, marked with “The session says”, and read what's written and see the pictures that are sent there for it | Put anything on `main` by itself, read the rest of the chat, or see any other key |
 | Anyone who gets hold of a session's key | The same in that one thread, for three days | Approve or merge anything |
