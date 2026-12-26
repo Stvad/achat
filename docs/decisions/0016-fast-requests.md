@@ -1,6 +1,6 @@
 # 16. How a request gets live quickly
 
-2026-12-26. **Accepted** by the owner, who asked for about five minutes, as on Just Write. What's checked before something goes live hasn't become less.
+2026-12-26. **Accepted** by the owner, who asked for about five minutes, as on Just Write. Still nothing goes live before all checks have passed on it.
 
 ## Why Just Write was fast
 
@@ -24,7 +24,7 @@ The machine was ready after 13 seconds, and thinking took two to five minutes. S
 | | |
 |---|---|
 | **One full check** | The session runs `pnpm quick` and the browser scenarios its change concerns. GitHub runs everything, on seven machines at once |
-| **Review meanwhile** | The pull request is a draft while GitHub checks it and other agents review it. Nobody is asked for a ✅ before both are done |
+| **Review meanwhile** | Other agents review the change as soon as it's written, while it's tried in a browser and GitHub checks it. They have three minutes each, but no limit for anything delicate, such as keys, messages, sign-in, the server part or the engine. It stays a draft until both are done, so nobody is asked for a ✅ before |
 | **Not the same code twice** | A deploy leaves the checks out if exactly this code has passed them ([decision 8](0008-deploying.md)) |
 | **A faster upload** | The release is built during the checks, and large files are fetched eight at a time |
 
@@ -32,7 +32,7 @@ The machine was ready after 13 seconds, and thinking took two to five minutes. S
 - **The review by several agents stays**, for small changes too. In #70 it found that a forwarded photo could give away where it was taken, which no test had noticed.
 - **Leaving small flaws for later**, if they were there before the change, was proposed and turned down by the owner. They're fixed in place, as `AGENTS.md` says, even though a second round takes about five minutes.
 - **A ✅ while the checks still run** was planned and dropped. When the review asks for nothing, it should be done soon after the checks: in #117 it took 1.5 minutes longer. So there's little to gain, for more rules in the one place that decides what may merge.
-- **A second try for a browser test that failed** was built and dropped (#163). It would have saved 3.5 minutes in #156. But of the failures that came and went until then, those of #73, #115, #124 and #148 were real faults in the app, one of which left messages and keys on a device after erasing it. A second try would have hidden them all. Repeating only the failed part would hide nothing, but save nothing either: the three WebKit parts are the slowest and about equally long.
+- **A second try for a browser test that failed** was built and dropped (#163). It would have saved 3.5 minutes in #156. But of the failures that came and went until then, those of #73, #115, #124 and #148 were real faults in the app, one of which could leave messages and keys on a device after erasing it. A second try would have hidden them all. Repeating only the failed part would hide nothing, but save nothing either: the three WebKit parts are the slowest and about equally long.
 
 ## Before and after
 
@@ -55,4 +55,4 @@ It isn't five minutes. Nearly all of the time is now between the pull request an
 - Both needed a second round for what the review had found.
 - #156 needed a third, about 3.5 minutes, because a browser test failed that had nothing to do with the change (#159).
 
-A request whose review finds nothing should be live after about eight minutes, but none has shown that yet.
+Since then the review starts earlier and has a time limit (#165), which would have saved a minute or a little more in each of the two. A request whose review finds nothing should be live after about eight minutes. No request has shown either yet.
