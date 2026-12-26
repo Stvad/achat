@@ -119,8 +119,7 @@ export const setUpRecovery = async (client, user) => {
 
 const WAVEFORM = Array.from({length: 60}, (_, i) => Math.round(150 + 850 * Math.abs(Math.sin(i / 4) * Math.cos(i / 11))))
 /** Eight seconds of a humming sound, the way Element sends a recording. */
-export const sendVoice = async (client, roomId) => {
-  const file = readFileSync(new URL('tone.ogg', import.meta.url))
+export const sendVoice = async (client, roomId, file = readFileSync(new URL('tone.ogg', import.meta.url))) => {
   const {content_uri: url} = await client.uploadContent(file, {type: 'audio/ogg', name: 'Voice message.ogg'})
   return client.sendEvent(roomId, 'm.room.message', {
     msgtype: 'm.audio', body: 'Voice message.ogg', url, info: {mimetype: 'audio/ogg', size: file.length, duration: 8000},

@@ -101,6 +101,10 @@ export interface ChatApi {
   changes: {
     canEdit(message: Message): boolean
     edit(message: Message, text: OutgoingText): Promise<void>
+    /** Whether `setCaption` may change what's written with this file. */
+    canCaption(message: Message): boolean
+    /** Changes the text sent with a file, or adds some. Null takes it away. */
+    setCaption(message: Message, text: OutgoingText | null): Promise<void>
     canDelete(message: Message): boolean
     /** For everyone, and for good. */
     delete(message: Message): Promise<void>

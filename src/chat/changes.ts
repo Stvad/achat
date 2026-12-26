@@ -8,6 +8,10 @@ export const createChanges = ({engine}: ChatCore): ChatApi['changes'] => {
     edit: async (message, {body}) => {
       await messages.edit({room_id: message.roomId, event_id: eventIdOf(message), body})
     },
+    canCaption: message => message.mine && !!message.attachment && message.kind !== 'm.sticker' && message.status === 'sent',
+    setCaption: async (message, text) => {
+      await messages.edit({room_id: message.roomId, event_id: eventIdOf(message), body: text?.body ?? '', media_caption: true})
+    },
     canDelete: message => message.mine && message.status === 'sent',
     delete: async message => {
       await messages.redact({room_id: message.roomId, event_id: eventIdOf(message)})
