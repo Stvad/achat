@@ -224,6 +224,21 @@ it('turns one off that is too slow, until the next start', async () => {
   expect(next.state()).toBe('on')
 })
 
+it('goes on with a new version when the old one, still in use somewhere, turns out too slow', async () => {
+  let clock = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => clock)
+  programs = {slow: linking(() => { clock += 201; return [] }), good: linking()}
+  const {extensions, state, links} = await running('slow')
+  const [old] = extensions.layers.read(textLinksFacet, ROOM)
+  extensions.follow(ROOM, [one('$2')])
+  await extensions.turnOn(ROOM, one('$2'), 'good')
+  await settle()
+  old.find('text')
+  old.find('text')
+  await settle()
+  expect([state(one('$2')), links()]).toEqual(['on', 1])
+})
+
 /** What a page leaves behind that never gets past this point. */
 const hangs = () => {
   const note = localStorage.getItem(NOTE)!

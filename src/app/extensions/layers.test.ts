@@ -103,6 +103,16 @@ it('guards what a change brings, but not what it leaves as it was', async () => 
   expect(run).not.toHaveBeenCalled()
 })
 
+it('notes an extension once when its code gets to its own through achat’s', () => {
+  const watched = vi.fn(act => act() as never)
+  const guard = createGuard({onlyIn: null, watched, onSlow: () => {}, onBroken: () => {}})
+  const inner = () => guard.ask(() => 'inner', String, () => 'none')
+  expect(guard.ask(inner, String, () => 'none')).toBe('inner')
+  expect(watched).toHaveBeenCalledOnce()
+  inner()
+  expect(watched).toHaveBeenCalledTimes(2)
+})
+
 it('takes a change that was made to what it got, instead of to a copy', () => {
   const layers = start()
   layers.set('one', theirs, {contributions: [], changes: [change('copy', original => Object.assign(original, {label: 'Copy it'}))]})

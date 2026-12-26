@@ -37,6 +37,8 @@ describe('a chat that has only one room', () => {
     await expect(chat.media(message(OTHER))).rejects.toThrow('another conversation')
     await expect(chat.reactions.toggle(message(OTHER), '👍')).rejects.toThrow('another conversation')
     await expect(chat.people.inRoom(OTHER)).rejects.toThrow('another conversation')
+    chat.people.watch(OTHER, () => {})()
+    expect(everything.people.watch).not.toHaveBeenCalled()
     expect(everything.sendText).not.toHaveBeenCalled()
   })
 

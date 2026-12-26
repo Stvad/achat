@@ -15,7 +15,7 @@ Our features are lists of contributions to extension points, which works well fo
 
 ## One mechanism
 
-- **A point says who may use it, where it's defined:** `room` (extensions of rooms, and personal ones), `person` (personal ones only), or `closed`, with the reason. There is no default, so whoever adds a point has to decide.
+- **A point says who may use it, where it's defined:** `room` (extensions of rooms, and personal ones), `person` (personal ones only), or `none`. There is no default, so whoever adds a point has to decide.
 - **The guards are the same for all.** Whatever an extension contributes gets wrapped once, whatever the point: a function that throws or takes too long, and a component that breaks, leave achat as if the extension weren't there. Nothing can interrupt a function that never comes back: achat hangs, and at the next start that extension is off.
 - **`change(point, id, how)`** gives an extension what's there and takes what it returns: with other words, with something around it, or `null` to switch it off. It works for every point, ours and other extensions' alike. This is Knowledge Medium's `actionTransformsFacet`, for everything instead of only for actions.
 - **`useFacet` knows which room it's in.** So a new place in the app follows a room's extensions without its author thinking of it.
@@ -38,7 +38,7 @@ Our features are lists of contributions to extension points, which works well fo
 
 Parts are a promise: changing one later breaks whoever replaced it. So few, and only on demand.
 
-**Closed**, and nothing can replace, wrap or switch it off: signing in and out, recovery and verification, trust warnings, the page about extensions and the way there, and merging. The shell draws a message's own warning. Those in quotes and lists are drawn by features, so what shows one is closed as well, until the shell does it. Single contributions can be closed too, such as the notice that another device wants to be verified.
+**Closed**, and nothing can replace, wrap or switch it off: signing in and out, recovery and verification, trust warnings, the page about extensions and the way there, and merging. The shell draws a message's own warning. Those in quotes and lists are drawn by features, so what shows one is `fixed`, until the shell does it. Single contributions can be `fixed`, such as the notice that another device wants to be verified.
 
 These limits keep honest code from doing harm by accident. They don't stop code that means harm (see "Sandbox").
 
@@ -85,7 +85,7 @@ What you build is made of contributions, and somebody can change each without yo
 4. What it does is a function outside of the component, and in the contribution where the point has a place for one, so that something else can do it too: a shortcut, a command, another button.
 5. It asks for data where data is enough. A component is for what only a component can do.
 
-The first is to be checked by types and a test, with step 1 below. The others are for review.
+The first is checked by types and by `src/app/extensionPoints.test.tsx`. The others are for review.
 
 If you need a point and can't add it yourself, open an issue with the label "extension point": what you want to build, and what has to be changeable there.
 

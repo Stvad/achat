@@ -7,7 +7,8 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Contributions} from '../Boundary'
 import {AppProvider, RoomProvider, useFacet} from '../context'
 import {composerSuggestersFacet, messageActionsFacet, messageExtrasFacet, messageRenderersFacet, pickRenderer} from '../extensionPoints'
-import type {Extension} from './offer'
+import {createGuard} from './guard'
+import {bring, type Extension} from './offer'
 import {createExtensions} from './running'
 
 const [ROOM, OTHER] = ['!a:x', '!b:x']
@@ -168,6 +169,13 @@ it('takes what an extension says for a yes as JavaScript does, but no promise', 
     actions.of({id: 'x/later', label: '', applies: (async () => false) as never, run: () => {}}),
   ])
   expect(extensions.layers.read(messageActionsFacet, ROOM).slice(1).map(({applies}) => applies!(message, chat))).toEqual([true, false])
+})
+
+it('opens to a person’s own what’s open to a room’s, and more, but not what’s closed', () => {
+  const guard = createGuard({onlyIn: null, watched: act => act(), onSlow: () => {}, onBroken: () => {}})
+  const bringing = (extension: Extension) => bring(extension, 'person', guard, () => {}).contributions.length
+  expect(bringing(({noticesFacet, roomStatusFacet}) => [noticesFacet, roomStatusFacet].map(point => point.of({id: 'x', Component: () => null})))).toBe(2)
+  expect(() => bringing(({unlockWaysFacet}) => unlockWaysFacet.of({id: 'x', label: '', href: '', applies: () => true}))).toThrow('No extension can use')
 })
 
 it('says on its page what has no effect', async () => {

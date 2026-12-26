@@ -73,7 +73,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `unlockWaysFacet` | A way to unlock a new device without the recovery key, offered wherever that key is asked for |
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
 
-**Adding a point.** Each says who may use it: extensions of rooms and personal ones (`room`), only personal ones (`person`), or none. It also says what each part of a contribution has to be (`src/app/extensions/shapes.ts`), with what stands in when an extension's function fails. A missing part is a type error, so a point in `extensionPoints.ts` is open to extensions, guarded, without more work. Read it with `useFacet`, which inside a room includes what the room's extensions contribute. `useRoomFacet` is for something about a room that isn't shown inside it. A contribution that is `fixed` can't be replaced, changed or switched off by an extension. [Decision 18](decisions/0018-everything-can-be-changed.md) has the reasons, and what to think of so that others can change a feature.
+**Adding a point.** Each says who may use it: extensions of rooms and personal ones (`room`), only personal ones (`person`), or none. It also says what each part of a contribution has to be (`src/app/extensions/shapes.ts`), with what stands in when an extension's function fails. Nothing else is needed for extensions to use it. Read it with `useFacet`, which inside a room includes what the room's extensions contribute. `useRoomFacet` is for something about a room that isn't shown inside it. An extension can't replace, change or switch off a contribution that is `fixed`. [Decision 18](decisions/0018-everything-can-be-changed.md) has the reasons.
 
 An action can put the text box in a mode (`ComposerMode`), such as editing: it can bring its own text, `composerModesFacet` says how it's sent, and the person's draft comes back afterwards.
 
@@ -91,11 +91,11 @@ It can't import anything, so it's called with what it needs (`src/app/extensions
 | | |
 |---|---|
 | The points by their names, such as `messageActionsFacet` | One that isn't for it says so when it's used |
-| `change(point, id, how)` | Changes what's there under this id, by achat or by another extension. `how` gets it and returns what should be there instead, or `null` for nothing |
+| `change(point, id, how)` | Changes what's there under this id, by achat or by another extension. `how` gets it and returns what should be there instead, or `null` for nothing. It's asked once, so it should depend on nothing else |
 | `React` | For components, with `createElement` instead of JSX |
 | `useChatData`, `panelHref` | As in our own features |
 
-Of two contributions with the same id, the later one takes the place of the earlier: first achat's, then the room's, then the person's own. So its own ids should begin with its name.
+Of two contributions with the same id, the later one takes the place of the earlier: first achat's, then the room's, then the person's own. Changes are made after everything of the same kind is added. So its own ids should begin with its name.
 
 When one doesn't work, messages show as if it weren't there:
 
@@ -103,7 +103,9 @@ When one doesn't work, messages show as if it weren't there:
 |---|---|
 | throws, or can't be loaded | Nothing of it shows, and the page says so if it couldn't be started |
 | contributes something achat can't use | It isn't started, and the page says which part is wrong |
-| can't draw something | It's off until achat starts again, and what it replaced is back |
+| can't draw something, or fails in an effect | It's off until achat starts again, and what it replaced is back |
+| fails in a function that it changed | achat's own answers instead, if it was a question, such as whether an action applies. If it was to do something, the person sees that it failed |
+| changes something that isn't there, or is `fixed` | That has no effect, and the page says so |
 | takes over 200 ms for an answer, such as the links in a line, twice | It's off until achat starts again |
 | never comes back | Only the next start helps, and it's off there. A note names it before each call and is taken away after (`src/app/extensions/watch.ts`) |
 | hangs in something it started itself, such as a timer | Adding `?safe` to achat's address starts without any |
