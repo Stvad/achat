@@ -9,13 +9,22 @@ import {join} from 'node:path'
 const VERSION = '1.167.1'
 const VENV = `.local/synapse-${VERSION}`
 
-export const freePort = () =>
+/** Below those that systems give to outgoing connections, which could take one before a slow server
+ *  has started. Each process has ten of its own, because others look for some at the same time. */
+let nextPort = 20_000 + (process.pid % 1200) * 10
+
+const isFree = port =>
   new Promise(resolve => {
-    const server = createServer().listen(0, '127.0.0.1', () => {
-      const {port} = server.address()
-      server.close(() => resolve(port))
-    })
+    const server = createServer().once('error', () => resolve(false)).listen(port, '127.0.0.1', () => server.close(() => resolve(true)))
   })
+
+/** Never the same one twice. */
+export const freePort = async () => {
+  for (;;) {
+    const port = nextPort++
+    if (await isFree(port)) return port
+  }
+}
 
 // Tests that run side by side may both get here first, so each installs into a folder of its own,
 // which gets its name once it's complete.
