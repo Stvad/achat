@@ -73,7 +73,7 @@ const Starting = () => {
 }
 
 type Phase =
-  | {kind: 'elsewhere' | 'starting' | 'taken-over'}
+  | {kind: 'elsewhere' | 'starting' | 'erasing' | 'taken-over'}
   | {kind: 'signed-out'; engine: Engine; error?: string}
   | {kind: 'running'; engine: Engine; session: SessionInfo}
   | {kind: 'rejected'; engine: Engine; userId: string}
@@ -141,6 +141,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   }, [wanted, round])
 
   const startOver = async (erased: Promise<void>) => {
+    setPhase({kind: 'erasing'})
     forgetNotifications().catch(e => console.warn('Notifications not cleared', e))
     try {
       await erased
@@ -155,6 +156,8 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   switch (phase.kind) {
     case 'starting':
       return <Starting />
+    case 'erasing':
+      return <main className="gate"><p className="quiet">Erasing this device’s messages and keys…</p></main>
     case 'elsewhere':
       return <main className="gate"><p>achat is open in another tab.</p><button className="primary" onClick={() => { setPhase({kind: 'starting'}); setWanted(true) }}>Use it here</button></main>
     case 'taken-over':

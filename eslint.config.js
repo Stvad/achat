@@ -35,7 +35,7 @@ export default tseslint.config(
     files: ['src/features/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: only(
-      '^(?!react$|\\./|@/chat/api$|@/app/(context|extensionPoints|route|Picture|ActionSheet)$|@/facets/)',
+      '^(?!react$|\\./|\\.\\./(?!\\.|engine|chat|app|facets)|@/chat/api$|@/app/(context|extensionPoints|route|Picture|ActionSheet)$|@/facets/)',
       'Features may import only react, each other, @/chat/api, @/app/context, @/app/extensionPoints, @/app/route, @/app/Picture, @/app/ActionSheet and @/facets.',
     ),
   },

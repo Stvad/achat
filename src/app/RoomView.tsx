@@ -5,6 +5,7 @@ import {useChat, useChatData, useComposers, useDraft, useFacet} from './context'
 import {formatDay, formatTime} from './dates'
 import {
   composerActionsFacet, messageActionsFacet, messageExtrasFacet, messageRenderersFacet, panelsFacet, pickActions, pickRenderer, roomActionsFacet,
+  roomBannersFacet,
   type MessageExtra,
 } from './extensionPoints'
 import {Invitation} from './Invitation'
@@ -209,7 +210,7 @@ const PanelView = ({roomId, panel, argument, onBack}: {roomId: string; panel: st
         <h2>{found?.title ?? 'Nothing here'}</h2>
       </header>
       <Boundary key={`${panel}/${argument}`} fallback={<p className="error pad">This didn’t work. Go back and try again.</p>}>
-        {found && <found.Component roomId={roomId} argument={argument} />}
+        {found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}
       </Boundary>
     </section>
   )
@@ -217,6 +218,7 @@ const PanelView = ({roomId, panel, argument, onBack}: {roomId: string; panel: st
 
 export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: string | null; argument: string | null}) => {
   const roomActions = useFacet(roomActionsFacet)
+  const banners = useFacet(roomBannersFacet)
   const about = useFacet(panelsFacet).findLast(({aboutRoom}) => aboutRoom)
   const room = useChatData(c => c.room(roomId), [roomId])
   /** Whether the entry before this one in the history is the room itself. */
@@ -234,6 +236,7 @@ export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: stri
         <span className="quiet">{room.encrypted === null ? '' : room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
         <Contributions items={roomActions} props={{roomId}} />
       </header>
+      <div className="room-banners"><Contributions items={banners} props={{roomId}} /></div>
       {room.invited ? <Invitation room={room} /> : <><Timeline roomId={roomId} covered={!!panel} /><Composer roomId={roomId} /></>}
       {panel && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={closePanel} />}
     </>

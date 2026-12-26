@@ -19,6 +19,13 @@ export class EngineError extends Error {
   }
 }
 
+export interface AttachmentThumbnail {
+  /** Must be a JPEG: the engine declares it as one. */
+  file: Blob
+  width: number
+  height: number
+}
+
 export interface Engine {
   /** Every call the engine offers, typed. */
   rpc: Rpc
@@ -26,7 +33,7 @@ export interface Engine {
   media(source: string, within?: number): Promise<Uint8Array<ArrayBuffer>>
   /** Puts a file on the server, unencrypted, and gives its address. For pictures of rooms and people. */
   upload(file: Blob): Promise<string>
-  sendAttachment(details: AttachmentDetails, file: Blob): Promise<void>
+  sendAttachment(details: AttachmentDetails, file: Blob, thumbnail: AttachmentThumbnail | null): Promise<void>
   onEvent(listener: (event: CoreEvent) => void): () => void
   /** Calls back once if the engine crashes. It can't be used after that. */
   onCrash(listener: (message: string) => void): () => void
@@ -37,11 +44,16 @@ export interface Engine {
 const STOP_MS = 5000
 
 /** The engine reads the sizes of the file and its thumbnail (8 bytes each) and the thumbnail's
- *  width and height (4 bytes each) before the files themselves. We send no thumbnail. */
-const frameAttachment = async (file: Blob): Promise<Uint8Array<ArrayBuffer>> => {
+ *  width and height (4 bytes each) before the files themselves. */
+export const frameAttachment = async (file: Blob, thumbnail: AttachmentThumbnail | null): Promise<Uint8Array<ArrayBuffer>> => {
   const header = new DataView(new ArrayBuffer(24))
   header.setBigUint64(0, BigInt(file.size), true)
-  return new Uint8Array(await new Blob([header, file]).arrayBuffer())
+  if (thumbnail) {
+    header.setBigUint64(8, BigInt(thumbnail.file.size), true)
+    header.setUint32(16, thumbnail.width, true)
+    header.setUint32(20, thumbnail.height, true)
+  }
+  return new Uint8Array(await new Blob([header, file, ...(thumbnail ? [thumbnail.file] : [])]).arrayBuffer())
 }
 
 export const startEngine = (): Engine => {
@@ -97,8 +109,8 @@ export const startEngine = (): Engine => {
       const bytes = new Uint8Array(await file.arrayBuffer())
       return ask('upload', {kind: 'upload', mime: file.type, bytes}, [bytes.buffer])
     },
-    sendAttachment: async (details, file) => {
-      const bytes = await frameAttachment(file)
+    sendAttachment: async (details, file, thumbnail) => {
+      const bytes = await frameAttachment(file, thumbnail)
       await ask('attachment', {kind: 'attachment', details, bytes}, [bytes.buffer])
     },
     onEvent: listener => listen(eventListeners, listener),

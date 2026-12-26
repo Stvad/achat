@@ -3,11 +3,11 @@ import type {
   MessageShieldView, RoomListItemView, TimelineItemView,
 } from '@/engine/generated/protocol'
 import type {ChatApi, Message, RoomSummary} from './api'
+import {createAttachments, fetchFile, toAttachment} from './attachments'
 import {createChanges} from './changes'
 import type {ChatCore} from './core'
 import {applyDiffs} from './diffs'
 import {follow, type Followed} from './follow'
-import {safeMimeType} from './mimeType'
 import {createJoining} from './joining'
 import {nameOf} from './names'
 import {createNotifications} from './notifications'
@@ -80,6 +80,7 @@ export const toMessage = (item: TimelineItemView, roomId: string, me: string): M
     status: statusOf(item),
     notSentBecause: reasonNotSent(item),
     trustIssue: toTrustIssue(item.shield),
+    attachment: toAttachment(item.content, item.send_state),
     content: item.content,
   }
 }
@@ -207,18 +208,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     sendText: async (roomId, {body}) => {
       await rpc.messages.send({room_id: roomId, body})
     },
-    sendFile: async (roomId, file) => {
-      const details = {room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream'}
-      await engine.sendAttachment(details, file)
-    },
     markRead: async roomId => {
       await rpc.timeline.markRead({room_id: roomId})
     },
-    media: async message => {
-      const {source, mime} = message.content as {source?: unknown; mime?: string | null}
-      if (typeof source !== 'string') throw new Error('This message has no file.')
-      return new Blob([await engine.media(source)], {type: safeMimeType(mime)})
-    },
+    media: message => fetchFile(engine, message),
+    attachments: createAttachments(core),
     outbox: createOutbox(core),
     changes: createChanges(core),
     marks: createMarks(core),

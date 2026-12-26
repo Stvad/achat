@@ -1,3 +1,7 @@
+import type {Attachment, Attachments} from './attachments'
+
+export type {Attachment, OutgoingAttachment} from './attachments'
+
 /**
  * The chat domain: what every part of achat above the Matrix layer talks to.
  *
@@ -71,6 +75,8 @@ export interface Message {
   /** Why the shown content may not be what the sender wrote. The shell displays this, not
    *  renderers, so a custom one can't hide it. A `sign` is a small mark that explains itself. */
   trustIssue: {text: string; level: 'warning' | 'note' | 'sign'} | null
+  /** For a photo, video, sound, file or sticker. */
+  attachment: Attachment | null
   /** What the engine knows about it beyond this; its shape depends on `kind`. Written by the sender: don't trust it. */
   content: Readonly<Record<string, unknown>>
 }
@@ -157,9 +163,10 @@ export interface ChatApi {
   /** Loads one page, which may contain nothing visible. */
   loadOlder(roomId: string): Promise<void>
   sendText(roomId: string, text: OutgoingText): Promise<void>
-  sendFile(roomId: string, file: File): Promise<void>
   markRead(roomId: string): Promise<void>
   media(message: Message): Promise<Blob>
+  /** src/chat/attachments.ts */
+  attachments: Attachments
   /** Your messages that haven't been sent (src/chat/outbox.ts). */
   outbox: {
     canRetry(message: Message): boolean

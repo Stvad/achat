@@ -47,7 +47,7 @@ Afterwards, delete the test: `worker/deliveryTest.ts`, its tables and routes, `s
 The engine already does nearly all of this, so it's mostly interface. Done on `rust-engine`: editing and deleting, who is in a room, and messages that keep trying when the server is busy or the phone is offline.
 
 - **Talking:** replies, sending reactions, mentions, formatted text, trying again or dropping a failed message, read receipts and typing, and later threads.
-- **Voice and media:** recording, a better player with speed control, captions, thumbnails, pasting and dropping files, a full-screen viewer.
+- **Voice and media:** done, but not tried on real phones ([decision 6](decisions/0006-voice-and-media.md) says what to check). Left out: several photos as one message, and playing a video before all of it has arrived.
 - **Rooms and people:** done on `rust-engine`, except changing roles, banning, managing spaces, and choosing a picture for yourself.
 - **Trust:** verifying a person or a device by comparing emoji, seeing your devices, setting up recovery.
 - **Voice transcription:** designed in decision 5.
@@ -58,7 +58,7 @@ Before inviting friends: offer the source code in the app, which the engine's li
 
 Own homeserver: staying on matrix.org for now (decided 2026-12-26). Decide again before inviting friends, because accounts can't move between servers and a server's name can never change.
 
-The engine uses sliding sync, so the newest rooms show before the rest have loaded. Not yet measured with a large account on matrix.org. Images download at full size, only when near the screen; thumbnails are the next step if rooms full of photos feel heavy.
+The engine uses sliding sync, so the newest rooms show before the rest have loaded. Not yet measured with a large account on matrix.org. Pictures load when near the screen, as thumbnails where the sender gave one.
 
 ## 3. Changing it from inside
 

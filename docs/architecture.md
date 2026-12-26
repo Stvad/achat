@@ -51,6 +51,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `messageActionsFacet` | An entry in the menu a message opens on a long press or right-click |
 | `composerActionsFacet` | A control beside the text box |
 | `roomActionsFacet` | A control in the room's header |
+| `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing |
 | `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`) |
 | `screensFacet` | The same over the room list, such as starting a chat |
 | `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space |

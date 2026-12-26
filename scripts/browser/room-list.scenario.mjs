@@ -1,9 +1,9 @@
 // The room list: pictures, kinds of unread, filters, and the menu on a room.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {encryption, hold, plainText, until} from './fixture.mjs'
+import {encryption, pressLong, plainText, until} from './fixture.mjs'
 
-const menuOf = (page, name) => hold(page, page.getByRole('link', {name}))
+const menuOf = (page, name) => pressLong(page, page.getByRole('link', {name}))
 
 export const run = async ({page, context, browserName, app, alice, bob, signIn, unlock, step, shot}) => {
   const room = async (name, options = {}) => {
