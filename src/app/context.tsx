@@ -4,6 +4,7 @@ import {placeOf} from '@/chat/timeline'
 import type {Facet, FacetRuntime} from '@/facets/facet.js'
 import {hasRoomBeside} from './beside'
 import {createComposers, type Composers, type Draft} from './composers'
+import type {Extensions} from './extensions/running'
 import {createJumps, type Jumps} from './jumps'
 import {goInstead, threadHref} from './route'
 import {stayOpen} from './stayOpen'
@@ -13,6 +14,7 @@ interface App {
   /** The same as `chat`, except in a thread, where that has only the thread. */
   wholeChat: ChatApi
   runtime: FacetRuntime
+  extensions: Extensions | null
   composers: Composers
   jumps: Jumps
 }
@@ -28,8 +30,8 @@ const viewOf = (chat: ChatApi, makeComposers = () => createComposers(chat.drafts
 const viewIn = (whole: ChatApi, roomId: string, threadId: string | null) =>
   threadId === null ? viewOf(whole) : viewOf(whole.threads.in(roomId, threadId), () => viewOf(whole).composers.in(threadId))
 
-export const AppProvider = ({chat, runtime, children}: {chat: ChatApi; runtime: FacetRuntime; children: ReactNode}) => {
-  const value = useMemo(() => ({...viewOf(chat), wholeChat: chat, runtime}), [chat, runtime])
+export const AppProvider = ({chat, runtime, extensions = null, children}: {chat: ChatApi; runtime: FacetRuntime; extensions?: Extensions | null; children: ReactNode}) => {
+  const value = useMemo(() => ({...viewOf(chat), wholeChat: chat, runtime, extensions}), [chat, runtime, extensions])
   return <Context value={value}>{children}</Context>
 }
 
@@ -41,8 +43,8 @@ const useApp = () => {
 
 /** Inside, the room is only this thread: `useChat` gives `ChatApi.threads.in`, and the text box and jumps are its own. */
 export const ThreadProvider = ({roomId, threadId, children}: {roomId: string; threadId: string; children: ReactNode}) => {
-  const {wholeChat, runtime} = useApp()
-  const value = useMemo(() => ({...viewIn(wholeChat, roomId, threadId), wholeChat, runtime}), [wholeChat, runtime, roomId, threadId])
+  const app = useApp()
+  const value = useMemo(() => ({...app, ...viewIn(app.wholeChat, roomId, threadId)}), [app, roomId, threadId])
   return <Context value={value}>{children}</Context>
 }
 
@@ -110,6 +112,22 @@ export const useAnswering = (roomId: string): {replyTo: Message | undefined; ans
   }
 }
 export const useFacet = <Input, Output>(facet: Facet<Input, Output>): Output => useApp().runtime.read(facet)
+
+const nothing = () => () => {}
+/** With what the room's own extensions contribute. For what a room may change. */
+export const useRoomFacet = <Input, Output>(facet: Facet<Input, Output>, roomId: string): Output => {
+  const {runtime, extensions} = useApp()
+  const version = useSyncExternalStore(extensions?.subscribe ?? nothing, () => extensions?.version())
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => runtime.read(facet, roomId), [runtime, facet, roomId, version])
+}
+/** Which extensions of rooms are on, and turning them on and off. Draws again when that changes. */
+export const useExtensions = (): Extensions => {
+  const {extensions} = useApp()
+  if (!extensions) throw new Error('Extensions can’t run here')
+  useSyncExternalStore(extensions.subscribe, extensions.version)
+  return extensions
+}
 
 /** Reads from the chat and re-reads after every change. `select` must depend only on `deps`. */
 export const useChatData = <T,>(select: (chat: ChatApi) => T, deps: readonly unknown[]): T => {

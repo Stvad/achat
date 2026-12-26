@@ -54,12 +54,25 @@ const keepShared = async request => {
   return Response.redirect(`${self.location.origin}/#/screen/share`, 303)
 }
 
+// Extensions of rooms that the person turned on (src/app/extensions/approvals.ts). The address ends with
+// the hash of the code. Nothing else may be answered here: not the network, not the app's page.
+const EXTENSIONS = 'achat-extensions-v1'
+
+const extension = async pathname => {
+  const code = await (await (await caches.open(EXTENSIONS)).match(pathname))?.arrayBuffer()
+  const hash = code && [...new Uint8Array(await crypto.subtle.digest('SHA-256', code))].map(byte => byte.toString(16).padStart(2, '0')).join('')
+  return hash && pathname.endsWith(`/${hash}.js`)
+    ? new Response(code, {headers: {'Content-Type': 'text/javascript'}})
+    : new Response(null, {status: 404})
+}
+
 self.addEventListener('fetch', event => {
   const {request} = event
   const url = new URL(request.url)
   if (request.method === 'POST' && url.origin === self.location.origin && url.pathname === '/share') return event.respondWith(keepShared(request))
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/push/')) return
-  if (request.mode === 'navigate') event.respondWith(page(request))
+  if (url.pathname.startsWith('/extension/')) event.respondWith(extension(url.pathname))
+  else if (request.mode === 'navigate') event.respondWith(page(request))
   else if (url.pathname.startsWith('/assets/')) event.respondWith(asset(request))
 })
 

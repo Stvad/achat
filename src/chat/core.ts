@@ -13,6 +13,9 @@ export interface ChatCore {
   rooms(): readonly RoomListItemView[]
   /** Call after changing anything the interface reads, with the room if its messages are part of that. Resolves once the interface knows. */
   changed(messagesIn?: string): Promise<void>
+  /** Tells of a room where more happened than one sync brings: its open conversation starts over, and state
+   *  that changed meanwhile was left out. */
+  onGap(act: (roomId: string) => void): void
   /** Runs when the chat ends. */
   onDispose(act: () => void): void
 }

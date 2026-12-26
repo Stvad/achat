@@ -66,12 +66,18 @@ Sources, read 2026-12-26: [scheduled tasks](https://code.claude.com/docs/en/rout
 
 ## Personal and room changes
 
-- They are extensions: small modules contributing to the same extension points as our own features, compiled on the device, as Knowledge Medium does it.
-- Each has a name, an author, a plain description, and the hash of its code. A new version has to be accepted again.
-- Yours are stored encrypted in your account data. A room's go into the room as an encrypted message. Room state would be the natural place, but it's never encrypted, so it holds only a pointer.
-- If they conflict, yours beats the room's, and the room's beats the app's. None can hide a trust warning.
-- An extension running in the page can read what the page can, keys included. That's fine for one you asked for. Room changes start with looks and options, which need no code; code from others waits for a sandbox that sees only that room.
-- `?safe` starts the app without any of them, and so does the start after one that crashed.
+They are extensions: small modules contributing to the same extension points as our own features. One for a room is built, and makes #123 a link. [How it works](../architecture.md#extensions-that-a-room-carries) is in the architecture. Personal ones aren't built.
+
+What was decided for a room's:
+
+- **Each person turns it on for themselves, on each device, after seeing the code.** A list for all of an account's devices would be more to build, and need the recovery key.
+- **While a new version waits for that, the old one doesn't run.** It may have been replaced for a reason. Knowledge Medium does the opposite.
+- **It goes into the room as a message**, encrypted where the room is. Room state would be the natural place, but it's never encrypted, so it holds only a pointer.
+- **Plain JavaScript, not compiled.** Compiling on the device, as Knowledge Medium does it, can come when one needs JSX.
+- **Our service worker serves the approved copy.** A blob address, Knowledge Medium's way, would have needed a looser Content-Security-Policy.
+- **It runs in the page and can read what the page can, keys included.** For now that's accepted for code by the owner or their own sessions, which each person turns on knowingly. Code from others waits for a sandbox that sees only that room.
+
+Still open for personal ones: they'd be stored encrypted in your account data. Yours beats the room's, and the room's beats the app's. None can hide a trust warning, and `?safe` starts without any.
 
 ## Order
 
@@ -79,7 +85,7 @@ Sources, read 2026-12-26: [scheduled tasks](https://code.claude.com/docs/en/rout
 2. Managed Agents, then friends.
 3. `@Claude` in any chat, and your own chat with Claude: answers first, then personal extensions.
 4. Moving a change up to a chat or to everyone, and "Change this" in the app.
-5. Changes for one chat: looks and options first, then code in a sandbox.
+5. Changes for one chat. The first is an extension by the owner's own sessions. Then looks and options, and code by others in a sandbox.
 
 ## Taken from Just Write's first week
 

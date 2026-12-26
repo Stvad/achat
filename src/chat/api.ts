@@ -212,6 +212,27 @@ export interface Invitation {
   reason: string
 }
 
+/** A small program that a room carries for everyone in it. */
+export interface RoomExtension {
+  /** Stays the same when there's a new version. */
+  id: string
+  /** The message with its code. Another one with every version. */
+  eventId: string
+  /** The user id of whoever made that message the room's extension. */
+  addedBy: string
+}
+
+export interface ExtensionCode {
+  source: string
+  /** The name of whoever sent the code. In a room that isn't encrypted, the server could have made it up, and the code too. */
+  writtenBy: string
+  /** Set only if somebody else made it the room's extension. */
+  addedBy: string | null
+  /** Whether both may still add extensions to the room. */
+  mayStillChange: boolean
+  trustIssue: TrustIssue | null
+}
+
 export interface FoundMessage {
   /** The server's id for it. */
   id: string
@@ -457,6 +478,18 @@ export interface ChatApi {
     setTopic(roomId: string, topic: string): Promise<void>
     /** Null removes it. */
     setPicture(roomId: string, picture: File | null): Promise<void>
+  }
+  /** What a room carries (src/chat/roomExtensions.ts). To the chat it's only text: src/app/extensions decides what runs. */
+  roomExtensions: {
+    /** The same list until something changes. Empty until `open` was called for the room. */
+    list(roomId: string): readonly RoomExtension[]
+    /** Call when the room comes on the screen. From then on the list follows changes. */
+    open(roomId: string): void
+    /** Fetches the code. The server can answer differently each time, so what a person approved has to be kept. */
+    load(roomId: string, extension: RoomExtension): Promise<ExtensionCode>
+    /** Sends the code as a message, and resolves once `list` has it. With the `id` of one that's there, it's the new version of that. */
+    put(roomId: string, code: {name: string; source: string}, id?: string): Promise<void>
+    remove(roomId: string, id: string): Promise<void>
   }
   /** Looks through messages on this device, encrypted ones too (src/chat/search.ts). */
   search: {
