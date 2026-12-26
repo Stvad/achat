@@ -16,7 +16,7 @@
 
 ### Notifications
 
-The app asks once, after signing in; later it's a switch below the room list. A notification names the room and says "New message". How it works and who learns what is in [architecture.md](architecture.md#notifications).
+The app asks once, after signing in; later it's in Settings. A notification names the room and says "New message". How it works and who learns what is in [architecture.md](architecture.md#notifications).
 
 Tested against a real Synapse, a fake push service, and Chromium. Not tested: matrix.org calling the gateway, the real push services, and real phones, including whether an iPhone hides a notification that the app takes down at once because it's already open.
 
@@ -24,7 +24,7 @@ It doesn't show the message or its sender. The homeserver can't read them either
 
 #### The delivery test
 
-iPhone web apps are reported to lose their subscriptions silently, so measure before relying on push. It shares one subscription with message notifications, and either can be turned off without the other. Anyone who turns on "Notification test", below the room list, gets four notifications a day for two weeks. The server records when each arrives and every time a subscription is lost. It involves no Matrix account or message.
+iPhone web apps are reported to lose their subscriptions silently, so measure before relying on push. It shares one subscription with message notifications, and either can be turned off without the other. Anyone who turns on "Notification test", in Settings, gets four notifications a day for two weeks. The server records when each arrives and every time a subscription is lost. It involves no Matrix account or message.
 
 Set up on 2026-12-26: the D1 database `achat`, its migrations, and the Worker secret `VAPID_PRIVATE_KEY` (made with `pnpm vapid`). Replacing that key ends every subscription.
 

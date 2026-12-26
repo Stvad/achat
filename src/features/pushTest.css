@@ -1,4 +1,4 @@
-.push-test { padding: .6rem 1rem; border-top: 1px solid var(--line); font-size: .9rem; }
+.push-test { width: 100%; }
 .push-test summary { cursor: pointer; }
 .push-test > :not(summary) { margin-top: .6rem; }
 .push-test form { display: grid; gap: .6rem; }

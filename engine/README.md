@@ -51,6 +51,6 @@ Sable is copyright its contributors and licensed under the GNU Affero General Pu
 
 achat contains Sable's code, so the app as a whole is under the same terms:
 
-- Everyone we give it to, which includes everyone who opens the web app, may have the source of the version they got: this repo at that commit, with `engine/`. Because we changed the engine, the app itself has to offer that somewhere visible (section 13): `src/app/SourceLink.tsx`.
+- Everyone we give it to, which includes everyone who opens the web app, may have the source of the version they got: this repo at that commit, with `engine/`. Because we changed the engine, the app itself has to offer that (section 13): under About in Settings (`src/app/Settings.tsx`).
 - They may share it and change it. Nothing is owed to people who never got the app. The repository is public by choice.
 - Upstream's part is at the commit in `upstream.json`. If their server goes away, we still owe it: `.local/engine/source` has a copy.
