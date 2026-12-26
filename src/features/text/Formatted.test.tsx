@@ -33,7 +33,7 @@ it('says where a link really goes when its words claim something else', () => {
   expect(shown('<a href="https://evil.example/">bank.example</a>')).toMatch(/bank\.example<\/a> \(evil\.example\)$/)
   expect(shown('<a href="https://bank.example/login">https://bank.example</a>')).toMatch(/<\/a>$/)
   expect(shown('<a href="https://bank.example/a.html">see bank.example/a.html</a>')).toMatch(/<\/a>$/)
-  for (const words of ['Log in at bank.example', 'bank.\u200Bexample', '\u202Eelpmaxe.knab', '<style>x</style>bank.example', '<img alt="bank.example">', 'bank.<b>example</b>'])
+  for (const words of ['Log in at bank.example', 'bank.\u200Bexample', '\u202Eelpmaxe.knab', '<style>x</style>bank.example', '<img alt="bank.example">', 'bank.<b>example</b>', 'bank\u200D.example', 'bank\u034F.example', 'bank\u2024example', 'evil.example@bank.example', 'evil.example or bank.example'])
     expect(shown(`<a href="https://evil.example/">${words}</a>`), words).toContain('(evil.example)')
 })
 

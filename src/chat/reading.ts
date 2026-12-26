@@ -5,14 +5,14 @@ import type {createHistory} from './history'
 import type {Timeline} from './timeline'
 
 const SHARING_KEY = 'achat.sharing'
-const DEFAULT_SHARING: Sharing = {reading: true, typing: true}
+const DEFAULT_SHARING: Sharing = {reading: false, typing: false}
 
 const readSharing = (): Sharing => {
   try {
     const saved = JSON.parse(localStorage.getItem(SHARING_KEY) ?? '{}') as Partial<Sharing>
     return {reading: saved.reading ?? DEFAULT_SHARING.reading, typing: saved.typing ?? DEFAULT_SHARING.typing}
   } catch {
-    return {reading: false, typing: false} // Unreadable. Better to tell too little.
+    return DEFAULT_SHARING
   }
 }
 

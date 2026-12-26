@@ -1,4 +1,4 @@
-import type {Mention, OutgoingText} from '@/chat/api'
+import type {Mention, Message, OutgoingText} from '@/chat/api'
 
 /** What the text box is for right now, when that isn't a new message: a reply, an edit. */
 export interface ComposerMode {
@@ -6,6 +6,8 @@ export interface ComposerMode {
   label: string
   /** Under the label, cut to one line: the words it's about. */
   quote?: string
+  /** What's being answered, for controls beside the text box that send something themselves. */
+  replyTo?: Message
   /** Text to start from. The person's own draft comes back afterwards. */
   text?: string
   /** Whom that text mentions. */

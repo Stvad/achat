@@ -100,7 +100,7 @@ The session token, the encryption keys, decrypted messages and recently opened f
 
 It does more than matrix-js-sdk did. What a person or server might notice:
 
-- The server learns what you've read, and so do the people in the room, unless you turn that off under "What others see". Typing notices have a switch there too. Both choices are kept on the device.
+- The server learns what you've read. The people in the room don't, unless you turn that on under "What others see". Typing notices have a switch there too. Both choices are kept on the device.
 - Reactions, and which message one answers, are not encrypted. The server can read them, and could change what a reply points at. So a quote shows its original's own warning, and nothing until that's known.
 - Every sync says you're online, for as long as the app runs.
 - Unlocking with the recovery key adds an encrypted `dev.zirco.msc4483.account_data.key` to the account, which protects Sable's own settings.

@@ -59,9 +59,11 @@ it('leaves out what the original answered itself, and copes with deleted or odd 
 })
 
 it('says whose words they are when two people have one name', async () => {
-  const {quote, load} = setUp({others: [{user_id: '@fake:x', display_name: 'Bea'}]})
-  await load()
-  expect(quote()?.senderName).toBe('Bea (@b:x)')
+  for (const display_name of ['Bea', ' bea\u200B']) {
+    const {quote, load} = setUp({others: [{user_id: '@fake:x', display_name}]})
+    await load()
+    expect(quote()?.senderName).toBe('Bea (@b:x)')
+  }
 })
 
 it('quotes what a thread is about, on what’s said in it and not on the message itself', () => {

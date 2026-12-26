@@ -1,8 +1,13 @@
 import {useEffect} from 'react'
 import {useChat, useJump} from '@/app/context'
 import {messageActionsFacet, messageExtrasFacet} from '@/app/extensionPoints'
-import type {Message} from '@/chat/api'
+import type {Message, TrustIssue} from '@/chat/api'
 import './replies.css'
+
+/** The sign can't explain itself here, inside a button. Tapping leads to the original, where it does. */
+const QuoteWarning = ({issue: {level, text}}: {issue: TrustIssue}) => (level === 'sign'
+  ? <svg className="quote-sign" viewBox="0 0 16 16" role="img" aria-label={text}><title>{text}</title><path d="M8 1.5 13.5 3.5v4c0 3.4-2.3 6-5.5 7-3.2-1-5.5-3.6-5.5-7v-4z" /></svg>
+  : <span className={`trust ${level}`}>{text}</span>)
 
 const QuotedMessage = ({message}: {message: Message}) => {
   const chat = useChat()
@@ -22,8 +27,7 @@ const QuotedMessage = ({message}: {message: Message}) => {
       {thread}
       <b>{quote.senderName ?? '…'}</b>
       <span>{quote.text || '…'}</span>
-      {/* The small sign is true of all history on a new device, and the original has it. */}
-      {quote.trustIssue && quote.trustIssue.level !== 'sign' && <span className={`trust ${quote.trustIssue.level}`}>{quote.trustIssue.text}</span>}
+      {quote.trustIssue && <QuoteWarning issue={quote.trustIssue} />}
     </button>
   )
 }
@@ -34,7 +38,7 @@ export const repliesFeature = [
     id: 'reply', label: 'Reply', onSwipe: true, applies: (message, chat) => chat.replies.canReply(message),
     run: (message, {chat, compose}) => compose({
       label: message.mine ? 'Replying to yourself' : `Replying to ${message.senderName}`, quote: message.caption ?? message.body,
-      send: text => chat.sendText(message.roomId, text, {replyTo: message}),
+      replyTo: message, send: text => chat.sendText(message.roomId, {...text, replyTo: message}),
     }),
   }),
 ]

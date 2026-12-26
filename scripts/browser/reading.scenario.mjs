@@ -15,6 +15,9 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await page.goto(app)
   await signIn()
   await unlock()
+  await page.getByText('What others see').click()
+  await page.getByLabel(/How far you’ve read/).check()
+  await page.getByLabel(/That you’re typing/).check()
 
   const text = body => page.locator('.message .text', {hasText: body})
   const line = page.locator('.unread-line')
@@ -73,7 +76,6 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   step('both sides see what was read and who is typing')
 
   await back()
-  await page.getByText('What others see').click()
   await page.getByLabel(/How far you’ve read/).uncheck()
   await page.getByLabel(/That you’re typing/).uncheck()
   await shot('sharing')
@@ -82,8 +84,11 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await box.fill('a secret thought')
   const {event_id: lastId} = await bob.sendTextMessage(roomId, 'still there?')
   await text('still there?').waitFor()
+  let asked = 0
   const readPrivately = async () => {
-    const sync = await (await fetch(`${homeserver}/_matrix/client/v3/sync`, {headers: {Authorization: `Bearer ${alice.getAccessToken()}`}})).json()
+    // Synapse gives the same answer to the same first sync for two minutes, so each one asks for something else.
+    const filter = encodeURIComponent(JSON.stringify({room: {timeline: {limit: ++asked}}}))
+    const sync = await (await fetch(`${homeserver}/_matrix/client/v3/sync?filter=${filter}`, {headers: {Authorization: `Bearer ${alice.getAccessToken()}`}})).json()
     const receipts = sync.rooms.join[roomId].ephemeral.events.find(({type}) => type === 'm.receipt')?.content ?? {}
     return !!receipts[lastId]?.['m.read.private']?.[alice.getUserId()]
   }

@@ -11,6 +11,9 @@ const GONE: Original = {...UNKNOWN, state: 'gone'}
 /** Older clients put the words a reply answers in front of it, as lines starting with `>`. */
 const withoutFallback = (body: string) => body.replace(/^(> .*\n)+\n?/, '')
 
+/** Names that look the same come out the same, except for look-alike letters of different alphabets. */
+const looksLike = (name: string) => name.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/\s+/g, ' ').trim().toLowerCase()
+
 /** What an event says when it's looked up by itself. The sender wrote it, so nothing about its shape is certain. */
 export const readSource = (source: string): {sender: string; text: string} | null => {
   const {sender, content} = JSON.parse(source) as {sender?: unknown; content?: {body?: unknown; 'm.relates_to'?: {'m.in_reply_to'?: unknown}} | null}
@@ -44,7 +47,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, read}: {
     const people = await members.list({room_id: roomId, memberships: ['join']}).catch(() => [])
     const name = people.find(({user_id}) => user_id === id)?.display_name
     if (!name) return id
-    return people.filter(({display_name}) => display_name === name).length > 1 ? `${name} (${id})` : name
+    return people.filter(({display_name}) => display_name && looksLike(display_name) === looksLike(name)).length > 1 || name.includes('@') ? `${name} (${id})` : name
   }
 
   const lookUp = async (roomId: string, eventId: string): Promise<Original> => {

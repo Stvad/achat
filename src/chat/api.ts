@@ -61,6 +61,8 @@ export interface OutgoingText {
   body: string
   /** Those whose words are no longer in `body` are left out. */
   mentions?: readonly Mention[]
+  /** The message it answers. */
+  replyTo?: Message
 }
 
 export interface Message {
@@ -115,7 +117,7 @@ export interface ChatApi {
   room(roomId: string): RoomSummary | null
   messages(roomId: string): readonly Message[]
   /** Sends basic Markdown as formatted text too. */
-  sendText(roomId: string, text: OutgoingText, how?: {replyTo?: Message}): Promise<void>
+  sendText(roomId: string, text: OutgoingText): Promise<void>
   sendFile(roomId: string, file: File): Promise<void>
   join(roomId: string): Promise<void>
   media(message: Message): Promise<Blob>

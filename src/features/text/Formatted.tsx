@@ -48,16 +48,25 @@ const Spoiler = ({children}: {children: ReactNode}) => {
   return shown ? <span className="spoiler">{children}</span> : <button className="spoiler" aria-label="Show what’s hidden" onClick={() => setShown(true)}><span aria-hidden="true">{children}</span></button>
 }
 
-const INVISIBLE = /[\u00AD\u200B\u200C\u2060-\u2064\uFEFF]/g
 const REORDERING = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/
-const ADDRESS = /[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}/gu
+
+/** Whether a word is an address on this host. Anything that looks like an address and isn't plainly this one is not. */
+const leadsTo = (word: string, hostname: string) => {
+  try {
+    const {hostname: named, username} = new URL(word.includes('://') ? word : `https://${word}`)
+    return named === hostname && !username
+  } catch {
+    return false
+  }
+}
 
 /** Whether the words name an address that isn't the one they lead to. */
 const misleads = (words: string, {protocol, hostname}: URL) => {
   if (protocol === 'mailto:') return false
-  const named = words.replace(INVISIBLE, '').toLowerCase().match(ADDRESS) ?? []
-  // The address itself may contain others, for example of a file.
-  return REORDERING.test(words) || (named.length > 0 && named[0] !== hostname)
+  // Look-alikes of letters and dots become the usual ones, and what can't be seen goes.
+  const seen = words.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+  const addresses = seen.split(/\s+/).filter(word => /[\p{L}\p{N}][.\u3002]\p{L}/u.test(word))
+  return REORDERING.test(words) || addresses.some(address => !leadsTo(address, hostname))
 }
 
 const drawAll = (parent: Node, me: string, depth: number): ReactNode[] => [...parent.childNodes].map((node, i) => <Fragment key={i}>{draw(node, me, depth + 1)}</Fragment>)

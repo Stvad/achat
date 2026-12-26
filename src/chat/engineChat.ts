@@ -203,8 +203,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
         return message ? {own: message, others: {id, replyTo: replies.quoteIn(roomId, item, loaded), seenBy: seen.get(item.event_id ?? '') ?? []}} : []
       }))
     },
-    sendText: async (roomId, text, {replyTo} = {}) => {
-      const answered = replyTo && eventIdOf(replyTo)
+    sendText: async (roomId, text) => {
+      const answered = text.replyTo && eventIdOf(text.replyTo)
       // Where it will appear.
       history.api.showNewest(roomId)
       await rpc.messages.send({room_id: roomId, ...toOutgoing(text), in_reply_to: answered})
