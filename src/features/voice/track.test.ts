@@ -2,7 +2,7 @@ import {expect, it} from 'vitest'
 import type {Message} from '@/chat/api'
 import {nextVoice} from './track'
 
-const message = (id: string, over: object = {}) => ({id, mine: false, status: 'sent', trustIssue: null, attachment: {voice: true}, ...over}) as unknown as Message
+const message = (id: string, over: object = {}) => ({id, senderId: '@bea', mine: false, status: 'sent', trustIssue: null, attachment: {voice: true}, ...over}) as unknown as Message
 const text = (id: string) => message(id, {attachment: null})
 const next = (list: Message[], after = list[0]) => nextVoice(list, after)?.id ?? null
 
@@ -23,4 +23,11 @@ it('stops before a message with a warning, rather than playing it or skipping pa
   expect(next([message('a'), issue('warning'), message('c')])).toBeNull()
   expect(next([message('a'), issue('note'), message('c')])).toBeNull()
   expect(next([message('a'), issue('sign'), message('c')])).toBe('b')
+})
+
+it('goes on past a warning that was already there on the one just played', () => {
+  const flagged = (id: string, text: string, senderId = '@bea') => message(id, {senderId, trustIssue: {text, level: 'warning'}})
+  expect(next([flagged('a', 'unverified'), flagged('b', 'unverified')])).toBe('b')
+  expect(next([flagged('a', 'unverified'), flagged('b', 'not encrypted')])).toBeNull()
+  expect(next([flagged('a', 'unverified'), flagged('b', 'unverified', '@cal')])).toBeNull()
 })

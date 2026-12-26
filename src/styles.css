@@ -82,6 +82,9 @@ label input { color: var(--ink); font-size: 1rem; }
 @media (hover: none) {
   .more:not(:focus-visible) { pointer-events: none; }
   .bubble[data-menu] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  /* An iPhone would otherwise select the nearest text it can, wherever that is. */
+  .timeline, .bar, .composer { -webkit-user-select: none; user-select: none; }
+  .composer textarea, .bubble:not([data-menu]) { -webkit-user-select: text; user-select: text; }
 }
 .sheet { margin: auto auto 0; width: min(26rem, 100%); max-width: none; padding: .5rem 0 calc(.5rem + env(safe-area-inset-bottom)); border: 0; border-radius: 16px 16px 0 0; background: var(--panel); color: var(--ink); }
 .sheet::backdrop { background: rgb(0 0 0 / .35); }
