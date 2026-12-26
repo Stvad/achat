@@ -93,7 +93,7 @@ It can't import anything, so it's called with what it needs (`src/app/extensions
 | The points by their names, such as `messageActionsFacet` | One that isn't for it says so when it's used |
 | `change(point, id, how)` | Changes what's there under this id, by achat or by another extension. `how` gets it and returns what should be there instead, or `null` for nothing. It's asked once, so it should depend on nothing else |
 | `React` | For components, with `createElement` instead of JSX. Hooks work only in components |
-| `useChatData`, `panelHref` | As in our own features |
+| `useChatData`, `panelHref` | As in our own features. `useChatData` draws again only when what your function gives is something else, so read in there what you show |
 
 It can send something only in what a person started: an action, or an event of its own elements such as `onClick`, until the promise that returns is done. Anywhere else it's refused, and the page about extensions says so. Like the limit to one room, that's a rule for honest code.
 

@@ -212,3 +212,14 @@ it('sends from a thread what’s written there, and puts it back there if that f
   expect(act).toHaveBeenCalledWith(expect.objectContaining({body: 'yes'}), null)
   expect([thread.read('a').text, composers.read('a').text]).toEqual(['', 'no'])
 })
+
+it('gives the same drafts in threads until something is written, for all the messages that ask', () => {
+  const composers = createComposers()
+  composers.in('$t').setText('a', 'in a thread')
+  const before = composers.inThreads('a')
+  expect([...before]).toEqual([['$t', 'in a thread']])
+  composers.setText('a', 'not in a thread')
+  expect(composers.inThreads('a')).toBe(before)
+  composers.in('$t').setText('a', 'more')
+  expect([...composers.inThreads('a')]).toEqual([['$t', 'more']])
+})
