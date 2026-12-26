@@ -29,6 +29,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   let before = null as null | {main: string; files: File[]}
   const world = {
     joinedAt: 0,
+    /** By how much the clock of somebody's homeserver is ahead. */
+    ahead: {} as Record<string, number>,
     invited: new Map<string, string>(),
     rows,
     events,
@@ -299,7 +301,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   }
   const put = (sender: string, content: Content, type = 'm.room.message') => {
     const id = `$event-${count++}`
-    events.set(id, {sender, type, content, origin_server_ts: Date.now()})
+    events.set(id, {sender, type, content, origin_server_ts: Date.now() + (world.ahead[sender] ?? 0)})
     return id
   }
   /** Someone writes something, and the homeserver pushes it. */

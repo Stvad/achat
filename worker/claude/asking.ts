@@ -148,9 +148,10 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   const {addressed, answers, thread, text} = request
   const refuse = async (why: string, occasion = 'refusal'): Promise<void> => void await say(desk, thread, `${occasion}-${event.id}`, why, [event.sender])
   const owner = event.sender === settings.owner
-  // Only those that were asked for before this was written: anyone can have us look at an old message again.
+  // Only those that were asked for before this was written: anyone can have us look at an old message again. The
+  // clock of the asker's homeserver may be ahead, but nobody asked after we heard of it.
   const history = await runs.inThread(thread)
-  const earlier = history.filter(run => (run.asked_at ?? run.created_at) <= event.sentAt)
+  const earlier = history.filter(run => Math.min(run.asked_at ?? run.created_at, run.created_at) <= event.sentAt)
   if (!owner && history.some(run => run.asker !== event.sender))
     return addressed ? refuse('Please start your own request with @Claude in the room. Only the requester and the owner can steer this thread.') : undefined
   if (!addressed) {
