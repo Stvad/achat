@@ -266,7 +266,10 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
     return gate.pagesAsked > 1
   })
   const settled = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
-  await until('the first page to be drawn, so that there is something to scroll', () => timeline.evaluate(e => e.scrollHeight - e.clientHeight - e.scrollTop > 100))
+  await until('the first page to be drawn, so that there is something to scroll', () => timeline.evaluate(e => {
+    e.scrollTop = 0 // again, because with nothing drawn yet the app rightly follows the bottom
+    return e.scrollHeight - e.clientHeight - e.scrollTop > 100
+  }))
   await settled()
   const top = await page.locator('.message').first().elementHandle()
   const count = await page.locator('.message').count()
