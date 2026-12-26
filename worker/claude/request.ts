@@ -24,7 +24,7 @@ export const textOf = (content: Fields): string => {
 const isAnswer = (content: Fields) => 'm.in_reply_to' in fields(content['m.relates_to'])
 
 const linksTo = (html: unknown, userId: string) => {
-  const own = typeof html === 'string' ? html.replace(/<mx-reply>[^]*?(<\/mx-reply>|$)/gi, '') : '' // without the answered message
+  const own = typeof html === 'string' ? html.replace(/<mx-reply>[^]*?(<\/mx-reply>|$)/gi, '') : '' // a copied message may mention Claude
   return [userId, encodeURIComponent(userId)].some(id => own.includes(`https://matrix.to/#/${id}"`))
 }
 
@@ -69,11 +69,10 @@ const plainFormatting = (html: string): {shown: string; links: string[]} | null 
 export const showsItsText = (content: Fields): boolean => {
   if (!('formatted_body' in content)) return true
   if (typeof content.formatted_body !== 'string') return false
-  // An answer may begin with a copy of the answered message, which apps leave out. It's checked as
-  // well, because an odd tag in there could make them leave out more.
-  const [copy, answered] = (isAnswer(content) && /^\s*<mx-reply>([^]*?)<\/mx-reply>/i.exec(content.formatted_body)) || ['', '']
-  const own = plainFormatting(content.formatted_body.slice(copy.length))
-  if (!own || !plainFormatting(answered)) return false
+  // This also refuses an answer that begins with a copy of the answered message (<mx-reply>). Apps
+  // leave that copy out, and where it ends depends on how they read HTML. New ones no longer send it.
+  const own = plainFormatting(content.formatted_body)
+  if (!own) return false
   const text = own.links.reduce((rest, address) => rest.replace(`](${address})`, ']'), textOf(content))
     .replace(/^\s*\d+[.)]\s/gm, '').replace(/^\s*```\w+$/gm, '')
   return letters(text) === letters(own.shown)
