@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {openSettings, until} from './fixture.mjs'
 
-export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
+export const run = async ({page, app, gate, alice, bob, signIn, step, shot}) => {
   const aliceId = alice.getUserId()
   const asBobSees = () => bob.getProfileInfo(aliceId)
   await page.goto(app)
@@ -24,6 +24,27 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   await you.getByRole('button', {name: 'Save'}).waitFor({state: 'detached'})
   assert.equal((await asBobSees()).displayname, 'Alice the Great')
   step('someone can change their name, which others see')
+
+  // The field stays as it is meanwhile, and a failure waits for someone who has left Settings.
+  let answer
+  gate.meddle = ({method, path}) => method === 'PUT' && /displayname/.test(path) ? new Promise(resolve => { answer = () => resolve({status: 403, json: {errcode: 'M_FORBIDDEN', error: 'Names are closed today'}}) }) : undefined
+  await you.getByLabel('Your name').fill('Alice again')
+  await you.getByLabel('Your name').press('Enter')
+  await until('the change to be on its way', () => answer)
+  assert.equal(await you.getByLabel('Your name').isEditable(), false)
+  await page.getByRole('link', {name: /^Back/}).click()
+  answer()
+  gate.meddle = null
+  await openSettings(page)
+  await you.getByRole('alert').getByText('Names are closed today').waitFor()
+  assert.equal(await you.getByLabel('Your name').inputValue(), 'Alice again')
+  await you.getByRole('button', {name: 'Save'}).click()
+  await you.getByRole('button', {name: 'Save'}).waitFor({state: 'detached'})
+  assert.equal((await asBobSees()).displayname, 'Alice again')
+  assert.equal(await you.getByRole('alert').count(), 0)
+  await you.getByLabel('Your name').press('Enter')
+  assert.equal(await you.getByRole('alert').count(), 0)
+  step('what failed is told also after leaving Settings, and can be tried again')
 
   page.once('dialog', dialog => dialog.accept())
   await you.getByRole('button', {name: 'Remove'}).click()

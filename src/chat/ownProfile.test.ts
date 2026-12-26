@@ -9,8 +9,9 @@ afterEach(() => void vi.clearAllMocks())
 
 const setUp = () => {
   const [setDisplayName, setAvatarUrl, upload] = [vi.fn(async () => null), vi.fn(async () => null), vi.fn<(picture: Blob) => Promise<string>>(async () => 'mxc://x/cut')]
-  const {engine} = fakeEngine({account: {setDisplayName, setAvatarUrl}})
-  return {profile: createOwnProfile({engine: Object.assign(engine, {upload})} as unknown as ChatCore), setDisplayName, setAvatarUrl, upload}
+  const userProfile = vi.fn(async () => ({user_id: '@me:x', display_name: 'Me', avatar_url: null as string | null}))
+  const {engine} = fakeEngine({account: {setDisplayName, setAvatarUrl, userProfile}})
+  return {profile: createOwnProfile({engine: Object.assign(engine, {upload}), userId: '@me:x', changed: async () => {}} as unknown as ChatCore), userProfile, setDisplayName, setAvatarUrl, upload}
 }
 
 it('uploads only the cut picture, because a file can say where it was taken', async () => {
@@ -40,4 +41,32 @@ it('never leaves someone without a name', async () => {
   expect(setDisplayName).not.toHaveBeenCalled()
   await profile.rename(' Bea ')
   expect(setDisplayName).toHaveBeenCalledExactlyOnceWith({name: 'Bea', propagate_to: 'unchanged'})
+})
+
+it('knows what was saved without asking again, and what failed until the next try', async () => {
+  const {profile, setAvatarUrl} = setUp()
+  await profile.load()
+  await profile.rename('Bea')
+  await profile.setPicture(new File([''], 'me.jpg'))
+  expect(profile.current()).toMatchObject({name: 'Bea', picture: 'mxc://x/cut', me: true})
+  setAvatarUrl.mockRejectedValueOnce(new Error('too large'))
+  await expect(profile.setPicture(null)).rejects.toThrow('too large')
+  expect([profile.current()!.picture, profile.saving()]).toEqual(['mxc://x/cut', {now: false, error: 'too large'}])
+  await profile.rename('Bee')
+  expect(profile.saving().error).toBe('')
+})
+
+it('saves one change at a time, and doesn’t go back to what it was before', async () => {
+  const {profile, setDisplayName, userProfile} = setUp()
+  await profile.load()
+  let done!: () => void
+  setDisplayName.mockReturnValueOnce(new Promise(resolve => { done = () => resolve(null) }))
+  const renamed = profile.rename('Bea')
+  expect(profile.saving().now).toBe(true)
+  await expect(profile.rename('Cat')).rejects.toThrow('still being saved')
+  await profile.load()
+  done()
+  await renamed
+  expect(userProfile).toHaveBeenCalledTimes(2)
+  expect([profile.current()!.name, profile.saving().now]).toEqual(['Bea', false])
 })
