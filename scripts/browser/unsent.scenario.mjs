@@ -1,6 +1,6 @@
 // Messages the server refuses: trying again, and giving up. And what was sent, but not by the time achat closed.
 import assert from 'node:assert/strict'
-import {hold, menuOf, openRoom, until} from './fixture.mjs'
+import {chooseFiles, hold, menuOf, openRoom, until} from './fixture.mjs'
 
 export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   await page.goto(app)
@@ -85,7 +85,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   step('so does a reaction')
 
   letGo = hold(gate, 'uploadsHeld')
-  await page.getByLabel('Attach a file').setInputFiles({name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('some notes')})
+  await chooseFiles(page, {name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('some notes')})
   const staging = page.getByRole('dialog', {name: 'Send files'})
   await staging.getByRole('button', {name: 'Send', exact: true}).click()
   await staging.waitFor({state: 'hidden'})

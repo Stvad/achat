@@ -2,22 +2,29 @@ import {useChat, useChatData, useThreadDrafts} from '@/app/context'
 import {formatWhen} from '@/app/dates'
 import {messageActionsFacet, messageExtrasFacet, panelsFacet, roomActionsFacet} from '@/app/extensionPoints'
 import {panelHref, threadHref} from '@/app/route'
-import type {Message} from '@/chat/api'
+import type {Message, ThreadSummary} from '@/chat/api'
+import {LastReply, Participants} from './Preview'
 import {ThreadList} from './ThreadList'
 import './threads.css'
+
+const NOTHING: ThreadSummary = {replies: 0, lastAt: 0, unread: 0, failed: false, people: [], last: null}
 
 /** Under the message that a thread is about. */
 const Replies = ({message: {roomId, eventId, thread}}: {message: Message}) => {
   const hasDraft = useThreadDrafts(roomId).has(eventId ?? '')
   const {here} = useChat().threads
   if (eventId === null || here !== null || !(thread || hasDraft)) return null
-  const {replies, lastAt, unread, failed} = thread ?? {replies: 0, lastAt: 0, unread: 0, failed: false}
+  const {replies, lastAt, unread, failed, people, last} = thread ?? NOTHING
   return (
-    <a className="chip thread-replies" href={threadHref(roomId, eventId)}>
-      {replies > 0 && <>{replies === 1 ? '1 reply' : `${replies} replies`} <span className="quiet">{formatWhen(lastAt)}</span></>}
-      {unread > 0 && <span className="badge">{unread} new</span>}
-      {hasDraft && <b>Draft</b>}
-      {failed && <span className="error">Not sent</span>} ›
+    <a className="thread-replies" href={threadHref(roomId, eventId)}>
+      <span className="thread-count">
+        <Participants people={people} />
+        {replies > 0 && <><b>{replies === 1 ? '1 reply' : `${replies} replies`}</b> <span className="quiet">{formatWhen(lastAt)}</span></>}
+        {unread > 0 && <span className="badge">{unread} new</span>}
+        {hasDraft && <b>Draft</b>}
+        {failed && <span className="error">Not sent</span>}
+      </span>
+      {last && <LastReply last={last} />}
     </a>
   )
 }

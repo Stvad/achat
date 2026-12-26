@@ -60,7 +60,7 @@ export const startGate = async homeserver => {
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
     /** Sees each request with its body first. It may answer with `{status, json}` itself, or say 'lose':
-     *  then the server does what was asked, and its answer never arrives. */
+     *  then the server does what was asked, and its answer never arrives. With `{before}` the answer waits for that. */
     meddle: null,
     /** Lets one page of history through, then keeps the next ones until the returned function is called. */
     holdSecondPage: () => {
@@ -97,6 +97,7 @@ export const startGate = async homeserver => {
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
     const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: incoming.headers}, async answer => {
       if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
+      await told?.before?.()
       if (told === 'lose') return answer.resume().on('end', () => response.destroy())
       response.writeHead(answer.statusCode, answer.headers)
       answer.pipe(response)
@@ -213,12 +214,12 @@ const cutOff = ({name, message}) => /access control checks/.test(message)
  * is the friend. They share the encrypted room "Secret plans", where Bob has already written
  * "written before achat existed". Call `signIn()` and `unlock()` to get to a working app.
  */
-export const setUp = async ({browser, browserName, scenario, homeserver, shots, prepare}) => {
+export const setUp = async ({openBrowser, browserName, scenario, homeserver, shots, prepare}) => {
   const people = await setUpPeople(homeserver, `${browserName}-${scenario}`)
   const {me, alice, bob, recoveryKey} = people
   const gate = await startGate(homeserver)
   const {url: app, stop: stopApp, refuseOnce, refusing} = await serveApp(gate.url)
-  const context = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
+  const context = await openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
   // Desktop WebKit plays through the speakers, even without a window.
   await context.addInitScript(() => {
     const hush = element => { element.volume = 0 }
@@ -234,7 +235,9 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
   const page = await context.newPage()
   const problems = []
   const logged = []
-  page.on('pageerror', error => cutOff(error) || problems.push(`page error: ${error.message}`))
+  // WebKit also logs like that when its storage process ended, although the app handles it. What nobody handles has another name.
+  const isLogged = ({name}) => name === 'Cache API operation failed'
+  page.on('pageerror', error => cutOff(error) || isLogged(error) || problems.push(`page error: ${error.message}`))
   // Taking a screenshot injects a style that WebKit reports as blocked.
   // The engine also looks up the server's name, which here is plain "localhost" and no server at all.
   if (!shots) page.on('console', message => /Content.Security.Policy|Refused to/i.test(message.text())
@@ -262,11 +265,10 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
     shot: async (label, of = page) => shots && of.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),
     step: text => console.log(`[${browserName}] ${scenario}: ${text}`),
     /** What the pages show and logged, for a failure. */
-    describe: async () => `${(await Promise.all(browser.contexts().flatMap(each => each.pages()).map(each => each.locator('body').innerText().catch(() => '')))).join('\n---\n')}\n${[...problems, ...logged.slice(-20)].join('\n')}`,
+    describe: async () => `${(await Promise.all(context.browser().contexts().flatMap(each => each.pages()).map(each => each.locator('body').innerText().catch(() => '')))).join('\n---\n')}\n${[...problems, ...logged.slice(-20)].join('\n')}`,
     finish: async () => {
       bob.stopClient()
       alice.stopClient()
-      await context.close()
       stopApp()
       gate.stop()
     },
@@ -275,6 +277,27 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
 
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
+
+const openPlus = where => where.getByRole('button', {name: 'Photos, files and more'}).click()
+/** `where` is the page, or the thread beside its room. */
+export const chooseFiles = async (where, files, kind = 'File') => {
+  await openPlus(where)
+  const page = where.page?.() ?? where
+  const menu = page.getByRole('dialog', {name: 'Send', exact: true})
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menu.getByRole('button', {name: kind, exact: true}).click()])
+  await menu.waitFor({state: 'detached'}) // as on a phone, which can take a while to hand over a file
+  await chooser.setFiles(files)
+}
+export const chooseLocation = async where => {
+  await openPlus(where)
+  await where.getByRole('button', {name: 'Your location'}).click()
+}
+
+/** On a computer, a screen of the shell has the place of a conversation. Waited for, because both are drawn again for the new size. */
+export const isBesideRooms = (page, screen) => until('it to have its place beside the rooms', async () => {
+  const [list, beside] = await Promise.all([page.locator('nav').boundingBox(), page.getByRole('region', {name: screen, exact: true}).boundingBox()])
+  return list && beside && beside.x >= list.x + list.width && beside.width > list.width
+})
 
 export const openSettings = async page => {
   await page.getByRole('link', {name: 'Settings', exact: true}).click()

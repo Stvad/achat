@@ -1,6 +1,7 @@
 import {createRpc, type CoreEvent, type Rpc, type RpcError} from './generated/protocol'
 import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
 import {noteSearchIndex} from './searchIndex'
+import type {SyncState} from './syncBrake'
 
 /** The engine refused or failed. `code` is one of its documented reasons. */
 export class EngineError extends Error {
@@ -35,6 +36,8 @@ export interface Engine {
   upload(file: Blob): Promise<string>
   sendAttachment(details: AttachmentDetails, file: Blob, thumbnail: AttachmentThumbnail | null): Promise<void>
   onEvent(listener: (event: CoreEvent) => void): () => void
+  /** Calls back when syncing gets into trouble, and out of it. */
+  onSyncState(listener: (state: SyncState) => void): () => void
   /** Calls back once if the engine crashes. It can't be used after that. */
   onCrash(listener: (message: string) => void): () => void
   /** Finishes writing, then ends the engine. Another one must not start before this resolves.
@@ -63,6 +66,7 @@ export const startEngine = (): Engine => {
   const waiting = new Map<number, {method: string; resolve: (value: unknown) => void; reject: (error: Error) => void}>()
   const eventListeners = new Set<(event: CoreEvent) => void>()
   const crashListeners = new Set<(message: string) => void>()
+  const syncListeners = new Set<(state: SyncState) => void>()
   let lastId = 0
   let ended: string | null = null
 
@@ -84,6 +88,7 @@ export const startEngine = (): Engine => {
     if ('events' in data) return data.events.forEach(event => eventListeners.forEach(listener => listener(event)))
     if ('crashed' in data) return crash(data.crashed)
     if ('log' in data) return console.warn(data.log)
+    if ('sync' in data) return syncListeners.forEach(listener => listener(data.sync))
     const call = waiting.get(data.id)
     waiting.delete(data.id)
     if ('error' in data) call?.reject(new EngineError(call.method, data.error))
@@ -115,6 +120,7 @@ export const startEngine = (): Engine => {
       await ask('attachment', {kind: 'attachment', details, bytes}, [bytes.buffer])
     },
     onEvent: listener => listen(eventListeners, listener),
+    onSyncState: listener => listen(syncListeners, listener),
     onCrash: listener => listen(crashListeners, listener),
     stop: async (atOnce = false) => {
       if (ended) return

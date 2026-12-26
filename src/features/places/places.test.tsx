@@ -1,4 +1,4 @@
-import {act} from 'react'
+import {act, useState} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider, useComposers, useDraft} from '@/app/context'
@@ -84,10 +84,15 @@ it('shows by itself that a live location has ended', async () => {
   expect(page.textContent).toContain('Sharing has ended, last seen 12:00')
 })
 
+const Sharing = () => {
+  const [open, setOpen] = useState(false)
+  return <><button onClick={() => setOpen(true)}>Open</button>{open && <SharePlace roomId="!r:x" onClose={() => setOpen(false)} />}</>
+}
+
 it('sends the best place it knows, and stops asking the device', async () => {
-  await render(<SharePlace roomId="!r:x" />)
+  await render(<Sharing />)
   expect(geolocation.watchPosition).not.toHaveBeenCalled()
-  await press('Send your location')
+  await press('Open')
   expect(sendButton().disabled).toBe(true)
   await found({...BRIDGE, accuracy: 2300, altitude: 5})
   expect(page.textContent).toContain('within 2.3 km')
@@ -101,8 +106,8 @@ it('sends the best place it knows, and stops asking the device', async () => {
 })
 
 it('says why there is no place, and forgets one it may no longer use', async () => {
-  await render(<SharePlace roomId="!r:x" />)
-  await press('Send your location')
+  await render(<Sharing />)
+  await press('Open')
   await failed(3)
   expect(page.textContent).toContain('Check that location is turned on')
   await found(BRIDGE)
@@ -112,8 +117,8 @@ it('says why there is no place, and forgets one it may no longer use', async () 
 })
 
 it('forgets where you were while it couldn’t look, and looks again', async () => {
-  await render(<SharePlace roomId="!r:x" />)
-  await press('Send your location')
+  await render(<Sharing />)
+  await press('Open')
   await found(BRIDGE)
   await turn('hidden')
   expect(geolocation.clearWatch).toHaveBeenCalledOnce()
@@ -129,12 +134,12 @@ it('answers a message with a place, and is done answering then', async () => {
   const Answering = () => {
     const composers = useComposers()
     const {mode} = useDraft('!r:x')
-    return <><button onClick={() => composers.start('!r:x', {id: 'reply', message: question, label: 'Replying', replyTo: question})}>Reply</button><output>{mode?.label}</output><SharePlace roomId="!r:x" /></>
+    return <><button onClick={() => composers.start('!r:x', {id: 'reply', message: question, label: 'Replying', replyTo: question})}>Reply</button><output>{mode?.label}</output><Sharing /></>
   }
   await render(<Answering />)
   await press('Reply')
   expect(page.querySelector('output')!.textContent).toBe('Replying')
-  await press('Send your location')
+  await press('Open')
   await found(BRIDGE)
   await press('Send location')
   expect(send).toHaveBeenCalledWith('!r:x', {place: BRIDGE, replyTo: question})
@@ -143,28 +148,28 @@ it('answers a message with a place, and is done answering then', async () => {
 
 it('can’t be sent twice, or called off, while it’s being sent', async () => {
   send.mockReturnValue(new Promise(() => {}))
-  await render(<SharePlace roomId="!r:x" />)
-  await press('Send your location')
+  await render(<Sharing />)
+  await press('Open')
   await found(BRIDGE)
   await press('Send location')
   expect([...page.querySelectorAll('.share-place button')].every(button => (button as HTMLButtonElement).disabled)).toBe(true)
 })
 
 it('says when the servers can read it too', async () => {
-  await render(<SharePlace roomId="!r:x" />)
-  await press('Send your location')
+  await render(<Sharing />)
+  await press('Open')
   expect(page.textContent).not.toContain('servers')
   encrypted = false
   await act(async () => root.render(null))
-  await render(<SharePlace roomId="!r:x" />)
-  await press('Send your location')
+  await render(<Sharing />)
+  await press('Open')
   expect(page.textContent).toContain('isn’t encrypted')
 })
 
 it('stays open when sending fails', async () => {
   send.mockRejectedValue(new Error('The engine stopped.'))
-  await render(<SharePlace roomId="!r:x" />)
-  await press('Send your location')
+  await render(<Sharing />)
+  await press('Open')
   await found(BRIDGE)
   await press('Send location')
   expect(page.querySelector('[role=alert]')?.textContent).toBe('The engine stopped.')

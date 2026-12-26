@@ -62,6 +62,7 @@ export const openRecovery = async (page, says) => {
   const section = settings.getByRole('region', {name: 'Recovery'})
   if (says) await section.getByText(says).waitFor()
   await section.getByRole('link').click()
+  await settings.waitFor({state: 'detached'}) // it has a part of the same name
 }
 export const isUnlocked = async page => {
   const settings = await openSettings(page)

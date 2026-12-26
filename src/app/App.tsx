@@ -17,6 +17,7 @@ import {startBackground} from './background'
 import {Boundary, Contributions} from './Boundary'
 import {AppProvider, useChatData} from './context'
 import {backgroundFacet, noticesFacet} from './extensionPoints'
+import {canStillDraw} from './drawing'
 import {OldVersionBanner} from './OldVersionBanner'
 import {RecoveryBanner} from './RecoveryBanner'
 import {forgetPutOff} from './recovery/later'
@@ -27,6 +28,8 @@ import {goInstead, RECOVERY, roomListHref, SETTINGS, useRoute} from './route'
 import {ScreenView} from './ScreenView'
 import {Settings, SettingsLink} from './Settings'
 import {SignIn, type PasswordSignIn} from './SignIn'
+import {mayInterrupt, stayOpen} from './stayOpen'
+import {SyncNotice} from './SyncNotice'
 import {useUpdateReady} from './updates'
 
 const Rooms = ({selected}: {selected: string | null}) =>
@@ -46,15 +49,18 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
     }
   }, [runtime, chat])
   const askToSignOut = async () => {
+    const asked = stayOpen()
     const [keys, unsent] = await Promise.all([losesKeys(engine, session.user_id), hasDrafts()])
     const warnings = [keys && ' Some keys may exist only here. Without them you can never read those messages again.', unsent && ' What you started writing and haven’t sent is deleted too.']
     if (confirm(`Sign out and delete this device’s messages and keys?${warnings.filter(Boolean).join('')}`)) onSignOut()
+    asked()
   }
   /** The shell's own screens have the place of a conversation. The others go over the room list. */
   const own = screen === SETTINGS ? <Settings me={me} onSignOut={() => void askToSignOut()} /> : screen === RECOVERY ? <RecoveryScreen me={me} /> : null
   return (
     <AppProvider chat={chat} runtime={runtime}>
       <div className="shell" data-view={selected || own ? 'main' : 'list'}>
+        <SyncNotice engine={engine} />
         <nav>
           <div className="under-screen" inert={!!screen && !own}>
             <header className="bar"><h1>achat</h1><SettingsLink open={screen === SETTINGS} /></header>
@@ -76,6 +82,8 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
 }
 
 const SLOW_MS = 15_000
+/** If a fresh engine gets stuck too, starting one after the other would only be in the way. */
+const RESTART_AGAIN_MS = 10 * 60_000
 
 /** For what depends on the browser's storage, which can hang. Then only a fresh page helps. */
 const Waiting = ({what}: {what: string}) => {
@@ -95,6 +103,11 @@ const Waiting = ({what}: {what: string}) => {
 /** Forgets what features keep outside the engine's databases. */
 const outsideEngine = [forgetPutOff, forgetDrafts, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetTranscriptions]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
+/** A page that can't draw asks before it's loaded again. By itself that could go on forever. */
+const sayErasingFailed = async (show: (phase: Phase) => void) => {
+  show({kind: 'failed', message: ERASING_FAILED})
+  if (!(await canStillDraw()) && confirm(`${ERASING_FAILED}\n\nTry again now?`)) location.reload()
+}
 
 type Phase =
   | {kind: 'elsewhere' | 'starting' | 'erasing' | 'taken-over'}
@@ -121,13 +134,14 @@ const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
 export const App = ({callback}: {callback: OAuthCallback | null}) => {
   const [phase, setPhase] = useState<Phase>({kind: 'starting'})
   const [wanted, setWanted] = useState(false)
-  /** Goes up to start over with a fresh engine, after signing out. */
+  /** Goes up to start over with a fresh engine, after signing out or when it's stuck. */
   const [round, setRound] = useState(0)
   // The code in it works once, so a second start must not use it again.
   const unusedCallback = useRef(callback)
   /** Resolves once this tab's previous engine has let go of everything. */
   const previousEnded = useRef(Promise.resolve())
   const claim = useRef<Claim | null>(null)
+  const restartedAt = useRef(-Infinity)
 
   useEffect(() => {
     let engine: Engine | null = null
@@ -153,18 +167,28 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       if (stopped) return mine.release()
       if (isErasing()) {
         show({kind: 'erasing'})
-        const finished = finishErasing(outsideEngine).then(() => null, (e: Error) => e)
+        const finished = finishErasing(outsideEngine, mine.isHeld).then(() => null, (e: Error) => e)
         erased = finished
         const failure = await finished
         if (failure) {
           console.warn('Not everything was erased', failure)
-          return show({kind: 'failed', message: ERASING_FAILED})
+          return sayErasingFailed(show)
         }
-        if (stopped) return mine.release()
+        if (!(await canStillDraw())) return location.reload()
+        // Last, because another tab can take over during any of that.
+        if (stopped || !(await mine.isHeld())) return mine.release()
         show({kind: 'starting'})
       }
       const started = engine = startEngine()
       started.onCrash(message => show({kind: 'failed', message}))
+      // As reloading the page would do. What's stored is fine, but the engine lost track of it.
+      started.onSyncState(state => {
+        if (state !== 'stuck' || stopped || isErasing() || !mayInterrupt() || Date.now() - restartedAt.current < RESTART_AGAIN_MS) return
+        console.warn('Syncing is stuck, so the engine starts again')
+        restartedAt.current = Date.now()
+        show({kind: 'starting'})
+        setRound(n => n + 1)
+      })
       // Nothing is wiped here: the server can be wrong, and this may be the only copy of some keys.
       started.onEvent(event => {
         if (event.type !== 'session_ended' || isErasing()) return
@@ -181,18 +205,22 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   }, [wanted, round])
 
   const startOver = async (erase: typeof signOut, engine: Engine) => {
-    const isMine = () => claim.current?.isHeld()
+    const isMine = async () => !!(await claim.current?.isHeld())
+    const done = stayOpen()
     try {
       // While the question was open, another tab may have taken over, and may have another login by now.
       if (!(await isMine())) return
       setPhase({kind: 'erasing'})
       goInstead(roomListHref) // or the next one to sign in would start where this one was
-      await erase(engine, outsideEngine)
+      await erase(engine, outsideEngine, isMine)
+      if (!(await canStillDraw())) return location.reload()
       if (!(await isMine())) return // and must not lose its place to this one
     } catch (e) {
       console.warn('Not everything was erased', e)
       if (isErasing()) return location.reload() // which finishes it
-      return setPhase({kind: 'failed', message: ERASING_FAILED})
+      return await sayErasingFailed(setPhase)
+    } finally {
+      done()
     }
     setPhase({kind: 'starting'})
     setRound(n => n + 1)

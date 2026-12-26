@@ -28,20 +28,17 @@ export const run = async world => {
   assert.equal((await keysOnServer(homeserver, fay.id, first.token)).identity, identity)
   step('finishes with the same identity what stopped half-way')
 
-  // Another app turns the backup off, which deletes it. Mostly the engine notices only when it starts.
+  // Another app turns the backup off, which deletes it. The engine lets go of it only when it starts.
   const other = await device(homeserver, fay.user)
   await other.getCrypto().disableKeyStorage()
   other.stopClient()
   await first.page.getByRole('link', {name: 'Done'}).click()
   await openRecovery(first.page)
-  const makeOne = first.page.getByRole('button', {name: /Make (a new|my) recovery key/})
-  const reopen = first.page.getByText('open it again')
-  await makeOne.click()
-  await reopen.or(first.page.getByText('Save your recovery key')).first().waitFor()
-  if (await reopen.count()) {
-    await first.page.reload()
-    await makeOne.click()
-  }
+  // Which one it shows depends on how much of this the engine has heard. Either leads to the same advice.
+  await first.page.getByRole('button', {name: /^Make (my|a new) recovery key$/}).click()
+  await first.page.getByText('open it again').waitFor()
+  await first.page.reload()
+  await makeKey(first.page)
   await confirmSaved(first.page, await shownKey(first.page))
   const again = await keysOnServer(homeserver, fay.id, first.token)
   assert.ok(again.identity === identity && again.backup)
