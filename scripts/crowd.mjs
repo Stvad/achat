@@ -7,7 +7,7 @@ const LOOK_MS = 1000
 const SPARE = 0.25
 
 const PROCESSORS = availableParallelism()
-const LEAST = Math.max(2, Math.floor(PROCESSORS / 4))
+const LEAST = Math.max(2, Math.floor(PROCESSORS / 2)) // a scenario mostly waits
 const MOST = Math.max(LEAST, PROCESSORS)
 
 const processorTimes = () => cpus().reduce(({idle, total}, {times}) =>
