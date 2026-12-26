@@ -29,9 +29,9 @@ const subscribe = (listener: () => void) => {
 
 /** The newest value, except that during a tap it stays what it was. For what decides where things to
  *  tap are: if they move between the finger's touch and its lift, browsers drop the tap or give it to
- *  what's there now. */
-export const useStill = <T,>(value: T): T => {
-  const shown = useRef(value)
+ *  what's there now. `before` is what to show for something that itself appears during a tap. */
+export const useStill = <T,>(value: T, before = value): T => {
+  const shown = useRef(before)
   const still = useSyncExternalStore(subscribe, () => (tapping ? shown.current : value))
   useLayoutEffect(() => { shown.current = still })
   return still
