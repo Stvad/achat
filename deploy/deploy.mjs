@@ -56,7 +56,7 @@ export const readApprovals = (events, {CLAUDE, ADMINS}) => {
   const admins = ADMINS.split(/[\s,]+/).filter(Boolean)
   const ticked = new Set(events.filter(event => {
     const {rel_type: relation, key} = relationOf(event)
-    return event.type === 'm.reaction' && relation === 'm.annotation' && String(key).replace('\uFE0F', '') === '✅' && admins.includes(event.sender)
+    return event.type === 'm.reaction' && relation === 'm.annotation' && typeof key === 'string' && key.replace('\uFE0F', '') === '✅' && admins.includes(event.sender)
   }).map(event => relationOf(event).event_id))
   const edited = new Set(events.map(relationOf).filter(({rel_type: relation}) => relation === 'm.replace').map(({event_id: id}) => id))
   const isPlain = ({content, unsigned}) => fields(content).msgtype === 'm.text' && !('format' in content) && !('formatted_body' in content)

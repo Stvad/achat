@@ -30,7 +30,7 @@ export interface Request {
 
 export const parseRequest = ({id, type, content}: MatrixEvent, claude: string): Request | null => {
   const {rel_type: relation, event_id: related, is_falling_back: isFallback, 'm.in_reply_to': answered} = fields(content['m.relates_to'])
-  if (type !== 'm.room.message' || !['m.text', 'm.image'].includes(String(content.msgtype))) return null
+  if (type !== 'm.room.message' || !(content.msgtype === 'm.text' || content.msgtype === 'm.image')) return null
   // An edit is a message of its own, so a corrected typo would ask again. And a message that relates
   // to another in any way but a thread can't have a thread to answer in.
   if ((relation !== undefined && relation !== 'm.thread') || !addresses(content, claude)) return null
