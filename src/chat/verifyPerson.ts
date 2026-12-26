@@ -4,6 +4,7 @@ import type {ChatApi, Comparison} from './api'
 import {calledOffAt, createFlows, CROSSED, isOver, toCompare, type Flow} from './comparison'
 import type {ChatCore} from './core'
 import {personIn} from './rooms'
+import {until} from './until'
 
 /** `roomId`: where they were asked. */
 type WithPerson = Flow & {roomId?: string}
@@ -13,17 +14,7 @@ const CALLED_OFF: Comparison = {step: 'ended', why: 'declined'}
 const CANT_ASK = 'They can’t be asked right now. Try again in a moment.'
 /** Our signature has to come back from the server before the engine counts it. */
 const SIGNED_WITHIN_MS = 30_000
-const LOOK_MS = 300
 const CHAT_WITHIN_MS = 15_000
-/** Waits for something the engine doesn't announce. False if it takes too long. */
-const until = async (holds: () => boolean | Promise<boolean>, ms: number): Promise<boolean> => {
-  const end = Date.now() + ms
-  while (!(await holds())) {
-    if (Date.now() > end) return false
-    await new Promise(resolve => setTimeout(resolve, LOOK_MS))
-  }
-  return true
-}
 
 export const createVerifyPerson = (
   core: ChatCore, {identities, joining}: Pick<ChatApi, 'identities' | 'joining'>,

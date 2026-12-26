@@ -52,6 +52,8 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await bobs.getByText('Moderator').waitFor({state: 'detached'})
   step('someone can be given a role, and it can be taken away')
 
+  await press(bobs, 'Ban from this room', false)
+  assert.equal(bob.getRoom(room).getMyMembership(), 'join', 'a No bans nobody')
   assert.match(await press(bobs, 'Ban from this room'), /can’t come back until someone lifts the ban/)
   const banned = people.getByRole('list', {name: 'Banned'}).getByRole('button')
   await banned.waitFor()
@@ -75,6 +77,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
 
   await open(old)
   await page.getByRole('heading', {name: 'Old workshop', level: 3}).waitFor()
+  assert.match(await press(people.getByRole('button', {name: /\(you\)/}), 'Give up your role', false), /Nobody else here could give it back/)
   assert.match(await press(bobs, 'Make admin'), /only they can give it up/)
   await bobs.getByText('Admin').waitFor()
   const menu = await menuOf(bobs)
@@ -82,6 +85,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   for (const name of [/^Make/, /role/, /^Ban/, /^Remove/]) assert.equal(await menu.getByRole('button', {name}).count(), 0, `${name} isn't offered for another admin`)
   await page.keyboard.press('Escape')
   const mine = people.getByRole('button', {name: /\(you\)/})
+  await mine.getByText('Admin').waitFor()
   assert.match(await press(mine, 'Give up your role'), /can’t take this back yourself/)
   await until('Alice to be nobody special', async () => await levelOf(aliceId, old) === 0)
   await mine.getByText('Admin').waitFor({state: 'detached'})

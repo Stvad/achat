@@ -1,31 +1,69 @@
-import {expect, it} from 'vitest'
-import type {Power, RoomPerson} from '@/chat/api'
-import {whatChanges} from './roles'
+import {afterEach, expect, it, vi} from 'vitest'
+import type {PersonPlace} from '@/app/extensionPoints'
+import type {ChatApi, Power, Role, RoomPerson, RoomSummary} from '@/chat/api'
+import {setRole, whatChanges} from './roles'
 
 const ADMIN: Power[] = ['remove', 'ban', 'delete', 'change', 'roles']
 const MODERATOR: Power[] = ['remove', 'ban', 'delete', 'change']
-const bea = {id: '@bea:x', name: 'Bea', me: false} as RoomPerson
-const me = {id: '@me:x', name: 'Me', me: true} as RoomPerson
-const usual = {person: bea, room: 'Lake', now: [], canTakeBack: true, others: true}
+const bea = {id: '@bea:x', name: 'Bea', me: false, level: 0} as RoomPerson
+const me = {id: '@me:x', name: 'Me', me: true, level: 100} as RoomPerson
+const usual = {person: bea, room: 'Lake', now: [], undo: 'you' as const}
 
 it('says what someone can do then, by the rules of that room', () => {
   expect(whatChanges({...usual, role: 'moderator', then: MODERATOR})).toBe('Make Bea (@bea:x) a moderator of “Lake”? They can then remove people, ban them, delete what others wrote and change the room’s name and picture.')
   expect(whatChanges({...usual, role: 'moderator', then: ['ban']})).toContain('They can then ban people.')
-  expect(whatChanges({...usual, role: 'moderator', then: []})).toContain('changes nothing')
+  expect(whatChanges({...usual, role: 'moderator', then: []})).toContain('the same rights')
 })
 
 it('says what someone can’t do any more', () => {
   expect(whatChanges({...usual, role: 'moderator', now: ADMIN, then: MODERATOR})).toBe('Make Bea (@bea:x) a moderator of “Lake”? They can then no longer change who has which role.')
 })
 
-it('says when it can’t be taken back', () => {
-  expect(whatChanges({...usual, role: 'admin', then: ADMIN, canTakeBack: false})).toContain('only they can give it up')
-  expect(whatChanges({...usual, role: 'admin', then: ADMIN})).not.toContain('take this back')
-  expect(whatChanges({...usual, person: me, role: 'member', now: ADMIN, then: []})).toContain('You can’t take this back yourself.')
+afterEach(() => void vi.unstubAllGlobals())
+
+/** What's asked, and what's done, when `others` are there too. By default, moderators may change roles. */
+const give = async (person: RoomPerson, role: Role, others: Partial<RoomPerson>[], {own = 100, needed = 50, answer = () => true}: {own?: number; needed?: number; answer?: () => boolean} = {}) => {
+  const people = [{...me, level: own}, ...(person.me ? [] : [person]), ...others.map((other, i) => ({...bea, id: `@other${i}:x`, ...other}))]
+  const confirm = vi.fn<(question: string) => boolean>(answer)
+  vi.stubGlobal('confirm', confirm)
+  const set = vi.fn(async () => {})
+  const LEVEL = {admin: 100, moderator: 50, member: 0}
+  const chat = {
+    people: {inRoom: async () => people.map(each => ({...each}))},
+    roomSettings: {
+      setRole: set, allowed: async () => ({canTakeBack: (given: Role, by?: RoomPerson) => LEVEL[given] < (by?.level ?? own)}),
+      powers: async () => (who: Role | RoomPerson) => ((typeof who === 'string' ? LEVEL[who] : who.level) >= needed ? ADMIN : []),
+    },
+  } as unknown as ChatApi
+  const result = setRole(person, role, {chat, room: {id: '!r:x', name: 'Lake'} as RoomSummary} as PersonPlace)
+  await result.catch(() => {})
+  return {asked: confirm.mock.calls[0]?.[0], set, result, people}
+}
+const CREATOR = 2 ** 53
+
+it('says who could take it back', async () => {
+  expect((await give(bea, 'moderator', [])).asked).not.toContain('take this back')
+  expect((await give(bea, 'admin', [])).asked).toContain('only they can give it up')
+  expect((await give(bea, 'admin', [{level: 100}])).asked, 'an equal can’t').toContain('only they can give it up')
+  expect((await give(bea, 'admin', [{level: CREATOR, invited: true}])).asked, 'who isn’t there yet doesn’t count').toContain('only they can give it up')
+  const above = (await give(bea, 'admin', [{level: CREATOR}])).asked
+  expect(above).toContain('You can’t take this back yourself')
+  expect(above).not.toContain('only they')
 })
 
-it('warns the last one who can change roles', () => {
-  const alone = {...usual, person: me, now: ADMIN, others: false}
-  expect(whatChanges({...alone, role: 'member', then: []})).toContain('nobody could ever give it back')
-  expect(whatChanges({...alone, role: 'moderator', then: ADMIN})).not.toContain('nobody could ever')
+it('warns when nobody could give your own role back, also if the new one has the same rights', async () => {
+  expect((await give(me, 'moderator', [])).asked).toContain('Nobody else here could give it back')
+  expect((await give(me, 'moderator', [{level: 50}])).asked, 'a moderator can’t make admins').toContain('Nobody else here could give it back')
+  expect((await give({...me, level: 50}, 'member', [{level: 75}], {own: 50, needed: 100})).asked, 'who may not change roles can’t').toContain('Nobody else here could give it back')
+  expect((await give(me, 'member', [{level: 100}])).asked).toContain('You can’t take this back yourself')
+  expect((await give(me, 'member', [{level: 100}])).asked).not.toContain('Nobody')
+})
+
+it('does nothing after a No, or when the role changed while it asked', async () => {
+  expect((await give(bea, 'moderator', [], {answer: () => false})).set).not.toHaveBeenCalled()
+  expect((await give(bea, 'moderator', [])).set).toHaveBeenCalledExactlyOnceWith('!r:x', '@bea:x', 'moderator')
+  const changing = {...bea}
+  const {set, result} = await give(changing, 'moderator', [], {answer: () => { changing.level = 100; return true }})
+  await expect(result).rejects.toThrow('meanwhile')
+  expect(set).not.toHaveBeenCalled()
 })

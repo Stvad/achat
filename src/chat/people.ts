@@ -1,5 +1,5 @@
 import type {MembershipView, MemberView} from '@/engine/generated/protocol'
-import type {ChatApi, Person, Role, RoomPerson} from './api'
+import type {Acquaintance, ChatApi, Person, Role, RoomPerson} from './api'
 import type {ChatCore} from './core'
 import {follow} from './follow'
 import {tellApart} from './lookalike'
@@ -14,6 +14,17 @@ export const LEVEL: Record<Role, number> = {admin: 100, moderator: 50, member: 0
 const roleOf = (level: number): RoomPerson['role'] => (level >= LEVEL.admin ? 'admin' : level >= LEVEL.moderator ? 'moderator' : null)
 
 const FOUND = 20
+/** A room's members may have to come from the server, all of them. So only the latest rooms, none that's open to
+ *  everybody, a few at a time, and none that keeps the others waiting. */
+const MET_ROOMS = 30
+const AT_ONCE = 6
+const ROOM_MS = 4000
+/** In a bigger one, most are strangers. */
+const MET_PEOPLE = 50
+const REMEMBERED_MS = 60_000
+
+const inTime = <T>(work: Promise<T>, otherwise: T) =>
+  Promise.race([work.catch(() => otherwise), new Promise<T>(resolve => { setTimeout(resolve, ROOM_MS, otherwise) })])
 
 export const createPeople = ({engine, engine: {rpc}, userId, rooms}: ChatCore): ChatApi['people'] => {
   const membersOf = async (roomId: string, memberships: MembershipView[]): Promise<RoomPerson[]> => {
@@ -25,6 +36,31 @@ export const createPeople = ({engine, engine: {rpc}, userId, rooms}: ChatCore): 
         invited: member.membership === 'invite', banned: member.membership === 'ban',
       }))
       .sort((a, b) => Number(a.invited) - Number(b.invited) || b.level - a.level || a.name.localeCompare(b.name))
+  }
+  let met: {at: number; people: Promise<Acquaintance[]>} | null = null
+  const meet = async (): Promise<Acquaintance[]> => {
+    const latest = rooms().filter(room => room.state === 'joined' && room.room_kind !== 'space' && room.join_rule !== 'public')
+      .sort((a, b) => (b.latest_event?.timestamp ?? 0) - (a.latest_event?.timestamp ?? 0)).slice(0, MET_ROOMS)
+    const inEach = new Map<string, MemberView[]>()
+    const waiting = latest.map(({room_id: id}) => id)
+    await Promise.all(Array.from({length: AT_ONCE}, async () => {
+      for (let id = waiting.shift(); id !== undefined; id = waiting.shift())
+        inEach.set(id, await inTime(rpc.members.list({room_id: id, memberships: ['join']}), []))
+    }))
+    const ignored = await rpc.account.ignoredUsers().catch(() => [])
+    const people = new Map<string, Acquaintance & {roomIds: string[]}>()
+    for (const {room_id: roomId} of latest) {
+      const members = inEach.get(roomId)!
+      if (members.length > MET_PEOPLE) continue
+      for (const member of members) {
+        const person = people.get(member.user_id) ?? {...toPerson(member, userId), roomIds: []}
+        person.roomIds.push(roomId)
+        people.set(member.user_id, person)
+      }
+    }
+    for (const id of [userId, ...ignored]) people.delete(id)
+    const names = tellApart([...people.values()])
+    return [...people.values()].map(person => ({...person, name: names.get(person.id)!})).sort((a, b) => a.name.localeCompare(b.name))
   }
   return {
     me: userId,
@@ -46,6 +82,12 @@ export const createPeople = ({engine, engine: {rpc}, userId, rooms}: ChatCore): 
         toPerson(await rpc.members.member({room_id: roomId, user_id: id}).catch(() => null) ?? {user_id: id}, userId)))
       return people.sort((a, b) => a.name.localeCompare(b.name))
     },
+    met: () => {
+      if (met && Date.now() - met.at < REMEMBERED_MS) return met.people
+      const people = meet()
+      met = {at: Date.now(), people}
+      return people
+    },
     find: async text => {
       const {results} = await rpc.account.searchUserDirectory({term: text, limit: FOUND})
       return results.map(person => toPerson(person, userId)).filter(({me}) => !me)
@@ -63,5 +105,5 @@ export const createPeople = ({engine, engine: {rpc}, userId, rooms}: ChatCore): 
     unban: async (roomId, personId) => {
       await rpc.members.unban({room_id: roomId, user_id: personId})
     },
-  }
+}
 }

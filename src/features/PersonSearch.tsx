@@ -1,5 +1,5 @@
 import {useEffect, useState, type ReactNode} from 'react'
-import {useChat} from '@/app/context'
+import {useChat, useChatData} from '@/app/context'
 import {Picture} from '@/app/Picture'
 import {plainName} from '@/app/TrustSign'
 import type {Person} from '@/chat/api'
@@ -28,15 +28,23 @@ interface PersonSearchProps {
   children?: ReactNode
 }
 
-/** Finds people by name or Matrix id: those you already talk to at once, others from the server. */
+/** Finds people by name or Matrix id: those you share conversations with at once, others from the server. */
 export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonSearchProps) => {
   const chat = useChat()
   const [text, setText] = useState('')
-  const [answer, setAnswer] = useState<{for: string; people: readonly Person[]; failed?: boolean}>({for: '', people: []})
-  const [chatted, setChatted] = useState<readonly Person[]>([])
+  const [answer, setAnswer] = useState<{for: string; failed?: boolean}>({for: ''})
+  /** In the order in which they became known, so that nobody moves to where somebody else was a moment ago: a tap
+   *  can start a chat at once. `for` is there if the server found them for that text. */
+  const [arrived, setArrived] = useState<readonly {person: Person; for?: string}[]>([])
+  const isReady = useChatData(c => c.ready(), [])
   useEffect(() => {
-    chat.people.known().then(setChatted, e => console.warn('The people you have chats with aren’t known', e))
-  }, [chat])
+    if (!isReady) return
+    let gone = false
+    const add = (people: readonly Person[]) => !gone && setArrived(now => [...now, ...people.map(person => ({person}))])
+    chat.people.known().then(add, e => console.warn('The people you have chats with aren’t known', e))
+      .then(() => chat.people.met()).then(add, e => console.warn('The people in your groups aren’t known', e))
+    return () => { gone = true }
+  }, [chat, isReady])
   const wanted = text.trim()
   const address = chat.joining.addressIn(wanted)
   const personId = address?.kind === 'person' ? address.id : null
@@ -48,7 +56,11 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
       // Someone the server doesn't know can still exist, so a full id is always offered.
       const people = personId ? chat.people.profile(personId).catch(() => ({id: personId, name: personId, me: false, picture: null})).then(person => [person])
         : chat.people.find(wanted)
-      people.then(found => !outdated && setAnswer({for: wanted, people: found}), () => !outdated && setAnswer({for: wanted, people: [], failed: true}))
+      people.then(found => {
+        if (outdated) return
+        setArrived(now => [...now, ...found.map(person => ({person, for: wanted}))])
+        setAnswer({for: wanted})
+      }, () => !outdated && setAnswer({for: wanted, failed: true}))
     }, TYPING_MS)
     return () => {
       outdated = true
@@ -56,13 +68,12 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
     }
   }, [chat, asks, personId, wanted])
   const matches = ({name, id}: Person) => `${name} ${id}`.toLowerCase().includes((personId ?? wanted).toLowerCase())
-  const known = chatted.filter(matches)
-  const others = asks && answer.for === wanted ? answer.people.filter(({id}) => !known.some(person => person.id === id)) : []
-  const offered = [...known, ...others].filter(({id}) => !exclude.includes(id))
+  const fitting = arrived.flatMap(({person, for: text}) => ((asks && text === wanted) || matches(person) ? [person] : []))
+  const offered = [...new Map(fitting.map(person => [person.id, person])).values()].filter(({id}) => !exclude.includes(id))
   return (
     <>
       {/* Enter would send the form this may be in, before anyone is chosen. */}
-      <input className="search" type="search" placeholder="Name, @id:server or link" aria-label="Find a person" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+      <input className="search" type="search" placeholder="Search by name, @id or link" aria-label="Find a person" autoCapitalize="off" autoCorrect="off" spellCheck={false}
         value={text} onChange={e => setText(e.target.value)} onKeyDown={e => e.key === 'Enter' && e.preventDefault()} />
       {!wanted && children}
       <ul className="people">

@@ -179,6 +179,11 @@ export interface Person {
   picture: string | null
 }
 
+export interface Acquaintance extends Person {
+  /** The latest first. */
+  roomIds: readonly string[]
+}
+
 export interface RoomPerson extends Person {
   role: 'admin' | 'moderator' | null
   /** What the role comes from: the higher, the more they may do. */
@@ -481,6 +486,8 @@ export interface ChatApi {
     watch(roomId: string, changed: () => void): () => void
     /** Everyone you have a direct chat with. */
     known(): Promise<Person[]>
+    /** Who is in your latest conversations, apart from very big ones, and in which. */
+    met(): Promise<Acquaintance[]>
     /** Asks the server. It knows people you share a room with, and those who are listed publicly. */
     find(text: string): Promise<Person[]>
     profile(personId: string): Promise<Person>
@@ -576,11 +583,12 @@ export interface ChatApi {
     allowed(roomId: string): Promise<{invite: boolean; change: boolean; remove(person: RoomPerson): boolean; ban(person: RoomPerson): boolean; unban(person: RoomPerson): boolean
       /** Those you may give them, without the one they have. For yourself, only lower ones. */
       roles(person: RoomPerson): Role[]
-      /** Whether you could take that role away from someone again. */
-      canTakeBack(role: Role): boolean
+      /** Whether you, or `by`, could take that role away from someone again. */
+      canTakeBack(role: Role, by?: RoomPerson): boolean
     }>
     /** What a role, or somebody as they are now, may do there. Each room can have rules of its own. */
     powers(roomId: string): Promise<(who: Role | RoomPerson) => Power[]>
+    /** Ends once the change has come back, or after a while. */
     setRole(roomId: string, personId: string, role: Role): Promise<void>
     /** Whether someone new can read what was written before they came. Inviting them gives them the keys. */
     newcomersReadHistory(roomId: string): Promise<boolean>

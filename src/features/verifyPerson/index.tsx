@@ -4,10 +4,10 @@ import {Asked} from './Asked'
 import {VerifyPerson} from './VerifyPerson'
 
 export const verifyPersonFeature = [
-  screensFacet.of({id: VERIFY_PERSON, title: 'Who is this?', Component: VerifyPerson}),
+  screensFacet.of({fixed: true, id: VERIFY_PERSON, title: 'Who is this?', Component: VerifyPerson}),
   personActionsFacet.of({
-    id: 'verify', label: ({id}, {chat}) => (chat.identities.of(id)?.trust === 'verified' ? 'About verifying' : 'Verify'), applies: person => !person.me,
+    fixed: true, id: 'verify', label: ({id}, {chat}) => (chat.identities.of(id)?.trust === 'verified' ? 'About verifying' : 'Verify'), applies: person => !person.me,
     run: person => { location.hash = verifyHref(person.id) },
   }),
-  noticesFacet.of({id: 'asked-to-verify-person', Component: Asked}, {precedence: -1}),
+  noticesFacet.of({fixed: true, id: 'asked-to-verify-person', Component: Asked}, {precedence: -1}),
 ]

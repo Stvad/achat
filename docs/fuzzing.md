@@ -36,7 +36,7 @@ fuzz('reads back every link it makes', 200, fc.property(fc.string(), id => {
 - Break the code and see the rule fail (`pnpm mutate`, usage in `scripts/mutate.mjs`). Then check that the cases get to the interesting part at all. A simulation can pass because nothing ever happens in it: the one for tabs did, twice.
 - For things that happen at the same time, let the case choose the order in which it's answered (`createAnswers`). `recorder.fuzz.test.ts` is a small example.
 
-`src/app/browser.testing.ts` is a browser with several tabs, for `tabs.fuzz.test.tsx`. A tab can freeze, wake, close or crash between any two steps of the real app. It leaves out private mode, storage that is full, a page that is stuck while its worker goes on, and that other tabs see a change to `localStorage` a moment later.
+`src/app/browser.testing.ts` is a browser with several tabs, for `tabs.fuzz.test.tsx`. A tab can freeze, wake, close or crash between any two steps of the real app. Two people take turns on it, and its `localStorage` can be full. It leaves out private mode, a page that is stuck while its worker goes on, and that other tabs see a change to `localStorage` a moment later.
 
 ## Left out
 
