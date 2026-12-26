@@ -126,6 +126,21 @@ describe('a message in the thread', () => {
     expect(world.last().body).toContain('somebody else’s words')
   })
 
+  it('brings a link with its address, and then the change waits for a ✅', async () => {
+    await world.write(OWNER, 'like this', {...inThread(), format: 'org.matrix.custom.html', formatted_body: 'like <a href="https://a.x">this</a>'})
+    expect(await world.session()).toMatchObject({follow_ups: [{text: 'like [this](https://a.x)'}]})
+    expect(world.rows('SELECT look_because FROM claude_runs')).toMatchObject([{look_because: expect.stringContaining('a link')}])
+  })
+
+  it('reads Claude’s own formatted message as its plain words, and a link in it is no reason to wait', async () => {
+    await world.session({said: {id: 'one', text: 'Two ways:\n- **short**, see [this](https://a.x)\n- long'}})
+    const {id, content} = world.last()
+    expect(content.formatted_body).toBe('<p>The session says:</p><blockquote>Two ways:<ul><li><strong>short</strong>, see this (<a href="https://a.x">https://a.x</a>)</li><li>long</li></ul></blockquote>')
+    await add(OWNER, 'the first', {is_falling_back: false, 'm.in_reply_to': {event_id: id}})
+    expect(await world.session()).toMatchObject({follow_ups: [{text: 'the first', refers_to: ['The session says:\n│ Two ways:\n│ - **short**, see [this](https://a.x)\n│ - long']}]})
+    expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: null}])
+  })
+
   it('makes other changes wait too when it brings somebody else’s words, however old its request is', async () => {
     world = createWorld({ownerSkipsApproval: true})
     vi.stubGlobal('fetch', world.fakeFetch)
@@ -269,6 +284,14 @@ describe('the end', () => {
     await add(OWNER, 'Stop!', {is_falling_back: false, 'm.in_reply_to': {event_id: id}})
     await world.write(OWNER, 'Friend: stop', {...inThread(), format: 'org.matrix.custom.html', formatted_body: '<a href="https://matrix.to/#/@friend:x">Friend</a>: stop'})
     expect(await world.session()).toMatchObject({stop: false})
+    const claude = '<a href="https://matrix.to/#/@claude:x">Claude</a>'
+    await world.write(OWNER, 'Claude Friend stop', {...inThread(), format: 'org.matrix.custom.html', formatted_body: `${claude} <a href="https://matrix.to/#/@friend:x">Friend</a> stop`})
+    expect(await world.session()).toMatchObject({stop: false})
+  })
+
+  it.each([['Claude', ': stop'], ['Claude', ':stop'], ['@claude:x', ' stop'], ['Another name', ': stop']])('comes after a mention of Claude as “%s” and “%s”', async (name, words) => {
+    await world.write(OWNER, name + words, {...inThread(), format: 'org.matrix.custom.html', formatted_body: `<a href="https://matrix.to/#/@claude:x">${name}</a>${words}`})
+    expect(await world.session()).toMatchObject({stop: true})
   })
 
   it('comes to one that has been silent for long, too, and Claude says that it may take a while', async () => {

@@ -152,3 +152,14 @@ it('says so when a recording breaks partway', async () => {
   expect(player.of('a')).toMatchObject({state: 'idle', error: 'This device can’t play this recording.'})
   expect(player.current()).toBeNull()
 })
+
+it('takes a recording for visible as long as one of the places that show it is', () => {
+  const {player} = setUp()
+  const [room, thread] = [{}, {}]
+  player.setVisible('a', true, room)
+  player.setVisible('a', true, thread)
+  player.setVisible('a', false, thread)
+  expect(player.isVisible('a')).toBe(true)
+  player.setVisible('a', false, room)
+  expect(player.isVisible('a')).toBe(false)
+})

@@ -1,5 +1,5 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
-import type {ChatApi, Message, Quote} from './api'
+import type {ChatApi, OutgoingText, Quote} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import {tellApart} from './lookalike'
 import type {OwnMessage} from './message'
@@ -16,12 +16,12 @@ const withoutFallback = (body: string) => body.replace(/^(> .*\n)+\n?/, '')
 
 /** What the engine needs to know to answer a message, whatever is sent. It works out the thread and whom
  *  to notify by itself only for messages it has kept. */
-export const answerTo = (core: ChatCore, message: Message | undefined, mentions: readonly string[] = []) => {
-  if (!message) return {mentions: [...mentions]}
+export const answerTo = ({replyTo, threadId = null}: Pick<OutgoingText, 'replyTo' | 'threadId'>, mentions: readonly string[] = []) => {
+  if (!replyTo) return {thread_root: threadId, mentions: [...mentions]}
   return {
-    in_reply_to: eventIdOf(message),
-    thread_root: message.inThread ? core.item(message)?.thread_root ?? null : null,
-    mentions: [...new Set(message.mine ? mentions : [...mentions, message.senderId])],
+    in_reply_to: eventIdOf(replyTo),
+    thread_root: replyTo.threadId ?? threadId,
+    mentions: [...new Set(replyTo.mine ? mentions : [...mentions, replyTo.senderId])],
   }
 }
 
@@ -74,7 +74,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   }
 
   const api: ChatApi['replies'] = {
-    canReply: message => message.status === 'sent',
+    canReply: message => message.status === 'sent' && message.kind !== 'deleted',
     load: async ({roomId, replyTo}) => {
       if (!replyTo || isLoaded(roomId, replyTo.id)) return
       lookedUp.set(keyOf(roomId, replyTo.id), await lookUp(roomId, replyTo.id))
@@ -84,8 +84,8 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   return {
     api,
     quoteIn: (roomId: string, item: TimelineItemView, loaded: ReadonlyMap<string | null, TimelineItemView>): Quote | null => {
-      const id = item.in_reply_to?.event_id ?? item.thread_root
-      if (!id || id === item.event_id) return null
+      const id = item.in_reply_to?.event_id
+      if (!id) return null
       const original = loaded.get(id)
       const quote = original ? ofLoaded(roomId, original) : lookedUp.get(keyOf(roomId, id)) ?? UNKNOWN
       // Where nothing is encrypted, saying so about each message would mean nothing.

@@ -5,6 +5,8 @@ export interface Track {
   id: string
   title: string
   roomId: string
+  /** The thread its message is in, if any. */
+  threadId?: string | null
   load(): Promise<Blob>
   /** What to go on with when this ends. Asked then, because a new one may have arrived. */
   next?(): Track | null
@@ -32,7 +34,7 @@ export interface Player {
   pause(): void
   stop(): void
   /** Which tracks can be seen, so that a second set of controls appears only when they can't. */
-  setVisible(id: string, visible: boolean): void
+  setVisible(id: string, visible: boolean, row?: unknown): void
   isVisible(id: string): boolean
 }
 
@@ -48,7 +50,7 @@ const END_SECONDS = 0.3
 export const createPlayer = (audio: HTMLAudioElement = new Audio()): Player => {
   const listeners = new Set<() => void>()
   const views = new Map<string, Playback>()
-  const visible = new Set<string>()
+  const visible = new Map<string, Set<unknown>>()
   let track: Track | null = null
   let url = ''
   let speed = readSpeed()
@@ -205,10 +207,11 @@ export const createPlayer = (audio: HTMLAudioElement = new Audio()): Player => {
     },
     pause,
     stop,
-    setVisible: (id, isVisible) => {
-      if (isVisible === visible.has(id)) return
-      if (isVisible) visible.add(id)
-      else visible.delete(id)
+    setVisible: (id, isVisible, row = id) => {
+      const rows = visible.get(id) ?? new Set()
+      if (isVisible === rows.has(row)) return
+      if (isVisible) visible.set(id, rows.add(row))
+      else if (rows.delete(row) && !rows.size) visible.delete(id)
       if (track?.id === id) listeners.forEach(listener => listener())
     },
     isVisible: id => visible.has(id),

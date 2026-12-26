@@ -7,7 +7,7 @@ export interface ChatCore {
   engine: Engine
   userId: string
   deviceId: string
-  /** The engine's own view of a message, while its room is open. */
+  /** The engine's own view of a message, while its room or thread is open. */
   item(message: Message): TimelineItemView | null
   /** Every room the engine lists, spaces and replaced rooms included. */
   rooms(): readonly RoomListItemView[]
@@ -15,6 +15,12 @@ export interface ChatCore {
   changed(messagesIn?: string): Promise<void>
   /** Runs when the chat ends. */
   onDispose(act: () => void): void
+}
+
+/** When an event was sent, also one that isn't loaded. 0 if it doesn't say. */
+export const sentAt = async (engine: Engine, roomId: string, eventId: string): Promise<number> => {
+  const {source} = await engine.rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
+  return Number((JSON.parse(source) as {origin_server_ts?: unknown}).origin_server_ts) || 0
 }
 
 export const eventIdOf = ({eventId}: Message): string => {
