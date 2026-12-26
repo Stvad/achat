@@ -57,55 +57,66 @@ type Steady = ReturnType<typeof useSteadyScroll>
 
 const rowOf = (scroller: Scroller, id: string) => scroller.current!.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)
 
+interface Opening {
+  opened: boolean
+  /** Goes on after giving up on waiting for it. */
+  searching: boolean
+  unreadFrom: string | null
+  sure: boolean
+  /** Whether the view has gone to the line, or needn't. */
+  landed: boolean
+}
+const SEARCHING: Opening = {opened: false, searching: true, unreadFrom: null, sure: true, landed: false}
+const OPENED: Opening = {...SEARCHING, opened: true, searching: false}
+
 /**
  * Finds the first unread message once, when the room opens, and goes there. `showing` is false until
  * that's settled. `sure` is false after giving up on that, or on a lost place (`doubt`): what's on
  * screen then may have unread messages above it, so nothing counts as read until the person does
- * something there (`vouch`). `jumping` skips all that, unless the message can't be found.
+ * something there (`vouch`). Found later, the message is only marked for someone who has, and gone to
+ * otherwise. `jumping` skips all that, unless the message can't be found.
  */
 const useOpening = (roomId: string, scroller: Scroller, messages: readonly Message[], goTo: Steady['goTo'], {jumping, failed}: {jumping: boolean; failed: boolean}) => {
   const chat = useChat()
-  const [line, setLine] = useState<{opened: boolean; unreadFrom: string | null; sure: boolean}>({opened: jumping, unreadFrom: null, sure: true})
+  const [line, setLine] = useState(jumping ? OPENED : SEARCHING)
+  const {opened, searching, unreadFrom, sure, landed} = line
   useEffect(() => {
-    if (line.opened) return
-    let settled = false
-    const settle = (unreadFrom: string | null, sure: boolean) => {
-      if (settled) return
-      settled = true
-      setLine({opened: true, unreadFrom, sure})
-    }
-    const timer = setTimeout(() => settle(null, false), PATIENCE_MS)
-    chat.reading.firstUnread(roomId).then(id => settle(id, true), () => settle(null, false))
+    if (!searching) return
+    let stale = false
+    const settle = (change: (now: Opening) => Opening) => { if (!stale) setLine(change) }
+    const timer = setTimeout(() => settle(now => ({...now, opened: true, sure: false})), PATIENCE_MS)
+    chat.reading.firstUnread(roomId).then(
+      id => settle(now => ({...OPENED, unreadFrom: id, landed: now.opened && now.sure})),
+      () => settle(now => ({...OPENED, sure: now.opened && now.sure})),
+    ).finally(() => clearTimeout(timer))
     return () => {
-      settled = true
+      stale = true
       clearTimeout(timer)
     }
-  }, [chat, roomId, line.opened])
+  }, [chat, roomId, searching])
   const [forJump, setForJump] = useState(jumping)
   useEffect(() => {
     if (!forJump || jumping) return
     setForJump(false)
-    if (failed) setLine({opened: false, unreadFrom: null, sure: true})
+    if (failed) setLine(SEARCHING)
   }, [forJump, jumping, failed])
-  const {opened, unreadFrom, sure} = line
-  const [landed, setLanded] = useState(false)
   const showing = opened && (landed || !unreadFrom)
   useLayoutEffect(() => {
     const row = unreadFrom && !landed && scroller.current!.querySelector<HTMLElement>('.unread-line')
     if (!row) return
     goTo(row, 'top')
-    setLanded(true)
+    setLine(now => ({...now, landed: true}))
   }, [scroller, unreadFrom, landed, messages, goTo])
   useEffect(() => {
     if (showing || !opened) return
-    const timer = setTimeout(() => setLanded(true), LANDING_MS) // It was deleted just then.
+    const timer = setTimeout(() => setLine(now => ({...now, landed: true})), LANDING_MS) // It was deleted just then.
     return () => clearTimeout(timer)
   }, [showing, opened])
   return {
     showing, unreadFrom, sure,
-    doubt: useCallback(() => setLine({opened: true, unreadFrom: null, sure: false}), []),
+    doubt: useCallback(() => setLine({...OPENED, sure: false}), []),
     vouch: useCallback(() => setLine(now => (now.sure ? now : {...now, sure: true})), []),
-    clear: useCallback(() => setLine({opened: true, unreadFrom: null, sure: true}), []),
+    clear: useCallback(() => setLine(OPENED), []),
   }
 }
 

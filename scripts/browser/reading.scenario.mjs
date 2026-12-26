@@ -1,15 +1,19 @@
 // Where a conversation opens, who has seen what, and who is typing.
 import assert from 'node:assert/strict'
-import {openRoom, openSettings, plainText, receiptsIn, until} from './fixture.mjs'
+import {hold, openRoom, openSettings, plainText, receiptsIn, until} from './fixture.mjs'
 
 export const run = async ({page, app, gate, homeserver, alice, bob, roomId, signIn, unlock, step, shot}) => {
-  const {room_id: busyRoom} = await alice.createRoom({name: 'Busy room', invite: [bob.getUserId()]})
-  await bob.joinRoom(busyRoom)
-  const {event_id: lastRead} = await (await plainText(bob, busyRoom, 'read long ago')).json()
-  await fetch(`${homeserver}/_matrix/client/v3/rooms/${busyRoom}/receipt/m.read.private/${lastRead}`, {
-    method: 'POST', headers: {Authorization: `Bearer ${alice.getAccessToken()}`}, body: '{}',
-  })
-  for (let sent = 0; sent < 80; sent++) await plainText(bob, busyRoom, `news ${sent}.`)
+  const busy = async name => {
+    const {room_id: id} = await alice.createRoom({name, invite: [bob.getUserId()]})
+    await bob.joinRoom(id)
+    const {event_id: lastRead} = await (await plainText(bob, id, 'read long ago')).json()
+    await fetch(`${homeserver}/_matrix/client/v3/rooms/${id}/receipt/m.read.private/${lastRead}`, {
+      method: 'POST', headers: {Authorization: `Bearer ${alice.getAccessToken()}`}, body: '{}',
+    })
+    for (let sent = 0; sent < 80; sent++) await plainText(bob, id, `news ${sent}.`)
+    return id
+  }
+  const busyRoom = await busy('Busy room')
 
   const letHistoryThrough = gate.holdSecondPage()
   await page.goto(app)
@@ -40,6 +44,29 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await back()
   letHistoryThrough()
   step('when it can’t find the first unread message in time, it marks nothing as read')
+
+  const findsItLate = async (name, meanwhile) => {
+    // Made while the app hears nothing, or it would get the whole room bit by bit, or in the background.
+    const [hearAgain, letHistoryThrough] = [hold(gate, 'syncsHeld'), hold(gate, 'held')]
+    await busy(name)
+    hearAgain()
+    await openRoom(page, new RegExp(name))
+    await until('it to stop waiting for old messages', opensAtNewest)
+    assert.equal(await line.count(), 0)
+    await meanwhile()
+    letHistoryThrough()
+    await line.waitFor()
+  }
+  await findsItLate('Untouched room', () => {})
+  await until('the first unread message to be on screen', () => onScreen(text('news 0.')))
+  assert.ok(await onScreen(line))
+  await back()
+  step('found later, it goes there')
+
+  await findsItLate('Touched room', () => page.locator('.timeline').click({position: {x: 5, y: 300}}))
+  assert.ok(await opensAtNewest(), 'somebody has begun to read at the end')
+  await back()
+  step('but is only marked for somebody who has begun to read at the end')
 
   await openRoom(page, /Busy room/)
   await line.waitFor()
