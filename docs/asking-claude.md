@@ -122,7 +122,7 @@ Claude quotes `## What changed` and `## Not tested` from the description. Withou
 
 A new `@Claude …` in the room is always a task of its own, with a new session and thread, whatever else is going on. The session begins by saying what it understood.
 
-To go on with an earlier task, write in its thread, or answer any message of it from the room with `@Claude …`. If its session is still there, it gets that. If not, a new one starts, in the same thread. A session that has ended can't be woken: Anthropic refuses messages between cloud sessions (tried 2026-12-26).
+To go on with an earlier task, write `@Claude …` in its thread, or answer any message of it from the room that way. While its session is there, it gets that, and in the thread it needs no `@Claude`. After that, a new one starts, in the same thread. We can't wake a session that has ended: Anthropic refuses messages between cloud sessions (tried 2026-12-26).
 
 ### Writing in the thread
 

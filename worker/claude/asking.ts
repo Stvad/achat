@@ -14,15 +14,15 @@ const MAX_SAID = 16_000
  *  The saved prompt explains the fields (worker/claude/task-prompt.md). */
 const writeBrief = async (runs: Runs, run: Run, referred: string[], key: string): Promise<string> => {
   const earlier = (await runs.inThread(run.thread_id)).filter(({id}) => id !== run.id)
+  const said = await Promise.all(earlier.map(runs.conversation))
   let left = MAX_SAID
-  const said = (await Promise.all(earlier.map(runs.conversation))).reverse()
-    .map(all => all.reverse().filter(({text}) => (left -= text.length) >= 0).reverse()).reverse()
+  const latest = new Set(said.flat().reverse().filter(words => (left -= JSON.stringify(words).length) >= 0))
   return JSON.stringify({
     chat_key: key, // first, because the hook in the session takes the first one it finds
     request_id: run.id,
     request: run.request,
     refers_to: referred.filter(Boolean),
-    earlier_requests_in_this_thread: earlier.map(({request, state, pull_number: pull}, i) => ({request, state, pull_request: pull, said_since: said[i]})),
+    earlier_requests_in_this_thread: earlier.map(({request, state, pull_number: pull}, i) => ({request, state, pull_request: pull, said_since: said[i].filter(words => latest.has(words))})),
   }, null, 2).replaceAll('<', '\\u003c')
 }
 
@@ -48,7 +48,7 @@ export const answer = async (desk: Desk, run: Run, note = ''): Promise<Run> => {
     if (desk.now - run.created_at < 5 * MINUTE) return run
     run = await desk.runs.update(run, {state: 'working'})
   }
-  const text = answerFor(run, (await desk.runs.inThread(run.thread_id)).length === 1) + note
+  const text = answerFor(run, (await desk.runs.inThread(run.thread_id))[0].id === run.id) + note
   const id = await tellAsker(desk, run, 'answer', text)
   return desk.runs.update(run, {answered_at: desk.now, answer_id: id, answer: text})
 }
@@ -91,11 +91,16 @@ const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, a
   return runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt})
 }
 
-/** A message in the room that answers something in the thread of an earlier task goes on with that one. */
+/** Writing in an earlier task's thread, or answering any message of it from the room, goes on with that
+ *  one. Its messages include those that went on with it from the room, and what's under them. */
 const resuming = async ({matrix, runs}: Desk, event: MatrixEvent, request: Request): Promise<Request> => {
-  const answered = request.thread === event.id && request.answers !== null ? await matrix.event(request.answers) : null
-  const thread = answered && threadOf(answered)
-  return thread && (await runs.inThread(thread)).length ? {...request, thread} : request
+  const isInRoom = request.thread === event.id
+  const answered = isInRoom && request.answers !== null ? await matrix.event(request.answers) : null
+  const root = isInRoom ? answered && threadOf(answered) : request.thread
+  if (!root) return request
+  const thread = (await runs.inThread(root)).length ? root : await runs.threadBy(root)
+  // A new session gets the thread's first message, too.
+  return thread ? {...request, thread, refersTo: [...new Set([thread, ...request.refersTo])]} : request
 }
 
 export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promise<void> => {
@@ -128,7 +133,7 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   }
   const running = earlier.findLast(run => isListening(run, now) || (!addressed && mayCallAgain(run, now)))
   if (running && await passOn(desk, running, event, request)) return
-  if (!addressed) return running && refuse('My session here has just ended. To go on, write “@Claude …”, which starts a new one.')
+  if (!addressed) return running && refuse('My session here has just ended. To go on, write “@Claude …” here, which starts a new one.')
 
   // Before claiming, because a failure after that can't be tried again: a session may have started.
   const {texts, isClear, bringsOthersWords, missing} = await read(desk, event, thread, request.refersTo)
