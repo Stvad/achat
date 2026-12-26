@@ -1,4 +1,4 @@
-# 13. Making recovery keys
+# 14. Making recovery keys
 
 > **Status:** decided 2026-12-26, built, not yet tried on matrix.org or real phones.
 
