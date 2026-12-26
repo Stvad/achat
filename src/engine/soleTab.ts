@@ -82,4 +82,18 @@ export const claimTab = (onTakenOver: (tooLate: boolean) => Promise<void>): Prom
   })
 }
 
+/**
+ * For the engine's worker, before it opens anything. A page that waits for an answer to `confirm`
+ * looks frozen to other tabs, but its worker goes on. So the workers have a lock too, which each
+ * new one takes from the one before, and `onReplaced` has to end that at once.
+ */
+export const replaceWorker = (onReplaced: () => void): Promise<void> => new Promise((placed, failed) => {
+  let running = false
+  navigator.locks.request('achat-engine', {steal: true}, () => {
+    running = true
+    placed()
+    return new Promise<never>(() => {})
+  }).catch(error => (running ? onReplaced() : failed(error)))
+})
+
 export const isTabFree = async (): Promise<boolean> => (await holder()) === undefined

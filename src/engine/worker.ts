@@ -3,6 +3,7 @@
 // results and events out, and keeps the engine's saved session in IndexedDB.
 import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable_wasm.js'
 import type {EngineReply, EngineRequest} from './messages'
+import {replaceWorker} from './soleTab'
 
 const STORE_ID = 'achat'
 const SESSION_DB = 'achat-session'
@@ -34,7 +35,7 @@ const session = async <T>(mode: IDBTransactionMode, act: (store: IDBObjectStore)
   }
 }
 
-const engine = init().then(() => {
+const engine = replaceWorker(() => self.close()).then(() => init()).then(() => {
   setPanicHandler((message: string) => send({crashed: message}))
   const core = new SableCore(
     STORE_ID,

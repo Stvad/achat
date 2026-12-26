@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {claimTab as claim, type Claim} from './soleTab'
+import {claimTab as claim, replaceWorker, type Claim} from './soleTab'
 
 /** The browser's lock, as every tab sees it. `page` is whose turn it is to do something. */
 const setUp = () => {
@@ -143,4 +143,13 @@ it('doesn’t trust an old answer about who has the claim', async () => {
     return answer
   }
   expect(await mine.isHeld()).toBe(false)
+})
+
+it('ends the worker before it, even while that one’s page can do nothing', async () => {
+  setUp()
+  const replaced = vi.fn()
+  await replaceWorker(replaced)
+  expect(replaced).not.toHaveBeenCalled()
+  await replaceWorker(() => {})
+  await vi.waitFor(() => expect(replaced).toHaveBeenCalledOnce())
 })
