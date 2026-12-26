@@ -148,6 +148,8 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
       window.lastBlob = blob
       return real.call(URL, blob)
     }
+    // Where files can be shared, a phone gets its share sheet instead of a download.
+    if (navigator.share) navigator.share = async ({files}) => { window.lastBlob = files[0] }
   })
   await page.getByRole('button', {name: 'Save page.html'}).click()
   await until('the file to arrive', () => page.evaluate(() => !!window.lastBlob))
