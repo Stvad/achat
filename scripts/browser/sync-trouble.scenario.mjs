@@ -25,7 +25,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await unlock()
   await openRoom(page, /Secret plans/)
   const {event_id: root} = await bob.sendTextMessage(roomId, 'what is this about?')
-  await page.getByRole('listitem').getByText('what is this about?').waitFor()
+  await page.getByRole('main').getByRole('listitem').getByText('what is this about?').waitFor()
 
   // The engine loses track of a thread that has just been opened, when a key arrives late
   // (https://github.com/Stvad/achat/issues/108). The next answer in the thread then stops every sync.

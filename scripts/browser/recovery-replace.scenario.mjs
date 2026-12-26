@@ -89,7 +89,7 @@ export const run = async world => {
   await last.page.getByRole('link', {name: 'Done'}).click()
   await bob.sendTextMessage(roomId, 'written after starting over')
   await openRoom(last.page, /Secret plans/)
-  await last.page.getByRole('listitem').getByText('written after starting over').waitFor()
+  await last.page.getByRole('main').getByRole('listitem').getByText('written after starting over').waitFor()
   await last.page.getByRole('link', {name: 'Back to rooms'}).click()
   await remindOf(last.page, 'written after starting over')
   await hasOneReminder(last.page)

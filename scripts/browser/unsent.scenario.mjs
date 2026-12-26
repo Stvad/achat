@@ -37,7 +37,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.getByRole('button', {name: 'Don’t send'}).click()
   await failed.waitFor({state: 'detached'})
   await page.reload()
-  await page.getByRole('listitem').getByText('sent after it').waitFor()
+  await page.getByRole('main').getByRole('listitem').getByText('sent after it').waitFor()
   await send('the last one')
   await until('the last one', () => got('the last one') === 1)
   assert.equal(got('better not'), 0)

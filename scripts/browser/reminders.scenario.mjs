@@ -18,7 +18,7 @@ export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, un
   await signIn()
   await openRoom(page, /Secret plans/)
   const {event_id: eventId} = await bob.sendTextMessage(roomId, 'can you bring the tickets?')
-  await page.getByRole('listitem').getByText('can you bring the tickets?').waitFor()
+  await page.getByRole('main').getByRole('listitem').getByText('can you bring the tickets?').waitFor()
 
   const panel = page.getByRole('region', {name: 'Remind me'})
   const askToBeReminded = async () => (await menuOf(page, 'can you bring the tickets?')).getByRole('button', {name: 'Remind me'}).click()

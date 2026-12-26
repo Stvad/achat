@@ -26,7 +26,7 @@ export const run = async ({page, app, gate, homeserver, me, unlock, step}) => {
   await unlock()
   await page.reload()
   await page.getByRole('link', {name: /Secret plans/}).click()
-  await page.getByRole('listitem').getByText('written before achat existed').waitFor()
+  await page.getByRole('main').getByRole('listitem').getByText('written before achat existed').waitFor()
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await (await openSettings(page)).getByText(login.user_id).waitFor()
   step('a sign-in finished on the server’s page is taken over, and lasts')

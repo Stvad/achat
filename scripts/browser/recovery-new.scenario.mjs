@@ -39,7 +39,7 @@ export const run = async world => {
   await until('Bob to see her', () => bob.getRoom(roomId)?.getJoinedMemberCount() === 2)
   await bob.sendTextMessage(roomId, 'written before there was a key')
   await page.getByRole('link', {name: /Old times/}).click()
-  await page.getByRole('listitem').getByText('written before there was a key').waitFor()
+  await page.getByRole('main').getByRole('listitem').getByText('written before there was a key').waitFor()
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   step('a new account is offered a recovery key')
 
@@ -113,7 +113,7 @@ export const run = async world => {
   await second.page.getByRole('button', {name: 'Unlock'}).click()
   await isUnlocked(second.page)
   await openRoom(second.page, /Old times/)
-  await second.page.getByRole('listitem').getByText('written before there was a key').waitFor()
+  await second.page.getByRole('main').getByRole('listitem').getByText('written before there was a key').waitFor()
   await second.close()
   step('on a new device the key brings back the messages')
 }

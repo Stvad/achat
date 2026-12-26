@@ -23,7 +23,7 @@ export const run = async ({browserName, context, page, gate, app, alice, bob, ro
   await send.click()
   const received = await newest('first thoughts')
   await bob.sendTextMessage(roomId, 'a friend’s words')
-  await page.getByRole('listitem').getByText('a friend’s words').waitFor()
+  await page.getByRole('main').getByRole('listitem').getByText('a friend’s words').waitFor()
 
   await box.fill('a draft')
   await (await menuOf(page, 'first thoughts')).getByRole('button', {name: 'Edit'}).click()
@@ -32,7 +32,7 @@ export const run = async ({browserName, context, page, gate, app, alice, bob, ro
   await shot('editing')
   await box.fill('second thoughts')
   await send.click()
-  await page.getByRole('listitem').getByText('second thoughts').waitFor()
+  await page.getByRole('main').getByRole('listitem').getByText('second thoughts').waitFor()
   assert.equal(await box.inputValue(), 'a draft', 'the draft must come back')
   await until('Bob to see the edit', () => bob.getRoom(roomId).findEventById(received.getId())?.getContent().body === 'second thoughts')
   if (browserName === 'chromium') { // the only one that lets a test touch the screen for real
@@ -70,7 +70,7 @@ export const run = async ({browserName, context, page, gate, app, alice, bob, ro
   await shot('about')
   await bob.sendTextMessage(roomId, 'sent while the panel is open')
   await page.getByRole('button', {name: 'Back to the conversation'}).click()
-  await page.getByRole('listitem').getByText('sent while the panel is open').waitFor()
+  await page.getByRole('main').getByRole('listitem').getByText('sent while the panel is open').waitFor()
   await page.goBack()
   await page.getByRole('link', {name: /Secret plans/}).click()
   await page.getByRole('heading', {name: 'Secret plans'}).getByRole('link').click()
@@ -107,6 +107,6 @@ export const run = async ({browserName, context, page, gate, app, alice, bob, ro
   await page.getByRole('main').getByRole('button', {name: 'Accept'}).click()
   await box.waitFor()
   await bob.sendTextMessage(invitedTo, 'welcome')
-  await page.getByRole('listitem').getByText('welcome').waitFor()
+  await page.getByRole('main').getByRole('listitem').getByText('welcome').waitFor()
   step('an invitation can be opened and accepted')
 }
