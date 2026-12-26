@@ -7,6 +7,7 @@ import {fromBase64Url, type Bytes} from './bytes'
 import {LASTS} from './challenge'
 import {createDevice} from './device.testing'
 import {hashOf, INVITED, knock, type Main} from './door'
+import {readNew} from './passkey'
 
 // Devices come and go, sign, send things late, twice, or with somebody else's code, in any order. A
 // simple list of who is in and what was used says what may happen, and nothing else may.
@@ -26,15 +27,21 @@ interface Letter {
 }
 
 const step = fc.record({
-  do: fc.constantFrom('invite from the Mac', 'sign merge', 'sign devices', 'sign invite', 'sign remove', 'make a passkey', 'make a passkey', 'send', 'send', 'send', 'send', 'wait'),
-  who: fc.nat(3), pick: fc.nat(50), other: fc.nat(50), wait: fc.constantFrom(1000, LASTS - 1, LASTS, INVITED - LASTS, INVITED),
+  do: fc.constantFrom('invite from the Mac', 'sign merge', 'sign devices', 'sign invite', 'sign remove', ...Array<'make a passkey'>(3).fill('make a passkey'), ...Array<'send'>(6).fill('send'), 'wait'),
+  who: fc.nat(3), pick: fc.nat(50), other: fc.nat(50), wait: fc.constantFrom(1000, 1000, LASTS - 1, LASTS, INVITED),
 })
 
-fuzz('does only what a device that’s in has signed, once and in time', 60, fc.asyncProperty(fc.array(step, {maxLength: 60}), async steps => {
+fuzz('does only what a device that’s in has signed, once and in time', 60, fc.asyncProperty(fc.array(step, {minLength: 30, maxLength: 80, size: 'max'}), async steps => {
   const {db, rows} = createTestDatabase()
   const devices = await Promise.all([0, 1, 2, 3].map(() => createDevice(PLACE)))
   const [isIn, codes, letters] = [new Set<string>(), [] as Code[], [] as Letter[]]
   let [now, merged, told] = [Date.parse('2026-12-26'), 0, 0]
+  // Two are in from the beginning, or little would happen.
+  for (const device of devices.slice(0, 2)) {
+    const {passkey} = (await readNew(PLACE, await device.create(new Uint8Array(1))))!
+    await db.prepare('INSERT INTO merge_passkeys VALUES (?, ?, ?, ?)').bind(passkey.id, passkey.key, 'Mac', now).run()
+    isIn.add(device.id)
+  }
   const main: Main = {
     show: async pull => ({view: {state: 'open', change: null}, approve: {pull, sha: 'a', changes: 'c', words: 'w'}}),
     merge: async () => { merged++; return null }, tell: async () => void told++,
@@ -77,7 +84,7 @@ fuzz('does only what a device that’s in has signed, once and in time', 60, fc.
     if (what !== 'send' || !letters.length) continue
 
     // The latest ones more often, or most would be too old.
-    const sent = letters[Math.max(0, letters.length - 1 - pick % 6)]
+    const sent = letters[Math.max(0, letters.length - 1 - pick % 4)]
     const sender = devices[sent.by].id
     if (sent.path === 'add' && isIn.has(sender)) continue
     const isRight = !sent.isUsed && now < sent.until && (sent.path === 'act' ? isIn.has(sender) : sent.code!.code === sent.target && isOpen(sent.code!))
