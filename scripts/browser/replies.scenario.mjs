@@ -1,6 +1,6 @@
 // Answering a message, and going from the answer to the original.
 import assert from 'node:assert/strict'
-import {eventsIn, menuOf, onScreen, openRoom, plainText, sendInThread, until} from './fixture.mjs'
+import {menuOf, onScreen, openRoom, plainText, sendInThread, until} from './fixture.mjs'
 
 const swipe = async (page, context, browserName, bubble) => {
   const {x, y, width, height} = await bubble.boundingBox()
@@ -77,20 +77,6 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await page.getByRole('button', {name: 'Cancel'}).click()
   step('swiping a message answers it')
 
-  const {event_id: rootId} = await bob.sendTextMessage(roomId, 'which film?')
-  await sendInThread(bob, roomId, rootId, 'the long one')
-  await row('the long one').locator('.quote').getByText('which film?').waitFor()
-  await row('the long one').getByText('In a thread').waitFor()
-  assert.equal(await row('which film?').locator('.quote').count(), 0, 'what the thread is about answers nothing itself')
-  await (await menuOf(page, 'the long one')).getByRole('button', {name: 'Reply', exact: true}).click()
-  await box.fill('too long')
-  await send.click()
-  const inThread = await until('the answer in the thread', () => bob.getRoom(roomId).findEventById(rootId)?.getThread()?.events.find(e => e.getContent().body === 'too long')
-    ?? bob.getRoom(roomId).getLiveTimeline().getEvents().find(e => e.getContent().body === 'too long'))
-  assert.deepEqual([inThread.getWireContent()['m.relates_to'].rel_type, inThread.getWireContent()['m.relates_to'].event_id], ['m.thread', rootId])
-  await shot('thread')
-  step('a message in a thread says what it’s about, and answering it stays there')
-
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await openRoom(page, /Long read/)
   const quote = row('a late answer').locator('.quote', {hasText: 'the original question'})
@@ -100,7 +86,8 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   letHistoryThrough()
   await row('the original question').waitFor()
   await onScreen(row('the original question'))
-  assert.equal(await row('said early in the thread').count(), 1, 'messages in threads must not be missing around it')
+  await row('the original question').getByRole('link', {name: /1 reply/}).waitFor()
+  assert.equal(await row('said early in the thread').count(), 0, 'that belongs in the thread')
   await shot('original')
   step('tapping a quote goes to the original, also when it wasn’t loaded')
 
@@ -147,15 +134,4 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await send.click()
   await until('what was sent to be on screen', () => row('sent from way back').isVisible())
   step('a button, or sending something, goes back to the newest')
-
-  await quote.click()
-  await (await menuOf(page, 'said early in the thread')).getByRole('button', {name: 'Reply', exact: true}).click()
-  await box.fill('better late')
-  await send.click()
-  const late = await until('the late answer', () => eventsIn(bob, longRoom).find(e => e.getContent().body === 'better late'))
-  assert.equal(late.getContent()['m.relates_to'].event_id, originalId)
-  assert.equal(late.getContent()['m.relates_to'].rel_type, 'm.thread')
-  assert.deepEqual(late.getContent()['m.mentions'], {user_ids: [bob.getUserId()]})
-  await row('better late').waitFor()
-  step('answering something old in a thread stays there and notifies its sender')
 }

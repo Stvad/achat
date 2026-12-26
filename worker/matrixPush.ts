@@ -14,6 +14,7 @@ const MAX_ID = 255
 export interface MessagePush {
   type: 'message'
   roomId: string
+  eventId: string
   unread: number
 }
 
@@ -34,7 +35,7 @@ export const notify = async (
   if (!isId(eventId) || !isId(roomId)) return {status: 200, body: {rejected: []}}
 
   const {unread} = fields(counts)
-  const message: MessagePush = {type: 'message', roomId, unread: Number.isSafeInteger(unread) ? unread as number : 1}
+  const message: MessagePush = {type: 'message', roomId, eventId, unread: Number.isSafeInteger(unread) ? unread as number : 1}
   const outcomes = await Promise.all(devices.map(async device => {
     const {pushkey, data} = fields(device)
     const {endpoint, auth} = fields(data)

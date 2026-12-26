@@ -28,7 +28,6 @@ export const features: AppExtension[] = [
   captionsFeature,
   mediaFeature,
   mentionsFeature,
-  threadsFeature, // before replies, so that a message says that it's in a thread and then what it answers
   repliesFeature,
   messageActionsFeature,
   messageNotificationsFeature,
@@ -42,6 +41,7 @@ export const features: AppExtension[] = [
   shareTargetFeature,
   spacesFeature,
   startChatFeature,
+  threadsFeature,
   transcriptionFeature,
   unsentFeature,
   voiceFeature,

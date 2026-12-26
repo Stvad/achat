@@ -5,6 +5,8 @@ export interface Track {
   id: string
   title: string
   roomId: string
+  /** The thread its message is in, if any. */
+  threadId?: string | null
   load(): Promise<Blob>
   /** What to go on with when this ends. Asked then, because a new one may have arrived. */
   next?(): Track | null

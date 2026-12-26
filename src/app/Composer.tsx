@@ -1,4 +1,5 @@
 import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent} from 'react'
+import {hasRoomBeside} from './beside'
 import {Contributions} from './Boundary'
 import {useChat, useComposers, useDraft, useFacet} from './context'
 import {composerActionsFacet} from './extensionPoints'
@@ -14,6 +15,12 @@ export const Composer = ({roomId}: {roomId: string}) => {
   const {text, mode, mentions} = useDraft(roomId)
   const [error, setError] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
+  const inThread = chat.threads.here !== null
+  const placeholder = inThread ? 'Reply in the thread' : 'Message'
+  // Beside the room there are two, and someone who opened a thread wants this one.
+  useEffect(() => {
+    if (inThread && hasRoomBeside() && !touch.matches) box.current?.focus({preventScroll: true})
+  }, [inThread])
   useEffect(() => {
     if (mode) box.current?.focus()
   }, [mode])
@@ -54,7 +61,7 @@ export const Composer = ({roomId}: {roomId: string}) => {
       <Contributions items={actions} props={{roomId}} />
       <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown}
         onChange={e => { composers.setText(roomId, e.target.value); setCursor(e.target.selectionStart) }} onSelect={e => setCursor(e.currentTarget.selectionStart)}
-        placeholder={chat.threads.here ? 'Reply in the thread' : 'Message'} aria-label="Message" enterKeyHint={touch.matches ? 'enter' : 'send'} />
+        placeholder={placeholder} aria-label={placeholder} enterKeyHint={touch.matches ? 'enter' : 'send'} />
       <button className="primary" onClick={send} disabled={!text.trim()}>Send</button>
     </footer>
   )

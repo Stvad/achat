@@ -75,12 +75,6 @@ it('says whose words they are when two people have one name', async () => {
   }
 })
 
-it('quotes what a thread is about, on what’s said in it and not on the message itself', () => {
-  const {quote} = setUp({answer: item('a', {thread_root: '$q'})})
-  expect(quote([item('q')])).toMatchObject({id: '$q', text: 'q'})
-  expect(setUp({answer: item('q', {thread_root: '$q'})}).quote()).toBeNull()
-})
-
 it('looks again each time a quote is shown, because the original may have been deleted', async () => {
   const source: {sender: string; content: object} = {sender: '@b:x', content: {body: 'coming?'}}
   const {quote, load} = setUp({source})

@@ -4,7 +4,7 @@ import {useMemo, useSyncExternalStore} from 'react'
 // room id is ever sent to the host serving the app.
 const PREFIX = '#/room/'
 export const roomHref = (roomId: string) => PREFIX + encodeURIComponent(roomId)
-/** Opens a thread over its room. `threadId` is null for the room itself, as in `Message`. */
+/** Opens a thread over or beside its room. `threadId` is null for the room itself, as in `Message`. */
 const THREAD = 'thread'
 export const threadHref = (roomId: string, threadId: string | null) =>
   roomHref(roomId) + (threadId === null ? '' : `/${THREAD}/${encodeURIComponent(threadId)}`)
@@ -21,12 +21,17 @@ export const screenHref = (screen: string, argument?: string) =>
 const MESSAGE = 'message'
 export const messageHref = (roomId: string, eventId: string) => panelHref(roomId, MESSAGE, eventId)
 export const messageIn = ({panel, argument}: Pick<Route, 'panel' | 'argument'>) => (panel === MESSAGE ? argument : null)
+/** Opens the room or thread that a new message arrived in, where reading goes on, not at that message. Like the
+ *  one above, it leads on to there. */
+const ARRIVED = 'arrived'
+export const arrivedHref = (roomId: string, eventId: string) => panelHref(roomId, ARRIVED, eventId)
+export const arrivedIn = ({panel, argument}: Pick<Route, 'panel' | 'argument'>) => (panel === ARRIVED ? argument : null)
 
 export interface Route {
   /** Set only when there's no room. */
   screen: string | null
   roomId: string | null
-  /** Shown over the room, and under the panel. */
+  /** Shown over the room or beside it, and under the panel. */
   threadId: string | null
   panel: string | null
   argument: string | null
@@ -55,8 +60,9 @@ const subscribe = (listener: () => void) => {
 }
 /** Tapping a notification while the app is open (public/sw.js). */
 export const followNotificationTaps = () =>
-  navigator.serviceWorker?.addEventListener('message', ({data}: MessageEvent<{openRoom?: unknown} | null>) => {
-    if (typeof data?.openRoom === 'string') location.hash = roomHref(data.openRoom)
+  navigator.serviceWorker?.addEventListener('message', ({data}: MessageEvent<{openRoom?: unknown; arrived?: unknown} | null>) => {
+    if (typeof data?.openRoom !== 'string') return
+    location.hash = typeof data.arrived === 'string' ? arrivedHref(data.openRoom, data.arrived) : roomHref(data.openRoom)
   })
 
 /** Links to rooms and people open here instead of on matrix.to, wherever they are shown. */

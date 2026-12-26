@@ -1,6 +1,6 @@
 import type {Engine} from '@/engine/engine'
 import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
-import type {ChatApi, Message, RoomSummary} from './api'
+import type {ChatApi, Message, RoomSummary, ThreadSummary} from './api'
 import {createAssembler} from './assemble'
 import {createAttachments, fetchFile} from './attachments'
 import {createChanges} from './changes'
@@ -10,7 +10,7 @@ import {follow} from './follow'
 import {createHistory} from './history'
 import {createJoining} from './joining'
 import {toOutgoing} from './markdown'
-import {messageId, toMessage, type OwnMessage} from './message'
+import {didFail, isMessage, messageId, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
 import {createNotifications} from './notifications'
 import {createOutbox} from './outbox'
 import {createPeople} from './people'
@@ -23,7 +23,9 @@ import {createMarks, isShown, toRoom} from './rooms'
 import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
 import {createSpaces} from './spaces'
-import {createThreads, NO_THREAD, type ThreadIn} from './threads'
+import {createThreadNews, threadsSince} from './threadNews'
+import {createThreadList, createThreads, NO_THREAD, type ThreadIn} from './threads'
+import {possibleTime} from './time'
 import {openTimeline, placeOf, type Timeline} from './timeline'
 
 const NOTIFY_MS = 200
@@ -125,10 +127,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return null
     },
   }
-  const readers = new Map<string, {own: (item: TimelineItemView) => OwnMessage | null; assemble: ReturnType<typeof createAssembler>}>()
+  const readers = new Map<string, {own: (item: TimelineItemView) => OwnMessage | null; deleted: (item: TimelineItemView) => OwnMessage | null; assemble: ReturnType<typeof createAssembler>}>()
   const readerOf = (roomId: string, threadId: string | null = null) => {
     const place = placeOf(roomId, threadId)
-    const reader = readers.get(place) ?? {own: remembered((item: TimelineItemView) => toMessage(item, roomId, session.userId, threadId)), assemble: createAssembler()}
+    const reader = readers.get(place) ?? {
+      own: remembered((item: TimelineItemView) => toMessage(item, roomId, session.userId, threadId)),
+      deleted: remembered((item: TimelineItemView) => toDeleted(item, roomId, session.userId, threadId)), assemble: createAssembler(),
+    }
     readers.set(place, reader)
     return reader
   }
@@ -139,28 +144,44 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     read: (roomId, item) => readerOf(roomId).own(item),
     isEncrypted,
   })
-  const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)))
+  const since = threadsSince(session.deviceId)
+  const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId)})
+  const news = createThreadNews(core, {since, readHere: reading.readHere, changed: roomId => {
+    shownRooms = null
+    void changed(roomId)
+  }})
+  /** By their first message. Counted here, because the engine's own count is missing for threads from further
+   *  back. What's loaded goes up to the newest message, so with a thread's first one come all the others. */
+  const threadsIn = (roomId: string, items: readonly TimelineItemView[]): Map<string, ThreadSummary> => {
+    const threads = new Map<string, ThreadSummary>()
+    items.forEach(item => {
+      const threadId = repliesTo(item)
+      if (threadId === null || !isMessage(item)) return
+      const thread = threads.get(threadId) ?? {replies: 0, lastAt: 0, unread: news.of(roomId, threadId).unread, failed: false}
+      if (didFail(item)) thread.failed = true
+      else Object.assign(thread, {replies: thread.replies + 1, lastAt: possibleTime(item.timestamp)})
+      threads.set(threadId, thread)
+    })
+    return threads
+  }
   const messagesIn = (roomId: string, threadId: string | null): readonly Message[] => {
     const place = placeOf(roomId, threadId)
     const {items} = openIn(roomId, threadId)
     const encrypted = isEncrypted(roomId)
     const before = shown.get(place)
     if (before?.encrypted === encrypted) return before.messages
-    const {own, assemble} = readerOf(roomId, threadId)
+    const {own, deleted, assemble} = readerOf(roomId, threadId)
     // A thread can quote what only the room has loaded.
     const loaded = new Map([...(open.get(roomId)?.items ?? []), ...items].map(item => [item.event_id, item]))
-    const seen = seenBy(items)
-    const parts = items.flatMap(item => {
-      const message = own(item)
-      return message ? {item, message} : []
-    })
-    // The engine's own count is missing for threads from further back. This one is right wherever it shows:
-    // what's loaded goes up to the newest message, so with a thread's first one come all the others.
-    const inThreads = new Map<string, number>()
-    if (threadId === null) parts.forEach(({message}) => message.threadId && inThreads.set(message.threadId, (inThreads.get(message.threadId) ?? 0) + 1))
-    const messages = assemble(parts.map(({item, message}) => ({own: message, others: {
-      replyTo: replies.quoteIn(roomId, item, loaded, threadId), threadReplies: inThreads.get(item.event_id ?? '') ?? 0, seenBy: seen.get(item.event_id ?? '') ?? [],
-    }})))
+    const isHere = (item: TimelineItemView) => threadId !== null || repliesTo(item) === null
+    const seen = seenBy(items, item => isHere(item) && isMessage(item))
+    if (threadId === null) news.learnLoaded(roomId, items)
+    const begun = threadId === null ? threadsIn(roomId, items) : new Map<string, ThreadSummary>()
+    const messages = assemble(items.filter(isHere).flatMap(item => {
+      const eventId = item.event_id ?? ''
+      const message = own(item) ?? (begun.has(eventId) || eventId === threadId ? deleted(item) : null)
+      return message ? {own: message, others: {replyTo: replies.quoteIn(roomId, item, loaded), thread: begun.get(eventId) ?? null, seenBy: seen.get(eventId) ?? []}} : []
+    }))
     shown.set(place, {encrypted, messages})
     return messages
   }
@@ -176,10 +197,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
     version: () => version,
     ready: () => ready || rooms.length > 0,
-    rooms: () => shownRooms ??= rooms.filter(isShown).map(summary),
+    rooms: () => shownRooms ??= rooms.filter(isShown).map(room => news.addTo(summary(room))),
     room: roomId => {
       const room = rooms.find(({room_id}) => room_id === roomId)
-      return room && isShown(room) ? summary(room) : null
+      return room && isShown(room) ? news.addTo(summary(room)) : null
     },
     ...viewOf(NO_THREAD),
     sendText: async (roomId, text) => {
@@ -204,11 +225,12 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }
   return {
     ...chat,
-    threads: createThreads(chat, viewOf),
+    threads: createThreads(chat, viewOf, createThreadList(core, news, {itemsIn: roomId => open.get(roomId)?.items ?? [], markRead: reading.markRead})),
     dispose: () => {
       stopListening()
       roomList.stop()
       reading.stop()
+      news.stop()
       open.forEach(timeline => timeline.close())
       clearTimeout(scheduled)
       listeners.clear()

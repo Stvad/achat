@@ -6,7 +6,7 @@ import {messageActionsFacet, messageRenderersFacet, pickActions, pickRenderer} f
 
 const message = (over: Partial<Message>): Message => ({
   id: '1', eventId: '$1', roomId: '!a:x', senderId: '@b:x', senderName: 'b', mine: false, sentAt: 0, kind: 'm.text', body: '', edited: false,
-  caption: null, reactions: [], replyTo: null, threadId: null, threadReplies: 0, seenBy: [], status: 'sent', notSentBecause: null, trustIssue: null, attachment: null, content: {}, ...over,
+  caption: null, reactions: [], replyTo: null, threadId: null, thread: null, seenBy: [], status: 'sent', notSentBecause: null, trustIssue: null, attachment: null, content: {}, ...over,
 })
 const rendererFor = (m: Message, extra: Parameters<typeof resolveFacetRuntimeSync>[0] = []) =>
   pickRenderer(resolveFacetRuntimeSync([features, extra]).read(messageRenderersFacet), m)?.id

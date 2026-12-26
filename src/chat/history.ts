@@ -1,6 +1,6 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi} from './api'
-import {isMessage, messageId} from './message'
+import {isMessage, messageId, repliesTo} from './message'
 import {NO_THREAD, type ThreadIn} from './threads'
 import type {Timeline} from './timeline'
 
@@ -12,8 +12,8 @@ const LAST_ARRIVE_MS = 1000
 /**
  * Loads older messages until `found` says yes or there are none left. Says whether it was found.
  *
- * The engine can also show only the messages around one, without all those in between. That view
- * leaves out messages in threads, or everything but one thread, so it can't be used here.
+ * The engine can also show only the messages around one, without all those in between, but not what
+ * came after those up to the newest, which is how achat shows a conversation.
  */
 export const loadBackTo = async (timeline: Timeline, found: () => boolean): Promise<boolean> => {
   await timeline.opened
@@ -34,7 +34,7 @@ export const createHistory = (timelineOf: (roomId: string) => Timeline, threadIn
     const find = (): TimelineItemView | undefined => timeline.items.find(item => item.event_id === eventId)
     await loadBackTo(timeline, () => find() !== undefined)
     const item = find()
-    if (!item || !isMessage(item)) throw new Error('That message isn’t there any more.')
+    if (!item || !isMessage(item) || (repliesTo(item) !== null && threadIn(roomId) === null)) throw new Error('That message isn’t there any more.')
     return messageId(item, threadIn(roomId))
   },
 })

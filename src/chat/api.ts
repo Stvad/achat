@@ -24,7 +24,7 @@ export interface RoomSummary {
   /** For `pictures.url`. */
   picture: string | null
   topic: string
-  /** Messages this person wants to be told about, mentions included. */
+  /** Messages this person wants to be told about, mentions and replies in threads included. */
   unread: number
   mentions: number
   /** Something new was said, including what `notify` keeps quiet. */
@@ -92,6 +92,17 @@ export interface OutgoingText {
   threadId?: string | null
 }
 
+/** The thread that a message began. */
+export interface ThreadSummary {
+  replies: number
+  /** When the last one was sent. */
+  lastAt: number
+  /** How many of them are from others and new to you. */
+  unread: number
+  /** Something you wrote there didn't send. */
+  failed: boolean
+}
+
 export interface Message {
   /** For telling messages apart in this list. It doesn't outlive the app being open. */
   id: string
@@ -102,8 +113,8 @@ export interface Message {
   senderName: string
   mine: boolean
   sentAt: number
-  /** Matrix msgtype (`m.text`, `m.image`, `m.audio`…), `m.sticker`, `live-location`, `gallery`, `undecryptable`, or
-   *  `unsupported` for something achat can't show, with the engine's name for it as the body. */
+  /** Matrix msgtype (`m.text`, `m.image`, `m.audio`…), `m.sticker`, `live-location`, `gallery`, `undecryptable`,
+   *  `deleted` for one that's there only because a thread is about it, or `unsupported` for something achat can't show, with the engine's name for it as the body. */
   kind: string
   /** The text, a file's name, or what a place is called. */
   body: string
@@ -111,14 +122,13 @@ export interface Message {
   caption: string | null
   edited: boolean
   reactions: readonly Reaction[]
-  /** What it answers. For one in a thread that answers nothing in particular, the room shows the message
-   *  before it there or the thread's first, and the thread itself nothing. */
+  /** What it answers. That can be in another place: a thread, or the room. */
   replyTo: Quote | null
-  /** The thread it's in, named by the server's id of the thread's first message. Answering it stays there.
-   *  The first message itself is in it only where the thread is shown by itself (`threads.in`). */
+  /** The thread it's shown in, named by the server's id of the thread's first message. Null in the room,
+   *  which shows only that first message. */
   threadId: string | null
-  /** How many messages follow this one in its thread, if it's the first of one. */
-  threadReplies: number
+  /** The thread it began, where the room shows it. */
+  thread: ThreadSummary | null
   /** On a message of yours: who has read it but none of your later ones, and hasn't written since. */
   seenBy: readonly string[]
   /** `waiting`: a try failed, for example offline, and it will be tried again. `failed`: it won't. */
@@ -195,6 +205,12 @@ export interface SearchPage {
   more: (() => Promise<SearchPage>) | null
 }
 
+export interface ThreadPage {
+  threads: readonly Message[]
+  /** Reads the next page. Null after the last. */
+  more: (() => Promise<ThreadPage>) | null
+}
+
 /** How much of the history a search covers. `still-reading`: older messages are being fetched.
  *  `some-unreadable`: part of it couldn't be fetched or decrypted. `full`: only the newest are kept. */
 export type SearchReach = 'everything' | 'still-reading' | 'some-unreadable' | 'full'
@@ -215,6 +231,7 @@ export interface ChatApi {
   /** In no order that means anything. */
   rooms(): readonly RoomSummary[]
   room(roomId: string): RoomSummary | null
+  /** Without what was written in threads, which `threads.in` has. */
   messages(roomId: string): readonly Message[]
   /** Sends basic Markdown as formatted text too. */
   sendText(roomId: string, text: OutgoingText): Promise<void>
@@ -239,7 +256,7 @@ export interface ChatApi {
     /** Loads back to the first message you haven't read, and answers with the server's id. Null when there's
      *  none. Rejects when that can't be told, which isn't the same. */
     firstUnread(roomId: string): Promise<string | null>
-    /** Up to a message, or everything. Clears the unread count. */
+    /** Up to a message, or everything, except in the room's threads (`threads.markAllRead`). */
     markRead(roomId: string, upTo?: Message): Promise<void>
     /** User ids of others who are writing. */
     typing(roomId: string): readonly string[]
@@ -256,6 +273,16 @@ export interface ChatApi {
      *  about that, and what's sent there goes into it. So whatever works for a room works for a thread.
      *  Always the same object for the same thread. Any message in the room can be the first of one. */
     in(roomId: string, threadId: string): ChatApi
+    /** The thread that a message is in, given the server's id of the message. Null when it's in the room itself, or can't be found. */
+    of(roomId: string, eventId: string): Promise<string | null>
+    /** How many replies are new to you, in one thread or in all of the room's. */
+    unread(roomId: string, threadId?: string): number
+    /** Whether something you wrote in a thread there didn't send. */
+    failed(roomId: string): boolean
+    /** The messages that began the room's threads, the most recently answered first. Asks the server. */
+    list(roomId: string): Promise<ThreadPage>
+    /** Counts everything in the room's threads as read. */
+    markAllRead(roomId: string): Promise<void>
   }
   /** src/chat/replies.ts */
   replies: {

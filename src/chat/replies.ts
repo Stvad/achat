@@ -74,7 +74,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   }
 
   const api: ChatApi['replies'] = {
-    canReply: message => message.status === 'sent',
+    canReply: message => message.status === 'sent' && message.kind !== 'deleted',
     load: async ({roomId, replyTo}) => {
       if (!replyTo || isLoaded(roomId, replyTo.id)) return
       lookedUp.set(keyOf(roomId, replyTo.id), await lookUp(roomId, replyTo.id))
@@ -83,10 +83,9 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   }
   return {
     api,
-    /** `shownIn` is the thread it's shown in, null for the room. There, what the thread is about goes without saying. */
-    quoteIn: (roomId: string, item: TimelineItemView, loaded: ReadonlyMap<string | null, TimelineItemView>, shownIn: string | null = null): Quote | null => {
-      const id = item.in_reply_to?.event_id ?? (shownIn === null ? item.thread_root : null)
-      if (!id || id === item.event_id) return null
+    quoteIn: (roomId: string, item: TimelineItemView, loaded: ReadonlyMap<string | null, TimelineItemView>): Quote | null => {
+      const id = item.in_reply_to?.event_id
+      if (!id) return null
       const original = loaded.get(id)
       const quote = original ? ofLoaded(roomId, original) : lookedUp.get(keyOf(roomId, id)) ?? UNKNOWN
       // Where nothing is encrypted, saying so about each message would mean nothing.

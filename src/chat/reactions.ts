@@ -8,7 +8,7 @@ export const toReactions = ({reactions}: TimelineItemView, me: string): Reaction
 export const createReactions = ({engine}: ChatCore): ChatApi['reactions'] => {
   const {messages} = engine.rpc
   return {
-    canReact: message => message.status === 'sent',
+    canReact: message => message.status === 'sent' && message.kind !== 'deleted',
     toggle: async (message, key) => {
       await messages.react({room_id: message.roomId, event_id: eventIdOf(message), key})
     },

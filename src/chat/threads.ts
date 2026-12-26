@@ -1,4 +1,9 @@
-import type {ChatApi} from './api'
+import type {TimelineItemView} from '@/engine/generated/protocol'
+import type {ChatApi, Message, ThreadPage} from './api'
+import type {ChatCore} from './core'
+import {didFail, repliesTo, toDeleted, toMessage} from './message'
+import type {ThreadNews} from './threadNews'
+import {possibleTime} from './time'
 import {placeOf} from './timeline'
 
 /** Which of a room's threads something is about. Null for the room itself. */
@@ -7,8 +12,10 @@ export const NO_THREAD: ThreadIn = () => null
 
 /** What differs between a room and one of its threads. */
 type View = Pick<ChatApi, 'messages' | 'history' | 'reading'>
+type Limited = Pick<ChatApi['threads'], 'here' | 'in'>
 
-export const createThreads = (chat: Omit<ChatApi, 'threads'>, viewOf: (threadIn: ThreadIn) => View): ChatApi['threads'] => {
+/** Makes the chat objects that are limited to one thread. */
+export const createThreads = (chat: Omit<ChatApi, 'threads'>, viewOf: (threadIn: ThreadIn) => View, all: Omit<ChatApi['threads'], keyof Limited>): ChatApi['threads'] => {
   const known = new Map<string, ChatApi>()
   const limitedTo = (only: string, threadId: string): ChatApi => {
     const threadIn: ThreadIn = roomId => (roomId === only ? threadId : null)
@@ -23,6 +30,7 @@ export const createThreads = (chat: Omit<ChatApi, 'threads'>, viewOf: (threadIn:
     }
   }
   const threads: ChatApi['threads'] = {
+    ...all,
     here: null,
     in: (roomId, threadId) => {
       const place = placeOf(roomId, threadId)
@@ -32,4 +40,43 @@ export const createThreads = (chat: Omit<ChatApi, 'threads'>, viewOf: (threadIn:
     },
   }
   return threads
+}
+
+/** The thread an event says it's in. Its sender wrote it, so nothing about its shape is certain. */
+export const threadInSource = (source: string): string | null => {
+  const {content} = JSON.parse(source) as {content?: {'m.relates_to'?: {rel_type?: unknown; event_id?: unknown} | null} | null}
+  const relation = content?.['m.relates_to']
+  return relation?.rel_type === 'm.thread' && typeof relation.event_id === 'string' ? relation.event_id : null
+}
+
+/** What there is to know about a room's threads from outside them. `itemsIn` gives what a room has loaded, threads included. */
+export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {itemsIn, markRead}: {
+  itemsIn: (roomId: string) => readonly TimelineItemView[]
+  markRead: (roomId: string, threadId: string, upTo: {eventId: string; at: number}) => Promise<void>
+}): Omit<ChatApi['threads'], keyof Limited> => {
+  const {timeline} = engine.rpc
+  const toStart = (roomId: string, item: TimelineItemView): Message[] => {
+    const own = toMessage(item, roomId, userId) ?? toDeleted(item, roomId, userId)
+    const {num_replies: replies = 0, latest_timestamp: lastAt} = item.thread_summary ?? {}
+    if (!own?.eventId || !replies) return []
+    return [{...own, replyTo: null, seenBy: [], thread: {replies, lastAt: possibleTime(lastAt ?? item.timestamp), unread: news.of(roomId, own.eventId).unread, failed: false}}]
+  }
+  const pageFrom = async (roomId: string, from: string | null): Promise<ThreadPage> => {
+    const {roots, next_batch: next} = await timeline.listThreads({room_id: roomId, from})
+    news.learnListed(roomId, roots)
+    return {threads: roots.flatMap(item => toStart(roomId, item)), more: next === null ? null : () => pageFrom(roomId, next)}
+  }
+  return {
+    of: async (roomId, eventId) => {
+      const loaded = itemsIn(roomId).find(({event_id}) => event_id === eventId)
+      if (loaded) return repliesTo(loaded)
+      return timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false}).then(({source}) => threadInSource(source)).catch(() => null)
+    },
+    unread: (roomId, threadId) => (threadId === undefined ? news.inRoom(roomId) : news.of(roomId, threadId)).unread,
+    failed: roomId => itemsIn(roomId).some(item => repliesTo(item) !== null && didFail(item)),
+    list: roomId => pageFrom(roomId, null),
+    markAllRead: async roomId => {
+      await Promise.all(news.newest(roomId).map(({threadId, ...upTo}) => markRead(roomId, threadId, upTo)))
+    },
+  }
 }

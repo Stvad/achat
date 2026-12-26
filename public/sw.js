@@ -111,12 +111,12 @@ const roomName = async roomId => {
   }
 }
 
-const handleMessage = async ({roomId, unread}) => {
+const handleMessage = async ({roomId, eventId, unread}) => {
   const windows = await self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => [])
   const inUse = windows.some(({visibilityState}) => visibilityState === 'visible')
   // One notification per room: a newer message replaces the last.
   await self.registration.showNotification(await roomName(roomId) ?? 'achat', {
-    body: 'New message', icon: '/icon-192.png', tag: roomId, renotify: !inUse, silent: inUse, data: {roomId},
+    body: 'New message', icon: '/icon-192.png', tag: roomId, renotify: !inUse, silent: inUse, data: {roomId, arrived: eventId},
   })
   // The app is on screen and shows the message itself.
   if (inUse) (await self.registration.getNotifications({tag: roomId})).forEach(notification => notification.close())
@@ -137,14 +137,16 @@ self.addEventListener('message', event => {
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
 })
 
-const openApp = async roomId => {
+const openApp = async ({roomId, arrived} = {}) => {
   const [open] = await self.clients.matchAll({type: 'window', includeUncontrolled: true})
-  if (!open) return self.clients.openWindow(roomId ? `/#/room/${encodeURIComponent(roomId)}` : '/')
-  if (roomId) open.postMessage({openRoom: roomId})
+  // As `arrivedHref` in src/app/route.ts makes it: only the app can tell whether that message is in a thread.
+  const place = [roomId, ...(arrived ? ['arrived', arrived] : [])]
+  if (!open) return self.clients.openWindow(roomId ? `/#/room/${place.map(encodeURIComponent).join('/')}` : '/')
+  if (roomId) open.postMessage({openRoom: roomId, arrived})
   return open.focus()
 }
 
 self.addEventListener('notificationclick', event => {
   event.notification.close()
-  event.waitUntil(openApp(event.notification.data?.roomId))
+  event.waitUntil(openApp(event.notification.data ?? undefined))
 })

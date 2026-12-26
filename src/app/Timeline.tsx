@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import type {Message} from '@/chat/api'
-import {useChat, useChatData, useDraft, useJumpTarget} from './context'
+import {useChat, useChatData, useJumpTarget} from './context'
 import type {Jump} from './jumps'
 import {MessageList} from './MessageList'
 import {rowsAt, useSteadyScroll, type Place} from './steadyScroll'
@@ -163,8 +163,7 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, isLost}: Ste
     const edge = scroller.current!.getBoundingClientRect().bottom
     const {rows, first: cutOff} = rowsAt(scroller.current!, edge)
     const shown = rows.item(cutOff - 1)?.dataset.id
-    // The server keeps reading in a thread apart, so in the room a message in one says nothing.
-    const message = all.slice(0, all.findIndex(({id}) => id === shown) + 1).findLast(({status, threadId}) => status === 'sent' && threadId === chat.threads.here)
+    const message = all.slice(0, all.findIndex(({id}) => id === shown) + 1).findLast(({status}) => status === 'sent')
     if (!message || message.sentAt <= before) return
     readTo.current = message.sentAt
     chat.reading.markRead(roomId, message).catch(() => { readTo.current = before })
@@ -265,20 +264,11 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
 
   const last = messages.at(-1)
   const justSent = last?.mine && last.status === 'sending' ? last.id : null
-  const sentInto = last?.threadId ?? null
-  const {mode} = useDraft(roomId)
-  /** The thread that something was last answered in from here. */
-  const answeredIn = useRef<string | null>(null)
-  useEffect(() => {
-    if (covered) answeredIn.current = null
-    else if (mode?.replyTo) answeredIn.current = mode.replyTo.threadId
-  }, [covered, mode])
   useLayoutEffect(() => {
-    // The room also shows what's written in a thread's own view. That mustn't move the room, or count as reading it.
-    if (!justSent || (sentInto !== chat.threads.here && sentInto !== answeredIn.current)) return
+    if (!justSent) return
     clearLine()
     goToBottom()
-  }, [chat, justSent, sentInto, goToBottom, clearLine])
+  }, [justSent, goToBottom, clearLine])
 
   return (
     <div className="timeline-frame">

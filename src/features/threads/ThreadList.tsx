@@ -1,0 +1,65 @@
+import {useEffect, useMemo, useState} from 'react'
+import {useChat, useChatData} from '@/app/context'
+import {formatWhen} from '@/app/dates'
+import {threadHref} from '@/app/route'
+import type {Message, ThreadPage, ThreadSummary} from '@/chat/api'
+import {QuoteWarning} from '../replies'
+import {useAttempt} from '../useAttempt'
+
+type Start = Message & {thread: ThreadSummary}
+
+const WORDS: Partial<Record<string, string>> = {deleted: 'A message that was deleted', undecryptable: 'A message that can’t be decrypted yet', unsupported: 'Something achat can’t show yet'}
+
+const ThreadRow = ({start: {roomId, eventId, senderName, kind, body, caption, trustIssue, thread}}: {start: Start}) => {
+  const isNew = useChatData(chat => chat.threads.unread(roomId, eventId!) > 0, [roomId, eventId])
+  return (
+    <li>
+      <a href={threadHref(roomId, eventId!)}>
+        <span className="thread-sender">{senderName}{trustIssue && <QuoteWarning issue={trustIssue} />}</span>
+        <time className="quiet">{formatWhen(thread.lastAt)}</time>
+        <span className="thread-about">{WORDS[kind] ?? (caption || body)}</span>
+        <span className="quiet">{thread.replies === 1 ? '1 reply' : `${thread.replies} replies`}</span>
+        {thread.failed ? <span className="error">Not sent</span> : isNew && <span className="badge">New</span>}
+      </a>
+    </li>
+  )
+}
+
+const byId = (threads: readonly Message[]) => threads.map(message => [message.eventId, message] as const)
+const isStart = (message: Message): message is Start => message.eventId !== null && message.thread !== null
+
+/** A room's threads, the most recently answered first. */
+export const ThreadList = ({roomId}: {roomId: string}) => {
+  const chat = useChat()
+  const [listed, setListed] = useState<ThreadPage | null>(null)
+  const [failed, setFailed] = useState(false)
+  const {busy, error, attempt} = useAttempt()
+  /** What the room has loaded is up to date, and has what the server can't know, such as an answer that didn't send. */
+  const loaded = useChatData(c => c.messages(roomId).filter(isStart), [roomId])
+  const unread = useChatData(c => c.threads.unread(roomId), [roomId])
+  useEffect(() => {
+    let outdated = false
+    chat.threads.list(roomId).then(first => {
+      if (outdated) return
+      setFailed(false)
+      setListed(now => ({threads: [...(now?.threads ?? []), ...first.threads], more: now ? now.more : first.more}))
+    }, () => !outdated && setFailed(true))
+    return () => { outdated = true }
+    // Again when something new comes, because it can be in a thread that isn't here yet.
+  }, [chat, roomId, unread])
+  const showMore = () => attempt(async () => {
+    const next = await listed!.more!()
+    setListed(now => ({threads: [...now!.threads, ...next.threads], more: next.more}))
+  })
+  const threads = useMemo(() => [...new Map([...byId(listed?.threads ?? []), ...byId(loaded)]).values()].filter(isStart)
+    .toSorted((a, b) => b.thread.lastAt - a.thread.lastAt), [listed, loaded])
+  return (
+    <div className="thread-list">
+      {failed && <p className="error pad" role="alert">Couldn’t load older threads. These are the ones already here.</p>}
+      {error && <p className="error pad" role="alert">{error}</p>}
+      {!threads.length && !failed && <p className="quiet pad">{listed ? 'No threads yet. “Reply in a thread” in a message’s menu starts one.' : 'Loading threads…'}</p>}
+      <ul>{threads.map(start => <ThreadRow key={start.eventId} start={start} />)}</ul>
+      {listed?.more && <button className="chip" disabled={busy} onClick={() => void showMore()}>{busy ? 'Loading…' : 'Older threads'}</button>}
+    </div>
+  )
+}

@@ -1,9 +1,10 @@
 import {createContext, useCallback, useContext, useMemo, useSyncExternalStore, type ReactNode} from 'react'
 import type {ChatApi, Message} from '@/chat/api'
 import type {Facet, FacetRuntime} from '@/facets/facet.js'
+import {hasRoomBeside} from './beside'
 import {createComposers, type Composers, type Draft} from './composers'
 import {createJumps, type Jumps} from './jumps'
-import {roomHref} from './route'
+import {threadHref} from './route'
 
 interface App {
   chat: ChatApi
@@ -49,17 +50,23 @@ export const useDraft = (roomId: string): Draft => {
   const composers = useComposers()
   return useSyncExternalStore(composers.subscribe, () => composers.read(roomId))
 }
-/** Returns a function that shows a message, given the server's id, in its room, or in the thread this is used
- *  in. `messageHref` is the link for it. */
+/** Returns a function that shows a message, given the server's id, in its room or in the thread it's in.
+ *  `messageHref` is the link for it. */
 export const useJump = () => {
-  const {jumps, chat} = useApp()
-  const inThread = chat.threads.here !== null
-  return useCallback((roomId: string, eventId: string, {replace = false} = {}) => {
-    jumps.ask({roomId, eventId})
-    if (inThread || location.hash === roomHref(roomId)) return
-    if (replace) location.replace(roomHref(roomId))
-    else location.hash = roomHref(roomId)
-  }, [jumps, inThread])
+  const {wholeChat, chat} = useApp()
+  const {here} = chat.threads
+  return useCallback(async (roomId: string, eventId: string, {replace = false} = {}) => {
+    const from = location.hash
+    // The room shows what a thread is about too, but someone who's in the thread stays there.
+    const threadId = eventId === here ? here : await wholeChat.threads.of(roomId, eventId)
+    if (location.hash !== from) return // gone elsewhere meanwhile
+    viewOf(threadId === null ? wholeChat : wholeChat.threads.in(roomId, threadId)).jumps.ask({roomId, eventId})
+    const to = threadHref(roomId, threadId)
+    const isBeside = threadId === null && here !== null && hasRoomBeside()
+    if (from === to || isBeside) return
+    if (replace) location.replace(to)
+    else location.hash = to
+  }, [wholeChat, here])
 }
 /** For the room's view: where someone asked to go, and what to call once there. */
 export const useJumpTarget = (roomId: string) => {
