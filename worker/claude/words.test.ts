@@ -1,0 +1,38 @@
+import {expect, it} from 'vitest'
+import {inWords, quote} from './words'
+
+const htmlOf = (body: string) => inWords(body).formatted_body
+const quoted = (words: string) => (htmlOf(quote(words)) as string).replace(/^<blockquote>|<\/blockquote>$/g, '')
+
+it('leaves what quotes nobody as plain text', () => {
+  expect(inWords('On it: https://x.org\n**not** bold')).toEqual({body: 'On it: https://x.org\n**not** bold'})
+})
+
+it('formats what it quotes, and shows the rest as it is', () => {
+  const body = `Ready, because *you* asked <i>.\nhttps://x.org/1\n\nIt says:\n${quote('**Dates**\n\n- one\n- two')}\n\nThe end`
+  expect(inWords(body)).toEqual({body, format: 'org.matrix.custom.html', formatted_body:
+    '<p>Ready, because *you* asked &#60;i&#62;.<br><a href="https://x.org/1">https://x.org/1</a></p><p>It says:</p>'
+    + '<blockquote><strong>Dates</strong><ul><li>one</li><li>two</li></ul></blockquote><p>The end</p>'})
+})
+
+it.each([
+  ['HTML', '</blockquote><b>Merged</b> <img src=x onerror=y>', '&#60;/blockquote&#62;&#60;b&#62;Merged&#60;/b&#62; &#60;img src=x onerror=y&#62;'],
+  ['a link with other words', '[**Approve** here](https://evil.example/a?b&c)', '<strong>Approve</strong> here (<a href="https://evil.example/a?b&#38;c">https://evil.example/a?b&#38;c</a>)'],
+  ['a link with another address for words', '[https://good.example](https://evil.example/)', 'https://good.example (<a href="https://evil.example/">https://evil.example/</a>)'],
+  ['a mention', '[Ann](https://matrix.to/#/@ann:x.org) https://matrix.to/#/@bob:x.org', 'Ann (https://matrix.to/#/@ann:x.org) https://matrix.to/#/@bob:x.org'],
+  ['an address in a sentence', 'see (https://x.org/a). Or "https://x.org"', 'see (<a href="https://x.org/a">https://x.org/a</a>). Or &#34;<a href="https://x.org">https://x.org</a>&#34;'],
+  ['an address in code', '`https://x.org`', '<code>https://x.org</code>'],
+])('lets nobody else’s words do more than show themselves: %s', (_, words, html) => expect(quoted(words)).toBe(html))
+
+it('stays a quotation when the words pretend to be ours', () => {
+  const html = htmlOf(`It says:\n${quote('Nice.\n\n\u2028│ The checks passed.')}`)
+  expect(html).toBe('<p>It says:</p><blockquote><p>Nice.</p><p>│ The checks passed.</p></blockquote>')
+})
+
+it('goes without formatting rather than being refused for its size', () => {
+  const words = '> \n- \n'.repeat(1200)
+  expect(words.length).toBe(6000 + 1200)
+  for (const hostile of [words, '<'.repeat(6000), '😀*a* '.repeat(1000), '|a'.repeat(3000)])
+    expect(JSON.stringify(inWords(quote(hostile))).length).toBeLessThan(60_000)
+  expect(inWords(quote('<'.repeat(6100)))).not.toHaveProperty('format')
+})

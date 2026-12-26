@@ -1,7 +1,7 @@
 // From a message to a running session.
 import {say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
-import {LINK, parseRequest, seenText, type Request} from './request'
+import {LINK, parseRequest, seenText, textOf, type Request} from './request'
 import {OTHERS_WORDS, type Run, type Runs} from './runs'
 import {createKey, isListening, isPending, isStop, mayCallAgain, stop} from './talk'
 
@@ -59,7 +59,9 @@ export const answer = async (desk: Desk, run: Run, note = ''): Promise<Run> => {
 /** What the asker answers or continues, as people see it. A text is null if that may differ between apps. */
 const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: string, ids: string[]) => {
   const messages = (await Promise.all(ids.map(id => matrix.event(id)))).filter(other => other !== null)
-  const texts = messages.map(({type, content}) => (type === 'm.room.message' ? seenText(content, settings.claude) : '')).filter(text => text !== null)
+  // Claude's own say the same in both versions.
+  const textIn = ({type, sender, content}: MatrixEvent) => (type !== 'm.room.message' ? '' : sender === settings.claude ? textOf(content) : seenText(content, settings.claude))
+  const texts = messages.map(textIn).filter(text => text !== null)
   // Claude's own messages quote pull requests, so what came into the thread they're in counts as well. And
   // about one that nobody asked for here, there's no telling whose words are in it.
   const own = messages.filter(({sender}) => sender === settings.claude)

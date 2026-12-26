@@ -30,16 +30,23 @@ type Shelf = ReturnType<typeof createShelf>
 
 const pattern = (text: string) => new RegExp(`${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'gu')
 
+/** As a link with the address itself for words. Not to a person, which apps would show by a name. */
+const spelledOut = (text: string): string => {
+  const [address = ''] = /^https?:\/\/\S*[^\s.,;:!?()[\]{}<>'"’”»…*_~`]/.exec(text) ?? []
+  const shown = !address || /^https?:\/\/matrix\.to\b/i.test(address) ? escape(address) : link(address, escape(address))
+  return shown + escape(text.slice(address.length))
+}
+
 /** What must stay as it is: code, and addresses, which a mark or a name inside would break. */
-const shelveWhole = (text: string, shelf: Shelf): string => text
+const shelveWhole = (text: string, shelf: Shelf, isOthers = false): string => text
   .replace(/^([ \t]*)(`{3,})([\w+#-]*)[ \t]*\n([\s\S]*?)\n?^[ \t]*\2[ \t]*$/gm, (_, indent: string, _fence, language: string, code: string) => {
     const lines = code.split('\n').map(line => (line.startsWith(indent) ? line.slice(indent.length) : line.trimStart()))
     return indent + shelf.putBlock(`<pre><code${language && ` class="language-${language}"`}>${escape(lines.join('\n'))}\n</code></pre>`)
   })
   .replace(/`([^`\n]+)`/g, (_, code: string) => shelf.put(`<code>${escape(code)}</code>`))
-  .replace(/\[([^\]\n]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g, (_, label: string, href: string) => shelf.put(link(href, marked(label))))
+  .replace(/\[([^\]\n]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g, (_, label: string, href: string) => shelf.put(isOthers ? `${marked(label)} (${spelledOut(href)})` : link(href, marked(label))))
   // Not made into links here, because every client does that itself.
-  .replace(/https?:\/\/\S+/g, address => shelf.put(escape(address)))
+  .replace(/https?:\/\/\S+/g, address => shelf.put(isOthers ? spelledOut(address) : escape(address)))
 
 const inline = (text: string): string => marked(text).replace(/\n/g, '<br>')
 
@@ -155,6 +162,10 @@ const blocks = (lines: readonly string[], depth = 0): string => {
 /** Everything typed is escaped, so any other tag means that something was formatted. */
 const FORMATTED = /<(?!\/?p>|br>)/
 
+/** Without the characters that the shelf uses. */
+const clean = (text: string) => text.replace(/\r\n?/g, '\n').replace(/[\uE000-\uF7FF]/g, '')
+const toBlocks = (text: string) => blocks(text.replace(/^(\s*\n)+|\s+$/g, '').split('\n'))
+
 /**
  * What someone typed, in the engine's own names. `formatted` is HTML for other clients, or null when
  * it's plain text. Covers bold, italic, struck out, code, quotes, lists, links, headings, tables and
@@ -162,15 +173,25 @@ const FORMATTED = /<(?!\/?p>|br>)/
  */
 export const toOutgoing = ({body, mentions = []}: OutgoingText): {body: string; formatted: string | null; mentions: string[]} => {
   const shelf = createShelf()
-  const typed = body.replace(/\r\n?/g, '\n').replace(/[\uE000-\uF7FF]/g, '')
+  const typed = clean(body)
   const mentioned = new Set<string>()
   // The longest first, so “@Ann Lee” isn't taken for “@Ann”.
   const text = [...mentions].sort((a, b) => b.text.length - a.text.length).reduce((rest, mention) => rest.replace(pattern(mention.text), () => {
     mentioned.add(mention.userId)
     return shelf.put(link(`https://matrix.to/#/${encodeURIComponent(mention.userId)}`, escape(mention.text)))
   }), shelveWhole(typed, shelf))
-  const html = shelf.restore(blocks(text.replace(/^(\s*\n)+|\s+$/g, '').split('\n')))
+  const html = shelf.restore(toBlocks(text))
   return {body, formatted: FORMATTED.test(html) ? html : null, mentions: [...mentioned]}
 }
 
 export const toHtml = (body: string): string | null => toOutgoing({body}).formatted
+
+/** HTML for words that somebody else than the sender wrote. It mentions nobody, and every link shows its address. */
+export const othersWordsToHtml = (text: string): string => {
+  const shelf = createShelf()
+  return shelf.restore(toBlocks(shelveWhole(clean(text), shelf, true)))
+}
+
+/** The same without any formatting. */
+export const plainToHtml = (text: string): string =>
+  text.trim().split(/\n{2,}/).map(part => `<p>${part.split(/(https?:\/\/\S+)/).map(spelledOut).join('').replace(/\n/g, '<br>')}</p>`).join('')

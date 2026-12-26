@@ -14,6 +14,7 @@ import {describe, linkTo, wordsOf, type Outcome} from './report'
 import type {Run} from './runs'
 import {mayApprove, REPOSITORY} from './settings'
 import {isListening} from './talk'
+import {inWords} from './words'
 import {canMergeFromChat, sensitiveParts} from './touched'
 
 const HOUR = 60 * 60 * 1000
@@ -162,7 +163,7 @@ const post = async (desk: Desk, proposal: Proposal, body: string, reported: stri
   if (result.outcome !== 'passed' && result.outcome !== 'look') return withdraw(desk, proposal, body, reported)
   const notify = everyone(desk, role => (result.outcome === 'passed' ? mayApprove(role) : role === 'owner'))
   // `before` is in there, because the same result can be right again after another.
-  const id = await desk.matrix.send(`claude-pull-${number}-${reported}-${before ?? ''}`, {msgtype: 'm.text', body, 'm.mentions': notify.length ? {user_ids: notify} : {}, [RESULT]: result})
+  const id = await desk.matrix.send(`claude-pull-${number}-${reported}-${before ?? ''}`, {msgtype: 'm.text', ...inWords(body), 'm.mentions': notify.length ? {user_ids: notify} : {}, [RESULT]: result})
   await desk.proposals.update(proposal, {message_id: id, reported})
   // Only for tidiness: a ✅ on the old one is for what it was about, and that's compared.
   if (before) await showInstead(desk, before, `pull-${number}-newer-${desk.now}`, `There’s a newer result for this one: ${linkTo(number)}`).catch(error => console.error('Couldn’t replace an old result', error))

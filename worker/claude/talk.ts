@@ -2,7 +2,8 @@
 // any two things it does (scripts/cloud-hook.mjs): it says what it's doing, and gets what was
 // written in the thread meanwhile. It works for any builder whose sessions can make a web request.
 import {hex, sha256} from './hash'
-import {mention, quote, say, tellAsker, type Desk} from './desk'
+import {mention, say, tellAsker, type Desk} from './desk'
+import {quote} from './words'
 import {LINK, withoutInvisible} from './request'
 import type {Run} from './runs'
 
