@@ -48,7 +48,7 @@ The engine already does nearly all of this, so it's mostly interface. Done on `r
 
 - **Talking:** replies, sending reactions, mentions, formatted text, trying again or dropping a failed message, read receipts and typing, and later threads.
 - **Voice and media:** done, but not tried on real phones ([decision 6](decisions/0006-voice-and-media.md) says what to check). Left out: several photos as one message, and playing a video before all of it has arrived.
-- **Rooms and people:** search, starting a chat, invitations, leaving, room settings and notifications for each room, pictures, spaces.
+- **Rooms and people:** done on `rust-engine`, except searching messages, changing roles, banning, managing spaces, and choosing a picture for yourself.
 - **Trust:** verifying a person or a device by comparing emoji, seeing your devices, setting up recovery.
 - **Voice transcription:** designed in decision 5.
 

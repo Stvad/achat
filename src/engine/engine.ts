@@ -30,6 +30,8 @@ export interface Engine {
   rpc: Rpc
   /** The whole file, or with `within` a picture made to fit that many pixels, if the server can make one. */
   media(source: string, within?: number): Promise<Uint8Array<ArrayBuffer>>
+  /** Puts a file on the server, unencrypted, and gives its address. For pictures of rooms and people. */
+  upload(file: Blob): Promise<string>
   sendAttachment(details: AttachmentDetails, file: Blob, thumbnail: AttachmentThumbnail | null): Promise<void>
   onEvent(listener: (event: CoreEvent) => void): () => void
   /** Calls back once if the engine crashes. It can't be used after that. */
@@ -101,6 +103,10 @@ export const startEngine = (): Engine => {
   return {
     rpc: createRpc((method: string, params: unknown) => ask(method, {kind: 'call', method, params})),
     media: (source, within = 0) => ask('media', {kind: 'media', source, within}),
+    upload: async file => {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      return ask('upload', {kind: 'upload', mime: file.type, bytes}, [bytes.buffer])
+    },
     sendAttachment: async (details, file, thumbnail) => {
       const bytes = await frameAttachment(file, thumbnail)
       await ask('attachment', {kind: 'attachment', details, bytes}, [bytes.buffer])
