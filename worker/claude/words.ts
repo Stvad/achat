@@ -9,9 +9,13 @@ const MAX_HTML = 30_000
 /** Marks every line as somebody else's words. The session wrote them, and may have been talked into anything. */
 export const quote = (text: string): string => text
   .replace(/[\u2028\u2029]/g, '\n').replace(/[^\P{Cc}\n]|[\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '')
-  // The language of a block of code isn't shown, so it would be a place for words that only some can see.
-  .replace(/^([ \t]*`{3,})[\w+#-]+[ \t]*$/gm, '$1')
   .replace(/\n\s*\n/g, '\n\n').trim().replace(/^/gm, MARK)
+
+const FENCE = /^([ \t]*`{3,})[\w+#-]*[ \t]*$/gm
+/** Somebody else's Markdown, so that it reads the same with and without formatting. The language of a block of
+ *  code isn't shown, which would make it a place for hidden words. And a block that was cut off ends here. */
+export const readable = (text: string): string =>
+  text.replace(FENCE, '$1') + ((text.match(FENCE)?.length ?? 0) % 2 ? '\n```' : '')
 
 /** The content of a message that says this. What `quote` marked is read as Markdown, inside a quotation
  *  that it can't get out of. Everything else is shown as it is: some of it, such as the steps of a session,

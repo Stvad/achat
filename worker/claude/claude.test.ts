@@ -708,7 +708,7 @@ describe('merging without a ✅', () => {
   it.each([
     ['how checks and deploys run', '.github/workflows/deploy.yml'],
     ['the engine', 'src/engine/device.ts'], ['the engine', 'engine/patches/1.patch'],
-    ['the server part', 'worker/claude/task-prompt.md'], ['the server part', 'worker/migrations/0004.sql'],
+    ['the server part', 'worker/claude/task-prompt.md'], ['the server part', 'src/chat/markdown.ts'], ['the server part', 'worker/migrations/0004.sql'],
     ['the security settings', 'public/_headers'], ['the security settings', 'wrangler.jsonc'],
     ['which code by others', 'package.json'], ['which code by others', 'pnpm-lock.yaml'],
     ['signing in, recovery', 'src/app/SignIn.tsx'], ['signing in, recovery', 'src/app/RecoveryBanner.tsx'], ['signing in, recovery', 'src/app/App.tsx'],

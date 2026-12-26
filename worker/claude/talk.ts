@@ -5,7 +5,7 @@ import {hex, sha256} from './hash'
 import {mention, say, tellAsker, type Desk} from './desk'
 import {withoutInvisible} from './request'
 import type {Run} from './runs'
-import {quote} from './words'
+import {quote, readable} from './words'
 
 const MINUTE = 60 * 1000
 /** Longer than any one thing that a session does without calling. */
@@ -68,7 +68,7 @@ const line = (value: unknown, max: number) => {
 const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Promise<void> => {
   const {id, text} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return
-  const words = withoutInvisible(text.slice(0, MAX_SAID)).trim()
+  const words = readable(withoutInvisible(text.slice(0, MAX_SAID)).trim())
   if (!words) return
   const body = `The session says:\n${quote(words)}`
   // About repairs nobody has to hear. If they lead nowhere, we say so. But with a draft it ends only

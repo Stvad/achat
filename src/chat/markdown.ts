@@ -9,7 +9,10 @@ const MARKS: readonly [RegExp, string][] = [
   [around('\\*\\*\\*'), '<strong><em>$1</em></strong>'], [around('\\*\\*'), '<strong>$1</strong>'], [around('__'), '<strong>$1</strong>'],
   [around('~~'), '<del>$1</del>'], [around('\\*'), '<em>$1</em>'], [around('_'), '<em>$1</em>'],
 ]
-const marked = (text: string): string => MARKS.reduce((html, [pattern, shown]) => html.replace(pattern, shown), escape(text))
+/** Nobody marks more words than this in one paragraph, except to make it slow. */
+const MOST_MARKS = 400
+const marked = (text: string): string =>
+  (text.match(/[*_~]+/g)?.length ?? 0) > MOST_MARKS ? escape(text) : MARKS.reduce((html, [pattern, shown]) => html.replace(pattern, shown), escape(text))
 
 /** Takes finished pieces out of the text so nothing else is done to them, and puts them back in the end. */
 const FIRST = 0xE100

@@ -1,5 +1,5 @@
 // What Claude says about a pull request in the chat.
-import {quote} from './words'
+import {quote, readable} from './words'
 import type {Changes, Pull} from './github'
 import type {Run} from './runs'
 import {REPOSITORY} from './settings'
@@ -24,15 +24,21 @@ const sectionOf = (body: string, heading?: string): string => {
   return text.length > MAX_SECTION ? `${text.slice(0, MAX_SECTION)} …` : text
 }
 
-const layOut = ({title, body}: Pull, afterNotTested: string): string => quote([
-  title,
-  sectionOf(body, 'What changed') || sectionOf(body) || '(nothing about what changed)',
-  `Not tested:${afterNotTested}${sectionOf(body, 'Not tested') || '(it doesn’t say)'}`,
-].join('\n\n'))
+const partsOf = ({title, body}: Pull) => ({
+  title, changed: sectionOf(body, 'What changed') || sectionOf(body) || '(nothing about what changed)', untested: sectionOf(body, 'Not tested') || '(it doesn’t say)',
+})
+/** Begins with something that needs a line of its own: a list, code, a quote, a table or a heading. */
+const BLOCK = /^([-*+]\s|\d+[.)]\s|`{3}|[>|#])/
 /** What a pull request says about itself, as somebody else's words. Whoever approves it goes by this. */
-const shownWordsOf = (pull: Pull) => layOut(pull, /^([-*+]|\d+[.)])\s/.test(sectionOf(pull.body, 'Not tested')) ? '\n' : ' ') // a list begins on a line of its own
-/** The same, to compare with what an earlier message was about. Another layout would make all of those outdated. */
-export const wordsOf = (pull: Pull) => layOut(pull, ' ')
+const shownWordsOf = (pull: Pull): string => {
+  const {title, changed, untested} = partsOf(pull)
+  return quote([title, readable(changed), `Not tested:${BLOCK.test(untested) ? '\n' : ' '}${readable(untested)}`].join('\n\n'))
+}
+/** The same, to compare with what an earlier message was about. If this one changes, all of those are outdated. */
+export const wordsOf = (pull: Pull): string => {
+  const {title, changed, untested} = partsOf(pull)
+  return quote([title, changed, `Not tested: ${untested}`].join('\n\n'))
+}
 
 /** For a pull request without a request, whoever made it may have said where. */
 const sessionOf = ({body}: Pull, run: Run | null): string | null =>

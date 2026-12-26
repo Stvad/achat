@@ -1,5 +1,7 @@
 import {expect, it} from 'vitest'
-import {inWords, quote} from './words'
+import type {Pull} from './github'
+import {describe as describePull, wordsOf} from './report'
+import {inWords, quote, readable} from './words'
 
 const htmlOf = (body: string) => inWords(body).formatted_body
 const quoted = (words: string) => (htmlOf(quote(words)) as string).replace(/^<blockquote>|<\/blockquote>$/g, '')
@@ -26,7 +28,12 @@ it.each([
 ])('lets nobody else’s words do more than show themselves: %s', (_, words, html) => expect(quoted(words)).toBe(html))
 
 it('says the same in both versions, also in a block of code', () => {
-  expect(inWords(quote('```delete-everything\nx\n```'))).toMatchObject({body: '│ ```\n│ x\n│ ```', formatted_body: '<blockquote><pre><code>x\n</code></pre></blockquote>'})
+  expect(inWords(quote(readable('```delete-everything\nx\n```')))).toMatchObject({body: '│ ```\n│ x\n│ ```', formatted_body: '<blockquote><pre><code>x\n</code></pre></blockquote>'})
+})
+
+it('ends a block of code that was cut off, so that nothing after it is taken for code', () => {
+  expect(readable('a\n```js\nx …')).toBe('a\n```\nx …\n```')
+  expect(readable('```\nx\n```')).toBe('```\nx\n```')
 })
 
 it('stays a quotation when the words pretend to be ours', () => {
@@ -38,6 +45,12 @@ it('goes without formatting rather than being refused for its size', () => {
   const words = '> \n- \n'.repeat(1200)
   expect(words.length).toBe(6000 + 1200)
   for (const hostile of [words, '<'.repeat(6000), '😀*a* '.repeat(1000), '|a'.repeat(3000)])
-    expect(JSON.stringify(inWords(quote(hostile))).length).toBeLessThan(60_000)
+    expect(new TextEncoder().encode(JSON.stringify(inWords(quote(hostile)))).length).toBeLessThan(60_000)
   expect(inWords(quote('<'.repeat(6100)))).not.toHaveProperty('format')
+})
+
+it('shows a pull request’s words in a better layout than the one that it compares', () => {
+  const pull = {number: 1, title: 'Dates', body: '## What changed\n```js\nx\n```\n## Not tested\n- iPhone'} as Pull
+  expect(describePull(pull, null, null, 'passed', [])).toContain('│ Dates\n│ \n│ ```\n│ x\n│ ```\n│ \n│ Not tested:\n│ - iPhone')
+  expect(wordsOf(pull), 'or every result from before would be posted again').toBe('│ Dates\n│ \n│ ```js\n│ x\n│ ```\n│ \n│ Not tested: - iPhone')
 })
