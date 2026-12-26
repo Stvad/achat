@@ -139,7 +139,7 @@ const READ_PAUSE_MS = 500
 
 /** Tells the server how far the person has read: everything at the bottom, otherwise the last message
  *  on screen. Not until `ready`: before the view has gone where it should, nothing on it has been read. */
-const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, isLost}: Steady, messages: readonly Message[], {ready, unreadFrom}: {ready: boolean; unreadFrom: string | null}) => {
+const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost}: Steady, messages: readonly Message[], {ready, unreadFrom}: {ready: boolean; unreadFrom: string | null}) => {
   const chat = useChat()
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   /** When the last message was sent that is known to be read. Null until that's known: then only
@@ -182,6 +182,8 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, isLost}: Ste
     document.addEventListener('visibilitychange', read)
     return () => document.removeEventListener('visibilitychange', read)
   }, [read, lastId, unread])
+  // At once, because someone may leave as soon as they've reached the end.
+  useEffect(() => { if (!away) read() }, [read, away])
   useEffect(() => () => clearTimeout(timer.current), [])
   // What's true when the time is up counts, not what was true before.
   const now = useRef(read)
@@ -190,7 +192,7 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, isLost}: Ste
     clearTimeout(timer.current)
     timer.current = setTimeout(() => now.current(), READ_PAUSE_MS)
   }, [])
-  return {read, readSoon}
+  return readSoon
 }
 
 const flash = (row: Element) => row.animate({backgroundColor: ['var(--mine)', 'transparent']}, {duration: 1600, easing: 'ease-in'})
@@ -247,23 +249,18 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const scroller = useRef<HTMLDivElement>(null)
   const top = useRef<HTMLLIElement>(null)
   const steady = useSteadyScroll(scroller, messages)
-  const {atBottom, lost, goTo, goToBottom} = steady
+  const {away, lost, goTo, goToBottom} = steady
   const pages = useOlderPages(scroller, top, older, () => chat.history.loadOlder(roomId))
 
-  /** Someone scrolled up, so there's a way back to the newest message. */
-  const [away, setAway] = useState(false)
   const {jump, failed} = useJumping(roomId, scroller, messages, goTo)
   const {showing, unreadFrom, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, messages, goTo, {jumping: jump !== null, failed})
   useKeepPlace(roomId, scroller, messages, steady, doubt)
   const settled = showing && !lost
-  const {read, readSoon} = useMarkRead(roomId, scroller, steady, messages, {ready: settled && sure && !jump && !failed && !covered, unreadFrom})
+  const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready: settled && sure && !jump && !failed && !covered, unreadFrom})
 
   const onScroll = () => {
     steady.onScroll()
-    setAway(!atBottom.current)
-    // At once, because someone may leave as soon as they've reached the end.
-    if (away && atBottom.current) read()
-    else readSoon()
+    readSoon()
   }
   const showNewest = () => {
     vouch()
