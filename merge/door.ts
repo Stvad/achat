@@ -116,11 +116,10 @@ const connect = ({page, db, main, now}: Door) => {
     if (typeof code !== 'string' || !made) return problem(400, 'This device made a passkey of a kind that I can’t check.')
     const [taken, invitation, name] = [await take(made.challenge), await hashOf(code), nameOf(agent)]
     if (!taken) return LATE
-    if (taken.action.do !== 'add' || taken.action.invitation !== invitation || !await store.takeInvitation(invitation, now)) return NO_INVITATION
-    // First, so that none gets in unnoticed.
+    if (taken.action.do !== 'add' || taken.action.invitation !== invitation || !await store.isInvited(invitation, now)) return NO_INVITATION
+    // First, so that none gets in unnoticed. Meanwhile the invitation may be used or taken back, so that's asked again.
     await main.tell(`added-${taken.once}`, `A new device can merge now: ${name}. If that wasn’t you, remove it here: ${page}devices`)
-    await store.add({...made.passkey, name, added_at: now})
-    return {status: 200, body: {}}
+    return await store.add({...made.passkey, name, added_at: now}, invitation) ? {status: 200, body: {}} : NO_INVITATION
   }
   return {open, act, add}
 }

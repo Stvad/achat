@@ -5,7 +5,7 @@ import {mayApprove, type Role} from './settings'
 
 /** What decides whether checks pass, and nothing else. In `scripts/` by name, so that a new one isn't among
  *  them: it may run beside the key that deploys. */
-const CHECKS = /^(scripts\/((check|crowd|fuzz|homeserver)(\.test)?|browser-test|claude-test|local-worker|mutate|push-test|quick|tasks|service-worker\.test|styles\.test|browser\/[\w-]+)\.mjs|eslint-rules\/[\w-]+\.js|eslint\.config\.js|tsconfig\.json|vitest\.config\.ts)$/
+const CHECKS = /^(scripts\/((check|crowd|fuzz|homeserver)(\.test)?|browser-test|claude-test|local-worker|merge-test|mutate|push-test|quick|tasks|service-worker\.test|styles\.test|browser\/[\w-]+)\.mjs|eslint-rules\/[\w-]+\.js|eslint\.config\.js|tsconfig\.json|vitest\.config\.ts)$/
 
 // The first that matches a file names it. The words finish "it changes …".
 const AREAS: [RegExp, string][] = [

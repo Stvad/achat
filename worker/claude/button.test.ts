@@ -3,7 +3,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {Approved} from '../../merge/door'
 import {connectButton} from './button'
 import {openDesk} from './index'
-import {ADMIN, createWorld, OWNER, ROOM, type World} from './world.testing'
+import {ADMIN, createWorld, FRIEND, OWNER, ROOM, type World} from './world.testing'
 
 // What becomes of a signature. That there was one, merge/door.test.ts checks.
 
@@ -99,6 +99,14 @@ describe('a signature', () => {
     await world.env.DB.prepare('UPDATE claude_proposals SET message_id = NULL').bind().run()
     expect(await press(approve!)).toBeNull()
     expect(world.sent.slice(-2)).toMatchObject([{body: 'https://github.com/Stvad/achat/pull/20'}, {body: expect.stringContaining('owner’s passkey: #20'), content: {'m.relates_to': {event_id: world.sent.at(-2)!.id}}}])
+  })
+
+  it('is told to the owner also when somebody else asked for the change', async () => {
+    world.invited.set(FRIEND, OWNER)
+    await world.write(FRIEND, '@Claude make it pink')
+    await ready({number: 30})
+    expect(await press((await shown(30)).approve!)).toBeNull()
+    expect(world.last()).toMatchObject({body: expect.stringContaining('owner’s passkey'), content: {'m.mentions': {user_ids: [FRIEND, OWNER]}}})
   })
 
   it('is told of once also if GitHub’s webhook is faster', async () => {

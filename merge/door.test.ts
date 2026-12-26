@@ -121,6 +121,25 @@ describe('devices', () => {
     expect(passkeys()).toEqual([device.id])
   })
 
+  it('don’t get in when the invitation is used, or its maker removed, while the owner is told', async () => {
+    const [phone, mac] = [await join(), await join('Macintosh')]
+    for (const meanwhile of [
+      async (_: string, remove: string) => void await sign(mac, remove),
+      async (code: string) => void await call('add', {code, answer: await (await createDevice(PLACE)).create(await challengeFor({code}))}),
+    ]) {
+      const {invite: made} = (await sign(mac, await challengeFor({devices: true}))).body as {invite: string}
+      const {devices} = (await sign(mac, await challengeFor({devices: true}))).body as {devices: {name: string; remove: string}[]}
+      const [, code] = ((await sign(mac, made)).body as {link: string}).link.split('#')
+      const late = await createDevice(PLACE)
+      const answer = await late.create(await challengeFor({code}))
+      main.tell.mockImplementationOnce(() => meanwhile(code, devices.find(({name}) => name === 'iPhone')?.remove ?? ''))
+      expect((await call('add', {code, answer})).status).toBe(403)
+      expect(passkeys()).not.toContain(late.id)
+    }
+    expect(passkeys()).not.toContain(phone.id)
+    expect(passkeys()).toHaveLength(2)
+  })
+
   it('don’t get in when the owner can’t be told', async () => {
     const [device, code] = [await createDevice(PLACE), await invite()]
     const answer = await device.create(await challengeFor({code}))

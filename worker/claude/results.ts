@@ -104,7 +104,7 @@ const finish = async (desk: Desk, found: Case, pull: Pull): Promise<void> => {
   // The owner has to hear of that, whatever was said before: somebody else may have had their device.
   if (signed && !run && !proposal.message_id) proposal.message_id = await desk.proposals.movedTo(pull.number,
     await desk.matrix.send(`claude-signed-${pull.number}`, {msgtype: 'm.text', body: linkTo(pull.number), 'm.mentions': {}}))
-  if (state === 'merged') await tell(desk, found, `${pull.number}-merged`, `${signed ? `Merged with the owner’s passkey: #${pull.number}, on ${signed}.` : 'Merged.'} It goes live in a few minutes, and I’ll say so here.`)
+  if (state === 'merged') await tell(desk, found, `${pull.number}-merged`, `${signed ? `Merged with the owner’s passkey: #${pull.number}, on ${signed}.` : 'Merged.'} It goes live in a few minutes, and I’ll say so here.`, signed ? everyone(desk, role => role === 'owner') : [])
   else if (run) await tell(desk, found, `${pull.number}-closed`, CLOSED)
   else await withdraw(desk, proposal, CLOSED)
   if (run) await desk.runs.update(run, {}) // notes that something happened with it

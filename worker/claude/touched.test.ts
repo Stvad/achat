@@ -23,7 +23,7 @@ it('lets it merge none that a workflow runs beside a key', () => {
 
 it('lets it merge these scripts, and no others', () => {
   expect(mergeable.sort()).toEqual([
-    'check.mjs', 'check.test.mjs', 'browser-test.mjs', 'claude-test.mjs', 'crowd.mjs', 'fuzz.mjs', 'homeserver.mjs', 'local-worker.mjs', 'mutate.mjs', 'push-test.mjs', 'quick.mjs', 'tasks.mjs', 'styles.test.mjs', 'service-worker.test.mjs',
+    'check.mjs', 'check.test.mjs', 'browser-test.mjs', 'claude-test.mjs', 'crowd.mjs', 'fuzz.mjs', 'homeserver.mjs', 'local-worker.mjs', 'merge-test.mjs', 'mutate.mjs', 'push-test.mjs', 'quick.mjs', 'tasks.mjs', 'styles.test.mjs', 'service-worker.test.mjs',
     'crowd.test.mjs', 'fuzz.test.mjs', 'homeserver.test.mjs',
   ].sort())
 })
