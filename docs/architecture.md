@@ -26,6 +26,8 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 
 None of these import React, `src/engine` or `src/chat`, so any of those can be replaced without touching push. ESLint enforces it.
 
+`shared/` is for what the app and the Worker both need, such as reading Markdown. It uses nothing from either, nor any package, and a change to it needs the same approval as one to the Worker.
+
 ## Why features can't touch the engine
 
 `src/chat/api.ts` is the vocabulary that extensions, and agents writing them, will build with. Our own features go through it too, so gaps show up now rather than when the first extension needs something. It's also the one place to put a per-room permission check later: an object that offers only one room's messages can be handed to code that shouldn't see the others.

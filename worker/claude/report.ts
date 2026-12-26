@@ -1,5 +1,5 @@
 // What Claude says about a pull request in the chat.
-import {quote} from './desk'
+import {quote, readable} from './words'
 import type {Changes, Pull} from './github'
 import type {Run} from './runs'
 import {REPOSITORY} from './settings'
@@ -24,12 +24,23 @@ const sectionOf = (body: string, heading?: string): string => {
   return text.length > MAX_SECTION ? `${text.slice(0, MAX_SECTION)} …` : text
 }
 
+const partsOf = ({title, body}: Pull) => ({
+  title, changed: sectionOf(body, 'What changed') || sectionOf(body) || '(nothing about what changed)', untested: sectionOf(body, 'Not tested') || '(it doesn’t say)',
+})
+/** Begins with something that needs a line of its own: a list, code, a quote, a table or a heading. */
+const BLOCK = /^([-*+]\s|\d+[.)]\s|`{3}|[>|#])/
 /** What a pull request says about itself, as somebody else's words. Whoever approves it goes by this. */
-export const wordsOf = ({title, body}: Pull): string => quote([
-  title,
-  sectionOf(body, 'What changed') || sectionOf(body) || '(nothing about what changed)',
-  `Not tested: ${sectionOf(body, 'Not tested') || '(it doesn’t say)'}`,
-].join('\n\n'))
+const shownWordsOf = (pull: Pull): string => {
+  const {title, changed, untested} = partsOf(pull)
+  // A title is only a title: it can't begin a block that takes in what comes after it.
+  const heading = BLOCK.test(readable(title).trimStart()) ? `Title: ${title.replace(/\s+/g, ' ')}` : readable(title)
+  return quote([heading, readable(changed), `Not tested:${BLOCK.test(untested) ? '\n' : ' '}${readable(untested)}`].join('\n\n'))
+}
+/** The same, to compare with what an earlier message was about. If this one changes, all of those are outdated. */
+export const wordsOf = (pull: Pull): string => {
+  const {title, changed, untested} = partsOf(pull)
+  return quote([title, changed, `Not tested: ${untested}`].join('\n\n'))
+}
 
 /** For a pull request without a request, whoever made it may have said where. */
 const sessionOf = ({body}: Pull, run: Run | null): string | null =>
@@ -48,6 +59,6 @@ export const describe = (pull: Pull, run: Run | null, changes: Changes | null, o
       : reasons.length ? `Ready, and the checks passed. It waits for ${changes && approverOf(changes) === 'owner' ? 'the owner' : 'an admin'} to put a ✅ on this message, because ${reasons.join(', and because ')}.`
       : 'The checks passed. It merges by itself, because the owner asked for it and it changes nothing that needs a second look.',
     `${size}${linkTo(pull.number)}`,
-    `What the pull request says:\n${wordsOf(pull)}`,
+    `What the pull request says:\n${shownWordsOf(pull)}`,
   ].join('\n\n')
 }

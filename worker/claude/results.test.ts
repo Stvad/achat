@@ -40,6 +40,17 @@ describe('a pull request that didn’t start in the chat', () => {
     expect(content['m.mentions']).toEqual({user_ids: [ADMIN, OWNER]})
   })
 
+  it('formats what the pull request says, and passes its own words on as they were when somebody answers', async () => {
+    await open({body: '## What changed\nTwo things:\n- **dates**\n- [times](https://a.example/x)\n\n## Not tested\n- A real iPhone\n- The rest\n'})
+    await world.finishChecks('success')
+    const {id, body, content} = world.last()
+    expect(content.formatted_body).toMatch(/pull\/12<\/a><\/p><p>What the pull request says:<\/p><blockquote><p>Show the weekday<\/p>/)
+    expect(content.formatted_body).toContain('<ul><li><strong>dates</strong></li><li>times (<a href="https://a.example/x">https://a.example/x</a>)</li></ul>')
+    expect(content.formatted_body).toContain('Not tested:<ul><li>A real iPhone</li><li>The rest</li></ul></blockquote>')
+    await world.write(OWNER, '@Claude only the first', {'m.relates_to': {'m.in_reply_to': {event_id: id}}})
+    expect(world.briefs.at(-1)!.refers_to).toContain(body)
+  })
+
   it.each([OWNER, ADMIN])('merges on the ✅ of %s, and says so and when it’s live in a thread there', async person => {
     await open()
     await world.finishChecks('success')
