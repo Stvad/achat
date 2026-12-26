@@ -1046,6 +1046,30 @@ describe('going live', () => {
     expect(world.last().body).toContain('It’s live.')
   })
 
+  it('waits for the deploy of the live version to be over, and mentions its problem', async () => {
+    goLive()
+    world.deploy = {status: 'in_progress', conclusion: null, sha: 'f'.repeat(40)}
+    await world.nextMinute()
+    expect(world.last().body).toContain('Merged.')
+    await world.finishDeploy('failure')
+    expect(world.last().body).toMatch(/It’s live\.[^]*reported a problem/)
+  })
+
+  it('doesn’t wait for the deploy of something newer', async () => {
+    goLive()
+    world.deploy = {status: 'in_progress', conclusion: null}
+    await world.nextMinute()
+    expect(world.last().body).toContain('It’s live.')
+  })
+
+  it('still says so a minute later in the third hour', async () => {
+    pass(2)
+    await world.nextMinute()
+    goLive()
+    await world.nextMinute()
+    expect(world.last().body).toContain('It’s live.')
+  })
+
   it('looks every minute for three hours, and then every hour', async () => {
     const {length: before} = world.sent
     for (let minute = 0; minute < 180; minute++) await world.nextMinute()

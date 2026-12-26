@@ -198,7 +198,8 @@ export const checkUp = async (env: ClaudeEnv): Promise<void> => {
   }))
 }
 
-/** How many pull requests to look at in a minute. Reminders are sent by the same call, and share its limit. */
+/** How many pull requests to look at in a minute. Reminders are sent by the same call, and share its limit, and so does
+ *  what goes live. If that's ever too much, a look fails, and is tried again. */
 const SOON = 2
 /** How long after a merge to look every minute whether it's live. After that, the hourly check does. */
 const SOON_LIVE = 3 * HOUR
