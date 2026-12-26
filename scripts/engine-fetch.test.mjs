@@ -3,12 +3,12 @@ import {chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSyn
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach, beforeEach, expect, test} from 'vitest'
-import {sha256} from './engine-bundle.mjs'
+import {cachedArchive, sha256} from './engine-bundle.mjs'
 
 let root
 const at = (...path) => join(root, ...path)
 const script = join(process.cwd(), 'scripts/engine-fetch.mjs')
-const fetchEngine = () => spawnSync(process.execPath, [script], {cwd: root, encoding: 'utf8', env: {...process.env, PATH: `${at('bin')}:${process.env.PATH}`}})
+const fetchEngine = (...args) => spawnSync(process.execPath, [script, ...args], {cwd: root, encoding: 'utf8', env: {...process.env, PATH: `${at('bin')}:${process.env.PATH}`}})
 const engine = () => readFileSync(at('src/engine/generated/sable_wasm.js'), 'utf8')
 
 /** Stands in for the GitHub CLI: `release download … --dir <dir>` copies the published archive. */
@@ -47,6 +47,21 @@ test('replaces a bundle that isn’t the locked one', () => {
   mkdirSync(at('src/engine/generated'), {recursive: true})
   writeFileSync(at('src/engine/generated/.bundle'), 'dev')
   fetchEngine()
+  expect(engine()).toBe('the engine')
+})
+
+test('undoes an edit when forced to, as a deploy does', () => {
+  fetchEngine()
+  writeFileSync(at('src/engine/generated/sable_wasm.js'), 'edited')
+  fetchEngine('--force')
+  expect(engine()).toBe('the engine')
+})
+
+test('downloads again when the cached bundle is damaged', () => {
+  fetchEngine()
+  writeFileSync(at(cachedArchive(readFileSync(at('hash'), 'utf8'))), 'half a file')
+  rmSync(at('src/engine/generated'), {recursive: true})
+  expect(fetchEngine().stdout).toContain('from its release')
   expect(engine()).toBe('the engine')
 })
 

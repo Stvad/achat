@@ -1,6 +1,6 @@
 import type {Engine} from '@/engine/engine'
 import type {
-  MessageShieldView, RoomListItemView, TimelineItemContentView, TimelineItemView,
+  MessageShieldView, RoomListItemView, TimelineItemView,
 } from '@/engine/generated/protocol'
 import type {ChatApi, Message, RoomSummary} from './api'
 import {createChanges} from './changes'
@@ -9,6 +9,7 @@ import {applyDiffs} from './diffs'
 import {follow, type Followed} from './follow'
 import {safeMimeType} from './mimeType'
 import {createNotifications} from './notifications'
+import {createOutbox, reasonNotSent} from './outbox'
 import {createPeople} from './people'
 
 const NOTIFY_MS = 200
@@ -35,19 +36,21 @@ export const toTrustIssue = (shield: MessageShieldView | null): Message['trustIs
   return {text, level: shield.critical ? 'warning' : 'note'}
 }
 
-/** Kind, text and whether it was edited. Null for what isn't a message, such as someone joining. */
-const describe = (content: TimelineItemContentView): Pick<Message, 'kind' | 'body' | 'edited'> | null => {
+/** Null for what isn't a message, such as someone joining, or is gone. */
+const describe = ({row, content}: TimelineItemView): Pick<Message, 'kind' | 'body'> | null => {
   switch (content.kind) {
-    case 'message': return {kind: `m.${content.msgtype}`, body: content.body, edited: content.edited}
+    case 'message': return {kind: `m.${content.msgtype}`, body: content.body}
     case 'image':
     case 'video':
     case 'audio':
-    case 'file': return {kind: `m.${content.kind}`, body: content.filename, edited: content.edited}
-    case 'sticker': return {kind: 'm.sticker', body: content.body, edited: false}
-    case 'location': return {kind: 'm.location', body: content.body, edited: false}
-    case 'gallery': return {kind: 'gallery', body: content.body, edited: false}
-    case 'unable_to_decrypt': return {kind: 'undecryptable', body: '', edited: false}
-    default: return null
+    case 'file': return {kind: `m.${content.kind}`, body: content.filename}
+    case 'sticker': return {kind: 'm.sticker', body: content.body}
+    case 'location': return {kind: 'm.location', body: content.body}
+    case 'gallery': return {kind: 'gallery', body: content.body}
+    case 'unable_to_decrypt': return {kind: 'undecryptable', body: ''}
+    case 'redacted': return null
+    // Saying that something is there beats a gap nobody notices.
+    default: return row === 'message' ? {kind: 'unsupported', body: content.kind} : null
   }
 }
 
@@ -56,17 +59,22 @@ const statusOf = ({send_state: state}: TimelineItemView): Message['status'] => {
   return state.status === 'failed' && state.recoverable ? 'waiting' : state.status
 }
 
+/** Anyone can take any name, so where two people could be mixed up, the id tells them apart. */
+const nameOf = (id: string, name: string | null, ambiguous: boolean) => (!name ? id : ambiguous ? `${name} (${id})` : name)
+
 export const toMessage = (item: TimelineItemView, roomId: string, me: string): Message | null => {
-  const described = describe(item.content)
+  const described = describe(item)
+  const {caption, edited} = item.content as {caption?: string | null; edited?: boolean}
   if (!described || !item.sender) return null
   return {
-    ...described, id: item.id, eventId: item.event_id, roomId,
+    ...described, caption: caption ?? null, edited: !!edited, id: item.id, eventId: item.event_id, roomId,
     senderId: item.sender,
-    senderName: item.sender_name ?? item.sender,
+    senderName: nameOf(item.sender, item.sender_name, item.sender_name_ambiguous),
     mine: item.is_own,
     sentAt: item.timestamp,
     reactions: item.reactions.map(({key, senders}) => ({key, count: senders.length, mine: senders.includes(me)})),
     status: statusOf(item),
+    notSentBecause: reasonNotSent(item),
     trustIssue: toTrustIssue(item.shield),
     content: item.content,
   }
@@ -82,8 +90,9 @@ const toRoom = (room: RoomListItemView): RoomSummary => ({
   preview: room.latest_event?.body ?? '',
 })
 
-const isShown = (room: RoomListItemView) =>
-  (room.state === 'joined' || room.state === 'invited') && !room.is_tombstoned && room.room_kind !== 'space'
+/** Rooms that were replaced stay: the engine doesn't say whether we're in the new one, and hiding
+ *  the old one could hide its history for good. */
+const isShown = (room: RoomListItemView) => (room.state === 'joined' || room.state === 'invited') && room.room_kind !== 'space'
 
 interface OpenRoom {
   items: TimelineItemView[]
@@ -144,7 +153,12 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
 
   const openRoom = (roomId: string): OpenRoom => {
     const known = open.get(roomId)
-    if (known) return known
+    if (known) {
+      // Back to the end of the line, so that the room on screen is never the oldest.
+      open.delete(roomId)
+      open.set(roomId, known)
+      return known
+    }
     const timeline = follow(engine, () => rpc.timeline.subscribe({room_id: roomId, hidden_events: false}), ({items}) => {
       room.items.push(...items)
       room.messages = null
@@ -218,6 +232,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       if (typeof source !== 'string') throw new Error('This message has no file.')
       return new Blob([await engine.media(source)], {type: safeMimeType(mime)})
     },
+    outbox: createOutbox(core),
     changes: createChanges(core),
     people: createPeople(core),
     notifications: createNotifications(core),

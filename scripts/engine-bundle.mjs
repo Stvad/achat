@@ -17,7 +17,7 @@ export const sha256 = path => createHash('sha256').update(readFileSync(path)).di
 export const patchFiles = () =>
   readdirSync(PATCHES).filter(name => name.endsWith('.patch')).sort().map(name => join(PATCHES, name))
 
-/** Names a bundle by everything that decides its content. */
+/** Names a bundle by what we put into it. The C compiler isn't in it, so the lock also has the archive's checksum. */
 export const inputsHash = () => {
   const hash = createHash('sha256')
   for (const path of ['engine/upstream.json', 'scripts/engine-build.mjs', ...patchFiles()]) {

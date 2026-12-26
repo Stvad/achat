@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Puts the engine named by engine/lock.json in src/engine/generated/: from the local cache,
-// or from its GitHub release. Does nothing when it's already there.
+// or from its GitHub release. Does nothing when it's already there, unless given --force: only
+// unpacking the checked archive again proves that nobody edited the files since.
 import {spawnSync} from 'node:child_process'
 import {existsSync, mkdirSync, mkdtempSync, renameSync, rmSync} from 'node:fs'
 import {dirname, join} from 'node:path'
@@ -33,10 +34,10 @@ const download = lock => {
 
 await main(() => {
   const lock = currentLock()
-  if (isInPlace(lock)) return
-  const cached = existsSync(cachedArchive(lock.hash))
-  if (cached) check(cachedArchive(lock.hash), lock)
-  else download(lock)
+  if (isInPlace(lock) && !process.argv.includes('--force')) return
+  // An interrupted build can leave a damaged one.
+  const cached = existsSync(cachedArchive(lock.hash)) && sha256(cachedArchive(lock.hash)) === lock.sha256
+  if (!cached) download(lock)
   putArchiveInPlace(lock)
   console.log(`engine: ${lock.hash} in place, from ${cached ? 'the local cache' : 'its release'}`)
 })

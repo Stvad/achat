@@ -51,12 +51,13 @@ const step = async (name, work) => {
 const requireSpace = () => {
   const {bavail, bsize} = statfsSync(local)
   const free = (bavail * bsize) / 1e9
-  if (free < 5) throw new Error(`only ${free.toFixed(1)} GB of disk is free; a first build needs about 5.`)
+  if (free < 5) throw new Error(`only ${free.toFixed(1)} GB of disk is free; a first build needs more than 5.`)
 }
 
 /** Downloads a pinned tool and returns its path, refusing anything but the recorded checksum. */
 const download = async ({url, sha256: expected}) => {
-  const path = join(local, 'downloads', `${expected.slice(0, 12)}-${basename(url)}`)
+  // Under its own name: rustup's installer decides what to do by what it's called.
+  const path = join(local, 'downloads', expected.slice(0, 12), basename(url))
   if (existsSync(path) && sha256(path) === expected) return path
   const response = await fetch(url)
   if (!response.ok) throw new Error(`${url} answered ${response.status}`)

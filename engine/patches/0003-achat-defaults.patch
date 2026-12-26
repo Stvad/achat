@@ -1,0 +1,148 @@
+diff --git a/crates/sable-core/src/accounts.rs b/crates/sable-core/src/accounts.rs
+index 40c5847..480baf7 100644
+--- a/crates/sable-core/src/accounts.rs
++++ b/crates/sable-core/src/accounts.rs
+@@ -385,6 +385,20 @@ impl Core {
+         self.lifecycle.invalidate(supervised);
+         if let Some(session) = self.take_session(supervised).await {
+             crate::sync_support::stop(&session.sync_service).await;
++            // Tokens refreshed a moment ago may still be on their way to storage, and a refresh
++            // token works only once.
++            if let Some(generation) = self.clients.writer(&session.account_id)
++                && let Err(error) = self
++                    .persist_refreshed(
++                        &session.client,
++                        &session.homeserver,
++                        &session.account_id,
++                        generation,
++                    )
++                    .await
++            {
++                tracing::error!("could not save the session while shutting down: {error:?}");
++            }
+         }
+         for account_id in self.clients.account_ids() {
+             if self.wait_for_lent_client(&account_id).await.is_err() {
+diff --git a/crates/sable-core/src/dehydrated_device.rs b/crates/sable-core/src/dehydrated_device.rs
+index f361815..80c8c2b 100644
+--- a/crates/sable-core/src/dehydrated_device.rs
++++ b/crates/sable-core/src/dehydrated_device.rs
+@@ -11,7 +11,7 @@ use crate::ResultExt;
+ use crate::SignedIn;
+ use crate::protocol::{DehydratedDeviceView, RpcError};
+ 
+-/// Absent means enabled.
++/// Absent means disabled: it adds a device to the account that nobody asked for.
+ pub(crate) const PREFERENCE_EVENT: &str = "moe.sable.dehydrated_device";
+ 
+ #[derive(Deserialize, Serialize)]
+@@ -21,7 +21,7 @@ struct Preference {
+ 
+ fn is_enabled(raw: Option<Raw<AnyGlobalAccountDataEventContent>>) -> bool {
+     raw.and_then(|raw| raw.deserialize_as_unchecked::<Preference>().ok())
+-        .is_none_or(|preference| preference.enabled)
++        .is_some_and(|preference| preference.enabled)
+ }
+ 
+ async fn enabled(client: &matrix_sdk::Client) -> Result<bool, matrix_sdk::Error> {
+diff --git a/crates/sable-core/src/protocol.rs b/crates/sable-core/src/protocol.rs
+index 47e5ea9..6cc3fcf 100644
+--- a/crates/sable-core/src/protocol.rs
++++ b/crates/sable-core/src/protocol.rs
+@@ -1672,6 +1672,8 @@ pub struct TimelineItemView {
+     #[cfg_attr(feature = "typegen", specta(type = Option<String>))]
+     pub sender: Option<OwnedUserId>,
+     pub sender_name: Option<String>,
++    /// Someone else in the room could be mistaken for the sender by this name.
++    pub sender_name_ambiguous: bool,
+     pub sender_avatar: Option<String>,
+     #[cfg_attr(feature = "typegen", specta(type = specta_typescript::Number))]
+     pub timestamp: u64,
+diff --git a/crates/sable-core/src/session.rs b/crates/sable-core/src/session.rs
+index b316a3f..50a513d 100644
+--- a/crates/sable-core/src/session.rs
++++ b/crates/sable-core/src/session.rs
+@@ -654,6 +654,7 @@ pub(crate) enum ClientRole {
+ }
+ 
+ impl ClientRole {
++    #[cfg(not(target_family = "wasm"))]
+     const fn is_account(self) -> bool {
+         matches!(self, Self::Account)
+     }
+@@ -695,12 +696,13 @@ impl ClientRole {
+         }
+     }
+ 
+-    const fn encryption_settings(self) -> EncryptionSettings {
+-        let account = self.is_account();
++    const fn encryption_settings() -> EncryptionSettings {
+         EncryptionSettings {
+             backup_download_strategy: BackupDownloadStrategy::AfterDecryptionFailure,
+-            auto_enable_cross_signing: account,
+-            auto_enable_backups: account,
++            // Otherwise an account that never set these up gets keys that exist only on this
++            // device, without anyone being told.
++            auto_enable_cross_signing: false,
++            auto_enable_backups: false,
+         }
+     }
+ }
+@@ -795,7 +797,7 @@ async fn build_account_client(
+                 .retry_limit(3),
+         )
+         .with_threading_support(THREADING_SUPPORT)
+-        .with_encryption_settings(role.encryption_settings())
++        .with_encryption_settings(ClientRole::encryption_settings())
+         .with_event_cache(role.syncs())
+         .with_enable_automatic_back_pagination(role.syncs());
+ 
+diff --git a/crates/sable-core/src/timelines.rs b/crates/sable-core/src/timelines.rs
+index cc79e5a..7bd5ec7 100644
+--- a/crates/sable-core/src/timelines.rs
++++ b/crates/sable-core/src/timelines.rs
+@@ -507,8 +507,9 @@ pub(crate) async fn build_room_timeline(
+         .timeline_builder()
+         .with_unable_to_decrypt_hook(crate::utd::hook(room))
+         .with_focus(match focus {
++            // achat has no thread view, so hiding a reply here would lose it.
+             TimelineFocusView::Live => TimelineFocus::Live {
+-                hide_threaded_events: true,
++                hide_threaded_events: false,
+             },
+             TimelineFocusView::Event { event_id } => TimelineFocus::Event {
+                 target: event_id.clone(),
+diff --git a/crates/sable-core/src/view/item.rs b/crates/sable-core/src/view/item.rs
+index 64f0ed3..7415032 100644
+--- a/crates/sable-core/src/view/item.rs
++++ b/crates/sable-core/src/view/item.rs
+@@ -483,6 +483,7 @@ impl TimelineItemView {
+             send_state: None,
+             sender: None,
+             sender_name: None,
++            sender_name_ambiguous: false,
+             sender_avatar: None,
+             timestamp,
+             content,
+@@ -707,6 +708,8 @@ pub fn timeline_item(
+                     .and_then(|p: &Profile| p.display_name.as_deref())
+                     .and_then(visible_name)
+                     .map(str::to_owned),
++                sender_name_ambiguous: profile
++                    .is_some_and(|p: &Profile| p.display_name_ambiguous),
+                 sender_avatar: profile
+                     .and_then(|p: &Profile| p.avatar_url.as_ref())
+                     .map(ToString::to_string),
+diff --git a/src/generated/protocol.ts b/src/generated/protocol.ts
+index 37b9489..0d1db1d 100644
+--- a/src/generated/protocol.ts
++++ b/src/generated/protocol.ts
+@@ -2382,6 +2382,8 @@ export type TimelineItemView = {
+ 	/**  Dividers and markers have no sender. */
+ 	sender: string | null,
+ 	sender_name: string | null,
++	/**  Someone else in the room could be mistaken for the sender by this name. */
++	sender_name_ambiguous: boolean,
+ 	sender_avatar: string | null,
+ 	timestamp: number,
+ 	content: TimelineItemContentView,

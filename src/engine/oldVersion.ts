@@ -47,8 +47,8 @@ const endSession = async ({homeserverUrl, accessToken, refreshToken, oauthClient
   accepted(await ask(metadata.revocation_endpoint, {method: 'POST', body: new URLSearchParams({...token, client_id: oauthClientId})}))
 }
 
-const eraseDatabases = (userId = ''): Promise<void> =>
-  deleteDatabases(name => [`matrix-js-sdk:achat-sync:${userId}`, `achat-crypto:${userId}`].some(start => name.startsWith(start)))
+const isOldDatabase = (name: string, owner = '') =>
+  [`matrix-js-sdk:achat-sync:${owner}`, `achat-crypto:${owner}`].some(start => name.startsWith(start))
 
 const eraseLogin = (): void => {
   Object.keys(localStorage)
@@ -56,16 +56,19 @@ const eraseLogin = (): void => {
     .forEach(key => localStorage.removeItem(key))
 }
 
+export const hasOldVersion = async (userId: string): Promise<boolean> =>
+  readSession()?.userId === userId || (await indexedDB.databases()).some(({name}) => isOldDatabase(name ?? '', `${userId}:`))
+
 /**
- * Ends this account's old session and erases what it kept. Call it only once this device can read
- * the account's key backup: until then the old database may hold the only copy of some keys.
+ * Ends this account's old session and erases what it kept. Only when the person asks: the old
+ * database may hold the only copy of keys that never reached the backup, and nothing here can tell.
  */
 export const retireOldVersion = async (userId: string): Promise<void> => {
   const session = readSession()
   if (session && session.userId !== userId) return
   if (session) await endSession(session)
   // The login last, because without it nothing would try again.
-  await eraseDatabases(`${userId}:`)
+  await deleteDatabases(name => isOldDatabase(name, `${userId}:`))
   eraseLogin()
 }
 
@@ -74,5 +77,5 @@ export const eraseOldVersion = async (): Promise<void> => {
   const session = readSession()
   eraseLogin()
   if (session) await endSession(session).catch(error => console.warn('The old session was not ended', error))
-  await eraseDatabases()
+  await deleteDatabases(name => isOldDatabase(name))
 }

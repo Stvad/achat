@@ -18,7 +18,7 @@ inner loop:
 code:
 - layers point one way: engine → chat → app → features. Lint enforces it. If a feature needs something the chat API lacks, extend the API; don't import around it.
 - a new part of the chat API is its own file in `src/chat` (like `changes.ts`) and one property on `ChatApi`. A feature is its own file or folder in `src/features`, with its own stylesheet. Several sessions work here at once, and this keeps them out of each other's way.
-- what the engine can do is in `src/engine/generated/protocol.ts`. If a call is missing or too rigid, use the order in `docs/decisions/0004-engine-trial.md`.
+- what the engine can do is in `src/engine/generated/protocol.ts`. If a call is missing or too rigid, build it in TypeScript from the general calls (raw events, room state, account data), even if Rust would be neater: an engine build takes minutes and every device downloads the result. Change the engine only for what TypeScript can't do, ask the owner first, and collect such changes into one build.
 - `worker/` and `src/features/pushTestDevice.ts` import nothing from the rest of the app or from React.
 - new behaviour goes in as a feature through a facet unless it's part of the shell. If there's no extension point for it, adding one is part of the work.
 - everything in `message.content` was written by the sender. Validate types before use, and never render it as HTML.

@@ -25,9 +25,13 @@ export interface Composers {
   start(roomId: string, mode: ComposerMode): void
   /** Ends the mode. After sending, the text box is emptied too. */
   finish(roomId: string, how?: {sent?: boolean}): void
+  /** Puts back text that didn't send, with its mode. What was typed since stays too. */
+  restore(roomId: string, text: string, mode: ComposerMode | null): void
 }
 
 const EMPTY: Entry = {text: '', mode: null, aside: null}
+
+const join = (...texts: (string | null)[]) => texts.filter(Boolean).join('\n')
 
 export const createComposers = (): Composers => {
   const entries = new Map<string, Entry>()
@@ -51,6 +55,12 @@ export const createComposers = (): Composers => {
     finish: (roomId, {sent = false} = {}) => {
       const {text, aside} = get(roomId)
       set(roomId, {text: aside ?? (sent ? '' : text), mode: null, aside: null})
+    },
+    restore: (roomId, text, mode) => {
+      const now = get(roomId)
+      if (mode) set(roomId, {text, mode, aside: now.mode ? join(now.text, now.aside) : now.text})
+      else if (now.mode) set(roomId, {...now, aside: join(text, now.aside)})
+      else set(roomId, {...now, text: join(text, now.text)})
     },
   }
 }

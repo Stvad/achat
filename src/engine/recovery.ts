@@ -11,9 +11,9 @@ export type EncryptionStatus =
 
 /** Null while the engine is still finding out. */
 export const toEncryptionStatus = ({verification, recovery, backup_unlocked}: EncryptionStatusView): EncryptionStatus | null => {
-  if (verification === 'verified' && backup_unlocked) return 'ready'
   if (verification === 'unknown' || recovery === 'unknown') return null
-  return recovery === 'disabled' ? 'no-recovery' : 'locked'
+  if (recovery === 'disabled') return 'no-recovery'
+  return verification === 'verified' && backup_unlocked ? 'ready' : 'locked'
 }
 
 export const watchEncryptionStatus = (engine: Engine, report: (status: EncryptionStatus | null) => void): (() => void) => {

@@ -54,6 +54,8 @@ The engine already does nearly all of this, so it's mostly interface. Done on `r
 
 Calls only if someone misses them.
 
+Before inviting friends: offer the source code in the app, which the engine's license requires (`engine/README.md`), and set up recovery inside achat, because today that takes Element.
+
 Own homeserver: staying on matrix.org for now (decided 2026-12-26). Decide again before inviting friends, because accounts can't move between servers and a server's name can never change.
 
 The engine uses sliding sync, so the newest rooms show before the rest have loaded. Not yet measured with a large account on matrix.org. Images download at full size, only when near the screen; thumbnails are the next step if rooms full of photos feel heavy.

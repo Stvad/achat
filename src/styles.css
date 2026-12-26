@@ -31,7 +31,7 @@ input:not([type=file]), textarea { width: 100%; padding: .6rem .75rem; border: 1
 .chip { padding: .3rem .7rem; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); font-size: .85rem; white-space: nowrap; }
 a.chip { text-decoration: none; }
 .chip.mine { border-color: var(--accent); }
-.icon-button { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 10px; font-size: 1.5rem; color: var(--accent); text-decoration: none; }
+.icon-button { display: grid; border: 0; background: none; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 10px; font-size: 1.5rem; color: var(--accent); text-decoration: none; }
 .icon-button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .icon-button:focus-within { outline: 2px solid var(--accent); }
 
@@ -81,7 +81,7 @@ label input { color: var(--ink); font-size: 1rem; }
 /* A phone shows the menu on a long press, which would otherwise select the text. Copying is in the menu. */
 @media (hover: none) {
   .more:not(:focus-visible) { pointer-events: none; }
-  .bubble { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .bubble[data-menu] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 }
 .sheet { margin: auto auto 0; width: min(26rem, 100%); max-width: none; padding: .5rem 0 calc(.5rem + env(safe-area-inset-bottom)); border: 0; border-radius: 16px 16px 0 0; background: var(--panel); color: var(--ink); }
 .sheet::backdrop { background: rgb(0 0 0 / .35); }
@@ -91,6 +91,7 @@ label input { color: var(--ink); font-size: 1rem; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .meta { display: block; color: var(--quiet); font-size: .7rem; text-align: right; }
 [data-status=failed] .meta { color: var(--error); }
+.not-sent { min-height: 44px; margin: -.4rem 0; padding: 0; border: 0; background: none; font-size: .8rem; text-align: right; }
 [data-status=sending] .bubble, [data-status=waiting] .bubble { opacity: .7; }
 .trust { display: block; color: var(--quiet); font-size: .75rem; }
 .trust.warning { color: var(--error); font-weight: 600; }

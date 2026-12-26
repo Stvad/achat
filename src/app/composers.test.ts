@@ -38,3 +38,23 @@ it('tells listeners about each change', () => {
   composers.setText('a', 'y')
   expect(listener).toHaveBeenCalledTimes(1)
 })
+
+it('gives back what didn’t send, without losing what was typed since', () => {
+  const composers = createComposers()
+  const edit = {label: 'Editing', text: 'old words', send}
+  composers.setText('a', 'typed since')
+  composers.restore('a', 'didn’t send', null)
+  expect(composers.read('a').text).toBe('didn’t send\ntyped since')
+
+  composers.setText('a', 'my draft')
+  composers.restore('a', 'new words', edit)
+  expect(composers.read('a')).toMatchObject({text: 'new words', mode: edit})
+  composers.finish('a')
+  expect(composers.read('a').text).toBe('my draft')
+
+  composers.start('a', edit)
+  composers.restore('a', 'didn’t send', null)
+  expect(composers.read('a').text).toBe('old words')
+  composers.finish('a', {sent: true})
+  expect(composers.read('a').text).toBe('didn’t send\nmy draft')
+})

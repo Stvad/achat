@@ -1,14 +1,15 @@
 /**
- * Makes sure one tab at a time runs the Matrix client. Two would race to use the same
+ * Makes sure one tab at a time runs the engine. Two would race to use the same
  * single-use refresh token, which signs the device out, and would write to the same
  * encryption store.
  */
 const NAME = 'achat-client'
-const HANDOVER_MS = 3000
+/** Longer than an engine may take to stop (STOP_MS in engine.ts). */
+const HANDOVER_MS = 7000
 
 /** Resolves once this tab is the only one, with a function that gives the claim up.
- *  `onTakenOver` must stop the client. */
-export const claimTab = (onTakenOver: () => void): Promise<() => void> => {
+ *  `onTakenOver` must stop the engine, and resolve once it has ended. */
+export const claimTab = (onTakenOver: () => Promise<void>): Promise<() => void> => {
   const channel = new BroadcastChannel(NAME)
   return new Promise((claimed, failed) => {
     const hold = () =>
@@ -17,10 +18,7 @@ export const claimTab = (onTakenOver: () => void): Promise<() => void> => {
           channel.close()
           resolve()
         }
-        channel.onmessage = () => {
-          onTakenOver()
-          release()
-        }
+        channel.onmessage = () => void onTakenOver().finally(release)
         claimed(release)
       })
     const waiting = new AbortController()
