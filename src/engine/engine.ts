@@ -36,8 +36,9 @@ export interface Engine {
   onEvent(listener: (event: CoreEvent) => void): () => void
   /** Calls back once if the engine crashes. It can't be used after that. */
   onCrash(listener: (message: string) => void): () => void
-  /** Finishes writing, then ends the engine. Another one must not start before this resolves. */
-  stop(): Promise<void>
+  /** Finishes writing, then ends the engine. Another one must not start before this resolves.
+   *  `atOnce` is for when one already has: then nothing may be written any more. */
+  stop(atOnce?: boolean): Promise<void>
 }
 
 const STOP_MS = 5000
@@ -113,9 +114,9 @@ export const startEngine = (): Engine => {
     },
     onEvent: listener => listen(eventListeners, listener),
     onCrash: listener => listen(crashListeners, listener),
-    stop: async () => {
+    stop: async (atOnce = false) => {
       if (ended) return
-      await Promise.race([ask('shutdown', {kind: 'shutdown'}), new Promise(resolve => setTimeout(resolve, STOP_MS))]).catch(() => {})
+      if (!atOnce) await Promise.race([ask('shutdown', {kind: 'shutdown'}), new Promise(resolve => setTimeout(resolve, STOP_MS))]).catch(() => {})
       end('The engine was stopped.')
     },
   }

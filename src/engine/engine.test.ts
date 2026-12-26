@@ -1,5 +1,27 @@
-import {expect, it} from 'vitest'
-import {frameAttachment} from './engine'
+import {afterEach, expect, it, vi} from 'vitest'
+import {frameAttachment, startEngine} from './engine'
+
+afterEach(() => vi.unstubAllGlobals())
+
+it('lets the engine finish writing before it ends, except when another one has taken its place', async () => {
+  const workers: {postMessage: ReturnType<typeof vi.fn>; terminate: ReturnType<typeof vi.fn>; onmessage?: (event: object) => void}[] = []
+  vi.stubGlobal('Worker', class {
+    postMessage = vi.fn()
+    terminate = vi.fn()
+    constructor() { workers.push(this) }
+  })
+  const [polite, late] = [startEngine(), startEngine()]
+  const ending = polite.stop()
+  expect(workers[0].postMessage).toHaveBeenCalledWith({id: 1, request: {kind: 'shutdown'}}, [])
+  expect(workers[0].terminate).not.toHaveBeenCalled()
+  workers[0].onmessage!({data: {id: 1, value: null}})
+  await ending
+  expect(workers[0].terminate).toHaveBeenCalled()
+
+  void late.stop()
+  void late.stop(true)
+  expect(workers[1].terminate).toHaveBeenCalled()
+})
 
 it('puts a file and its thumbnail behind a header the engine can read', async () => {
   const framed = await frameAttachment(new Blob(['file!']), {file: new Blob(['th']), width: 80, height: 60})

@@ -106,7 +106,6 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   /** Resolves once this tab's previous engine has let go of everything. */
   const previousEnded = useRef(Promise.resolve())
 
-
   useEffect(() => {
     let engine: Engine | null = null
     let release: (() => void) | null = null
@@ -115,18 +114,18 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     const show = (next: Phase) => {
       if (!stopped) setPhase(next)
     }
-    const stop = () => {
+    const stop = (atOnce = false) => {
       stopped = true
       // Only once the engine has finished writing may another one start, here or in another tab.
-      return previousEnded.current = Promise.all([engine?.stop(), erased]).then(() => release?.())
+      return previousEnded.current = Promise.all([engine?.stop(atOnce), erased]).then(() => release?.())
     }
     const run = async () => {
       await previousEnded.current
       // After signing out this tab goes on, whoever else is waiting.
       if (!wanted && round === 0 && !(await isTabFree())) return show({kind: 'elsewhere'})
-      release = await claimTab(() => {
+      release = await claimTab(tooLate => {
         show({kind: 'taken-over'})
-        return stop()
+        return stop(tooLate)
       })
       if (stopped) return release()
       if (isErasing()) {

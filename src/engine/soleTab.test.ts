@@ -77,7 +77,7 @@ it('never takes the claim from a tab that is awake, however long its engine take
   expect(locks.steals).toBe(0)
   ended.resolve()
   await next
-  expect(onTakenOver).toHaveBeenCalledOnce()
+  expect(onTakenOver).toHaveBeenCalledExactlyOnceWith(false)
 })
 
 it('asks again when the claim went to another tab that was waiting too', async () => {
@@ -90,7 +90,7 @@ it('asks again when the claim went to another tab that was waiting too', async (
   expect([taken, locks.steals]).toEqual([['b'], 0])
 })
 
-it('takes the claim from a frozen tab', async () => {
+it('takes the claim from a frozen tab, which hears that it’s too late', async () => {
   const locks = setUp()
   const onTakenOver = vi.fn(async () => {})
   // Frozen: messages don't reach it.
@@ -102,7 +102,7 @@ it('takes the claim from a frozen tab', async () => {
   expect(locks.steals).toBe(0)
   await pass(2000)
   await next
-  expect(onTakenOver).toHaveBeenCalledOnce()
+  expect(onTakenOver).toHaveBeenCalledExactlyOnceWith(true)
   channels.mockRestore()
 
   // Awake again, it doesn't answer for the tab that has the claim now.

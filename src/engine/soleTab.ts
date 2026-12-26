@@ -10,8 +10,9 @@ const ASK_AGAIN_MS = 1000
 const UNANSWERED = 7
 
 /** Resolves once this tab is the only one, with a function that gives the claim up.
- *  `onTakenOver` must stop the engine, and resolve once it has ended. */
-export const claimTab = (onTakenOver: () => Promise<void>): Promise<() => void> => {
+ *  `onTakenOver` must stop the engine, and resolve once it has ended. When `tooLate`, another tab
+ *  already has the claim, so the engine must not even finish what it was writing. */
+export const claimTab = (onTakenOver: (tooLate: boolean) => Promise<void>): Promise<() => void> => {
   const channel = new BroadcastChannel(NAME)
   return new Promise((claimed, failed) => {
     const waiting = new AbortController()
@@ -38,7 +39,7 @@ export const claimTab = (onTakenOver: () => Promise<void>): Promise<() => void> 
         channel.onmessage = ({data}) => {
           if (data !== PLEASE) return
           channel.postMessage(ALIVE)
-          ending ??= onTakenOver().finally(release)
+          ending ??= onTakenOver(false).finally(release)
         }
         claimed(release)
       })
@@ -53,7 +54,7 @@ export const claimTab = (onTakenOver: () => Promise<void>): Promise<() => void> 
         clearTimeout(asking)
         channel.close()
         // An abort means that another tab stole the lock while this one was frozen.
-        return (error as Error).name === 'AbortError' ? onTakenOver() : failed(error)
+        return (error as Error).name === 'AbortError' ? onTakenOver(true) : failed(error)
       })
   })
 }
