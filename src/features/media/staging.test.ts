@@ -172,6 +172,13 @@ it.each(['sent', 'taken out', 'cleared'])('says so when a file isn’t on the de
   expect(sent.length).toBe(how === 'sent' ? 3 : 0)
 })
 
+it('lets go of a file that was taken out while it couldn’t be written', async () => {
+  const {staging, device} = setUp()
+  device.fill(true, () => staging.clear('!a'))
+  await staging.add('!a', [file('photo')])
+  expect(mayInterrupt()).toBe(true)
+})
+
 it('says so when a file can’t be read to keep it', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const {staging} = setUp()

@@ -5,7 +5,7 @@ export const createDevice = () => {
   const texts = new Map<string, string>()
   const files = new Map<string, KeptFile & {part: string}>()
   const dropped = new Set<string>()
-  let [count, isFull] = [0, false]
+  let [count, isFull, whileFailing] = [0, false, () => {}]
   let places: ReadonlySet<string> = new Set()
   const listeners = new Set<() => void>()
   const changed = () => {
@@ -28,7 +28,10 @@ export const createDevice = () => {
       keep: async (part, place, id, value, piece = 0) => {
         const key = JSON.stringify([part, place, id])
         if (dropped.has(key)) return true
-        if (isFull) return false
+        if (isFull) {
+          whileFailing()
+          return false
+        }
         const pieces = [...files.get(key)?.pieces ?? []]
         pieces[piece] = value
         files.set(key, {part, place, id, pieces})
@@ -48,5 +51,7 @@ export const createDevice = () => {
       },
     },
   })
-  return {reopen, fill: (full = true) => { isFull = full }, isEmpty: () => texts.size === 0 && files.size === 0}
+  /** `meanwhile` happens while something can't be written. */
+  const fill = (full = true, meanwhile = () => {}) => { [isFull, whileFailing] = [full, meanwhile] }
+  return {reopen, fill, isEmpty: () => texts.size === 0 && files.size === 0}
 }

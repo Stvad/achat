@@ -1,6 +1,7 @@
 import {expect, it} from 'vitest'
 import {hasUnsentHere, mayInterrupt} from '@/app/stayOpen'
 import {createDevice} from '@/chat/drafts.testing'
+import {keepFile} from './keptFile'
 import {createRoomPictures} from './roomPicture'
 
 const file = (name: string) => new File([name], name)
@@ -29,6 +30,17 @@ it('brings back the last picture chosen for a room, until it’s saved or cancel
   expect(device.isEmpty()).toBe(true)
 })
 
+it('keeps only the newest when achat closed before the one before it was gone', async () => {
+  const device = createDevice()
+  const {files} = device.reopen()
+  for (const name of ['one', 'two']) await keepFile(files, 'room-picture', '!a', files.newId(), file(name))
+  const pictures = await open(device)
+  expect(pictures.of('!a')?.file.name).toBe('two')
+  pictures.choose('!a', null)
+  await settle()
+  expect(device.isEmpty()).toBe(true)
+})
+
 it.each([['another was chosen', file('new')], ['the form was cancelled', null]])('doesn’t bring one back after %s', async (_, next) => {
   const device = createDevice()
   ;(await open(device)).choose('!a', file('old'))
@@ -51,8 +63,8 @@ it('says so when a picture isn’t on the device, until it goes', async () => {
   expect(hasUnsentHere()).toBe(true)
   pictures.choose('!a', null)
   expect(mayInterrupt()).toBe(true)
+  device.fill(true, () => pictures.choose('!a', null))
   pictures.choose('!a', file('two'))
-  pictures.choose('!a', null) // while it fails
   await settle()
   expect(pictures.of('!a')).toBeNull()
   expect(mayInterrupt()).toBe(true)
