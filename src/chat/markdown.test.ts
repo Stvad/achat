@@ -49,6 +49,7 @@ describe('what someone typed, as HTML', () => {
   it('never lets through HTML someone typed, or a link that runs script', () => {
     expect(toHtml('**<img src=x onerror=alert(1)>**')).toBe('<strong>&#60;img src=x onerror=alert(1)&#62;</strong>')
     expect(toHtml('[a](javascript:alert)')).toBeNull()
+    for (const end of ['\u2028', '\u2029', '\r']) expect(toHtml(`\`\`\`\nx\n\`\`\`${end}<img src=x>`)).toBe('<pre><code>x\n</code></pre>&#60;img src=x&#62;')
     expect(toHtml('[a"b](https://x.org/"onclick="x) *y*')).toBe('<a href="https://x.org/&#34;onclick=&#34;x">a&#34;b</a> <em>y</em>')
     for (const typed of ['[a](https://x.org/`b`)', 'https://x.org/`b`', 'https://x.org/[b](https://y.org)']) expect(toHtml(typed), typed).not.toMatch(/"[^">]*</)
     expect(toHtml('\uE000\uE100*x*')).toBe('<em>x</em>')

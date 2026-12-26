@@ -127,7 +127,7 @@ const tableAt = (lines: readonly string[]): Found => {
   return {html: `<table><thead>${row(head, 'th')}</thead>${rows && `<tbody>${rows}</tbody>`}</table>`, length}
 }
 
-const codeAt = ([line]: readonly string[]): Found => (/^\s*\uE001/.test(line) ? {html: line.trim(), length: 1} : null)
+const codeAt = ([line]: readonly string[]): Found => (/^\s*\uE001[\uE100-\uF7FF]\s*$/.test(line) ? {html: line.trim(), length: 1} : null)
 
 const headingAt = ([line]: readonly string[]): Found => {
   const [, marks, text] = /^(#{1,6})\s+(\S.*)$/.exec(line) ?? []
@@ -172,7 +172,7 @@ const FORMATTED = /<(?!\/?p>|br>)/
  */
 export const toOutgoing = ({body, mentions = []}: OutgoingText): {body: string; formatted: string | null; mentions: string[]} => {
   const shelf = createShelf()
-  const typed = body.replace(/\r\n?/g, '\n').replace(/[\uE000-\uF7FF]/g, '')
+  const typed = body.replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(/[\uE000-\uF7FF]/g, '')
   const mentioned = new Set<string>()
   // The longest first, so “@Ann Lee” isn't taken for “@Ann”.
   const text = [...mentions].sort((a, b) => b.text.length - a.text.length).reduce((rest, mention) => rest.replace(pattern(mention.text), () => {
