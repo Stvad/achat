@@ -3,6 +3,7 @@ import {hasRoomBeside} from './beside'
 import {Contributions} from './Boundary'
 import {useChat, useComposers, useDraft, useFacet} from './context'
 import {composerActionsFacet, composerModesFacet} from './extensionPoints'
+import {ExtensionError} from './extensions/shapes'
 import {PlusMenu} from './PlusMenu'
 import {useSuggestions} from './useSuggestions'
 
@@ -42,7 +43,7 @@ export const Composer = ({roomId}: {roomId: string}) => {
     setError('')
     composers.send(roomId, async (outgoing, about) => (about
       ? modes.find(({id}) => id === about.id)!.send(outgoing, about.message, chat)
-      : chat.sendText(roomId, outgoing))).catch(() => setError('That didn’t send. Your text is back in the box.'))
+      : chat.sendText(roomId, outgoing))).catch(error => setError(`${error instanceof ExtensionError ? error.message : 'That didn’t send.'} Your text is back in the box.`))
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing || suggestions.onKey(event)) return
@@ -57,7 +58,7 @@ export const Composer = ({roomId}: {roomId: string}) => {
       {error && <p className="error" role="alert">{error}</p>}
       {suggestions.list}
       {mode && <p className="mode" data-replying={mode.replyTo ? true : undefined}><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
-      <PlusMenu roomId={roomId} />
+      <PlusMenu roomId={roomId} onError={setError} />
       <Contributions items={actions} props={{roomId}} />
       <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown}
         onChange={e => { composers.setText(roomId, e.target.value); setCursor(e.target.selectionStart) }} onSelect={e => setCursor(e.currentTarget.selectionStart)}

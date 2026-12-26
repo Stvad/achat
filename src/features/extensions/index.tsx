@@ -1,6 +1,6 @@
 import {useEffect, useState} from 'react'
 import {useChat, useChatData, useExtensions, useKept} from '@/app/context'
-import {panelsFacet, roomBannersFacet} from '@/app/extensionPoints'
+import {panelsFacet, roomActionsFacet, roomBannersFacet} from '@/app/extensionPoints'
 import {panelHref} from '@/app/route'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
@@ -27,7 +27,7 @@ const WORDS = {
   off: 'Off.',
   stuck: 'Off, because achat got stuck while it was running.',
   safe: 'Off for now, because achat was started without extensions.',
-  slow: 'Off until achat starts again, because it took too long over messages.',
+  slow: 'Off until achat starts again, because it took too long.',
   broken: 'Off until achat starts again, because something it shows couldn’t be drawn.',
   failed: 'On, but it couldn’t be started.',
   starting: 'Starting…',
@@ -82,6 +82,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       {description && <figure className="claim"><figcaption>What its author says</figcaption><blockquote>{description}</blockquote></figure>}
       {!hasNewer && <p role="status">{WORDS[state.kind]}</p>}
       {(state.kind === 'failed' || state.kind === 'broken') && <figure className="claim"><figcaption>What went wrong</figcaption><blockquote><Theirs text={state.why.slice(0, MOST_OF_ERROR)} /></blockquote></figure>}
+      {state.kind === 'on' && state.problems.length > 0 && <figure className="claim"><figcaption>What has no effect</figcaption><blockquote>{state.problems.map(problem => <p key={problem}><Theirs text={problem} /></p>)}</blockquote></figure>}
       {!isOn && extensions.hasRun(roomId, extension) && <p>What it started can go on until achat is opened again. <button className="chip" onClick={() => location.reload()}>Open again now</button></p>}
       {shown && <p className="quiet">
         {shown.code.addedBy ? `Written by ${shown.code.writtenBy} and, as the server says, added by ${shown.code.addedBy}.` : `Added by ${shown.code.writtenBy}.`}
@@ -186,7 +187,19 @@ const Undecided = ({roomId}: {roomId: string}) => {
   )
 }
 
+/** The way to where they're switched off. An extension can change every other one, such as the page about the room. */
+const Active = ({roomId}: {roomId: string}) => {
+  const extensions = useExtensions()
+  if (!useCarried(roomId).some(extension => !OFF.includes(extensions.state(roomId, extension).kind))) return null
+  return (
+    <a className="icon-button active-extensions" href={panelHref(roomId, PANEL)} aria-label="Extensions that are on" title="Extensions that are on">
+      <svg viewBox="0 0 24 24" aria-hidden><path d="M9.500 6.500V6a2.500 2.500 0 0 1 5 0v.5H18v4h.5a2.500 2.500 0 0 1 0 5H18V20h-4.500v-.5a2 2 0 0 0-4 0v.5H5v-4.500h.5a2.500 2.500 0 0 0 0-5H5v-4z" /></svg>
+    </a>
+  )
+}
+
 export const extensionsFeature = [
+  roomActionsFacet.of({fixed: true, id: 'active-extensions', Component: Active}),
   panelsFacet.of({fixed: true, id: PANEL, title: 'Extensions', fromAbout: true, Component: RoomExtensions}),
   roomBannersFacet.of({fixed: true, id: 'undecided-extension', Component: Undecided}),
 ]

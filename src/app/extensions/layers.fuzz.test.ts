@@ -9,22 +9,31 @@ import {bring} from './offer'
 
 // An extension can contain any mistake. achat then has to be as it would be without it.
 
+const ROOM = '!a:x'
 const EVERYTHING = {withNullPrototype: false, values: [fc.string(), fc.integer(), fc.boolean(), fc.constant(null), fc.constant(undefined), fc.constant(Symbol('x'))]}
 /** A function that throws, or answers with anything. */
 const doing = fc.oneof(fc.anything(EVERYTHING).map(answer => () => answer), fc.constant(() => { throw new Error('no') }), fc.constant(() => new Proxy({}, {get: () => { throw new Error('trap') }})))
 const part = fc.oneof(fc.anything(EVERYTHING), doing, fc.constantFrom('copy', 'warn', 'late'))
 const id = fc.constantFrom('copy', 'warn', 'late', 'new')
 const item = fc.dictionary(fc.constantFrom('label', 'run', 'applies', 'find', 'choices', 'fixed', 'destructive', 'swipeIcon'), part)
+const answering = <T,>(answer: fc.Arbitrary<T>) => fc.oneof(answer.map(value => () => value), doing)
 /** Mostly right, so that it gets past the first look. */
-const good = fc.record({label: fc.string(), run: doing, applies: doing, find: doing, choices: doing})
-const brings = fc.array(fc.record({
-  point: fc.constantFrom('messageActionsFacet', 'textLinksFacet', 'roomFiltersFacet'), id, item: fc.oneof(good, item), change: fc.boolean(), how: fc.oneof(doing, item.map(over => (original: object) => ({...original, ...over}))),
-}), {minLength: 1, maxLength: 4})
+const good = {
+  messageActionsFacet: fc.record({label: fc.string(), run: doing, applies: doing}),
+  textLinksFacet: fc.record({find: answering(fc.array(fc.oneof(fc.record({start: fc.nat(3), end: fc.nat(3), href: fc.string()}), fc.anything(EVERYTHING)), {maxLength: 3}))}),
+  roomFiltersFacet: fc.record({choices: answering(fc.array(fc.record({id: fc.string(), label: fc.string(), matches: doing}), {maxLength: 3}))}),
+}
+const brings = fc.array(fc.constantFrom(...Object.keys(good) as (keyof typeof good)[]).chain(point => fc.record({
+  point: fc.constant(point), id, item: fc.oneof({weight: 3, arbitrary: good[point]}, item), change: fc.boolean(), person: fc.boolean(),
+  how: fc.oneof(doing, fc.oneof(good[point], item).map(over => (original: object) => ({...original, ...over}))),
+})), {minLength: 1, maxLength: 5})
 
 const own = [
   messageActionsFacet.of({id: 'copy', label: 'copy', run: () => {}}),
   messageActionsFacet.of({id: 'warn', label: 'warn', run: () => {}, fixed: true}),
   messageActionsFacet.of({id: 'late', label: 'late', run: () => {}}, {precedence: 1}),
+  textLinksFacet.of({id: 'copy', find: () => [{start: 0, end: 1, href: 'x'}]}),
+  roomFiltersFacet.of({id: 'copy', choices: () => [{id: 'a', label: 'a', matches: () => true}]}),
 ]
 
 const tryAll = async (actions: readonly MessageAction[], links: readonly TextLinks[], filters: readonly RoomFilters[]) => {
@@ -37,25 +46,27 @@ const tryAll = async (actions: readonly MessageAction[], links: readonly TextLin
   for (const {choices} of filters) for (const {label, matches} of choices({} as never)) expect([typeof label, typeof matches({} as never)]).toEqual(['string', 'boolean'])
 }
 
-fuzz('gives achat only what it can use, whatever an extension brings', 150, fc.asyncProperty(brings, fc.constantFrom('room', 'person'), async (parts, kind) => {
+fuzz('gives achat only what it can use, whatever an extension brings', 200, fc.asyncProperty(brings, async parts => {
   const quiet = vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
     const layers = createLayers(resolveFacetRuntimeSync(own))
-    const roomId = kind === 'room' ? '!a:x' : null
-    const guard = createGuard({roomId, watched: act => act(), onSlow: () => {}, onBroken: () => {}})
-    parts.forEach(({point, id, item, change, how}, i) => {
+    parts.forEach(({point, id, item, change, person, how}, i) => {
+      const kind = person ? 'person' : 'room'
+      const guard = createGuard({onlyIn: person ? null : ROOM, watched: act => act(), onSlow: () => {}, onBroken: () => {}})
       try {
         const extension = (achat: Record<string, {of: (value: unknown) => never}> & {change: (...given: unknown[]) => never}) =>
           (change ? achat.change(achat[point], id, how) : achat[point].of({...item, id}))
-        layers.set(`${i}`, roomId, bring(extension as never, kind as 'room' | 'person', guard, roomId))
+        layers.set(`${i}`, {kind, rooms: person ? null : [ROOM]}, bring(extension as never, kind, guard, () => {}))
       } catch (error) {
         expect(error).toBeInstanceOf(Error) // and it isn't there
       }
     })
-    const actions = layers.read(messageActionsFacet, '!a:x')
-    expect(actions.find(action => action.id === 'warn')).toBe(own[1].value)
-    expect(new Set(actions.map(action => action.id)).size).toBe(actions.length)
-    await tryAll(actions, layers.read(textLinksFacet, '!a:x'), layers.read(roomFiltersFacet, '!a:x'))
+    for (const roomId of [ROOM, null]) {
+      const actions = layers.read(messageActionsFacet, roomId)
+      expect(actions.find(action => action.id === 'warn')).toBe(own[1].value)
+      expect(new Set(actions.map(action => action.id)).size).toBe(actions.length)
+      await tryAll(actions, layers.read(textLinksFacet, roomId), layers.read(roomFiltersFacet, roomId))
+    }
   } finally {
     quiet.mockRestore()
   }

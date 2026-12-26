@@ -79,8 +79,11 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
           {screen && !own && <ScreenView key={screen} screen={screen} argument={argument} />}
         </nav>
         <main>
+          {/* For what breaks while the room below is being left. Its own boundary goes with it. */}
+          <Boundary fallback={<p className="error pad">Something in achat broke. <button className="chip" onClick={() => location.reload()}>Open it again</button></p>}>
           {own ?? (selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomProvider value={selected}><RoomView roomId={selected} threadId={threadId} panel={panel} argument={argument} /></RoomProvider></Boundary>
             : <p className="quiet pad">Pick a room.</p>)}
+          </Boundary>
         </main>
       </div>
     </AppProvider>

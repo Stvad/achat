@@ -2,7 +2,7 @@ import type {ComponentType} from 'react'
 import type {ChatApi, Mention, Message, OutgoingText, RoomSummary} from '@/chat/api'
 import {dedupById, defineFacet, type Facet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
-import {acts, asks, component, either, finds, flag, ignored, list, maybe, number, pattern, shape, text, word, type Check, type Shape} from './extensions/shapes'
+import {acts, asks, component, either, exactly, finds, flag, ignored, list, maybe, number, pattern, shape, text, word, yes, type Check, type Shape} from './extensions/shapes'
 
 /** Who may contribute, besides achat: extensions of rooms and personal ones, only personal ones, or none. */
 export type OpenTo = 'room' | 'person' | 'none'
@@ -19,7 +19,8 @@ export interface Point<Item extends {id: string} = {id: string}> extends Facet<I
 }
 const point = <Item extends {id: string}>(id: string, openTo: OpenTo, check: Check<Item>): Point<Item> =>
   ({...defineFacet<Item>({id, combine: dedupById(id)}), openTo, check})
-/** Extensions can't replace, change or switch off a contribution with this. For what keeps someone's keys or account safe. */
+/** Extensions can't replace, change or switch off a contribution with this. For what keeps someone's keys or account
+ *  safe, shows whether to trust something, or isn't only about the room it's shown in. */
 export interface Fixed {
   fixed?: true
 }
@@ -28,16 +29,16 @@ const notFixed: Check<true | undefined> = value => {
   return undefined
 }
 const listFacet = <Item extends {id: string}>(id: string, openTo: OpenTo, parts: Omit<Shape<Item & Fixed>, 'id' | 'fixed'>) =>
-  point<Item & Fixed>(id, openTo, shape({...parts, id: text, fixed: notFixed} as Shape<Item & Fixed>))
+  point<Item & Fixed>(id, openTo, exactly({...parts, id: text, fixed: notFixed} as Shape<Item & Fixed>))
 
-/** Draws the inside of a message. The last matching contribution wins, so an extension
+/** Draws the inside of a message. The last matching contribution wins, unless one that's `fixed` matches, so an extension
  *  registered later can take over a kind, or only one room's messages of that kind. */
 export interface MessageRenderer {
   id: string
   matches: (message: Message) => boolean
   Component: ComponentType<{message: Message}>
 }
-export const messageRenderersFacet = listFacet<MessageRenderer>('message-renderers', 'room', {matches: asks(flag, false), Component: component})
+export const messageRenderersFacet = listFacet<MessageRenderer>('message-renderers', 'room', {matches: asks(yes, false), Component: component})
 
 /** A stretch of a text that becomes a link. */
 export interface TextLink {
@@ -45,7 +46,7 @@ export interface TextLink {
   end: number
   href: string
 }
-/** Makes links of something people write, such as #12 for an issue. Read with `useRoomFacet`. */
+/** Makes links of something people write, such as #12 for an issue. */
 export interface TextLinks {
   id: string
   /** Where links go in a line of a message. Code and what's a link already are not in it: each is one U+FFFC. */
@@ -76,7 +77,18 @@ export interface MessageAction {
   run(message: Message, app: {chat: ChatApi; compose(mode: ComposerMode): void}): void | Promise<void>
 }
 export const messageActionsFacet = listFacet<MessageAction>('message-actions', 'room', {
-  label: text, destructive: maybe(flag), swipeIcon: maybe(text), applies: maybe(asks(flag, false)), run: acts,
+  label: text, destructive: maybe(flag), swipeIcon: maybe(text), applies: maybe(asks(yes, false)), run: acts,
+})
+
+const isMessage: Check<Message> = value => {
+  const {roomId, eventId, senderId} = (value ?? {}) as Partial<Record<keyof Message, unknown>>
+  if (![roomId, eventId, senderId].every(part => typeof part === 'string')) throw new Error('should be a message that was sent')
+  return value as Message
+}
+const mention = shape<Mention>({userId: text, text})
+/** What an extension may put the text box in. One that's wrong would break the text box each time it's drawn. */
+export const composerMode = shape<ComposerMode>({
+  id: text, message: isMessage, label: text, quote: maybe(text), replyTo: maybe(isMessage), text: maybe(text), mentions: maybe(list(mention)),
 })
 
 /** How a `ComposerMode` with this id sends. Apart from the mode itself, because that's kept when achat closes.
@@ -93,7 +105,7 @@ export interface MessageMenuTop {
   applies?(message: Message, chat: ChatApi): boolean
   Component: ComponentType<{message: Message; close: () => void}>
 }
-export const messageMenuTopFacet = listFacet<MessageMenuTop>('message-menu-top', 'room', {applies: maybe(asks(flag, false)), Component: component})
+export const messageMenuTopFacet = listFacet<MessageMenuTop>('message-menu-top', 'room', {applies: maybe(asks(yes, false)), Component: component})
 
 /** A control in the room's header. Usually a link to a panel (`panelHref`). */
 export interface RoomAction {
@@ -133,13 +145,14 @@ export const composerActionsFacet = listFacet<ComposerAction>('composer-actions'
  *  device for files, or opens something in place of the menu. */
 export type PlusItem = {id: string; label: string; Icon: ComponentType} & (
   /** `accept` is that of a file input. `chat` is the room's or the thread's, wherever the plus is. */
-  | {accept: string; onFiles(files: readonly File[], roomId: string, chat: ChatApi): void}
+  | {accept: string; onFiles(files: readonly File[], roomId: string, chat: ChatApi): void | Promise<void>}
   | {Component: ComponentType<{roomId: string; onClose: () => void}>}
 )
-const plusItem = {id: text, label: text, Icon: component}
-export const plusMenuFacet = point<PlusItem>('plus-menu', 'room', either('accept',
-  shape<Extract<PlusItem, {accept: string}>>({...plusItem, accept: text, onFiles: asks(ignored, undefined)}),
-  shape<Extract<PlusItem, {Component: unknown}>>({...plusItem, Component: component})))
+type FixedItem<Part extends string> = Extract<PlusItem, Record<Part, unknown>> & Fixed
+const plusItem = {id: text, label: text, Icon: component, fixed: notFixed}
+export const plusMenuFacet = point<PlusItem & Fixed>('plus-menu', 'room', either('accept',
+  exactly<FixedItem<'accept'>>({...plusItem, accept: text, onFiles: acts}),
+  exactly<FixedItem<'Component'>>({...plusItem, Component: component})))
 
 /** Something to offer while writing, such as people's names after an @. */
 export interface ComposerSuggestion {
@@ -154,11 +167,11 @@ export interface ComposerSuggestion {
 export interface ComposerSuggester {
   id: string
   /** Matched against the text before the cursor, so it should end in `$`. */
-  trigger: RegExp
+  trigger: Pick<RegExp, 'exec'>
   suggest(match: RegExpExecArray, roomId: string, chat: ChatApi): Promise<readonly ComposerSuggestion[]>
 }
 const suggestion = shape<ComposerSuggestion>({
-  id: text, label: text, detail: maybe(text), text, mention: maybe(shape<Mention>({userId: text, text})),
+  id: text, label: text, detail: maybe(text), text, mention: maybe(mention),
 })
 export const composerSuggestersFacet = listFacet<ComposerSuggester>('composer-suggesters', 'room', {trigger: pattern, suggest: finds(list(suggestion))})
 
@@ -180,7 +193,7 @@ export interface RoomFilter {
   matches(room: RoomSummary): boolean
 }
 export const roomFiltersFacet = listFacet<RoomFilters>('room-filters', 'person', {
-  choices: asks(list(shape<RoomFilter>({id: text, label: text, matches: asks(flag, false)})), []),
+  choices: asks(list(shape<RoomFilter>({id: text, label: text, matches: asks(yes, false)})), []),
 })
 
 /** More results under the rooms that match, while someone types in the search box above the list. */
@@ -215,7 +228,7 @@ export interface RoomMenuItem {
   run(room: RoomSummary, app: {chat: ChatApi}): void | Promise<void>
 }
 export const roomMenuFacet = listFacet<RoomMenuItem>('room-menu', 'person', {
-  label: asks(text, 'Something an extension adds'), destructive: maybe(flag), applies: maybe(asks(flag, false)), run: acts,
+  label: asks(text, 'Something an extension adds'), destructive: maybe(flag), applies: maybe(asks(yes, false)), run: acts,
 })
 
 /** Something to tell or ask the person, above the room list. Render nothing when there's nothing. */
@@ -241,7 +254,7 @@ export interface UnlockWay {
   href: string
   applies(chat: ChatApi): boolean
 }
-export const unlockWaysFacet = listFacet<UnlockWay>('unlock-ways', 'none', {label: text, href: text, applies: asks(flag, false)})
+export const unlockWaysFacet = listFacet<UnlockWay>('unlock-ways', 'none', {label: text, href: text, applies: asks(yes, false)})
 
 /** Work that goes on for as long as someone is signed in, whatever is on the screen. */
 export interface BackgroundWork {
@@ -261,8 +274,10 @@ const judge = (check: () => boolean): boolean => {
   }
 }
 
-export const pickRenderer = (renderers: readonly MessageRenderer[], message: Message): MessageRenderer | undefined =>
-  renderers.findLast(renderer => judge(() => renderer.matches(message)))
+export const pickRenderer = (renderers: readonly (MessageRenderer & Fixed)[], message: Message): MessageRenderer | undefined => {
+  const matching = renderers.filter(renderer => judge(() => renderer.matches(message)))
+  return matching.findLast(({fixed}) => fixed) ?? matching.at(-1)
+}
 
 /** Those that apply to a message or room. */
 export const pickActions = <Subject, Action extends {applies?(subject: Subject, chat: ChatApi): boolean}>(

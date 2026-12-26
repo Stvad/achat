@@ -4,6 +4,7 @@ import {placeOf} from '@/chat/timeline'
 import type {Facet, FacetRuntime} from '@/facets/facet.js'
 import {hasRoomBeside} from './beside'
 import {createComposers, type Composers, type Draft} from './composers'
+import {createLayers, type Layers} from './extensions/layers'
 import type {Extensions} from './extensions/running'
 import {createJumps, type Jumps} from './jumps'
 import {goInstead, threadHref} from './route'
@@ -13,7 +14,7 @@ interface App {
   chat: ChatApi
   /** The same as `chat`, except in a thread, where that has only the thread. */
   wholeChat: ChatApi
-  runtime: FacetRuntime
+  layers: Layers
   extensions: Extensions | null
   composers: Composers
   jumps: Jumps
@@ -31,7 +32,7 @@ const viewIn = (whole: ChatApi, roomId: string, threadId: string | null) =>
   threadId === null ? viewOf(whole) : viewOf(whole.threads.in(roomId, threadId), () => viewOf(whole).composers.in(threadId))
 
 export const AppProvider = ({chat, runtime, extensions = null, children}: {chat: ChatApi; runtime: FacetRuntime; extensions?: Extensions | null; children: ReactNode}) => {
-  const value = useMemo(() => ({...viewOf(chat), wholeChat: chat, runtime, extensions}), [chat, runtime, extensions])
+  const value = useMemo(() => ({...viewOf(chat), wholeChat: chat, layers: extensions?.layers ?? createLayers(runtime), extensions}), [chat, runtime, extensions])
   return <Context value={value}>{children}</Context>
 }
 
@@ -115,12 +116,10 @@ const Room = createContext<string | null>(null)
 /** Around what belongs to a room: inside, its extensions count. */
 export const RoomProvider = Room.Provider
 
-const nothing = () => () => {}
 /** As in a room, for what is about one but isn't inside it, such as a message in search results. */
 export const useRoomFacet = <Input, Output>(facet: Facet<Input, Output>, roomId: string | null): Output => {
-  const {runtime, extensions} = useApp()
-  const layers = extensions?.layers
-  return useSyncExternalStore(layers?.subscribe ?? nothing, () => (layers ?? runtime).read(facet, roomId))
+  const {layers} = useApp()
+  return useSyncExternalStore(layers.subscribe, () => layers.read(facet, roomId))
 }
 /** Everything contributed to a point, by achat and by extensions: the person's own, and inside a room also the room's. */
 export const useFacet = <Input, Output>(facet: Facet<Input, Output>): Output => useRoomFacet(facet, useContext(Room))

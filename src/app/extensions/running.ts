@@ -8,7 +8,9 @@ import {createWatch, takeStuck} from './watch'
 
 export type ExtensionState =
   /** `new` and `changed` wait for the person's decision. With `safe` it would be on, but achat was started without extensions. */
-  | {kind: 'new' | 'changed' | 'off' | 'stuck' | 'safe' | 'starting' | 'on' | 'slow'}
+  | {kind: 'new' | 'changed' | 'off' | 'stuck' | 'safe' | 'starting' | 'slow'}
+  /** `problems` are parts of it that have no effect. */
+  | {kind: 'on'; problems: readonly string[]}
   /** `failed` couldn't be started. `broken` was running, until something it draws couldn't be drawn. */
   | {kind: 'failed' | 'broken'; why: string}
 
@@ -81,11 +83,16 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
       if (!isWanted()) return
       watch.begin(key) // again, in case achat was put away meanwhile
       const guard = createGuard({
-        roomId: run.roomId, watched: watched(key),
+        onlyIn: run.roomId, watched: watched(key),
         onSlow: () => end({kind: 'slow'}), onBroken: error => end({kind: 'broken', why: String(error)}),
       })
-      layers.set(key, run.roomId, bring(extension, 'room', guard, run.roomId))
-      become({kind: 'on'})
+      const problems: string[] = []
+      layers.set(key, {kind: 'room', rooms: [run.roomId]}, bring(extension, 'room', guard, problem => {
+        if (problems.includes(problem)) return
+        problems.push(problem)
+        queueMicrotask(() => { if (run.state.kind === 'on') become({kind: 'on', problems: [...problems]}) }) // React may be drawing
+      }))
+      become({kind: 'on', problems})
     } catch (error) {
       console.warn('An extension couldn’t be started', error)
       become({kind: 'failed', why: String(error)})
