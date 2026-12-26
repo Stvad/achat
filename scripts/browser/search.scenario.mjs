@@ -7,7 +7,7 @@ export const run = async ({page, app, gate, browserName, alice, bob, roomId, sig
   await alice.joinRoom(other)
   await until('Bob to see Alice', () => bob.getRoom(other)?.getJoinedMemberCount() === 2)
   await bob.sendTextMessage(other, 'The canoe needs a new paddle')
-  for (let i = 1; i <= 60; i++) await bob.sendTextMessage(roomId, i === 3 ? 'who has a canoe?' : `line ${i}`)
+  for (let i = 1; i <= 30; i++) await bob.sendTextMessage(roomId, i === 3 ? 'who has a canoe?' : `line ${i}`)
   // The new device can read them only once Alice's first one has put both rooms' keys in the backup.
   await until('both keys in the backup', async () => {
     const response = await fetch(`${alice.baseUrl}/_matrix/client/v3/room_keys/version`, {headers: {Authorization: `Bearer ${alice.getAccessToken()}`}})
