@@ -48,11 +48,14 @@ describe('what others are told', () => {
     return {api, setReadReceipts, setTyping}
   }
 
+  it('is both, until that’s turned off', () => {
+    const {api, setReadReceipts} = setUp()
+    expect(api.sharing()).toEqual({reading: true, typing: true})
+    expect(setReadReceipts).toHaveBeenLastCalledWith({public: true})
+  })
+
   it('says nothing about typing when that’s off, and remembers it', async () => {
     const {api, setTyping} = setUp()
-    await api.setTyping('!r:x', true)
-    expect(setTyping, 'nothing is told unasked').not.toHaveBeenCalled()
-    await api.share({reading: true, typing: true})
     await api.setTyping('!r:x', true)
     expect(setTyping).toHaveBeenCalledTimes(1)
     await api.share({typing: false})
@@ -62,8 +65,6 @@ describe('what others are told', () => {
   })
 
   it('keeps receipts private from the start once turned off', async () => {
-    await setUp().api.share({reading: true})
-    expect(setUp().setReadReceipts).toHaveBeenLastCalledWith({public: true})
     await setUp().api.share({reading: false})
     expect(setUp().setReadReceipts).toHaveBeenLastCalledWith({public: false})
   })

@@ -9,8 +9,6 @@ export const run = async ({page, app, context, alice, bob, signIn, unlock, step,
   await page.goto(app)
   await signIn()
   await unlock()
-  await page.getByText('What others see').click()
-  await page.getByLabel(/How far you’ve read/).check()
   await openRoom(page, /Busy room/)
   const timeline = page.locator('.timeline')
   const text = body => page.locator('.message .text', {hasText: body})

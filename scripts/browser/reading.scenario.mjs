@@ -16,8 +16,8 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await signIn()
   await unlock()
   await page.getByText('What others see').click()
-  await page.getByLabel(/How far you’ve read/).check()
-  await page.getByLabel(/That you’re typing/).check()
+  assert.ok(await page.getByLabel(/How far you’ve read/).isChecked())
+  assert.ok(await page.getByLabel(/That you’re typing/).isChecked())
 
   const text = body => page.locator('.message .text', {hasText: body})
   const line = page.locator('.unread-line')

@@ -3,5 +3,6 @@
 .sharing { padding: .6rem 1rem; border-top: 1px solid var(--line); font-size: .9rem; }
 .sharing summary { cursor: pointer; }
 .sharing .share { display: flex; align-items: start; gap: .6rem; padding: .6rem 0 0; }
+.sharing p { margin: .6rem 0 0; }
 .sharing .share b { display: block; color: var(--ink); font-weight: 600; }
 .sharing .share input { flex: none; width: 20px; height: 20px; margin: .1rem 0; accent-color: var(--accent); }

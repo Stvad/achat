@@ -6,14 +6,16 @@ import {isMessage} from './message'
 import type {Timeline} from './timeline'
 
 const SHARING_KEY = 'achat.sharing'
-const DEFAULT_SHARING: Sharing = {reading: false, typing: false}
+const DEFAULT_SHARING: Sharing = {reading: true, typing: true}
+const NOTHING_SHARED: Sharing = {reading: false, typing: false}
 
 const readSharing = (): Sharing => {
   try {
     const saved = JSON.parse(localStorage.getItem(SHARING_KEY) ?? '{}') as Partial<Sharing>
     return {reading: saved.reading ?? DEFAULT_SHARING.reading, typing: saved.typing ?? DEFAULT_SHARING.typing}
   } catch {
-    return DEFAULT_SHARING
+    // There may have been a choice to share nothing.
+    return NOTHING_SHARED
   }
 }
 
