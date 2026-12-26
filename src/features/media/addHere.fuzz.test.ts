@@ -2,6 +2,7 @@ import fc from 'fast-check'
 import {expect} from 'vitest'
 import {composersOf} from '@/app/context'
 import type {ChatApi, Mention, Message, OutgoingAttachment} from '@/chat/api'
+import type {Drafts} from '@/chat/drafts'
 import {createDevice} from '@/chat/drafts.testing'
 import {createAnswers, fuzz} from '@/fuzz.testing'
 import {addHere, takeBack} from './addHere'
@@ -25,9 +26,15 @@ fuzz('never loses a word on its way to a caption and back', 200, fc.asyncPropert
   })
   const open = () => {
     const answers = createAnswers()
+    const {save, files, ...rest} = device.reopen()
+    /** A page that was closed can't write any more, whatever it was waiting for. */
+    let isOpen = true
+    const drafts: Drafts = {...rest, save: (...given) => { if (isOpen) save(...given) }, files: {
+      ...files, keep: async (...given) => isOpen && files.keep(...given), drop: async (...given) => { if (isOpen) await files.drop(...given) },
+    }}
     const send = (_: string, {caption, mentions}: OutgoingAttachment) => answers.later(() => see(caption ?? '', mentions))
-    const chat = {attachments: {location: {has: async () => false}, send}, drafts: device.reopen()} as unknown as ChatApi
-    return {chat, answers, composers: composersOf(chat), staging: stagingOf(chat)}
+    const chat = {attachments: {location: {has: async () => false}, send}, drafts} as unknown as ChatApi
+    return {chat, answers, composers: composersOf(chat), staging: stagingOf(chat), close: () => { isOpen = false }}
   }
   let app = open()
   await settle()
@@ -53,12 +60,13 @@ fuzz('never loses a word on its way to a caption and back', 200, fc.asyncPropert
       see(composers.read('a').text, composers.read('a').mentions) // given up with the change
       composers.finish('a')
     } else if (act === 'closes') {
-      app = open()
-      await settle()
+      app.close()
+      app = open() // what was there before may only be found later
     }
     if (wait) await settle()
     takeBack(app.chat, 'a')
   }
+  await settle()
   const {composers, staging} = app
   see(staging.of('a').caption, staging.of('a').mentions)
   see(composers.read('a').text, composers.read('a').mentions)

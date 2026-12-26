@@ -24,7 +24,8 @@ export interface Staging {
   subscribe(listener: () => void): () => void
   /** A caption without files is one whose files were taken out or couldn't be kept. It belongs in the text box. */
   of(roomId: string): Stage
-  /** `caption` goes under what's written there already. Resolves once this device has kept what it can. */
+  /** `caption` goes under what's written there already. Resolves once each file is on this device, or was
+   *  sent or taken out. One that can't be kept is nowhere else until then. */
   add(roomId: string, files: readonly File[], caption?: Caption): Promise<void>
   remove(roomId: string, id: number): void
   setCaption(roomId: string, caption: string): void
@@ -63,18 +64,27 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   const listeners = new Set<() => void>()
   const stages = new Map<string, Stage>()
   const of = (roomId: string) => stages.get(roomId) ?? EMPTY
-  const change = (roomId: string, by: Partial<Stage>) => {
+  /** Captions from before achat closed, until the files that were with them are here. */
+  const captions = new Map([...drafts.saved(CAPTION)].flatMap(([roomId, caption]) => (typeof caption === 'string' ? [[roomId, caption]] : [])))
+  const captionMentions = drafts.saved(MENTIONS)
+  const withKept = (roomId: string): Pick<Stage, 'caption' | 'mentions'> => {
+    const {caption, mentions} = of(roomId)
+    const kept = captions.get(roomId)
+    // The newer first, because of two people for the same words the first counts.
+    return kept ? {caption: [caption, kept].filter(Boolean).join('\n'), mentions: [...mentions, ...toMentions(captionMentions.get(roomId))]} : {caption, mentions}
+  }
+  /** Only on the screen. The whole chat has the files of threads too, and their words aren't its own to save. */
+  const show = (roomId: string, by: Partial<Stage>) => {
     const {items, caption, ...stage} = {...of(roomId), ...by}
     const mentions = caption ? stage.mentions : []
     stages.set(roomId, {...items.length ? stage : EMPTY, items, caption, mentions})
-    drafts.save(CAPTION, roomId, caption || null)
-    drafts.save(MENTIONS, roomId, mentions.length ? mentions : null)
     listeners.forEach(listener => listener())
   }
-  const addCaption = (roomId: string, {body, mentions = []}: Caption) => {
-    const {caption, mentions: before} = of(roomId)
-    // The newer first, because of two people for the same words the first counts.
-    change(roomId, {caption: [caption, body].filter(Boolean).join('\n'), mentions: [...mentions, ...before]})
+  const change = (roomId: string, by: Partial<Stage>) => {
+    show(roomId, by)
+    const {caption, mentions} = withKept(roomId)
+    drafts.save(CAPTION, roomId, caption || null)
+    drafts.save(MENTIONS, roomId, mentions.length ? mentions : null)
   }
   const remove = (roomId: string, ids: readonly number[]) => {
     const {items} = of(roomId)
@@ -85,33 +95,40 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   const stage = (roomId: string, files: readonly Pick<Staged, 'id' | 'file'>[], place: 'first' | 'last') => {
     const added = files.map(({id, file}) => ({id, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, hasPlace: false}))
     const {items} = of(roomId)
-    change(roomId, {items: place === 'first' ? [...added, ...items] : [...items, ...added]})
+    show(roomId, {items: place === 'first' ? [...added, ...items] : [...items, ...added]})
     added.forEach(async ({id, file}) => {
       if (!await attachments.location.has(file).catch(() => false)) return
-      change(roomId, {items: of(roomId).items.map(item => (item.id === id ? {...item, hasPlace: true} : item))})
+      show(roomId, {items: of(roomId).items.map(item => (item.id === id ? {...item, hasPlace: true} : item))})
     })
   }
 
-  const keep = async (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>) => {
-    if (file.size > MOST_KEPT) return
+  const isThere = (roomId: string, id: number) => of(roomId).items.some(item => item.id === id)
+  const keep = async (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>): Promise<boolean> => {
+    if (file.size > MOST_KEPT) return false
     const {name, type, lastModified} = file
     const bytes = await file.arrayBuffer()
-    if (of(roomId).items.some(item => item.id === id)) await drafts.files.keep(FILES, roomId, id, {name, type, lastModified, bytes} satisfies KeptAs)
+    return isThere(roomId, id) && drafts.files.keep(FILES, roomId, id, {name, type, lastModified, bytes} satisfies KeptAs)
   }
+  const left = (roomId: string, id: number) => new Promise<void>(resolve => {
+    const look = () => {
+      if (isThere(roomId, id)) return
+      listeners.delete(look)
+      resolve()
+    }
+    listeners.add(look)
+    look()
+  })
 
-  /** Added by this page. A slow look at what's on the device can find them there too. */
-  const own = new Set<number>()
-  // Read now, because adding a file saves a new one.
-  const [captions, mentions] = [drafts.saved(CAPTION), drafts.saved(MENTIONS)]
   drafts.files.all(FILES).catch(error => {
     console.warn('Files that weren’t sent couldn’t be brought back', error)
     return []
   }).then(kept => {
     new Set(kept.map(({place}) => place)).forEach(roomId => stage(roomId, kept.flatMap(({place, id, pieces: [piece]}) => {
-      const file = place === roomId && !own.has(id) && toFile(piece)
+      const file = place === roomId && toFile(piece)
       return file ? [{id, file}] : []
     }), 'first'))
-    captions.forEach((body, roomId) => typeof body === 'string' && addCaption(roomId, {body, mentions: toMentions(mentions.get(roomId))}))
+    captions.forEach((_, roomId) => stages.set(roomId, {...of(roomId), ...withKept(roomId)}))
+    captions.clear()
     listeners.forEach(listener => listener())
   })
 
@@ -123,10 +140,15 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     of,
     add: async (roomId, files, caption) => {
       const added = files.map(file => ({id: drafts.files.newId(), file}))
-      added.forEach(({id}) => own.add(id))
       stage(roomId, added, 'last')
-      if (caption?.body) addCaption(roomId, caption)
-      await Promise.all(added.map(one => keep(roomId, one).catch(error => console.warn('A file couldn’t be kept', error))))
+      if (caption?.body) {
+        const {caption: before, mentions} = of(roomId)
+        change(roomId, {caption: [before, caption.body].filter(Boolean).join('\n'), mentions: [...caption.mentions ?? [], ...mentions]})
+      }
+      await Promise.all(added.map(async one => {
+        const isKept = await keep(roomId, one).catch(error => console.warn('A file couldn’t be kept', error))
+        if (!isKept) await left(roomId, one.id)
+      }))
     },
     remove: (roomId, id) => remove(roomId, [id]),
     setCaption: (roomId, caption) => change(roomId, {caption}),

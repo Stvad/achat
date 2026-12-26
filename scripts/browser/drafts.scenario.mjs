@@ -1,7 +1,7 @@
 // What someone wrote, picked or recorded is still there after achat closed, in each way that can happen.
 // Whatever else can hold something unsent belongs here too.
 import assert from 'node:assert/strict'
-import {chooseFiles, eventsIn, menuOf, openRoom, openSettings, PASSWORD, post, until} from './fixture.mjs'
+import {chooseFiles, eventsIn, menuOf, openRoom, openSettings, PASSWORD, post, signOut, until} from './fixture.mjs'
 export {prepare} from './voice-recording.scenario.mjs'
 
 export const run = async ({page: first, context, app, homeserver, gate, me, bob, roomId, signIn, unlock, step, shot: take}) => {
@@ -48,7 +48,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await page.goto(app)
   const row = page.getByRole('link', {name: /Secret plans/})
   await row.getByText('my new words').waitFor()
-  await shot('draft-in-list')
+  await shot('draft-in-list', page)
   await row.click()
   await written('my new words')
   await mode().getByText('Editing your message').waitFor()
@@ -80,7 +80,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await row.click()
   await staging().getByText('b.txt').waitFor()
   assert.equal(await staging().getByLabel('Caption').inputValue(), 'the list')
-  await shot('files-again')
+  await shot('files-again', page)
   await staging().getByRole('button', {name: 'Send 2'}).click()
   await until('both files', () => events().filter(event => event.getContent().msgtype === 'm.file').length === 2)
   await staging().waitFor({state: 'hidden'})
@@ -96,7 +96,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
     await until('three seconds', async () => (await bar.getByRole('timer').innerText().catch(() => '')) >= '0:03')
     await page.reload()
     await bar.getByRole('button', {name: 'Play'}).waitFor()
-    await shot('recording-again')
+    await shot('recording-again', page)
     await bar.getByRole('button', {name: 'Play'}).click()
     await bar.getByRole('button', {name: 'Pause'}).waitFor()
     await page.getByRole('button', {name: 'Send voice message'}).click()
@@ -176,6 +176,10 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await page.reload()
   await page.getByRole('button', {name: /Leave out$/}).waitFor()
   assert.equal(await page.getByLabel('Name', {exact: true}).inputValue(), 'Film night')
+  await page.goto(`${app}/#/`)
+  await (await openSettings(page)).getByLabel('Your name').fill('Alice the Great')
+  await page.reload()
+  assert.equal(await page.getByLabel('Your name').inputValue(), 'Alice the Great')
   await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}/about`)
   const about = page.getByRole('region', {name: 'About'})
   await about.getByRole('button', {name: 'Edit'}).click()
@@ -222,13 +226,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   step('after the server signed this device out, the draft is there on signing in again')
 
   await page.getByRole('link', {name: 'Back to rooms'}).click()
-  const warning = new Promise(resolve => page.once('dialog', dialog => {
-    resolve(dialog.message())
-    void dialog.accept()
-  }))
-  await (await openSettings(page)).getByRole('button', {name: 'Sign out'}).click()
-  assert.match(await warning, /haven’t sent is deleted too/)
-  await page.getByLabel('Server').waitFor()
+  assert.match(await signOut(page), /haven’t sent is deleted too/)
   assert.deepEqual(await page.evaluate(async () => [Object.keys(localStorage).filter(key => key.startsWith('achat.draft')), (await indexedDB.databases()).filter(({name}) => name === 'achat-drafts')]), [[], []])
   step('signing out says that it deletes drafts, and does')
 }

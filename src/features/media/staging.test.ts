@@ -197,25 +197,65 @@ it('doesn’t lose a caption whose file couldn’t be kept', async () => {
   expect(device.isEmpty()).toBe(true)
 })
 
-it.each(['waits', 'was sent'])('doesn’t take a file for a leftover that was added while it still looked for some and %s', async how => {
+/** Finds what was there before only once it's told to. */
+const slowDevice = () => {
   const device = createDevice()
-  const drafts = device.reopen()
   let look = () => {}
   const looked = new Promise<void>(resolve => (look = resolve))
-  const all: typeof drafts.files.all = async part => {
-    await looked
-    return drafts.files.all(part)
+  const reopen = () => {
+    const drafts = device.reopen()
+    return {...drafts, files: {...drafts.files, all: (part: string) => looked.then(() => drafts.files.all(part))}}
   }
-  const {staging, sent, names} = setUp(undefined, {...device, reopen: () => ({...drafts, files: {...drafts.files, all}})})
-  await staging.add('!a', [file('photo')])
-  const found = await drafts.files.all('files')
-  if (how === 'was sent') {
-    await staging.send('!a')
-    drafts.files.all = async () => found // read just before it went
-  }
-  look()
-  await new Promise(resolve => setTimeout(resolve))
-  expect(names()).toEqual(how === 'waits' ? ['photo'] : [])
+  return {device, slow: {...device, reopen}, look: async () => {
+    look()
+    await new Promise(resolve => setTimeout(resolve))
+  }}
+}
+
+it('keeps a caption from before, although achat closes again before it has found the file', async () => {
+  const {device, slow} = slowDevice()
+  const {staging} = setUp(undefined, device)
+  await staging.add('!a', [file('one')], {body: 'look'})
+  await setUp(undefined, slow).staging.add('!a', [file('two')], {body: 'and this'})
+  const again = await reopened(device)
+  expect(again.names()).toEqual(['one', 'two'])
+  expect(again.staging.of('!a').caption).toBe('and this\nlook')
+})
+
+it('keeps words whose file couldn’t be kept, although they turn up while another file goes out', async () => {
+  const {device, slow, look} = slowDevice()
+  device.reopen().save('caption', '!a', 'look')
+  let letGo = () => {}
+  const {staging, sent} = setUp(() => new Promise(resolve => (letGo = resolve)), slow)
+  await staging.add('!a', [file('one')], {body: 'this'})
+  const sending = staging.send('!a')
+  await look()
+  letGo()
+  await sending
+  expect(sent).toEqual([['one', 'this']])
+  expect(staging.of('!a')).toMatchObject({items: [], caption: 'look'})
+  expect((await reopened(device)).staging.of('!a').caption).toBe('look')
+})
+
+it('leaves alone the words somebody writes in a thread, whose files the whole chat has too', async () => {
+  const {device, slow, look} = slowDevice()
+  await setUp(undefined, device).staging.add('!a $t', [file('from Paris')], {body: 'old'})
+  setUp(undefined, slow) // the whole chat's
+  device.reopen().save('caption', '!a $t', 'new') // the thread's
+  await look()
+  expect(device.reopen().saved('caption').get('!a $t')).toBe('new')
+})
+
+it('says that files are safe once each is on the device, sent or taken out', async () => {
+  const {staging} = setUp()
+  const big = (name: string) => Object.defineProperty(file(name), 'size', {value: 200_000_000})
+  const safe: string[] = []
+  void staging.add('!a', [file('small')]).then(() => safe.push('small'))
+  void staging.add('!a', [big('one'), file('two')]).then(() => safe.push('one, two'))
+  void staging.add('!a', [big('three')]).then(() => safe.push('three'))
+  await vi.waitFor(() => expect(safe).toEqual(['small']))
+  staging.remove('!a', staging.of('!a').items[1].id)
+  await vi.waitFor(() => expect(safe).toEqual(['small', 'one, two']))
   await staging.send('!a')
-  expect(sent.map(([name]) => name)).toEqual(['photo'])
+  await vi.waitFor(() => expect(safe).toEqual(['small', 'one, two', 'three']))
 })
