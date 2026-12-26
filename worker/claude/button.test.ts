@@ -3,7 +3,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {Approved} from '../../merge/door'
 import {connectButton} from './button'
 import {openDesk} from './index'
-import {ADMIN, createWorld, FRIEND, OWNER, ROOM, type World} from './world.testing'
+import {ADMIN, createWorld, FRIEND, MERGED, OWNER, ROOM, type World} from './world.testing'
 
 // What becomes of a signature. That there was one, merge/door.test.ts checks.
 
@@ -160,6 +160,15 @@ describe('a signature', () => {
     await ready({number: 13})
     expect(await press(approved)).toContain('newer pull request')
     expect(world.merges).toEqual([])
+  })
+
+  it('that GitHub refused isn’t named when it’s merged on GitHub later', async () => {
+    await ready()
+    world.mergeAnswers = [405]
+    await press()
+    Object.assign(world.pull!, MERGED)
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(world.last().body).toMatch(/^Merged\. /)
   })
 
   it('that GitHub refuses isn’t named when somebody else merges it later', async () => {

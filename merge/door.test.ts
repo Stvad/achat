@@ -174,6 +174,12 @@ describe('devices', () => {
     expect(passkeys()).toEqual([])
   })
 
+  it('don’t get in with one code and a challenge for another', async () => {
+    const [device, one, other] = [await createDevice(PLACE), await invite('one'), await invite('other')]
+    expect((await call('add', {code: one, answer: await device.create(await challengeFor({code: other}))})).status).toBe(403)
+    expect(passkeys()).toEqual([])
+  })
+
   it('are shown to one that’s in, which can let in another', async () => {
     const [phone, mac] = [await join(), await join('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')]
     const {body} = await sign(mac, await challengeFor({devices: true}))
