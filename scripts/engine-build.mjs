@@ -4,7 +4,8 @@
 //
 //   pnpm engine:build         an optimised bundle, cached and recorded in engine/lock.json
 //   pnpm engine:build --dev   a quick unoptimised build of .local/engine/source as it is now
-import {execFileSync} from 'node:child_process'
+import {execFileSync, spawn} from 'node:child_process'
+import {once} from 'node:events'
 import {chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statfsSync, utimesSync, writeFileSync} from 'node:fs'
 import {constants, setPriority} from 'node:os'
 import {basename, dirname, join} from 'node:path'
@@ -34,6 +35,8 @@ const env = {
   CARGO_TARGET_DIR: targetDir,
   // A build takes minutes, and left alone it takes every core from whoever is using the machine.
   CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS ?? '4',
+  // What would make the next build quicker, at 2 GB. An optimised build doesn't come often enough for that.
+  ...(!dev && {CARGO_INCREMENTAL: '0'}),
   BINARYEN_CORES: process.env.CARGO_BUILD_JOBS ?? '4',
   // `ring` has C code, and Apple's clang can't compile for WebAssembly.
   CC_wasm32_unknown_unknown: join(llvm, 'clang'),
@@ -43,8 +46,23 @@ const env = {
 
 const run = (command, args, options) => execFileSync(command, args, {stdio: 'inherit', env, ...options})
 /** Our options go after the command: cargo forgets any `--config` before it when there's one after it too. */
-const cargo = ([command, ...args], extraEnv = {}, options = {}) =>
-  run(join(local, 'cargo/bin/cargo'), [command, ...withOurLibrary(), ...args], {cwd: source, env: {...env, ...extraEnv}, ...options})
+const cargoCommand = ([command, ...args]) => [join(local, 'cargo/bin/cargo'), [command, ...withOurLibrary(), ...args]]
+/** Stops when the disk gets too full, for whoever else is using the machine. */
+const cargo = async (args, extraEnv = {}) => {
+  const child = spawn(...cargoCommand(args), {stdio: 'inherit', cwd: source, env: {...env, ...extraEnv}})
+  let isFull = false
+  const watch = setInterval(() => {
+    if (isFull || freeSpace() > KEEP_FREE) return
+    isFull = true
+    try {
+      execFileSync('pkill', ['-P', String(child.pid)]) // the compilers, which would go on without cargo
+    } catch { /* there was none just then */ }
+    child.kill()
+  }, 2000)
+  const [code] = await once(child, 'exit').finally(() => clearInterval(watch))
+  if (isFull) throw new Error(`stopped, because less than ${KEEP_FREE} GB of disk is free.`)
+  if (code !== 0) throw new Error(`cargo ${args[0]} failed`)
+}
 const step = async (name, work) => {
   console.log(`engine: ${name}`)
   const started = performance.now()
@@ -53,10 +71,18 @@ const step = async (name, work) => {
   return result
 }
 
-const requireSpace = () => {
+const freeSpace = () => {
   const {bavail, bsize} = statfsSync(local)
-  const free = (bavail * bsize) / 1e9
-  if (free < 5) throw new Error(`only ${free.toFixed(1)} GB of disk is free; a first build needs more than 5.`)
+  return (bavail * bsize) / 1e9
+}
+const KEEP_FREE = 2
+const FIRST_BUILD = 5
+/** Measured: 0.7 after a change to a patch of the library, and 3 when everything was compiled again. */
+const NEXT_BUILD = 1
+
+const requireSpace = () => {
+  const needed = existsSync(targetDir) ? NEXT_BUILD : FIRST_BUILD
+  if (freeSpace() < needed + KEEP_FREE) throw new Error(`only ${freeSpace().toFixed(1)} GB of disk is free; this needs more than ${needed + KEEP_FREE}.`)
 }
 
 /** Downloads a pinned tool and returns its path, refusing anything but the recorded checksum. */
@@ -198,8 +224,8 @@ const checkLibrary = () => {
   } catch {
     throw new Error(`${LOCAL}/${basename(library)} isn’t at ${upstream.library.commit}, which engine/upstream.json names.`)
   }
-  const used = cargo(['tree', '--locked', '-p', 'sable-wasm', '--target', target, '--prefix', 'none', '--format', '{p}'], {},
-    {encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit']}).split('\n').filter(name => name.startsWith('matrix-sdk'))
+  const used = execFileSync(...cargoCommand(['tree', '--locked', '-p', 'sable-wasm', '--target', target, '--prefix', 'none', '--format', '{p}']),
+    {cwd: source, env, encoding: 'utf8'}).split('\n').filter(name => name.startsWith('matrix-sdk'))
   const others = used.filter(name => !name.includes(library))
   if (!used.length || others.length) throw new Error(`the engine would be built without our matrix-rust-sdk: ${others[0] ?? 'it isn’t used'}`)
 }
@@ -210,20 +236,20 @@ const checkRustVersion = () => {
 }
 
 /** Upstream commits protocol.ts, so only our own changes can make it disagree with the Rust code. */
-const syncTypes = () => {
+const syncTypes = async () => {
   // Upstream optimises dependencies and keeps debug information even here, for a program that runs once.
   const cheap = ['--config', 'profile.dev.package."*".opt-level=0', '--config', 'profile.dev.debug=false']
   const generate = ['--locked', '-p', 'sable-core', '--example', 'generate-types', '--features', 'typegen', ...cheap]
-  cargo(['build', ...generate])
+  await cargo(['build', ...generate])
   if (dev) return cargo(['run', '--quiet', ...generate])
   try {
-    cargo(['run', '--quiet', ...generate, '--', '--check'])
+    await cargo(['run', '--quiet', ...generate, '--', '--check'])
   } catch {
     throw new Error('src/generated/protocol.ts in the patches doesn’t match their Rust code. `pnpm engine:build --dev` writes it; then save the patch again.')
   }
 }
 
-const compile = () => {
+const compile = async () => {
   const profile = dev ? 'wasm-dev' : 'wasm-release'
   // Without the remapping, panic messages in the bundle carry this machine's paths.
   const flags = [
@@ -234,7 +260,7 @@ const compile = () => {
   ]
   // One at a time: cargo gives crates built together the same features, which would put SQLite into the engine too.
   for (const {crate} of MODULES)
-    cargo(['build', '--locked', '-p', crate, '--target', target, '--profile', profile], {CARGO_ENCODED_RUSTFLAGS: flags.join('\x1f')})
+    await cargo(['build', '--locked', '-p', crate, '--target', target, '--profile', profile], {CARGO_ENCODED_RUSTFLAGS: flags.join('\x1f')})
   return join(targetDir, target, profile)
 }
 
