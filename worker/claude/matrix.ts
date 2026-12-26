@@ -27,6 +27,8 @@ export interface Matrix {
   /** A page of messages and reactions, the newest first, and where the next older one begins: null at the
    *  beginning of the room. Deleted ones have no content, and an edit is there as well as what it changed. */
   messages(from: string | null): Promise<{events: MatrixEvent[]; older: string | null}>
+  /** The messages right before one, the latest first, edits and deleted ones as in `messages`. */
+  before(id: string): Promise<MatrixEvent[]>
   /** Repeating a `txn` within a day sends nothing new and returns the first message's id. */
   send(txn: string, content: Fields): Promise<string>
   react(txn: string, id: string, key: string): Promise<void>
@@ -111,6 +113,12 @@ export const connectMatrix = (homeserver: string, room: string, token: string): 
         events: answer.chunk.map(event => parseEvent(fields(event))).filter(event => event !== null),
         older: typeof answer.end === 'string' ? answer.end : null,
       }
+    },
+    before: async id => {
+      const query = new URLSearchParams({limit: PAGE, filter: JSON.stringify({types: ['m.room.message']})}) // half of them before it
+      const {response, answer} = await call('GET', `${inRoom}/context/${encodeURIComponent(id)}?${query}`)
+      if (!response.ok || !Array.isArray(answer.events_before)) throw failure('show what came before a message', response.status, answer)
+      return answer.events_before.map(event => parseEvent(fields(event))).filter(event => event !== null)
     },
     send: (txn, content) => put('m.room.message', txn, content),
     react: async (txn, id, key) => void await put('m.reaction', txn, {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key}}),

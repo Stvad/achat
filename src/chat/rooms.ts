@@ -25,9 +25,13 @@ export const isShown = (room: RoomListItemView) => (room.state === 'joined' || r
 /** The other person in a direct chat of two. */
 export const personIn = ({is_direct, direct_targets: [id, ...others]}: RoomListItemView): string | null => (is_direct && id && !others.length ? id : null)
 
+/** Right after signing in the engine lists rooms before it knows their names, and then calls them this or by their id. */
+const STAND_IN = /^(Empty Room$|!)/
+const nameOf = ({display_name: name, encrypted, state}: RoomListItemView): string => (state === 'joined' && encrypted === null && STAND_IN.test(name) ? 'Loading…' : name)
+
 export const toRoom = (room: RoomListItemView): RoomSummary => ({
   id: room.room_id,
-  name: room.display_name,
+  name: nameOf(room),
   encrypted: room.encrypted,
   invited: room.state === 'invited',
   direct: room.is_direct,
