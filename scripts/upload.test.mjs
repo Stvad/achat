@@ -223,7 +223,7 @@ describe('the key that deploys', () => {
     expect(workflow).not.toContain('cancel-in-progress')
     expect(jobs.upload).toContain('    concurrency:\n      group: deploy-upload\n')
     // Inside it, that's for pull requests only.
-    expect(readFileSync('.github/workflows/check.yml', 'utf8')).toContain("group: check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}\n")
+    expect(readFileSync('.github/workflows/check.yml', 'utf8')).toContain("group: check-${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && github.ref || github.run_id }}\n")
   })
 
   it('goes live with what has everything that is live, also when there is something newer still', async () => {

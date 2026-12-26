@@ -1,0 +1,7 @@
+.own-profile { display: flex; align-items: center; gap: .9rem; min-width: 0; }
+.own-profile .choices { margin: 0; }
+.own-profile input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.own-profile .chip { color: var(--ink); }
+.own-profile .chip:focus-within { outline: 2px solid var(--accent); }
+.own-name { display: flex; align-items: end; gap: .6rem; width: 100%; }
+.own-name label { display: grid; flex: 1; gap: .25rem; min-width: 0; }
