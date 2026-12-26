@@ -6,6 +6,7 @@ it('reads people and rooms however they are written', () => {
   expect(addressIn(' @bea:example.org ')).toEqual(person)
   expect(addressIn('https://matrix.to/#/@bea:example.org')).toEqual(person)
   expect(addressIn('https://matrix.to/#/%40bea%3Aexample.org')).toEqual(person)
+  expect(addressIn('https://matrix.to/#/%40bea%2Fwork%3Aexample.org')).toEqual({kind: 'person', id: '@bea/work:example.org'})
   expect(addressIn('#lake:example.org')).toEqual({kind: 'room', address: '#lake:example.org', via: [], messageId: null})
   expect(addressIn('https://matrix.to/#/!abc:example.org/$event?via=one.org&via=two.org:8448'))
     .toEqual({kind: 'room', address: '!abc:example.org', via: ['one.org', 'two.org:8448'], messageId: '$event'})
