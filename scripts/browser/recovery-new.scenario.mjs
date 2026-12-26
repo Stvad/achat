@@ -1,7 +1,7 @@
 // Someone who has only ever used achat sets up recovery, and gets their messages back on a new device.
 import assert from 'node:assert/strict'
-import {encryption, openRoom, post} from './fixture.mjs'
-import {confirmSaved, device, deviceIdOf, isUnlocked, newDevice, register, seesAsVerified, shownKey, unlockWith, until} from './newcomer.mjs'
+import {device, encryption, openRoom, post, until} from './fixture.mjs'
+import {confirmSaved, deviceIdOf, isUnlocked, newDevice, register, seesAsVerified, shownKey, unlockWith} from './newcomer.mjs'
 
 /** Everything the page has stored, as text. Bytes are read as Latin-1, so a key among them still shows. */
 const stored = page => page.evaluate(async () => {
@@ -62,6 +62,7 @@ export const run = async world => {
   const key = await shownKey(page)
   assert.notEqual(key, lostKey)
   await picture('key')
+  const whileShown = await stored(page)
   step('leaving before the key is saved leads to a new one')
 
   assert.deepEqual([kept.copied, kept.managed, kept.saved], [[], [], []], 'the key must go nowhere without a tap')
@@ -86,7 +87,7 @@ export const run = async world => {
   step('the key can be saved in three ways, and has to be shown to be saved')
 
   const keeps = await stored(page)
-  const everywhere = {'the page’s storage': keeps, 'what went to the server': sent.join('\n'), 'the console': kept.logged.join('\n')}
+  const everywhere = {'the page’s storage': keeps, 'it while the key is on the screen': whileShown, 'what went to the server': sent.join('\n'), 'the console': kept.logged.join('\n')}
   for (const [place, text] of Object.entries(everywhere))
     for (const made of [key, lostKey]) assert.ok(!text.includes(made) && !text.includes(made.replaceAll(' ', '')), `the key must not be in ${place}`)
   assert.ok(sent.length > 20 && keeps.includes(id), 'or this looks in the wrong places')

@@ -15,6 +15,7 @@ import {AppProvider, useChatData} from './context'
 import {noticesFacet, sidePanelItemsFacet} from './extensionPoints'
 import {OldVersionBanner} from './OldVersionBanner'
 import {RecoveryBanner} from './RecoveryBanner'
+import {forgetPutOff} from './recovery/later'
 import {RecoveryScreen} from './recovery/RecoveryScreen'
 import {RecoverySetting} from './recovery/RecoverySetting'
 import {RoomList} from './RoomList'
@@ -32,6 +33,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const {screen, roomId: selected, panel, argument} = useRoute()
   const updateReady = useUpdateReady()
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
+  const me = useMemo(() => ({engine, session}), [engine, session])
   useEffect(() => () => chat.dispose(), [chat])
   const runtime = useMemo(() => resolveAppRuntimeSync(features, {overrides: new Map()}), [])
   const askToSignOut = async () => {
@@ -46,14 +48,14 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
             <button className="chip" onClick={() => void askToSignOut()}>Sign out</button>
           </header>
           {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
-          {screen !== RECOVERY && <RecoveryBanner engine={engine} userId={session.user_id} />}
+          {screen !== RECOVERY && <RecoveryBanner me={me} />}
           <OldVersionBanner engine={engine} userId={session.user_id} />
           <Contributions items={runtime.read(noticesFacet)} props={{}} />
           <Rooms selected={selected} />
-          <RecoverySetting engine={engine} userId={session.user_id} />
+          <RecoverySetting me={me} />
           <Contributions items={runtime.read(sidePanelItemsFacet)} props={{}} />
           <small className="quiet pad">{session.user_id} · {__APP_VERSION__} · <SourceLink /></small>
-          {screen === RECOVERY ? <RecoveryScreen engine={engine} userId={session.user_id} />
+          {screen === RECOVERY ? <RecoveryScreen me={me} />
             : screen && <ScreenView key={screen} screen={screen} argument={argument} />}
         </nav>
         <main>{selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href="#/">All rooms</a></p>}><RoomView roomId={selected} panel={panel} argument={argument} /></Boundary> : <p className="quiet pad">Pick a room.</p>}</main>
@@ -80,7 +82,7 @@ const Waiting = ({what}: {what: string}) => {
 }
 
 /** Forgets what features keep outside the engine's databases. */
-const outsideEngine = [forgetNotifications, forgetShared, forgetTranscriptions]
+const outsideEngine = [forgetPutOff, forgetNotifications, forgetShared, forgetTranscriptions]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 
 type Phase =

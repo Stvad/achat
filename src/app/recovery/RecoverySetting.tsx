@@ -1,5 +1,6 @@
+import type {Me} from '@/engine/recovery'
 import {recoveryHref} from '../route'
-import {useRecovery, type Me, type RecoveryState} from './useRecovery'
+import {useRecovery, type RecoveryState} from './useRecovery'
 
 const SAYS: Record<RecoveryState, [text: string, action: string]> = {
   ready: ['Recovery is on.', 'Manage'],
@@ -11,7 +12,7 @@ const SAYS: Record<RecoveryState, [text: string, action: string]> = {
 }
 
 /** Whether recovery is on, and the way to change that. */
-export const RecoverySetting = (me: Me) => {
+export const RecoverySetting = ({me}: {me: Me}) => {
   const state = useRecovery(me)
   if (!state) return null
   const [text, action] = SAYS[state]

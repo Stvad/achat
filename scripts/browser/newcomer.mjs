@@ -1,5 +1,5 @@
 // For the recovery scenarios: people who only ever used achat, each on a device of their own.
-import {device, PASSWORD, post, until} from './fixture.mjs'
+import {PASSWORD, PATIENCE, post} from './fixture.mjs'
 
 export const register = async (homeserver, user) => {
   const {user_id: id} = await (await post(`${homeserver}/_matrix/client/v3/register`, null, {username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}})).json()
@@ -22,7 +22,7 @@ export const newDevice = async ({context, app, gate, problems}, user) => {
       return real.call(URL, blob)
     }
   })
-  own.setDefaultTimeout(process.env.CI ? 40_000 : 10_000)
+  own.setDefaultTimeout(10_000 * PATIENCE)
   const page = await own.newPage()
   page.on('pageerror', error => /access control checks/.test(error.message) || problems.push(`page error: ${error.message}`))
   page.on('console', message => kept.logged.push(message.text()))
@@ -75,4 +75,9 @@ export const seesAsVerified = async (client, id, deviceId) => {
 export const deviceIdOf = async (homeserver, token) =>
   (await (await fetch(`${homeserver}/_matrix/client/v3/account/whoami`, {headers: {Authorization: `Bearer ${token}`}})).json()).device_id
 
-export {device, until}
+export const isUpload = ({method, path}) => method === 'POST' && /\/keys\/device_signing\/upload/.test(path)
+export const makeKey = page => page.getByRole('button', {name: 'Make my recovery key'}).click()
+export const openSetUp = async page => {
+  await page.getByRole('link', {name: 'Set it up'}).click()
+  await page.getByRole('button', {name: 'Make my recovery key'}).waitFor()
+}

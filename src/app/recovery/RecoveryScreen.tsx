@@ -1,38 +1,34 @@
 import {useState} from 'react'
-import {createRecoveryKey, replaceRecoveryKey} from '@/engine/recovery'
+import {createRecoveryKey, replaceRecoveryKey, type Me} from '@/engine/recovery'
 import {Boundary} from '../Boundary'
 import './recovery.css'
 import {SaveKey} from './SaveKey'
 import {StartOver} from './StartOver'
 import {UnlockForm} from './UnlockForm'
-import {useAttempt, useRecovery, type Me} from './useRecovery'
+import {useAttempt, useRecovery} from './useRecovery'
 
 const Steps = ({me}: {me: Me}) => {
   const state = useRecovery(me)
-  /** Only here, so leaving this screen forgets it. The note in `unsavedKey.ts` then leads to a new one. */
-  const [key, setKey] = useState<string | null>(null)
-  const [startingOver, setStartingOver] = useState(false)
-  const [saved, setSaved] = useState(false)
+  /** What the person is doing, whatever the state. A key is only here, so leaving this screen forgets
+   *  it. The note in `unsavedKey.ts` then leads to a new one. */
+  const [doing, setDoing] = useState<{key: string} | 'starting-over' | 'done' | null>(null)
   // Here rather than with the button, because what goes wrong can change the state and so the screen.
   const {busy, error, attempt} = useAttempt()
-  const {engine, userId} = me
 
-  const show = (made: string) => {
-    setStartingOver(false)
-    setSaved(false)
-    setKey(made)
-  }
+  const show = (key: string) => setDoing({key})
   const make = (how: typeof createRecoveryKey, label: string) => (
-    <button className="primary" disabled={busy} onClick={() => void attempt(async () => show(await how(engine, userId)))}>{busy ? 'One moment…' : label}</button>
+    <button className="primary" disabled={busy} onClick={() => void attempt(async () => show(await how(me)))}>{busy ? 'One moment…' : label}</button>
   )
   const problem = error && <p className="error" role="alert">{error}</p>
-  const startOver = <button className="chip" onClick={() => setStartingOver(true)}>I can’t get my keys back</button>
+  const startOver = <button className="chip" onClick={() => setDoing('starting-over')}>I can’t get my keys back</button>
 
-  if (key) return <SaveKey me={me} recoveryKey={key} onSaved={() => { setKey(null); setSaved(true) }} />
-  if (startingOver) return <StartOver me={me} onKey={show} onBack={() => setStartingOver(false)} />
+  if (doing === 'starting-over') return <StartOver me={me} onKey={show} onBack={() => setDoing(null)} />
+  if (doing === 'done')
+    return <div className="recovery"><h3>You’re all set</h3><p>With this key you can read your messages on any new device.</p><a className="primary" href="#/">Done</a></div>
+  if (doing) return <SaveKey me={me} recoveryKey={doing.key} onSaved={() => setDoing('done')} />
   switch (state) {
     case null:
-      return <p className="quiet pad">Looking at your account…</p>
+      return <p className="quiet pad">Looking at your account… This needs a connection.</p>
     case 'new':
     case 'unfinished':
       return (
@@ -54,22 +50,20 @@ const Steps = ({me}: {me: Me}) => {
         </div>
       )
     case 'ready':
-      return saved
-        ? <div className="recovery"><h3>You’re all set</h3><p>With this key you can read your messages on any new device.</p><a className="primary" href="#/">Done</a></div>
-        : (
-          <div className="recovery">
-            <h3>Recovery is on</h3>
-            <p>Your recovery key opens your encrypted messages on a new device. If you can’t find it, make a new one here. The old one stops working.</p>
-            {problem}
-            {make(replaceRecoveryKey, 'Make a new recovery key')}
-          </div>
-        )
+      return (
+        <div className="recovery">
+          <h3>Recovery is on</h3>
+          <p>Your recovery key opens your encrypted messages on a new device. If you can’t find it, make a new one here. The old one stops working.</p>
+          {problem}
+          {make(replaceRecoveryKey, 'Make a new recovery key')}
+        </div>
+      )
     case 'locked':
       return (
         <div className="recovery">
           <h3>Enter your recovery key</h3>
           {problem}
-          <UnlockForm engine={engine} className="recovery-form" />
+          <UnlockForm engine={me.engine} className="recovery-form" />
           <h3>Can’t find it?</h3>
           <p>If you’re still signed in on another phone or computer, make a new key there. In achat it’s under “Recovery”.</p>
           {startOver}
@@ -88,7 +82,7 @@ const Steps = ({me}: {me: Me}) => {
 }
 
 /** Not in `screensFacet`: no feature may see a recovery key. */
-export const RecoveryScreen = (me: Me) => (
+export const RecoveryScreen = ({me}: {me: Me}) => (
   <section className="panel screen" aria-label="Recovery">
     <header className="bar">
       <a href="#/" className="icon-button back" aria-label="Back to rooms">‹</a>

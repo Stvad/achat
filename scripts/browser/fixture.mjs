@@ -8,7 +8,7 @@ import {freePort} from '../homeserver.mjs'
 
 const silent = {trace() {}, debug() {}, info() {}, warn() {}, error() {}, getChild: () => silent}
 /** CI machines are slow, and every scenario loads the whole engine. */
-const PATIENCE = process.env.CI ? 4 : 1
+export const PATIENCE = process.env.CI ? 4 : 1
 export const PASSWORD = 'test-password'
 
 export const until = async (what, check, ms = 10_000) => {
@@ -52,7 +52,9 @@ export const serveApp = async homeserver => {
 // where the test can't reach them.
 export const startGate = async homeserver => {
   const port = await freePort()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, uploadsHeld: null, downloadsHeld: null, stop: () => server.close(),
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, uploadsHeld: null, downloadsHeld: null,
+    /** Answers already on their way wait too, so the page hears nothing at all. */
+    syncsHeld: null, stop: () => server.close(),
     /** Sees each request with its body first. It may answer with `{status, json}` itself, or say 'lose':
      *  then the server does what was asked, and its answer never arrives. */
     meddle: null,
@@ -79,13 +81,15 @@ export const startGate = async homeserver => {
     }
     if (/\/media\/.*upload/.test(incoming.url) && incoming.method === 'POST') await gate.uploadsHeld
     if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
+    if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
     if (/\/messages\?/.test(incoming.url)) {
       if (++gate.pagesAsked > 1) await gate.held
     }
     const body = gate.meddle && incoming.method !== 'OPTIONS' ? await text(incoming) : null
     const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body, token: gate.token})
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
-    const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: incoming.headers}, answer => {
+    const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: incoming.headers}, async answer => {
+      if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
       if (told === 'lose') return answer.resume().on('end', () => response.destroy())
       response.writeHead(answer.statusCode, answer.headers)
       answer.pipe(response)

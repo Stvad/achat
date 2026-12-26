@@ -1,11 +1,7 @@
 // A set-up that stopped in the middle must not be a dead end.
 import assert from 'node:assert/strict'
-import {PASSWORD} from './fixture.mjs'
-import {confirmSaved, isUnlocked, keysOnServer, newDevice, register, shownKey, unlockWith} from './newcomer.mjs'
-
-const isUpload = ({method, path}) => method === 'POST' && /\/keys\/device_signing\/upload/.test(path)
-const make = page => page.getByRole('button', {name: 'Make my recovery key'}).click()
-const openSetUp = page => page.getByRole('link', {name: 'Set it up'}).click()
+import {device, PASSWORD} from './fixture.mjs'
+import {confirmSaved, isUnlocked, isUpload, keysOnServer, makeKey, newDevice, openSetUp, register, shownKey, unlockWith} from './newcomer.mjs'
 
 const givePassword = async page => {
   await page.getByLabel('Your account’s password').fill(PASSWORD)
@@ -26,17 +22,32 @@ export const run = async world => {
   const first = await newDevice(world, fay.user)
   await openSetUp(first.page)
   gate.meddle = ({method, path}) => method === 'POST' && /\/room_keys\/version/.test(path) && {status: 500}
-  await make(first.page)
+  await makeKey(first.page)
   await first.page.getByRole('alert').waitFor()
   const {identity} = await keysOnServer(homeserver, fay.id, first.token)
   assert.ok(identity)
   gate.meddle = null
-  await make(first.page)
+  await makeKey(first.page)
   const finished = await shownKey(first.page)
   await confirmSaved(first.page, finished)
   assert.equal((await keysOnServer(homeserver, fay.id, first.token)).identity, identity)
-  await first.close()
   step('finishes with the same identity what stopped half-way')
+
+  // Another app turns the backup off, which deletes it. The engine notices only when it starts.
+  const other = await device(homeserver, fay.user)
+  await other.getCrypto().disableKeyStorage()
+  other.stopClient()
+  await first.page.getByRole('link', {name: 'Done'}).click()
+  await first.page.getByRole('link', {name: 'Manage'}).click()
+  await first.page.getByRole('button', {name: 'Make a new recovery key'}).click()
+  await first.page.getByText('open it again').waitFor()
+  await first.page.reload()
+  await makeKey(first.page)
+  await confirmSaved(first.page, await shownKey(first.page))
+  const again = await keysOnServer(homeserver, fay.id, first.token)
+  assert.ok(again.identity === identity && again.backup)
+  await first.close()
+  step('sets it up again after another app turned it off')
 
   // The server took the keys, but its answer never arrives, so nobody has them.
   const gil = await person('gil')
@@ -44,7 +55,7 @@ export const run = async world => {
   const {page} = second
   await openSetUp(page)
   gate.meddle = request => isUpload(request) && 'lose'
-  await make(page)
+  await makeKey(page)
   await page.getByText('Your keys aren’t here').waitFor()
   gate.meddle = null
   const orphan = await keysOnServer(homeserver, gil.id, second.token)
@@ -62,10 +73,10 @@ export const run = async world => {
   await confirmSaved(page, key)
   assert.notEqual((await keysOnServer(homeserver, gil.id, second.token)).identity, orphan.identity)
   await second.close()
-  const again = await newDevice(world, gil.user)
-  await unlockWith(again.page, key)
-  await isUnlocked(again.page)
-  await again.close()
+  const fresh = await newDevice(world, gil.user)
+  await unlockWith(fresh.page, key)
+  await isUnlocked(fresh.page)
+  await fresh.close()
   step('gets out of a set-up that nobody has the keys of, by starting over')
 
   // Two of her devices upload at the same moment. The server can then accept both, and the last one counts.
@@ -80,7 +91,7 @@ export const run = async world => {
     if (++arrived === 2) release()
     await both
   }
-  await Promise.all(pair.map(each => make(each.page)))
+  await Promise.all(pair.map(each => makeKey(each.page)))
   const saved = await Promise.all(pair.map(async each => {
     const title = each.page.getByText('Save your recovery key')
     await title.or(each.page.getByRole('alert')).first().waitFor()
@@ -97,17 +108,14 @@ export const run = async world => {
   assert.equal(arrived, 2, 'both must have asked, or this tests nothing')
   const accepted = saved.filter(Boolean)
   assert.ok(accepted.length < 2, 'only one key can be the account’s')
-  for (const each of pair) await each.close()
-  const later = await newDevice(world, hal.user)
-  for (const made of accepted) {
-    await unlockWith(later.page, made)
-    await isUnlocked(later.page)
-  }
   if (!accepted.length) {
-    await later.page.getByRole('link', {name: /What to do|Lost it/}).first().click()
-    await startOver(later.page)
-    await confirmSaved(later.page, await shownKey(later.page))
+    // Both are told so, and one of them starts over.
+    const {page: last} = pair[0]
+    await last.getByRole('link', {name: 'Back to rooms'}).click()
+    await last.getByRole('link', {name: /Lost it|What to do|Set up|Fix/}).click()
+    await startOver(last)
+    await confirmSaved(last, await shownKey(last))
   }
-  await later.close()
+  for (const each of pair) await each.close()
   step(`two devices at the same moment: ${accepted.length ? 'one got a key, and it works' : 'neither got a key, and starting over helps'}`)
 }

@@ -1,8 +1,8 @@
 import {useState, type FormEvent} from 'react'
-import {confirmKeySaved} from '@/engine/recovery'
+import {confirmKeySaved, type Me} from '@/engine/recovery'
 import {save} from '../save'
 import {hasPasswordManager, offerToPasswordManager} from './passwordManager'
-import {useAttempt, type Me} from './useRecovery'
+import {useAttempt} from './useRecovery'
 
 const compact = (text: string) => text.replace(/\s/g, '').toLowerCase()
 const ASKED = 4
@@ -20,20 +20,26 @@ Whoever has it can read them, so don't share it with anyone.
 /** Shows a new recovery key, the only time it can be shown, until they prove that they saved it. */
 export const SaveKey = ({me, recoveryKey, onSaved}: {me: Me; recoveryKey: string; onSaved: () => void}) => {
   const [checking, setChecking] = useState(false)
+  const userId = me.session.user_id
   const [typed, setTyped] = useState('')
-  const [done, setDone] = useState('')
+  const [copied, setCopied] = useState(false)
+  // Apart, because a phone's share sheet or password manager may never say that it's done.
+  const keeping = useAttempt()
   const {busy, error, attempt} = useAttempt()
 
-  const keep = (act: () => Promise<void>, message: string) => attempt(async () => {
-    setDone('')
-    await act()
-    setDone(message)
+  const keep = (act: () => Promise<void>) => () => {
+    setCopied(false)
+    void keeping.attempt(act)
+  }
+  const copy = keep(async () => {
+    await navigator.clipboard.writeText(recoveryKey)
+    setCopied(true)
   })
   const check = (event: FormEvent) => {
     event.preventDefault()
     void attempt(async () => {
       if (!showsKey(typed, recoveryKey)) throw new Error('That isn’t how your key ends. Look at the copy you saved.')
-      await confirmKeySaved(me.engine, me.userId)
+      await confirmKeySaved(me, recoveryKey)
       onSaved()
     })
   }
@@ -56,13 +62,12 @@ export const SaveKey = ({me, recoveryKey, onSaved}: {me: Me; recoveryKey: string
       <p>achat can’t show it again. Keep it where you’ll find it without this device, and don’t share it with anyone.</p>
       <p className="recovery-key" aria-label="Recovery key">{recoveryKey.split(' ').map((part, i) => <span key={i}>{part} </span>)}</p>
       <div className="recovery-ways">
-        {hasPasswordManager() &&
-          <button className="secondary" disabled={busy} onClick={() => void keep(() => offerToPasswordManager(me.userId, recoveryKey), '')}>Password manager</button>}
-        <button className="secondary" disabled={busy} onClick={() => void keep(() => navigator.clipboard.writeText(recoveryKey), 'Copied. Now paste it somewhere safe.')}>Copy</button>
-        <button className="secondary" disabled={busy} onClick={() => void keep(() => save(new Blob([fileText(me.userId, recoveryKey)], {type: 'text/plain'}), 'achat recovery key.txt'), '')}>Save as a file</button>
+        {hasPasswordManager() && <button className="secondary" onClick={keep(() => offerToPasswordManager(userId, recoveryKey))}>Password manager</button>}
+        <button className="secondary" onClick={copy}>Copy</button>
+        <button className="secondary" onClick={keep(() => save(new Blob([fileText(userId, recoveryKey)], {type: 'text/plain'}), 'achat recovery key.txt'))}>Save as a file</button>
       </div>
-      <p role="status">{done}</p>
-      {error && <p className="error" role="alert">That didn’t work. Try another way.</p>}
+      <p role="status">{copied && 'Copied. Now paste it somewhere safe.'}</p>
+      {keeping.error && <p className="error" role="alert">That didn’t work. Try another way.</p>}
       <button className="primary" onClick={() => setChecking(true)}>I saved it</button>
     </div>
   )

@@ -1,59 +1,105 @@
 import {EngineError, type Engine} from './engine'
+import type {Me} from './recovery'
+import {checkValue} from './recoveryKey'
 
 /** One set of keys. Only the same object is the same key. */
 type Keys = object
 /** Waits, or fails, wherever the real one talks to the server. */
 export type Turn = (call: string) => Promise<void>
 
-/** A Matrix account on its server, as far as encryption goes, behaving as measured with Synapse
- *  1.167 and our engine on 2026-12-26. */
+const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+const makeRecoveryKey = async (n: number) => {
+  const bytes = new Uint8Array(32).fill(n + 1)
+  const all = [0x8b, 0x01, ...bytes]
+  let number = [...all, all.reduce((sum, byte) => sum ^ byte, 0)].reduce((sum, byte) => sum * 256n + BigInt(byte), 0n)
+  let text = ''
+  for (; number; number /= 58n) text = ALPHABET[Number(number % 58n)] + text
+  const iv = btoa('0123456789abcdef')
+  return {text, id: `id${n}`, description: {iv, mac: await checkValue(bytes, iv)}}
+}
+/** Recovery keys, and what an account keeps about them. Made beforehand, or making one would take a
+ *  moment that no test can see coming. */
+const recoveryKeys = await Promise.all(Array.from({length: 12}, (_, n) => makeRecoveryKey(n)))
+
+/** A Matrix account on its server, as far as encryption goes, behaving like Synapse 1.167 and our engine. */
 export class Account {
   identity: Keys | null = null
   backup: Keys | null = null
-  /** What the current recovery key opens. */
-  stored: {key: string; identity: Keys | null; backup: Keys | null} | null = null
+  /** The id of the current recovery key. */
+  current: string | null = null
+  /** What each recovery key opens, by its id. */
+  secrets = {identity: {} as Record<string, Keys | null>, backup: {} as Record<string, Keys | null>}
+  private readonly descriptions: Record<string, object> = {}
+  private readonly ids: Record<string, string> = {}
+  private readonly devices: {signedBy: Keys | null; ask: <T>(call: string, act: () => T) => Promise<T>}[] = []
+  /** The account's own mark that its backup is off. */
+  backupOff = false
   /** Someone approved a replacement a moment ago, so the server asks nothing. */
   replaceable = false
   private made = 0
 
-  opens = (key: string) => this.stored?.key === key && this.identity !== null && this.stored.identity === this.identity
-    && this.backup !== null && this.stored.backup === this.backup
-
-  /** Another app set all of it up earlier. */
-  static complete = () => {
-    const account = new Account()
-    account.identity = {}
-    account.backup = {}
-    account.stored = {key: 'from before', identity: account.identity, backup: account.backup}
-    return account
+  opens(text: string) {
+    const id = this.ids[text]
+    return id !== undefined && id === this.current && !!this.identity && this.secrets.identity[id] === this.identity
+      && !!this.backup && this.secrets.backup[id] === this.backup
   }
 
+  /** Another app sets all of it up, or replaces it. Resolves to its recovery key. */
+  async setUpElsewhere() {
+    ;[this.identity, this.backup] = [{}, {}]
+    return this.replaceKeyElsewhere()
+  }
+  async replaceKeyElsewhere() {
+    const {text, id, description} = recoveryKeys[++this.made]
+    this.ids[text] = id
+    this.descriptions[id] = description
+    ;[this.secrets.identity[id], this.secrets.backup[id], this.current] = [this.identity, this.backup, id]
+    return text
+  }
+
+  /** Stands in for `fetch`: the server's own answer about identities. */
+  readonly fetch = async (_url: URL, {headers}: {headers: {Authorization: string}}) => {
+    const n = Number(headers.Authorization.split(' ').at(-1))
+    const {ask, signedBy} = this.devices[n]
+    return Response.json(await ask('see identity', () => ({
+      device_keys: {'@me:x': {[`D${n}`]: {signatures: {'@me:x': signedBy && signedBy === this.identity ? {ssk: 'signature'} : {}}}}},
+      ...(this.identity && {master_keys: {'@me:x': {keys: {}}}, self_signing_keys: {'@me:x': {keys: {ssk: 'key'}}}}),
+    })))
+  }
+
+  /** It hears nothing of what others do, except by asking. */
   device(turn: Turn = async () => {}) {
-    const device = {identity: null as Keys | null, backup: null as Keys | null, calls: [] as string[]}
-    let pending = false
+    const calls: string[] = []
     /** The server does it, or not, and the answer arrives, or not. */
     const ask = async <T>(call: string, act: () => T): Promise<T> => {
-      device.calls.push(call)
+      calls.push(call)
       await turn(call)
       const answer = act()
       await turn(`${call} answered`)
       return answer
     }
-    // Syncing tells a device that its keys were replaced.
-    const own = () => (device.identity === this.identity ? device.identity : null)
-    const storeKeys = async () => {
-      const key = `key ${++this.made}`
-      await ask('store', () => { this.stored = {key, identity: own(), backup: device.backup} })
-      return key
+    const here = {identity: null as Keys | null, backup: null as Keys | null}
+    const known = {signedBy: null as Keys | null, ask}
+    const n = this.devices.push(known) - 1
+    let pending = false
+
+    const storeSecret = async (kind: 'identity' | 'backup', id: string) => {
+      const others = await ask('read a secret', () => ({...this.secrets[kind]}))
+      await ask('store', () => { this.secrets[kind] = {...others, [id]: here[kind]} })
     }
     const enable = async () => {
-      if (!device.backup || device.backup !== this.backup) {
+      if (!here.backup) {
         if (await ask('look for a backup', () => this.backup)) throw new EngineError('enable', '{"code":"backup_exists"}')
         const backup = {}
-        await ask('create the backup', () => { this.backup = backup })
-        device.backup = backup
+        await ask('create the backup', () => { this.backup = backup; this.backupOff = false })
+        here.backup = backup
       }
-      return storeKeys()
+      const {text, id, description} = recoveryKeys[++this.made]
+      await ask('store', () => { this.descriptions[id] = description; this.ids[text] = id })
+      await storeSecret('identity', id)
+      await storeSecret('backup', id)
+      await ask('switch the recovery key', () => { this.current = id })
+      return text
     }
     const replace = async (allowed: boolean) => {
       const identity = {}
@@ -63,14 +109,14 @@ export class Account {
         return true
       })
       if (!accepted) return false
-      device.identity = identity
-      await ask('delete the backups', () => { this.backup = this.stored = null })
+      here.identity = known.signedBy = identity
+      await ask('delete the backups', () => { this.backup = this.current = null })
+      here.backup = null
       return true
     }
     const encryption = {
-      userSecurity: () => ask('see identity', () => ({verification: !this.identity ? 'unknown' : own() ? 'verified' : 'unverified'})),
-      keyBackupStatus: () => ask('see backup', () => ({cloud_keys: this.backup ? 0 : null, can_restore: this.backup !== null && this.backup === device.backup})),
-      status: async () => ({verification: !this.identity ? 'unknown' : own() ? 'verified' : 'unverified', cross_signing_ready: own() !== null}),
+      keyBackupStatus: () => ask('see backup', () => ({cloud_keys: this.backup ? 0 : null, can_restore: this.backup !== null && this.backup === here.backup})),
+      status: async () => ({verification: here.identity ? 'verified' : 'unverified', cross_signing_ready: here.identity !== null, backup_unlocked: here.backup !== null}),
       resetIdentity: async () => {
         if (await replace(false)) return {step: 'done', recovery_key: await enable()}
         pending = true
@@ -84,14 +130,29 @@ export class Account {
         pending = false
         return enable()
       },
-      enableRecovery: enable,
-      resetRecoveryKey: storeKeys,
+      enableRecovery: async (how: object) => {
+        if (JSON.stringify(how) !== '{"resume_backup":true}') throw new Error('That could delete a backup, or leave one turned off')
+        return enable()
+      },
       recoverIdentity: async ({recovery_key: key}: {recovery_key: string}) => {
         if (!this.opens(key)) throw new EngineError('recover', '{"code":"denied"}')
-        ;[device.identity, device.backup] = [this.identity, this.backup]
+        ;[here.identity, here.backup, known.signedBy] = [this.identity, this.backup, this.identity]
       },
     }
-    const data = () => ask('see recovery key', () => this.stored && {key: this.stored.key})
-    return Object.assign(device, {engine: {rpc: {encryption, account: {data}}} as unknown as Engine})
+    const secret = (kind: 'identity' | 'backup') => ({encrypted: Object.fromEntries(Object.keys(this.secrets[kind]).map(id => [id, {}]))})
+    const data = ({event_type: type}: {event_type: string}) => ask(type === 'm.secret_storage.default_key' ? 'see recovery key' : 'see secrets', () => {
+      if (type === 'm.secret_storage.default_key') return this.current ? {key: this.current} : this.made ? {} : null
+      if (type.startsWith('m.secret_storage.key.')) return this.descriptions[type.slice('m.secret_storage.key.'.length)] ?? null
+      return secret(type === 'm.megolm_backup.v1' ? 'backup' : 'identity')
+    })
+    const setData = ({event_type: type, content}: {event_type: string; content: {enabled?: boolean}}) =>
+      ask('set the mark', () => { if (type === 'm.key_backup') this.backupOff = content.enabled === false })
+    const engine = {rpc: {encryption, account: {data, setData}, session: {accessToken: async () => String(n)}}} as unknown as Engine
+    const session = {account_id: 'a', user_id: '@me:x', device_id: `D${n}`, homeserver: 'https://x', needs_reauth: false}
+    return {
+      calls, me: {engine, session} satisfies Me,
+      /** The app starts again. Its engine asks for the mark, but not whether the backup is still there. */
+      restart: () => { if (this.backupOff) here.backup = null },
+    }
   }
 }

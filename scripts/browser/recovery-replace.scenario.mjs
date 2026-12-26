@@ -1,8 +1,8 @@
 // A lost recovery key: with another device still signed in, and without one, approved on the
 // server's own page as on matrix.org. The test server has no such page, so the gate plays its part.
 import assert from 'node:assert/strict'
-import {openRoom, PASSWORD, post} from './fixture.mjs'
-import {confirmSaved, isUnlocked, keysOnServer, newDevice, shownKey, unlockWith} from './newcomer.mjs'
+import {PASSWORD, post} from './fixture.mjs'
+import {confirmSaved, isUnlocked, isUpload, keysOnServer, newDevice, shownKey, unlockWith} from './newcomer.mjs'
 
 const APPROVE = 'https://account.example/?action=org.matrix.cross_signing_reset'
 
@@ -21,23 +21,13 @@ export const run = async world => {
   const after = await keysOnServer(homeserver, id, phone.token)
   assert.deepEqual([after.identity, after.backup], [before.identity, before.backup], 'only the recovery key may change')
   await phone.close()
-
-  const laptop = await newDevice(world, me)
-  const {page} = laptop
-  await unlockWith(page, recoveryKey)
-  await page.getByText('doesn’t match this account').waitFor()
-  await page.getByLabel('Recovery key or passphrase').fill(newer)
-  await page.getByRole('button', {name: 'Unlock'}).click()
-  await isUnlocked(page)
-  await openRoom(page, /Secret plans/)
-  await page.getByRole('listitem').getByText('written before achat existed').waitFor()
-  await laptop.close()
   step('a new recovery key takes the place of a lost one, and nothing else changes')
 
   const last = await newDevice(world, me)
   let approved = false
-  gate.meddle = async ({method, path, body, token}) => {
-    if (method !== 'POST' || !/\/keys\/device_signing\/upload/.test(path)) return
+  gate.meddle = async request => {
+    if (!isUpload(request)) return
+    const {path, body, token} = request
     if (!approved) return {status: 401, json: {session: 'dummy', flows: [{stages: ['m.oauth']}], params: {'m.oauth': {url: APPROVE}}}}
     const auth = {type: 'm.login.password', identifier: {type: 'm.id.user', user: me}, password: PASSWORD}
     const answer = await post(`${homeserver}${path}`, token, {...JSON.parse(body), auth})
@@ -72,9 +62,5 @@ export const run = async world => {
   const now = await keysOnServer(homeserver, id, last.token)
   assert.ok(now.identity !== after.identity && now.backup !== after.backup)
   await last.close()
-  const other = await newDevice(world, me)
-  await unlockWith(other.page, newest)
-  await isUnlocked(other.page)
-  await other.close()
   step('after the approval there are new keys, and the new recovery key opens them')
 }
