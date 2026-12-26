@@ -150,7 +150,7 @@ describe('saving the pictures', () => {
     vi.stubGlobal('fetch', async (address, options) => {
       const {origin, pathname, searchParams} = new URL(address)
       asked.push({where: `${origin}${pathname}`, id: searchParams.get('message'), options, address})
-      const file = files.get(searchParams.get('message'))
+      const file = files.get(searchParams.get('message')) ?? 404
       if (file instanceof Error) throw file
       return typeof file === 'number' ? new Response('some page', {status: file}) : new Response(file)
     })
