@@ -1,5 +1,4 @@
 import {useState} from 'react'
-import type {Engine} from '@/engine/engine'
 import type {Me} from '@/engine/recovery'
 import {isPutOff, putOff} from './recovery/later'
 import {UnlockForm} from './recovery/UnlockForm'
@@ -8,9 +7,9 @@ import {useRecovery, type RecoveryState} from './recovery/useRecovery'
 import {recoveryHref} from './route'
 import {useStill} from './still'
 
-const Unlock = ({engine}: {engine: Engine}) => {
+const Unlock = ({me}: {me: Me}) => {
   const [open, setOpen] = useState(false)
-  if (open) return <UnlockForm engine={engine} className="banner"><a href={recoveryHref}>I can’t find it</a></UnlockForm>
+  if (open) return <UnlockForm me={me} className="banner"><a href={recoveryHref}>I can’t find it</a></UnlockForm>
   return (
     <aside className="banner">
       <span>Unlock your encrypted history on this device.</span>
@@ -31,7 +30,7 @@ export const RecoveryBanner = ({me}: {me: Me}) => {
   const state = useStill(useRecovery(me))
   const [, setPutOff] = useState(0)
   const userId = me.session.user_id
-  if (state === 'locked') return <Unlock engine={me.engine} />
+  if (state === 'locked') return <Unlock me={me} />
   const invitation = state && INVITATIONS[state]
   if (!invitation || isPutOff(userId, state)) return null
   const later = () => {

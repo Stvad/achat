@@ -6,8 +6,9 @@ first chunk exists. The next answer in the thread was then for a chunk that the 
 every sync failed from there on (https://github.com/Stvad/achat/issues/108). A room's own list has always
 dropped them only after replacing something, and this makes threads do the same.
 
-Ours; not in matrix-rust-sdk, nor in Sable's copy of it, on 26 December 2026. It can go once theirs keeps
-those changes. The first step of scripts/browser/sync-trouble.scenario.mjs tells: it fails without this.
+Ours; not in matrix-rust-sdk, nor in Sable's copy of it, on 26 December 2026. Reported there:
+https://github.com/matrix-org/matrix-rust-sdk/issues/7661
+It can go once Sable's copy keeps those changes. The first step of scripts/browser/sync-trouble.scenario.mjs tells: it fails without this.
 
 The list of pinned messages has the same mistake (caches/pinned_events/mod.rs). It isn't changed here,
 because Sable's core opens that list only in `rooms.open`, which achat doesn't call.

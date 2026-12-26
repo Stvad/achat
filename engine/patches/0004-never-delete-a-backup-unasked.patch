@@ -1,0 +1,215 @@
+diff --git a/crates/sable-core/src/api/encryption.rs b/crates/sable-core/src/api/encryption.rs
+index dee51c8..8bc7aad 100644
+--- a/crates/sable-core/src/api/encryption.rs
++++ b/crates/sable-core/src/api/encryption.rs
+@@ -1,5 +1,7 @@
+ 
+ use matrix_sdk::encryption::recovery::RecoveryError;
++use matrix_sdk::encryption::secret_storage::SecretStorageError;
++use matrix_sdk::ruma::events::secret::request::SecretName;
+ use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility;
+ use matrix_sdk::ruma::events::SyncStateEvent;
+ use matrix_sdk::ruma::events::room::member::MembershipState;
+@@ -137,25 +139,46 @@ impl SessionHandler for UserSecurityParams {
+ #[cfg_attr(feature = "typegen", derive(specta::Type), specta(inline))]
+ pub struct RecoverIdentityParams {
+     pub recovery_key: String,
++    /// If the key doesn't open the account's backup, makes a new one that it opens. The old one
++    /// stays on the server, but nothing uses it any more.
++    #[serde(default)]
++    pub new_backup: bool,
+ }
+ 
+ impl SessionHandler for RecoverIdentityParams {
+     type Ok = ();
+ 
+     async fn run(self, session: &SignedIn) -> Result<(), RpcError> {
+-        let client = session.client();
+-        client
+-            .encryption()
+-            .recovery()
+-            .recover_and_fix_backup(&self.recovery_key)
+-            .await
+-            .map_err(|error| session.core().recovery_error(&error))?;
++        // Not `recover_and_fix_backup`: it deletes all backups if this key doesn't open the current
++        // one, and also if a request for it failed. They may hold the only copy of some keys.
++        match session.client().encryption().recovery().recover(&self.recovery_key).await {
++            Ok(()) => {}
++            // The backup comes last, so all else is done. `key_backup_status` says how it stands.
++            Err(error) if concerns_backup(&error) => {
++                tracing::warn!("the recovery key did not open the key backup: {error}");
++            }
++            Err(error) => return Err(session.core().recovery_error(&error)),
++        }
++        if self.new_backup {
++            session.replace_unreadable_backup(&self.recovery_key).await?;
++        }
+         session.adopt_account_data_key(&self.recovery_key)
+             .await;
+         Ok(())
+     }
+ }
+ 
++fn concerns_backup(error: &RecoveryError) -> bool {
++    matches!(
++        error,
++        RecoveryError::SecretStorage(
++            SecretStorageError::InconsistentBackupDecryptionKey
++                | SecretStorageError::MissingOrInvalidBackupDecryptionKey
++                | SecretStorageError::ImportError { name: SecretName::RecoveryKey, .. }
++        )
++    )
++}
++
+ /// First-time cross-signing and key backup. Without it a lone session can
+ /// never verify a second. The returned key is unrecoverable, so a UI must
+ /// make the user store it.
+diff --git a/crates/sable-core/src/key_backup.rs b/crates/sable-core/src/key_backup.rs
+index 102de92..d44781c 100644
+--- a/crates/sable-core/src/key_backup.rs
++++ b/crates/sable-core/src/key_backup.rs
+@@ -1,11 +1,15 @@
+ use crate::SignedIn;
+ use crate::errors::CoreResultExt as _;
+-use crate::errors::{CoreError, ReportExt};
++use crate::errors::{CoreError, ReportExt, ResultExt as _};
+ use matrix_sdk::{
+     Client,
+-    ruma::api::{
+-        client::backup::{get_backup_keys, get_latest_backup_info},
+-        error::ErrorKind,
++    encryption::secret_storage::{ImportError, SecretStorageError},
++    ruma::{
++        api::{
++            client::backup::{get_backup_keys, get_latest_backup_info},
++            error::ErrorKind,
++        },
++        events::secret::request::SecretName,
+     },
+ };
+ use matrix_sdk_base::crypto::{
+@@ -25,6 +29,7 @@ impl SignedIn {
+     }
+ 
+     pub(crate) async fn key_backup_status(&self) -> Result<KeyBackupStatusView, RpcError> {
++        self.let_go_of_lost_backup().await;
+         let client = self.client();
+         let base = self.base_client().await?;
+         let status = self
+@@ -306,6 +311,88 @@ impl SignedIn {
+         resumed.await.or_report(self.core(), "resume_backup")
+     }
+ 
++    /// Makes a new backup that this recovery key opens, unless the current one can be opened after
++    /// all. Deletes nothing: another device may still read the old one. Can be repeated if it
++    /// failed half-way.
++    pub(crate) async fn replace_unreadable_backup(
++        &self,
++        recovery_key: &str,
++    ) -> Result<(), RpcError> {
++        let client = self.client();
++        let encryption = client.encryption();
++        let store = encryption
++            .secret_storage()
++            .open_secret_store(recovery_key)
++            .await
++            .or_failed(self.core(), "replace_backup")?;
++        // A request that failed says nothing about whether the key fits.
++        let stored = match store.get_secret(SecretName::RecoveryKey).await {
++            Ok(key) => key.and_then(|key| BackupDecryptionKey::from_base64(&key).ok()),
++            Err(error @ SecretStorageError::ImportError { error: ImportError::Sdk(_), .. }) => {
++                return Err(self.core().failed_with("replace_backup", &error));
++            }
++            Err(_) => None,
++        };
++        let current = current_backup(client)
++            .await
++            .or_report(self.core(), "replace_backup")?;
++        if current
++            .as_ref()
++            .is_some_and(|info| matches_backup(stored.as_ref(), info))
++        {
++            return encryption
++                .recovery()
++                .recover(recovery_key)
++                .await
++                .map_err(|error| self.core().recovery_error(&error));
++        }
++        if self.resume_readable_backup(true).await? == ReadableBackup::None {
++            mark_backups_enabled(client)
++                .await
++                .or_failed(self.core(), "replace_backup")?;
++            encryption
++                .backups()
++                .create()
++                .await
++                .or_failed(self.core(), "replace_backup")?;
++        }
++        store
++            .export_secrets()
++            .await
++            .or_failed(self.core(), "replace_backup")
++    }
++
++    /// Another app deleted or replaced the backup. The SDK would only notice when it next uploads
++    /// a key. The backup's own key stays in the store, in case the server was wrong.
++    async fn let_go_of_lost_backup(&self) {
++        let client = self.client();
++        let Ok(base) = self.base_client().await else {
++            return;
++        };
++        let machine = base.olm_machine().await;
++        let Some(machine) = machine.as_ref().map(|machine| machine.backup_machine()) else {
++            return;
++        };
++        let Some(ours) = machine.backup_version().await else {
++            return;
++        };
++        match current_backup(client).await {
++            Ok(current) if current.as_ref().is_none_or(|info| info.version != ours) => {}
++            _ => return,
++        }
++        // One that was made meanwhile is another version.
++        if machine.backup_version().await.as_ref() != Some(&ours) {
++            return;
++        }
++        if let Err(error) = machine.disable_backup().await {
++            tracing::error!("could not let go of a key backup that is gone: {error}");
++            return;
++        }
++        self.emit_if_current(CoreEvent::EncryptionStatus {
++            status: crate::verification::encryption_status(client).await,
++        });
++    }
++
+     pub(crate) async fn honor_backup_preference(&self) {
+         let client = self.client();
+         match backups_marked_disabled(client).await {
+@@ -344,9 +431,11 @@ impl SignedIn {
+         self.track_session_task(
+             matrix_sdk::executor::spawn(async move {
+                 core.honor_backup_preference().await;
++                core.let_go_of_lost_backup().await;
+                 while let Some(state) = states.next().await {
+                     if matches!(state, Ok(BackupState::Enabled)) {
+                         core.honor_backup_preference().await;
++                        core.let_go_of_lost_backup().await;
+                     }
+                 }
+             })
+diff --git a/src/generated/protocol.ts b/src/generated/protocol.ts
+index 0d1db1d..cd87284 100644
+--- a/src/generated/protocol.ts
++++ b/src/generated/protocol.ts
+@@ -2946,6 +2946,11 @@ export type Rpc = {
+ }) => Promise<UserSecurityView>;
+     recoverIdentity: (params: {
+ 	recovery_key: string,
++	/**
++	 *  If the key doesn't open the account's backup, makes a new one that it opens. The old one
++	 *  stays on the server, but nothing uses it any more.
++	 */
++	new_backup?: boolean,
+ }) => Promise<null>;
+     enableRecovery: (params: {
+ 	/**  A passphrase to unlock the key with. The key is returned either way. */

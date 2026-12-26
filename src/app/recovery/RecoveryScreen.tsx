@@ -81,7 +81,7 @@ const Steps = ({me}: {me: Me}) => {
         <div className="recovery">
           <h3>Enter your recovery key</h3>
           {problem}
-          <UnlockForm engine={me.engine} className="recovery-form" />
+          <UnlockForm me={me} className="recovery-form" />
           <h3>Can’t find it?</h3>
           <p>If you’re still signed in on another phone or computer, use that. You can also make a new key there. In achat it’s under “Recovery”.</p>
           <UnlockWays />

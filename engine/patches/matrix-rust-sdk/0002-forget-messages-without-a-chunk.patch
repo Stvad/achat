@@ -6,8 +6,9 @@ ones in that list. Removing those from an empty list panicked, so opening the th
 time. Now a thread without any stored chunk forgets the messages stored for it, and gets them from the
 server again. Where there's no chunk, no other message can be stored, so this only removes such leftovers.
 
-Ours; not in matrix-rust-sdk, nor in Sable's copy of it, on 26 December 2026. It can go once theirs repairs
-that too, or once every device has opened its threads with this engine, which we can't know.
+Ours; not in matrix-rust-sdk, nor in Sable's copy of it, on 26 December 2026. Reported there:
+https://github.com/matrix-org/matrix-rust-sdk/issues/7661
+It can go once Sable's copy repairs that too, or once every device has opened its threads with this engine, which we can't know.
 scripts/browser/damaged-thread.scenario.mjs fails without this.
 
 diff --git a/crates/matrix-sdk/src/event_cache/caches/thread/state.rs b/crates/matrix-sdk/src/event_cache/caches/thread/state.rs
