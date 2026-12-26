@@ -44,8 +44,11 @@ const BLOCK = new Set('p br hr pre ul ol li blockquote h1 h2 h3 h4 h5 h6'.split(
 /** Not `data-mx-spoiler`, colours and the like, which hide things. */
 const ATTRIBUTES: Record<string, string> = {a: 'href', code: 'class', ol: 'start'}
 
-const MENTION = /<a\s+href="([^"<>]*)"\s*>[^]*?<\/a\s*>/gi
+// Only with plain text in it. Whatever else is in one is looked at like the rest, and refused.
+const MENTION = /<a\s+href="([^"<>]*)"\s*>[^<>]*<\/a\s*>/gi
 const isMention = (address: string) => /^\s*(https?:\/\/(www\.)?matrix\.to\/|matrix:)/i.test(decode(address))
+/** An ordinary address, all of which we can read: browsers know more ways to write a character. */
+const isPlainLink = (address: string) => /^https?:\/\//i.test(decode(address)) && !/&(?!amp;|#\d{1,7};|#x[0-9a-f]{1,6};)/i.test(address) && !isMention(address)
 
 /** What apps display of a formatted message, or null if that may depend on the app. */
 const display = (html: string): string | null => {
@@ -53,7 +56,8 @@ const display = (html: string): string | null => {
   // Apps put a name there that they know, and not what the message says.
   const text = html.replace(MENTION, (link, address: string) => (isMention(address) ? '(a mention)' : link)).replace(TAG, (_, end, name: string, attributes: string) => {
     const tag = name.toLowerCase()
-    isKnown &&= (INLINE.has(tag) || BLOCK.has(tag)) && [...attributes.matchAll(/([a-z-]+)=/gi)].every(([, attribute]) => attribute.toLowerCase() === ATTRIBUTES[tag]) && !isMention(/href="([^"]*)/i.exec(attributes)?.[1] ?? '')
+    isKnown &&= (INLINE.has(tag) || BLOCK.has(tag)) && [...attributes.matchAll(/([a-z-]+)=/gi)].every(([, attribute]) => attribute.toLowerCase() === ATTRIBUTES[tag])
+      && (tag !== 'a' || !!end || isPlainLink(/href="([^"]*)/i.exec(attributes)?.[1] ?? ''))
     if (tag === 'blockquote') return end ? '”\n' : '\n“'
     return INLINE.has(tag) ? '' : tag === 'li' && !end ? '\n- ' : '\n'
   })
