@@ -44,7 +44,6 @@ afterEach(async () => {
 it.each([
   ['the browser', () => browser(false), () => browser(true)],
   ['the engine, which can’t reach the server', () => sync('offline'), () => sync('live')],
-  ['the engine, which gets errors from it', () => sync('error'), () => sync('live')],
 ])('says that there’s no connection after a while without, by the word of %s, and stops at once', async (_, lose, find) => {
   await lose()
   await pass(WAIT_MS - 1)
@@ -76,8 +75,8 @@ it('goes by whichever still says so, and trying isn’t a connection', async () 
   expect(shows()).toBe('fine')
 })
 
-it('doesn’t take a slow start for no connection', async () => {
-  await sync('syncing')
+it.each(['syncing', 'error'])('doesn’t take a slow start, or a server that answers with errors, for no connection: %s', async state => {
+  await sync(state)
   await pass(WAIT_MS * 10)
   expect(shows()).toBe('fine')
 })

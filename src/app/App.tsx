@@ -225,7 +225,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     return () => void stop()
   }, [wanted, round])
 
-  const hasStarted = phase.kind === 'running' || phase.kind === 'signed-out'
+  const hasStarted = 'engine' in phase
   useEffect(() => { if (hasStarted) noteStarted() }, [hasStarted])
 
   const startOver = async (erase: typeof signOut, engine: Engine) => {

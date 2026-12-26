@@ -4,17 +4,12 @@ import type {Engine} from '@/engine/engine'
 /** Phones lose their connection for moments all the time. */
 export const WAIT_MS = 5000
 
-const watchBrowser = (tell: () => void) => {
-  addEventListener('online', tell)
-  addEventListener('offline', tell)
-  return () => {
-    removeEventListener('online', tell)
-    removeEventListener('offline', tell)
-  }
-}
-const watchLooks = (tell: () => void) => {
-  document.addEventListener('visibilitychange', tell)
-  return () => document.removeEventListener('visibilitychange', tell)
+const watch = (tell: () => void) => {
+  const stop = new AbortController()
+  addEventListener('online', tell, {signal: stop.signal})
+  addEventListener('offline', tell, {signal: stop.signal})
+  document.addEventListener('visibilitychange', tell, {signal: stop.signal})
+  return () => stop.abort()
 }
 
 /**
@@ -23,11 +18,11 @@ const watchLooks = (tell: () => void) => {
  * notice anything, because its request for news just stays open.
  */
 export const useNoConnection = (engine: Engine): boolean => {
-  const isOnline = useSyncExternalStore(watchBrowser, () => navigator.onLine)
-  const isLookedAt = useSyncExternalStore(watchLooks, () => document.visibilityState === 'visible')
+  const isOnline = useSyncExternalStore(watch, () => navigator.onLine)
+  const isLookedAt = useSyncExternalStore(watch, () => document.visibilityState === 'visible')
   const [isUnreachable, setUnreachable] = useState(false)
   useEffect(() => engine.onEvent(event => {
-    if (event.type === 'sync_status' && event.state !== 'syncing') setUnreachable(event.state !== 'live')
+    if (event.type === 'sync_status' && event.state !== 'syncing') setUnreachable(event.state === 'offline')
   }), [engine])
 
   // In the background time stands still, and what's known gets old.

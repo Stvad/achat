@@ -31,5 +31,5 @@ export const useUpdateReady = (): boolean => {
 
 /** Has the service worker keep this version for the time without a connection. */
 export const noteStarted = () => {
-  if (import.meta.env.PROD) void navigator.serviceWorker?.ready.then(({active}) => active?.postMessage('app-started'))
+  if (import.meta.env.PROD) void navigator.serviceWorker?.ready.then(({active}) => active?.postMessage({started: currentEntry()}))
 }

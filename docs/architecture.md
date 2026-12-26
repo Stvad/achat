@@ -183,8 +183,8 @@ A share opens achat anew. What was half written is still there afterwards ([deci
 
 achat opens, and shows what's on the device: messages, photos that were seen, and search. What's written goes out later, if achat is open by then. Files can't be sent, but stay in their dialog.
 
-- **Opening.** The service worker keeps the last version that has started here (`keepVersion` in `public/sw.js`). When the app says that it has started, the worker follows the names of files from the page through the scripts. Only with all of what starting needs does the version replace the one before. So a deploy that arrives half leaves the old version. What's needed only sometimes, such as the emoji, comes after that, and then what only older versions used is deleted.
-- **Saying so.** A line over the app says when there has been no connection for five seconds (`src/app/connection.ts`). It goes by the browser and by the engine, because each alone is wrong too often: the browser is online in a train's Wi-Fi without internet, and the engine can take half a minute to notice. When the server answers but refuses, there's another line instead (see "When syncing fails again and again").
+- **Opening.** The service worker keeps the version that started here last, once it has all of its parts (`keepVersion` in `public/sw.js`). From the moment a newer version has started, no older one opens any more, because its engine may have changed what's stored.
+- **Saying so.** A line over the app says when there has been no connection for five seconds, by the word of the browser and the engine (`src/app/connection.ts`). When the server answers but refuses, there's another line instead (see "When syncing fails again and again").
 
 ## Searching messages
 

@@ -33,7 +33,7 @@ const page = async request => {
   const cache = await caches.open(CACHE)
   const cached = await keptPage(cache)
   const fresh = fetch(request).then(response => {
-    if (response.ok) void cache.put(NEXT, response.clone())
+    if (response.ok && new URL(request.url).pathname === '/') void cache.put(NEXT, response.clone())
     return response
   })
   if (!cached) return fresh
@@ -82,19 +82,26 @@ const TO_START = /\bassets\/([\w.-]+\.(?:js|css|wasm))/g
 /** Also what's loaded only when somebody needs it, such as the emoji. */
 const ALL = /(?:\bassets|\.)\/([\w.-]+\.(?:js|css|wasm))/g
 
-/** The app has started, so its version is the one to open without a connection from now on. That comes
- *  first, and without a request where possible: an older version mustn't open what a newer engine wrote. */
-const keepVersion = async () => {
+/** The app has started from the script at `entry`, so its version is the one to open without a connection from
+ *  now on. What it takes to start is usually here by then, and the rest comes after that. */
+const keepVersion = async entry => {
   const cache = await caches.open(CACHE)
-  const next = await cache.match(NEXT) ?? await fetch('/', {cache: 'no-cache'})
-  if (!next.ok) return
-  const text = await next.clone().text()
+  const isOwn = async page => !!page?.ok && (await page.clone().text()).includes(`"${entry}"`)
+  const own = async page => (await isOwn(page) ? page : null)
+  const kept = await own(await cache.match('/'))
+  const page = kept ?? await own(await cache.match(NEXT)) ?? await own(await fetch('/', {cache: 'no-cache'}))
+  if (!page) return // a deploy came in between
+  // First, because an older version mustn't open what a newer engine has written.
+  if (!kept) await cache.delete('/')
+  const text = await page.clone().text()
   await keepParts(cache, text, TO_START)
-  await cache.put('/', next)
+  await cache.put('/', page)
   const needed = await keepParts(cache, text, ALL)
   const isOld = ({url}) => new URL(url).pathname.startsWith('/assets/') && !needed.has(new URL(url).pathname)
   await Promise.all((await cache.keys()).filter(isOld).map(request => cache.delete(request)))
 }
+/** One after the other, or one could delete what the next has just got. */
+let keeping = Promise.resolve()
 
 // What another app shares with achat (`share_target` in the manifest). It stays on the device: it
 // waits here until the person picks a conversation for it (src/features/shareTarget/shared.ts).
@@ -292,7 +299,8 @@ self.addEventListener('push', event => event.waitUntil(handlePush(event.data, Da
 
 self.addEventListener('message', event => {
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
-  if (event.data === 'app-started') event.waitUntil(keepVersion().catch(error => console.warn('This version isn’t kept for the time without a connection', error)))
+  if (typeof event.data?.started === 'string') event.waitUntil(keeping = keeping.then(() => keepVersion(event.data.started))
+    .catch(error => console.warn('This version isn’t kept for the time without a connection', error)))
 })
 
 const openApp = async ({roomId, eventId, threadId, arrived} = {}) => {
