@@ -107,6 +107,10 @@ export interface PushOptions {
   fetcher?: typeof fetch
 }
 
+/** What `sendPush` says about a subscription that has ended, and about trouble that may pass. */
+export const isGone = (status: number) => status === 404 || status === 410
+export const isWorthRetrying = (status: number) => status === 0 || status === 429 || status >= 500
+
 /** Resolves to the push service's status: 2xx is accepted, 404 and 410 mean the subscription is
  *  gone for good, and 0 means there was no answer. `target` must have come from `parseTarget`. */
 export const sendPush = async (

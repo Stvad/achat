@@ -15,7 +15,7 @@ pnpm deploy   # runs the check, then publishes to Cloudflare
 The browser tests start a private Matrix server on localhost, which needs [uv](https://docs.astral.sh/uv/).
 
 - [Vision](docs/vision.md): what this is for
-- [Roadmap](docs/roadmap.md): what's done and what's next
+- [Roadmap](docs/roadmap.md): the direction. [Issues](https://github.com/Stvad/achat/issues): what's left to do
 - [Architecture](docs/architecture.md): the layers and why they're separate
 - [Decisions](docs/decisions/): choices made, with the alternatives
 - [The engine](engine/README.md): Sable's Rust core with our patches, how to change it, and its license
