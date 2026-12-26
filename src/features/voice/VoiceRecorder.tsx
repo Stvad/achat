@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent} from 'react'
-import {useAnswering, useChat, useDraft, useStayOpen} from '@/app/context'
+import {useAnswering, useChat, useStayOpen} from '@/app/context'
 import type {ChatApi} from '@/chat/api'
 import {formatDuration} from '../format'
 import {PlayButton} from './PlayButton'
@@ -64,14 +64,6 @@ export const VoiceRecorder = ({roomId}: {roomId: string}) => {
   const [held, setHeld] = useState<{by: number} | null>(null)
   /** When a finger last did something here, to tell the click it causes from a keyboard's. */
   const touchedAt = useRef(-Infinity)
-  /** When the text went out. The microphone then appears where "Send" was, under a finger that may tap twice. */
-  const sentAt = useRef(-Infinity)
-  const {text} = useDraft(roomId)
-  const hadText = useRef(false)
-  useEffect(() => {
-    if (hadText.current && !text) sentAt.current = performance.now()
-    hadText.current = !!text
-  }, [text])
   /** Then the focus goes along, because the button that had it disappears. */
   const byKeyboard = useRef(false)
 
@@ -91,7 +83,6 @@ export const VoiceRecorder = ({roomId}: {roomId: string}) => {
     onPointerDown: (event: PointerEvent) => {
       if (event.button !== 0 || phase !== 'none' || press.current) return
       touchedAt.current = event.timeStamp
-      if (event.timeStamp - sentAt.current < TAP_MS) return
       byKeyboard.current = false
       press.current = {finger: event.pointerId, at: event.timeStamp, x: event.clientX}
       event.currentTarget.setPointerCapture(event.pointerId)
