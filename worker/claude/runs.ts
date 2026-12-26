@@ -18,6 +18,11 @@ export interface Run {
   announced_at: number | null
   overdue_at: number | null
   reported: string | null
+  /** Why it waits for a ✅ whatever it changes. Finishes the sentence "because …". */
+  look_because: string | null
+  merged_sha: string | null
+  live_at: number | null
+  deploy_failed_at: number | null
 }
 // The first 12 digits of a UUID are random.
 const newId = () => crypto.randomUUID().replace('-', '').slice(0, 12)
@@ -32,20 +37,20 @@ export const connectRuns = (db: Database) => {
     byPull: (number: number) => db.prepare('SELECT * FROM claude_runs WHERE pull_number = ?').bind(number).first<Run>(),
     inThread: async (thread: string) =>
       (await db.prepare('SELECT * FROM claude_runs WHERE thread_id = ? ORDER BY created_at').bind(thread).all<Run>()).results,
-    /** Those that may still need something: an answer, a pull request, or a result. A closed one can be
+    /** Those that may still need something: an answer, a pull request, a result, or to go live. A closed one can be
      *  reopened or replaced. */
     open: async (now: number) => (await db.prepare(
-      "SELECT * FROM claude_runs WHERE answered_at IS NULL OR (state = 'working' AND pull_number IS NOT NULL) OR (state != 'merged' AND created_at > ?)",
+      "SELECT * FROM claude_runs WHERE answered_at IS NULL OR (state = 'working' AND pull_number IS NOT NULL) OR (live_at IS NULL AND created_at > ?)",
     ).bind(now - 7 * DAY).all<Run>()).results,
 
     /** Null if that message already has a run, or its author has no requests left today. One statement,
      *  so two pushes for one message can't both get a run, nor two messages the last place. */
-    claim: (run: Pick<Run, 'event_id' | 'thread_id' | 'asker' | 'request'>, dailyLimit: number, now: number) => db.prepare(`
-      INSERT INTO claude_runs (id, event_id, thread_id, asker, request, state, created_at)
-      SELECT ?1, ?2, ?3, ?4, ?5, 'starting', ?6
+    claim: (run: Pick<Run, 'event_id' | 'thread_id' | 'asker' | 'request' | 'look_because'>, dailyLimit: number, now: number) => db.prepare(`
+      INSERT INTO claude_runs (id, event_id, thread_id, asker, request, state, created_at, look_because)
+      SELECT ?1, ?2, ?3, ?4, ?5, 'starting', ?6, ?9
       WHERE (SELECT COUNT(*) FROM claude_runs WHERE asker = ?4 AND created_at > ?7 AND state != 'failed') < ?8
       ON CONFLICT (event_id) DO NOTHING RETURNING *
-    `).bind(newId(), run.event_id, run.thread_id, run.asker, run.request, now, now - DAY, dailyLimit).first<Run>(),
+    `).bind(newId(), run.event_id, run.thread_id, run.asker, run.request, now, now - DAY, dailyLimit, run.look_because).first<Run>(),
 
     update: async (run: Run, change: Partial<Omit<Run, 'id'>>): Promise<Run> => {
       const names = Object.keys(change) as (keyof typeof change)[]

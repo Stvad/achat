@@ -1,5 +1,6 @@
 node_modules/
 dist/
+out/
 .wrangler/
 .local
 .DS_Store
@@ -8,4 +9,3 @@ dist/
 .vapid-private-key
 src/engine/generated*/
 .claude-secrets.json
-.deploy-*.env

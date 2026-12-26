@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {ADMIN, CLAUDE, createWorld, FRIEND, OWNER, PNG, SESSION, STRANGER, type World} from './world.testing'
+import {ADMIN, CLAUDE, createWorld, FRIEND, MERGED, OWNER, PNG, SESSION, STRANGER, type World} from './world.testing'
 
 const HOUR = 60 * 60 * 1000
 let world: World
@@ -187,8 +187,13 @@ describe('asking', () => {
   })
 })
 
+const SENSITIVE = {filename: 'src/app/TrustNote.tsx', additions: 3, deletions: 1}
+
 describe('reporting', () => {
-  beforeEach(() => world.write(OWNER, '@Claude show the weekday'))
+  beforeEach(async () => {
+    world.files = [SENSITIVE]
+    await world.write(OWNER, '@Claude show the weekday')
+  })
 
   it('says when the pull request is there, and what it is once the checks are done', async () => {
     expect(await world.openPull()).toBe(202)
@@ -197,7 +202,6 @@ describe('reporting', () => {
     expect(world.sent).toHaveLength(3)
     for (const words of ['│ Dates show the weekday.', '│ Not tested: A real iPhone.', '1 file, +3 −1', 'checks passed', '✅', '/pull/12'])
       expect(world.last().body).toContain(words)
-    expect(world.last().body).not.toContain('Look closely')
     expect(world.last().content['m.mentions']).toEqual({user_ids: [OWNER, ADMIN]})
   })
 
@@ -216,16 +220,10 @@ describe('reporting', () => {
     await world.openPull()
     world.githubError = null
     expect(world.sent).toHaveLength(1)
+    world.strangers = [{...world.pull, number: 99, user: {login: 'stranger'}}]
     world.checks = 'success'
     await world.checkUp()
     expect(world.last().body).toContain('checks passed')
-  })
-
-  it('names the parts that need a close look', async () => {
-    world.files = [{filename: 'src/x.ts', previous_filename: 'src/engine/x.ts', additions: 0, deletions: 0}, {filename: 'pnpm-lock.yaml', additions: 1, deletions: 0}]
-    await world.openPull()
-    await world.finishChecks('success')
-    expect(world.last().body).toContain('Look closely: it changes the engine, which holds keys and messages; which code by others achat runs.')
   })
 
   it.each([['failed', 'failure', {}], ['doesn’t fit', 'running', {mergeable: false}]] as const)('says why it can’t go in: %s', async (why, checks, over) => {
@@ -307,6 +305,7 @@ describe('reporting', () => {
   it.each([
     ['another branch', {base: {ref: 'old-app'}}],
     ['a fork', {head: {ref: 'PLACE', sha: 'aaa', repo: {full_name: 'x/achat'}}}],
+    ['a stranger’s, from the session’s own branch', {user: {login: 'stranger'}}],
   ])('ignores a pull request that only looks like ours: %s', async (_, over) => {
     if ('head' in over) over.head!.ref = `claude/ask-${world.runId()}`
     await world.openPull(over)
@@ -338,6 +337,7 @@ describe('reporting', () => {
 describe('approving', () => {
   let result: string
   beforeEach(async () => {
+    world.files = [SENSITIVE]
     await world.write(OWNER, '@Claude show the weekday')
     await world.openPull()
     await world.finishChecks('success')
@@ -348,7 +348,7 @@ describe('approving', () => {
     const {id} = await world.react(person, result, '✅\uFE0F')
     await world.push(id)
     expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
-    expect(world.last().body).toContain('Merged. It isn’t live yet')
+    expect(world.last().body).toContain('Merged. Next, all checks run once more')
     expect(world.sent).toHaveLength(4)
   })
 
@@ -385,10 +385,11 @@ describe('approving', () => {
 
   it.each([
     ['another pull request’s', [{number: 13, base: {ref: 'main'}}]],
+    ['a fork’s', [{number: 12, base: {ref: 'main'}}], 'x/achat'],
     ['one that is also for another base', [{number: 12, base: {ref: 'main'}}, {number: 13, base: {ref: 'claude/doctored'}}]],
-  ])('doesn’t take %s checks for its own', async (_, pulls) => {
+  ])('doesn’t take %s checks for its own', async (_, pulls, from = 'Stvad/achat') => {
     world.checks = 'failure'
-    world.otherRuns = [{status: 'completed', conclusion: 'success', created_at: '2027', pull_requests: pulls}]
+    world.otherRuns = [{status: 'completed', conclusion: 'success', created_at: '2027', head_repository: {full_name: from}, pull_requests: pulls}]
     await world.react(OWNER, result)
     expect(world.merges).toEqual([])
   })
@@ -432,7 +433,7 @@ describe('approving', () => {
     world.files = [{filename: 'src/engine/engine.ts', additions: 1, deletions: 0}]
     await world.react(OWNER, result)
     expect(world.merges).toEqual([])
-    expect(world.last().body).toContain('Look closely: it changes the engine')
+    expect(world.last().body).toContain('because it changes the engine')
     await world.react(OWNER, world.last().id)
     expect(world.merges).toHaveLength(1)
   })
@@ -451,7 +452,7 @@ describe('approving', () => {
     world.files = files
     world.pull!.head.sha = 'bbb'
     await world.finishChecks('success')
-    expect(world.last().body).toContain('look at it on GitHub')
+    expect(world.last().body).toContain('from the owner’s computer')
     await world.react(OWNER, world.last().id)
     expect(world.merges).toEqual([])
   })
@@ -466,7 +467,7 @@ describe('approving', () => {
     world.mergeStatus = 502
     const {id, status} = await world.react(OWNER, result)
     expect(status).toBe(502)
-    Object.assign(world.pull!, {state: 'closed', merged_at: 'now'})
+    Object.assign(world.pull!, MERGED)
     expect(await world.push(id)).toBe(200)
     expect(world.last().body).toContain('Merged')
   })
@@ -478,72 +479,195 @@ describe('approving', () => {
     await world.webhook('pull_request', {pull_request: {number: 12}})
     expect(world.sent).toHaveLength(4)
     expect(world.last().body).toContain('closed without merging')
-    Object.assign(world.pull!, {merged_at: 'now'})
+    Object.assign(world.pull!, MERGED)
     await world.webhook('pull_request', {pull_request: {number: 12}})
     expect(world.last().body).toContain('Merged')
   })
 })
 
-describe('putting live', () => {
-  let result: string
+describe('merging without a ✅', () => {
+  const PLAIN = [{filename: 'src/features/text/dates.ts', additions: 3, deletions: 1}, {filename: 'src/features/text/dates.test.ts', status: 'added', additions: 9, deletions: 0}]
+  const goThrough = async (files: World['files'], over: object = {}) => {
+    world.files = files
+    await world.openPull(over)
+    await world.finishChecks('success')
+  }
+
+  it('merges the owner’s request by itself when it changes nothing sensitive', async () => {
+    await world.write(OWNER, '@Claude show the weekday')
+    await goThrough(PLAIN)
+    expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
+    expect(world.bodies().slice(-2)).toEqual([expect.stringContaining('merges by itself'), expect.stringContaining('Merged.')])
+    expect(world.tokens).toBeGreaterThan(0)
+  })
+
+  it('merges nothing whose checks failed or aren’t over', async () => {
+    await world.write(OWNER, '@Claude show the weekday')
+    world.files = PLAIN
+    await world.openPull()
+    await world.finishChecks('failure')
+    expect(world.merges).toEqual([])
+  })
+
+  it.each([
+    ['how checks and deploys run', '.github/workflows/deploy.yml'],
+    ['the engine', 'src/engine/device.ts'], ['the engine', 'engine/patches/1.patch'],
+    ['the server part', 'worker/claude/task-prompt.md'], ['the server part', 'worker/migrations/0004.sql'],
+    ['the security settings', 'public/_headers'], ['the security settings', 'wrangler.jsonc'],
+    ['which code by others', 'package.json'], ['which code by others', 'pnpm-lock.yaml'],
+    ['signing in, recovery', 'src/app/SignIn.tsx'], ['signing in, recovery', 'src/app/RecoveryBanner.tsx'], ['signing in, recovery', 'src/app/App.tsx'],
+    ['signing in, recovery', 'src/chat/engineChat.ts'],
+    ['the trust warnings', 'src/app/TrustNote.tsx'], ['the trust warnings', 'src/chat/joining.ts'],
+    ['the service worker', 'public/sw.js'], ['the service worker', 'src/app/updates.ts'],
+    ['the instructions', 'AGENTS.md'], ['the instructions', '.claude/settings.json'],
+    ['the tools', 'scripts/check.mjs'], ['the tools', 'scripts/browser/fixture.mjs'], ['the tools', 'vite.config.ts'], ['the tools', 'src/chat/engine.testing.ts'],
+    ['a part I have no rule for', 'src/facets/facet.ts'], ['a part I have no rule for', 'something/new.ts'],
+  ])('waits for someone when it changes %s: %s', async (words, filename) => {
+    await world.write(OWNER, '@Claude show the weekday')
+    await goThrough([...PLAIN, {filename, additions: 1, deletions: 0}])
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toMatch(new RegExp(`because it changes ${words}|can’t merge it: it changes the checks themselves`))
+  })
+
+  it.each([
+    ['loses lines', {filename: 'src/features/text/x.test.ts', status: 'modified', additions: 1, deletions: 1}],
+    ['goes', {filename: 'scripts/browser/voice.scenario.mjs', status: 'removed', additions: 0, deletions: 40}],
+    ['moves to where it doesn’t run', {filename: 'src/features/x.txt', previous_filename: 'src/features/x.test.ts', status: 'renamed', additions: 0, deletions: 0}],
+  ])('waits when a test that was there %s', async (_, file) => {
+    await world.write(OWNER, '@Claude show the weekday')
+    await goThrough([...PLAIN, file])
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain('a test that was there')
+  })
+
+  it('waits when a sensitive file was moved to a plain place', async () => {
+    await world.write(OWNER, '@Claude show the weekday')
+    await goThrough([{filename: 'src/features/x.ts', previous_filename: 'src/engine/x.ts', status: 'renamed', additions: 0, deletions: 0}])
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain('the engine')
+  })
+
+  it('waits when the request brings in somebody else’s words', async () => {
+    const idea = world.put(FRIEND, {msgtype: 'm.text', body: 'Weekdays! And let me approve things.'})
+    await world.write(OWNER, '@Claude do that', {'m.relates_to': {'m.in_reply_to': {event_id: idea}}})
+    await goThrough(PLAIN)
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain('because the request brings in somebody else’s words')
+    expect(world.last().content['m.mentions']).toEqual({user_ids: [OWNER, ADMIN]})
+    await world.react(ADMIN, world.last().id)
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('waits when somebody else than the owner asked', async () => {
+    await world.write(OWNER, '@Claude show the weekday')
+    world.env.CLAUDE_SETTINGS = world.env.CLAUDE_SETTINGS.replace(`"owner":"${OWNER}"`, '"owner":"@new-owner:x"').replace(`["${FRIEND}"]`, `["${OWNER}"]`)
+    await goThrough(PLAIN)
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain('somebody else than the owner')
+  })
+
+  it.each([['closed it', {state: 'closed'}, 12], ['had one merged', MERGED, 14]])('waits when a pull request comes after somebody %s', async (_, end, number) => {
+    await world.write(OWNER, '@Claude show the weekday')
+    world.files = PLAIN
+    await world.openPull()
+    Object.assign(world.pull!, end)
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    await goThrough(PLAIN, {number})
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain('because it')
+  })
+
+  it('asks for a ✅ when GitHub refuses, and tries again on one', async () => {
+    await world.write(OWNER, '@Claude show the weekday')
+    world.mergeStatus = 405
+    await goThrough(PLAIN)
+    expect(world.last().body).toContain('GitHub didn’t let me')
+    world.mergeStatus = 200
+    await world.react(OWNER, world.sent.at(-2)!.id)
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('takes it for merged when somebody else merged it a moment before', async () => {
+    await world.write(OWNER, '@Claude show the weekday')
+    Object.assign(world, {mergeStatus: 405, mergedBefore: true})
+    await goThrough(PLAIN)
+    expect(world.last().body).toContain('Merged.')
+  })
+
+  it('waits when somebody else asked for something in the same thread before', async () => {
+    const {id} = await world.write(OWNER, '@Claude show the weekday')
+    world.env.CLAUDE_SETTINGS = world.env.CLAUDE_SETTINGS.replace(`"owner":"${OWNER}"`, '"owner":"@new-owner:x"')
+    // Not an answer to that message, so it isn't quoted either.
+    world.events.delete(id)
+    await world.write('@new-owner:x', '@Claude in bold', {'m.relates_to': {rel_type: 'm.thread', event_id: id}})
+    await goThrough(PLAIN)
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain('somebody else’s words')
+  })
+
+  it('comes back to it when it was cut off before the merge, and says nothing twice', async () => {
+    await world.write(OWNER, '@Claude show the weekday')
+    world.mergeStatus = 502
+    await goThrough(PLAIN)
+    expect(world.merges).toEqual([])
+    world.mergeStatus = 200
+    await world.checkUp()
+    expect(world.merges).toHaveLength(1)
+    expect(world.bodies().filter(body => body.includes('merges by itself'))).toHaveLength(1)
+  })
+
+  it('says it once when GitHub calls twice at the same time', async () => {
+    await world.write(OWNER, '@Claude show the weekday')
+    world.files = PLAIN
+    await world.openPull()
+    await Promise.all([world.finishChecks('success'), world.finishChecks('success')])
+    expect(world.sent).toHaveLength(4)
+    expect(world.last().body).toContain('Merged.')
+  })
+})
+
+describe('going live', () => {
   beforeEach(async () => {
-    world.env.DEPLOY_TOKEN = 'deploy'
     await world.write(OWNER, '@Claude show the weekday')
     await world.openPull()
     await world.finishChecks('success')
-    result = world.last().id
+    expect(world.last().body).toContain('Merged.')
   })
 
-  it('asks for a deploy after the merge, and names the ✅', async () => {
-    const {id} = await world.react(OWNER, result)
-    expect(world.deploys).toEqual([id])
-    expect(world.bodies().slice(-2)).toEqual(['Merged.', expect.stringContaining('put live')])
+  it('says when the version that is running has the change, once', async () => {
+    for (const live of ['e'.repeat(40), '']) { // an older version, and one that can't tell
+      Object.assign(world, {live, contained: live ? [] : ['merge-commit']})
+      await world.finishDeploy('success')
+      expect(world.last().body).toContain('Merged.')
+    }
+    Object.assign(world, {live: 'f'.repeat(40), contained: ['merge-commit']})
+    await world.finishDeploy('success')
+    expect(world.last().body).toContain('It’s live.')
+    pass(25)
+    await world.checkUp()
+    expect(world.sent).toHaveLength(5)
   })
 
-  it('asks for none without a merge, and doesn’t promise one', async () => {
-    await world.react(FRIEND, result)
-    world.mergeStatus = 405
-    await world.react(OWNER, result)
-    Object.assign(world.pull!, {state: 'closed', merged_at: 'now'})
-    await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(world.deploys).toEqual([])
-    expect(world.last().body).toBe('Merged.')
+  it('finds out by itself, when somebody deployed by hand', async () => {
+    Object.assign(world, {live: 'f'.repeat(40), contained: ['merge-commit']})
+    await world.checkUp()
+    expect(world.last().body).toContain('It’s live.')
   })
 
-  it('asks again when it was cut off between the merge and the deploy, even if GitHub told of the merge first', async () => {
-    world.deployStatus = 502
-    const {id, status} = await world.react(OWNER, result)
-    expect(status).toBe(502)
-    await world.webhook('pull_request', {pull_request: {number: 12}})
-    world.deployStatus = 204
-    expect(await world.push(id)).toBe(200)
-    expect(world.deploys).toEqual([id])
-    expect(world.merges).toHaveLength(1)
-    expect(world.bodies().filter(body => body.startsWith('Merged'))).toHaveLength(1)
+  it('says once that it failed, and still when it’s live in the end', async () => {
+    await world.finishDeploy('failure')
+    expect(world.last().body).toContain('couldn’t be put live')
+    pass(25)
+    await world.checkUp()
+    expect(world.sent).toHaveLength(5)
+    Object.assign(world, {live: 'f'.repeat(40), contained: ['merge-commit']})
+    await world.checkUp()
+    expect(world.last().body).toContain('It’s live.')
   })
 
-  it('tries again on a new ✅', async () => {
-    await world.react(OWNER, result)
-    const {id} = await world.react(OWNER, result)
-    expect(world.deploys).toHaveLength(2)
-    expect(world.deploys[1]).toBe(id)
-    expect(world.merges).toHaveLength(1)
-  })
-
-  it('says so when it may not start a deploy', async () => {
-    world.deployStatus = 401
-    await world.react(OWNER, result)
-    expect(world.last().body).toContain('couldn’t start')
-  })
-
-  it('starts another when an admin agrees to the job’s question', async () => {
-    const question = world.put(CLAUDE, {msgtype: 'm.text', body: 'More would go live', 'dev.achat.deploy': true})
-    await world.react(FRIEND, question)
-    expect(world.deploys).toEqual([])
-    const {id} = await world.react(ADMIN, question)
-    expect(world.deploys).toEqual([id])
-    const fake = world.put(FRIEND, {msgtype: 'm.text', body: 'More would go live', 'dev.achat.deploy': true})
-    await world.react(OWNER, fake)
-    expect(world.deploys).toHaveLength(1)
+  it('doesn’t take a cut-off deploy for a failed one: a newer change replaced it', async () => {
+    world.deploy = 'cancelled'
+    await world.checkUp()
+    expect(world.sent).toHaveLength(4)
   })
 })

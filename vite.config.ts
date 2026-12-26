@@ -16,7 +16,7 @@ const version = (options = '') => {
   }
 }
 
-/** A deploy puts these files beside the app (scripts/deploy.mjs). They're too large for every build. */
+/** A deploy puts these files beside the app (scripts/upload.mjs). They're too large for every build. */
 const speechModel: Plugin = {
   name: 'speech-model',
   configureServer: server => {
@@ -37,7 +37,7 @@ const licenses: Plugin = {
   },
 }
 
-/** Tells the deploy job what's live (deploy/deploy.mjs). */
+/** Tells the Worker, and whoever deploys, what's live (scripts/upload.mjs). */
 const versionFile: Plugin = {
   name: 'version',
   generateBundle() {
@@ -55,5 +55,5 @@ export default defineConfig({
   // Its workers find their files beside them, which bundling for development breaks.
   optimizeDeps: {exclude: ['parakeet.wgsl']},
   build: {target: 'es2023'},
-  test: {environment: 'happy-dom', include: ['{src,worker,scripts,deploy}/**/*.test.{ts,tsx,mjs}']},
+  test: {environment: 'happy-dom', include: ['{src,worker,scripts}/**/*.test.{ts,tsx,mjs}']},
 })

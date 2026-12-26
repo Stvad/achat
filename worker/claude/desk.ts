@@ -1,6 +1,5 @@
 // What every part of this needs at hand, and how Claude talks in the room.
 import type {Builder} from './builder'
-import type {Deployer} from './deployer'
 import type {GitHub} from './github'
 import {fields, type Fields, type Matrix, type MatrixEvent} from './matrix'
 import type {Run, Runs} from './runs'
@@ -11,8 +10,8 @@ export interface Desk {
   matrix: Matrix
   github: GitHub
   builder: Builder
-  /** Null while deploying is done by hand. */
-  deployer: Deployer | null
+  /** The commit that this Worker, and the app beside it, were built from. Null if it can't tell. */
+  liveVersion(): Promise<string | null>
   runs: Runs
   now: number
 }

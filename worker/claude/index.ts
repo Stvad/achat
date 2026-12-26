@@ -1,27 +1,27 @@
 // @Claude in the friends' group chat: docs/asking-claude.md. This file is the way in: a push from
 // the homeserver, a webhook from GitHub, and an hourly check.
 import type {Database} from '../database'
+import {appToken, parseApp} from './app'
 import {answer, ask} from './asking'
 import {cloudSessions} from './builder'
-import {deployJob} from './deployer'
 import type {Desk} from './desk'
-import {connectGitHub, isSigned, pullsIn} from './github'
+import {connectGitHub, isDeploy, isSigned, pullsIn} from './github'
 import {connectMatrix, fields, type MatrixEvent} from './matrix'
 import {parseApproval, parseRequest} from './request'
-import {approve, catchUp, lookAt} from './results'
+import {approve, catchUp, lookAt, seeIfLive} from './results'
 import {connectRuns} from './runs'
 import {APP_ID, parseSettings} from './settings'
 
 export interface ClaudeEnv {
   DB: Database
+  ASSETS: {fetch: typeof fetch}
   CLAUDE_SETTINGS?: string
   CLAUDE_MATRIX_TOKEN?: string
   CLAUDE_TASK_URL?: string
   CLAUDE_TASK_TOKEN?: string
-  GITHUB_TOKEN?: string
+  /** JSON: `App` in app.ts. */
+  GITHUB_APP?: string
   GITHUB_WEBHOOK_SECRET?: string
-  /** Without it, deploying stays a thing to do by hand. */
-  DEPLOY_TOKEN?: string
   /** Another address for GitHub, for tests. */
   GITHUB_API?: string
 }
@@ -33,15 +33,19 @@ const MAX_WEBHOOK = 1_000_000
 
 /** Null until all secrets are set: without them the feature is off. */
 const openDesk = (env: ClaudeEnv): Desk | null => {
-  const {CLAUDE_SETTINGS: json, CLAUDE_MATRIX_TOKEN: matrixToken, CLAUDE_TASK_URL: taskUrl, CLAUDE_TASK_TOKEN: taskToken, GITHUB_TOKEN: githubToken} = env
-  if (!json || !matrixToken || !taskUrl || !taskToken || !githubToken) return null
+  const {CLAUDE_SETTINGS: json, CLAUDE_MATRIX_TOKEN: matrixToken, CLAUDE_TASK_URL: taskUrl, CLAUDE_TASK_TOKEN: taskToken, GITHUB_APP: app} = env
+  if (!json || !matrixToken || !taskUrl || !taskToken || !app) return null
   const settings = parseSettings(json)
+  const githubApi = env.GITHUB_API ?? 'https://api.github.com'
   return {
     settings,
     matrix: connectMatrix(settings.homeserver, settings.room, matrixToken),
-    github: connectGitHub(githubToken, env.GITHUB_API),
+    github: connectGitHub(appToken(parseApp(app), githubApi), githubApi),
     builder: cloudSessions(taskUrl, taskToken),
-    deployer: env.DEPLOY_TOKEN ? deployJob(env.DEPLOY_TOKEN, env.GITHUB_API) : null,
+    liveVersion: async () => {
+      const version = (await (await env.ASSETS.fetch(new Request('https://achat/version.txt'))).text()).trim()
+      return /^[0-9a-f]{40}$/.test(version) ? version : null
+    },
     runs: connectRuns(env.DB),
     now: Date.now(),
   }
@@ -69,8 +73,9 @@ export const pushed = async (env: ClaudeEnv, body: Record<string, unknown>): Pro
   let event: MatrixEvent | null = null
   try {
     event = await desk.matrix.event(eventId)
-    // Too old for a push that's only late, so somebody dug it up.
-    if (!event || event.sender === desk.settings.claude || desk.now - event.sentAt > 25 * HOUR) return 200
+    // Too old for a push that's only late, so somebody dug it up. The homeserver also remembers for a
+    // day what we said, so within that time nothing is said twice.
+    if (!event || event.sender === desk.settings.claude || desk.now - event.sentAt > 24 * HOUR) return 200
     await handle(desk, event)
     return 200
   } catch (error) {
@@ -94,8 +99,10 @@ export const webhook = async (env: ClaudeEnv, request: Request, later: (work: Pr
   if (body.length > MAX_WEBHOOK) return 413
   if (!await isSigned(body, request.headers.get('x-hub-signature-256'), env.GITHUB_WEBHOOK_SECRET!)) return 401
   const payload: unknown = JSON.parse(new TextDecoder().decode(body))
-  for (const number of pullsIn(request.headers.get('x-github-event'), payload))
-    later(lookAt(desk, number).catch(error => console.error('Claude couldn’t look at a pull request', error)))
+  const event = request.headers.get('x-github-event')
+  const attempt = (work: Promise<unknown>) => later(work.catch(error => console.error('Claude couldn’t follow a webhook', error)))
+  for (const number of pullsIn(event, payload)) attempt(lookAt(desk, number))
+  if (isDeploy(event, payload)) for (const run of await desk.runs.open(desk.now)) attempt(seeIfLive(desk, run))
   return 202
 }
 
@@ -106,8 +113,9 @@ export const checkUp = async (env: ClaudeEnv): Promise<void> => {
   if (!open.length) return
   // One that can't be answered must not keep the others waiting, nor its own result.
   const attempt = <T>(work: Promise<T>) => work.catch(error => void console.error('Claude couldn’t check on a request', error))
-  const recent = await attempt(desk.github.recentPulls()) ?? null
   await Promise.all(open.map(async run => {
-    await attempt(catchUp(desk, await attempt(answer(desk, run)) ?? run, recent))
+    const current = await attempt(answer(desk, run)) ?? run
+    await attempt(catchUp(desk, current))
+    await attempt(seeIfLive(desk, current))
   }))
 }

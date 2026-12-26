@@ -55,7 +55,9 @@ export const ask = async (desk: Desk, event: MatrixEvent, request: Request): Pro
   if (known) return void await answer(desk, known)
   // Before claiming, because a failure after that can't be tried again: a session may have started.
   const referred = (await Promise.all(request.refersTo.map(id => matrix.event(id)))).filter(other => other !== null)
-  const claimed = await runs.claim({event_id: event.id, thread_id: request.thread, asker: event.sender, request: request.text}, settings.dailyLimit, now)
+  const earlier = await runs.inThread(request.thread)
+  const quotesOthers = referred.some(({sender}) => sender !== event.sender && sender !== settings.claude) || earlier.some(({asker}) => asker !== event.sender)
+  const claimed = await runs.claim({event_id: event.id, thread_id: request.thread, asker: event.sender, request: request.text, look_because: quotesOthers ? 'the request brings in somebody else’s words' : null}, settings.dailyLimit, now)
   if (!claimed) {
     if (await runs.byEvent(event.id)) return // the same message, a moment ago
     return refuse(`That’s all for today: I take ${settings.dailyLimit} requests a day from each person. Please ask again tomorrow.`)

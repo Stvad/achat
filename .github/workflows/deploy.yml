@@ -1,0 +1,82 @@
+# Puts whatever lands on the main branch live (docs/decisions/0008-deploying.md). It's off until the
+# repository's variable DEPLOY is "on".
+#
+# The key that deploys is a secret of the environment "production", which GitHub gives only to runs of
+# the main branch, and here only to `upload`, which runs nothing that comes with a change.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # to try again: "Re-run" does nothing, because it could bring back an older version
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: vars.DEPLOY == 'on' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    # A newer change contains this one, so there's no need to finish.
+    concurrency:
+      group: deploy-build
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium webkit
+      # Everything a release needs is in there. A step added here would be missing when deploying by hand.
+      - run: pnpm release
+        env:
+          GH_TOKEN: ${{ github.token }} # reads this public repository, nothing else
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release
+          path: |
+            dist/
+            out/index.js
+            out/downloads.json
+          if-no-files-found: error
+          retention-days: 1
+
+  upload:
+    needs: build
+    if: github.run_attempt == 1
+    environment: production
+    # Never two at once, and never cut off half way.
+    concurrency:
+      group: deploy-upload
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: newest
+        run: '[ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA" ] && echo yes=true >> "$GITHUB_OUTPUT" || echo "There is something newer, which has its own run."'
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+      # For Wrangler. None of the packages gets to run anything.
+      - run: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release
+      # The first line, because GitHub obeys commands in a log wherever they are in a line, and Wrangler
+      # prints the names of files.
+      - if: steps.newest.outputs.yes == 'true'
+        run: |
+          echo "::stop-commands::$(openssl rand -hex 32)"
+          node scripts/upload.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

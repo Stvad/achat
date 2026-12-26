@@ -1,14 +1,16 @@
 // A homeserver, GitHub and Anthropic made of variables, and the real Worker and database between them.
-import {createHmac} from 'node:crypto'
+import {createHmac, createVerify, generateKeyPairSync} from 'node:crypto'
 import {createTestDatabase} from '../database.testing'
 import worker from '../index'
 import {APP_ID, BASE_BRANCH, REPOSITORY} from './settings'
 
-const DEPLOY_JOB = 'https://api.github.com/repos/Stvad/achat-deploy/actions/workflows/deploy.yml/dispatches'
+const APP_KEY = generateKeyPairSync('rsa', {modulusLength: 2048, publicKeyEncoding: {type: 'spki', format: 'pem'}, privateKeyEncoding: {type: 'pkcs8', format: 'pem'}})
+interface File {filename: string; previous_filename?: string; status?: string; additions: number; deletions: number}
 
 export const [ROOM, CLAUDE, OWNER, ADMIN, FRIEND, STRANGER] = ['!room:x', '@claude:x', '@owner:x', '@admin:x', '@friend:x', '@stranger:x']
 const SECRET = 'webhook-secret'
 type Content = Record<string, unknown>
+export const MERGED = {state: 'closed', merged_at: 'now', merge_commit_sha: 'merge-commit'}
 interface Sent {
   id: string
   body: string
@@ -36,14 +38,21 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
     checks: 'running' as 'running' | 'success' | 'failure',
     /** Of other pull requests with the same commit. */
     otherRuns: [] as object[],
-    files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}] as {filename: string; previous_filename?: string; additions: number; deletions: number}[],
+    files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}] as File[],
     /** What the main branch and the pull request have in common. */
     base: 'base-1',
     screenshots: {} as Record<string, Uint8Array<ArrayBuffer>>,
     mergeStatus: 200,
-    /** What the deploy job was started with. */
-    deploys: [] as string[],
-    deployStatus: 204,
+    /** Somebody else merged it a moment before, so GitHub refuses. */
+    mergedBefore: false,
+    /** Newer pull requests of strangers, from the same branch. */
+    strangers: [] as object[],
+    /** How often the app asked for a token. */
+    tokens: 0,
+    /** What's live: a commit, and all those it contains. */
+    live: '' as string,
+    contained: [] as string[],
+    deploy: null as null | 'failure' | 'success' | 'cancelled',
     /** Set it to have GitHub answer everything with this error. */
     githubError: null as number | null,
     /** When the pull request was last given another base. */
@@ -66,7 +75,7 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
       }
       const content = JSON.parse(String(init.body)) as Content
       const root = (content['m.relates_to'] as {event_id?: string} | undefined)?.event_id
-      if (root && events.get(root)?.content['m.relates_to']) return json({errcode: 'M_UNKNOWN', error: 'Cannot start threads from an event with a relation'}, 400)
+      if (root && (events.get(root)?.content['m.relates_to'] as {rel_type?: string} | undefined)?.rel_type) return json({errcode: 'M_UNKNOWN', error: 'Cannot start threads from an event with a relation'}, 400)
       const known = byTxn.get(txn)
       // Synapse forgets them after a day.
       if (known && Date.now() - known.at < 24 * 60 * 60 * 1000) return json({event_id: known.id})
@@ -83,11 +92,14 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
     const {pull} = world
     if (world.githubError) return json({}, world.githubError)
     if (/^issues\/\d+\/events\?/.test(path)) return json(world.retargetedAt ? [{event: 'base_ref_changed', created_at: world.retargetedAt}] : [])
-    if (path.startsWith('pulls?')) return json(pull ? [pull] : [])
+    if (path.startsWith('pulls?')) return json(pull && path.includes(`&head=Stvad:${pull.head.ref}&`) ? [...world.strangers, pull] : [])
+    if (path.startsWith('actions/workflows/deploy.yml/runs?'))
+      return json({workflow_runs: world.deploy && path.includes('head_sha=merge-commit&') ? [{conclusion: world.deploy, html_url: 'https://github.com/deploy/1'}] : []})
+    if (path.startsWith('compare/merge-commit...')) return json({status: world.contained.includes('merge-commit') ? 'ahead' : 'diverged'})
     if (path.startsWith('actions/workflows/check.yml/runs?')) {
       if (!path.includes(`head_sha=${pull!.head.sha}&`)) return json({workflow_runs: []})
       const run = world.checks === 'running' ? {status: 'in_progress', conclusion: null} : {status: 'completed', conclusion: world.checks}
-      return json({workflow_runs: [...world.otherRuns, {...run, created_at: world.checksStartedAt ?? pull!.created_at, pull_requests: [{number: pull!.number, base: {ref: BASE_BRANCH}}]}]})
+      return json({workflow_runs: [...world.otherRuns, {...run, head_repository: {full_name: REPOSITORY}, created_at: world.checksStartedAt ?? pull!.created_at, pull_requests: [{number: pull!.number, base: {ref: BASE_BRANCH}}]}]})
     }
     if (path.startsWith(`compare/${BASE_BRANCH}...`)) return json({files: world.files, merge_base_commit: {sha: world.base}})
     if (path.startsWith('contents/?')) return json(Object.entries(world.screenshots).map(([name, file]) => ({name, type: 'file', size: file.length})))
@@ -95,9 +107,10 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
     const [, number, action] = /^pulls\/(\d+)(\/merge)?$/.exec(path) ?? []
     if (method === 'PUT' && action) {
       const {sha} = JSON.parse(String(init.body)) as {sha: string}
+      if (world.mergedBefore) Object.assign(pull!, MERGED)
       if (world.mergeStatus !== 200) return json({}, world.mergeStatus)
       world.merges.push({sha, number})
-      Object.assign(pull!, {state: 'closed', merged_at: 'now'})
+      Object.assign(pull!, MERGED)
       return json({merged: true})
     }
     if (number) return pull && String(pull.number) === number ? json(pull) : json({}, 404)
@@ -109,10 +122,13 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
     if (url.startsWith('https://hs.x/_matrix/')) return homeserver(method, decodeURIComponent(url.slice('https://hs.x/_matrix/'.length)), init)
     const repository = `https://api.github.com/repos/${REPOSITORY}/`
     if (url.startsWith(repository)) return github(method, decodeURIComponent(url.slice(repository.length)), init)
-    if (url === DEPLOY_JOB) {
-      if (world.deployStatus === 204) world.deploys.push((JSON.parse(String(init.body)) as {inputs: {approval: string}}).inputs.approval)
-      return new Response(null, {status: world.deployStatus})
+    if (url === 'https://api.github.com/app/installations/7/access_tokens') {
+      const [head, claim, signature] = String((init.headers as Record<string, string>).Authorization).replace('Bearer ', '').split('.')
+      const isApp = createVerify('RSA-SHA256').update(`${head}.${claim}`).verify(APP_KEY.publicKey, signature, 'base64url')
+      world.tokens++
+      return isApp && JSON.parse(Buffer.from(claim, 'base64url').toString()).iss === 5 ? json({token: 'installation'}, 201) : json({}, 401)
     }
+    if (url.startsWith('https://api.github.com/') && (init.headers as Record<string, string>).Authorization !== 'Bearer installation') return json({}, 401)
     if (url === 'https://task.x/fire') {
       const {text} = JSON.parse(String(init.body)) as {text: string}
       const start = world.starts.shift()
@@ -125,9 +141,10 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
   }
 
   const env: Parameters<typeof worker.fetch>[1] & {CLAUDE_SETTINGS: string} = {
-    ASSETS: {fetch}, DB: db,
+    // As Cloudflare does, the app's page for what isn't there.
+    ASSETS: {fetch: async () => new Response(world.live || '<!doctype html>')}, DB: db,
     CLAUDE_SETTINGS: JSON.stringify({homeserver: 'https://hs.x', room: ROOM, claude: CLAUDE, owner: OWNER, admins: [ADMIN], friends: [FRIEND], dailyLimit}),
-    CLAUDE_MATRIX_TOKEN: 'matrix', CLAUDE_TASK_URL: 'https://task.x/fire', CLAUDE_TASK_TOKEN: 'task', GITHUB_TOKEN: 'github', GITHUB_WEBHOOK_SECRET: SECRET,
+    CLAUDE_MATRIX_TOKEN: 'matrix', CLAUDE_TASK_URL: 'https://task.x/fire', CLAUDE_TASK_TOKEN: 'task', GITHUB_APP: JSON.stringify({id: 5, installation: 7, key: APP_KEY.privateKey}), GITHUB_WEBHOOK_SECRET: SECRET,
   }
   const post = async (path: string, body: string, headers: Record<string, string> = {}, over: object = {}) => {
     const later: Promise<unknown>[] = []
@@ -167,7 +184,7 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
   /** The session opens a pull request, and GitHub tells us. */
   const openPull = async (over: object = {}) => {
     world.pull = {
-      number: 12, created_at: new Date().toISOString(), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: null,
+      number: 12, user: {login: 'Stvad'}, created_at: new Date().toISOString(), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: null,
       body: '## What changed\nDates show the weekday.\n\n## Not tested\nA real iPhone.\n',
       head: {ref: `claude/ask-${runId()}`, sha: 'aaa', repo: {full_name: REPOSITORY}}, base: {ref: BASE_BRANCH}, ...over,
     }
@@ -179,6 +196,11 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
   }
 
   return Object.assign(world, {
+    /** GitHub says that the deploy of the merged change is over. */
+    finishDeploy: (conclusion: 'success' | 'failure') => {
+      world.deploy = conclusion
+      return webhook('workflow_run', {action: 'completed', workflow_run: {path: '.github/workflows/deploy.yml', pull_requests: []}})
+    },
     env, fakeFetch, push, put, write, react, webhook, openPull, finishChecks, runId,
     checkUp: () => worker.scheduled({cron: '7 * * * *'}, env),
     last: () => world.sent.at(-1)!,
