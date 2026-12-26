@@ -1,5 +1,5 @@
 /** `stuck`: the server answers, and the engine still doesn't get on, so what it has in memory or
- *  stored is in the way. `failing`: syncing fails again and again, whatever the reason. `fine`: not any more. */
+ *  stored is in the way. Said again and again, but not while something is being sent. `failing`: syncing fails again and again, whatever the reason. `fine`: not any more. */
 export type SyncState = 'stuck' | 'failing' | 'fine'
 
 /** An engine that got on asks from a new position. One that waited for news in vain asks from the same,
@@ -21,6 +21,9 @@ interface Asked {
   accepted: boolean
 }
 
+/** A message or a file on its way out. */
+const isSending = (pathname: string) => /\/(send\/|media\/.*upload)/.test(pathname)
+
 const urlOf = (input: RequestInfo | URL) => new URL(input instanceof Request ? input.url : input)
 
 /** Whom a sync is for: the engine has one for rooms, and one for keys. */
@@ -37,6 +40,7 @@ const connectionOf = async (request: Request): Promise<string> => {
 export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => void): typeof fetch => {
   const last = new Map<string, Asked>()
   const failing = new Set<string>()
+  let sending = 0
   const getsOn = (connection: string) => {
     if (failing.delete(connection) && !failing.size) report('fine')
   }
@@ -55,6 +59,10 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
 
   return async (input, init) => {
     const {pathname, searchParams} = urlOf(input)
+    if (isSending(pathname)) {
+      sending++
+      return send(input, init).finally(() => { sending-- })
+    }
     if (!pathname.endsWith('/sync')) return send(input, init)
     const request = new Request(input, init)
     const [connection, position] = [await connectionOf(request), searchParams.get('pos') ?? '']
@@ -63,7 +71,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       && before.ended - before.began < AT_ONCE_MS && Date.now() - before.ended < AT_ONCE_MS
     const now: Asked = {position, tries: isRepeated ? before.tries + 1 : 0, began: 0, ended: null, accepted: false}
     last.set(connection, now)
-    if (now.tries === STUCK_AFTER && before?.accepted) report('stuck')
+    if (now.tries >= STUCK_AFTER && before?.accepted && !sending) report('stuck')
     if (now.tries === FAILING_AFTER) {
       failing.add(connection)
       report('failing')

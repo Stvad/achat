@@ -65,11 +65,23 @@ it('slows down an engine that asks the same again and again', async () => {
 it('says that the engine is stuck only if the server did answer', async () => {
   const ok = setUp()
   await ok.repeat(5000)
-  expect(ok.told).toEqual(['stuck', 'failing'])
+  expect(ok.told).toEqual(['stuck', 'stuck', 'failing', 'stuck', 'stuck'])
   const refused = setUp()
   refused.server.status = 429
   await refused.repeat(5000)
   expect(refused.told).toEqual(['failing'])
+})
+
+it('doesn’t call the engine stuck while something is being sent', async () => {
+  const {told, server, fetch, again} = setUp()
+  server.takes = 3000
+  for (const [method, path] of [['PUT', 'client/v3/rooms/!r/send/m.room.message/1'], ['POST', 'media/v3/upload']]) void fetch(`https://x/_matrix/${path}`, {method, body: '{}'})
+  server.takes = 10
+  await again(5)
+  expect(told).toEqual([])
+  await vi.advanceTimersByTimeAsync(3000)
+  await again(1)
+  expect(told).toContain('stuck')
 })
 
 it('says when it goes on, and only that connection counts', async () => {

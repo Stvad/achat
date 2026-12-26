@@ -12,7 +12,7 @@ RustBackupManager.maxBackupLoopStartDelayMillis = 0
 
 const silent = {trace() {}, debug() {}, info() {}, warn() {}, error() {}, getChild: () => silent}
 /** CI machines are slow, and every scenario loads the whole engine. */
-const PATIENCE = process.env.CI ? 4 : 1
+export const PATIENCE = process.env.CI ? 4 : 1
 export const PASSWORD = 'test-password'
 
 export const until = async (what, check, ms = 10_000) => {
@@ -60,7 +60,7 @@ export const startGate = async homeserver => {
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
     /** Sees each request with its body first. It may answer with `{status, json}` itself, or say 'lose':
-     *  then the server does what was asked, and its answer never arrives. */
+     *  then the server does what was asked, and its answer never arrives. With `{before}` the answer waits for that. */
     meddle: null,
     /** Lets one page of history through, then keeps the next ones until the returned function is called. */
     holdSecondPage: () => {
@@ -254,10 +254,10 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
   }
   return {
     ...people, homeserver, browserName, app, refuseOnce, refusing, gate, context, page, problems, signIn, unlock,
-    shot: async label => shots && page.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),
+    shot: async (label, of = page) => shots && of.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),
     step: text => console.log(`[${browserName}] ${scenario}: ${text}`),
-    /** What the page shows and logged, for a failure. */
-    describe: async () => `${await context.pages().at(-1).locator('body').innerText().catch(() => '')}\n${[...problems, ...logged.slice(-20)].join('\n')}`,
+    /** What the pages show and logged, for a failure. */
+    describe: async () => `${(await Promise.all(browser.contexts().flatMap(each => each.pages()).map(each => each.locator('body').innerText().catch(() => '')))).join('\n---\n')}\n${[...problems, ...logged.slice(-20)].join('\n')}`,
     finish: async () => {
       bob.stopClient()
       alice.stopClient()

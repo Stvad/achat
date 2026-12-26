@@ -29,7 +29,10 @@ vi.mock('@/engine/engine', () => ({
     const own = {ended: false, sync: new Set<(state: string) => void>()}
     engines.push(own)
     return {onCrash: () => {}, onEvent: () => {}, stop: async () => { own.ended = true },
-      onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {session: {restore: async () => ({user_id: '@me:x', device_id: 'D1'})}}}
+      onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
+      session: {restore: async () => ({user_id: '@me:x', device_id: 'D1'})},
+      encryption: {status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true})},
+    }}
   },
 }))
 vi.mock('@/engine/soleTab', () => ({isTabFree: async () => true, claimTab: async () => ({isHeld: async () => true, release: () => {}})}))
@@ -133,6 +136,19 @@ describe('when syncing gets into trouble', () => {
     await say('failing')
     expect(engines.length).toBe(before + 1)
     expect(notice()).toContain('New messages aren’t arriving')
+  })
+
+  it('waits with that until someone has finished recording', async () => {
+    await open()
+    const {stayOpen} = await import('./stayOpen')
+    const before = engines.length
+    const finished = stayOpen()
+    await say('stuck')
+    expect(engines.length).toBe(before)
+    finished()
+    await say('stuck')
+    await isRunning()
+    expect(engines.length).toBe(before + 1)
   })
 
   it('says that messages aren’t arriving until they do', async () => {
@@ -248,7 +264,8 @@ describe('without Settings open', () => {
 describe('Settings', () => {
   it('ends with the account and what the app is', async () => {
     await open('#/screen/settings')
-    expect(headings()).toEqual(['Notifications', 'What others see', 'Voice messages as text', 'Notification test', 'Account', 'About'])
+    expect(headings()).toEqual(['Recovery', 'Notifications', 'What others see', 'Voice messages as text', 'Notification test', 'Account', 'About'])
+    expect(section('Recovery')).toContain('Recovery is on.')
     expect(section('Account')).toContain('@me:x')
     expect(page.querySelector('[aria-label=About] a')?.getAttribute('href')).toMatch(/^https:\/\/github\.com\/Stvad\/achat\/tree\/./)
   })
@@ -266,6 +283,6 @@ describe('Settings', () => {
     useBrowser({serviceWorker: undefined})
     Reflect.deleteProperty(navigator, 'serviceWorker')
     await open('#/screen/settings')
-    expect(headings()).toEqual(['What others see', 'Voice messages as text', 'Account', 'About'])
+    expect(headings()).toEqual(['Recovery', 'What others see', 'Voice messages as text', 'Account', 'About'])
   })
 })

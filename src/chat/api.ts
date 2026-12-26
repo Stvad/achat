@@ -348,6 +348,9 @@ export interface ChatApi {
     set(message: Message, at: number): Promise<void>
     move(id: string, at: number): Promise<void>
     remove(id: string): Promise<void>
+    /** Gives up a list that this device can't read, so that there can be a new one. Only once it's sure
+     *  that this device has the account's keys: then nobody can read it. */
+    dropUnreadable(): Promise<void>
   }
   /** Changes to messages already sent (src/chat/changes.ts). */
   changes: {

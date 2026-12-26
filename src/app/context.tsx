@@ -1,10 +1,11 @@
-import {createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore, type ReactNode} from 'react'
+import {createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode} from 'react'
 import type {ChatApi, Message} from '@/chat/api'
 import type {Facet, FacetRuntime} from '@/facets/facet.js'
 import {hasRoomBeside} from './beside'
 import {createComposers, type Composers, type Draft} from './composers'
 import {createJumps, type Jumps} from './jumps'
 import {goInstead, threadHref} from './route'
+import {stayOpen} from './stayOpen'
 
 interface App {
   chat: ChatApi
@@ -116,4 +117,9 @@ export const useKept = <T,>(part: string, place: string, isWorth: (value: Partia
     setValue(next)
     drafts.save(part, place, next && isWorth(next) ? next : null)
   }, [drafts, part, place, isWorth])]
+}
+
+/** Keeps achat from starting itself again while `busy`, for what that would cut off. */
+export const useStayOpen = (busy: boolean): void => {
+  useEffect(() => (busy ? stayOpen() : undefined), [busy])
 }
