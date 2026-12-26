@@ -141,7 +141,7 @@ describe('saving the pictures', () => {
     files.set(one.id, file)
     return one
   }
-  const save = (messages, options = {}) => savePictures({app: 'https://achat.x', key: 'the-key', folder}, {messages}, {since, ...options})
+  const save = (messages, options = {}, limits = {}) => savePictures({app: 'https://achat.x', key: 'the-key', folder, ...limits}, {messages}, {since, ...options})
   beforeEach(() => {
     outside = mkdtempSync(join(tmpdir(), 'achat-pictures-'))
     folder = openFolder(join(outside, 'new', 'folder'))
@@ -160,7 +160,7 @@ describe('saving the pictures', () => {
   it('puts each into a file that only the owner can read, and prints where', async () => {
     const messages = [picture(PNG), message('no picture'), picture(Buffer.from([0xff, 0xd8, 0xff, 0]), {text: 'like this'}), picture(Buffer.from('GIF89a')), picture(Buffer.from('RIFF1234WEBPVP8 '))]
     const pictures = await save(messages)
-    const paths = [...pictures.values()].map(({path}) => path)
+    const paths = messages.flatMap(({id}) => pictures.get(id)?.path ?? [])
     expect(paths.map(path => path.split('.').at(-1))).toEqual(['png', 'jpg', 'gif', 'webp'])
     expect(readFileSync(paths[0])).toEqual(PNG)
     expect(readdirSync(folder).sort()).toEqual(paths.map(path => basename(path)).sort())
@@ -181,6 +181,21 @@ describe('saving the pictures', () => {
     expect(asked.map(({id}) => id)).toEqual([wanted.id])
   })
 
+  it('does without one that’s too large, or that takes too long, and all after it', async () => {
+    const [long, large, ...others] = [picture(PNG), picture(Buffer.concat([PNG, PNG])), picture(PNG), picture(PNG)]
+    const stalled = new ReadableStream({start: controller => controller.enqueue(PNG)})
+    const ordinary = globalThis.fetch
+    vi.stubGlobal('fetch', async (address, options) => {
+      if (!address.endsWith(encodeURIComponent(long.id))) return ordinary(address, options)
+      const {readable, writable} = new TransformStream()
+      stalled.pipeTo(writable, {signal: options.signal}).catch(() => {})
+      return new Response(readable)
+    })
+    const pictures = await save([long, large, ...others], {}, {seconds: 0.3, most: PNG.length})
+    expect([long, large, ...others].map(({id}) => pictures.get(id).problem)).toEqual([expect.stringContaining('didn’t arrive'), 'it’s too large', undefined, undefined])
+    expect([...(await save(others, {}, {seconds: 0})).values()]).toEqual(Array(2).fill({problem: 'the others took too long'}))
+  })
+
   it('names the files itself, and the same each time', async () => {
     const one = picture(PNG, {id: '$/../../evil .sh', text: 'evil.sh'})
     const [first, second] = [await save([one]), await save([one])]
@@ -189,12 +204,12 @@ describe('saving the pictures', () => {
   })
 
   it('keeps nothing that isn’t a picture, and says of each what went wrong, without ending there', async () => {
-    const messages = [picture('<script>alert(1)</script>'), picture('%PDF-1.7 \x89PNG'), picture(''), picture(404), picture(502), picture(new TypeError('a secret of the network')), picture(PNG)]
+    const messages = [picture('<script>alert(1)</script>'), picture('%PDF-1.7 \x89PNG'), picture(''), picture(404), picture(502), picture(new TypeError('a secret of the network')), picture(PNG, {id: '$\ud800'}), picture(PNG)]
     const pictures = await save(messages)
     expect(readdirSync(folder)).toHaveLength(1)
     const text = show(messages, {pictures})
     expect(text.match(/a picture, not saved: it’s of a kind that you can’t look at/g)).toHaveLength(3)
-    expect(text.match(/a picture, not saved: it isn’t there/g)).toHaveLength(1)
+    expect(text.match(/a picture, not saved: it isn’t there/g)).toHaveLength(2)
     expect(text.match(/a picture, not saved: it didn’t arrive, or it’s too large/g)).toHaveLength(2)
     expect(text).not.toMatch(/script|secret|some page/)
   })
@@ -222,6 +237,7 @@ describe('saving the pictures', () => {
     symlinkSync(join(outside, 'repository'), join(outside, 'link'))
     for (const path of ['repository', 'repository/new/pictures', 'worktree/pictures', 'link/pictures']) expect(() => openFolder(join(outside, path))).toThrow(/repository/)
     expect(() => openFolder('scripts')).toThrow(/repository/)
+    expect(existsSync(join(outside, 'repository/new'))).toBe(false)
     expect(existsSync(openFolder(join(outside, 'fine')))).toBe(true)
   })
 })

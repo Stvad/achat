@@ -5,7 +5,7 @@
 import {execFileSync} from 'node:child_process'
 import {createHash, randomBytes, randomUUID} from 'node:crypto'
 import {existsSync, mkdirSync, realpathSync, renameSync, writeFileSync} from 'node:fs'
-import {dirname, join} from 'node:path'
+import {dirname, join, resolve} from 'node:path'
 import {setTimeout as wait} from 'node:timers/promises'
 import {parseArgs} from 'node:util'
 import {giveToCloudflare} from './claude-setup.mjs'
@@ -14,6 +14,7 @@ const APP = 'https://achat.vlad-ccc.workers.dev'
 const [SERVICE, ACCOUNT] = ['achat-chat-read', 'achat']
 const UNITS = {m: 60_000, h: 3_600_000, d: 86_400_000}
 const MAX_PAGES = 50
+const MAX_PICTURE = 50 * 1024 * 1024
 const KINDS = new Map([['m.image', 'a picture'], ['m.video', 'a video'], ['m.audio', 'a recording'], ['m.file', 'a file']])
 /** By how a file begins, because its sender chose everything that's said about it. Those that Claude can look at,
  *  as in cloud-hook.mjs, which has to be a single file. */
@@ -26,7 +27,7 @@ export const parseSince = (text, now) => {
 }
 
 // Not to wherever a redirect points: the key goes along.
-const ask = (address, key, seconds) => fetch(address, {headers: {authorization: `Bearer ${key}`}, redirect: 'error', signal: AbortSignal.timeout(seconds * 1000)})
+const ask = (address, key, seconds) => fetch(address, {headers: {authorization: `Bearer ${key}`}, redirect: 'error', signal: AbortSignal.timeout(Math.ceil(seconds * 1000))})
 
 /** All that was written after `since`, and perhaps a little before. `isCut` if there was too much. */
 export const fetchRoom = async ({app, key, since, maxPages = MAX_PAGES}) => {
@@ -73,28 +74,57 @@ const choose = (messages, {since, pull = null}) => {
 
 /** Makes the folder if it isn't there. Not in a repository: this one is public, and what's in it is soon committed. */
 export const openFolder = path => {
-  mkdirSync(path, {recursive: true, mode: 0o700})
-  const folder = realpathSync(path)
-  for (let at = folder; ; at = dirname(at)) {
+  let there = resolve(path)
+  while (!existsSync(there)) there = dirname(there)
+  for (let at = realpathSync(there); ; at = dirname(at)) {
     if (existsSync(join(at, '.git'))) throw new Error('--pictures takes a folder outside of any repository, because they are private')
-    if (at === dirname(at)) return folder
+    if (at === dirname(at)) break
   }
+  mkdirSync(path, {recursive: true, mode: 0o700})
+  return realpathSync(path)
 }
 
-/** Saves the pictures of the messages that `report` prints. For each it returns its `path`, or else the `problem`. */
-export const savePictures = async ({app, key, folder}, {messages}, options) => {
+/** The picture of a message and its kind, or the `problem` with it. */
+const fetchPicture = async (address, key, seconds, most) => {
+  const chunks = []
+  try {
+    const response = await ask(address, key, seconds)
+    if (response.status === 404) return {problem: 'it isn’t there'}
+    if (!response.ok) throw new Error(response.status)
+    let size = 0
+    for await (const chunk of response.body) {
+      if ((size += chunk.length) > most) return {problem: 'it’s too large'}
+      chunks.push(chunk)
+    }
+  } catch {
+    return {problem: 'it didn’t arrive, or it’s too large'}
+  }
+  const file = Buffer.concat(chunks)
+  const [kind] = Object.entries(PICTURES).find(([, beginning]) => beginning.test(file.toString('latin1', 0, 12))) ?? []
+  return kind ? {file, kind} : {problem: 'it’s of a kind that you can’t look at'}
+}
+
+/** Saves the pictures of the messages that `report` prints. For each it returns its `path`, or else the
+ *  `problem`. After `seconds` it does without the rest, so that nobody's picture keeps the text from being read. */
+export const savePictures = async ({app, key, folder, seconds = 60, most = MAX_PICTURE}, {messages}, options) => {
   const pictures = new Map()
-  for (const {id} of [...choose(messages, options).threads.values()].flat().filter(({kind}) => kind === 'm.image')) {
-    const response = await ask(`${app}/claude/room/picture?message=${encodeURIComponent(id)}`, key, 90).catch(() => null)
-    const file = response?.ok ? await response.arrayBuffer().then(Buffer.from, () => null) : null
-    const [kind] = Object.entries(PICTURES).find(([, beginning]) => beginning.test(file?.toString('latin1', 0, 12))) ?? []
-    if (kind) {
+  const [waiting, deadline] = [[...choose(messages, options).threads.values()].flat().filter(({kind}) => kind === 'm.image').map(({id}) => id), Date.now() + seconds * 1000]
+  const work = async () => {
+    // The latest thread's first.
+    for (let id; (id = waiting.pop()) !== undefined;) {
+      const left = (deadline - Date.now()) / 1000
+      const {file, kind, problem} = left > 0 ? await fetchPicture(`${app}/claude/room/picture?${new URLSearchParams({message: id})}`, key, left, most) : {problem: 'the others took too long'}
+      if (!file) {
+        pictures.set(id, {problem})
+        continue
+      }
       const [arriving, path] = [join(folder, `arriving-${randomUUID()}`), join(folder, `picture-${createHash('sha256').update(id).digest('hex').slice(0, 16)}.${kind}`)]
       writeFileSync(arriving, file, {flag: 'wx', mode: 0o600})
       renameSync(arriving, path)
       pictures.set(id, {path})
-    } else pictures.set(id, {problem: file ? 'it’s of a kind that you can’t look at' : response?.status === 404 ? 'it isn’t there' : 'it didn’t arrive, or it’s too large'})
+    }
   }
+  await Promise.all(Array.from({length: 4}, work))
   return pictures
 }
 

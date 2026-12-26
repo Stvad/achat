@@ -170,27 +170,15 @@ describe('a picture', () => {
     expect(world.requested).toEqual([`GET https://hs.x/_matrix/client/v3/rooms/${encodeURIComponent(ROOM)}/event/${encodeURIComponent('$a/../../../!other:x/event/$b?x=')}`])
   })
 
-  it('breaks off when it’s too large', async () => {
+  it('isn’t given if its server says that it’s too large', async () => {
     const [most, id] = [50 * 1024 * 1024, post()]
-    world.media['x/one'] = new Uint8Array(most)
-    expect((await (await picture(id)).arrayBuffer()).byteLength).toBe(most)
-    world.media['x/one'] = new Uint8Array(most + 1)
-    await expect((await picture(id)).arrayBuffer()).rejects.toThrow(/large/)
-  })
-
-  it('needs the key, like the rest', async () => {
-    const id = post()
-    const missing = await ask('/claude/nowhere')
-    for (const options of [{key: null}, {key: 'wrong'}, {set: undefined, key: 'undefined'}, {set: 'short', key: 'short'}]) {
-      const response = await picture(id, options)
-      expect([response.status, await response.text(), [...response.headers]]).toEqual([404, '', [...missing.headers]])
-    }
-    expect(world.requested).toEqual([])
-  })
-
-  it('may fail without saying why', async () => {
-    const id = post()
-    world.homeserverError = 500
+    let length = most
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const response = await world.fakeFetch(url, init)
+      return url.includes('/media/') ? new Response(response.body, {headers: {'content-length': String(length)}}) : response
+    })
+    expect(await (await picture(id)).text()).toBe('the first')
+    length++
     const response = await picture(id)
     expect([response.status, await response.text()]).toEqual([502, ''])
   })
@@ -203,11 +191,12 @@ describe('who may read it', () => {
   }
 
   it('answers without the right key as if there were nothing', async () => {
-    world.put(OWNER, {msgtype: 'm.text', body: 'hi'})
+    const id = world.put(OWNER, {msgtype: 'm.image', body: 'a.png', url: 'mxc://x/one'})
     const missing = await nothing('/claude/nowhere')
     expect(missing[0]).toBe(404)
     for (const key of [null, '', 'wrong', KEY.slice(0, -1), `${KEY}x`, KEY.toUpperCase(), 'undefined']) expect(await nothing('/claude/room', {key})).toEqual(missing)
     expect(await nothing(`/claude/room?key=${KEY}`, {key: null})).toEqual(missing)
+    for (const key of [null, 'wrong']) expect(await nothing(`/claude/room/picture?message=${encodeURIComponent(id)}`, {key})).toEqual(missing)
     expect(world.requested).toEqual([])
   })
 

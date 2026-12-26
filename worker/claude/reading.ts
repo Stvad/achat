@@ -39,7 +39,7 @@ export interface Page {
   older: string | null
 }
 
-/** The same as `scripts/cloud-hook.mjs` lets a session have. */
+/** As much as `scripts/cloud-hook.mjs` takes. */
 const MAX_PICTURE = 50 * 1024 * 1024
 const FILES = ['m.image', 'm.video', 'm.audio', 'm.file']
 
@@ -81,22 +81,10 @@ export const readRoom = async ({matrix, settings, proposals}: Desk, from: string
   }
 }
 
-/** Passes a file on until it gets too large. The server that has it may not say how large it is, or lie. */
-const cutOff = (most: number) => {
-  let size = 0
-  return new TransformStream<Uint8Array, Uint8Array>({
-    transform: (chunk, controller) => {
-      size += chunk.length
-      if (size > most) controller.error(new Error('That picture is too large'))
-      else controller.enqueue(chunk)
-    },
-  })
-}
-
 /** The picture in a message, or null if there's none that we can get. */
 export const readPicture = async ({matrix}: Desk, id: string): Promise<ReadableStream | null> => {
   const event = id.startsWith('$') ? await matrix.event(id) : null
   const url = event?.type === 'm.room.message' ? pictureOf(event.content) : null
-  const file = url && await matrix.download(url)
-  return file ? file.pipeThrough(cutOff(MAX_PICTURE)) : null
+  // Its bytes aren't counted here: for that, the free plan gives us too little time. `chat-read.mjs` does it.
+  return url ? matrix.download(url, MAX_PICTURE) : null
 }
