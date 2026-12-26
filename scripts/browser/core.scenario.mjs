@@ -44,6 +44,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
     ...(localStorage.getItem('achat.session') ? ['session'] : []),
     ...(await indexedDB.databases()).map(d => d.name).filter(name => /achat-(sync|crypto):/.test(name)),
   ])
+  assert.match(await page.getByRole('link', {name: 'Source code'}).getAttribute('href'), /^https:\/\/github\.com\/Stvad\/achat\/tree\/[0-9a-f]{7,}$/)
   await page.getByLabel('Server').fill(gate.url)
   await page.getByRole('button', {name: 'Continue'}).click()
   await page.getByLabel('Username').fill(me)

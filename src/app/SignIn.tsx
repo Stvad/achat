@@ -1,6 +1,7 @@
 import {useState, type FormEvent} from 'react'
 import {discoverSignIn, type SignInMethod} from '@/engine/homeserver'
 import {beginOAuth} from '@/engine/oauth'
+import {SourceLink} from './SourceLink'
 
 export interface PasswordSignIn {
   homeserver: string
@@ -48,6 +49,7 @@ export const SignIn = ({initialError, onPassword}: {initialError?: string; onPas
         </>}
         {error && <p className="error" role="alert">{error}</p>}
         <button className="primary" disabled={busy}>{busy ? 'One moment…' : method ? 'Sign in' : 'Continue'}</button>
+        <small className="quiet"><SourceLink /></small>
       </form>
     </main>
   )
