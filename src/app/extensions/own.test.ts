@@ -81,6 +81,47 @@ it('runs nothing from a list that arrives while it saves its own', async () => {
   expect(account.server.lists.at(-1), 'nor does it write over it').toEqual(list)
 })
 
+it('asks before it runs anything, also after it saw a list where nothing was left', async () => {
+  const phone = await account.createDevice().open()
+  await phone.own.put(put('code'), 'one')
+  await settle()
+  const old = account.server.lists.at(-1)!
+  phone.own.remove('one')
+  await settle()
+  const empty = account.server.lists.at(-1)!
+  const tablet = account.createDevice()
+  const {own, runs} = await tablet.open()
+  await own.put(put('mine'), 'two')
+  await settle()
+  account.server.shows = {...old, revision: empty.revision + 1}
+  await account.tell()
+  expect([runs(), [...tablet.ran], own.asking()?.items.map(({id}) => id)]).toEqual([['mine'], ['mine'], ['one']])
+})
+
+it('puts code back into the account that got lost there, and gets back what the browser lost', async () => {
+  const device = account.createDevice()
+  await (await device.open()).own.put(put('code'), 'one')
+  await settle()
+  account.server.code.clear()
+  await device.open()
+  await settle()
+  expect([...account.server.code.values()]).toEqual(['code'])
+  device.kept.clear()
+  expect((await device.open()).runs()).toEqual(['code'])
+})
+
+it('doesn’t try again and again when the server refuses', async () => {
+  const update = vi.spyOn(account.chat.ownExtensions, 'update').mockRejectedValue(new Error('too large'))
+  const {own} = await account.createDevice().open()
+  await own.put(put('code'), 'one')
+  for (let i = 0; i < 10; i++) await account.tell()
+  expect(update).toHaveBeenCalledOnce()
+  update.mockRestore()
+  dispatchEvent(new Event('online'))
+  await settle()
+  expect(own.isUntold()).toBe(false)
+})
+
 it('names no code in the account that isn’t there, when more is decided while it saves', async () => {
   const {own} = await account.createDevice().open()
   account.server.meanwhile = () => own.put(put('second'), 'two')
@@ -118,8 +159,9 @@ it('follows what another device decides, and leaves nothing of the old code', as
   await (await phone.open()).own.put(put('better'), 'one')
   await settle()
   const {runs} = await tablet.open()
-  expect(runs()).toEqual(['better'])
-  expect([[...tablet.kept.values()], [...account.server.code.values()]]).toEqual([['better'], ['better']])
+  expect([runs(), [...tablet.kept.values()]]).toEqual([['better'], ['better']])
+  await phone.open()
+  expect([...account.server.code.values()]).toEqual(['better'])
 })
 
 it('takes nothing back that was switched off or removed, when the server shows an older list', async () => {

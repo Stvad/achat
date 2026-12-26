@@ -120,9 +120,9 @@ The same kind of file, for one person on all of their devices ("Your extensions"
 
 1. **In the account** (`src/chat/ownExtensions.ts`). A list, encrypted like the reminders (`src/chat/sealedList.ts`), says which there are, whether each is on, in which rooms, and the hash of its code. Each code is an entry of its own, by its hash. The server can't read or add any, so agreeing on one device counts for all.
 2. **On the device** (`src/app/extensions/own.ts`). A copy of the list and the code. It starts from that, and what's decided there counts there at once, both also without a connection. The other devices hear of it when they can.
-3. **Two devices that don't know of each other's changes** both keep them (`src/app/extensions/merge.ts`): each extension counts its changes, and apart from those how often it was switched on or off. After as many switches on both, it's off. A removed one stays in the list as removed, so that nobody brings it back.
-4. **A list that's older or gone** changes nothing: the device merges what it has with what's there, takes nothing from an older list that it doesn't know, and saves the result. Only the server or another app can cause that.
-5. **A new device** can't tell an old list from the newest, so it shows what it would run and asks once.
+3. **Two devices that don't know of each other's changes** both keep them (`src/app/extensions/merge.ts`): each extension counts its changes, and apart from those how often it was switched on or off. The one that switched more often counts, and after as many on both, it's off. A removed one stays in the list as removed, so that nobody brings it back.
+4. **A list that's older or gone** changes nothing: the device merges what it has with what's there, and saves the result. What it doesn't know from an older list stays off until the person has looked at it.
+5. **A new device** can't tell an old list from the newest, so it shows what it would run and asks once. It never follows a list without that, not even an empty one.
 6. **It can use more points** than one of a room, and gets the whole `ChatApi`. Work in the background starts and ends with it (`src/app/background.ts`).
 
 One that achat got stuck with is off only on the device where that happened.

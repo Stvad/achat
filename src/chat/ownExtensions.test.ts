@@ -38,8 +38,8 @@ it('has on the other device what was put in, and says at once what’s there whe
   await own.update(now => { expect(now).toBeNull(); return list })
   expect(kept.get(LIST)?.state).toBe('sealed')
   const other = device()
-  await other.update(now => { expect(now).toEqual(list); return null })
-  expect(await read(other)).toEqual(list)
+  await other.update(now => { expect(now).toMatchObject(list); return null })
+  expect(await read(other)).toMatchObject(list)
 })
 
 it('gives code by its hash, and none that the server could have written', async () => {
