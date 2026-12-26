@@ -47,7 +47,7 @@ const tell = async (desk: Desk, {proposal, run}: Case, occasion: string, body: s
   else if (proposal.message_id) await say(desk, proposal.message_id, `pull-${occasion}`, body, [...new Set([...everyone(desk, role => role === 'owner'), ...alsoNotify])], more)
 }
 
-const OTHERS_ABOUT = 'another request with somebody else’s words is about, and its session can reach this one’s branch'
+const OTHERS_ABOUT = 'another request with somebody else’s words or a link is about, and its session can reach this one’s branch'
 
 const branchOf = (run: Run) => `claude/ask-${run.id}`
 const requestOf = ({branch}: Pull) => /^claude\/ask-([0-9a-f]{12})$/.exec(branch)?.[1]
