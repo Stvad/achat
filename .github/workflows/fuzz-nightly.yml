@@ -83,7 +83,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          { echo "$RUN"; echo; cat failed/*.md 2>/dev/null || echo 'No part could say why. The run shows which ones didn’t pass.'; } > issue.md
+          { echo "$RUN"; echo; echo 'A part that was cancelled ran into the time limit of its job, and isn’t listed here.'; echo; cat failed/*.md 2>/dev/null || true; } > issue.md
           gh label create fuzz --description 'Found by the nightly random tests' --force || true
           open=$(gh issue list --label fuzz --state open --json number --jq '.[0].number // empty')
           if [ -n "$open" ]; then gh issue comment "$open" --body-file issue.md
