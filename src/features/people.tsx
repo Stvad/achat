@@ -5,6 +5,7 @@ import {panelsFacet, roomMenuFacet} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref, roomListHref} from '@/app/route'
 import type {ChatApi, NotifyMode, Person, RoomPerson, RoomSummary} from '@/chat/api'
+import {openDirect} from './openDirect'
 import {PersonRow, PersonSearch} from './PersonSearch'
 import {roomPicturesOf, type Chosen} from './roomPicture'
 import {useAttempt} from './useAttempt'
@@ -94,11 +95,7 @@ const RoomPeople = ({room, people, allowed, refresh}: {room: RoomSummary; people
   const chat = useChat()
   const [chosen, setChosen] = useState<RoomPerson | null>(null)
   const actionsFor = (person: RoomPerson): SheetAction[] => [
-    ...(person.me ? [] : [{id: 'message', label: 'Send a message', run: async () => {
-      const here = location.hash
-      const roomId = await chat.joining.direct(person.id)
-      if (location.hash === here) location.hash = roomHref(roomId)
-    }}]),
+    ...(person.me ? [] : [{id: 'message', label: 'Send a message', run: () => openDirect(chat, person.id)}]),
     {id: 'copy', label: 'Copy Matrix id', run: () => navigator.clipboard.writeText(person.id)},
     ...(allowed.remove(person) ? [{id: 'remove', label: person.invited ? 'Take back the invitation' : 'Remove from this room', destructive: true, run: async () => {
       if (!person.invited && !confirm(`Remove ${person.name} from “${room.name}”?`)) return

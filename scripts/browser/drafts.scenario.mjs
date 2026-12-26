@@ -175,7 +175,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await page.getByLabel('Find a person').fill('bob')
   await page.getByRole('button', {name: new RegExp(bob.getUserId())}).click()
   await page.reload()
-  await page.getByRole('button', {name: /^Leave out/}).waitFor()
+  await page.getByRole('button', {name: /Leave out$/}).waitFor()
   assert.equal(await page.getByLabel('Name', {exact: true}).inputValue(), 'Film night')
   await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}/about`)
   const about = page.getByRole('region', {name: 'About'})
