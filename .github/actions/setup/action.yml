@@ -21,8 +21,14 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }} # reads this public repository, nothing else
-    # The machines have what Chromium needs. For WebKit it's 140 MB, and Ubuntu's servers can be slow.
-    - run: pnpm exec playwright install $WHAT
+    # The machines have what Chromium needs. For WebKit it's 140 MB from the Ubuntu mirror beside the machine,
+    # and in one of GitHub's regions that one crawls. So after a minute, without it.
+    - if: inputs.browser == 'webkit'
+      shell: bash
+      run: |
+        install() { sudo env "PATH=$PATH" timeout --kill-after=5 60 node_modules/.bin/playwright install-deps webkit; }
+        install || { sudo sed -i '/priority:1$/d' /etc/apt/apt-mirrors.txt; sudo dpkg --configure -a; install; } || install
+    - run: pnpm exec playwright install $BROWSER
       shell: bash
       env:
-        WHAT: ${{ inputs.browser }} ${{ inputs.browser == 'webkit' && '--with-deps' || '' }}
+        BROWSER: ${{ inputs.browser }}
