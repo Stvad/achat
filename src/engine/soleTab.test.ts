@@ -3,11 +3,11 @@ import {claimTab as claim, replaceWorker, type Claim} from './soleTab'
 
 /** The browser's lock, as every tab sees it. `page` is whose turn it is to do something. */
 const setUp = () => {
-  let held: {page: string; refuse(error: Error): void} | null = null
+  let held: {name: string; page: string; refuse(error: Error): void} | null = null
   const line: (() => void)[] = []
   const stub = {page: 'a', free: () => held === null, steals: 0}
-  const take = (page: string, hold: () => Promise<void>, resolve: () => void, refuse: (error: Error) => void) => {
-    const mine = held = {page, refuse}
+  const take = (name: string, page: string, hold: () => Promise<void>, resolve: () => void, refuse: (error: Error) => void) => {
+    const mine = held = {name, page, refuse}
     void hold().then(() => {
       if (held !== mine) return
       held = null
@@ -16,10 +16,10 @@ const setUp = () => {
     })
   }
   vi.stubGlobal('navigator', {locks: {
-    query: async () => ({held: held ? [{name: 'achat-client', clientId: held.page}] : []}),
-    request: (_name: string, {signal, steal}: {signal?: AbortSignal; steal?: boolean}, hold: () => Promise<void>) => new Promise<void>((resolve, refuse) => {
+    query: async () => ({held: held ? [{name: held.name, clientId: held.page}] : []}),
+    request: (name: string, {signal, steal}: {signal?: AbortSignal; steal?: boolean}, hold: () => Promise<void>) => new Promise<void>((resolve, refuse) => {
       const {page} = stub
-      const act = () => take(page, hold, resolve, refuse)
+      const act = () => take(name, page, hold, resolve, refuse)
       if (steal) {
         stub.steals++
         held?.refuse(new DOMException('stolen', 'AbortError'))
@@ -146,10 +146,13 @@ it('doesn’t trust an old answer about who has the claim', async () => {
 })
 
 it('ends the worker before it, even while that one’s page can do nothing', async () => {
-  setUp()
+  const browser = setUp()
   const replaced = vi.fn()
-  await replaceWorker(replaced)
+  const isPlaced = await replaceWorker(replaced)
+  expect(await isPlaced()).toBe(true)
   expect(replaced).not.toHaveBeenCalled()
+  browser.page = 'b'
   await replaceWorker(() => {})
+  expect(await isPlaced(), 'also before it hears of it').toBe(false)
   await vi.waitFor(() => expect(replaced).toHaveBeenCalledOnce())
 })

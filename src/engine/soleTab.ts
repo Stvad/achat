@@ -4,6 +4,7 @@
  * encryption store.
  */
 const NAME = 'achat-client'
+const ENGINE = 'achat-engine'
 const [PLEASE, ALIVE] = ['hand over', 'alive']
 const ASK_AGAIN_MS = 1000
 /** Asked this often without an answer, the tab with the claim must be frozen. */
@@ -20,8 +21,20 @@ export interface Claim {
   isHeld(): Promise<boolean>
 }
 
-/** Which page has the claim, by the browser's own id for it. */
-const holder = async (): Promise<string | undefined> => (await navigator.locks.query()).held?.find(lock => lock.name === NAME)?.clientId
+/** Which page or worker has the lock, by the browser's own id for it. */
+const holder = async (name: string): Promise<string | undefined> => (await navigator.locks.query()).held?.find(lock => lock.name === name)?.clientId
+
+/** For the one that has the lock now: asks the browser whether it still does. */
+const watchLock = (name: string): (() => Promise<boolean>) => {
+  const me = holder(name)
+  const isHeld = async (): Promise<boolean> => {
+    const asked = Date.now()
+    const held = await holder(name) === await me
+    // This tab may have been frozen while the answer was on its way.
+    return Date.now() - asked < FRESH_MS ? held : isHeld()
+  }
+  return isHeld
+}
 
 /** Resolves once this tab is the only one.
  *  `onTakenOver` must stop the engine, and resolve once it has ended. When `tooLate`, another tab
@@ -59,14 +72,8 @@ export const claimTab = (onTakenOver: (tooLate: boolean) => Promise<void>): Prom
           endingSince = Date.now()
           void onTakenOver(false).finally(release)
         }
-        const me = holder()
-        const isHeld = async (): Promise<boolean> => {
-          const asked = Date.now()
-          const held = await holder() === await me
-          // This tab may have been frozen while the answer was on its way.
-          return Date.now() - asked < FRESH_MS ? held && !released : isHeld()
-        }
-        claimed({release, isHeld})
+        const isHeld = watchLock(NAME)
+        claimed({release, isHeld: async () => await isHeld() && !released})
       })
     ask()
     navigator.locks
@@ -87,15 +94,16 @@ export const claimTab = (onTakenOver: (tooLate: boolean) => Promise<void>): Prom
 /**
  * For the engine's worker, before it opens anything. A page that waits for an answer to `confirm`
  * looks frozen to other tabs, but its worker goes on. So the workers have a lock too, which each
- * new one takes from the one before, and `onReplaced` has to end that at once.
+ * new one takes from the one before, and `onReplaced` has to end that at once. A worker that was
+ * frozen may go on for a moment before it hears of that, so it can ask with what this resolves to.
  */
-export const replaceWorker = (onReplaced: () => void): Promise<void> => new Promise((placed, failed) => {
+export const replaceWorker = (onReplaced: () => void): Promise<() => Promise<boolean>> => new Promise((placed, failed) => {
   let running = false
-  navigator.locks.request('achat-engine', {steal: true}, () => {
+  navigator.locks.request(ENGINE, {steal: true}, () => {
     running = true
-    placed()
+    placed(watchLock(ENGINE))
     return new Promise<never>(() => {})
   }).catch(error => (running ? onReplaced() : failed(error)))
 })
 
-export const isTabFree = async (): Promise<boolean> => (await holder()) === undefined
+export const isTabFree = async (): Promise<boolean> => (await holder(NAME)) === undefined

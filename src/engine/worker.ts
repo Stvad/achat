@@ -14,15 +14,15 @@ const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMes
 
 self.fetch = brakeSyncs(self.fetch.bind(self), sync => send({sync})) // the engine looks it up each time
 
-const session = createSavedSession()
-
-const engine = replaceWorker(() => self.close()).then(() => init()).then(() => {
+const session = replaceWorker(() => self.close()).then(createSavedSession)
+const engine = session.then(async saved => {
+  await init()
   setPanicHandler((message: string) => send({crashed: message}))
   const core = new SableCore(
     STORE_ID,
-    session.load,
-    session.save,
-    session.clear,
+    saved.load,
+    saved.save,
+    saved.clear,
     true,
   )
   setLogHandler((line: string) => /^\s*ERROR\s/.test(line) && send({log: line}))
@@ -48,7 +48,7 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
       return {value: null}
     case 'shutdown':
       await core.shutdown()
-      await session.settled()
+      await (await session).settled()
       return {value: null}
   }
 }

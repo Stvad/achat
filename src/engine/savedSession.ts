@@ -20,10 +20,14 @@ const open = (): Promise<IDBDatabase> => new Promise((resolve, reject) => {
   request.onerror = () => reject(request.error)
 })
 
+/** Whether this is still the only engine. One that was frozen may not know yet that another took its place. */
+type IsMine = () => Promise<boolean>
+
 /** Once `over`, it writes nothing any more, however late the browser answers. */
-const tryOnce = async <T>(mode: IDBTransactionMode, act: Act<T>, over: AbortSignal): Promise<T> => {
+const tryOnce = async <T>(mode: IDBTransactionMode, act: Act<T>, isMine: IsMine, over: AbortSignal): Promise<T> => {
   const db = await open()
   try {
+    if (!(await isMine())) throw new Error('Another engine took its place.')
     over.throwIfAborted()
     const transaction = db.transaction(STORE, mode, {durability: 'strict'})
     // One that's stuck would hold up all that come after it.
@@ -46,14 +50,14 @@ const tryOnce = async <T>(mode: IDBTransactionMode, act: Act<T>, over: AbortSign
 }
 
 /** Safari's storage now and then fails or never answers, and works again a moment later. */
-const keepTrying = async <T>(mode: IDBTransactionMode, act: Act<T>, unwanted: AbortSignal): Promise<T> => {
+const keepTrying = async <T>(mode: IDBTransactionMode, act: Act<T>, isMine: IsMine, unwanted: AbortSignal): Promise<T> => {
   for (let tries = 0; ; tries++) {
     const over = new AbortController()
     const ended = new Promise<never>((_, reject) => over.signal.addEventListener('abort', () => reject(over.signal.reason)))
     const timer = setTimeout(() => over.abort(new Error('The browser doesn’t answer.')), Math.min(FIRST_TRY_MS * 2 ** tries, LONGEST_TRY_MS))
     unwanted.addEventListener('abort', () => over.abort(unwanted.reason))
     try {
-      return await Promise.race([tryOnce(mode, act, over.signal), ended])
+      return await Promise.race([tryOnce(mode, act, isMine, over.signal), ended])
     } catch (error) {
       console.warn('The login can’t be saved or read yet', error)
     } finally {
@@ -80,20 +84,20 @@ export interface SavedSession {
   settled(): Promise<void>
 }
 
-export const createSavedSession = (): SavedSession => {
+export const createSavedSession = (isMine: IsMine): SavedSession => {
   let newest = new AbortController()
   let saving: Promise<void> = Promise.resolve()
   const change = <T>(act: Act<T>): Promise<void> => {
     // First, so that the one before can neither hold this one up nor come after it.
     newest.abort(new Error('There’s a newer one.'))
     newest = new AbortController()
-    saving = keepTrying('readwrite', act, newest.signal).then(() => {})
+    saving = keepTrying('readwrite', act, isMine, newest.signal).then(() => {})
     return inTime(saving)
   }
   return {
     load: () => {
       const unwanted = new AbortController()
-      return inTime(keepTrying<Uint8Array | undefined>('readonly', store => store.get(KEY), unwanted.signal))
+      return inTime(keepTrying<Uint8Array | undefined>('readonly', store => store.get(KEY), isMine, unwanted.signal))
         .then(bytes => bytes ?? null)
         .finally(() => unwanted.abort())
     },

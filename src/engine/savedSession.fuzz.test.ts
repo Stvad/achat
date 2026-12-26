@@ -105,7 +105,9 @@ const createDevice = () => {
     } as never)
   }
 
-  const session = createSavedSession()
+  /** Whether another engine took the place of this one. */
+  const place = {taken: false}
+  const session = createSavedSession(async () => !place.taken)
   const inTime = <T,>(answer: Promise<T>, check: (value: T) => void) => {
     const asked = now
     const told = () => { if (now - asked > TOLD_MS) wrong.push('It took too long to say whether it worked') }
@@ -124,7 +126,7 @@ const createDevice = () => {
   }
   const onDisk = () => (changes[saved] === 'login' ? saved : null)
   return {
-    pass, storage, wrong, ask, session,
+    pass, storage, place, wrong, ask, session,
     login: () => ask('login'),
     /** As when achat starts: what it finds. */
     load: () => inTime(session.load(), found => {
@@ -250,6 +252,18 @@ it('doesn’t bring back a deleted login when the browser answers late', async (
   await device.pass(SOON_MS)
   expect(await device.session.load()).toBeNull()
   expect(device.wrong).toEqual([])
+})
+
+it('doesn’t save a login any more once another engine took its place', async () => {
+  const device = createDevice()
+  device.storage.troubles = ['the open fails', 'the open hangs']
+  device.login()
+  await device.pass(1000)
+  device.place.taken = true
+  device.storage.late.forEach(answer => answer())
+  await device.pass(SOON_MS)
+  device.place.taken = false
+  expect(await device.session.load()).toBeNull()
 })
 
 it('saves a login on storage that is only slow', async () => {
