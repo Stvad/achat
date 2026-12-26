@@ -28,6 +28,7 @@
     "claude:setup": "node scripts/claude-setup.mjs",
     "chat:read": "node scripts/chat-read.mjs",
     "push:report": "node scripts/push-report.mjs",
+    "merge": "node scripts/merge.mjs",
     "release": "node scripts/release.mjs",
     "deploy": "node scripts/deploy.mjs"
   },

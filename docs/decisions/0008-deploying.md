@@ -31,6 +31,7 @@ A message that can be approved is never made out of one that can't, by editing i
 - **Never backwards.** A session may start workflows, and repeating an old run would bring an old version back. So a repeated run does nothing, and a run uploads only if its commit is the newest or contains the one that's live. Being the newest isn't asked of all: while merges come one after another, no run would be it by the time it's done.
 - **One at a time.** A run that checks isn't cancelled for a newer one, which waits. Of several that wait, GitHub keeps the newest.
 - **To stop a bad merge, cancel its deploy, then merge the revert.** Be quick: without a second check it's live in about a minute and a half. The revert alone waits until the bad one has been checked, and that one goes live in between.
+- **From the Mac, `pnpm merge <number>` does all of it** (`scripts/merge.mjs`): waits for the pull request's check, merges, and watches until it's live. If `main` has moved since that check, GitHub checks both together first, on a branch that's removed again. It runs none of the change on the Mac and touches no checkout, whatever is open there. `--dry-run` only says what it would do.
 - **By hand is the same three steps**: `pnpm check`, `pnpm release` and `scripts/upload.mjs`. A test fails if one way gets a step the other lacks. It refuses when `main` has something that would be taken away.
 - **A migration must not break the version before it**, because it's applied first, and that version runs for another moment.
 
