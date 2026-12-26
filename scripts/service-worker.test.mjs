@@ -2,6 +2,7 @@
 // The parts of public/sw.js that scripts/push-test.mjs can't reach in a real browser.
 import {readFileSync} from 'node:fs'
 import {expect, it, vi} from 'vitest'
+import {readShared} from '../src/features/shareTarget/shared.ts'
 
 const ping = {pingId: 'p', deviceId: 'd', sentAt: 0}
 
@@ -19,7 +20,7 @@ const start = ({windows = [], shown = [], names, status = 204, showNotification 
     addEventListener: (type, listener) => (listeners[type] = listener), location: {origin: 'https://achat.example'},
     registration: {showNotification, getNotifications: async () => shown}, navigator: {setAppBadge}, clients: {matchAll: async () => windows, openWindow},
   }
-  new Function('self', 'caches', 'fetch', readFileSync('public/sw.js', 'utf8'))(self, {open: async () => cache}, server.fetch)
+  new Function('self', 'caches', 'fetch', readFileSync('public/sw.js', 'utf8'))(self, {open: async () => cache, delete: async () => stored.clear()}, server.fetch)
   const fire = async (type, event) => {
     const waits = []
     listeners[type]({...event, waitUntil: promise => waits.push(promise)})
@@ -103,4 +104,36 @@ it('opens the room whose notification was tapped', async () => {
   const open = {focus: vi.fn(), postMessage: vi.fn()}
   await start({windows: [open]}).fire('notificationclick', {notification})
   expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x'})
+})
+
+const {share_target: target} = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8'))
+/** As the browser does it, by what the manifest says. */
+const share = async ({fire}, {files = [], ...texts}, read = async form => form) => {
+  const form = new FormData()
+  Object.entries(texts).forEach(([name, text]) => form.set(target.params[name], text))
+  files.forEach(file => form.append(target.params.files[0].name, file))
+  let answer
+  const request = {method: target.method, url: `https://achat.example${target.action}`, formData: () => read(form)}
+  await fire('fetch', {request, respondWith: promise => (answer = promise)})
+  return answer
+}
+
+it('keeps what another app shares on the device, and opens the screen that asks where it goes', async () => {
+  const app = start()
+  await share(app, {text: 'an earlier one'})
+  const answer = await share(app, {title: 'Lake house', text: 'By the water\nhttps://maps.example/x', files: [new File(['jpeg'], 'lake.jpg', {type: 'image/jpeg'})]})
+  expect([answer.status, answer.headers.get('location')]).toEqual([303, 'https://achat.example/#/screen/share'])
+  expect(app.server.fetch).not.toHaveBeenCalled()
+  expect(app.stored.size).toBe(1)
+  const {text, files} = readShared(await app.stored.get('/share').formData())
+  expect(text).toBe('Lake house\nBy the water\nhttps://maps.example/x')
+  expect([files[0].name, files[0].type, await files[0].text()]).toEqual(['lake.jpg', 'image/jpeg', 'jpeg'])
+})
+
+it('doesn’t offer an earlier share as if it were one that couldn’t be kept', async () => {
+  const app = start()
+  await share(app, {text: 'an earlier one'})
+  const answer = await share(app, {text: 'too large'}, () => Promise.reject(new Error('no space')))
+  expect(answer.status).toBe(303)
+  expect(app.stored.size).toBe(0)
 })

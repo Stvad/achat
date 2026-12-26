@@ -33,9 +33,26 @@ const asset = async request => {
   return response
 }
 
+// What another app shares with achat (`share_target` in the manifest). It stays on the device: it
+// waits here until the person picks a conversation for it (src/features/shareTarget/shared.ts).
+// Any website can post here too, so nothing may be sent without asking.
+const SHARED = 'achat-shared-v1'
+
+const keepShared = async request => {
+  try {
+    // First, or if this one can't be kept, an earlier one would be offered as if it were this.
+    await caches.delete(SHARED)
+    await (await caches.open(SHARED)).put('/share', new Response(await request.formData()))
+  } catch (error) {
+    console.warn('What was shared couldn’t be kept', error)
+  }
+  return Response.redirect(`${self.location.origin}/#/screen/share`, 303)
+}
+
 self.addEventListener('fetch', event => {
   const {request} = event
   const url = new URL(request.url)
+  if (request.method === 'POST' && url.origin === self.location.origin && url.pathname === '/share') return event.respondWith(keepShared(request))
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/push/')) return
   if (request.mode === 'navigate') event.respondWith(page(request))
   else if (url.pathname.startsWith('/assets/')) event.respondWith(asset(request))

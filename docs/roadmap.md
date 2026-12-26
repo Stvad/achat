@@ -12,6 +12,8 @@
 - [ ] Confirmed on a real iPhone and a real Android phone
 - [x] Notifications about new messages (below)
 - [ ] Confirmed that they arrive on real phones
+- [x] Takes what other apps share, on Android ([how](architecture.md#sharing-into-achat))
+- [ ] Confirmed on a real Android phone, with a link, a place from Google Maps, and photos
 - [ ] On the iPhone, check that the room header stays visible while the keyboard is open
 - [ ] Images on matrix.org load. If they don't, look at `connect-src` first: its signed-in media endpoint may redirect to another host
 
