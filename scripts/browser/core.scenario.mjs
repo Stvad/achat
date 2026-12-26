@@ -186,7 +186,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
     await page.getByRole('link', {name: 'Back to rooms'}).click()
     await openSettings(page)
     await page.getByRole('button', {name: 'Turn on'}).click()
-    await page.getByText('Notifications are on, also while achat is closed.').waitFor()
+    await page.getByText('Notifications are on.').waitFor()
     assert.deepEqual(await pushers(), expected)
     await shot('notifications')
     await page.getByRole('radio', {name: 'Only that something came'}).check()
@@ -235,7 +235,8 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await timeline.getByText('missed 80.', {exact: true}).waitFor()
   await until('the second gap to fill', async () => {
     await timeline.evaluate(element => { element.scrollTop = 0 })
-    return (await timeline.getByText('missed 46.', {exact: true}).count()) === 1
+    const seen = await timeline.locator('.text').allInnerTexts()
+    return Array.from({length: 80}, (_, i) => `missed ${i + 1}.`).every(text => seen.includes(text))
   })
   step('nothing is lost after being offline, and all history loads')
 

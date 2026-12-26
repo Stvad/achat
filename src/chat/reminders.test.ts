@@ -140,6 +140,52 @@ it('waits for the connection before a change, but not forever', async () => {
   expect(reminders.list()![0].at).toBe(5)
 })
 
+it('gives up on a server that never answers, and doesn’t hold up the next change', async () => {
+  vi.useFakeTimers()
+  const {reminders, engine, setSealedData} = setUp({state: 'sealed', content: saved(1, reminder())})
+  const {sealedData} = engine.rpc.account
+  engine.rpc.account.sealedData = () => new Promise(() => {})
+  const failing = expect(reminders.set(message(), 5)).rejects.toThrow('answer')
+  await vi.advanceTimersByTimeAsync(30_000)
+  await failing
+  engine.rpc.account.sealedData = sealedData
+  await reminders.set(message(), 6)
+  expect([setSealedData.mock.calls.length, reminders.list()![0].at]).toEqual([1, 6])
+})
+
+it('says that a reminder is saved once it is, although the server doesn’t answer after that, and hears of later changes', async () => {
+  vi.useFakeTimers()
+  const {reminders, engine, server, emit} = setUp({state: 'sealed', content: saved(1, reminder())})
+  const {sealedData, setSealedData: save} = engine.rpc.account
+  engine.rpc.account.setSealedData = async change => {
+    engine.rpc.account.sealedData = () => new Promise(() => {})
+    return save(change)
+  }
+  await reminders.set(message(), 5)
+  expect([reminders.list()![0].at, reminders.version()!.revision]).toEqual([5, 2])
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  await vi.advanceTimersByTimeAsync(30_000)
+  engine.rpc.account.sealedData = sealedData
+  server.content = saved(3, reminder({at: 9}))
+  emit({type: 'account_data_changed', event_type: 'dev.achat.reminders'})
+  await vi.advanceTimersByTimeAsync(0)
+  expect(reminders.version()!.revision).toBe(3)
+  vi.restoreAllMocks()
+})
+
+it('goes on after a server that never answered whether a list can still be read', async () => {
+  vi.useFakeTimers()
+  const {reminders, engine} = setUp({state: 'sealed', content: saved(1, reminder())})
+  const {sealedData} = engine.rpc.account
+  engine.rpc.account.sealedData = () => new Promise(() => {})
+  const failing = expect(reminders.dropUnreadable()).rejects.toThrow('answer')
+  await vi.advanceTimersByTimeAsync(30_000)
+  await failing
+  engine.rpc.account.sealedData = sealedData
+  await reminders.set(message(), 6)
+  expect(reminders.list()![0].at).toBe(6)
+})
+
 it('changes nothing when it couldn’t be saved', async () => {
   const {reminders, setSealedData} = setUp({state: 'sealed', content: saved(1, reminder())})
   setSealedData.mockRejectedValue(new Error('no'))

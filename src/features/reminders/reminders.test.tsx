@@ -2,8 +2,8 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import {noticesFacet} from '@/app/extensionPoints'
-import type {ChatApi, Reminder} from '@/chat/api'
+import {messageExtrasFacet, noticesFacet} from '@/app/extensionPoints'
+import type {ChatApi, Message, Reminder} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {messagePushState, turnOnMessagePush} from '../messagePush'
@@ -100,6 +100,18 @@ it('notices what became due while a phone had stopped achat’s timers', async (
   expect(page.textContent).toBe('')
   await act(async () => document.dispatchEvent(new Event('visibilitychange')))
   expect(page.textContent).toContain('about a')
+})
+
+it('says on the message when it’s due, in words that don’t get old', async () => {
+  reminders = [remind('a', 30 * HOUR)]
+  const runtime = resolveFacetRuntimeSync(remindersFeature)
+  const [Mark] = runtime.read(messageExtrasFacet).map(({Component}) => Component)
+  const message = {roomId: '!r', eventId: '$a', threadId: null} as Message
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Mark message={message} /></AppProvider>))
+  expect(page.textContent).toContain('Tomorrow')
+  vi.setSystemTime(24 * HOUR)
+  await pass(60_000)
+  expect(page.textContent).toContain('Today')
 })
 
 it('shows the message’s warning with it', async () => {
