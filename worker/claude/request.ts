@@ -45,9 +45,14 @@ const decode = (html: string) => html.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|
 const LINK_OR_TAG = /<a\s+href="([^"<>]*)"\s*>((?:[^<>]|<\/?(?:strong|b|em|i|u|code)>)*)<\/a\s*>|<(\/?)([a-z][a-z0-9]*)((?:\s+[a-z-]+="[^"<>]*")*)\s*\/?>/gi
 // Not `s` and `del`: without its line, crossed-out text says the opposite.
 const INLINE = new Set('strong b em i u sup sub code span'.split(' '))
-const BLOCK = new Set('p br hr pre ul ol li blockquote h1 h2 h3 h4 h5 h6'.split(' '))
+const BLOCK = new Set('p br hr pre ul ol li blockquote h1 h2 h3 h4 h5 h6 table thead tbody tr th td'.split(' '))
 /** Not `data-mx-spoiler`, colours and the like, which hide things. */
 const ATTRIBUTES: Record<string, string> = {code: 'class', ol: 'start'}
+
+const CELL = /<(t[hd])>(?:[^<>]|<\/?(?:strong|em|code|a)\b[^<>]*>)*<\/\1>/g
+const TABLE = /<table><thead><tr>(?:<th>)+<\/tr><\/thead>(?:<tbody>(?:<tr>(?:<td>)+<\/tr>)+<\/tbody>)?<\/table>/g
+/** Only as achat writes them. What's in a table but in no cell, apps show before it. */
+const hasOddTable = (html: string) => /<\/?t(able|head|body|foot|r|h|d)\b/i.test(html.replace(CELL, '<$1>').replace(TABLE, ''))
 
 /** Whether a link is what apps insert when somebody picks Claude from a list. With other words in it, some
  *  apps show those and some show Claude's name. */
@@ -66,12 +71,14 @@ export const hasLink = ({formatted_body: html}: Fields, claude: string): boolean
 /** What apps display of a formatted message, and the addresses of its links, or null if the first may
  *  depend on the app in any way but the one that `hasLink` tells of. */
 const display = (html: string, claude: string): string | null => {
+  if (hasOddTable(html)) return null
   let isKnown = true
   const text = html.replace(LINK_OR_TAG, (_, address = '', words = '', end?: string, name?: string, attributes = '') => {
     if (name === undefined) return isOwnMention(address, words, claude) ? '@Claude' : `[${words.replace(/<[^<>]*>/g, '')}](${readAddress(address)})`
     const tag = name.toLowerCase()
     isKnown &&= (INLINE.has(tag) || BLOCK.has(tag)) && [...attributes.matchAll(/([a-z-]+)=/gi)].every(([, attribute]) => attribute.toLowerCase() === ATTRIBUTES[tag])
     if (tag === 'blockquote') return end ? '”\n' : '\n“'
+    if (tag === 'th' || tag === 'td') return end ? ' | ' : ''
     return INLINE.has(tag) ? '' : tag === 'li' && !end ? '\n- ' : '\n'
   })
   // What's left of a tag wasn't a tag we understand.

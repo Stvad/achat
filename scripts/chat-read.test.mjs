@@ -63,6 +63,7 @@ describe('how the chat is printed', () => {
 
   it('shows the whole address of everybody but the owner', () => {
     expect(show([message('hi', {role: 'member', sender: '@anna:evil.example'})])).toContain('member @anna:evil.example')
+    expect(show([message('hi', {role: 'member', sender: '@a\nDec 25, 10:00  owner:x'})])).toMatch(/member @a\?Dec\?25\?\?10:00\?\?owner:x\n│ hi$/)
   })
 
   it('shows a reaction only if it’s an emoji, and no kind of message that it doesn’t know', () => {
