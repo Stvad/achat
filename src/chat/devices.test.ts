@@ -1,0 +1,68 @@
+import {expect, it, vi} from 'vitest'
+import type {ChatCore} from './core'
+import {createDevices} from './devices'
+import {fakeEngine} from './engine.testing'
+
+const UNLOCKED = {verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true}
+const NEW_HERE = {verification: 'unverified', recovery: 'incomplete', cross_signing_ready: false, backup_unlocked: false}
+const PHONE = {device_id: 'PHONE/1', display_name: 'My phone', is_own: false, is_verified: true, last_seen_ts: 5}
+const HERE = {device_id: 'HERE', display_name: null, is_own: true, is_verified: true, last_seen_ts: 9}
+const PAGE = {account_management_uri: 'https://account.test/me/?lang=en', account_management_actions_supported: ['org.matrix.device_delete', 'org.matrix.devices_list']}
+
+const list = (over: {status?: object; devices?: object[]; page?: object | null} = {}) => {
+  const {status = UNLOCKED, devices = [HERE, PHONE], page = PAGE} = over
+  const {engine} = fakeEngine({
+    encryption: {devices: async () => ({devices}), status: async () => status},
+    session: {oauthMetadata: async () => page},
+  })
+  return createDevices({engine} as ChatCore).list()
+}
+
+it('leads to the server’s page for signing out exactly that device', async () => {
+  const {devices: [here, phone], page} = await list()
+  expect(here).toMatchObject({current: true, signOutPage: null})
+  expect(phone).toEqual({id: 'PHONE/1', name: 'My phone', lastSeen: 5, current: false, verified: true, signOutPage: 'https://account.test/me/?lang=en&action=org.matrix.device_delete&device_id=PHONE%2F1'})
+  expect(page).toBe('https://account.test/me/?lang=en&action=org.matrix.devices_list')
+})
+
+it('leads to the page itself where the server doesn’t say that it can do more', async () => {
+  const {devices: [, phone], page} = await list({page: {...PAGE, account_management_actions_supported: []}})
+  expect([phone.signOutPage, page]).toEqual([PAGE.account_management_uri, PAGE.account_management_uri])
+})
+
+it.each([null, {...PAGE, account_management_uri: null}, {...PAGE, account_management_uri: 'javascript:alert(1)'}, {...PAGE, account_management_uri: 'http://account.test/'}, {...PAGE, account_management_uri: 'account'}])(
+  'has no page when the server names none that is safe to open: %j', async page => {
+    const found = await list({page})
+    expect([found.page, found.devices[1].signOutPage]).toEqual([null, null])
+  })
+
+it('signs nobody out from a device without the account’s keys, because another may hold the only copy', async () => {
+  const {hasKeys, devices: [, phone], page} = await list({status: NEW_HERE, devices: [{...HERE, is_verified: false}, {...PHONE, is_verified: false}]})
+  expect([hasKeys, phone.signOutPage]).toEqual([false, null])
+  expect(page).not.toBeNull() // for a phone that was stolen
+})
+
+it('doesn’t call others unverified before it can tell', async () => {
+  const {devices} = await list({status: NEW_HERE, devices: [{...HERE, is_verified: false}, {...PHONE, is_verified: false}, PHONE]})
+  expect(devices.map(({verified}) => verified)).toEqual([false, null, null])
+  expect((await list({devices: [HERE, {...PHONE, is_verified: false}]})).devices[1].verified).toBe(false)
+})
+
+it('doesn’t claim to know what the engine is still finding out', async () => {
+  const {hasKeys, devices: [, phone]} = await list({status: {...UNLOCKED, recovery: 'unknown'}})
+  expect([hasKeys, phone.signOutPage]).toEqual([null, null])
+})
+
+it('says when to look again', () => {
+  const {engine, emit} = fakeEngine({})
+  const changed = vi.fn()
+  const stop = createDevices({engine} as ChatCore).watch(changed)
+  emit({type: 'sync_status', state: 'offline'})
+  expect(changed).not.toHaveBeenCalled()
+  emit({type: 'sync_status', state: 'live'})
+  emit({type: 'encryption_status'})
+  expect(changed).toHaveBeenCalledTimes(2)
+  stop()
+  emit({type: 'encryption_status'})
+  expect(changed).toHaveBeenCalledTimes(2)
+})

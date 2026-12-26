@@ -37,6 +37,7 @@ const chat = {
   },
   version: () => version,
   room: () => ({name: 'Dinner'}),
+  notifications: {session: 'DEVICE1'},
   get drafts() { return device.reopen() },
   reminders: {
     list: () => reminders,

@@ -146,12 +146,12 @@ A browser gives an app one subscription, so everything that sends notifications 
 
 ### Reminders
 
-A reminder is an entry in an encrypted list in the account's data (`src/chat/reminders.ts`). A device with notifications on also asks our Worker to wake it (`src/features/reminderPush.ts`, `worker/reminders.ts`). [Decision 11](decisions/0011-reminders.md) has the reasons.
+A reminder is an entry in an encrypted list in the account's data (`src/chat/reminders.ts`). A device with notifications on also asks our Worker to wake it (`src/features/reminderPush.ts`, `worker/reminders.ts`). One with notifications off tells the Worker of changes for the sake of the others, and any device tells it which others were signed out. [Decision 11](decisions/0011-reminders.md) has the reasons.
 
 | | Learns |
 |---|---|
 | Homeserver | That there is such a list, about how long it is, and when it changes |
-| Our Worker | The push address of each device with notifications on, which of them belong to one person, and when reminders are due. It stores the times until they're sent or removed, and the addresses until notifications are turned off, the device signs out, or the subscription dies |
+| Our Worker | The push address of each device with notifications on, which of them belong to one person, and when reminders are due. It stores the times until they're sent or removed, and the addresses until notifications are turned off, the device is signed out, or the subscription dies. A device with notifications off calls it too, if another has them on; nothing of that device is stored |
 | Google, Apple or Mozilla | The same as for a message |
 
 ## Sharing into achat
@@ -192,8 +192,9 @@ The engine keeps an index of message text on the device, because no server can s
 - **Trust labels** sit in the shell's message row, outside the replaceable renderer, so a customization can't hide that a message wasn't encrypted or its sender can't be confirmed. Messages whose keys came from the server backup get only a small shield that explains itself when tapped, because that's true of all history on a new device. It matters because a dishonest homeserver could add keys to the backup and forge old messages.
 - **Extensions of rooms run in the page** and can reach what achat can, keys included. Only what they contribute is limited to their room. So they're for code by people you trust, and the page says so before it's turned on, with all of the code, hidden characters made visible. In a room that isn't encrypted, the server could offer other code, but only what someone turned on runs. Code that ran stays in the page until achat is loaded again, so nobody signs in on such a page. That can't hold against code that means harm: once turned on, it could change what achat keeps on the device.
 - **Erasing goes on until it's done** (`src/engine/device.ts`). A database can't be deleted while something has it open, such as an engine that is slow to end. achat then reloads itself and erases the rest before it starts an engine. A note in `localStorage` says so, from the moment someone signs out until all of it is gone. Only the tab that has the engine writes one, and each is different. A tab erases only while its own note is there, because one that was frozen meanwhile could otherwise erase a new login, or take away the note of a later erasing. In Safari the process that keeps the databases also keeps the note, and passes on the messages by which React draws. If it ends over the erasing, the note can be lost and the page never changes again. So a tab that still has its place writes the note anew, and a page that can't draw any more is loaded again.
-- **A forced sign-out erases nothing by itself.** The device may hold the only copy of some keys, so the person chooses. Signing in again as the same person keeps them. The engine does throw away the login itself, so even a server's mistake means signing in again. The cost: signing a lost phone out remotely doesn't wipe it, and reminders go on ringing there.
+- **A forced sign-out erases nothing by itself.** The device may hold the only copy of some keys, so the person chooses. Signing in again as the same person keeps them. The engine does throw away the login itself, so even a server's mistake means signing in again. The cost: signing a lost phone out remotely doesn't wipe it. Reminders go on ringing there until achat is opened on another of the person's devices.
 
+- **Other devices are never signed out by achat itself.** It leads to the server's own page, for a chosen device only while this one has the account's keys ([decision 17](decisions/0017-your-devices.md)).
 - **Locations** are links to Google Maps, never pictures of a map, so Google learns of one only when someone opens it ([decision 10](decisions/0010-locations.md)). Only achat's own page may ask the browser where the device is (`Permissions-Policy`), and it does so only while the sheet for sending a location is open.
 - **Formatted text** arrives as HTML that the sender wrote. `src/features/text/Formatted.tsx` reads it as data and rebuilds it from a list of known elements. A link says where it goes if its words, with all up to the next spaces, name another address.
 - **A name that two people in a room share** is shown with the Matrix id, because anyone can take any name.
@@ -207,7 +208,7 @@ While the server can be reached, the engine repeats a failed sync at once, about
 - **The server answered, and the engine still doesn't get on:** it lost track of something it has stored. The app starts a fresh engine, as reloading the page would. That happens at most every ten minutes, and never while someone records, sends or uploads something, is signing out, or has a new recovery key on the screen.
 - **Whatever the reason,** a line over the app says that new messages aren't arriving, until they do.
 
-The known cause is [an opened thread whose first record is thrown away](https://github.com/Stvad/achat/issues/108) when a key arrives late. Nothing stored is wrong for good, and sending goes on working, so without this it only looks as if nobody writes.
+The one cause we know was [an opened thread whose first record is thrown away](https://github.com/Stvad/achat/issues/108) when a key arrives late. Our engine has a patch for that (`engine/patches/matrix-rust-sdk`), and this stays for the causes we don't know. Nothing stored was wrong for good then, and sending went on working, so without this it only looks as if nobody writes.
 
 ## What the engine does unasked
 

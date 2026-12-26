@@ -5,6 +5,7 @@ import {createAssembler} from './assemble'
 import {createAttachments, fetchFile} from './attachments'
 import {createChanges} from './changes'
 import type {ChatCore} from './core'
+import {createDevices} from './devices'
 import {applyDiffs} from './diffs'
 import {createDrafts} from './drafts'
 import {follow} from './follow'
@@ -213,6 +214,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     changes: createChanges(core),
     marks: createMarks(core),
     pictures: createPictures(core),
+    devices: createDevices(core),
     people: createPeople(core),
     joining: createJoining(core),
     roomExtensions: createRoomExtensions(core),
