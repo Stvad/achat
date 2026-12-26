@@ -24,6 +24,7 @@ import {startChatFeature} from './startChat'
 import {textFeature} from './text'
 import {threadsFeature} from './threads'
 import {transcriptionFeature} from './transcription'
+import {unreadInTitleFeature} from './unreadInTitle'
 import {unsentFeature} from './unsent'
 import {voiceFeature} from './voice'
 
@@ -55,6 +56,7 @@ export const features: AppExtension[] = [
   startChatFeature,
   threadsFeature,
   transcriptionFeature,
+  unreadInTitleFeature,
   unsentFeature,
   voiceFeature,
 ]

@@ -252,7 +252,8 @@ export const noticesFacet = listFacet<Notice>('notices', 'person', {Component: c
 export interface Setting {
   id: string
   /** A `SettingsSection`, or null where the setting doesn't apply. It's there only while Settings is
-   *  open: what has to go on without that belongs in `backgroundFacet`. */
+   *  open: what has to go on without that belongs in `backgroundFacet`. What it learns only after it was
+   *  drawn goes through `useStill`, or it can push away “Sign out” and all else below it during a tap. */
   Component: ComponentType
 }
 export const settingsFacet = listFacet<Setting>('settings', 'person', {Component: component})

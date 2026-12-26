@@ -71,10 +71,10 @@ export const Composer = ({roomId, covered}: {roomId: string; covered: boolean}) 
     send()
   }
   return (
-    <footer className="composer" onPointerDownCapture={dropSecondTap} onClickCapture={dropSecondTap}>
+    <footer className="composer" data-editing={(mode && !mode.replyTo) || undefined} onPointerDownCapture={dropSecondTap} onClickCapture={dropSecondTap}>
       {error && <p className="error" role="alert">{error}</p>}
       {suggestions.list}
-      {mode && <p className="mode" data-replying={mode.replyTo ? true : undefined}><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
+      {mode && <p className="mode"><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
       <PlusMenu roomId={roomId} onError={setError} />
       <Contributions items={actions} props={{roomId}} />
       <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown}
