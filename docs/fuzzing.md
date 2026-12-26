@@ -34,7 +34,7 @@ fuzz('reads back every link it makes', 200, fc.property(fc.string(), id => {
 - Don't write `return expect(…)` in a rule: fast-check takes what comes back for the answer.
 - Say what must hold, not how the code does it. Best is a second way to get the answer: the opposite direction, a plain list beside the clever one, or a rule from a specification.
 - Break the code and see the rule fail (`pnpm mutate`, usage in `scripts/mutate.mjs`). Then check that the cases get to the interesting part at all. A simulation can pass because nothing ever happens in it: the one for tabs did, twice.
-- For things that happen at the same time, let the case choose the order in which it's answered (`createAnswers`). `recorder.fuzz.test.ts` is a small example.
+- For things that happen at the same time, let the case choose the order in which it's answered (`createAnswers`). `recorder.fuzz.test.ts` is a small example. `worker/claude/overlapping.testing.ts` does it for several calls to the Worker at once, and can have their requests fail.
 
 `src/app/browser.testing.ts` is a browser with several tabs, for `tabs.fuzz.test.tsx`. A tab can freeze, wake, close or crash between any two steps of the real app. It leaves out private mode, storage that is full, a page that is stuck while its worker goes on, and that other tabs see a change to `localStorage` a moment later.
 

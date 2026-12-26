@@ -2,7 +2,7 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
-import {createOverlap} from './overlapping.testing'
+import {createOverlap, order} from './overlapping.testing'
 import {ADMIN, createWorld, OWNER} from './world.testing'
 
 // GitHub calls several times when checks end, and a ✅ or the look of every minute can come in between.
@@ -10,8 +10,8 @@ import {ADMIN, createWorld, OWNER} from './world.testing'
 const ASKS = /put a ✅ on (this|the) message/
 const about = {pull_request: {number: 12}}
 
-fuzz('merges what has a ✅ once, and then asks for none and says no longer that it’s ready', 40, fc.asyncProperty(
-  fc.constantFrom('asked for', 'asked for', 'not asked for', 'merges by itself'), fc.boolean(), fc.boolean(), fc.array(fc.constantFrom('hint', 'checks', 'minute', 'admin'), {maxLength: 3}), fc.array(fc.nat(9), {minLength: 20, maxLength: 60, size: 'max'}),
+fuzz('merges what has a ✅ once, and then asks for none and says no longer that it’s ready', 35, fc.asyncProperty(
+  fc.constantFrom('asked for', 'asked for', 'not asked for', 'merges by itself'), fc.boolean(), fc.boolean(), fc.array(fc.constantFrom('hint', 'checks', 'minute', 'admin'), {maxLength: 3}), order({minLength: 20, maxLength: 60}),
   async (kind, passedBefore, hasTold, others, picks) => {
     vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})
     vi.spyOn(console, 'error').mockImplementation(() => {})

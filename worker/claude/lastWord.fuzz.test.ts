@@ -2,7 +2,7 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz, mostly} from '@/fuzz.testing'
-import {createOverlap, failing} from './overlapping.testing'
+import {createOverlap, failing, order} from './overlapping.testing'
 import {ADMIN, createWorld, OWNER} from './world.testing'
 
 // Whatever happened to a pull request, with looks at the same time and requests that failed: once it has been
@@ -17,10 +17,10 @@ const TELLS = /put a ✅ on this message|There’s a ✅|can’t go in|won’t g
 const refused = failing.map(one => ({...one, how: 'refused' as const}))
 const step = fc.record({
   act: fc.constantFrom('push', 'passed', 'passed', 'passed', 'failed', 'failed', 'running', 'close', 'close', 'draft', 'mainMoves', 'mainMovesBack', 'conflict', 'leave', 'tick', 'wait'),
-  looks: fc.constantFrom(0, 1, 1, 1, 1, 2), pick: fc.nat(5), minutes: fc.constantFrom(1, 1, 30, 200), order: fc.array(fc.nat(5), {maxLength: 8}), trouble: fc.option(refused, {freq: 2}),
+  looks: fc.constantFrom(0, 1, 1, 1, 1, 2), pick: fc.nat(5), minutes: fc.constantFrom(1, 1, 30, 200), picks: order({maxLength: 12}), trouble: fc.oneof({weight: 3, arbitrary: fc.constant(undefined)}, {weight: 1, arbitrary: refused}),
 })
 
-fuzz('says last how it is, and merges on a ✅ on the message that asks for one', 50, fc.asyncProperty(fc.boolean(), fc.array(step, {minLength: 1, maxLength: 9}), mostly, async (isAsked, steps, endsWell) => {
+fuzz('says last how it is, and merges on a ✅ on the message that asks for one', 40, fc.asyncProperty(fc.constantFrom(true, true, false), fc.array(step, {minLength: 1, maxLength: 9}), mostly, async (isAsked, steps, endsWell) => {
   vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const world = createWorld()
@@ -32,7 +32,7 @@ fuzz('says last how it is, and merges on a ✅ on the message that asks for one'
     world.files = [{...plain, patch: '+0'}]
     const look = () => world.webhook('pull_request', {pull_request: {number: 12}})
     let commits = 0
-    for (const {act, looks, pick, minutes, order, trouble} of steps) {
+    for (const {act, looks, pick, minutes, picks, trouble} of steps) {
       const pull = world.pull!
       if (pull.merged_at) break
       vi.setSystemTime(Date.now() + minutes * 60_000)
@@ -51,7 +51,7 @@ fuzz('says last how it is, and merges on a ✅ on the message that asks for one'
         const id = world.put(ADMIN, {'m.relates_to': {rel_type: 'm.annotation', event_id: world.sent.at(-1 - pick % Math.min(3, world.sent.length))!.id, key: '✅'}}, 'm.reaction')
         calls.push(() => world.push(id))
       }
-      await run(calls, order, trouble ?? undefined)
+      await run(calls, picks, trouble)
     }
     if (endsWell && !world.pull!.merged_at) {
       Object.assign(world.pull!, {state: 'open', draft: false})

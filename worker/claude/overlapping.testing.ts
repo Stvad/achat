@@ -16,7 +16,7 @@ const instantCrypto = {
 }
 
 /** Until nothing can go on without an answer. */
-const settle = async () => { for (let i = 0; i < 3; i++) await new Promise(resolve => setImmediate(resolve)) }
+const settle = () => new Promise(resolve => setImmediate(resolve))
 
 /** Which requests fail, counted from the start: refused, not heard at all, or heard but the answer gets lost. */
 export interface Failing {
@@ -24,7 +24,10 @@ export interface Failing {
   count: number
   how: 'refused' | 'unheard' | 'unanswered'
 }
-export const failing: fc.Arbitrary<Failing> = fc.record({after: fc.nat(24), count: fc.integer({min: 1, max: 3}), how: fc.constantFrom('refused', 'unheard', 'unanswered')})
+export const failing: fc.Arbitrary<Failing> = fc.record({after: fc.nat(14), count: fc.integer({min: 1, max: 3}), how: fc.constantFrom('refused', 'unheard', 'unanswered')})
+
+/** Which of the open requests is answered next: any, or often the latest, so that one call gets far while the others wait. */
+export const order = (constraints: fc.ArrayConstraints) => fc.array(fc.oneof({weight: 3, arbitrary: fc.constant(-1)}, {weight: 2, arbitrary: fc.nat(9)}), {...constraints, size: 'max'})
 
 export const createOverlap = (world: World) => {
   const {later, answer, answerAll} = createAnswers()

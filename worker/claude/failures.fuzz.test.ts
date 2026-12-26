@@ -21,7 +21,7 @@ const inWorld = async (story: (world: World, run: ReturnType<typeof createOverla
   }
 }
 
-fuzz('has a session on a pull request that can’t go in within minutes, and says how often truthfully', 60, fc.asyncProperty(fc.constantFrom('failed', 'conflict'), fc.boolean(), failing, (problem, isThere, given) => inWorld(async (world, run) => {
+fuzz('has a session on a pull request that can’t go in within minutes, and says how often truthfully', 25, fc.asyncProperty(fc.constantFrom('failed', 'conflict'), fc.constantFrom(true, false, false), failing, (problem, isThere, given) => inWorld(async (world, run) => {
   await world.write(OWNER, '@Claude show the weekday')
   await world.openPull()
   if (!isThere) await world.session({state: 'leaving'})

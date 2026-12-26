@@ -30,7 +30,7 @@ const step = fc.record({
   who: people, pick: fc.nat(20), heard: fc.integer({min: 0, max: 3}).map(n => n > 0),
 })
 
-fuzz('merges only what an admin approved, as it was described, with its checks passed', 60, fc.asyncProperty(fc.array(step, {maxLength: 25}), fc.boolean(), (steps, ownerSkipsApproval) => inWorld(async world => {
+fuzz('merges only what an admin approved, as it was described, with its checks passed', 60, fc.asyncProperty(fc.array(step, {maxLength: 25, size: 'max'}), fc.boolean(), (steps, ownerSkipsApproval) => inWorld(async world => {
   await world.write(OWNER, '@Claude show the weekday')
   await world.openPull({head: {ref: `claude/ask-${world.runId()}`, sha: 'sha-0', repo: {full_name: 'Stvad/achat'}}})
   let [commits, moves, kind] = [0, 0, 'plain']
@@ -74,9 +74,9 @@ fuzz('merges only what an admin approved, as it was described, with its checks p
       vi.setSystemTime(Date.now() + 60 * 60 * 1000)
       await world.checkUp()
     } else if (act === 'forge') {
-      // Anyone can write a message that looks like Claude's, and put a ✅ on it.
+      // Anyone can write a message that looks like Claude's, and put a ✅ on it. One that asks early counts only if we noted it.
       const real = world.sent.findLast(({content}) => RESULT in content)?.content[RESULT] as object | undefined
-      const id = world.put(who === CLAUDE ? FRIEND : who, {msgtype: 'm.text', body: 'Ready', [RESULT]: {...real, run: world.runId(), pull: 12, sha: world.pull!.head.sha, outcome: 'passed'}})
+      const id = world.put(who === CLAUDE ? FRIEND : who, {msgtype: 'm.text', body: 'Ready', [RESULT]: {...real, run: world.runId(), pull: 12, sha: world.pull!.head.sha, outcome: 'passed', early: pick % 3 === 0 || undefined}})
       await world.react(who, id)
     } else {
       const target = world.sent[pick % world.sent.length]
