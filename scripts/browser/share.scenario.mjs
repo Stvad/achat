@@ -70,7 +70,7 @@ export const run = async ({page, app, browserName, bob, roomId, signIn, unlock, 
   await share(page, {text: 'for everyone'})
   await screen.getByRole('button', {name: /Secret plans/}).click()
   await until('the text to be in the room’s box', async () => await box.inputValue() === 'for everyone')
-  assert.equal(await page.getByRole('region', {name: 'Thread'}).count(), 0)
+  await page.getByRole('region', {name: 'Thread'}).waitFor({state: 'detached'})
   await page.getByRole('button', {name: 'Send', exact: true}).click()
   const forAll = await until('Bob to get it', () => bob.getRoom(roomId).getLiveTimeline().getEvents().find(event => event.getContent().body === 'for everyone'))
   assert.equal(forAll.getWireContent()['m.relates_to'], undefined)

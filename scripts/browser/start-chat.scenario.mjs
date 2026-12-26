@@ -55,7 +55,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await until('it to count as direct', () => alice.getAccountData('m.direct')?.getContent()[bobId]?.includes(direct.roomId))
   await page.goBack()
   await page.getByRole('link', {name: 'New chat'}).waitFor()
-  assert.equal(await page.getByRole('region', {name: 'New chat'}).count(), 0, 'back must lead to the list')
+  await page.getByRole('region', {name: 'New chat'}).waitFor({state: 'detached'})
   step('a new direct chat is encrypted, and back leads to the list')
 
   const hearAgain = hold(gate, 'syncsHeld') // so achat doesn't know yet that he left

@@ -1,6 +1,6 @@
 // The menu on a message, panels, and sending when the server is busy.
 import assert from 'node:assert/strict'
-import {menuOf, openRoom, until} from './fixture.mjs'
+import {inConversation, menuOf, openRoom, until} from './fixture.mjs'
 
 /** Holds a finger on the screen for real, so the browser sends everything that follows from it. */
 const hold = async (context, page, target, ms) => {
@@ -23,7 +23,7 @@ export const run = async ({browserName, context, page, gate, app, alice, bob, ro
   await send.click()
   const received = await newest('first thoughts')
   await bob.sendTextMessage(roomId, 'a friend’s words')
-  await page.getByRole('listitem').getByText('a friend’s words').waitFor()
+  await inConversation(page, 'a friend’s words').waitFor()
 
   await box.fill('a draft')
   await (await menuOf(page, 'first thoughts')).getByRole('button', {name: 'Edit'}).click()
@@ -32,7 +32,7 @@ export const run = async ({browserName, context, page, gate, app, alice, bob, ro
   await shot('editing')
   await box.fill('second thoughts')
   await send.click()
-  await page.getByRole('listitem').getByText('second thoughts').waitFor()
+  await inConversation(page, 'second thoughts').waitFor()
   assert.equal(await box.inputValue(), 'a draft', 'the draft must come back')
   await until('Bob to see the edit', () => bob.getRoom(roomId).findEventById(received.getId())?.getContent().body === 'second thoughts')
   if (browserName === 'chromium') { // the only one that lets a test touch the screen for real
@@ -70,14 +70,14 @@ export const run = async ({browserName, context, page, gate, app, alice, bob, ro
   await shot('about')
   await bob.sendTextMessage(roomId, 'sent while the panel is open')
   await page.getByRole('button', {name: 'Back to the conversation'}).click()
-  await page.getByRole('listitem').getByText('sent while the panel is open').waitFor()
+  await inConversation(page, 'sent while the panel is open').waitFor()
   await page.goBack()
   await page.getByRole('link', {name: /Secret plans/}).click()
   await page.getByRole('heading', {name: 'Secret plans'}).getByRole('link').click()
   await page.getByRole('region', {name: 'About'}).waitFor()
   await page.goBack()
   await box.waitFor()
-  assert.equal(await page.getByRole('region', {name: 'About'}).count(), 0)
+  await page.getByRole('region', {name: 'About'}).waitFor({state: 'detached'})
   step('a panel opens over the room, and the back button closes it')
 
   await bob.sendEvent(roomId, 'org.matrix.msc3381.poll.start', {
@@ -107,6 +107,6 @@ export const run = async ({browserName, context, page, gate, app, alice, bob, ro
   await page.getByRole('main').getByRole('button', {name: 'Accept'}).click()
   await box.waitFor()
   await bob.sendTextMessage(invitedTo, 'welcome')
-  await page.getByRole('listitem').getByText('welcome').waitFor()
+  await inConversation(page, 'welcome').waitFor()
   step('an invitation can be opened and accepted')
 }

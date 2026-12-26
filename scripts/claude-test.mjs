@@ -152,7 +152,7 @@ const run = async () => {
   const inThread = {'m.relates_to': {rel_type: 'm.thread', event_id: asked, is_falling_back: true, 'm.in_reply_to': {event_id: asked}}}
   await inSession([], {hook_event_name: 'UserPromptSubmit', prompt: `<routine-fire-payload>\n${JSON.stringify(brief, null, 2)}\n</routine-fire-payload>`})
   await inSession(['step', 'Reading how dates are shown'])
-  const {event_id: quiet} = await hears('The session says: Reading how dates are shown', asked)
+  const {event_id: quiet} = await hears('│ Reading how dates are shown', asked)
   const addition = await write(owner, 'in bold, please', inThread)
   await until('the session to get it', async () => (await inSession([], {hook_event_name: 'PostToolUse'})).includes('in bold, please'))
   await until('a 👀 on it', async () => (await matrix(owner, 'GET', `${inRoom}/messages?dir=b&limit=100`)).chunk
@@ -191,7 +191,7 @@ const run = async () => {
   github.checks = 'completed'
   await webhook('workflow_run', {workflow_run: {pull_requests: [{number: 7}]}})
   const result = await hears('Dates show the weekday.', asked)
-  assert.match(result.content.body, /^Ready, and the checks passed[^]*✅[^]*because it changes the trust warnings[^]*│ Not tested: A real iPhone/)
+  assert.match(result.content.body, /^The pull request is ready for review[^]*│ Not tested: A real iPhone[^]*The checks passed[^]*✅[^]*because it changes the trust warnings/)
   const picture = (await said()).find(({content}) => content.msgtype === 'm.image')
   const [server, media] = picture.content.url.slice('mxc://'.length).split('/')
   const shown = await fetch(`${homeserver.url}/_matrix/client/v1/media/download/${server}/${media}`, {headers: {authorization: `Bearer ${owner}`}})

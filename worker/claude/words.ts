@@ -13,6 +13,9 @@ const visible = (text: string) =>
 /** Marks every line as somebody else's words. The session wrote them, and may have been talked into anything. */
 export const quote = (text: string): string => visible(text).replace(/\n\s*\n/g, '\n\n').trim().replace(/^/gm, MARK)
 
+/** What's left without the lines that `quote` marked: only our own words. */
+export const withoutQuotes = (text: string): string => text.split('\n').filter(line => !line.startsWith(MARK)).join('\n')
+
 const FENCE = /^([ \t]*`{3,})[\w+#-]*[ \t]*$/gm
 /** Somebody else's Markdown, so that it reads the same with and without formatting. The language of a block of
  *  code isn't shown, which would make it a place for hidden words. And a block that was cut off ends here. */
@@ -22,8 +25,8 @@ export const readable = (words: string): string => {
 }
 
 /** The content of a message that says this. What `quote` marked is read as Markdown, inside a quotation
- *  that it can't get out of. Everything else is shown as it is: some of it, such as the steps of a session,
- *  has somebody else's words in it, too. */
+ *  that it can't get out of. Everything else is shown as it is: some of it, such as the start of a message
+ *  that got lost, has somebody else's words in it, too. */
 export const inWords = (body: string): Fields => {
   const parts: {quoted: boolean; lines: string[]}[] = []
   for (const line of body.split('\n')) {

@@ -48,14 +48,16 @@ it('does not claim arrival when the notification could not be shown', async () =
   expect(server.fetch).not.toHaveBeenCalled()
 })
 
-it.each([['text/javascript', 1], ['text/html; charset=utf-8', 0]])('keeps a file of the app, but not the page it gets instead of a missing one: %s', async (type, kept) => {
-  const {fire, stored, server} = start()
+it.each([['text/javascript', 1, []], ['text/html; charset=utf-8', 0, ['part-missing']]])('keeps a file of the app, and says so when it gets the page instead of a missing one: %s', async (type, kept, told) => {
+  const postMessage = vi.fn()
+  const {fire, stored, server} = start({windows: [{postMessage}]})
   server.fetch.mockResolvedValue(new Response('x', {headers: {'content-type': type}}))
   let answer
   const request = {method: 'GET', url: 'https://achat.example/assets/a-1.js'}
   await fire('fetch', {request, respondWith: promise => (answer = promise)})
   expect(await (await answer).text()).toBe('x')
   expect(stored.size).toBe(kept)
+  expect(postMessage.mock.calls.flat()).toEqual(told)
 })
 
 describe('an extension', () => {

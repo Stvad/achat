@@ -10,6 +10,7 @@ import {useHoldLink} from './holdLink'
 import {RoomPicture} from './Picture'
 import './roomList.css'
 import {roomHref} from './route'
+import {useStill} from './still'
 
 const Badge = ({room}: {room: RoomSummary}) => {
   if (room.mentions > 0) return <span className="badge" aria-label={`${room.mentions} mentions`}>@{room.mentions > 1 && ` ${room.mentions}`}</span>
@@ -76,7 +77,7 @@ const LowPriority = ({rooms, selected, onMenu}: {rooms: readonly RoomSummary[]; 
 }
 
 export const RoomList = ({selected}: {selected: string | null}) => {
-  const rooms = useChatData(chat => chat.rooms(), [])
+  const rooms = useStill(useChatData(chat => chat.rooms(), []))
   const sources = useFacet(roomFiltersFacet)
   const sections = useFacet(searchSectionsFacet)
   const buttons = useFacet(roomListButtonsFacet)

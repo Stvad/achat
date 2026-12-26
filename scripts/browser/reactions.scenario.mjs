@@ -19,7 +19,7 @@ export const run = async ({page, app, refuseOnce, refusing, alice, bob, roomId, 
   await menu.getByRole('button', {name: 'React with ❤️'}).click()
   await until('Bob to see the heart', () => reactions().includes('alice ❤️'))
   await chip('❤️').waitFor()
-  assert.equal(await page.getByRole('dialog').count(), 0)
+  await menu.waitFor({state: 'detached'})
   step('a quick reaction is two touches away')
 
   await until('the list of all emoji, before anyone asks for it', () => page.evaluate(() =>
