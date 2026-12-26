@@ -2,11 +2,12 @@ import {memo, useState, type CSSProperties} from 'react'
 import type {Message} from '@/chat/api'
 import {Boundary, Contributions} from './Boundary'
 import {useChat, useComposers, useFacet} from './context'
-import {formatDay, formatTime} from './dates'
+import {formatTime} from './dates'
 import {messageActionsFacet, messageExtrasFacet, messageMenuTopFacet, messageRenderersFacet, pickActions, pickRenderer, type MessageExtra} from './extensionPoints'
 import {useHold, useSwipe} from './gestures'
 import {MessageMenu} from './MessageMenu'
 import {TrustNote} from './TrustNote'
+import {Day} from './When'
 
 const Extras = ({message, place}: {message: Message; place: MessageExtra['place']}) =>
   <Contributions items={useFacet(messageExtrasFacet).filter(extra => extra.place === place)} props={{message}} />
@@ -31,7 +32,7 @@ const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup:
       <div className="bubble" data-menu={hasMenu || undefined} style={{'--when': JSON.stringify(whenOf(message))} as CSSProperties} {...hold}>
         <Extras message={message} place="top" />
         <Boundary key={renderer?.id} fallback={<p className="text">{message.body}</p>}>
-          {renderer && <renderer.Component message={message} />}
+          {renderer ? <renderer.Component message={message} /> : <p className="text">{message.body}</p>}
         </Boundary>
         <Extras message={message} place="bottom" />
         {message.trustIssue && <TrustNote issue={message.trustIssue} />}
@@ -61,7 +62,7 @@ export const MessageList = ({messages, unreadFrom = null}: {messages: readonly M
     const unread = unreadFrom !== null && message.eventId === unreadFrom
     const newDay = !previous || dayOf(previous) !== dayOf(message)
     return [
-      newDay && <li key={`day-${message.id}`} className="day">{formatDay(message.sentAt)}</li>,
+      newDay && <li key={`day-${message.id}`} className="day"><Day at={message.sentAt} /></li>,
       unread && <li key="unread" className="unread-line">New messages</li>,
       <MessageRow key={message.id} message={message}
         startsGroup={newDay || unread || previous.senderId !== message.senderId || message.sentAt - previous.sentAt > GROUP_GAP_MS} />,

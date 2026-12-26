@@ -7,6 +7,8 @@ import {createExtensions} from './running'
 
 const [ROOM, OTHER, ME] = ['!a:x', '!b:x', '@ann:x']
 const NOTE = 'achat.extensions-running'
+/** Whose code has the word, as the next start would read it. */
+const noted = () => (JSON.parse(localStorage.getItem(NOTE) ?? '{"running": []}') as {running: string[]}).running
 const one = (eventId = '$1', id = 'links') => ({id, eventId, addedBy: '@bob:x'})
 const settle = () => new Promise(resolve => setTimeout(resolve))
 
@@ -19,8 +21,8 @@ const load = vi.fn(async (address: string) => {
   if (source === undefined || !(source in programs)) throw new Error('not there')
   return {default: programs[source] as never}
 })
-const linking = (find: (text: string) => unknown = () => [{start: 0, end: 1, href: 'https://x.example/'}]) =>
-  ({textLinksFacet: points}: {textLinksFacet: typeof textLinksFacet}) => points.of({id: 'links', find: find as never})
+const linking = (find: (text: string) => unknown = () => [{start: 0, end: 1, href: 'https://x.example/'}], id = 'links') =>
+  ({textLinksFacet: points}: {textLinksFacet: typeof textLinksFacet}) => points.of({id, find: find as never})
 
 beforeEach(() => {
   kept = new Map()
@@ -52,7 +54,7 @@ const start = ({userId = ME, safe = false, hung = false} = {}) => {
   pages.push(extensions)
   return {
     extensions, runtime,
-    links: (roomId = ROOM) => runtime.read(textLinksFacet, roomId).flatMap(({find}) => find('text')).length,
+    links: (roomId = ROOM) => extensions.layers.read(textLinksFacet, roomId).flatMap(({find}) => find('text')).length,
     state: (extension = one(), roomId = ROOM) => extensions.state(roomId, extension).kind,
   }
 }
@@ -187,9 +189,9 @@ it('says when one can’t be started', async () => {
 
 it('takes no answer for text it throws on, and goes on with the next', async () => {
   programs = {picky: linking(text => { if (text === 'text') throw new Error('unexpected'); return [{start: 0, end: 1, href: ''}] })}
-  const {runtime, links, state} = await running('picky')
+  const {extensions, links, state} = await running('picky')
   expect(links()).toBe(0)
-  expect(runtime.read(textLinksFacet, ROOM)[0].find('else')).toHaveLength(1)
+  expect(extensions.layers.read(textLinksFacet, ROOM)[0].find('else')).toHaveLength(1)
   expect(state()).toBe('on')
 })
 
@@ -208,7 +210,7 @@ it('turns one off that is too slow, until the next start', async () => {
   await settle()
   expect(quick.state()).toBe('on')
   const slow = await running('slow')
-  const [{find}] = slow.runtime.read(textLinksFacet, ROOM)
+  const [{find}] = slow.extensions.layers.read(textLinksFacet, ROOM)
   find('text')
   await settle()
   expect(slow.state(), 'once can be the computer’s fault').toBe('on')
@@ -217,11 +219,26 @@ it('turns one off that is too slow, until the next start', async () => {
   expect(clock, 'not asked a third time').toBe(2 * 199 + 2 * 201)
   await settle()
   expect(slow.state()).toBe('slow')
-  expect(slow.runtime.read(textLinksFacet, ROOM)).toEqual([])
+  expect(slow.extensions.layers.read(textLinksFacet, ROOM)).toEqual([])
   const next = start()
   next.extensions.follow(ROOM, [one()])
   await settle()
   expect(next.state()).toBe('on')
+})
+
+it('goes on with a new version when the old one, still in use somewhere, turns out too slow', async () => {
+  let clock = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => clock)
+  programs = {slow: linking(() => { clock += 201; return [] }), good: linking()}
+  const {extensions, state, links} = await running('slow')
+  const [old] = extensions.layers.read(textLinksFacet, ROOM)
+  extensions.follow(ROOM, [one('$2')])
+  await extensions.turnOn(ROOM, one('$2'), 'good')
+  await settle()
+  old.find('text')
+  old.find('text')
+  await settle()
+  expect([state(one('$2')), links()]).toEqual(['on', 1])
 })
 
 /** What a page leaves behind that never gets past this point. */
@@ -232,7 +249,7 @@ const hangs = () => {
 
 it('leaves off what achat got stuck in at the last start, however late, and only that', async () => {
   let stuck = () => {}
-  programs = {good: linking(), bad: linking(text => { if (text === 'text') stuck = hangs(); return [] })}
+  programs = {good: linking(), bad: linking(text => { if (text === 'text') stuck = hangs(); return [] }, 'others')}
   const both = [one(), one('$2', 'a\nb')]
   const page = start()
   page.extensions.follow(ROOM, both)
@@ -253,14 +270,15 @@ it('leaves off what achat got stuck in at the last start, however late, and only
 })
 
 it('writes the note before any of its code runs, and not at all means not running', async () => {
-  const noted: (string | null)[] = []
-  const look = () => noted.push(localStorage.getItem(NOTE))
+  const seen: string[][] = []
+  const look = () => seen.push(noted())
   programs = {noting: (points: never) => { look(); return linking(() => { look(); return [] })(points) }}
   load.mockImplementationOnce(async () => { look(); return {default: programs.noting as never} })
   const {links} = await running('noting')
   links()
-  expect(noted).toEqual(Array(3).fill(expect.stringContaining('links')))
-  expect(localStorage.getItem(NOTE), 'it came back').toBeNull()
+  expect(seen).toEqual(Array(3).fill([expect.stringContaining('links')]))
+  await settle()
+  expect(noted(), 'it came back').toEqual([])
   const page = start()
   refuse(key => key === NOTE)
   load.mockClear()
@@ -268,6 +286,38 @@ it('writes the note before any of its code runs, and not at all means not runnin
   await settle()
   expect(load).not.toHaveBeenCalled()
   expect(page.state()).toBe('failed')
+})
+
+it('leaves off one that hung in something it began, unless achat went on for a while', async () => {
+  const [stuck, page] = [await running().then(hangs), pages.at(-1)!]
+  stuck() // before three seconds were over
+  const next = start({hung: true})
+  next.extensions.follow(ROOM, [one()])
+  await settle()
+  expect(next.state()).toBe('stuck')
+  page.dispose()
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await next.extensions.turnOn(ROOM, one(), 'good')
+  await vi.waitFor(() => expect(next.state()).toBe('on'))
+  expect(localStorage.getItem(NOTE)).toContain('links')
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(localStorage.getItem(NOTE)).toBeNull()
+})
+
+it('goes on watching one that was switched off and on again while it loaded', async () => {
+  const loads: (() => void)[] = []
+  load.mockImplementation(() => new Promise(resolve => loads.push(() => resolve({default: programs.good as never}))))
+  const {extensions} = start()
+  extensions.follow(ROOM, [one()])
+  await extensions.turnOn(ROOM, one(), 'good')
+  extensions.turnOff(ROOM, one())
+  await extensions.turnOn(ROOM, one(), 'good')
+  loads[0]()
+  await settle()
+  expect(noted()).toHaveLength(1)
+  loads[1]()
+  await settle()
+  expect(noted()).toEqual([])
 })
 
 it('leaves no note when achat is put away or ends while one loads, nor starts it then', async () => {
@@ -282,7 +332,7 @@ it('leaves no note when achat is put away or ends while one loads, nor starts it
     ends()
     expect(localStorage.getItem(NOTE)).toBeNull()
     await settle()
-    expect(localStorage.getItem(NOTE)).toBeNull()
+    expect(noted()).toEqual([])
     // Put away, it may go on. Another tab or engine may have the place of one that ended.
     if (ends === dispose) expect(runs).not.toHaveBeenCalled()
   }
