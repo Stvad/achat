@@ -1,7 +1,7 @@
 import {useState} from 'react'
 import {createRecoveryKey, replaceRecoveryKey, type Me} from '@/engine/recovery'
 import {Boundary} from '../Boundary'
-import {useChat} from '../context'
+import {useChat, useStayOpen} from '../context'
 import {roomListHref} from '../route'
 import {ScreenFrame} from '../ScreenView'
 import './recovery.css'
@@ -21,6 +21,8 @@ const Steps = ({me}: {me: Me}) => {
   /** While a key is being made, the account can look as if its keys were lost. Starting over must not
    *  be offered then, so the screen stays as it was. */
   const [during, setDuring] = useState<RecoveryState | null>(null)
+
+  useStayOpen(busy || (doing !== null && doing !== 'done')) // a key on the screen would be lost
 
   const show = (key: string) => setDoing({key})
   const saved = () => {
