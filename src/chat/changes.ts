@@ -1,7 +1,7 @@
 import type {ChatApi} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import {losesFormatting} from './formatting'
-import {toOutgoing} from './markdown'
+import {toOutgoing} from '../../shared/markdown'
 
 export const createChanges = ({engine, item}: ChatCore): ChatApi['changes'] => {
   const {messages} = engine.rpc

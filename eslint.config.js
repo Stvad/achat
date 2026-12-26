@@ -48,12 +48,18 @@ export default tseslint.config(
   {
     files: ['worker/claude/*.ts'],
     ignores: ['**/*.test.ts', '**/*.testing.ts'],
-    rules: only('^(?!\\./[a-z]+$|\\.\\./database$|\\.\\./\\.\\./merge/door$)', 'Claude’s part of the Worker may use only itself and the database.'),
+    rules: only('^(?!\\./[a-z]+$|\\.\\./database$|\\.\\./\\.\\./shared/[a-z]+$|\\.\\./\\.\\./merge/door$)', 'Claude’s part of the Worker may use only itself, the database, and what it shares with the app.'),
   },
   {
     files: ['merge/*.ts'],
     ignores: ['**/*.test.ts'],
     rules: only('^(?!\\./[a-z]+$|\\.\\./worker/database$)', 'A ✅ can merge changes to anything else, but not to what decides about merging with a passkey.'),
+  },
+  {
+    // Runs in the app and in the Worker, so it can't rely on anything that only one of them has.
+    files: ['shared/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: only('^(?!\\./[a-z]+$)', 'What the app and the Worker share may use only itself.'),
   },
   {
     files: ['src/chat/**/*.ts', 'src/engine/**/*.ts'],

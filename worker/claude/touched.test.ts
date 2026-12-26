@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {readdirSync, readFileSync} from 'node:fs'
 import {expect, it} from 'vitest'
-import {approverOf, mayMerge, whyNoButton} from './touched'
+import {approverOf, mayMerge, sensitiveParts, whyNoButton} from './touched'
 
 const change = (path: string) => ({files: [{path, removed: 0, isNew: false, lines: []}], complete: true, isOnPage: true}) as unknown as Parameters<typeof approverOf>[0]
 const scripts = readdirSync('scripts').filter(name => /\.(mjs|sh)$/.test(name))
@@ -45,4 +45,9 @@ it('lets the owner’s passkey merge the rest, but not a workflow yet', () => {
   expect(whyNoButton({...change('src/app/dates.ts'), complete: false})).toContain('more files')
   const unseen = {...change('src/app/dates.ts'), isOnPage: false}
   expect([whyNoButton(unseen), mayMerge('owner', unseen)]).toEqual([expect.stringContaining('newest main'), false])
+})
+
+it.each(['shared/markdown.ts', 'shared/deeper/new.ts'])('counts what the Worker shares with the app as the server part: %s', path => {
+  expect(sensitiveParts(change(path))).toEqual(['the server part, which also decides who may approve'])
+  expect(approverOf(change(path))).toBe('admin')
 })

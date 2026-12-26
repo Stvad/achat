@@ -1,4 +1,8 @@
-import type {OutgoingText} from './api'
+/** What someone typed, and the words in it that stand for people. */
+interface Typed {
+  body: string
+  mentions?: readonly {userId: string; text: string}[]
+}
 
 const escape = (text: string) => text.replace(/[&<>"]/g, char => `&#${char.charCodeAt(0)};`)
 const link = (href: string, label: string) => `<a href="${escape(href)}">${label}</a>`
@@ -9,7 +13,10 @@ const MARKS: readonly [RegExp, string][] = [
   [around('\\*\\*\\*'), '<strong><em>$1</em></strong>'], [around('\\*\\*'), '<strong>$1</strong>'], [around('__'), '<strong>$1</strong>'],
   [around('~~'), '<del>$1</del>'], [around('\\*'), '<em>$1</em>'], [around('_'), '<em>$1</em>'],
 ]
-const marked = (text: string): string => MARKS.reduce((html, [pattern, shown]) => html.replace(pattern, shown), escape(text))
+/** Nobody marks more words than this in one paragraph, except to make it slow. */
+const MOST_MARKS = 400
+const marked = (text: string): string =>
+  (text.match(/[*_~]+/g)?.length ?? 0) > MOST_MARKS ? escape(text) : MARKS.reduce((html, [pattern, shown]) => html.replace(pattern, shown), escape(text))
 
 /** Takes finished pieces out of the text so nothing else is done to them, and puts them back in the end. */
 const FIRST = 0xE100
@@ -34,9 +41,22 @@ type Shelf = ReturnType<typeof createShelf>
 
 const pattern = (text: string) => new RegExp(`${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'gu')
 
+/** What apps may show as the name of a person or a room instead: matrix.to, and in some any address like it. */
+const PERMALINK = /^https?:\/\/matrix\.to\b|\/#\/(user|room|group)\//i
+/** As a link with the address itself for words. */
+const spelledOut = (address: string): string => (PERMALINK.test(address) ? escape(address) : link(address, escape(address)))
+/** The same for one in the middle of other text, where the end of the sentence isn't part of it. */
+const spelledOutIn = (text: string): string => {
+  const [start = ''] = /^https?:\/\/\S*[^\s.,;:!?()[\]{}<>'"’”»…*_~`]/.exec(text) ?? []
+  if (!start) return escape(text)
+  const closes = text[start.length] === ')' && start.lastIndexOf('(') > start.lastIndexOf(')')
+  const address = closes ? `${start})` : start
+  return spelledOut(address) + escape(text.slice(address.length))
+}
+
 /** What must stay as it is: code, and addresses, which a mark or a name inside would break. Nothing that was
  *  shelved before may be in an address: put back, it would be HTML inside an attribute. */
-const shelveWhole = (text: string, shelf: Shelf): string => text
+const shelveWhole = (text: string, shelf: Shelf, isOthers = false): string => text
   .replace(/^([ \t]*)(`{3,})([\w+#-]*)[ \t]*\n([\s\S]*?)\n?^\1?\2[ \t]*$/gm, (_, indent: string, _fence, language: string, code: string) => {
     const lines = code.split('\n').map(line => (line.startsWith(indent) ? line.slice(indent.length) : line.trimStart()))
     return indent + shelf.putBlock(`<pre><code${language && ` class="language-${language}"`}>${escape(lines.join('\n'))}\n</code></pre>`)
@@ -45,9 +65,9 @@ const shelveWhole = (text: string, shelf: Shelf): string => text
     const isInTable = /^\s*\|/.test(all.slice(all.lastIndexOf('\n', at) + 1, at))
     return shelf.put(`<code>${escape(isInTable ? code.replaceAll('\\|', '|') : code)}</code>`)
   })
-  .replace(/\[([^[\]\n]+)\]\((https?:\/\/(?:[^\s()\uE000-\uF7FF]|\([^\s()\uE000-\uF7FF]*\))+)\)/g, (_, label: string, href: string) => shelf.put(link(href, marked(label))))
+  .replace(/\[([^[\]\n]+)\]\((https?:\/\/(?:[^\s()\uE000-\uF7FF]|\([^\s()\uE000-\uF7FF]*\))+)\)/g, (_, label: string, href: string) => shelf.put(isOthers ? `${marked(label)} (${spelledOut(href)})` : link(href, marked(label))))
   // Not made into links here, because every client does that itself.
-  .replace(/https?:\/\/[^\s\uE000-\uF7FF]+/g, address => shelf.put(escape(address)))
+  .replace(/https?:\/\/[^\s\uE000-\uF7FF]+/g, address => shelf.put(isOthers ? spelledOutIn(address) : escape(address)))
 
 /** Browsers drop spaces at the start of a line, and with them the shape of pasted code. */
 const keepIndents = (text: string) => text.replace(/^[ \t]+/gm, spaces => '\u00A0'.repeat(spaces.replaceAll('\t', '    ').length))
@@ -165,22 +185,37 @@ const blocks = (lines: readonly string[], depth = 0, from = 0): string => {
 /** Everything typed is escaped, so any other tag means that something was formatted. */
 const FORMATTED = /<(?!\/?p>|br>)/
 
+/** Without the characters that the shelf uses. */
+const clean = (text: string) => text.replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(/[\uE000-\uF7FF]/g, '')
+const toBlocks = (text: string) => blocks(text.replace(/^(?:[^\S\n]*\n)+/, '').trimEnd().replace(/\n(?:[^\S\n]*\n){2,}/g, '\n\n').split('\n'))
+
 /**
  * What someone typed, in the engine's own names. `formatted` is HTML for other clients, or null when
  * it's plain text. Covers bold, italic, struck out, code, quotes, lists, links, headings, tables and
  * lines (---); anything else stays as typed. Mentions are those whose words are in the text, outside code and addresses.
  */
-export const toOutgoing = ({body, mentions = []}: OutgoingText): {body: string; formatted: string | null; mentions: string[]} => {
+export const toOutgoing = ({body, mentions = []}: Typed): {body: string; formatted: string | null; mentions: string[]} => {
   const shelf = createShelf()
-  const typed = body.replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(/[\uE000-\uF7FF]/g, '')
+  const typed = clean(body)
   const mentioned = new Set<string>()
   // The longest first, so “@Ann Lee” isn't taken for “@Ann”.
   const text = [...mentions].sort((a, b) => b.text.length - a.text.length).reduce((rest, mention) => rest.replace(pattern(mention.text), () => {
     mentioned.add(mention.userId)
     return shelf.put(link(`https://matrix.to/#/${encodeURIComponent(mention.userId)}`, escape(mention.text)))
   }), shelveWhole(typed, shelf))
-  const html = shelf.restore(blocks(text.replace(/^(?:[^\S\n]*\n)+/, '').trimEnd().replace(/\n(?:[^\S\n]*\n){2,}/g, '\n\n').split('\n')))
+  const html = shelf.restore(toBlocks(text))
   return {body, formatted: FORMATTED.test(html) && !shelf.isTooFull() ? html : null, mentions: [...mentioned]}
 }
 
 export const toHtml = (body: string): string | null => toOutgoing({body}).formatted
+
+/** HTML for words that somebody else than the sender wrote. It mentions nobody, and every link shows its address. */
+export const othersWordsToHtml = (text: string): string => {
+  const shelf = createShelf()
+  const html = shelf.restore(toBlocks(shelveWhole(clean(text), shelf, true)))
+  return shelf.isTooFull() ? plainToHtml(text) : html
+}
+
+/** The same without any formatting. */
+export const plainToHtml = (text: string): string =>
+  text.trim().split(/\n{2,}/).map(part => `<p>${part.split(/(https?:\/\/\S+)/).map(spelledOutIn).join('').replace(/\n/g, '<br>')}</p>`).join('')

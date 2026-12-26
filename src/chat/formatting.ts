@@ -1,5 +1,5 @@
 import type {Message} from './api'
-import {toHtml} from './markdown'
+import {toHtml} from '../../shared/markdown'
 
 const SAME: Partial<Record<string, string>> = {b: 'strong', i: 'em', s: 'del'}
 /** Says nothing about how the text looks, or can't be told from what the engine adds. Lists are seen by their items. */

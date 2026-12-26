@@ -1,12 +1,14 @@
 // What the last look at a pull request found that the owner could merge with a passkey. It's kept so
 // that the page for that asks nobody else: anyone can open it.
 import type {Approved, View} from '../../merge/door'
-import {plain} from './desk'
 import type {Changes, Pull} from './github'
 import {partsOf} from './report'
 import {sensitiveParts, whyNoButton} from './touched'
+import {readable} from './words'
 
 type Change = NonNullable<View['change']>
+const plain = (words: string) => readable(words).trim()
+
 export interface Found {
   change: Change
   approve: Approved

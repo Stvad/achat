@@ -28,4 +28,4 @@ Whatever passed its checks, except how checks and deploys run (`.github/`): GitH
 - Whoever has the owner's unlocked phone and its code can merge. So can whoever uses the Mac's account.
 - The page says which parts a change touches, not whether it's meant well.
 - Whoever takes over Cloudflare, GitHub, or the sync of the owner's passkeys.
-- As long as a ✅ can change the Worker, a forged one can still get around this: all of `worker/` runs beside the key to GitHub and the table of passkeys.
+- As long as a ✅ can change the Worker, a forged one can still get around this: all of `worker/` and `shared/` runs beside the key to GitHub and the table of passkeys.

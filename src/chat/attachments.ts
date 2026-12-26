@@ -4,7 +4,7 @@ import type {SendStateView, TimelineItemContentView} from '@/engine/generated/pr
 import type {Message} from './api'
 import type {ChatCore} from './core'
 import {createLocation, withoutLocation, type Location} from './location'
-import {toHtml} from './markdown'
+import {toHtml} from '../../shared/markdown'
 import {isHeic, measure, showable, UNMEASURED} from './measure'
 import {safeMimeType} from './mimeType'
 import {answerTo} from './replies'
