@@ -3,7 +3,7 @@
 // a fake push service, a real homeserver, and the real service worker in Chromium.
 import assert from 'node:assert/strict'
 import {execFileSync, spawn} from 'node:child_process'
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -133,6 +133,12 @@ const run = async () => {
   for (const response of [home, unknown]) {
     assert.match(response.headers.get('content-security-policy') ?? '', /default-src 'none'/)
     assert.match(await response.text(), /<div id="root">/)
+  }
+  const speechWorkers = readdirSync('dist/assets').filter(name => /^(worker-entry|streaming-decoder)/.test(name))
+  assert.equal(speechWorkers.length, 2, 'the rules in public/_headers go by these names')
+  for (const name of speechWorkers) {
+    const policy = (await fetch(`${url}/assets/${name}`)).headers.get('content-security-policy')
+    assert.match(policy, /default-src 'none'.*, connect-src 'self'$/, `${name} must reach nothing but this address`)
   }
   assert.deepEqual(await (await fetch(`${url}/push/key`)).json(), {publicKey: vapidPublicKey(vapid)})
   step('the app is still served with its security headers, beside the Worker')

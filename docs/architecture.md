@@ -16,11 +16,13 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 
 ## The Worker
 
-`worker/` runs on Cloudflare beside the static files and handles only `/push/*`; everything else is served as a file, with the headers in `public/_headers`. For now it holds the notification delivery test (`docs/roadmap.md`).
+`worker/` runs on Cloudflare beside the static files and handles only `/push/*`, `/_matrix/push/*` and `/claude/*`; everything else is served as a file, with the headers in `public/_headers`. It holds the push gateway, the notification delivery test (`docs/roadmap.md`), and Claude's part in the group chat.
 
 - `worker/webpush.ts` encrypts and signs pushes. It knows nothing about the test, and will carry real notifications.
 - `worker/deliveryTest.ts` is the test, with its tables in `worker/migrations`. A random id made by the app stands for a device. Beside it are the name its owner typed, the browser's push address, and when pushes were sent and arrived.
 - `public/sw.js` shows notifications and reports arrivals. `src/features/pushTestDevice.ts` subscribes this device and checks at each start that it still is.
+- `worker/claude/` takes requests from the group chat, has them worked on, and merges what an admin approves ([asking-claude.md](asking-claude.md)).
+- `deploy/` isn't part of the Worker. It's a copy of the job, in a repository of its own, that puts approved changes live.
 
 None of these import React, `src/engine` or `src/chat`, so any of those can be replaced without touching push. ESLint enforces it.
 
