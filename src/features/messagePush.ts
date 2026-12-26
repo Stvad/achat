@@ -104,7 +104,7 @@ export const turnOffMessagePush = (registrar: Registrar): Promise<void> =>
     if (key) await registrar.unregister(key)
     save({wanted: false})
     await releaseSubscription('messages')
-    await clearReadNotifications([]) // from now on nobody takes them down
+    await wipe() // from now on nobody takes them down
   })
 
 /** This device goes by it at once. If the homeserver can't be told now, this fails, and the next start tells it. */
@@ -192,7 +192,20 @@ export const unreadPlaces = (rooms: readonly ReadRoom[]): ReadonlySet<string> =>
 export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?: ReadonlySet<string>): Promise<void> => {
   const unread = unreadPlaces(rooms)
   await closeNotifications(tag => isAboutMessages(tag) && !unread.has(tag) && (!before || before.has(tag)))
+}
+/** On the app's icon. */
+export const showUnreadCount = async (rooms: readonly {unread: number}[]): Promise<void> => {
   await navigator.setAppBadge?.(rooms.reduce((total, room) => total + room.unread, 0))
+}
+
+/** Leaves nothing about messages on the device or its screen. In this order: the service worker looks at what
+ *  it may show once more after showing something. */
+const wipe = async (): Promise<void> => {
+  try {
+    await caches.delete(KEPT)
+  } finally {
+    await Promise.all([clearReadNotifications([]), showUnreadCount([])])
+  }
 }
 
 /** For signing out: nothing about this account may keep reaching the device. The server may not
@@ -202,14 +215,6 @@ export const forgetNotifications = async (): Promise<void> => {
   const forget = () => {
     localStorage.removeItem(STORAGE_KEY)
     setState(readState())
-  }
-  // In this order: the service worker looks at what it may show once more after showing something.
-  const wipe = async () => {
-    try {
-      await caches.delete(KEPT)
-    } finally {
-      await clearReadNotifications([])
-    }
   }
   forget()
   const results = await Promise.allSettled([

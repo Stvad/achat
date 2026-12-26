@@ -107,7 +107,7 @@ beforeEach(() => {
   ;[subscription, permission, needsTap, names, testReports, shown] = [null, 'granted', false, null, [], []]
   vi.stubGlobal('PushManager', class {})
   vi.stubGlobal('Notification', {get permission() { return permission }, requestPermission: async () => permission})
-  vi.stubGlobal('caches', {open: async () => ({put: async (path: string, response: Response) => { if (path === '/rooms') names = await response.text() }})})
+  vi.stubGlobal('caches', {delete: async () => { names = null; return true }, open: async () => ({put: async (path: string, response: Response) => { if (path === '/rooms') names = await response.text() }})})
   vi.stubGlobal('fetch', async (path: string) => {
     if (path.startsWith('/push/test/')) testReports.push(path.slice('/push/test/'.length))
     return Response.json({publicKey: 'public', endsAt: Date.now() + 1e9})
@@ -234,6 +234,8 @@ describe('without Settings open', () => {
 
   it('takes down only what it knew to be unread until it has heard from the server', async () => {
     const closed: string[] = []
+    const counts: number[] = []
+    vi.stubGlobal('navigator', {...navigator, setAppBadge: async (count: number) => { counts.push(count) }})
     chat.live = false
     wantNotifications()
     await open()
@@ -241,10 +243,11 @@ describe('without Settings open', () => {
     shown = ['!a:x', '!b:x'].map(tag => ({tag, close: () => closed.push(tag)}))
     await changeRooms([{id: '!a:x', name: 'Dinner', unread: 0}, {id: '!b:x', name: 'Work', unread: 0}])
     await vi.waitFor(() => expect(names).toContain('Work'))
-    expect(closed).toEqual(['!a:x'])
+    expect([closed, counts]).toEqual([['!a:x'], []])
     chat.live = true
     await changeRooms(chat.rooms)
     await vi.waitFor(() => expect(closed).toContain('!b:x'))
+    expect(counts).toEqual([0])
   })
 
   it('has the number of unread messages again after notifications were off', async () => {

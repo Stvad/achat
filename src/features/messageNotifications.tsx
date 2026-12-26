@@ -4,7 +4,7 @@ import {backgroundFacet, noticesFacet, settingsFacet} from '@/app/extensionPoint
 import {SettingsSection} from '@/app/SettingsSection'
 import type {ChatApi, RoomSummary} from '@/chat/api'
 import {
-  clearReadNotifications, declineMessagePush, keepMessagePushWorking, messagePushState, rememberRooms, showInNotifications, shownInNotifications,
+  clearReadNotifications, declineMessagePush, keepMessagePushWorking, messagePushState, rememberRooms, showInNotifications, shownInNotifications, showUnreadCount,
   subscribeToState, turnOffMessagePush, turnOnMessagePush, unreadPlaces, type Shown,
 } from './messagePush'
 import {useAttempt} from './useAttempt'
@@ -27,6 +27,8 @@ const followRooms = (chat: ChatApi): (() => void) => {
     const before = unread
     unread = unreadPlaces(rooms)
     clearReadNotifications(rooms, isLive && isLookedAt() ? undefined : before).catch(e => console.warn('Old notifications not cleared', e))
+    // Until then the service worker knows better.
+    if (isLive) showUnreadCount(rooms).catch(e => console.warn('The number of unread messages isn’t on the icon', e))
   }
   const isLookedAt = () => document.visibilityState === 'visible'
   const onReturn = () => {

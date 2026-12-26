@@ -16,7 +16,7 @@ afterEach(() => {
 })
 
 /** The real files, on a device that keeps the notifications it shows. */
-const device = ({show = 'message', rooms = ROOMS, windows = [], decryptMessage = async () => undefined, before = async () => {}, slowly = async () => {}} = {}) => {
+const device = ({show = 'message', rooms = ROOMS, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}} = {}) => {
   const kept = {'/rooms': rooms, ...(show && {'/show': {show}})}
   const caches = {open: async () => ({match: async path => kept[path] && Response.json(kept[path])})}
   const shown = new Map()
@@ -29,7 +29,9 @@ const device = ({show = 'message', rooms = ROOMS, windows = [], decryptMessage =
       showNotification: async (title, {body, tag, data, silent}) => {
         await before(tag)
         history.push({title, body, silent})
-        shown.set(tag, {tag, title, body, data, close: () => shown.delete(tag)})
+        const one = {tag, title, body, data, close: () => shown.get(tag) === one && shown.delete(tag)}
+        shown.set(tag, one)
+        await after()
       },
       getNotifications: async ({tag} = {}) => {
         const found = tag === undefined ? [...shown.values()] : [shown.get(tag)].filter(Boolean)
@@ -288,6 +290,50 @@ it.each([['name', ['Plans', 'New message from Bob']], ['nothing', ['achat', 'New
   setTimeout(choose, 100, show)
   await push({roomId: SECRET, ...encrypted()}, 500)
   expect(now(SECRET), 'without the text from before').toEqual(expected)
+})
+
+it('leaves a newer one alone that came while it was being shown', async () => {
+  for (const change of ['choice', 'screen']) {
+    let calls = 0
+    const windows = [{visibilityState: change === 'screen' ? 'visible' : 'hidden'}]
+    // It's on the screen at once, but says so only much later.
+    const made = device({windows, after: () => (calls++ ? undefined : new Promise(resolve => setTimeout(resolve, 5000)))})
+    const first = made.push(text('one'))
+    await vi.advanceTimersByTimeAsync(100)
+    if (change === 'choice') made.choose('name')
+    windows[0].visibilityState = 'hidden'
+    await made.push(text('two'), 2100)
+    await vi.advanceTimersByTimeAsync(3000)
+    await first
+    expect(made.now(GROUP)[1], change).toBe(change === 'choice' ? '2 new messages from Bob' : 'Bob: one\nBob: two')
+  }
+})
+
+it('begins anew after somebody swiped it away', async () => {
+  const {push, now, shown} = device()
+  await push(text('one'))
+  shown.clear()
+  await push(text('two'))
+  expect(now(GROUP)[1]).toBe('Bob: two')
+})
+
+it('leads to the newest message when an older one is sent again, and knows one from before an update', async () => {
+  const {push, shown} = device()
+  await push({eventId: '$old', ...text('Hi')})
+  const [only] = shown.values()
+  delete only.data.ids
+  await push({eventId: '$old', ...text('Hi')})
+  await push({eventId: '$new', ...text('Hello?')})
+  await push({eventId: '$old', ...text('Hi')})
+  const [{body, data}] = shown.values()
+  expect([body, data.arrived]).toEqual(['Bob: Hi\nBob: Hello?', '$new'])
+})
+
+it('sets no number after signing out', async () => {
+  const {push, signOut, setAppBadge} = device()
+  signOut()
+  await push({unread: 3, ...text('Hi')})
+  expect(setAppBadge).not.toHaveBeenCalled()
 })
 
 it.each(['getting there', 'showing'])('says nothing more when somebody signs out or chooses less while it’s %s', async when => {

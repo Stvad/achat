@@ -62,6 +62,7 @@ beforeEach(async () => {
   shown = []
   badge = undefined
   const registration = {pushManager, active: {postMessage: () => {}}}
+  vi.stubGlobal('caches', {open: async () => ({put: async () => {}}), delete: async () => true})
   vi.stubGlobal('localStorage', {getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)})
   page = Object.assign(new EventTarget(), {visibilityState: 'visible'})
   vi.stubGlobal('document', page)
