@@ -1,7 +1,7 @@
 // From a message to a running session.
 import {say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
-import {LINK, seenText, type Request} from './request'
+import {LINK, parseRequest, seenText, type Request} from './request'
 import {OTHERS_WORDS, type Run, type Runs} from './runs'
 import {createKey, isListening, isPending, isStop, mayCallAgain, stop} from './talk'
 
@@ -12,17 +12,20 @@ const MAX_SAID = 16_000
 /** What the session gets. JSON without `<`, so that no message can pretend to be another part of it,
  *  or to end the block that Anthropic puts around it.
  *  The saved prompt explains the fields (worker/claude/task-prompt.md). */
-const writeBrief = async (runs: Runs, run: Run, referred: string[], key: string): Promise<string> => {
-  const earlier = (await runs.inThread(run.thread_id)).filter(({id}) => id !== run.id)
-  const said = await Promise.all(earlier.map(runs.conversation))
+const writeBrief = async (runs: Runs, run: Run, referred: string[], key: string, goingOn?: {pull_request: number; now: string}): Promise<string> => {
+  const inThread = await runs.inThread(run.thread_id)
+  const earlier = inThread.slice(0, inThread.findIndex(({id}) => id === run.id)) // later ones have sessions of their own
+  const said = await Promise.all([...earlier, ...goingOn ? [run] : []].map(runs.conversation))
   let left = MAX_SAID
   const latest = new Set(said.flat().reverse().filter(words => (left -= JSON.stringify(words).length) >= 0))
+  const saidSince = (i: number) => said[i].filter(words => latest.has(words))
   return JSON.stringify({
     chat_key: key, // first, because the hook in the session takes the first one it finds
     request_id: run.id,
     request: run.request,
     refers_to: referred.filter(Boolean),
-    earlier_requests_in_this_thread: earlier.map(({request, state, pull_number: pull}, i) => ({request, state, pull_request: pull, said_since: said[i].filter(words => latest.has(words))})),
+    earlier_requests_in_this_thread: earlier.map(({request, state, pull_number: pull}, i) => ({request, state, pull_request: pull, said_since: saidSince(i)})),
+    ...(goingOn && {go_on: {...goingOn, said_since: saidSince(earlier.length)}}),
   }, null, 2).replaceAll('<', '\\u003c')
 }
 
@@ -48,9 +51,9 @@ export const answer = async (desk: Desk, run: Run, note = ''): Promise<Run> => {
     if (desk.now - run.created_at < 5 * MINUTE) return run
     run = await desk.runs.update(run, {state: 'working'})
   }
-  const text = answerFor(run, (await desk.runs.inThread(run.thread_id))[0].id === run.id) + note
-  const id = await tellAsker(desk, run, 'answer', text)
-  return desk.runs.update(run, {answered_at: desk.now, answer_id: id, answer: text})
+  const isFirst = (await desk.runs.inThread(run.thread_id))[0].id === run.id
+  await tellAsker(desk, run, 'answer', answerFor(run, isFirst) + note)
+  return desk.runs.update(run, {answered_at: desk.now})
 }
 
 /** What the asker answers or continues, as people see it. A text is null if that may differ between apps. */
@@ -77,7 +80,7 @@ const UNCLEAR = 'Apps may show this message, or one it refers to, in different w
 
 /** Hands a message to the session at work in its thread. False if that has just ended. */
 const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, answers}: Request): Promise<boolean> => {
-  const {runs} = desk
+  const {runs, proposals, now} = desk
   const reply = (occasion: string, words: string) => say(desk, thread, `${occasion}-${event.id}`, words, [event.sender])
   // The session got the thread's first message when it started.
   const {texts, isClear, bringsOthersWords, missing} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers])
@@ -88,7 +91,9 @@ const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, a
   if (missing.length) await reply('note', missing.join('\n'))
   if (!text) return true
   if (bringsOthersWords) await runs.update(run, {look_because: OTHERS_WORDS}) // before the session can get them
-  return runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt})
+  const isAdded = await runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt, from_achat: 0})
+  if (isAdded) await proposals.freshen(run.id, now)
+  return isAdded
 }
 
 /** Writing in an earlier task's thread, or answering any message of it from the room, goes on with that
@@ -101,6 +106,24 @@ const resuming = async ({matrix, runs}: Desk, event: MatrixEvent, request: Reque
   const thread = (await runs.inThread(root)).length ? root : await runs.threadBy(root)
   // A new session gets the thread's first message, too.
   return thread ? {...request, thread, refersTo: [...new Set([thread, ...request.refersTo])]} : request
+}
+
+/** Has a new session go on with a request whose session has ended: with the same branch, pull request and
+ *  thread, and so nothing changes about who has to approve it. */
+export const goOn = async (desk: Desk, run: Run, pull: number, now: string): Promise<{problem?: string; sessionUrl?: string}> => {
+  const {matrix, runs, builder, settings} = desk
+  const event = await matrix.event(run.event_id)
+  const refersTo = event && parseRequest(event, settings.claude)?.refersTo
+  const {texts} = event && refersTo ? await read(desk, event, run.thread_id, refersTo) : {texts: []}
+  const {key, hash} = await createKey()
+  const again = await runs.takeOver(run, hash, desk.now)
+  if (!again) return {} // whoever was faster deals with it
+  const intro = `This request has been worked on already, by a session that is gone. Its pull request is #${pull}, from the branch claude/ask-${run.id}. Don’t start over: check out that branch as it is on GitHub, and read the pull request’s description and changes. Then: `
+  const outcome = await builder.start(await writeBrief(runs, again, texts, key, {pull_request: pull, now: intro + now}))
+  // The one before may only have been silent.
+  if (outcome.started === false) await runs.update(again, {key_hash: run.key_hash, restarted_at: run.restarted_at, ended_at: run.ended_at})
+  if (outcome.started === true) await runs.update(again, {session_url: outcome.sessionUrl})
+  return outcome.started === false ? {problem: outcome.problem} : outcome.started === true ? {sessionUrl: outcome.sessionUrl} : {}
 }
 
 export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promise<void> => {
@@ -131,7 +154,8 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
     if (stopping) return refuse(stopping, 'stopping')
     return addressed ? refuse('Nothing is running in this thread.') : undefined
   }
-  const running = earlier.findLast(run => isListening(run, now) || (!addressed && mayCallAgain(run, now)))
+  // With @Claude it's about the latest task here, not about an older one that is being repaired.
+  const running = earlier.findLast((run, i) => (isListening(run, now) && !(addressed && run.restarted_at !== null && i < earlier.length - 1)) || (!addressed && mayCallAgain(run, now)))
   if (running && await passOn(desk, running, event, request)) return
   if (!addressed) return running && refuse('My session here has just ended. To go on, write “@Claude …” here, which starts a new one.')
 
