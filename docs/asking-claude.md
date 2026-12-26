@@ -117,7 +117,7 @@ A picture reaches the session if `@Claude …` is its caption, if a message with
 - achat puts the caption under the last of several pictures, and each is a message of its own. So with `@Claude …` as the caption, only the last one goes along. Send the others in the thread.
 - What's written in a picture isn't checked by anything, so a change that a picture led to always waits for a ✅, like one with somebody else's words.
 - PNG, JPEG, GIF and WebP. If the session can't open one, it says so.
-- The session needs `scripts/cloud-hook.mjs` and the task's prompt as they are here. So after a change to them, paste the prompt again, and give the machine two days to be renewed.
+- The session runs that script from the repository. Only pictures sent in the thread while it's at work need the machine's own copy, which can be two days old: with one from before pictures, the session hears just “(a picture)”.
 
 ### Pull requests that started elsewhere
 
