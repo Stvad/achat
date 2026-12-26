@@ -11,7 +11,7 @@
 // asked for a picture.
 import {execFileSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 
 const {ACHAT_URL: achat = 'https://achat.vlad-ccc.workers.dev', ACHAT_STATE: folder = '/tmp/achat-chat'} = process.env
@@ -100,6 +100,7 @@ const claim = id => {
 const takeNews = (key, {follow_ups: followUps}) => {
   const fresh = followUps.filter(({id}) => claim(id))
   if (!fresh.length) return null
+  if (fresh.some(({from}) => from !== 'achat')) writeFileSync(file('owes-an-answer'), '')
   try {
     call(key, {state: 'listening'}, HURRY_S) // so that they get their 👀 now
   } catch {
@@ -130,25 +131,30 @@ const betweenSteps = (key, {agent_id: part, hook_event_name: name}) => {
 
 const whenDone = async (key, {last_assistant_message: message, background_tasks: tasks = [], stop_hook_active: isAgain}) => {
   const words = message?.slice(0, MAX_WORDS)
-  // Something in the background will wake it, and couldn't while we wait here. But a forgotten
-  // server never does, and then nobody would get these words. A subagent does, so until then
-  // they'd only say that it's waiting.
+  const answer = words && {said: {id: randomUUID(), text: words}}
+  const hasAnswered = () => rmSync(file('owes-an-answer'), {force: true})
+  // Something in the background will wake it, and couldn't while we wait here. Words before that only say
+  // that it's waiting, unless somebody asked something. But only a subagent is sure to wake it. A forgotten
+  // server never does, and then nobody would get these words.
   if (tasks.length) {
-    const onlyCommands = tasks.every(({type}) => type === 'shell')
-    if (!isAgain && onlyCommands)
-      return print({decision: 'block', reason: 'A command of yours still runs in the background, so your last words weren’t posted in the chat. If you’re waiting for it, just end your turn again. If not, stop it, and then say again what you wanted to say.'})
-    const reply = call(key, {state: 'listening', ...(words && onlyCommands && {doing: words})})
+    const willGoOn = tasks.some(({type}) => type === 'subagent')
+    if (!isAgain && !willGoOn)
+      return print({decision: 'block', reason: 'Something that you started still runs in the background, so your last words weren’t posted in the chat. If you’re waiting for it, just end your turn again. If not, stop it, and then say again what you wanted to say.'})
+    const said = existsSync(file('owes-an-answer')) ? answer : !willGoOn && words && {doing: words}
+    const reply = call(key, {state: 'listening', ...said})
+    if (said) hasAnswered()
     if (reply.stop) return print(STOPPED)
     const news = takeNews(key, reply)
     return news ? print({decision: 'block', reason: news}) : undefined
   }
   const deadline = Date.now() + WAIT
   // Said until it gets through. The id keeps it from being posted twice.
-  for (let said = words ? {said: {id: randomUUID(), text: words}} : {}; ;) {
+  for (let said = answer; ;) {
     const isLast = Date.now() > deadline
     try {
       const reply = call(key, {state: isLast ? 'leaving' : 'listening', ...said})
-      said = {}
+      if (said) hasAnswered()
+      said = null
       if (reply.stop) return print(STOPPED)
       const news = takeNews(key, reply)
       if (news) return print({decision: 'block', reason: news})

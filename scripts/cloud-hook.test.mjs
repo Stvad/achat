@@ -198,9 +198,9 @@ describe('when Claude is done', () => {
     expect(reports).toHaveLength(2)
   })
 
-  it('has Claude look after a command it left running, once', async () => {
+  it.each(['shell', 'monitor', 'something new'])('has Claude look after what it left running, once: %s', async type => {
     await begin()
-    const background_tasks = [{id: 'x', type: 'shell', command: 'pnpm dev'}]
+    const background_tasks = [{id: 'x', type}]
     expect((await stop({background_tasks})).answer).toMatchObject({decision: 'block', reason: expect.stringContaining('weren’t posted')})
     expect(reports).toEqual([])
     expect((await stop({background_tasks, stop_hook_active: true})).answer).toBeNull()
@@ -218,6 +218,62 @@ describe('when Claude is done', () => {
     await begin()
     expect((await stop({last_assistant_message: 'I’m still waiting.', background_tasks: [{id: 'x', type: 'subagent'}, ...others]})).answer).toBeNull()
     expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening'}])
+  })
+
+  describe('while reviewers work', () => {
+    const background_tasks = [{id: 'x', type: 'subagent'}]
+    const writeInThread = async more => {
+      answers = [{follow_ups: [{...followUp(1, 'on the iPad too?'), ...more}], stop: false}]
+      await hook('PostToolUse')
+      reports = []
+    }
+    const said = [expect.objectContaining({state: 'listening', said: {id: expect.any(String), text: 'Which one?'}})]
+
+    it('says its answer to what somebody wrote, once', async () => {
+      await begin()
+      await writeInThread()
+      expect((await stop({background_tasks})).answer).toBeNull()
+      expect(reports).toEqual(said)
+      reports = []
+      await stop({background_tasks})
+      expect(reports).toEqual([{key: KEY, seen: 1, state: 'listening'}])
+    })
+
+    it('says it the next time if it didn’t get through', async () => {
+      await begin()
+      await writeInThread()
+      answers = [503]
+      await stop({background_tasks})
+      reports = []
+      await stop({background_tasks})
+      expect(reports).toEqual(said)
+    })
+
+    it('still owes it after ending without a word', async () => {
+      await begin()
+      await writeInThread()
+      await stop({background_tasks, last_assistant_message: ''})
+      reports = []
+      await stop({background_tasks})
+      expect(reports).toEqual(said)
+    })
+
+    it('says nothing about what achat wrote', async () => {
+      await begin()
+      await writeInThread({from: 'achat'})
+      await stop({background_tasks})
+      expect(reports).toEqual([{key: KEY, seen: 1, state: 'listening'}])
+    })
+
+    it('doesn’t take what it says later for an answer that was given already', async () => {
+      await begin()
+      await writeInThread()
+      answers = [NOTHING, {follow_ups: [], stop: true}]
+      await stop()
+      reports = []
+      await stop({background_tasks})
+      expect(reports).toEqual([{key: KEY, seen: 1, state: 'listening'}])
+    })
   })
 })
 
