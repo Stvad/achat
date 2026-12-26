@@ -1,6 +1,6 @@
 import {lazy, Suspense, useState} from 'react'
 import {useChat} from '@/app/context'
-import {messageExtrasFacet, messageMenuTopFacet} from '@/app/extensionPoints'
+import {backgroundFacet, messageExtrasFacet, messageMenuTopFacet} from '@/app/extensionPoints'
 import {useHold} from '@/app/gestures'
 import {Sheet} from '@/app/Sheet'
 import type {ChatApi, Message, Reaction} from '@/chat/api'
@@ -8,8 +8,17 @@ import {useNames} from '../names'
 import {bare, quickReactions} from './quick'
 import './reactions.css'
 
-// The list of all emoji is most of this feature's size.
-const EmojiPicker = lazy(() => import('./EmojiPicker'))
+const NotLoaded = () => <p className="pad">The other emoji couldn’t be loaded. <button className="chip" onClick={() => location.reload()}>Reload achat</button></p>
+
+// The list of all emoji is most of this feature's size, so it has a file of its own.
+const loadPicker = () => import('./EmojiPicker')
+const EmojiPicker = lazy(() => loadPicker().catch(() => ({default: NotLoaded})))
+/** A deploy takes the files of the version before off the server, so an achat that is open has to have it by then. */
+const LOAD_AFTER_MS = 5000
+const loadEarly = () => {
+  const timer = setTimeout(() => void loadPicker().catch(() => {}), LOAD_AFTER_MS)
+  return () => clearTimeout(timer)
+}
 
 const toggle = (chat: ChatApi, message: Message, key: string) =>
   void chat.reactions.toggle(message, key).catch(e => console.warn('The reaction wasn’t sent', e))
@@ -66,6 +75,7 @@ const QuickReactions = ({message, close}: {message: Message; close: () => void})
 }
 
 export const reactionsFeature = [
+  backgroundFacet.of({id: 'load-emoji', start: loadEarly}),
   messageExtrasFacet.of({id: 'reactions', place: 'below', Component: Reactions}),
   messageMenuTopFacet.of({id: 'quick-reactions', applies: (message, chat) => chat.reactions.canReact(message), Component: QuickReactions}),
 ]

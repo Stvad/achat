@@ -166,6 +166,15 @@ const setUpPeople = async (homeserver, name) => {
 }
 
 /**
+ * WebKit reports a request cut off by going offline, which scenarios do on purpose, as a page error, even
+ * when the page catches it. If the service worker made the request, that's two errors, and Playwright takes
+ * all up to a colon for the name. The list of emoji is the one file that's loaded without anyone asking.
+ */
+const cutOff = ({name, message}) => /access control checks/.test(message)
+  || (name === 'FetchEvent.respondWith received an error' && message === 'TypeError: Load failed')
+  || (name === 'Cannot load http' && /\/assets\/EmojiPicker-[^/]+\.js\.$/.test(message))
+
+/**
  * Everything one scenario needs. `alice` is the person in the browser, on her other device; `bob`
  * is the friend. They share the encrypted room "Secret plans", where Bob has already written
  * "written before achat existed". Call `signIn()` and `unlock()` to get to a working app.
@@ -191,8 +200,7 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
   const page = await context.newPage()
   const problems = []
   const logged = []
-  // WebKit reports a request cut off by going offline, which this test does on purpose, as a page error.
-  page.on('pageerror', error => /access control checks/.test(error.message) || problems.push(`page error: ${error.message}`))
+  page.on('pageerror', error => cutOff(error) || problems.push(`page error: ${error.message}`))
   // Taking a screenshot injects a style that WebKit reports as blocked.
   // The engine also looks up the server's name, which here is plain "localhost" and no server at all.
   if (!shots) page.on('console', message => /Content.Security.Policy|Refused to/i.test(message.text())
