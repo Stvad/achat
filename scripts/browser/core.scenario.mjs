@@ -330,6 +330,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   assert.notDeepEqual(await accountStores(), [], 'nothing may be erased without asking')
   page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', {name: 'Erase them instead'}).click()
+  await page.getByLabel('Server').waitFor({timeout: 30_000}) // WebKit's storage can take its time
   await signIn()
   await page.goto(`${app}/#state=stale&code=abc`)
   await page.reload()

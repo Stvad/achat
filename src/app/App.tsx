@@ -17,6 +17,7 @@ import {RecoveryBanner} from './RecoveryBanner'
 import {RoomList} from './RoomList'
 import {RoomView} from './RoomView'
 import {useRoute} from './route'
+import {ScreenView} from './ScreenView'
 import {SignIn, type PasswordSignIn} from './SignIn'
 import {useUpdateReady} from './updates'
 
@@ -24,7 +25,7 @@ const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
 
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
-  const {roomId: selected, panel, argument} = useRoute()
+  const {screen, roomId: selected, panel, argument} = useRoute()
   const updateReady = useUpdateReady()
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
   useEffect(() => () => chat.dispose(), [chat])
@@ -47,6 +48,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
           <Rooms selected={selected} />
           <Contributions items={runtime.read(sidePanelItemsFacet)} props={{}} />
           <small className="quiet pad">{session.user_id} · {__APP_VERSION__}</small>
+          {screen && <ScreenView key={screen} screen={screen} argument={argument} />}
         </nav>
         <main>{selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href="#/">All rooms</a></p>}><RoomView roomId={selected} panel={panel} argument={argument} /></Boundary> : <p className="quiet pad">Pick a room.</p>}</main>
       </div>
@@ -72,7 +74,7 @@ const Starting = () => {
 }
 
 type Phase =
-  | {kind: 'elsewhere' | 'starting' | 'taken-over'}
+  | {kind: 'elsewhere' | 'starting' | 'erasing' | 'taken-over'}
   | {kind: 'signed-out'; engine: Engine; error?: string}
   | {kind: 'running'; engine: Engine; session: SessionInfo}
   | {kind: 'rejected'; engine: Engine; userId: string}
@@ -140,6 +142,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   }, [wanted, round])
 
   const startOver = async (erased: Promise<void>) => {
+    setPhase({kind: 'erasing'})
     forgetNotifications().catch(e => console.warn('Notifications not cleared', e))
     void forgetTranscriptions()
     try {
@@ -155,6 +158,8 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   switch (phase.kind) {
     case 'starting':
       return <Starting />
+    case 'erasing':
+      return <main className="gate"><p className="quiet">Erasing this device’s messages and keys…</p></main>
     case 'elsewhere':
       return <main className="gate"><p>achat is open in another tab.</p><button className="primary" onClick={() => { setPhase({kind: 'starting'}); setWanted(true) }}>Use it here</button></main>
     case 'taken-over':

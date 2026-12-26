@@ -1,0 +1,21 @@
+import {expect, it} from 'vitest'
+import type {RoomSummary} from '@/chat/api'
+import {arrangeRooms} from './arrangeRooms'
+
+const room = (name: string, lastActivity: number, over: Partial<RoomSummary> = {}) => ({id: name, name, lastActivity, ...over}) as RoomSummary
+const rooms = [
+  room('Old', 1), room('New', 9), room('Pinned', 2, {favourite: true}), room('Invitation', 0, {invited: true}), room('Bulletin', 8, {lowPriority: true}),
+]
+const names = (list: readonly RoomSummary[]) => list.map(({name}) => name)
+
+it('puts invitations first, then favourites, then the newest, and low priority apart', () => {
+  const {main, low} = arrangeRooms(rooms, '')
+  expect(names(main)).toEqual(['Invitation', 'Pinned', 'New', 'Old'])
+  expect(names(low)).toEqual(['Bulletin'])
+})
+
+it('finds a room by any part of its name wherever it’s kept, names that start with it first', () => {
+  const {main, low} = arrangeRooms([room('Family news', 9), room('Newcomers', 1, {lowPriority: true}), room('Work', 5)], ' NEW ')
+  expect(names(main)).toEqual(['Newcomers', 'Family news'])
+  expect(low).toEqual([])
+})
