@@ -1,7 +1,8 @@
 // The pull requests that we follow in the chat. The table is in worker/migrations/0006_claude_proposals.sql.
 import type {Database} from '../database'
 
-const DAY = 24 * 60 * 60 * 1000
+const MINUTE = 60 * 1000
+const DAY = 24 * 60 * MINUTE
 
 export interface Proposal {
   number: number
@@ -20,12 +21,22 @@ export interface Proposal {
   merged_at: number | null
   live_at: number | null
   deploy_failed_at: number | null
-  /** What was wrong when a session was last told to fix it, and that commit. */
-  repair_key: string | null
-  repair_sha: string | null
-  repair_at: number | null
-  /** Since it last passed. */
-  repair_tries: number
+  /** When it last passed, or a person said what to do. Repairs from before that don't count. */
+  fresh_at: number | null
+  /** Its latest commit, and when we first saw that. */
+  seen_sha: string | null
+  seen_at: number | null
+}
+/** One time that a session was told what's wrong with a pull request. */
+export interface Repair {
+  id: number
+  number: number
+  sha: string
+  key: string
+  at: number
+  is_start: number
+  problem: string | null
+  was_lost: number
 }
 
 export const connectProposals = (db: Database) => {
@@ -43,11 +54,19 @@ export const connectProposals = (db: Database) => {
         .bind(...names.map(name => change[name]!), old.number, old.message_id).run()
       return {...old, ...change}
     },
-    /** False if a session was told of exactly this before. One statement, because several webhooks come at once. */
-    beginRepair: async (number: number, key: string, sha: string, now: number): Promise<boolean> => await first(
-      'UPDATE claude_proposals SET repair_key = ?1, repair_sha = ?2, repair_at = ?3, repair_tries = repair_tries + 1 WHERE number = ?4 AND repair_key IS NOT ?1 RETURNING *', key, sha, now, number) !== null,
-    /** The session didn't get it, so the next look tells one again. */
-    repairAgain: (number: number | null) => db.prepare('UPDATE claude_proposals SET repair_key = NULL WHERE number = ?').bind(number).run(),
+    repairs: (number: number) => all<Repair>('SELECT * FROM claude_repairs WHERE number = ? ORDER BY id', number),
+    /** Its id, or null if another look was faster, or sessions were started too often today. One
+     *  statement, because several looks come at once, and each start costs something. */
+    claimRepair: async ({number, sha, key, at, is_start: isStart}: Pick<Repair, 'number' | 'sha' | 'key' | 'at' | 'is_start'>, dailyLimit: number): Promise<number | null> => (await db.prepare(`
+      INSERT INTO claude_repairs (number, sha, key, at, is_start) SELECT ?1, ?2, ?3, ?4, ?5
+      WHERE NOT EXISTS (SELECT 1 FROM claude_repairs WHERE number = ?1 AND NOT was_lost AND at > ?4 - ${MINUTE})
+      AND (?5 = 0 OR (SELECT COUNT(*) FROM claude_repairs WHERE is_start AND problem IS NULL AND at > ?4 - ${DAY}) < ?6)
+      RETURNING id
+    `).bind(number, sha, key, at, isStart, dailyLimit).first<{id: number}>())?.id ?? null,
+    repairRefused: (id: number, problem: string) => db.prepare('UPDATE claude_repairs SET problem = ? WHERE id = ?').bind(problem, id).run(),
+    repairLost: (id: number) => db.prepare('UPDATE claude_repairs SET was_lost = 1 WHERE id = ?').bind(id).run(),
+    /** A person said what to do about the pull request of a request, so all of it is worth another try. */
+    freshen: (runId: string, now: number) => db.prepare("UPDATE claude_proposals SET fresh_at = ?, reported = CASE WHEN reported LIKE '%-gave-up' THEN NULL ELSE reported END WHERE run_id = ? AND state = 'open'").bind(now, runId).run(),
     /** Makes `message` the one about it, and returns it. */
     movedTo: async (number: number, message: string): Promise<string> => (await first('UPDATE claude_proposals SET message_id = ? WHERE number = ? RETURNING *', message, number))!.message_id!,
     /** Those that we know of among these. */

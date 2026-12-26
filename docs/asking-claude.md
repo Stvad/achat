@@ -96,6 +96,7 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | Apps may show a message in different ways, such as with a spoiler | Claude refuses it. Otherwise it reads what apps display, and nothing else that's in the message |
 | Something we need fails | It's tried again for five minutes. Then Claude says it couldn't, so that later messages don't wait |
 | Anthropic gives no clear answer | It's not tried again, because that could start two sessions. Claude says it doesn't know |
+| A pull request is a draft for three hours, or its checks have no result | Claude says so once. That a request's pull request is a draft, it doesn't say before |
 | GitHub's call never comes | An hourly check looks, at three pull requests each time, the longest unseen first |
 | Nothing comes of it for 3 hours | Claude says so, with the link: the session may have a question |
 | Something is pushed after the result, or merging would do something else than it says | It isn't merged, and a new result comes |
@@ -130,8 +131,10 @@ If a request's pull request no longer fits with `main`, or its checks fail on Gi
 
 - If the session is still there, it gets a message from achat itself. It doesn't count as something that somebody wrote, so it changes nothing about who has to approve.
 - If it has ended, another session goes on with the same request, branch and pull request. That doesn't use up one of the day's requests, but there are no more of those starts in a day than requests for one person.
-- It's told again only when `main` or the branch has changed, and not of a newer `main` while it's still at it.
-- After three tries, or three hours in which nothing changed, Claude says once that it needs somebody. When the checks pass again, that's forgotten.
+- It's told again only when the branch has changed or, for a conflict, `main`. And not of a newer `main` while it's still at it.
+- What the session says about it notifies nobody.
+- After three tries, or three hours in which nothing changed, Claude says once that it needs somebody. That's forgotten when the checks pass again, or when somebody writes to the session what to do.
+- After a `stop`, nobody works on it. The thread says once, quietly, that it can't go in.
 
 Nobody tells us which pull requests a change to `main` has broken. So Claude looks at some after each deploy, and every hour.
 
