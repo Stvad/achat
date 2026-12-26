@@ -1,0 +1,28 @@
+# What a draft gets instead of check.yml: all that needs no browser. The browsers took a third of the machines
+# that all sessions share, for commits that mostly were replaced. This is a workflow of its own, so that
+# nothing can take it for the check that a merge needs. scripts/check.test.mjs sees to it that both do the same.
+name: Draft
+
+on: pull_request
+
+permissions:
+  contents: read
+
+concurrency:
+  group: draft-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  draft:
+    if: github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        timeout-minutes: 4 # it takes half a minute
+        with:
+          browser: chromium
+      - run: pnpm check --without test:browser

@@ -43,7 +43,13 @@ describe('a deploy checks again', () => {
     expect(await why()).toBeNull()
   })
 
+  it('nor when it was a draft before, for which nothing is checked', async () => {
+    github[RUNS] = list(run({id: 2, conclusion: 'skipped'}), run())
+    expect(await why()).toBeNull()
+  })
+
   it.each([
+    ['it was only ever a draft', () => (github[RUNS] = list(run({conclusion: 'skipped'})))],
     ['something else was merged since the branch took main in', () => (github['compare/before...head'].status = 'diverged')],
     ['merging gave other code than the branch had', () => (github['git/commits/merged'].tree = {sha: 'other'})],
     ['the commit doesn’t follow what was there before', () => (github['git/commits/merged'].parents = [{sha: 'older'}])],

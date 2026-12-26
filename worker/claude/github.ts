@@ -154,7 +154,8 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
         const pulls = list(run.pull_requests)
         return text(run.created_at) >= since && fields(run.head_repository).full_name === REPOSITORY && pulls.some(pull => pull.number === number) && pulls.every(pull => fields(pull.base).ref === BASE_BRANCH)
       })
-      const isOver = latest?.status === 'completed'
+      // Skipped is what it is for a draft. Once that's ready, another run comes.
+      const isOver = latest?.status === 'completed' && latest.conclusion !== 'skipped'
       return {state: !isOver ? 'running' : latest.conclusion === 'success' ? 'passed' : 'failed', url: text(latest?.html_url)}
     },
     mainCommit,

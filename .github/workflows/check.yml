@@ -3,6 +3,7 @@ name: Check
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review] # a draft gets draft.yml instead
   workflow_call: # before a deploy, so it isn't needed again for a push to main
   workflow_dispatch: # for main while DEPLOY is off
 
@@ -15,6 +16,7 @@ concurrency:
 
 jobs:
   rest:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -28,6 +30,7 @@ jobs:
       - run: pnpm check --without test:browser
 
   browser:
+    if: ${{ !github.event.pull_request.draft }}
     name: ${{ matrix.browser }} ${{ matrix.part }}
     strategy:
       fail-fast: false # so that one run shows everything that's wrong
@@ -50,7 +53,7 @@ jobs:
   # Says whether all of it passed. Runs whatever happened, because a job that is skipped counts as passed.
   check:
     needs: [rest, browser]
-    if: always()
+    if: ${{ always() && !github.event.pull_request.draft }}
     runs-on: ubuntu-slim # starts sooner
     timeout-minutes: 5
     steps:

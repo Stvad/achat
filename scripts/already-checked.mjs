@@ -33,11 +33,12 @@ const findChange = async ({merged, read, readLive}) => {
 }
 
 /** Whether all of these passed at the first try, and nothing was left out in one of those for `event`. */
-const havePassed = async ({workflow_runs: runs, total_count: count}, event, read) => {
-  if (count !== runs.length || !runs.every(run => run.conclusion === 'success' && run.run_attempt === 1)) return false
+const havePassed = async ({workflow_runs: all, total_count: count}, event, read) => {
+  const runs = all.filter(({conclusion}) => conclusion !== 'skipped') // while it was a draft
+  if (count !== all.length || !runs.every(run => run.conclusion === 'success' && run.run_attempt === 1)) return false
   for (const {id} of runs.filter(run => run.event === event)) {
-    const {jobs, total_count: all} = await read(`actions/runs/${id}/jobs?per_page=100`)
-    if (jobs.length && jobs.length === all && jobs.every(({conclusion}) => conclusion === 'success')) return true
+    const {jobs, total_count: number} = await read(`actions/runs/${id}/jobs?per_page=100`)
+    if (jobs.length && jobs.length === number && jobs.every(({conclusion}) => conclusion === 'success')) return true
   }
   return false
 }

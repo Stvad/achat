@@ -93,7 +93,7 @@ const waitForCheck = async (commit, what, {findRun, wait, say}) => {
   if (!(await until(PATIENCE.start, wait, () => findRun('check.yml', commit)))) stop(`Not merged. GitHub never started to check ${what}.`)
   const {conclusion, url} = await until(PATIENCE.check, wait, async () => {
     const run = await findRun('check.yml', commit)
-    return run?.status === 'completed' && run
+    return run?.status === 'completed' && run.conclusion !== 'skipped' && run // as it is for a draft, until the next one comes
   }) ?? stop(`Not merged. The check of ${what} doesn’t end.`)
   if (conclusion !== 'success') stop(`Not merged. The check of ${what} ended with ${conclusion}: ${url}`)
   say(`The check of ${what} passed.`)
