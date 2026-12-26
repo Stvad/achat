@@ -4,12 +4,13 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {useUpdateReady} from './updates'
 
 const Notice = () => useUpdateReady() ? 'ready' : 'none'
+const byVite = () => dispatchEvent(new Event('vite:preloadError'))
 /** What the notice says after a part of the app couldn't be loaded. */
-const afterMissingPart = async (page: () => Promise<Response>) => {
+const afterMissingPart = async (page: () => Promise<Response>, tell = byVite) => {
   vi.stubGlobal('fetch', vi.fn(page))
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   await act(async () => root.render(<Notice />))
-  await act(async () => { dispatchEvent(new Event('vite:preloadError')) })
+  await act(async () => { tell() })
   const text = document.body.textContent
   await act(async () => root.unmount())
   return text
@@ -32,6 +33,14 @@ afterEach(() => {
 
 it('notices a new version as soon as a part of this one is missing', async () => {
   expect(await afterMissingPart(pageWith('/assets/index-new.js'))).toBe('ready')
+})
+
+it('hears of a missing part from the service worker, which sees those that Vite doesn’t load', async () => {
+  const serviceWorker = new EventTarget()
+  vi.stubGlobal('navigator', {serviceWorker})
+  const say = (data: unknown) => () => serviceWorker.dispatchEvent(new MessageEvent('message', {data}))
+  expect(await afterMissingPart(pageWith('/assets/index-new.js'), say({openRoom: '!a:x'}))).toBe('none')
+  expect(await afterMissingPart(pageWith('/assets/index-new.js'), say('part-missing'))).toBe('ready')
 })
 
 it('doesn’t take being offline for a new version', async () => {

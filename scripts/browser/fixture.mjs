@@ -28,8 +28,11 @@ export const until = async (what, check, ms = 10_000) => {
 // Serves dist/ with the production headers, so a CSP that breaks the app fails here. The only
 // change is letting the page reach the test homeserver.
 // `refuseOnce` takes part of a file's name, and fails the next request for it.
+// `answers` has what to send for an address, or for a file of which it has part of the name. Null is what a
+// deploy leaves of a file: the app's page.
 export const serveApp = async homeserver => {
   let refused = null
+  const answers = new Map()
   const headers = readFileSync('public/_headers', 'utf8')
   const permissions = /Permissions-Policy: (.*)/.exec(headers)[1]
   const csp = /Content-Security-Policy: (.*)/.exec(headers)[1]
@@ -44,12 +47,14 @@ export const serveApp = async homeserver => {
       refused = null
       return response.writeHead(503).end()
     }
-    const wanted = join('dist', pathname)
+    const [, answer] = [...answers].find(([name]) => pathname === name || (name !== '/' && pathname.includes(name))) ?? []
+    const wanted = join('dist', answer === null ? '/' : pathname)
     const file = pathname !== '/' && existsSync(wanted) && statSync(wanted).isFile() ? wanted : 'dist/index.html'
     response.writeHead(200, {'content-type': types[extname(file)] ?? 'application/octet-stream', 'content-security-policy': csp, 'permissions-policy': permissions})
+    if (typeof answer === 'string') return response.end(answer)
     createReadStream(file).pipe(response)
   }).listen(port, '127.0.0.1')
-  return {url: `http://localhost:${port}`, stop: () => server.close(), refuseOnce: name => { refused = name }, refusing: () => refused !== null}
+  return {url: `http://localhost:${port}`, stop: () => server.close(), refuseOnce: name => { refused = name }, refusing: () => refused !== null, answers}
 }
 
 // Stands between the page and the homeserver, because the page's requests come from a worker,
@@ -218,7 +223,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   const people = await setUpPeople(homeserver, `${browserName}-${scenario}`)
   const {me, alice, bob, recoveryKey} = people
   const gate = await startGate(homeserver)
-  const {url: app, stop: stopApp, refuseOnce, refusing} = await serveApp(gate.url)
+  const {url: app, stop: stopApp, refuseOnce, refusing, answers} = await serveApp(gate.url)
   const context = await openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
   // Desktop WebKit plays through the speakers, even without a window.
   await context.addInitScript(() => {
@@ -261,7 +266,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     await page.getByText('Unlock your encrypted history').or(page.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
   }
   return {
-    ...people, homeserver, browserName, app, refuseOnce, refusing, gate, context, page, problems, signIn, unlock,
+    ...people, homeserver, browserName, app, refuseOnce, refusing, answers, gate, context, page, problems, signIn, unlock,
     shot: async (label, of = page) => shots && of.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),
     step: text => console.log(`[${browserName}] ${scenario}: ${text}`),
     /** What the pages show and logged, for a failure. */
@@ -274,6 +279,9 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     },
   }
 }
+
+/** A message in the open conversation. Its room's row in the list can show the same words. */
+export const inConversation = (page, text) => page.getByRole('main').getByRole('listitem').getByText(text)
 
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
