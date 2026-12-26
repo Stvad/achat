@@ -203,6 +203,22 @@ describe('after a while', () => {
     chat.dispose()
   })
 
+  it('asks again for older threads with something new when the server couldn’t say', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const summed = item('0', {...root, thread_summary: {num_replies: 1, latest_event_id: '$two', latest_timestamp: 4, latest_sender: '@b:x'}})
+    const {chat, listThreads} = await setUp({room: [aside], roots: [summed]}, false)
+    listThreads.mockRejectedValueOnce(new Error('busy'))
+    chat.messages(ROOM)
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled())
+    expect(chat.threads.unread(ROOM)).toBe(0)
+    later()
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+    later()
+    expect(listThreads).toHaveBeenCalledTimes(2)
+    chat.dispose()
+    warn.mockRestore()
+  })
+
   it('counts again when the engine couldn’t, or didn’t know of a reply yet', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     let broken = true

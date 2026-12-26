@@ -167,6 +167,13 @@ export const createThreadNews = (core: ChatCore, {since, readHere, changed}: {
     if (!sameKeys(byId([...before.values()]), byId([...after.values()]))) learnt(roomId)
   }
 
+  /** Rooms whose threads the server couldn't list. */
+  const unlisted = new Set<string>()
+  const lookFurther = (roomId: string) => void timeline.listThreads({room_id: roomId, from: null}).then(({roots}) => learnListed(roomId, roots), error => {
+    unlisted.add(roomId)
+    console.warn('Couldn’t look for older threads with something new', error)
+  })
+
   /** The newest message that a room had loaded. */
   const newestSeen = new Map<string, string>()
   const learnLoaded = (roomId: string, items: readonly TimelineItemView[]) => {
@@ -184,7 +191,7 @@ export const createThreadNews = (core: ChatCore, {since, readHere, changed}: {
     const last = newestSeen.get(roomId)
     newestSeen.set(roomId, newest)
     if (last !== undefined && items.some(({event_id}) => event_id === last)) return
-    timeline.listThreads({room_id: roomId, from: null}).then(({roots}) => learnListed(roomId, roots), error => console.warn('Couldn’t look for older threads with something new', error))
+    lookFurther(roomId)
   }
 
   const readInbox = async () => {
@@ -206,12 +213,15 @@ export const createThreadNews = (core: ChatCore, {since, readHere, changed}: {
       tellIfSettled()
     })
   }
-  /** Another device may have read some. The engine knows, but doesn't say. */
+  /** Another device may have read some. The engine knows, but doesn't say. And what didn't work is tried again. */
   const recount = () => {
     if (document.visibilityState !== 'visible') return
     const again = new Set([...unsure, ...[...news.keys()].filter(roomId => news.get(roomId)!.size > 0)])
     unsure.clear()
     again.forEach(refresh)
+    const further = [...unlisted]
+    unlisted.clear()
+    further.forEach(lookFurther)
   }
   const stopListening = core.engine.onEvent(event => event.type === 'inbox_changed' && refreshInbox())
   const recounting = setInterval(recount, RECOUNT_MS)
