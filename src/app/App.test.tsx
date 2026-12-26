@@ -34,7 +34,7 @@ vi.mock('@/engine/engine', () => ({
       session: {restore: async () => (account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null), listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}]},
       encryption: {
         status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true}),
-        signOutSafety: async () => ({encryption: {recovery: 'enabled'}, backup_uploaded: account.backedUp, has_encrypted_rooms: true}),
+        signOutSafety: async () => ({encryption: {recovery: 'enabled', verification: 'verified', backup_unlocked: true}, backup_uploaded: account.backedUp, has_encrypted_rooms: true}),
       },
     }}
   },
@@ -182,7 +182,7 @@ describe('when syncing gets into trouble', () => {
     expect(engines.length).toBe(before)
   })
 
-  it.each([[true, 'come back when you sign in again and enter your recovery key'], [false, 'you can never read those messages again']])(
+  it.each([[true, 'come back when you sign in again and enter your recovery key'], [false, 'aren’t in your backup yet.*keep achat open']])(
     'says before signing out what becomes of the messages, if they are backed up: %s', async (backedUp, words) => {
       account.backedUp = backedUp
       await open('#/screen/settings')
@@ -191,7 +191,6 @@ describe('when syncing gets into trouble', () => {
       await press('Sign out')
       await settle()
       expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(words))
-      expect(confirm).toHaveBeenCalledWith(expect.stringMatching('open “Recovery”|under “Recovery”'))
     })
 
   it('waits with that until someone has finished recording', async () => {
@@ -296,6 +295,8 @@ describe('without Settings open', () => {
     needsTap = false
     await press('Turn on')
     await settle()
+    expect(banners(), 'someone who turned them on sees that it worked').toEqual(['Notifications are on, also while achat is closed.'])
+    await press('OK')
     expect(banners()).toEqual([])
   })
 
