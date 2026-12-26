@@ -239,14 +239,28 @@ describe('when Claude is done', () => {
       expect(reports).toEqual([{key: KEY, seen: 1, state: 'listening'}])
     })
 
-    it('says it the next time if it didn’t get through', async () => {
+    it('says it with the next call if it didn’t get through, and not what it says by then', async () => {
+      await begin()
+      await writeInThread()
+      answers = [503]
+      await stop({background_tasks})
+      const [failed] = reports
+      reports = []
+      await stop({background_tasks, last_assistant_message: 'I’m still waiting.'})
+      await hook('PostToolUse')
+      expect(reports).toEqual([failed, {key: KEY, seen: 1, state: 'listening'}])
+      expect(failed.said.text).toBe('Which one?')
+    })
+
+    it('says both, in order, if it has another answer by then', async () => {
       await begin()
       await writeInThread()
       answers = [503]
       await stop({background_tasks})
       reports = []
-      await stop({background_tasks})
-      expect(reports).toEqual(said)
+      answers = [NOTHING, {follow_ups: [], stop: true}]
+      await stop({last_assistant_message: 'It’s ready.'})
+      expect(reports.map(({said}) => said?.text)).toEqual(['Which one?', 'It’s ready.'])
     })
 
     it('still owes it after ending without a word', async () => {

@@ -52,11 +52,19 @@ const post = (path, body, seconds, ...options) => {
   const end = output.lastIndexOf('\n')
   return {status: output.slice(end + 1), text: output.slice(0, end)}
 }
+/** Has Claude's words posted with the next calls, until one gets through. The id keeps them from being posted twice. */
+const answer = text => {
+  writeFileSync(file(`unsaid-${Date.now()}`), JSON.stringify({id: randomUUID(), text}))
+  rmSync(file('owes-an-answer'), {force: true})
+}
 /** Throws `Unwelcome` if the key is no longer good. */
 const call = (key, report, seconds = 30) => {
+  const [unsaid] = readdirSync(folder).filter(name => name.startsWith('unsaid-')).sort()
+  const said = unsaid && {said: JSON.parse(readFileSync(file(unsaid), 'utf8'))}
   const seen = Math.max(0, ...readdirSync(folder).map(name => Number(/^told-(\d+)$/.exec(name)?.[1] ?? 0)))
-  const {status, text} = post('session', {key, seen, ...report}, seconds)
+  const {status, text} = post('session', {key, seen, ...report, ...said}, seconds)
   if (status !== '200') throw new (status === '401' ? Unwelcome : Error)(status)
+  if (unsaid) rmSync(file(unsaid), {force: true})
   return JSON.parse(text)
 }
 
@@ -131,8 +139,6 @@ const betweenSteps = (key, {agent_id: part, hook_event_name: name}) => {
 
 const whenDone = async (key, {last_assistant_message: message, background_tasks: tasks = [], stop_hook_active: isAgain}) => {
   const words = message?.slice(0, MAX_WORDS)
-  const answer = words && {said: {id: randomUUID(), text: words}}
-  const hasAnswered = () => rmSync(file('owes-an-answer'), {force: true})
   // Something in the background will wake it, and couldn't while we wait here. Words before that only say
   // that it's waiting, unless somebody asked something. But only a subagent is sure to wake it. A forgotten
   // server never does, and then nobody would get these words.
@@ -140,21 +146,19 @@ const whenDone = async (key, {last_assistant_message: message, background_tasks:
     const willGoOn = tasks.some(({type}) => type === 'subagent')
     if (!isAgain && !willGoOn)
       return print({decision: 'block', reason: 'Something that you started still runs in the background, so your last words weren’t posted in the chat. If you’re waiting for it, just end your turn again. If not, stop it, and then say again what you wanted to say.'})
-    const said = existsSync(file('owes-an-answer')) ? answer : !willGoOn && words && {doing: words}
-    const reply = call(key, {state: 'listening', ...said})
-    if (said) hasAnswered()
+    const owesAnswer = existsSync(file('owes-an-answer'))
+    if (words && owesAnswer) answer(words)
+    const reply = call(key, {state: 'listening', ...(words && !owesAnswer && !willGoOn && {doing: words})})
     if (reply.stop) return print(STOPPED)
     const news = takeNews(key, reply)
     return news ? print({decision: 'block', reason: news}) : undefined
   }
+  if (words) answer(words)
   const deadline = Date.now() + WAIT
-  // Said until it gets through. The id keeps it from being posted twice.
-  for (let said = answer; ;) {
+  for (;;) {
     const isLast = Date.now() > deadline
     try {
-      const reply = call(key, {state: isLast ? 'leaving' : 'listening', ...said})
-      if (said) hasAnswered()
-      said = null
+      const reply = call(key, {state: isLast ? 'leaving' : 'listening'})
       if (reply.stop) return print(STOPPED)
       const news = takeNews(key, reply)
       if (news) return print({decision: 'block', reason: news})
