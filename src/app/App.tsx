@@ -161,6 +161,9 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   const previousEnded = useRef(Promise.resolve())
   const claim = useRef<Claim | null>(null)
   const restartedAt = useRef(-Infinity)
+  const erasing = useRef(false)
+  /** Whoever signed in meanwhile would be erased too. Safari can lose the note, so it alone doesn't do. */
+  const mayLeadToSignIn = () => !erasing.current && !isErasing()
 
   useEffect(() => {
     let engine: Engine | null = null
@@ -212,9 +215,9 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       })
       // Nothing is wiped here: the server can be wrong, and this may be the only copy of some keys.
       started.onEvent(event => {
-        if (event.type !== 'session_ended' || isErasing()) return
+        if (event.type !== 'session_ended' || !mayLeadToSignIn()) return
         if (event.reason === 'lifecycle_failed') show({kind: 'failed', message: 'Something in achat got stuck.'})
-        else findSession(started).then(show, e => show({kind: 'failed', message: (e as Error).message}))
+        else findSession(started).then(found => mayLeadToSignIn() && show(found), e => show({kind: 'failed', message: (e as Error).message}))
       })
       const finishing = unusedCallback.current
       unusedCallback.current = null
@@ -231,6 +234,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     try {
       // While the question was open, another tab may have taken over, and may have another login by now.
       if (!(await isMine())) return
+      erasing.current = true
       setPhase({kind: 'erasing'})
       goInstead(roomListHref) // or the next one to sign in would start where this one was
       await erase(engine, outsideEngine, isMine)
@@ -241,6 +245,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       if (isErasing()) return location.reload() // which finishes it
       return await sayErasingFailed(setPhase)
     } finally {
+      erasing.current = false
       done()
     }
     setPhase({kind: 'starting'})

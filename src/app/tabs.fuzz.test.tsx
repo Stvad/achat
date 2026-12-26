@@ -407,6 +407,21 @@ it('erases a login although the note about it gets lost, whenever that is', asyn
   expect(lost).toBeGreaterThan(5)
 })
 
+it('offers no sign-in while it erases, although the server ends the session and the note gets lost', async () => {
+  let lost = 0
+  for (let when = 0; when < 12; when++) await inWorld(async world => {
+    const {page, button} = (await visit(world, 0))!
+    await world.click(page, button)
+    for (let i = 0; i < when; i++) await world.step(0)
+    if (!isErasing()) return
+    lost++
+    world.engines[0].signOutByServer()
+    world.loseNote()
+    await visit(world, 0) // signs in again, if it's asked to
+  })
+  expect(lost).toBeGreaterThan(5)
+})
+
 it('leaves another tab its place when it took over a sign-out', () => inWorld(async world => {
   const {page, button} = (await visit(world, 0))!
   await world.click(page, button)
