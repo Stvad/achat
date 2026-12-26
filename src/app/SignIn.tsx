@@ -36,7 +36,7 @@ export const SignIn = ({initialError, onPassword}: {initialError?: string; onPas
       <form onSubmit={submit}>
         <h1>achat</h1>
         <label>Server
-          <input value={server} onChange={e => { setServer(e.target.value); setMethod(null) }} autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
+          <input value={server} onChange={e => { setServer(e.target.value); setMethod(null) }} readOnly={busy} autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
         </label>
         {method && <>
           <label>Username
