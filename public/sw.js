@@ -19,22 +19,35 @@ const HEADERS = {
   'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
   'Permissions-Policy': 'camera=(), geolocation=(self), microphone=(self), publickey-credentials-get=(), publickey-credentials-create=()',
 }
-const keptPage = async cache => {
-  const kept = await cache.match('/')
+/** The last page that came, perhaps without all it needs. For a slow connection, which still brings the rest. */
+const NEWEST = '/newest-page'
+/** What a start asks for last (src/engine/worker.ts). */
+const ENGINE = '/assets/sable_wasm_bg-'
+/** The page that is starting, if it's not the one at '/'. It gets there only once all it needs has come: the
+ *  connection can drop before that, and then the one before still opens offline. If this worker is ended
+ *  meanwhile, the next start does it. */
+let starting = null
+
+/** Null if the browser's storage is broken. achat has to open all the same. */
+const openCache = () => caches.open(CACHE).catch(() => null)
+const keep = (cache, key, response) => void cache?.put(key, response).catch(error => console.warn('It couldn’t be kept', error))
+const keptPage = async (cache, key) => {
+  const kept = await cache?.match(key).catch(() => null)
   const policy = kept?.headers.get('Content-Security-Policy')
   return kept ? new Response(kept.body, {headers: {...HEADERS, ...(policy && {'Content-Security-Policy': policy})}}) : null
 }
 
 const page = async request => {
-  const cache = await caches.open(CACHE)
-  const cached = await keptPage(cache)
+  const cache = await openCache()
+  const complete = await keptPage(cache, '/')
   const fresh = fetch(request).then(response => {
-    if (response.ok) void cache.put('/', response.clone())
+    if (response.ok && new URL(request.url).pathname === '/') keep(cache, NEWEST, response.clone())
     return response
   })
-  if (!cached) return fresh
-  const timeout = new Promise(resolve => setTimeout(() => resolve(cached), NETWORK_WAIT_MS))
-  return Promise.race([fresh.catch(() => cached), timeout])
+  const slow = new Promise(resolve => setTimeout(resolve, NETWORK_WAIT_MS)).then(() => keptPage(cache, NEWEST))
+  const shown = complete ? await Promise.race([fresh.then(response => (response.status < 500 ? response : complete), () => complete), slow]) ?? complete : await fresh
+  starting = shown !== complete && shown.ok && new URL(request.url).pathname === '/' ? shown.clone() : null
+  return shown
 }
 
 /** For the offer to reload (src/app/updates.ts). Told from here because this sees every part that's asked
@@ -42,14 +55,25 @@ const page = async request => {
 const tellMissing = async () => (await self.clients.matchAll({type: 'window'})).forEach(open => open.postMessage('part-missing'))
 
 const asset = async request => {
-  const cache = await caches.open(CACHE)
-  const cached = await cache.match(request)
-  if (cached) return cached
+  const cache = await openCache()
+  const cached = await cache?.match(request).catch(() => null)
+  const hasIt = () => {
+    if (!starting || !new URL(request.url).pathname.startsWith(ENGINE)) return
+    keep(cache, '/', starting)
+    starting = null
+  }
+  if (cached) {
+    hasIt()
+    return cached
+  }
   // For a file that a deploy took away, the server answers with the app's page. Keeping that, here or
   // in the browser's own cache, would break the file for good if another deploy brings it back.
   const response = await fetch(request, {cache: 'no-cache'})
   if (response.headers.get('content-type')?.startsWith('text/html')) void tellMissing()
-  else if (response.ok) void cache.put(request, response.clone())
+  else if (response.ok) {
+    keep(cache, request, response.clone())
+    hasIt()
+  }
   return response
 }
 
