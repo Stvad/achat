@@ -4,7 +4,7 @@ const escape = (text: string) => text.replace(/[&<>"]/g, char => `&#${char.charC
 const link = (href: string, label: string) => `<a href="${escape(href)}">${label}</a>`
 
 // Marks count only around words, so 2*3*4 and snake_case_names stay as they are.
-const around = (mark: string) => new RegExp(`(?<![\\p{L}\\p{N}${mark}\\\\])${mark}(?=[^\\s${mark}])(.+?)(?<=[^\\s])${mark}(?![\\p{L}\\p{N}${mark}])`, 'gsu')
+const around = (mark: string) => new RegExp(`(?<![\\p{L}\\p{N}${mark}\\\\])${mark}(?=[^\\s${mark}])(.{1,2000}?)(?<=[^\\s])${mark}(?![\\p{L}\\p{N}${mark}])`, 'gsu')
 const MARKS: readonly [RegExp, string][] = [
   [around('\\*\\*\\*'), '<strong><em>$1</em></strong>'], [around('\\*\\*'), '<strong>$1</strong>'], [around('__'), '<strong>$1</strong>'],
   [around('~~'), '<del>$1</del>'], [around('\\*'), '<em>$1</em>'], [around('_'), '<em>$1</em>'],
@@ -12,17 +12,21 @@ const MARKS: readonly [RegExp, string][] = [
 const marked = (text: string): string => MARKS.reduce((html, [pattern, shown]) => html.replace(pattern, shown), escape(text))
 
 /** Takes finished pieces out of the text so nothing else is done to them, and puts them back in the end. */
+const FIRST = 0xE100
+const PLACES = 0xF7FF - FIRST + 1
 const createShelf = () => {
   const pieces: string[] = []
   // From Unicode's private area, which `toOutgoing` removes from what people write.
-  const put = (kind: string) => (html: string) => `${kind}${String.fromCharCode(0xE100 + pieces.push(html) - 1)}`
+  const put = (kind: string) => (html: string) => `${kind}${String.fromCharCode(FIRST + (pieces.push(html) - 1) % PLACES)}`
   // One piece can contain another, such as code in the words of a link.
-  const restore = (text: string): string => text.replace(/[\uE000\uE001]([\uE100-\uF7FF])/g, (_, at: string) => restore(pieces[at.charCodeAt(0) - 0xE100]))
+  const restore = (text: string): string => text.replace(/[\uE000\uE001]([\uE100-\uF7FF])/g, (_, at: string) => restore(pieces[at.charCodeAt(0) - FIRST]))
   return {
     put: put('\uE000'),
     /** For one that takes up lines of its own. */
     putBlock: put('\uE001'),
     restore,
+    /** Then what's restored is wrong. */
+    isTooFull: () => pieces.length > PLACES,
   }
 }
 
@@ -37,21 +41,27 @@ const spelledOut = (text: string): string => {
   return shown + escape(text.slice(address.length))
 }
 
-/** What must stay as it is: code, and addresses, which a mark or a name inside would break. */
+/** What must stay as it is: code, and addresses, which a mark or a name inside would break. Nothing that was
+ *  shelved before may be in an address: put back, it would be HTML inside an attribute. */
 const shelveWhole = (text: string, shelf: Shelf, isOthers = false): string => text
-  .replace(/^([ \t]*)(`{3,})([\w+#-]*)[ \t]*\n([\s\S]*?)\n?^[ \t]*\2[ \t]*$/gm, (_, indent: string, _fence, language: string, code: string) => {
+  .replace(/^([ \t]*)(`{3,})([\w+#-]*)[ \t]*\n([\s\S]*?)\n?^\1?\2[ \t]*$/gm, (_, indent: string, _fence, language: string, code: string) => {
     const lines = code.split('\n').map(line => (line.startsWith(indent) ? line.slice(indent.length) : line.trimStart()))
     return indent + shelf.putBlock(`<pre><code${language && ` class="language-${language}"`}>${escape(lines.join('\n'))}\n</code></pre>`)
   })
-  .replace(/`([^`\n]+)`/g, (_, code: string) => shelf.put(`<code>${escape(code)}</code>`))
-  .replace(/\[([^\]\n]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g, (_, label: string, href: string) => shelf.put(isOthers ? `${marked(label)} (${spelledOut(href)})` : link(href, marked(label))))
+  .replace(/`([^`\n]+)`/g, (_, code: string, at: number, all: string) => {
+    const isInTable = /^\s*\|/.test(all.slice(all.lastIndexOf('\n', at) + 1, at))
+    return shelf.put(`<code>${escape(isInTable ? code.replaceAll('\\|', '|') : code)}</code>`)
+  })
+  .replace(/\[([^[\]\n]+)\]\((https?:\/\/(?:[^\s()\uE000-\uF7FF]|\([^\s()\uE000-\uF7FF]*\))+)\)/g, (_, label: string, href: string) => shelf.put(isOthers ? `${marked(label)} (${spelledOut(href)})` : link(href, marked(label))))
   // Not made into links here, because every client does that itself.
-  .replace(/https?:\/\/\S+/g, address => shelf.put(isOthers ? spelledOut(address) : escape(address)))
+  .replace(/https?:\/\/[^\s\uE000-\uF7FF]+/g, address => shelf.put(isOthers ? spelledOut(address) : escape(address)))
 
-const inline = (text: string): string => marked(text).replace(/\n/g, '<br>')
+/** Browsers drop spaces at the start of a line, and with them the shape of pasted code. */
+const keepIndents = (text: string) => text.replace(/^[ \t]+/gm, spaces => '\u00A0'.repeat(spaces.replaceAll('\t', '    ').length))
+const inline = (text: string): string => marked(keepIndents(text)).replace(/\n/g, '<br>')
 
 const paragraphs = (lines: readonly string[]): string => {
-  const parts = lines.join('\n').split(/\n{2,}/).map(part => part.trim()).filter(Boolean).map(inline)
+  const parts = lines.join('\n').split(/\n{2,}/).map(part => part.replace(/^\n+/, '').trimEnd()).filter(Boolean).map(inline)
   return parts.length > 1 ? parts.map(part => `<p>${part}</p>`).join('') : parts.join('')
 }
 
@@ -65,7 +75,7 @@ const run = (lines: readonly string[], fits: (line: string) => boolean) => {
   return end < 0 ? lines.length : end
 }
 
-const ITEM = /^(\s*)(?:[-*+]|(\d{1,9})[.)])\s+(.*)$/
+const ITEM = /^(\s{0,3})(?:[-*+]|(\d{1,9})[.)])\s+(.*)$/
 /** `number` is null in a list without numbers. */
 const itemOf = (line: string) => {
   const [, indent, number, text] = ITEM.exec(line) ?? []
@@ -91,15 +101,18 @@ const listAt = (lines: readonly string[], depth: number): Found => {
     else {
       // A blank line ends it, unless it goes on after that.
       const next = isBlank(line) && lines.slice(length).find(later => !isBlank(later))
-      if (!next || !(nextItem(next) || isInside(next))) break
+      const following = next && nextItem(next)
+      const goesOn = following ? following.number === null || following.number === items.at(-1)!.number! + 1 : next && isInside(next)
+      if (!goesOn) break
       items.at(-1)!.lines.push('')
     }
   }
   // Numbers that don't go up by one mean something else, such as dates, and a list would change them.
-  if (start !== null && items.some(({number}, i) => number !== start + i)) return {html: null, length}
+  if (start !== null && items.some(({number}, i) => number !== start + i)) return {html: null, length: run(lines, line => !!nextItem(line))}
   const html = items.map(({lines: [first, ...rest]}) => {
     const indent = Math.min(...rest.filter(line => !isBlank(line)).map(indentOf))
-    return `<li>${blocks([first, ...rest.map(line => line.slice(indent))], depth + 1)}</li>`
+    // What follows the mark is only text, or “- > 18” would be a quote, and “- 5. 6. 2027” a list.
+    return `<li>${blocks([first, ...rest.map(line => line.slice(indent))], depth + 1, 1)}</li>`
   }).join('')
   return {html: start === null ? `<ul>${html}</ul>` : `<ol${start === 1 ? '' : ` start="${start}"`}>${html}</ol>`, length}
 }
@@ -131,7 +144,8 @@ const headingAt = ([line]: readonly string[]): Found => {
 /** Nobody nests this deep, except to make it slow. */
 const DEEPEST = 12
 
-const blocks = (lines: readonly string[], depth = 0): string => {
+/** `from`: which line is the first that can begin a block. */
+const blocks = (lines: readonly string[], depth = 0, from = 0): string => {
   const html: string[] = []
   let text: string[] = []
   const endText = () => {
@@ -142,7 +156,7 @@ const blocks = (lines: readonly string[], depth = 0): string => {
     const rest = lines.slice(i)
     // Alone at the start or end it separates nothing, so someone means the characters.
     const isRule = /^\s{0,3}-{3,}\s*$/.test(lines[i]) && i > 0 && i < lines.length - 1
-    const found = depth > DEEPEST ? null : isRule ? {html: '<hr>', length: 1}
+    const found = depth > DEEPEST || i < from ? null : isRule ? {html: '<hr>', length: 1}
       : codeAt(rest) ?? headingAt(rest) ?? listAt(rest, depth) ?? quoteAt(rest, depth) ?? tableAt(rest)
     const next = i + (found?.length ?? 1)
     if (found?.html) {
@@ -160,7 +174,7 @@ const FORMATTED = /<(?!\/?p>|br>)/
 
 /** Without the characters that the shelf uses. */
 const clean = (text: string) => text.replace(/\r\n?/g, '\n').replace(/[\uE000-\uF7FF]/g, '')
-const toBlocks = (text: string) => blocks(text.replace(/^(\s*\n)+|\s+$/g, '').split('\n'))
+const toBlocks = (text: string) => blocks(text.replace(/^(?:[^\S\n]*\n)+/, '').trimEnd().replace(/\n(?:[^\S\n]*\n){2,}/g, '\n\n').split('\n'))
 
 /**
  * What someone typed, in the engine's own names. `formatted` is HTML for other clients, or null when
@@ -177,7 +191,7 @@ export const toOutgoing = ({body, mentions = []}: OutgoingText): {body: string; 
     return shelf.put(link(`https://matrix.to/#/${encodeURIComponent(mention.userId)}`, escape(mention.text)))
   }), shelveWhole(typed, shelf))
   const html = shelf.restore(toBlocks(text))
-  return {body, formatted: FORMATTED.test(html) ? html : null, mentions: [...mentioned]}
+  return {body, formatted: FORMATTED.test(html) && !shelf.isTooFull() ? html : null, mentions: [...mentioned]}
 }
 
 export const toHtml = (body: string): string | null => toOutgoing({body}).formatted
@@ -185,7 +199,8 @@ export const toHtml = (body: string): string | null => toOutgoing({body}).format
 /** HTML for words that somebody else than the sender wrote. It mentions nobody, and every link shows its address. */
 export const othersWordsToHtml = (text: string): string => {
   const shelf = createShelf()
-  return shelf.restore(toBlocks(shelveWhole(clean(text), shelf, true)))
+  const html = shelf.restore(toBlocks(shelveWhole(clean(text), shelf, true)))
+  return shelf.isTooFull() ? plainToHtml(text) : html
 }
 
 /** The same without any formatting. */

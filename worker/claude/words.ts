@@ -9,6 +9,8 @@ const MAX_HTML = 30_000
 /** Marks every line as somebody else's words. The session wrote them, and may have been talked into anything. */
 export const quote = (text: string): string => text
   .replace(/[\u2028\u2029]/g, '\n').replace(/[^\P{Cc}\n]|[\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '')
+  // The language of a block of code isn't shown, so it would be a place for words that only some can see.
+  .replace(/^([ \t]*`{3,})[\w+#-]+[ \t]*$/gm, '$1')
   .replace(/\n\s*\n/g, '\n\n').trim().replace(/^/gm, MARK)
 
 /** The content of a message that says this. What `quote` marked is read as Markdown, inside a quotation

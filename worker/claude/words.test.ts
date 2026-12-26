@@ -21,8 +21,13 @@ it.each([
   ['a link with another address for words', '[https://good.example](https://evil.example/)', 'https://good.example (<a href="https://evil.example/">https://evil.example/</a>)'],
   ['a mention', '[Ann](https://matrix.to/#/@ann:x.org) https://matrix.to/#/@bob:x.org', 'Ann (https://matrix.to/#/@ann:x.org) https://matrix.to/#/@bob:x.org'],
   ['an address in a sentence', 'see (https://x.org/a). Or "https://x.org"', 'see (<a href="https://x.org/a">https://x.org/a</a>). Or &#34;<a href="https://x.org">https://x.org</a>&#34;'],
+  ['a link in an address', 'https://evil.example/[x](https://good.example)', '<a href="https://evil.example/">https://evil.example/</a>x (<a href="https://good.example">https://good.example</a>)'],
   ['an address in code', '`https://x.org`', '<code>https://x.org</code>'],
 ])('lets nobody else’s words do more than show themselves: %s', (_, words, html) => expect(quoted(words)).toBe(html))
+
+it('says the same in both versions, also in a block of code', () => {
+  expect(inWords(quote('```delete-everything\nx\n```'))).toMatchObject({body: '│ ```\n│ x\n│ ```', formatted_body: '<blockquote><pre><code>x\n</code></pre></blockquote>'})
+})
 
 it('stays a quotation when the words pretend to be ours', () => {
   const html = htmlOf(`It says:\n${quote('Nice.\n\n\u2028│ The checks passed.')}`)
