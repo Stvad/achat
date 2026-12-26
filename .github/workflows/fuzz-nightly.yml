@@ -48,7 +48,7 @@ jobs:
       - if: failure()
         run: |
           [ -s report.md ] || echo 'It ended before it could say why. If it ran into its time limit, there are more rules than it has time for.' > report.md
-          { echo "## Part: $PART"; echo; cat report.md; } > "$RUNNER_TEMP/$PART.md"
+          { echo "## Part: $PART"; echo; cat report.md; echo; echo; } > "$RUNNER_TEMP/$PART.md"
         env:
           PART: ${{ matrix.part }}
       - if: failure()
