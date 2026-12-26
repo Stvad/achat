@@ -36,9 +36,9 @@ export const obtain = async ({path, sha256: hash}, urls) => {
 const AT_ONCE = 8
 /** `obtain` for many files. `use` gets each with where it is. */
 export const obtainAll = async (files, urlsOf, use = () => {}) => {
-  const waiting = [...files]
+  const waiting = files.values() // which all of them take from
   await Promise.all(Array.from({length: AT_ONCE}, async () => {
-    for (let file = waiting.shift(); file; file = waiting.shift()) use(file, await obtain(file, urlsOf(file)))
+    for (const file of waiting) use(file, await obtain(file, urlsOf(file)))
   }))
 }
 

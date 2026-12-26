@@ -9,8 +9,6 @@ import {afterEach, beforeEach, describe, expect, it} from 'vitest'
 
 const sha256 = text => createHash('sha256').update(text).digest('hex')
 let folder, server, url, pages, asked
-/** Addresses that get no answer until all of them have been asked for. */
-let together, waiting
 const put = (path, text) => {
   mkdirSync(dirname(join(folder, path)), {recursive: true})
   writeFileSync(join(folder, path), text)
@@ -23,21 +21,15 @@ beforeEach(async () => {
   folder = mkdtempSync(join(tmpdir(), 'achat-upload-'))
   pages = {}
   asked = []
-  together = new Set()
-  waiting = []
-  server = createServer((request, response) => {
+  server = createServer(async (request, response) => {
     const path = request.url.split('?')[0]
     asked.push(`${request.method} ${path}`)
-    if (together.delete(path) && together.size) return void waiting.push(() => answer(request, response, path))
-    answer(request, response, path)
-    for (const next of waiting.splice(0)) next()
-  })
-  const answer = (request, response, path) => {
+    const page = typeof pages[path] === 'function' ? await pages[path]() : pages[path]
     const deployed = join(folder, 'live', path)
-    const found = pages[path] ?? (path.startsWith('/source/') || !existsSync(deployed) ? null : readFileSync(deployed))
+    const found = page ?? (path.startsWith('/source/') || !existsSync(deployed) ? null : readFileSync(deployed))
     response.writeHead(found === null && path.startsWith('/source/') ? 404 : 200, {'content-type': found === null ? 'text/html' : 'application/octet-stream'})
     response.end(request.method === 'HEAD' ? undefined : found ?? '<html>')
-  }
+  })
   await new Promise(done => server.listen(0, '127.0.0.1', done))
   url = `http://127.0.0.1:${server.address().port}`
   put('dist/version.txt', 'new\n')
@@ -73,8 +65,13 @@ describe('uploading a release', () => {
 
   it('gets the large files at the same time', async () => {
     release(file('speech/a.bin', 'aaa'), file('speech/b.bin', 'bbb'))
-    Object.assign(pages, {'/speech/a.bin': 'aaa', '/speech/b.bin': 'bbb'})
-    together = new Set(['/speech/a.bin', '/speech/b.bin'])
+    const both = Promise.withResolvers()
+    let count = 0
+    const onceBothAreAskedFor = text => () => {
+      if (++count === 2) both.resolve()
+      return both.promise.then(() => text)
+    }
+    Object.assign(pages, {'/speech/a.bin': onceBothAreAskedFor('aaa'), '/speech/b.bin': onceBothAreAskedFor('bbb')})
     expect(await upload()).toMatchObject({code: 0})
     expect([live('speech/a.bin'), live('speech/b.bin')]).toEqual(['aaa', 'bbb'])
   })
@@ -164,7 +161,8 @@ describe('the key that deploys', () => {
   })
 
   it('uploads nothing that a test could have changed', () => {
-    expect(jobs.build).toContain('needs: check')
+    expect(jobs.upload).toContain('\n    needs: [check, build]\n')
+    expect(jobs.build).not.toContain('needs:') // on its own machine
     expect(commandsOf('build').join()).not.toMatch(/check|test|vitest/)
     expect(readFileSync('scripts/release.mjs', 'utf8')).not.toMatch(/run\(.*(check|test)/)
     expect(jobs.upload).toMatch(/download-artifact.*\n +with:\n +artifact-ids: \$\{\{ needs\.build\.outputs\.release \}\}[^\n]*\n +path: release\b/)
@@ -182,8 +180,8 @@ describe('the key that deploys', () => {
 
   it('brings back no older version: not on a re-run, and not when there is something newer', () => {
     // Exactly this, because `always()` in there would go on after a failed check.
-    for (const job of ['build', 'upload']) expect(jobs[job]).toContain('\n    if: github.run_attempt == 1\n')
-    expect(jobs.check).toContain("\n    if: vars.DEPLOY == 'on' && github.ref == 'refs/heads/main' && github.run_attempt == 1\n")
+    expect(jobs.upload).toContain('\n    if: github.run_attempt == 1\n')
+    for (const job of ['check', 'build']) expect(jobs[job]).toContain("\n    if: vars.DEPLOY == 'on' && github.ref == 'refs/heads/main' && github.run_attempt == 1\n")
     const steps = jobs.upload.split(/^ {6}- /m)
     expect(steps.at(-1)).toMatch(/^if: steps\.newer\.outputs\.yes == 'true'\n/)
     expect(steps.filter(step => step.includes('secrets.'))).toEqual([steps.at(-1)])

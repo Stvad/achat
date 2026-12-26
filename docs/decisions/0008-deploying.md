@@ -22,8 +22,8 @@ A message that can be approved is never made out of one that can't, by editing i
 `.github/workflows/deploy.yml`, on GitHub's machines:
 
 1. `check` runs all checks again, because two changes that pass alone can fail together. It's the same workflow as for a pull request (`check.yml`), but never that one's result: a pull request brings its own version of the workflow, so its result can be the change's own word.
-2. `build` makes the release, on another machine, because a test can change anything where it runs.
-3. `upload` has the Cloudflare key and runs nothing that comes with a change: it installs Wrangler without letting packages run anything, and gives it a folder with only what it uploads, because a `.env` beside it could redirect the key. It applies new database migrations, uploads, and looks whether the new version and the speech model are there.
+2. `build` makes the release at the same time, on another machine, because a test can change anything where it runs.
+3. `upload` waits for both. It has the Cloudflare key and runs nothing that comes with a change: it installs Wrangler without letting packages run anything, and gives it a folder with only what it uploads, because a `.env` beside it could redirect the key. It applies new database migrations, uploads, and looks whether the new version and the speech model are there.
 
 - **The key** belongs to an environment that GitHub opens only for `main`. A pull request, a stranger's included, runs without any key, and so does a workflow on another branch.
 - **Never backwards.** A session may start workflows, and repeating an old run would bring an old version back. So a repeated run does nothing, and a run uploads only if its commit is the newest or contains the one that's live. Being the newest isn't asked of all: while merges come one after another, no run would be it by the time it's done.
