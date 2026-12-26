@@ -42,7 +42,7 @@ export const Composer = ({roomId}: {roomId: string}) => {
     setError('')
     composers.send(roomId, async (outgoing, about) => (about
       ? modes.find(({id}) => id === about.id)!.send(outgoing, about.message, chat)
-      : chat.sendText(roomId, outgoing))).catch(() => setError('That didn’t send. Your text is back in the box.'))
+      : chat.sendText(roomId, outgoing))).catch(() => setError(`That didn’t send. Your text ${composers.read(roomId).text.includes(text.trim()) ? 'is back in the box' : 'comes back once what’s in the box is sent or cancelled'}.`))
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing || suggestions.onKey(event)) return

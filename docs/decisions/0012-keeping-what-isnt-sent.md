@@ -29,7 +29,7 @@ Everything in achat that lives in memory was looked through. This is what holds 
 
 ## What still loses something
 
-- Throwing it away: cancelling a change to a message, deleting a recording, taking files out. Going back from the files, which on a phone is easily done by mistake, asks first if there's a caption. A change to a message isn't lost by starting a reply: it moves to the draft.
+- Throwing it away: cancelling a change to a message, deleting a recording, taking files out. Going back from the files, which on a phone is easily done by mistake, asks first if there's a caption. A change to a message isn't lost by starting a reply: it comes back once the reply is sent or cancelled.
 - A file over 100 MB isn't kept, and on a device with no room left a smaller one may not be either. It can still be sent as long as achat stays open. If achat closes, its caption is in the text box afterwards.
 - Signing out deletes it, with everything else, and says so first. A forced sign-out doesn't.
 - A private window forgets everything when it's closed.
@@ -39,6 +39,7 @@ Everything in achat that lives in memory was looked through. This is what holds 
 
 - **Two kinds of storage.** Text goes to `localStorage`, because that is done when the call returns. IndexedDB takes a moment, and a page that ends just then loses it. But only IndexedDB can hold files.
 - **A mode of the text box is only data**, and `composerModesFacet` says how to send it. It used to bring a function along, which can't be kept.
+- **The text box is for one message at a time.** If an answer or a change doesn't send while another one is being written, it waits, and comes to the box with its message once that one is sent or cancelled. Putting both in the box would send one of them to the wrong message. Words that are for no message do join an answer.
 - **Better twice than not at all.** Whether a message got to the engine can't be known if achat ended in between.
 - **Files are kept as their bytes.** Keeping the file itself would take less memory, but WebKit refused that in our tests, which run as in a private window.
 - **Not encrypted**, like the message store beside it ([security boundaries](../architecture.md#security-boundaries)).
