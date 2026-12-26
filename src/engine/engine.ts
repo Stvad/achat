@@ -3,9 +3,14 @@ import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
 import {noteSearchIndex} from './searchIndex'
 import type {SyncState} from './syncBrake'
 
+/** How the engine words it for a page of messages. Can go once it says `rate_limited` there too (#186). */
+const ASKED_TOO_MUCH = '[429 / M_LIMIT_EXCEEDED]'
+
 /** The engine refused or failed. `code` is one of its documented reasons. */
 export class EngineError extends Error {
   readonly code: string
+  /** How long the server wants to be left alone, if it said so. */
+  readonly retryAfterMs: number | null
 
   constructor(method: string, reason: string) {
     let detail: Partial<RpcError> = {}
@@ -16,7 +21,8 @@ export class EngineError extends Error {
     }
     const frames = detail.report?.frames.map(frame => frame.message).join(': ')
     super(`${method}: ${frames || detail.code || reason}`)
-    this.code = detail.code ?? 'failed'
+    this.code = frames?.includes(ASKED_TOO_MUCH) ? 'rate_limited' : detail.code ?? 'failed'
+    this.retryAfterMs = ('retry_after_ms' in detail && detail.retry_after_ms) || null
   }
 }
 

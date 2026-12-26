@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest'
-import {frameAttachment, startEngine} from './engine'
+import {EngineError, frameAttachment, startEngine} from './engine'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -29,4 +29,15 @@ it('puts a file and its thumbnail behind a header the engine can read', async ()
   expect([header.getBigUint64(0, true), header.getBigUint64(8, true), header.getUint32(16, true), header.getUint32(20, true)]).toEqual([5n, 2n, 80, 60])
   expect(new TextDecoder().decode(framed.slice(24))).toBe('file!th')
   expect((await frameAttachment(new Blob(['file!']), null)).length).toBe(29)
+})
+
+it('knows that the server refused because it was asked too much, however the engine says so', () => {
+  const failure = (detail: object) => new EngineError('timeline.paginate', JSON.stringify(detail))
+  expect(failure({code: 'rate_limited', retry_after_ms: 700})).toMatchObject({code: 'rate_limited', retryAfterMs: 700})
+  expect(failure({code: 'rate_limited', retry_after_ms: null})).toMatchObject({code: 'rate_limited', retryAfterMs: null})
+  // As the engine reports it for a page of messages.
+  const frames = ['paginate', 'the server returned an error: [429 / M_LIMIT_EXCEEDED] Too many requests'].map(message => ({message, location: null, debug: null}))
+  expect(failure({code: 'failed', log_id: 'e1', report: {frames, http: null, span_trace: null}})).toMatchObject({code: 'rate_limited', retryAfterMs: null})
+  expect(failure({code: 'failed', report: {frames: [frames[0]]}})).toMatchObject({code: 'failed', retryAfterMs: null})
+  expect(new EngineError('media', 'the download failed')).toMatchObject({code: 'failed', retryAfterMs: null})
 })
