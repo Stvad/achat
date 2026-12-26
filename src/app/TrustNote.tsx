@@ -2,7 +2,7 @@ import {useState} from 'react'
 import type {Message} from '@/chat/api'
 
 /** The only thing there's a sign for. Short, because a screen reader says it with every older message. */
-const SIGN = 'From your backup, sender not checked'
+const SIGN = 'From your backup, author not checked'
 
 /** Says why a message may not be what its sender wrote. Something true of a whole history gets
  *  a small sign that explains itself when tapped; anything about one message is spelled out. */

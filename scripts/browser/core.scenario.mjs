@@ -91,7 +91,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   step('the old version’s login, messages and keys go once you say so')
 
   const restored = page.getByRole('listitem').filter({hasText: 'written before achat existed'})
-  const sign = restored.getByRole('button', {name: 'From your backup, sender not checked'})
+  const sign = restored.getByRole('button', {name: 'From your backup, author not checked'})
   const explanation = restored.locator('.trust', {hasText: 'All messages from before you signed in here say this'})
   await sign.waitFor()
   assert.equal(await explanation.count(), 0, 'the reason stays out of the way')
