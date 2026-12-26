@@ -13,7 +13,11 @@ export const item = (id: string, over: object = {}) => ({
 export const fakeEngine = (rpc: Record<string, Record<string, (params: never) => unknown>>) => {
   const listeners = new Set<(event: CoreEvent) => void>()
   const engine = {
-    rpc: {notifications: {inbox: async () => ({items: [], has_more: false})}, ...rpc},
+    rpc: {
+      notifications: {inbox: async () => ({items: [], has_more: false})},
+      encryption: {status: () => new Promise(() => {})}, // still finding out
+      ...rpc,
+    },
     onEvent: vi.fn((listener: (event: CoreEvent) => void) => {
       listeners.add(listener)
       return () => void listeners.delete(listener)
