@@ -212,6 +212,25 @@ describe('after a gap in syncing', () => {
     expect(fullState).toHaveBeenCalledTimes(2)
   })
 
+  it('asks again when a late answer of the engine says something else, such as that one was removed', async () => {
+    const answers: ((state: unknown[]) => void)[] = []
+    const fullState = vi.fn(async () => [pointer('a')] as unknown[])
+    const {extensions, emit} = start({over: {fullState, eventsRaw: () => new Promise(resolve => answers.push(resolve))}})
+    const events = () => extensions.list(ROOM).map(({eventId}) => eventId)
+    extensions.refresh(ROOM)
+    emit(gap)
+    events()
+    await settle()
+    expect(events()).toEqual(['$1'])
+    fullState.mockResolvedValue([{...pointer('a'), content: {}}])
+    answers[0]([{...pointer('a'), content: {}}])
+    await settle()
+    events()
+    await settle()
+    expect(events()).toEqual([])
+    expect(fullState).toHaveBeenCalledTimes(2)
+  })
+
   it('asks once more if something newer came before the answer', async () => {
     const {events, emit, fullState, others} = await asleep()
     let answer: (state: unknown[]) => void = () => {}

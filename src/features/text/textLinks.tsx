@@ -8,7 +8,7 @@ const MOST = 200
 
 const foundBy = ({find}: TextLinks, text: string): readonly TextLink[] => {
   try {
-    return find(text).slice(0, MOST)
+    return Array.from(find(text))
   } catch (error) {
     console.warn('No links could be made in a message', error)
     return []

@@ -78,17 +78,18 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     const nth = ++carried.asked
     const found = toPointers(await room_state.eventsRaw({room_id: roomId, event_type: POINTER}))
     const before = carried.answers
-    // Also of an answer that comes too late, to know the next one like it.
     carried.answers = new Map([...found].map(([id, pointer]) => [id, JSON.stringify(pointer)]))
-    if (nth < carried.shown) return
-    const isKnown = ([id, pointer]: [string, Pointer]) => JSON.stringify(carried.pointers.get(id)) === JSON.stringify(pointer)
+    const differs = ([id, pointer]: [string, Pointer]) => JSON.stringify(carried.pointers.get(id)) !== JSON.stringify(pointer)
     const news = [...found].filter(([id, pointer]) => before.get(id) !== JSON.stringify(pointer))
-    // The server was sooner than the engine's first answer, so which of the two is older can't be told.
-    if (news.some(each => !before.has(each[0]) && carried.pointers.has(each[0]) && !isKnown(each))) {
+    // Which of two answers is older can't be told if this one is late, or the server was sooner than the engine's first.
+    const isLate = nth < carried.shown
+    const unsure = new Set(news.filter(each => differs(each) && (isLate || (!before.has(each[0]) && carried.pointers.has(each[0])))))
+    if (unsure.size) {
       carried.stale = true
-      return void changed()
+      void changed()
     }
-    if (news.length) show(carried, nth, new Map([...carried.pointers, ...news]))
+    const sure = isLate ? [] : news.filter(each => !unsure.has(each))
+    if (sure.length) show(carried, nth, new Map([...carried.pointers, ...sure]))
   }
   /** Asks the server for all of the room's state, so only after a gap. Nothing smaller gets past what the engine has. */
   const readAgain = async (roomId: string) => {

@@ -137,9 +137,12 @@ it('stops one that the room doesn’t have any more, and one that’s turned off
 
 it('doesn’t start one that was turned off while it was loading', async () => {
   const {extensions, links} = start()
+  let loaded: (module: {default: never}) => void = () => {}
+  load.mockImplementationOnce(() => new Promise(resolve => { loaded = resolve }))
   extensions.follow(ROOM, [one()])
   await extensions.turnOn(ROOM, one(), 'good')
   await extensions.turnOff(ROOM, one())
+  loaded({default: programs.good as never})
   await settle()
   expect(links()).toBe(0)
 })
