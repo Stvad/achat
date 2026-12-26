@@ -28,14 +28,49 @@ export const answerTo = ({replyTo, threadId = null}: Pick<OutgoingText, 'replyTo
 /** Its name in the specification, or before it's there. */
 const LIVE_LOCATION = /^(m|org\.matrix\.msc3672)\.beacon_info$/
 
-/** What an event says when it's looked up by itself. The sender wrote it, so nothing about its shape is certain. */
-export const readSource = (source: string): {sender: string; text: string} | null => {
-  const {type, sender, content} = JSON.parse(source) as {type?: unknown; sender?: unknown; content?: {msgtype?: unknown; body?: unknown; 'm.relates_to'?: {'m.in_reply_to'?: unknown}} | null}
-  if (typeof sender !== 'string') return null
-  if (typeof type === 'string' && LIVE_LOCATION.test(type)) return {sender, text: LIVE_NAME}
+type Unknown<T extends string> = {[key in T]?: unknown} | null | undefined
+type Content = Unknown<'msgtype' | 'body' | 'm.new_content' | 'm.relates_to'>
+/** An event that's looked up by itself. Somebody else wrote it, so nothing about its shape is certain. */
+interface Source {
+  type?: unknown
+  sender?: unknown
+  event_id?: unknown
+  state_key?: unknown
+  content?: Content
+  unsigned?: Unknown<'m.relations'>
+}
+const parse = (source: string) => JSON.parse(source) as Source
+
+const wordsOf = ({type, content}: Source): string | null => {
+  if (typeof type === 'string' && LIVE_LOCATION.test(type)) return LIVE_NAME
   if (typeof content?.body !== 'string') return null
-  if (content.msgtype === 'm.location') return {sender, text: placeName(content.body)}
-  return {sender, text: content['m.relates_to']?.['m.in_reply_to'] ? withoutFallback(content.body) : content.body}
+  if (content.msgtype === 'm.location') return placeName(content.body)
+  return (content['m.relates_to'] as Unknown<'m.in_reply_to'>)?.['m.in_reply_to'] ? withoutFallback(content.body) : content.body
+}
+
+export const readSource = (source: string): {sender: string; text: string} | null => {
+  const event = parse(source)
+  const text = wordsOf(event)
+  return typeof event.sender === 'string' && text !== null ? {sender: event.sender, text} : null
+}
+
+/** Its latest edit, as the server says. Null without one. */
+const editOf = (original: Source): string | null => {
+  const relations = original.unsigned?.['m.relations'] as Unknown<'m.replace'>
+  const id = (relations?.['m.replace'] as Unknown<'event_id'>)?.event_id
+  return typeof id === 'string' ? id : null
+}
+
+type Found = Awaited<ReturnType<ChatCore['engine']['rpc']['timeline']['eventSource']>>
+
+/** The new words, if that is an edit of the original. The same rules as the engine has for loaded messages:
+ *  the server says which event it is, so it could be any. */
+const editedWords = (original: Found, edit: Found): string | null => {
+  const [before, after] = [parse(original.source), parse(edit.source)]
+  const about = after.content?.['m.relates_to'] as Unknown<'rel_type' | 'event_id'>
+  const isEdit = about?.rel_type === 'm.replace' && about.event_id === before.event_id
+    && after.sender === before.sender && after.type === before.type && after.state_key === undefined && (edit.encrypted || !original.encrypted)
+  return isEdit ? wordsOf({type: after.type, content: after.content?.['m.new_content'] as Content}) : null
 }
 
 /**
@@ -44,6 +79,7 @@ export const readSource = (source: string): {sender: string; text: string} | nul
  * Which message one answers is not encrypted, so a dishonest server can put any message there,
  * one it made up included. So a quote carries the original's own warning, and its sender, words
  * and warning always come from one answer: from two, the server could pick a different event for each.
+ * An edit has its own answer, and counts only if it's by the same person and about that original.
  */
 export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   isEncrypted: (roomId: string) => boolean
@@ -67,10 +103,17 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   }
 
   const lookUp = async (roomId: string, eventId: string): Promise<Original> => {
-    const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: true})
+    const fetch = (id: string) => timeline.eventSource({room_id: roomId, event_id: id, include_original: true})
+    const found = await fetch(eventId)
     const said = readSource(found.source)
     if (!said) return GONE
-    return {state: 'known', senderName: await nameIn(roomId, said.sender), text: said.text, trustIssue: trustIssueOfSource(found)}
+    const editId = editOf(parse(found.source))
+    const edit = editId === null ? null : await fetch(editId)
+    const edited = edit && editedWords(found, edit)
+    return {
+      state: 'known', senderName: await nameIn(roomId, said.sender), text: edited ?? said.text,
+      trustIssue: trustIssueOfSource(found) ?? (edited === null ? null : trustIssueOfSource(edit!)),
+    }
   }
 
   const api: ChatApi['replies'] = {
