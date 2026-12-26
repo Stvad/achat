@@ -152,7 +152,7 @@ const run = async () => {
   const inThread = {'m.relates_to': {rel_type: 'm.thread', event_id: asked, is_falling_back: true, 'm.in_reply_to': {event_id: asked}}}
   await inSession([], {hook_event_name: 'UserPromptSubmit', prompt: `<routine-fire-payload>\n${JSON.stringify(brief, null, 2)}\n</routine-fire-payload>`})
   await inSession(['step', 'Reading how dates are shown'])
-  const {event_id: quiet} = await hears('The session says: Reading how dates are shown', asked)
+  const {event_id: quiet} = await hears('│ Reading how dates are shown', asked)
   const addition = await write(owner, 'in bold, please', inThread)
   await until('the session to get it', async () => (await inSession([], {hook_event_name: 'PostToolUse'})).includes('in bold, please'))
   await until('a 👀 on it', async () => (await matrix(owner, 'GET', `${inRoom}/messages?dir=b&limit=100`)).chunk
