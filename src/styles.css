@@ -94,7 +94,7 @@ label input { color: var(--ink); font-size: 1rem; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .meta { display: block; color: var(--quiet); font-size: .7rem; text-align: right; }
 [data-status=failed] .meta { color: var(--error); }
-[data-status=sending] .bubble { opacity: .7; }
+[data-status=sending] .bubble, [data-status=waiting] .bubble { opacity: .7; }
 .trust { display: block; color: var(--quiet); font-size: .75rem; }
 .trust.warning { color: var(--error); font-weight: 600; }
 .trust-sign { float: right; margin: .1rem 0 0 .35rem; padding: 0; border: 0; background: none; line-height: 0; position: relative; }

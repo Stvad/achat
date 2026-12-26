@@ -54,7 +54,7 @@ const serveApp = async homeserver => {
 // where the test can't reach them.
 const startGate = async homeserver => {
   const port = await freePort()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, held: null, stop: () => server.close(),
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, sendsToRefuse: 0, held: null, stop: () => server.close(),
     /** Lets one page of history through, then keeps the next ones until the returned function is called. */
     holdSecondPage: () => {
       let release
@@ -65,6 +65,12 @@ const startGate = async homeserver => {
   const server = createServer(async (incoming, response) => {
     gate.token = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1] ?? gate.token
     if (/\/pushers\/set/.test(incoming.url)) gate.pushersSet++
+    if (gate.sendsToRefuse > 0 && incoming.method === 'PUT' && /\/send\//.test(incoming.url)) {
+      gate.sendsToRefuse--
+      incoming.resume()
+      return response.writeHead(429, {'content-type': 'application/json', 'access-control-allow-origin': '*'})
+        .end(JSON.stringify({errcode: 'M_LIMIT_EXCEEDED', error: 'Too Many Requests', retry_after_ms: 200}))
+    }
     if (/\/messages\?/.test(incoming.url)) {
       if (++gate.pagesAsked > 1) await gate.held
     }
@@ -299,6 +305,15 @@ const scenario = async (name, homeserver) => {
     assert.equal(await (await menuOf('fixed typo')).getByRole('button', {name: 'Edit'}).count(), 0, 'only your own messages can be edited')
     await page.keyboard.press('Escape')
     step('your own messages can be edited and deleted from a long press')
+
+    gate.sendsToRefuse = 2
+    await box.fill('sent while the server says to slow down')
+    await send.click()
+    await page.getByText('Not sent yet. Trying again…').waitFor()
+    await until('a message to get through a busy server', () => bob.getRoom(roomId).getLiveTimeline().getEvents()
+      .some(e => e.getContent().body === 'sent while the server says to slow down'))
+    assert.equal(gate.sendsToRefuse, 0)
+    step('a message keeps trying while the server asks to slow down')
 
     await page.getByRole('link', {name: 'People'}).click()
     await page.getByRole('region', {name: 'People'}).getByText(bob.getUserId()).waitFor()

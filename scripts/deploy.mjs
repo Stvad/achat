@@ -7,5 +7,6 @@ if (execFileSync('git', ['status', '--porcelain'], {encoding: 'utf8'}).trim()) {
   console.error('Commit first: the version shown in the app is the commit it was built from.')
   process.exit(1)
 }
+run('node', 'scripts/engine-fetch.mjs') // a development engine must not go out
 run('node', 'scripts/check.mjs') // also leaves a fresh build in dist/
 run('pnpm', 'exec', 'wrangler', 'deploy')

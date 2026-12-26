@@ -33,7 +33,8 @@ export interface Message {
   body: string
   edited: boolean
   reactions: readonly Reaction[]
-  status: 'sent' | 'sending' | 'failed'
+  /** `waiting`: a try failed, for example offline, and it will be tried again. `failed`: it won't. */
+  status: 'sent' | 'sending' | 'waiting' | 'failed'
   /** Why the shown content may not be what the sender wrote. The shell displays this, not
    *  renderers, so a custom one can't hide it. A `sign` is a small mark that explains itself. */
   trustIssue: {text: string; level: 'warning' | 'note' | 'sign'} | null

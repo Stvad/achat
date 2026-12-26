@@ -21,6 +21,8 @@ const Extras = ({message, place}: {message: Message; place: MessageExtra['place'
     <RenderBoundary key={id} fallback={null}><Component message={message} /></RenderBoundary>
   ))
 
+const STATUS: Partial<Record<Message['status'], string>> = {sending: 'Sending…', waiting: 'Not sent yet. Trying again…', failed: 'Not sent'}
+
 const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup: boolean}) => {
   const chat = useChat()
   const renderer = pickRenderer(useFacet(messageRenderersFacet), message)
@@ -39,8 +41,7 @@ const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup:
         {message.trustIssue && <TrustNote issue={message.trustIssue} />}
         <span className="meta">
           {message.edited && 'edited · '}
-          {message.status === 'failed' ? 'Not sent' : message.status === 'sending' ? 'Sending…'
-            : formatTime(message.sentAt)}
+          {STATUS[message.status] ?? formatTime(message.sentAt)}
         </span>
         {actions.length > 0 && <button className="more" aria-label="Message options" onClick={() => setMenu(true)}>⋯</button>}
       </div>

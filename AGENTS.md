@@ -8,6 +8,7 @@ working here:
 - fix small adjacent problems within the task and say so. Suggest larger refactorings instead of doing them unasked.
 
 inner loop:
+- `pnpm engine:fetch` if `src/engine/generated/` is missing or old. Changing the engine itself: `engine/README.md`.
 - one test file: `pnpm vitest run <path>`. Full gate before each commit: `pnpm check`, under a minute. Read its last line (`check: PASS` or `check: FAIL (…)`); a pipe hides the exit code.
 - browser test alone: `pnpm build && node scripts/browser-test.mjs [chromium|webkit] [--shots <dir>]`. It starts its own Matrix server and serves `dist/` with the production headers. Look at the screenshots after changing the interface.
 - push alone: `pnpm build && pnpm test:push`. It runs the Worker and its database locally, with a fake push service and the real service worker.
@@ -15,7 +16,9 @@ inner loop:
 - UI checks run in headless Playwright, never in the user's browser. Playwright is pinned to a version; its browsers have to match it.
 
 code:
-- layers point one way: matrix → chat → app → features. Lint enforces it. If a feature needs something the chat API lacks, extend the API; don't import around it.
+- layers point one way: engine → chat → app → features. Lint enforces it. If a feature needs something the chat API lacks, extend the API; don't import around it.
+- a new part of the chat API is its own file in `src/chat` (like `changes.ts`) and one property on `ChatApi`. A feature is its own file or folder in `src/features`, with its own stylesheet. Several sessions work here at once, and this keeps them out of each other's way.
+- what the engine can do is in `src/engine/generated/protocol.ts`. If a call is missing or too rigid, use the order in `docs/decisions/0004-engine-trial.md`.
 - `worker/` and `src/features/pushTestDevice.ts` import nothing from the rest of the app or from React.
 - new behaviour goes in as a feature through a facet unless it's part of the shell. If there's no extension point for it, adding one is part of the work.
 - everything in `message.content` was written by the sender. Validate types before use, and never render it as HTML.

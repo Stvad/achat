@@ -56,8 +56,10 @@ const describe = (content: TimelineItemContentView): Pick<Message, 'kind' | 'bod
   }
 }
 
-const statusOf = ({send_state}: TimelineItemView): Message['status'] =>
-  !send_state || send_state.status === 'sent' ? 'sent' : send_state.status
+const statusOf = ({send_state: state}: TimelineItemView): Message['status'] => {
+  if (!state) return 'sent'
+  return state.status === 'failed' && state.recoverable ? 'waiting' : state.status
+}
 
 export const toMessage = (item: TimelineItemView, roomId: string, me: string): Message | null => {
   const described = describe(item.content)

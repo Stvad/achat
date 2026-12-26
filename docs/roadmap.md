@@ -44,11 +44,19 @@ Afterwards, delete the test: `worker/deliveryTest.ts`, its tables and routes, `s
 
 ## 2. A client good enough to switch to
 
-In rough order: replies, sending reactions, editing and deleting, voice recording, threads, verifying by comparing emoji, formatted text, search, room and member management. Calls only if someone misses them.
+The engine already does nearly all of this, so it's mostly interface. Done on `rust-engine`: editing and deleting, who is in a room, and messages that keep trying when the server is busy or the phone is offline.
+
+- **Talking:** replies, sending reactions, mentions, formatted text, trying again or dropping a failed message, read receipts and typing, and later threads.
+- **Voice and media:** recording, a better player with speed control, captions, thumbnails, pasting and dropping files, a full-screen viewer.
+- **Rooms and people:** search, starting a chat, invitations, leaving, room settings and notifications for each room, pictures, spaces.
+- **Trust:** verifying a person or a device by comparing emoji, seeing your devices, setting up recovery.
+- **Voice transcription:** designed in decision 5.
+
+Calls only if someone misses them.
 
 Own homeserver: staying on matrix.org for now (decided 2026-12-26). Decide again before inviting friends, because accounts can't move between servers and a server's name can never change.
 
-Open question: speed with a large account. The app uses classic sync, which downloads every room before showing any. matrix.org also offers sliding sync, which doesn't. Measure with a real account before deciding. Images also download at full size, only when near the screen; thumbnails are the next step if rooms full of photos feel heavy.
+The engine uses sliding sync, so the newest rooms show before the rest have loaded. Not yet measured with a large account on matrix.org. Images download at full size, only when near the screen; thumbnails are the next step if rooms full of photos feel heavy.
 
 ## 3. Changing it from inside
 
