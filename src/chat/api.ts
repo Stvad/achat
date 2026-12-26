@@ -276,6 +276,8 @@ export interface Device {
   current: boolean
   /** Null as long as this device isn't verified itself, because then it can't tell. */
   verified: boolean | null
+  /** Whether `verification.start` can compare emoji with it. */
+  canVerify: boolean
   /** Where the server signs it out. Null if there's no such page, for this device, and unless this one `hasKeys`. */
   signOutPage: string | null
 }
@@ -289,6 +291,18 @@ export interface DeviceList {
   /** The server's own page for the account's devices. */
   page: string | null
 }
+
+/** Two devices of one account show the same emoji if nobody is between them. */
+export type Comparison =
+  /** `asked`: a request is with the other device. If not, it was called off, and `join` asks again. */
+  | {step: 'waiting'; asked: boolean}
+  /** `emoji` is empty if the other device can only show numbers. */
+  | {step: 'compare'; emoji: readonly {symbol: string; name: string}[]; numbers: readonly number[]}
+  /** Waits for the other device to say the same. */
+  | {step: 'matched'}
+  | {step: 'done'}
+  /** Nothing was verified, unless it `failed`, which can be half-way. */
+  | {step: 'ended'; why: 'declined' | 'different' | 'stopped' | 'failed'}
 
 export interface ChatApi {
   /** Calls back after anything visible changed, at most once per frame or so. */
@@ -453,6 +467,26 @@ export interface ChatApi {
     list(): Promise<DeviceList>
     /** Calls back when what this device may say or do about them changes, and when it's connected again. Returns how to stop. */
     watch(changed: () => void): () => void
+  }
+  /** Comparing emoji with another device of your own (src/chat/verification.ts). A device that has the
+   *  account's keys only starts this, with one the person picked. It never accepts a request. */
+  verification: {
+    /** The one this device takes part in. */
+    current(): Comparison | null
+    /** Another of your devices wants to compare. Only one at a time, by the id of its request. */
+    asked(): {id: string; canVerify: boolean} | null
+    /** Whether this device lacks the keys, and so can `join`. */
+    canJoin(): boolean
+    /** From a device that has the keys, with exactly that one. */
+    start(deviceId: string): Promise<void>
+    /** From a device without them: asks the others, and until `stop` takes up what one of them starts. */
+    join(): Promise<void>
+    match(): Promise<void>
+    differ(): Promise<void>
+    /** Leaves it, and calls it off unless it's over. */
+    stop(): void
+    /** Says no to who `asked`. */
+    decline(): void
   }
   /** Starting, joining and leaving conversations (src/chat/joining.ts). Those that open one give its room id. */
   joining: {
