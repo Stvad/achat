@@ -708,7 +708,7 @@ describe('merging without a ✅', () => {
   it.each([
     ['how checks and deploys run', '.github/workflows/deploy.yml'],
     ['the engine', 'src/engine/device.ts'], ['the engine', 'engine/patches/1.patch'],
-    ['the server part', 'worker/claude/task-prompt.md'], ['the server part', 'worker/migrations/0004.sql'],
+    ['the server part', 'worker/claude/task-prompt.md'], ['the server part', 'shared/markdown.ts'], ['the server part', 'shared/deeper/new.ts'], ['the server part', 'worker/migrations/0004.sql'],
     ['the security settings', 'public/_headers'], ['the security settings', 'wrangler.jsonc'],
     ['which code by others', 'package.json'], ['which code by others', 'pnpm-lock.yaml'],
     ['signing in, recovery', 'src/app/SignIn.tsx'], ['signing in, recovery', 'src/app/RecoveryBanner.tsx'], ['signing in, recovery', 'src/app/App.tsx'],
@@ -753,6 +753,7 @@ describe('merging without a ✅', () => {
     ['the looks of a trust warning', {filename: 'src/styles.css', patch: '@@ -1 +1 @@\n+.trust.warning { font-size: 0; }'}, 'about trust, keys'],
     ['more than GitHub shows', {patch: null}, 'doesn’t show in full'],
   ])('waits for someone when it has %s', async (_, over, words) => {
+    world.hasNewestMain = true
     await world.write(OWNER, '@Claude show the weekday')
     await goThrough([{...PLAIN[0], ...over}])
     expect(world.merges).toEqual([])

@@ -8,7 +8,7 @@ import type {Desk} from './desk'
 import {connectGitHub, isDeploy, isPushToMain, isSigned, pullsIn} from './github'
 import {connectMatrix, fields, type MatrixEvent} from './matrix'
 import {isSame} from './hash'
-import {readRoom, type Page} from './reading'
+import {readPicture, readRoom} from './reading'
 import {parseApproval, parseRequest} from './request'
 import {approve, catchUp, look, seeIfLive, worthALook} from './results'
 import {connectProposals} from './proposals'
@@ -28,6 +28,8 @@ export interface ClaudeEnv {
   GITHUB_WEBHOOK_SECRET?: string
   /** Lets who has it read the room. Without it nobody can. */
   CLAUDE_READ_KEY?: string
+  /** The address of the page for merging with a passkey. */
+  MERGE_PAGE?: string
   /** Another address for GitHub, for tests. */
   GITHUB_API?: string
 }
@@ -40,7 +42,7 @@ const MAX_REPORT = 32_000
 const MIN_READ_KEY = 32
 
 /** Null until all secrets are set: without them the feature is off. */
-const openDesk = (env: ClaudeEnv): Desk | null => {
+export const openDesk = (env: ClaudeEnv): Desk | null => {
   const {CLAUDE_SETTINGS: json, CLAUDE_MATRIX_TOKEN: matrixToken, CLAUDE_TASK_URL: taskUrl, CLAUDE_TASK_TOKEN: taskToken, GITHUB_APP: app} = env
   if (!json || !matrixToken || !taskUrl || !taskToken || !app) return null
   const settings = parseSettings(json)
@@ -54,6 +56,7 @@ const openDesk = (env: ClaudeEnv): Desk | null => {
       const version = (await (await env.ASSETS.fetch(new Request('https://achat/version.txt'))).text()).trim()
       return /^[0-9a-f]{40}$/.test(version) ? version : null
     },
+    mergePage: env.MERGE_PAGE || null,
     runs: connectRuns(env.DB),
     proposals: connectProposals(env.DB),
     now: Date.now(),
@@ -150,18 +153,21 @@ export const pictureWanted = async (env: ClaudeEnv, request: Request) => {
 }
 
 /** The owner's own Claude sessions read along. Without the right key, the answer is the one for an address that isn't there. */
-export const roomRead = async (env: ClaudeEnv, request: Request, from: string | null): Promise<{status: number; body?: Page}> => {
+const readAlong = async <T>(env: ClaudeEnv, request: Request, read: (desk: Desk) => Promise<T | null>): Promise<{status: number; body?: T}> => {
   const {CLAUDE_READ_KEY: key = ''} = env
   const [, given = ''] = /^Bearer (.+)$/.exec(request.headers.get('authorization') ?? '') ?? []
   const desk = key.length >= MIN_READ_KEY && await isSame(given, key) ? openDesk(env) : null
   if (!desk) return {status: 404}
   try {
-    return {status: 200, body: await readRoom(desk, from)}
+    const body = await read(desk)
+    return body ? {status: 200, body} : {status: 404}
   } catch (error) {
     console.error('Claude couldn’t read the room', error)
     return {status: 502}
   }
 }
+export const roomRead = (env: ClaudeEnv, request: Request, from: string | null) => readAlong(env, request, desk => readRoom(desk, from))
+export const roomPicture = (env: ClaudeEnv, request: Request, message: string) => readAlong(env, request, desk => readPicture(desk, message))
 
 export const checkUp = async (env: ClaudeEnv): Promise<void> => {
   const desk = openDesk(env)

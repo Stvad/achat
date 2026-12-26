@@ -56,6 +56,11 @@ describe('what someone typed, as HTML', () => {
   })
 })
 
+it('leaves the marks when there are hundreds in one paragraph', () => {
+  expect(toHtml('*a* '.repeat(200))).toContain('<em>')
+  expect(toHtml('*a* '.repeat(201))).toBeNull()
+})
+
 it('takes no longer for something made to be slow', () => {
   const start = performance.now()
   for (const part of ['> ', '>', '- ', '*a ', '**a', '[a](https://x.org/(', '| ', '```\n', '  - a\n', '1. ', '`', '# ', '\n', ' ', '|-', '_a*b~~', '\n\n- a', '1. a\n\n', '\t']) for (const end of ['', 'b']) toHtml(`b${part.repeat(20_000 / part.length)}${end}`)

@@ -1,0 +1,38 @@
+// How Claude's messages carry their words: as text, and formatted for apps that show that.
+import {othersWordsToHtml, plainToHtml} from '../../shared/markdown'
+import type {Fields} from './matrix'
+
+const MARK = '│ '
+/** Homeservers refuse an event of more than 65,536 bytes, and it carries the text as well. */
+const MAX_HTML = 30_000
+
+/** Without what nobody sees but programs may go by. The last are those that `markdown.ts` removes. */
+const visible = (text: string) =>
+  text.replace(/[\u2028\u2029]/g, '\n').replace(/[^\P{Cc}\n]|[\u200e\u200f\u202a-\u202e\u2066-\u2069\ue000-\uf7ff]/gu, '')
+
+/** Marks every line as somebody else's words. The session wrote them, and may have been talked into anything. */
+export const quote = (text: string): string => visible(text).replace(/\n\s*\n/g, '\n\n').trim().replace(/^/gm, MARK)
+
+const FENCE = /^([ \t]*`{3,})[\w+#-]*[ \t]*$/gm
+/** Somebody else's Markdown, so that it reads the same with and without formatting. The language of a block of
+ *  code isn't shown, which would make it a place for hidden words. And a block that was cut off ends here. */
+export const readable = (words: string): string => {
+  const text = visible(words) // or a character that goes later would keep a language from being recognized
+  return text.replace(FENCE, '$1') + ((text.match(FENCE)?.length ?? 0) % 2 ? '\n```' : '')
+}
+
+/** The content of a message that says this. What `quote` marked is read as Markdown, inside a quotation
+ *  that it can't get out of. Everything else is shown as it is: some of it, such as the steps of a session,
+ *  has somebody else's words in it, too. */
+export const inWords = (body: string): Fields => {
+  const parts: {quoted: boolean; lines: string[]}[] = []
+  for (const line of body.split('\n')) {
+    const quoted = line.startsWith(MARK)
+    if (parts.at(-1)?.quoted !== quoted) parts.push({quoted, lines: []})
+    parts.at(-1)!.lines.push(quoted ? line.slice(MARK.length) : line)
+  }
+  if (!parts.some(({quoted}) => quoted)) return {body}
+  const html = parts.map(({quoted, lines}) => ({quoted, text: lines.join('\n')})).filter(({text}) => text.trim())
+    .map(({quoted, text}) => (quoted ? `<blockquote>${othersWordsToHtml(text)}</blockquote>` : plainToHtml(text))).join('')
+  return new TextEncoder().encode(html).length > MAX_HTML ? {body} : {body, format: 'org.matrix.custom.html', formatted_body: html}
+}

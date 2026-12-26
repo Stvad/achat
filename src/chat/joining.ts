@@ -4,6 +4,15 @@ import type {ChatCore} from './core'
 import {toPerson} from './people'
 import {personIn} from './rooms'
 
+interface StateEvent {type?: unknown; state_key?: unknown; content?: {membership?: unknown}}
+
+/** Asked of the server, because the engine's memory may be from before the person left. */
+const membershipOf = async (rpc: ChatCore['engine']['rpc'], member: {room_id: string; user_id: string}): Promise<unknown> => {
+  const state = await rpc.room_state.fullState({room_id: member.room_id}).catch(() => []) as StateEvent[]
+  const said = state.find(event => event.type === 'm.room.member' && event.state_key === member.user_id)
+  return said ? said.content?.membership : (await rpc.members.member(member).catch(() => null))?.membership
+}
+
 export const createJoining = ({engine: {rpc}, userId, rooms}: ChatCore): ChatApi['joining'] => ({
   addressIn,
   direct: async personId => {
@@ -11,8 +20,7 @@ export const createJoining = ({engine: {rpc}, userId, rooms}: ChatCore): ChatApi
     if (invitation) return invitation.room_id
     const roomId = await rpc.rooms.createDm({user_id: personId, encrypt_new: true})
     // It finds the old chat even when the other person has left it, where nobody would read what's written.
-    const person = await rpc.members.member({room_id: roomId, user_id: personId}).catch(() => null)
-    if (person?.membership === 'leave') await rpc.rooms.invite({room_id: roomId, user_id: personId})
+    if (await membershipOf(rpc, {room_id: roomId, user_id: personId}) === 'leave') await rpc.rooms.invite({room_id: roomId, user_id: personId})
     return roomId
   },
   group: ({name, people, encrypted}) =>

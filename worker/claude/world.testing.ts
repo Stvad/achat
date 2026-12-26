@@ -45,6 +45,10 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     /** Of other pull requests with the same commit. */
     otherRuns: [] as object[],
     files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}] as File[],
+    /** What the pull request's page shows, if that's something else. */
+    onPage: null as null | File[],
+    /** The branch of `pull` has all of the main branch in it. */
+    hasNewestMain: false,
     screenshots: {} as Record<string, Uint8Array<ArrayBuffer>>,
     /** What the homeserver keeps, by the address after mxc://. */
     media: {} as Record<string, Uint8Array<ArrayBuffer>>,
@@ -186,7 +190,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (path === `compare/${world.main}...${world.main}`) return json({files: []})
     if (path === `compare/${pull?.head.sha}...${world.main}`) return json({status: world.files.length ? 'diverged' : 'ahead'})
     if (path === 'git/matching-refs/heads/claude-preview/') return json([...world.previews.keys()].map(ref => ({ref})))
-    if (path === `compare/${world.main}...preview`) return json({files: world.files.map(file => ({status: 'modified', patch: `@@ -1 +1 @@\n+${file.filename}`, sha: 'blob', ...file}))})
+    if (path === `compare/${world.main}...preview` || path === `compare/${world.main}...${pull?.head.sha}`) return json({merge_base_commit: {sha: world.hasNewestMain ? world.main : 'older'}, files: (path.endsWith('...preview') ? world.files : world.onPage ?? world.files).map(file => ({status: 'modified', patch: `@@ -1 +1 @@\n+${file.filename}`, sha: 'blob', ...file}))})
     if (path.startsWith('contents/?')) return json(Object.entries(world.screenshots).map(([name, file]) => ({name, type: 'file', size: file.length})))
     if (path.startsWith('contents/')) return new Response(world.screenshots[path.slice('contents/'.length).split('?')[0]])
     const [, number, action] = /^pulls\/(\d+)(\/merge)?$/.exec(path) ?? []
