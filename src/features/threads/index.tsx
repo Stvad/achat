@@ -45,11 +45,11 @@ const News = ({roomId}: {roomId: string}) => {
 
 /** Ways into a thread. The shell shows it (`src/app/RoomView.tsx`). */
 export const threadsFeature = [
-  messageExtrasFacet.of({id: 'thread-replies', place: 'below', Component: Replies}),
+  messageExtrasFacet.of({fixed: true, id: 'thread-replies', place: 'below', Component: Replies}),
   messageActionsFacet.of({
     id: 'reply-in-thread', label: 'Reply in a thread', applies: (message, chat) => chat.threads.here === null && chat.replies.canReply(message),
     run: ({roomId, eventId}) => { location.hash = threadHref(roomId, eventId!) },
   }),
   roomActionsFacet.of({id: 'thread-news', Component: News}),
-  panelsFacet.of({id: LIST, title: 'Threads', fromAbout: true, Component: ThreadList}),
+  panelsFacet.of({fixed: true, id: LIST, title: 'Threads', fromAbout: true, Component: ThreadList}),
 ]
