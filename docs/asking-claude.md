@@ -1,6 +1,6 @@
 # Asking Claude for changes
 
-> **Status:** step 1 of [decision 7](decisions/0007-changing-achat-by-asking.md). Set up with real accounts on 2026-12-26, and used since. Seen working there: the whole way, from asking to a ✅ that merges the change and puts it live. Not as planned: a session listens to its thread for about 24 minutes after it's done, not for an hour ([issue 123](https://github.com/Stvad/achat/issues/123)).
+> **Status:** step 1 of [decision 7](decisions/0007-changing-achat-by-asking.md). Set up with real accounts on 2026-12-26, and used since. Seen working there: the whole way, from asking to a ✅ that merges the change and puts it live.
 
 In one group chat, the owner and people they directly invited can write `@Claude …`. Claude answers in a thread, where the work can be followed and steered while it goes on, and then says what the change does. An admin's ✅ on that message merges it. Later, the owner's plain requests can merge without one. Pull requests that started elsewhere, such as in a cloud session, are posted there for a ✅ too. What's merged goes live by itself, and Claude says when. [Decision 8](decisions/0008-deploying.md) has the rules and the reasons.
 
