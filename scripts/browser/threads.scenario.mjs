@@ -134,7 +134,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await openThread(longRoom, longRoot)
   await rowIn(thread, `detail ${LONG - 1}.`).waitFor()
   await thread.locator('.unread-line').waitFor()
-  assert.match(await thread.locator('.unread-line').evaluate(line => line.nextElementSibling.innerText), /what a thread is about/, 'nothing in it was read yet, there or in the room')
+  assert.match(await thread.locator('.unread-line').evaluate(line => line.nextElementSibling.innerText), /detail \d\./, 'what it’s about was read in the room, and nothing after that')
   await until('all of the thread, a page at a time', async () => {
     await thread.locator('.timeline').evaluate(element => { element.scrollTop = 0 })
     return await rowIn(thread, 'what a thread is about').count()

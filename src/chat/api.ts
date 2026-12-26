@@ -109,7 +109,8 @@ export interface Message {
   caption: string | null
   edited: boolean
   reactions: readonly Reaction[]
-  /** What it answers. For one in a thread, the room shows what the thread is about, unless it answers something in it. */
+  /** What it answers. For one in a thread that answers nothing in particular, the room shows the message
+   *  before it there or the thread's first, and the thread itself nothing. */
   replyTo: Quote | null
   /** The thread it's in, named by the server's id of the thread's first message. Answering it stays there.
    *  The first message itself is in it only where the thread is shown by itself (`threads.in`). */
