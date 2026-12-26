@@ -32,7 +32,7 @@ const areasOf = ({path, removed, isNew, lines}: ChangedFile): string[] => {
   if (words) return [words]
   if (!PLAIN.test(path)) return [UNKNOWN]
   if (TEST.test(path)) return !isNew && removed > 0 ? [WEAKER_TEST] : []
-  if (!/\.tsx?$/.test(path)) return []
+  if (!/\.(tsx?|css)$/.test(path)) return []
   return lines === null ? [TOO_LONG] : lines.some(line => DELICATE.test(line)) ? [DELICATE_LINE] : []
 }
 

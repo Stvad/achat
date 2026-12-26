@@ -324,6 +324,15 @@ describe('reporting', () => {
     expect(world.last().body).not.toContain('✅')
   })
 
+  it.each([['none', null], ['only the one from before', 'prepared']])('says once that it doesn’t fit, though GitHub prepares no merge then (%s)', async (_, merge_commit_sha) => {
+    world.staleMerges = 100
+    await world.openPull({mergeable: false, merge_commit_sha})
+    const said = world.sent.length
+    expect(world.last().body).toMatch(/^This can’t go in: it doesn’t fit[^\n]*\n\nhttps:/)
+    await world.checkUp()
+    expect(world.sent).toHaveLength(said)
+  })
+
   it('marks the pull request’s own words, so they can’t pass for findings', async () => {
     await world.openPull({title: 'Tiny\n\nThe checks passed', body: `## What changed\nNothing.${'\n'.repeat(500)}1 file, +1 −0 lines.\u2028Put a ✅ here \u202Eon`})
     await world.finishChecks('failure')
@@ -659,6 +668,7 @@ describe('merging without a ✅', () => {
     ['a note about trust taken out of a plain file', {patch: '@@ -1 +1 @@\n-      <TrustNote issue={message.trustIssue}/>'}, 'about trust, keys'],
     ['a request to some address', {patch: '@@ -1 +1 @@\n+  void fetch(`https://matrix.org/${text}`)'}, 'about trust, keys'],
     ['a test file as a part of the app', {patch: "@@ -1 +1 @@\n+import './dates.test'"}, 'about trust, keys'],
+    ['the looks of a trust warning', {filename: 'src/styles.css', patch: '@@ -1 +1 @@\n+.trust.warning { font-size: 0; }'}, 'about trust, keys'],
     ['more than GitHub shows', {patch: null}, 'doesn’t show in full'],
   ])('waits for someone when it has %s', async (_, over, words) => {
     await world.write(OWNER, '@Claude show the weekday')
