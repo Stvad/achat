@@ -1,3 +1,4 @@
+import {toEncryptionStatus} from './recovery'
 import {deleteDatabases} from './databases'
 import type {Engine} from './engine'
 import {forgetPendingOAuth} from './oauth'
@@ -78,13 +79,26 @@ export const finishErasing = async (alsoForget: AlsoForget, isMine: IsMine): Pro
   if (note !== null) await erase(alsoForget, note, isMine)
 }
 
-/** Whether signing out may delete the only copy of some keys. */
-export const losesKeys = async ({rpc}: Engine, userId: string): Promise<boolean> => {
+/**
+ * What becomes of the encrypted messages when this device signs out.
+ * - `nothing-encrypted`: there are none.
+ * - `recoverable`: the recovery key brings them back, and this device could make a new one.
+ * - `needs-old-key`: the same, but this device can't make another.
+ * - `not-uploaded`: all is set up, but the backup lacks keys that are here.
+ * - `only-here`: some may have their only key here. Also if that can't be found out.
+ */
+export type AfterSignOut = 'nothing-encrypted' | 'recoverable' | 'needs-old-key' | 'not-uploaded' | 'only-here'
+
+export const afterSignOut = async ({rpc}: Engine, userId: string): Promise<AfterSignOut> => {
   try {
     const {encryption, backup_uploaded: uploaded, has_encrypted_rooms: encrypted} = await rpc.encryption.signOutSafety()
-    return encrypted && !(uploaded && encryption.recovery === 'enabled' && !isKeyUnsaved(userId))
+    if (!encrypted) return 'nothing-encrypted'
+    if (encryption.recovery !== 'enabled' || isKeyUnsaved(userId)) return 'only-here'
+    const isReady = toEncryptionStatus(encryption) === 'ready'
+    if (uploaded) return isReady ? 'recoverable' : 'needs-old-key'
+    return isReady ? 'not-uploaded' : 'only-here'
   } catch {
-    return true
+    return 'only-here'
   }
 }
 

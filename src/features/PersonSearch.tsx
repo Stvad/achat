@@ -1,5 +1,5 @@
 import {useEffect, useState, type ReactNode} from 'react'
-import {useChat} from '@/app/context'
+import {useChat, useChatData} from '@/app/context'
 import {Picture} from '@/app/Picture'
 import type {Person} from '@/chat/api'
 import './PersonSearch.css'
@@ -31,13 +31,19 @@ interface PersonSearchProps {
 export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonSearchProps) => {
   const chat = useChat()
   const [text, setText] = useState('')
-  const [answer, setAnswer] = useState<{for: string; people: readonly Person[]; failed?: boolean}>({for: '', people: []})
-  const [chatted, setChatted] = useState<readonly Person[]>([])
-  const [met, setMet] = useState<readonly Person[]>([])
+  const [answer, setAnswer] = useState<{for: string; failed?: boolean}>({for: ''})
+  /** In the order in which they became known, so that nobody moves to where somebody else was a moment ago: a tap
+   *  can start a chat at once. `for` is there if the server found them for that text. */
+  const [arrived, setArrived] = useState<readonly {person: Person; for?: string}[]>([])
+  const isReady = useChatData(c => c.ready(), [])
   useEffect(() => {
-    chat.people.known().then(setChatted, e => console.warn('The people you have chats with aren’t known', e))
-    chat.people.met().then(setMet, e => console.warn('The people in your groups aren’t known', e))
-  }, [chat])
+    if (!isReady) return
+    let gone = false
+    const add = (people: readonly Person[]) => !gone && setArrived(now => [...now, ...people.map(person => ({person}))])
+    chat.people.known().then(add, e => console.warn('The people you have chats with aren’t known', e))
+      .then(() => chat.people.met()).then(add, e => console.warn('The people in your groups aren’t known', e))
+    return () => { gone = true }
+  }, [chat, isReady])
   const wanted = text.trim()
   const address = chat.joining.addressIn(wanted)
   const personId = address?.kind === 'person' ? address.id : null
@@ -49,7 +55,11 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
       // Someone the server doesn't know can still exist, so a full id is always offered.
       const people = personId ? chat.people.profile(personId).catch(() => ({id: personId, name: personId, me: false, picture: null})).then(person => [person])
         : chat.people.find(wanted)
-      people.then(found => !outdated && setAnswer({for: wanted, people: found}), () => !outdated && setAnswer({for: wanted, people: [], failed: true}))
+      people.then(found => {
+        if (outdated) return
+        setArrived(now => [...now, ...found.map(person => ({person, for: wanted}))])
+        setAnswer({for: wanted})
+      }, () => !outdated && setAnswer({for: wanted, failed: true}))
     }, TYPING_MS)
     return () => {
       outdated = true
@@ -57,10 +67,8 @@ export const PersonSearch = ({onPick, exclude = [], disabled, children}: PersonS
     }
   }, [chat, asks, personId, wanted])
   const matches = ({name, id}: Person) => `${name} ${id}`.toLowerCase().includes((personId ?? wanted).toLowerCase())
-  // After the others, because it takes longer to know them, and nothing should move under a finger.
-  const known = [...chatted, ...met.filter(({id}) => !chatted.some(person => person.id === id))].filter(matches)
-  const others = asks && answer.for === wanted ? answer.people.filter(({id}) => !known.some(person => person.id === id)) : []
-  const offered = [...known, ...others].filter(({id}) => !exclude.includes(id))
+  const fitting = arrived.flatMap(({person, for: text}) => ((asks && text === wanted) || matches(person) ? [person] : []))
+  const offered = [...new Map(fitting.map(person => [person.id, person])).values()].filter(({id}) => !exclude.includes(id))
   return (
     <>
       {/* Enter would send the form this may be in, before anyone is chosen. */}

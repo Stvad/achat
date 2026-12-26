@@ -32,7 +32,7 @@ const hasFailed = (error: string | undefined, {status}: Message) => error !== un
 const usePreview = (message: Message) => {
   const chat = useChat()
   const [ref, near] = useNearView<HTMLSpanElement>()
-  const {url, error, retry} = useBlobUrl(near ? message.id : null, () => chat.attachments.preview(message), addressOf(message))
+  const {url, error, retry} = useBlobUrl(near ? message.id : null, () => chat.attachments.preview(message), {version: addressOf(message), online: true})
   return {ref, url, retry, failed: hasFailed(error, message)}
 }
 
@@ -71,7 +71,7 @@ export const Video = ({message}: {message: Message}) => {
   const preview = usePreview(message)
   const [wanted, setWanted] = useState(false)
   const [broken, setBroken] = useState(false)
-  const {url, error} = useBlobUrl(wanted ? message.id : null, () => chat.media(message), addressOf(message))
+  const {url, error} = useBlobUrl(wanted ? message.id : null, () => chat.media(message), {version: addressOf(message)})
   const size = frameOf(message.attachment!) ?? {width: 280, height: 180}
   const {durationMs} = message.attachment!
   if (broken || hasFailed(error, message)) {

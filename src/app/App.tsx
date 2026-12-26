@@ -1,7 +1,7 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {forgetDrafts, hasDrafts} from '@/chat/drafts'
 import {createEngineChat} from '@/chat/engineChat'
-import {finishErasing, isErasing, losesKeys, signOut, wipe} from '@/engine/device'
+import {afterSignOut, finishErasing, isErasing, signOut, wipe, type AfterSignOut} from '@/engine/device'
 import {startEngine, type Engine} from '@/engine/engine'
 import type {SessionInfo} from '@/engine/generated/protocol'
 import {completeOAuth, type OAuthCallback} from '@/engine/oauth'
@@ -39,6 +39,14 @@ import {useUpdateReady} from './updates'
 const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
 
+const BECOMES_OF_MESSAGES: Record<AfterSignOut, string> = {
+  'nothing-encrypted': '',
+  recoverable: 'Your messages come back when you sign in again and enter your recovery key. If you don’t have it, cancel, and make a new one under “Recovery” in Settings first.',
+  'needs-old-key': 'Your messages come back only with your recovery key, when you sign in again. If you don’t have it, cancel.',
+  'not-uploaded': 'Some keys aren’t in your backup yet. Without them you can never read those messages again. Cancel, keep achat open with a connection for a while, and try again.',
+  'only-here': 'Some keys may exist only here. Without them you can never read those messages again. To keep them, cancel, and open “Recovery” in Settings first.',
+}
+
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
   const {screen, roomId: selected, threadId, panel, argument} = useRoute()
   const updateReady = useStill(useUpdateReady())
@@ -56,11 +64,10 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   }, [runtime, chat])
   const askToSignOut = async () => {
     const asked = stayOpen()
-    const [keys, unsent] = await Promise.all([losesKeys(engine, session.user_id), hasDrafts()])
+    const [messages, unsent] = await Promise.all([afterSignOut(engine, session.user_id), hasDrafts()])
     const about = [
       'Sign out and delete this device’s messages and keys?',
-      keys ? 'Some keys may exist only here. Without them you can never read those messages again. To keep them, cancel, and open “Recovery” in Settings first.'
-        : 'Your messages come back when you sign in again and enter your recovery key. If you don’t have it, cancel, and make a new one under “Recovery” in Settings first.',
+      BECOMES_OF_MESSAGES[messages],
       unsent && 'What you started writing and haven’t sent is deleted too.',
     ]
     if (confirm(about.filter(Boolean).join('\n\n'))) onSignOut()

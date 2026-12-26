@@ -17,7 +17,8 @@ achat asks for it when you sign in on a new device. It brings back your encrypte
 Whoever has it can read them, so don't share it with anyone.
 `
 
-const FILE = 'achat recovery key.txt'
+/** With the day, or one from an earlier key would be hard to tell from it. */
+const fileName = () => `achat recovery key ${new Date().toISOString().slice(0, 10)}.txt`
 
 /** Shows a new recovery key, the only time it can be shown, until they prove that they saved it. */
 export const SaveKey = ({me, recoveryKey, onSaved}: {me: Me; recoveryKey: string; onSaved: () => void}) => {
@@ -39,8 +40,9 @@ export const SaveKey = ({me, recoveryKey, onSaved}: {me: Me; recoveryKey: string
     setNext('Copied. Now paste it somewhere safe.')
   })
   const download = keep(async () => {
-    if (await save(new Blob([fileText(userId, recoveryKey)], {type: 'text/plain'}), FILE))
-      setNext(`“${FILE}” is in your downloads. If this device gets lost, so does that, so keep a copy somewhere else.`)
+    const name = fileName()
+    if (await save(new Blob([fileText(userId, recoveryKey)], {type: 'text/plain'}), name))
+      setNext(`Look for “${name}” in your downloads. If this device gets lost, so does that, so keep a copy somewhere else.`)
   })
   const check = (event: FormEvent) => {
     event.preventDefault()

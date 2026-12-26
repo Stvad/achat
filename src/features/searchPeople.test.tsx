@@ -11,7 +11,7 @@ const person = (name: string, roomIds: string[]): Acquaintance => ({id: `@${name
 const ROOMS: Record<string, object> = {'!dinner': {id: '!dinner', name: 'Dinner club', personId: null}, '!ann': {id: '!ann', name: 'Ann', personId: '@Ann:x'}}
 const direct = vi.fn(async () => '!new')
 const chat = {
-  subscribe: () => () => {}, version: () => 0, room: (id: string) => ROOMS[id],
+  subscribe: () => () => {}, version: () => 0, ready: () => true, room: (id: string) => ROOMS[id],
   people: {met: async () => [person('Ann', ['!ann', '!dinner']), person('Kim', ['!dinner', '!left'])]},
   joining: {direct},
 } as unknown as ChatApi
