@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent} from 'react'
 import {useChat} from '@/app/context'
 import type {ChatApi} from '@/chat/api'
-import {formatDuration} from './bars'
+import {formatDuration} from '../format'
 import {PlayButton} from './PlayButton'
 import {createRecorder, LEVEL_MS, type Recorded, type Recorder} from './recorder'
 import {usePlayback, usePlayer} from './usePlayer'

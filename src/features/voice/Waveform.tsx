@@ -1,5 +1,6 @@
 import {useMemo, useRef, useState} from 'react'
-import {BARS, formatDuration, toBars} from './bars'
+import {formatDuration} from '../format'
+import {BARS, toBars} from './bars'
 import {useSidewaysDrag} from './useSidewaysDrag'
 
 const HEIGHT = 28

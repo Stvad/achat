@@ -1,7 +1,8 @@
-import {useEffect, useRef} from 'react'
+import {useEffect} from 'react'
 import {useChat} from '@/app/context'
 import type {Message} from '@/chat/api'
-import {formatDuration} from './bars'
+import {formatDuration} from '../format'
+import {useNearView} from '../useNearView'
 import {PlayButton} from './PlayButton'
 import {SpeedControl} from './SpeedControl'
 import {trackId, trackOf} from './track'
@@ -13,27 +14,20 @@ import {Waveform} from './Waveform'
 const useAround = (message: Message) => {
   const chat = useChat()
   const player = usePlayer()
-  const ref = useRef<HTMLDivElement>(null)
+  const [ref, near] = useNearView<HTMLDivElement>()
   const id = trackId(message)
-  const wanted = message.status === 'sent' && message.attachment!.voice // a sound file can be of any size
+  // A sound file can be of any size, so that waits for a tap.
+  const wanted = near && message.status === 'sent' && message.attachment!.voice
   useEffect(() => {
-    const root = ref.current!.closest('.timeline')
-    const seen = new IntersectionObserver(([entry]) => player.setVisible(id, entry.isIntersecting), {root})
+    const seen = new IntersectionObserver(([entry]) => player.setVisible(id, entry.isIntersecting), {root: ref.current!.closest('.timeline')})
     seen.observe(ref.current!)
     return () => {
       seen.disconnect()
       player.setVisible(id, false)
     }
-  }, [player, id])
+  }, [player, id, ref])
   useEffect(() => {
-    if (!wanted) return
-    const near = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return
-      near.disconnect()
-      chat.media(message).catch(() => {}) // playing it tries again, and says what's wrong
-    }, {root: ref.current!.closest('.timeline'), rootMargin: '400px 0px'})
-    near.observe(ref.current!)
-    return () => near.disconnect()
+    if (wanted) chat.media(message).catch(() => {}) // playing it tries again, and says what's wrong
     // The file of a sent message never changes, but its Message object does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chat, id, wanted])

@@ -11,6 +11,3 @@ export const frameOf = ({width, height}: {width: number | null; height: number |
   const side = (value: number) => Math.max(MIN_SIDE, Math.round(value * scale))
   return {width: side(width), height: side(height)}
 }
-
-export const formatSize = (bytes: number): string =>
-  bytes < 1000 ? `${bytes} B` : bytes < 1_000_000 ? `${Math.round(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`

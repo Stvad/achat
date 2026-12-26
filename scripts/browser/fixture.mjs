@@ -46,10 +46,8 @@ export const startGate = async homeserver => {
   const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, uploadsHeld: null, downloadsHeld: null, stop: () => server.close(),
     /** Lets one page of history through, then keeps the next ones until the returned function is called. */
     holdSecondPage: () => {
-      let release
       gate.pagesAsked = 0
-      gate.held = new Promise(resolve => (release = resolve))
-      return release
+      return hold(gate, 'held')
     }}
   const server = createServer(async (incoming, response) => {
     gate.token = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1] ?? gate.token
@@ -119,13 +117,14 @@ export const setUpRecovery = async (client, user) => {
   return key.encodedPrivateKey
 }
 
+const WAVEFORM = Array.from({length: 60}, (_, i) => Math.round(150 + 850 * Math.abs(Math.sin(i / 4) * Math.cos(i / 11))))
 /** Eight seconds of a humming sound, the way Element sends a recording. */
-export const sendVoice = async (client, roomId, {waveform = Array.from({length: 60}, (_, i) => Math.round(150 + 850 * Math.abs(Math.sin(i / 4) * Math.cos(i / 11))))} = {}) => {
+export const sendVoice = async (client, roomId) => {
   const file = readFileSync(new URL('tone.ogg', import.meta.url))
   const {content_uri: url} = await client.uploadContent(file, {type: 'audio/ogg', name: 'Voice message.ogg'})
   return client.sendEvent(roomId, 'm.room.message', {
     msgtype: 'm.audio', body: 'Voice message.ogg', url, info: {mimetype: 'audio/ogg', size: file.length, duration: 8000},
-    'org.matrix.msc1767.audio': {duration: 8000, waveform}, 'org.matrix.msc3245.voice': {},
+    'org.matrix.msc1767.audio': {duration: 8000, waveform: WAVEFORM}, 'org.matrix.msc3245.voice': {},
   })
 }
 

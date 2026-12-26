@@ -10,6 +10,8 @@ import {safeMimeType} from './mimeType'
 export interface Attachment {
   filename: string
   mime: string | null
+  /** In bytes. */
+  size: number | null
   width: number | null
   height: number | null
   durationMs: number | null
@@ -60,6 +62,7 @@ export const toAttachment = (content: TimelineItemContentView, state: SendStateV
   return {
     filename: text(given.filename) ?? text(given.body) ?? 'file',
     mime: text(given.mime),
+    size: positive(given.size),
     width: width && height && width, height: width && height && height,
     durationMs: positive(given.duration_ms),
     voice: given.voice === true,
@@ -71,10 +74,10 @@ export const toAttachment = (content: TimelineItemContentView, state: SendStateV
   }
 }
 
-export const fetchFile = async (engine: Engine, message: Message): Promise<Blob> => {
-  const {source, mime} = message.content as {source?: unknown; mime?: string | null}
+/** The whole file, or a picture made to fit `within`, if the server can make one. */
+export const fetchFile = async (engine: Engine, {content: {source}, attachment}: Message, within = 0): Promise<Blob> => {
   if (typeof source !== 'string') throw new Error('This message has no file.')
-  return new Blob([await engine.media(source)], {type: safeMimeType(mime)})
+  return new Blob([await engine.media(source, within)], {type: safeMimeType(attachment?.mime)})
 }
 
 export const createAttachments = (core: ChatCore): Attachments => {
@@ -99,14 +102,13 @@ export const createAttachments = (core: ChatCore): Attachments => {
       }, file, thumbnail)
     },
     preview: async message => {
-      const {source, thumbnail} = message.content as {source?: unknown; thumbnail?: unknown}
+      const {thumbnail} = message.content
+      const animated = message.attachment?.animated
       // A thumbnail of a moving picture stands still.
-      if (typeof thumbnail === 'string' && !message.attachment?.animated) return new Blob([await engine.media(thumbnail)], {type: 'image/jpeg'})
+      if (typeof thumbnail === 'string' && !animated) return new Blob([await engine.media(thumbnail)], {type: 'image/jpeg'})
       if (message.kind === 'm.video') return null
-      if (typeof source !== 'string' || message.attachment?.animated) return fetchFile(engine, message)
-      // Made by the server, which it can do only for files that aren't encrypted. Otherwise it's the whole file.
-      const type = safeMimeType(message.attachment?.mime)
-      return new Blob([await engine.media(source, PREVIEW_PX)], {type})
+      // The server can make a smaller one only of files that aren't encrypted. Otherwise it's the whole file.
+      return fetchFile(engine, message, animated ? 0 : PREVIEW_PX)
     },
     blur: ({attachment}) => {
       if (!attachment?.blurhash) return null

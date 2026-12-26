@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest'
-import {formatSize, frameOf} from './frame'
+import {frameOf} from './frame'
 import {FIT, keepInside, zoomAt} from './zoom'
 
 it('gives a picture the room it will need, whatever its shape', () => {
@@ -9,10 +9,6 @@ it('gives a picture the room it will need, whatever its shape', () => {
   expect(frameOf({width: 9000, height: 10})).toEqual({width: 320, height: 72})
   expect(frameOf({width: 512, height: 512}, true)).toEqual({width: 160, height: 160})
   expect(frameOf({width: null, height: null})).toBeNull()
-})
-
-it('writes sizes the way people say them', () => {
-  expect([12, 3400, 2_340_000].map(formatSize)).toEqual(['12 B', '3 KB', '2.3 MB'])
 })
 
 it('zooms around the finger, between the whole picture and eight times that', () => {

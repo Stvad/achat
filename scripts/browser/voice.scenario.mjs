@@ -12,7 +12,7 @@ export const prepare = context => context.addInitScript(() => {
 })
 
 export const run = async ({browserName, page, context, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
-  const {room_id: other} = await alice.createRoom({name: 'Elsewhere'})
+  await alice.createRoom({name: 'Elsewhere'})
   await page.goto(app)
   await signIn()
   await unlock()
@@ -115,7 +115,6 @@ export const run = async ({browserName, page, context, app, alice, bob, roomId, 
   await second.getByRole('button', {name: 'Play'}).waitFor()
   await until('the bar to go', async () => (await bar.count()) === 0)
   step('keeps playing outside the room, with controls there')
-  assert.ok(other)
 
   const lockScreen = await page.evaluate(() => [navigator.mediaSession.metadata?.title, navigator.mediaSession.playbackState])
   assert.equal(lockScreen[1], 'paused')

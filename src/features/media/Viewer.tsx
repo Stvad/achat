@@ -112,19 +112,15 @@ export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: s
     // In place of this one, so that going back closes the viewer whatever was looked at.
     if (next) location.replace(panelHref(roomId, 'photo', pictureId(next)))
   }
-  const keys = useRef<(event: KeyboardEvent) => void>(() => {})
   useEffect(() => {
-    keys.current = event => {
-      if (event.key === 'Escape') onClose()
-      if (event.key === 'ArrowLeft') go(-1)
-      if (event.key === 'ArrowRight') go(1)
+    const onKey = ({key}: KeyboardEvent) => {
+      if (key === 'Escape') onClose()
+      if (key === 'ArrowLeft') go(-1)
+      if (key === 'ArrowRight') go(1)
     }
-  })
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => keys.current(event)
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
-  }, [])
+  })
   if (!message) return <p className="quiet pad viewer">This picture isn’t loaded. Go back and open it from the conversation.</p>
   const url = (unreadable === message.id ? undefined : full.url) ?? preview.url
   return (
@@ -140,7 +136,7 @@ export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: s
           {message.trustIssue && message.trustIssue.level !== 'sign' && <span className={`trust ${message.trustIssue.level}`}>{message.trustIssue.text}</span>}
           <small className="quiet">{message.senderName}, {new Date(message.sentAt).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}</small>
         </span>
-        <button className="chip" disabled={!full.blob} onClick={() => void save(full.blob!, message.attachment?.filename ?? 'picture')}>Save</button>
+        <button className="chip" disabled={!full.blob} onClick={() => void save(full.blob!, message.attachment!.filename)}>Save</button>
       </footer>
     </div>
   )

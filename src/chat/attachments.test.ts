@@ -60,7 +60,7 @@ it('previews with the sender’s thumbnail, and falls back to the file for pictu
   const preview = async (kind: string, content: object) => {
     const {engine, attachments} = setUp()
     const blob = await attachments.preview({kind, content, attachment: toAttachment({kind: kind.slice(2), filename: 'a', ...content} as TimelineItemContentView, null)} as Message)
-    return [blob?.type ?? null, ...engine.media.mock.calls.flat()]
+    return [blob?.type ?? null, ...engine.media.mock.calls.flat().filter(Boolean)]
   }
   expect(await preview('m.image', {source: 'full', thumbnail: 'small', mime: 'image/png'})).toEqual(['image/jpeg', 'small'])
   expect(await preview('m.image', {source: 'full', mime: 'image/png'})).toEqual(['image/png', 'full', 800])

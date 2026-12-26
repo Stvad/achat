@@ -7,8 +7,7 @@
 
 .play { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 99px; background: var(--accent); color: var(--on-accent); }
 .play svg { width: 24px; height: 24px; fill: currentColor; }
-.play[data-state=loading] { animation: voice-waiting 1s ease-in-out infinite alternate; }
-@keyframes voice-waiting { to { opacity: .45; } }
+.play[data-state=loading] { animation: busy 1s ease-in-out infinite alternate; }
 
 .waveform, .speed { position: relative; touch-action: pan-y; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .waveform > input, .speed > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
@@ -32,9 +31,6 @@
 .now-playing button.icon-button { border: 0; background: none; }
 .now-playing-line { position: absolute; inset: auto 0 -1px; height: 2px; }
 .now-playing-line i { display: block; height: 100%; background: var(--accent); }
-/* Over the conversation, so that nothing being read moves. */
-.room-banners { position: relative; z-index: 1; }
-.room-banners .now-playing { position: absolute; inset: 0 0 auto; }
 /* With both columns in view, the one above the room list is enough. */
 @media (min-width: 701px) { .room-banners .now-playing { display: none; } }
 
@@ -49,7 +45,7 @@
 .recorder-error { order: -1; flex: 1 1 100%; }
 .recorder-hint { flex: 1; color: var(--quiet); font-size: .9rem; }
 .recorder-time { font-variant-numeric: tabular-nums; font-size: .9rem; }
-.recorder-dot { width: 10px; height: 10px; margin-left: .3rem; border-radius: 99px; background: var(--error); animation: voice-waiting 1s ease-in-out infinite alternate; }
+.recorder-dot { width: 10px; height: 10px; margin-left: .3rem; border-radius: 99px; background: var(--error); animation: busy 1s ease-in-out infinite alternate; }
 .live-levels { flex: 1; min-width: 0; height: 28px; display: flex; align-items: center; justify-content: flex-end; gap: 2px; overflow: hidden; }
 .live-levels i { flex: none; width: 2px; border-radius: 2px; background: var(--accent); }
 .voice-icon { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }

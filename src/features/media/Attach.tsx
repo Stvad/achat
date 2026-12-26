@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
 import {useChat} from '@/app/context'
 import type {ChatApi} from '@/chat/api'
-import {formatSize} from './frame'
+import {formatSize} from '../format'
 import {createStaging, type Staged, type Staging} from './staging'
 
 /** One for each sign-in, so nothing of one account is left for the next. */

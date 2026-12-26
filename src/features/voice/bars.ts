@@ -9,10 +9,3 @@ export const toBars = (levels: readonly number[], count = BARS): number[] => {
   const loudest = Math.max(...bars)
   return loudest > 0 ? bars.map(bar => bar / loudest) : bars
 }
-
-/** `1:05`, or `1:01:05` from an hour. */
-export const formatDuration = (seconds: number): string => {
-  const whole = Math.max(0, Math.round(seconds))
-  const [h, m, s] = [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60]
-  return [...(h ? [h, String(m).padStart(2, '0')] : [m]), String(s).padStart(2, '0')].join(':')
-}

@@ -3,11 +3,12 @@ import {useChat} from '@/app/context'
 import {panelHref} from '@/app/route'
 import type {Message} from '@/chat/api'
 import {usePlayer} from '../voice/usePlayer'
-import {formatDuration} from '../voice/bars'
-import {frameOf, formatSize} from './frame'
+import {formatDuration, formatSize} from '../format'
+import {frameOf} from './frame'
 import {SaveFile} from './SaveFile'
 import {pictureId} from './Viewer'
-import {useBlobUrl, useNearView} from './useBlobUrl'
+import {useNearView} from '../useNearView'
+import {useBlobUrl} from './useBlobUrl'
 
 const Blur = ({message}: {message: Message}) => {
   const chat = useChat()
@@ -33,32 +34,29 @@ const usePreview = (message: Message) => {
 }
 
 /** A picture in the space its size asks for, with its blur until it's there. */
-const Frame = ({message, preview: {ref, url}, sticker = false, children, onError}: {
+const Frame = ({message, preview: {ref, url}, size, children, onError}: {
   message: Message
   preview: ReturnType<typeof usePreview>
-  sticker?: boolean
+  size: ReturnType<typeof frameOf>
   children?: ReactNode
   onError?(): void
-}) => {
-  const size = frameOf(message.attachment!, sticker)
-  return (
-    <span ref={ref} className={size ? 'frame sized' : 'frame'} style={size ? {width: size.width, aspectRatio: `${size.width} / ${size.height}`} : undefined}>
-      <Blur message={message} />
-      {url && <img src={url} alt={message.caption ?? message.body} draggable={false} onError={onError} />}
-      {children}
-    </span>
-  )
-}
+}) => (
+  <span ref={ref} className={size ? 'frame sized' : 'frame'} style={size ? {width: size.width, aspectRatio: `${size.width} / ${size.height}`} : undefined}>
+    <Blur message={message} />
+    {url && <img src={url} alt={message.caption ?? message.body} draggable={false} onError={onError} />}
+    {children}
+  </span>
+)
 
 export const Picture = ({message}: {message: Message}) => {
   const preview = usePreview(message)
   const [broken, setBroken] = useState(false)
-  if (broken || preview.failed) return <><p className="quiet">This picture can’t be shown here.</p><SaveFile message={message} label={`Save ${message.body}`} /></>
-  if (message.kind === 'm.sticker') return <Frame message={message} preview={preview} sticker onError={() => setBroken(true)} />
+  if (broken || preview.failed) return <><p className="quiet">This picture can’t be shown here.</p><SaveFile message={message} /></>
+  const sticker = message.kind === 'm.sticker'
+  const frame = <Frame message={message} preview={preview} size={frameOf(message.attachment!, sticker)} onError={() => setBroken(true)} />
+  if (sticker) return frame
   return (
-    <button className="picture" data-hold aria-label={`Open ${message.body}`} onClick={() => { location.hash = panelHref(message.roomId, 'photo', pictureId(message)) }}>
-      <Frame message={message} preview={preview} onError={() => setBroken(true)} />
-    </button>
+    <button className="picture" data-hold aria-label={`Open ${message.body}`} onClick={() => { location.hash = panelHref(message.roomId, 'photo', pictureId(message)) }}>{frame}</button>
   )
 }
 
@@ -72,13 +70,13 @@ export const Video = ({message}: {message: Message}) => {
   const size = frameOf(message.attachment!) ?? {width: 280, height: 180}
   const {durationMs} = message.attachment!
   if (error || broken) {
-    return <><p className="quiet">{error ?? 'This video can’t be played here.'}</p><SaveFile message={message} label={`Save ${message.body}`} /></>
+    return <><p className="quiet">{error ?? 'This video can’t be played here.'}</p><SaveFile message={message} /></>
   }
   const style = {width: size.width, aspectRatio: `${size.width} / ${size.height}`}
   if (url) return <video className="frame sized" src={url} style={style} controls autoPlay playsInline onPlay={player.pause} onError={() => setBroken(true)} />
   return (
     <button className="picture" data-hold aria-label={`Play ${message.body}`} disabled={wanted} onClick={() => setWanted(true)}>
-      <Frame message={{...message, attachment: {...message.attachment!, ...size}}} preview={preview}>
+      <Frame message={message} preview={preview} size={size}>
         <span className="video-play" data-busy={wanted}><svg viewBox="0 0 24 24" aria-hidden><path d="M8 4.8v14.4L19.5 12z" /></svg></span>
         {durationMs && <span className="video-length">{formatDuration(durationMs / 1000)}</span>}
       </Frame>
@@ -87,13 +85,8 @@ export const Video = ({message}: {message: Message}) => {
 }
 
 export const FileMessage = ({message}: {message: Message}) => {
-  const size = (message.content as {size?: unknown}).size
-  return (
-    <>
-      <SaveFile message={message} label={`Save ${message.body}`} />
-      {typeof size === 'number' && size > 0 && <small className="quiet"> {formatSize(size)}</small>}
-    </>
-  )
+  const size = message.attachment!.size
+  return <><SaveFile message={message} />{size && <small className="quiet"> {formatSize(size)}</small>}</>
 }
 
 /** Under your own file while it's on its way. */

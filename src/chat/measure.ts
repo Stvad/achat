@@ -1,4 +1,5 @@
 import {encode} from 'blurhash'
+import type {AttachmentThumbnail} from '@/engine/engine'
 
 /** What other apps want to know about a picture, video or sound before downloading it. */
 export interface Measured {
@@ -6,13 +7,7 @@ export interface Measured {
   height: number | null
   duration_ms: number | null
   blurhash: string | null
-  thumbnail: Thumbnail | null
-}
-export interface Thumbnail {
-  /** A JPEG: the engine declares it as one. */
-  file: Blob
-  width: number
-  height: number
+  thumbnail: AttachmentThumbnail | null
 }
 
 export const UNMEASURED: Measured = {width: null, height: null, duration_ms: null, blurhash: null, thumbnail: null}
