@@ -13,7 +13,7 @@ import {sha256} from './hash'
 import {fields, type Fields, type MatrixEvent} from './matrix'
 import type {Proposal} from './proposals'
 import {repair} from './repair'
-import {describe, linkTo, readAndMerge, wordsOf, type Outcome} from './report'
+import {brief, describe, linkTo, readAndMerge, wordsOf, type Outcome} from './report'
 import type {Run} from './runs'
 import {mayApprove, REPOSITORY} from './settings'
 import {isListening} from './talk'
@@ -123,7 +123,7 @@ const finish = async (desk: Desk, found: Case, pull: Pull): Promise<void> => {
     await desk.matrix.send(`claude-signed-${pull.number}`, {msgtype: 'm.text', body: linkTo(pull.number), 'm.mentions': {}}))
   if (state === 'merged') await tell(desk, found, `${pull.number}-merged`, `${signed ? `Merged: #${pull.number}, which the owner approved with their passkey on ${signed}.` : 'Merged.'} It goes live in a few minutes, and I’ll say so here.`, signed ? everyone(desk, role => role === 'owner') : [])
   else if (run) await tell(desk, found, `${pull.number}-closed`, CLOSED)
-  else await withdraw(desk, proposal, CLOSED)
+  else await withdraw(desk, proposal, brief(pull, CLOSED))
   if (run) await desk.runs.update(run, {}) // notes that something happened with it
   if (run && proposal.offer_id && state === 'merged') await sayMerged(desk, run, proposal, pull).catch(error => console.error('Couldn’t say in the message that it’s merged', error))
   // If nobody heard of it here, nobody waits to hear that it's live.
@@ -207,13 +207,15 @@ const isAsking = ({reported}: Proposal) => /-(passed|look)$/.test(reported ?? ''
 
 /** The message about a pull request without a request no longer counts if it has changed since. */
 const seeIfOutdated = async (desk: Desk, proposal: Proposal, pull: Pull): Promise<void> => {
-  const why = !pull.isOurs ? 'no longer goes into the main branch' : pull.draft ? 'is a draft again' : proposal.reported?.startsWith(`${pull.sha}-`) ? null : 'has changed'
-  if (why && isAsking(proposal)) await withdraw(desk, proposal, `This no longer counts, because the pull request ${why}. I’ll post the new result when it’s ready: ${linkTo(pull.number)}`)
+  const why = !pull.isOurs ? 'the pull request no longer goes into the main branch' : pull.draft ? 'the pull request is a draft again'
+    : proposal.reported?.startsWith(`${pull.sha}-`) ? null : 'the pull request has changed since I posted this'
+  if (why && isAsking(proposal)) await withdraw(desk, proposal, brief(pull, 'Nothing to do here for now. I’ll post this change again when it’s ready:',
+    `Why: ${why}. So what this message said no longer counts, and neither does a ✅ on it.`))
 }
 
 /** Posts the result of a pull request without a request, if somebody has to look. Otherwise the message
  *  that's there, if any, says something else, and nobody is notified. */
-const post = async (desk: Desk, proposal: Proposal, changes: Changes | null, body: string, reported: string, result: Result): Promise<void> => {
+const post = async (desk: Desk, proposal: Proposal, pull: Pull, changes: Changes | null, body: string, reported: string, result: Result): Promise<void> => {
   const {message_id: before, number} = proposal
   // Whoever made it deals with those. We can't reach them, and nobody here has to know.
   if (result.outcome !== 'passed' && result.outcome !== 'look') return withdraw(desk, proposal, body, reported)
@@ -222,7 +224,7 @@ const post = async (desk: Desk, proposal: Proposal, changes: Changes | null, bod
   const id = await desk.matrix.send(`claude-pull-${number}-${reported}-${before ?? ''}`, {msgtype: 'm.text', ...inWords(body), 'm.mentions': notify.length ? {user_ids: notify} : {}, [RESULT]: result})
   await desk.proposals.update(proposal, {message_id: id, reported})
   // Only for tidiness: a ✅ on the old one is for what it was about, and that's compared.
-  if (before) await showInstead(desk, before, `pull-${number}-newer-${desk.now}`, `There’s a newer result for this one: ${linkTo(number)}`).catch(error => console.error('Couldn’t replace an old result', error))
+  if (before) await showInstead(desk, before, `pull-${number}-newer-${desk.now}`, brief(pull, 'There’s a newer result for this change:', `Please look at that message instead: https://matrix.to/#/${desk.settings.room}/${id}`)).catch(error => console.error('Couldn’t replace an old result', error))
 }
 
 /** Says a request's result in its thread, and merges it if it needs nobody's ✅. */
@@ -311,7 +313,7 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   if (found.proposal.reported === reported) return
   const reasons = changes ? await reasonsToWait(desk, found, pull, changes) : []
   const body = describe(pull, run, changes, outcome, reasons, {button: buttonFor(desk, number, changes)})
-  return run ? answer(desk, {...found, run}, pull, changes, reasons, body, reported, result, isLastTry) : post(desk, found.proposal, changes, body, reported, result)
+  return run ? answer(desk, {...found, run}, pull, changes, reasons, body, reported, result, isLastTry) : post(desk, found.proposal, pull, changes, body, reported, result)
 }
 
 /** Looks, and has it tried again soon if that fails, usually because GitHub is still working something

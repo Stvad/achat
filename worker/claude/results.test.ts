@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {RESULT} from './results'
-import {ADMIN, CLAUDE, createWorld, FRIEND, MERGED, OWNER, type World} from './world.testing'
+import {ADMIN, CLAUDE, createWorld, FRIEND, MERGED, OWNER, ROOM, type World} from './world.testing'
 
 // Pull requests that nobody asked for in the chat, such as from a session started elsewhere.
 
@@ -129,12 +129,13 @@ describe('after a new push', () => {
     const [{id: first}] = world.sent
     await push('bbb')
     expect(world.sent).toHaveLength(1)
-    expect(world.shown(first)).toMatch(/no longer counts/)
+    expect(world.shown(first)).toBe('Nothing to do here for now. I’ll post this change again when it’s ready:\n│ Show the weekday\n\n'
+      + 'Why: the pull request has changed since I posted this. So what this message said no longer counts, and neither does a ✅ on it.\n\nhttps://github.com/Stvad/achat/pull/12')
     await world.react(OWNER, first)
     await world.finishChecks('success')
     expect(world.merges).toEqual([])
     const [, {id: second}] = inRoom()
-    expect(world.shown(first)).toMatch(/newer/)
+    expect(world.shown(first)).toBe(`There’s a newer result for this change:\n│ Show the weekday\n\nPlease look at that message instead: https://matrix.to/#/${ROOM}/${second}\n\nhttps://github.com/Stvad/achat/pull/12`)
     await world.react(OWNER, first)
     expect(world.merges).toEqual([])
     await world.react(OWNER, second)
@@ -215,7 +216,7 @@ describe('after a new push', () => {
     const [{id}] = world.sent
     world.pull!.draft = true
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect(world.shown(id)).toMatch(/no longer counts/)
+    expect(world.shown(id)).toMatch(/^Nothing to do here[^]*│ Show the weekday\n\nWhy: the pull request is a draft again\./)
     world.pull!.draft = false
     await world.webhook('pull_request', {pull_request: {number: 12}})
     expect(inRoom()).toHaveLength(2)
@@ -227,7 +228,7 @@ describe('after a new push', () => {
     const [{id}] = world.sent
     world.pull!.state = 'closed'
     await world.webhook('pull_request', {pull_request: {number: 12}})
-    expect([world.sent.length, world.shown(id)]).toEqual([1, expect.stringContaining('closed without merging')])
+    expect([world.sent.length, world.shown(id)]).toEqual([1, expect.stringMatching(/closed without merging[^]*\n│ Show the weekday\n\nhttps/)])
     world.pull!.state = 'open'
     await world.webhook('pull_request', {pull_request: {number: 12}})
     expect(inRoom()).toHaveLength(2)

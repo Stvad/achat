@@ -194,12 +194,12 @@ When a pull request from a branch of this repository, opened with the owner's ac
 
 | If | Then |
 |---|---|
-| Something is pushed after that, or it's a draft again | The message says that it no longer counts. The next result is a new message, because somebody has to look again |
+| Something is pushed after that, or it's a draft again | The message says that there's nothing to do for now, for which change, and why. The next result is a new message, which the old one then links to, because somebody has to look again |
 | Its title or description changes | The same, because that's what was approved. This holds for requests too |
 | The checks fail, or it doesn't fit with `main` | The message that's there says so. If there's none, Claude says nothing: it can't reach the session that made it, and nobody else can do anything about it |
 | It changes the checks themselves | Claude says so, and only the owner's own ✅ merges it |
 | A ✅ can't merge it ([decision 8](decisions/0008-deploying.md)) | Claude gives the owner a link to [merge it with their fingerprint](#merging-with-a-fingerprint), or says that it needs their computer |
-| It's closed | The message says so |
+| It's closed | The message says so, with the title |
 
 Claude quotes `## What changed` and `## Not tested` from the description. Without the first, it takes what comes before the first heading. If there's a link to the session, Claude passes that on when something has to be fixed.
 
