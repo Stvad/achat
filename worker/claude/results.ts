@@ -62,7 +62,7 @@ const describe = (pull: Pull, run: Run, changes: Changes | null, outcome: Outcom
   return [
     outcome === 'failed' ? `This can’t go in: its checks failed. Open ${session} and ask for a fix.`
       : outcome === 'conflict' ? `This can’t go in: it doesn’t fit with other changes made since. Open ${session} and ask to bring it up to date.`
-      : outcome === 'look' ? 'The checks passed, but a ✅ here can’t merge it: it changes the checks themselves, or too many files to list. Somebody has to read it and merge it from the owner’s computer.'
+      : outcome === 'look' ? 'The checks passed, but a ✅ here can’t merge it: it changes the checks themselves, files I have no rule for, or too many to list. Somebody has to read it and merge it from the owner’s computer.'
       : reasons.length ? `Ready, and the checks passed. It waits for an admin to put a ✅ on this message, because ${reasons.join(', and because ')}.`
       : 'The checks passed. It merges by itself, because the owner asked for it and it changes nothing that needs a second look.',
     `${size}${linkTo(pull.number)}`,
