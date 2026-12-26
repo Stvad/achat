@@ -48,12 +48,12 @@ interface Group {
   encrypted: boolean
 }
 const NO_GROUP: Group = {name: '', people: [], encrypted: true}
-const isGroup = ({name, people, encrypted}: Partial<Group>) => typeof name === 'string' && Array.isArray(people) && typeof encrypted === 'boolean'
+const isBegun = ({name, people, encrypted}: Partial<Group>) => typeof name === 'string' && Array.isArray(people) && typeof encrypted === 'boolean' && (name.trim() !== '' || people.length > 0)
 
 const NewGroup = () => {
   const chat = useChat()
   const {busy, open, error} = useOpening()
-  const [begun, keep] = useKept('new-group', '', isGroup)
+  const [begun, keep] = useKept('new-group', '', isBegun)
   const group = begun ?? NO_GROUP
   const {name, people, encrypted} = group
   const setPeople = (now: readonly Person[]) => keep({...group, people: now})

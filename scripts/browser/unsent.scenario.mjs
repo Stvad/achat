@@ -22,12 +22,13 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await until('the next message to get through', () => got('sent after it') === 1)
   // It moves below what was sent since. A browser drops a click on something that moves during it.
   await page.locator('.message').last().getByText('refused at first').waitFor()
+  await page.reload()
   await failed.getByRole('button', {name: 'Not sent'}).click()
   await shot('menu')
   await page.getByRole('button', {name: 'Try again'}).click()
   await until('the second try to arrive', () => got('refused at first') === 1)
   await failed.waitFor({state: 'detached'})
-  step('a refused message says so, holds up no others, and can be tried again')
+  step('a refused message says so, holds up no others, and can be tried again, also after achat was closed')
 
   gate.sendsToForbid = 1
   await send('better not')

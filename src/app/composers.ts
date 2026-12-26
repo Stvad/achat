@@ -117,7 +117,8 @@ export const createComposers = (drafts?: Drafts): Composers => {
     const before = aside ? unpackText(aside) : null
     entries.set(roomId, draft.mode ? {...draft, aside: before, leaving: []} : {...join(draft, before ?? NOTHING), mode: null, aside: null, leaving: []})
     // Whether it got out isn't known. Better twice than not at all.
-    list(leaving).map(unpackDraft).forEach(({text, mentions, mode}) => restore(roomId, {body: text, mentions}, mode))
+    // The last first, because each goes above what's there.
+    list(leaving).map(unpackDraft).toReversed().forEach(({text, mentions, mode}) => restore(roomId, {body: text, mentions}, mode))
   })
 
   return {
@@ -145,15 +146,14 @@ export const createComposers = (drafts?: Drafts): Composers => {
       if (!body) return
       const gone: Draft = {text: body, mentions, mode}
       set(roomId, {...(aside ?? NOTHING), mode: null, aside: null, leaving: [...leaving, gone]})
-      const settle = () => set(roomId, {leaving: get(roomId).leaving.filter(one => one !== gone)})
       try {
         await act({body, mentions}, mode)
       } catch (error) {
         restore(roomId, {body, mentions}, mode)
-        settle()
         throw error
+      } finally {
+        set(roomId, {leaving: get(roomId).leaving.filter(one => one !== gone)})
       }
-      settle()
     },
   }
 }

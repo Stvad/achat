@@ -31,10 +31,9 @@ const Composer = ({roomId}: {roomId: string}) => {
   const suggestions = useSuggestions(roomId, cursor, setMoveTo)
   const send = () => {
     setError('')
-    composers.send(roomId, async (outgoing, about) => {
-      if (!about) return chat.sendText(roomId, outgoing)
-      await modes.find(({id}) => id === about.id)!.send(outgoing, about.message, chat)
-    }).catch(() => setError('That didn’t send. Your text is back in the box.'))
+    composers.send(roomId, async (outgoing, about) => (about
+      ? modes.find(({id}) => id === about.id)!.send(outgoing, about.message, chat)
+      : chat.sendText(roomId, outgoing))).catch(() => setError('That didn’t send. Your text is back in the box.'))
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing || suggestions.onKey(event)) return

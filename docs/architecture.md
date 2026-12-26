@@ -70,9 +70,7 @@ An action can put the text box in a mode (`ComposerMode`), such as editing: it c
 
 ## What isn't sent yet
 
-Whatever a person typed, picked or recorded is kept with `chat.drafts` until it's sent or thrown away, because a page can end at any moment without warning ([decision 12](decisions/0012-keeping-what-isnt-sent.md) lists all of it). `useKept` does that for a form. Text is in `localStorage`, files and recordings in the database `achat-drafts`, both by account. Signing out deletes them.
-
-Only the tab that has the engine writes there. One that was frozen while another took its place stops (`closeDrafts`), or it would write over what's newer.
+`chat.drafts` keeps it on the device ([decision 12](decisions/0012-keeping-what-isnt-sent.md) says what and why), and `useKept` does that for a form. Text is in `localStorage`, files and recordings in the database `achat-drafts`, both by account. Only the tab that signed in or started last may write there.
 
 ## Reading a conversation
 

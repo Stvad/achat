@@ -211,3 +211,28 @@ it('doesn’t bring back what was thrown away, whenever that was', async () => {
   await vi.advanceTimersByTimeAsync(0)
   expect(device.isEmpty()).toBe(true)
 })
+
+it('never puts an old recording in place of the one someone is about to make', async () => {
+  const {recorder, hear, device} = setUp()
+  await recorder.start('!a')
+  hear(chrome)
+  await vi.advanceTimersByTimeAsync(0)
+  const next = setUp({device}).recorder
+  const starting = next.start('!a') // before the old one has been read
+  await starting
+  await vi.advanceTimersByTimeAsync(0)
+  expect(next.of('!a').phase).toBe('recording')
+  next.discard('!a')
+  expect((await reopened(device)).recorder.of('!a').phase, 'it’s still there').toBe('review')
+})
+
+it('leaves on the device what it couldn’t finish', async () => {
+  const {recorder, hear, device, microphone} = setUp()
+  await recorder.start('!a')
+  hear(chrome)
+  await vi.advanceTimersByTimeAsync(0)
+  microphone.stop.mockRejectedValue(new Error('the disk is gone'))
+  await recorder.finish('!a')
+  expect(recorder.of('!a')).toEqual({phase: 'none', error: 'the disk is gone'})
+  expect((await reopened(device)).recorder.of('!a').phase).toBe('review')
+})

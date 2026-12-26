@@ -61,15 +61,16 @@ export const useChatData = <T,>(select: (chat: ChatApi) => T, deps: readonly unk
 }
 
 /** Like `useState`, for what someone fills in: it's still there after achat was closed. Null when there's
- *  nothing, which is also how to forget it. `check` says whether what was kept still fits. */
-export const useKept = <T,>(part: string, place: string, check: (value: Partial<T>) => boolean): [T | null, (value: T | null) => void] => {
+ *  nothing, which is also how to forget it. `isWorth` says whether to keep it, and whether what was kept
+ *  still fits. */
+export const useKept = <T,>(part: string, place: string, isWorth: (value: Partial<T>) => boolean): [T | null, (value: T | null) => void] => {
   const {drafts} = useChat()
   const [value, setValue] = useState(() => {
     const kept = drafts.saved(part).get(place) as Partial<T> | undefined
-    return kept && check(kept) ? kept as T : null
+    return kept && isWorth(kept) ? kept as T : null
   })
   return [value, useCallback((next: T | null) => {
     setValue(next)
-    drafts.save(part, place, next)
-  }, [drafts, part, place])]
+    drafts.save(part, place, next && isWorth(next) ? next : null)
+  }, [drafts, part, place, isWorth])]
 }

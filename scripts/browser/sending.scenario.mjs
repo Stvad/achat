@@ -61,13 +61,4 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await until('the file', () => events().some(event => event.getContent().msgtype === 'm.file'))
   assert.equal(await staging.isVisible(), false, 'it must not be offered again')
   step('a file goes out after achat was closed and opened')
-
-  gate.sendsToForbid = 1
-  await send('refused')
-  await page.locator('.message[data-status=failed]', {hasText: 'refused'}).waitFor()
-  await page.reload()
-  await page.locator('.message[data-status=failed]', {hasText: 'refused'}).getByRole('button', {name: 'Not sent'}).click()
-  await page.getByRole('button', {name: 'Try again'}).click()
-  await until('the second try', () => events().some(event => event.getContent().body === 'refused'))
-  step('a message that was refused is still there to try again')
 }

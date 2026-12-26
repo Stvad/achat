@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
-import {closeDrafts, forgetDrafts, hasDrafts} from '@/chat/drafts'
+import {forgetDrafts, hasDrafts} from '@/chat/drafts'
 import {createEngineChat} from '@/chat/engineChat'
 import {finishErasing, isErasing, losesKeys, signOut, wipe} from '@/engine/device'
 import {startEngine, type Engine} from '@/engine/engine'
@@ -129,7 +129,6 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       if (!wanted && round === 0 && !(await isTabFree())) return show({kind: 'elsewhere'})
       mine = claim.current = await claimTab(tooLate => {
         show({kind: 'taken-over'})
-        if (tooLate) closeDrafts()
         return stop(tooLate)
       })
       if (stopped) return mine.release()
@@ -204,7 +203,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
           <p>The server says this device was signed out. Your messages and keys are still here.</p>
           <button className="primary" onClick={() => setPhase({kind: 'signed-out', engine: phase.engine})}>Sign in again</button>
           <small className="quiet">As {phase.userId}, to keep them.</small>
-          <button className="chip" onClick={() => confirm('Delete the messages and keys on this device? Keys that aren’t in your backup are lost for good.') && void startOver(wipe, phase.engine)}>Erase them instead</button>
+          <button className="chip" onClick={() => confirm('Delete the messages and keys on this device? Keys that aren’t in your backup are lost for good, and so is what you haven’t sent.') && void startOver(wipe, phase.engine)}>Erase them instead</button>
         </main>
       )
     case 'running':

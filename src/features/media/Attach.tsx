@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
-import {useAnswering, useChat} from '@/app/context'
+import {useAnswering, useChat, useComposers} from '@/app/context'
 import type {ChatApi} from '@/chat/api'
 import {formatSize} from '../format'
 import {createStaging, type Staged, type Staging} from './staging'
@@ -61,6 +61,13 @@ export const Attach = ({roomId}: {roomId: string}) => {
     }
   }, [open, sending])
 
+  const composers = useComposers()
+  useEffect(() => {
+    if (open || !caption) return
+    composers.restore(roomId, {body: caption}, null)
+    staging.setCaption(roomId, '')
+  }, [composers, staging, roomId, open, caption])
+
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       // Copied text can come with a picture of itself, for example from a word processor.
@@ -116,6 +123,9 @@ export const Attach = ({roomId}: {roomId: string}) => {
         event.preventDefault()
         // On a phone it's the back button, which is easily pressed by mistake.
         if (!sending && (!caption.trim() || confirm('Throw away what you wrote here?'))) staging.clear(roomId)
+      }} onClose={event => {
+        // The browser may close it whatever was answered. Then what's in it would be out of reach.
+        if (staging.of(roomId).items.length && !event.currentTarget.open) event.currentTarget.showModal()
       }}>
         <ul>
           {items.map(item => (

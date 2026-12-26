@@ -18,6 +18,7 @@ export interface Stage {
 
 export interface Staging {
   subscribe(listener: () => void): () => void
+  /** A caption without files is one whose files couldn't be kept. */
   of(roomId: string): Stage
   add(roomId: string, files: readonly File[]): void
   remove(roomId: string, id: number): void
@@ -31,6 +32,15 @@ export interface Staging {
 
 const EMPTY: Stage = {items: [], caption: '', sending: false, error: ''}
 const [FILES, CAPTION] = ['files', 'caption']
+/** Reading a larger one into memory could end achat on a phone, and few servers would take it. */
+const MOST_KEPT = 100_000_000
+
+/** Its bytes, because browsers don't keep a file itself in a private window. */
+type KeptAs = Pick<File, 'name' | 'type' | 'lastModified'> & {bytes: ArrayBuffer}
+const toFile = (kept: unknown): File | null => {
+  const {bytes, name, type, lastModified} = (kept ?? {}) as Partial<KeptAs>
+  return bytes instanceof ArrayBuffer && typeof name === 'string' ? new File([bytes], name, {type, lastModified}) : null
+}
 
 /** Files about to be sent, kept outside the page, one set for each room, so going elsewhere in the app
  *  loses nothing. They're on the device too, for when achat closes. */
@@ -61,15 +71,30 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     })
   }
 
+  const keep = async (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>) => {
+    if (file.size > MOST_KEPT) return
+    const {name, type, lastModified} = file
+    const bytes = await file.arrayBuffer()
+    if (of(roomId).items.some(item => item.id === id)) await drafts.files.keep(FILES, roomId, id, {name, type, lastModified, bytes} satisfies KeptAs)
+  }
+
   // Read now, because adding a file saves a new one.
   const captions = drafts.saved(CAPTION)
-  drafts.files.all(FILES).then(kept => {
-    new Set([...kept.map(({place}) => place), ...captions.keys()]).forEach(roomId => {
-      stage(roomId, kept.flatMap(({place, id, pieces: [file]}) => (place === roomId && file instanceof File ? [{id, file}] : [])), 'first')
-      const caption = captions.get(roomId)
-      if (typeof caption === 'string') change(roomId, {caption: [caption, of(roomId).caption].filter(Boolean).join('\n')})
+  drafts.files.all(FILES).catch(error => {
+    console.warn('Files that weren’t sent couldn’t be brought back', error)
+    return []
+  }).then(kept => {
+    new Set(kept.map(({place}) => place)).forEach(roomId => stage(roomId, kept.flatMap(({place, id, pieces: [piece]}) => {
+      const file = place === roomId && toFile(piece)
+      return file ? [{id, file}] : []
+    }), 'first'))
+    captions.forEach((caption, roomId) => {
+      if (typeof caption !== 'string') return
+      if (of(roomId).items.length) change(roomId, {caption: [of(roomId).caption, caption].filter(Boolean).join('\n')})
+      else stages.set(roomId, {...EMPTY, caption})
     })
-  }).catch(error => console.warn('Files that weren’t sent couldn’t be brought back', error))
+    listeners.forEach(listener => listener())
+  })
 
   return {
     subscribe: listener => {
@@ -79,8 +104,8 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     of,
     add: (roomId, files) => {
       const added = files.map(file => ({id: drafts.files.newId(), file}))
-      added.forEach(({id, file}) => void drafts.files.keep(FILES, roomId, id, file))
       stage(roomId, added, 'last')
+      added.forEach(one => void keep(roomId, one).catch(error => console.warn('A file couldn’t be kept', error)))
     },
     remove: (roomId, id) => remove(roomId, [id]),
     setCaption: (roomId, caption) => change(roomId, {caption}),
@@ -94,7 +119,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
           const last = i === items.length - 1
           await attachments.send(roomId, {file, caption: last ? caption.trim() : undefined, replyTo: i === 0 ? replyTo : undefined})
           if (i === 0) answered?.()
-          if (last) change(roomId, {caption: ''})
+          if (last) change(roomId, {caption: of(roomId).caption.slice(caption.length).trim()}) // more may have been added
           remove(roomId, [id])
         }
       } catch (error) {

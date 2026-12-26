@@ -134,7 +134,7 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
   const listeners = new Set<() => void>()
   const states = new Map<string, Recording>()
   let active: {roomId: string; capture: Capture; kept: number; levels: number[]; timer: ReturnType<typeof setInterval>} | null = null
-  /** The ones that are neither sent nor thrown away. */
+  /** Recorded here, and neither sent nor thrown away. Their pieces are still to be kept. */
   const wanted = new Set<number>()
 
   const of = (roomId: string) => states.get(roomId) ?? NONE
@@ -174,10 +174,9 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
       const whole = pieces.filter(isPiece)
       const levels = whole.flatMap(piece => piece.levels)
       const webm = await new Blob(whole.map(({sound}) => sound)).arrayBuffer()
-      // One for each room. If there's a newer one already, this one waits until achat opens again.
-      if (!webm.byteLength || !['none', 'asking'].includes(of(roomId).phase)) continue
-      wanted.add(kept)
-      set(roomId, review(webm, levels, kept))
+      if (!webm.byteLength) forget(roomId, kept)
+      // Someone who has just pressed the button must not send this one instead. It waits until achat opens again.
+      else if (of(roomId).phase === 'none') set(roomId, review(webm, levels, kept))
     }
   }).catch(error => console.warn('A recording that wasn’t sent couldn’t be brought back', error))
 
@@ -190,13 +189,14 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     set(roomId, finishing)
     let state: Recording
     try {
-      state = review(await (await taken.capture.stop()).arrayBuffer(), taken.levels, taken.kept)
+      const webm = await (await taken.capture.stop()).arrayBuffer()
+      if (!webm.byteLength) forget(roomId, taken.kept)
+      state = review(webm, taken.levels, taken.kept)
     } catch (error) {
       state = {phase: 'none', error: explain(error)}
     }
-    const thrownAway = of(roomId) !== finishing
-    if (thrownAway || state.phase === 'none') forget(roomId, taken.kept)
-    if (!thrownAway) set(roomId, state)
+    if (of(roomId) === finishing) set(roomId, state)
+    else forget(roomId, taken.kept) // it was thrown away meanwhile
   }
 
   return {

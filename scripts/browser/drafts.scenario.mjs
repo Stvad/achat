@@ -93,7 +93,10 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
     const voice = await until('the voice message', () => events().find(event => event.getContent().msgtype === 'm.audio'))
     const {duration} = voice.getContent()['org.matrix.msc1767.audio']
     assert.ok(duration >= 1500 && duration < 6000, `kept ${duration} ms`)
+    await bar.waitFor({state: 'detached'})
+    await page.reload()
     await box().fill('my draft')
+    assert.equal(await bar.count(), 0, 'what was sent must not come back')
     step('a recording that was cut off is there up to about the last second')
   } else step('this build can’t record, so recordings aren’t tested here')
 

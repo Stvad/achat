@@ -23,8 +23,8 @@ Everything in achat that lives in memory was looked through. This is what holds 
 
 ## What still loses something
 
-- Throwing it away: cancelling a change to a message, deleting a recording, taking files out. Going back from the files, which on a phone is easily done by mistake, asks first if there's a caption.
-- A device with no room left keeps text but maybe not a large video. It can still be sent as long as achat stays open.
+- Throwing it away: cancelling a change to a message, deleting a recording, taking files out. Going back from the files, which on a phone is easily done by mistake, asks first if there's a caption. A change to a message isn't lost by starting a reply: it moves to the draft.
+- A file over 100 MB isn't kept, and on a device with no room left a smaller one may not be either. It can still be sent as long as achat stays open. If achat closes, its caption is in the text box afterwards.
 - Signing out deletes it, with everything else, and says so first. A forced sign-out doesn't.
 - A private window forgets everything when it's closed.
 - If the browser itself crashes, or the phone's battery runs out, the last few seconds may not have reached the disk.
@@ -34,5 +34,6 @@ Everything in achat that lives in memory was looked through. This is what holds 
 - **Two kinds of storage.** Text goes to `localStorage`, because that is done when the call returns. IndexedDB takes a moment, and a page that ends just then loses it. But only IndexedDB can hold files.
 - **A mode of the text box is only data**, and `composerModesFacet` says how to send it. It used to bring a function along, which can't be kept.
 - **Better twice than not at all.** Whether a message got to the engine can't be known if achat ended in between.
+- **Files are kept as their bytes.** Keeping the file itself would take less memory, but WebKit refused that in our tests, which run as in a private window.
 - **Not encrypted**, like the message store beside it ([security boundaries](../architecture.md#security-boundaries)).
 - **Rejected: keeping drafts in the account**, to go on writing on another device. The server would learn when and where someone is writing, though not what. It can be added later.

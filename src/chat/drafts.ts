@@ -19,7 +19,7 @@ export interface Drafts {
   save(part: string, place: string, value: unknown): void
   /** For what's too big for that, such as photos. It takes a moment to be on the device. */
   files: {
-    /** The oldest first. One without its first piece is left out, because it can't be used. */
+    /** The oldest first. One without its first piece can't be used, and is forgotten. */
     all(part: string): Promise<readonly KeptFile[]>
     /** Goes up with each. */
     newId(): number
@@ -34,25 +34,24 @@ const TEXT = 'achat.draft '
 const DATABASE = 'achat-drafts'
 const STORE = 'pieces'
 
-/** Which of them may write: the last one made, until its place is taken or everything is forgotten. */
-let current: object | null = null
-
-/** For a tab that lost its place to another while it was frozen. It would write over what's newer. */
-export const closeDrafts = (): void => { current = null }
+/** Names the `Drafts` made last, in whichever tab. Only that one may write: a tab that was frozen while
+ *  another took its place would write over what's newer, or bring back what signing out deleted. */
+const OWNER = 'achat.drafts-owner'
 
 const keysWith = (start: string) => Object.keys(localStorage).filter(key => key.startsWith(start))
 
 /** For signing out. The files go with the other databases. */
 export const forgetDrafts = async (): Promise<void> => {
-  closeDrafts()
+  localStorage.removeItem(OWNER)
   keysWith(TEXT).forEach(key => localStorage.removeItem(key))
 }
 
-/** Whether signing out would delete something that wasn't sent. */
+const COUNT_MS = 2000
+/** Whether signing out would delete something that wasn't sent. Yes if the browser can't tell. */
 export const hasDrafts = async (): Promise<boolean> => {
   if (keysWith(TEXT).length > 0) return true
-  const store = await open().then(database => database.transaction(STORE).objectStore(STORE)).catch(() => null)
-  return !!store && await settled(store.count()) > 0
+  const count = open().then(opened => settled(opened.transaction(STORE).objectStore(STORE).count()))
+  return Promise.race([count.then(files => files > 0), new Promise<true>(resolve => setTimeout(() => resolve(true), COUNT_MS))]).catch(() => true)
 }
 
 const settled = <T,>(request: IDBRequest<T>): Promise<T> =>
@@ -89,15 +88,23 @@ const open = (): Promise<IDBDatabase> => {
 }
 
 /** Safari's storage fails now and then, and works again a moment later. */
-const twice = <T,>(act: () => Promise<T>): Promise<T> => act().catch(act)
+const twice = <T,>(act: () => Promise<T>): Promise<T> => act().catch(() => {
+  database = undefined
+  return act()
+})
 
 type PieceKey = [userId: string, part: string, place: string, id: number, piece: number]
 /** Every key that starts like this: a list comes after all numbers and words. */
 const startingWith = (...start: IDBValidKey[]) => IDBKeyRange.bound(start, [...start, []])
 
 export const createDrafts = (userId: string): Drafts => {
-  const me = current = {}
-  const mayWrite = () => current === me
+  const me = String(Math.random())
+  try {
+    localStorage.setItem(OWNER, me)
+  } catch (error) {
+    console.warn('What isn’t sent yet can’t be kept', error)
+  }
+  const mayWrite = () => localStorage.getItem(OWNER) === me
   const change = async (act: (store: IDBObjectStore) => void) => {
     try {
       await twice(async () => {
@@ -111,6 +118,7 @@ export const createDrafts = (userId: string): Drafts => {
       console.warn('What isn’t sent yet couldn’t be kept', error)
     }
   }
+  const drop: Drafts['files']['drop'] = (part, place, id) => change(store => store.delete(startingWith(userId, part, place, id)))
   let lastId = 0
   return {
     saved: part => {
@@ -140,17 +148,19 @@ export const createDrafts = (userId: string): Drafts => {
           const range = startingWith(userId, part)
           return Promise.all([settled(store.getAllKeys(range)) as Promise<PieceKey[]>, settled(store.getAll(range)) as Promise<unknown[]>])
         })
-        const files = new Map<string, {place: string; id: number; first: number; pieces: unknown[]}>()
+        const files: {place: string; id: number; pieces: unknown[]}[] = []
+        // In the order of their keys, so a file's pieces follow each other.
         keys.forEach(([, , place, id, piece], i) => {
-          const name = `${id} ${place}`
-          files.set(name, files.get(name) ?? {place, id, first: piece, pieces: []})
-          files.get(name)!.pieces.push(values[i])
+          if (piece === 0) files.push({place, id, pieces: []})
+          const last = files.at(-1)
+          if (last?.id === id && last.place === place) last.pieces.push(values[i])
+          else void drop(part, place, id)
         })
-        return [...files.values()].filter(({first}) => first === 0).sort((a, b) => a.id - b.id).map(({place, id, pieces}) => ({place, id, pieces}))
+        return files.sort((a, b) => a.id - b.id)
       },
       newId: () => (lastId = Math.max(lastId + 1, Date.now())),
       keep: (part, place, id, value, piece = 0) => change(store => store.put(value, [userId, part, place, id, piece] satisfies PieceKey)),
-      drop: (part, place, id) => change(store => store.delete(startingWith(userId, part, place, id))),
+      drop,
     },
   }
 }
