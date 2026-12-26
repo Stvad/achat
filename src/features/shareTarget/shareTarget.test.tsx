@@ -47,6 +47,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 it('puts shared text into the text box of the conversation picked, and sends nothing', async () => {
@@ -85,7 +86,6 @@ it('keeps the first copy of a shared file until it has gone out, if it’s too b
   expect(kept, 'achat could close').not.toBeNull()
   await act(() => stagingOf(chat).send('a'))
   expect(kept).toBeNull()
-  vi.restoreAllMocks()
 })
 
 it('keeps it until it’s discarded, and says so when nothing is there', async () => {
