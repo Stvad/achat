@@ -110,6 +110,10 @@ Reading a room tells the server that you've read everything up to there, threads
 | Our gateway | The push address, your Matrix user id, room id, event id and unread count, while passing them on. It stores nothing and doesn't use the user id; Sable's core includes it |
 | Google, Apple or Mozilla | That this device got something from achat, when, and how big. The content is encrypted |
 
+Every push is sent as urgent, whatever priority the homeserver gives it: Synapse gives ordinary messages in unencrypted groups a low one, and Android may keep anything less than urgent until the phone wakes up.
+
+On Android that isn't enough. Chrome (read in the source of version 160) passes each push to its service worker through a scheduled job. While the phone lies unused (Doze), Android runs those only now and then, except for apps free of battery optimization. So a notification can wait for an hour or more, or until someone picks up the phone, unless Chrome's battery use is set to "Unrestricted" in Android's settings. As far as we know, a web app can't change that or find out.
+
 A browser gives an app one subscription, so everything that sends notifications shares it through `src/features/pushSubscription.ts`. When the push service reports a subscription dead, the gateway tells the homeserver to forget it, and the app notices at its next start and gets a new one.
 
 ### Reminders
