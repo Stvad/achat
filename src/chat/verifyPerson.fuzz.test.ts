@@ -16,11 +16,29 @@ const phase = fc.constantFrom('requested', 'requested', 'choose', 'choose', 'com
 const step = fc.oneof(
   {weight: 4, arbitrary: fc.record({act: fc.constant('hear' as const), phase, id: fc.constantFrom('mine', 'mine', 'mine', 'mine0', 'a', 'b'), user: fc.constantFrom(ANN, ANN, ANN, BEA, ELSE, ME), byUs: fc.boolean(), number: fc.nat(3)})},
   {weight: 2, arbitrary: fc.record({act: fc.constant('start' as const), user: person})},
-  {weight: 3, arbitrary: fc.record({act: fc.constantFrom('match' as const, 'match' as const, 'match' as const, 'differ' as const, 'stop' as const, 'decline' as const, 'wait' as const, 'wait' as const)})},
+  {weight: 3, arbitrary: fc.record({act: fc.constantFrom('match' as const, 'match' as const, 'match' as const, 'differ' as const, 'stop' as const, 'decline' as const)})},
+  {weight: 1, arbitrary: fc.record({act: fc.constant('wait' as const), ms: fc.constantFrom<number>(300, 8000)})},
   {weight: 3, arbitrary: fc.record({act: fc.constant('answer' as const), pick: fc.nat(5), ok: mostly})},
   {weight: 2, arbitrary: fc.record({act: fc.constant('trust' as const), user: person, verification: fc.constantFrom('verified', 'unverified', 'unknown'), broken: fc.boolean()})},
+  // All in order is too rare to come about by itself.
+  {weight: 1, arbitrary: fc.record({act: fc.constant('whole' as const), user: person, isSigned: mostly})},
   {weight: 1, arbitrary: fc.record({act: fc.constant('keys' as const), has: fc.integer({min: 0, max: 9}).map(n => n > 0)})},
 )
+
+type Step = typeof step extends fc.Arbitrary<infer One> ? One : never
+type Heard = Extract<Step, {act: 'hear'}>
+const inFull = (step: Step): Exclude<Step, {act: 'whole'}>[] => {
+  if (step.act !== 'whole') return [step]
+  const {user, isSigned} = step
+  const hear = (phase: Heard['phase']): Heard => ({act: 'hear', phase, id: 'mine', user, byUs: true, number: 1})
+  const answers = Array.from({length: 4}, () => ({act: 'answer' as const, pick: 0, ok: true}))
+  const wait = {act: 'wait' as const, ms: 300}
+  const untilGivenUp = Array.from({length: 5}, () => [{...wait, ms: 8000}, ...answers]).flat()
+  return [
+    {act: 'stop'}, ...answers, ...answers, {act: 'start', user}, ...answers, wait, ...answers, hear('requested'), hear('compare'), {act: 'match'}, ...answers,
+    {act: 'trust', user, verification: isSigned ? 'verified' : 'unverified', broken: false}, hear('done'), ...answers, ...(isSigned ? [wait, ...answers] : untilGivenUp),
+  ]
+}
 
 fuzz('nobody comes to look verified by what they send', 500, fc.asyncProperty(fc.array(step, {maxLength: 60, size: 'max'}), async steps => {
   vi.useFakeTimers()
@@ -73,7 +91,7 @@ fuzz('nobody comes to look verified by what they send', 500, fc.asyncProperty(fc
   const identities = createIdentities(core)
   const verify = createVerifyPerson(core, {identities, joining: {direct: (id: string) => later(() => `!${id}`)}} as unknown as Pick<ChatApi, 'identities' | 'joining'>)
   await settle()
-  for (const each of steps) {
+  for (const each of steps.flatMap(inFull)) {
     // Most of what happens is about the last request from here.
     const now = each.act === 'hear' && each.id === 'mine' ? {...each, id: `mine${Math.max(0, asked - 1)}`} : each
     const shown = verify.current()
@@ -90,7 +108,7 @@ fuzz('nobody comes to look verified by what they send', 500, fc.asyncProperty(fc
       emit({type: 'encryption_status', status: status()})
     } else if (now.act === 'trust') engineSays.set(now.user, now)
     else if (now.act === 'answer') answer(now.pick, now.ok)
-    else if (now.act === 'wait') await vi.advanceTimersByTimeAsync(300)
+    else if (now.act === 'wait') await vi.advanceTimersByTimeAsync(now.ms)
     else if (now.act === 'start') {
       if (hasKeys) chosen = now.user
       verify.start(now.user).catch(() => {})

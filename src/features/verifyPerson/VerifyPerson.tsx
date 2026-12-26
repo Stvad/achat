@@ -51,11 +51,12 @@ const Verify = ({personId}: {personId: string}) => {
   /** Looked at anew, or nothing: this page says who someone is. */
   const [isLooked, setLooked] = useState<'no' | 'yes' | 'failed'>('no')
   const step = current?.personId === personId ? current.now.step : null
+  const [tries, setTries] = useState(0)
   useEffect(() => {
     let left = false
     identities.look(personId).then(() => left || setLooked('yes'), () => left || setLooked('failed'))
     return () => { left = true }
-  }, [identities, personId, step])
+  }, [identities, personId, step, tries])
   const identity = useChatData(chat => chat.identities.of(personId), [personId])
   useEffect(() => () => verifyPerson.stop(), [verifyPerson])
   const start = () => void attempt(() => verifyPerson.start(personId))
@@ -64,18 +65,19 @@ const Verify = ({personId}: {personId: string}) => {
   if (current?.personId === personId && !(current.now.step === 'ended' && isAsked)) {
     return (
       <Comparing now={current.now} answers={verifyPerson} words={words(name)} again={start} close={() => (current.now.step === 'waiting' ? verifyPerson.stop() : leave())}
-        done={`Messages from ${name} are from ${name}. achat shows a shield beside them, and warns you if that stops being true.`}
+        done={`Messages from ${name} are from ${name}. At the top of your chat and in lists of people you’ll see a shield beside ${name}, and achat warns you if that stops being true.`}
         waiting={<>
           <h3 role="status">Waiting for {name}</h3>
           <p>They see your question above their room list in achat. In Element they accept it, and choose to verify by emoji.</p>
         </>} />
     )
   }
-  const mayCompare = identity?.trust === 'unverified' || identity?.trust === 'changed'
+  // Their side can have missed the end of the last one, or be starting over.
+  const mayCompare = identity?.trust === 'unverified' || identity?.trust === 'changed' || (identity?.trust === 'verified' && isAsked)
   return (
     <div className="comparing">
       <div className="about"><Picture id={person.id} name={name} picture={person.picture} shape="person" size="large" /><h3>{name}</h3>{name !== personId && <p className="quiet">{personId}</p>}</div>
-      {isLooked === 'failed' ? <p className="error" role="alert">Who this is can’t be checked right now. That needs a connection.</p> : isLooked === 'yes' && identity && <About person={person} identity={identity} />}
+      {isLooked === 'failed' ? <><p className="error" role="alert">Who this is can’t be checked right now. That needs a connection.</p><button className="secondary" onClick={() => setTries(tries + 1)}>Check again</button></> : isLooked === 'yes' && identity && <About person={person} identity={identity} />}
       {error && <p className="error" role="alert">{error}</p>}
       {isLooked === 'yes' && mayCompare && canVerify === false && <p>First <a href={recoveryHref}>get your keys onto this device</a>. Without them it can’t vouch for anyone.</p>}
       {isLooked === 'yes' && mayCompare && canVerify && <button className="primary" disabled={busy} onClick={start}>{isAsked ? 'Compare emoji now' : `Ask ${name} to compare`}</button>}

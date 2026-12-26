@@ -74,6 +74,12 @@ export const run = async ({page, app, homeserver, alice, bob, friend, roomId, si
   assert.equal(await page.getByText('Verified', {exact: true}).count(), 0)
   step('the shield stays after starting again, and a name can’t have one of its own')
 
+  await alice.invite(invited.roomId, '@somebody:localhost')
+  await page.getByRole('link', {name: 'Verified', exact: true}).waitFor({state: 'detached'})
+  await alice.kick(invited.roomId, '@somebody:localhost')
+  await page.getByRole('link', {name: 'Verified', exact: true}).waitFor()
+  step('a chat with a third person in it has no shield')
+
   const other = await device(homeserver, friend)
   await page.getByText(/is signed in on a device they haven’t confirmed/).waitFor({timeout: 40_000})
   await page.getByRole('link', {name: 'Verified, but signed in on an unconfirmed device'}).waitFor()
@@ -83,10 +89,13 @@ export const run = async ({page, app, homeserver, alice, bob, friend, roomId, si
   await page.getByText(/is signed in on a device they haven’t confirmed/).waitFor({state: 'detached', timeout: 40_000})
   step('a device that a verified person hasn’t confirmed is pointed out')
 
+  const inChat = body => bob.getRoom(invited.roomId).getLiveTimeline().getEvents().some(event => event.getContent().body === body)
   await bob.getCrypto().bootstrapCrossSigning({
     setupNewCrossSigning: true,
     authUploadDeviceSigningKeys: send => send({type: 'm.login.password', identifier: {type: 'm.id.user', user: friend}, password: PASSWORD}),
   })
+  // At once, which can be before achat has looked again.
+  if (await box.isVisible()) await page.getByRole('button', {name: 'Send'}).click({timeout: 2000}).catch(() => {})
   await page.getByText('Is this still Bob?').waitFor({timeout: 40_000})
   await box.waitFor({state: 'detached'})
   await page.getByRole('link', {name: 'No longer verified'}).waitFor()
@@ -98,6 +107,7 @@ export const run = async ({page, app, homeserver, alice, bob, friend, roomId, si
   await page.reload()
   await page.getByText('Is this still Bob?').waitFor()
   assert.equal(await box.count(), 0)
+  assert.ok(!inChat('still here'), 'it didn’t go to the new identity')
   step('when a verified person’s identity changes, nothing can be sent until someone decides, also after starting again')
 
   await page.goto(`${app}/#/`)
@@ -126,6 +136,6 @@ export const run = async ({page, app, homeserver, alice, bob, friend, roomId, si
   assert.equal(await box.inputValue(), 'still here')
   assert.equal(await page.getByRole('link', {name: /erified/}).count(), 0)
   await page.getByRole('button', {name: 'Send'}).click()
-  await until('Bob to read it', () => bob.getRoom(invited.roomId).getLiveTimeline().getEvents().some(event => event.getContent().body === 'still here'))
+  await until('Bob to read it', () => inChat('still here'))
   step('someone can go on without verifying, and then nothing says verified')
 }

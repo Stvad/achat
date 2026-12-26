@@ -4,7 +4,7 @@ import {useChat, useChatData, useFacet, useKept} from '@/app/context'
 import {panelsFacet, personActionsFacet, pickActions, roomMenuFacet, type PersonPlace} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref, roomListHref} from '@/app/route'
-import {TrustSign} from '@/app/TrustSign'
+import {plainName, TrustSign} from '@/app/TrustSign'
 import type {ChatApi, NotifyMode, Person, RoomPerson, RoomSummary} from '@/chat/api'
 import {PersonRow, PersonSearch} from './PersonSearch'
 import {useAttempt} from './useAttempt'
@@ -104,7 +104,7 @@ const RoomPeople = ({room, people, allowed, refresh}: {room: RoomSummary; people
           </PersonRow>
         ))}
       </ul>
-      {chosen && <ActionSheet label="Person options" heading={chosen.name} actions={actionsFor(chosen)} onClose={() => setChosen(null)} />}
+      {chosen && <ActionSheet label="Person options" heading={plainName(chosen.name)} actions={actionsFor(chosen)} onClose={() => setChosen(null)} />}
     </section>
   )
 }

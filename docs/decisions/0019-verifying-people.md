@@ -17,13 +17,14 @@ Rejected: only a warning above the text box when the identity changes, as Elemen
 
 - Only from the engine's `userSecurity`, which checks the signatures. The engine says "done" after a comparison without checking them, so achat waits until it counts the person as verified.
 - If it can't be checked, nobody stays verified, but a warning stays.
+- The shield in a chat's header is there only if nobody but you and that person is in the room. Which chat is with whom is a list that the server keeps, and it could put a room with somebody else on it.
 - `verification_violation` is also set when your own identity changed. So the question says "their identity or yours".
 - Everyone chooses their own name, so names lose shields, ticks and locks wherever the sign can stand beside them.
 
 ## Limits
 
-- **The engine doesn't tell when someone's identity changes.** achat looks again every 15 seconds, when something arrives, and when it's back online, for the people in the open room. A message written within that time still goes out. An event from the engine, or keeping keys back in the engine itself, would close this.
-- **It's the text box that goes, not a lock.** Reactions still work, which aren't encrypted anyway, and so does what the engine was already sending.
-- **In rooms with over 100 people**, only those are looked at whom this device already knows as verified. The engine asks the server about each person without an identity.
+- **The engine doesn't tell when someone's identity changes.** So right before anything is sent, achat looks at everyone in that room whom this device has ever seen as verified, and sends nothing if one of them changed or can't be checked. For the people in the open room it also looks every 15 seconds, so that the question comes before you've written anything. What's left: while sending, the engine may itself fetch keys that changed, and a server can hold a change back until then. So the first message after a change can still go out. Only the engine itself could close this, by keeping its keys back.
+- **Reactions** still go out. They aren't encrypted anyway. So does what the engine was already sending.
+- **This device has to have seen that someone is verified.** After you verify them in another app, that happens when you next open a room with them here, but not in rooms with over 100 people: there only those are looked at whom this device knows. The engine asks the server about each person without an identity.
 - **If both ask at the same moment**, the engine calls off both requests on both sides. achat says so, and one of them tries again. Rejected: asking once more by itself, as between your own devices. That failed in about a third of the runs, because each person's other apps, such as Element, call off the second request while the first is still open to them.
 - **Those other apps don't hear a "No" that you say in achat.** They'd call off the next request too, for ten minutes. So whoever asked tells them that it's over.

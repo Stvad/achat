@@ -28,10 +28,11 @@ export const run = async world => {
   const asks = [await open(page, bob), await open(other, alice)]
   await Promise.all(asks.map(ask => ask.waitFor()))
   const hearAgain = hold(gate, 'syncsHeld')
-  let requests = 0
-  gate.meddle = ({method, path}) => void (method === 'PUT' && /\/send\/m\.room\.encrypted/.test(path) && requests++)
+  const sent = []
+  gate.meddle = ({method, path}) => void (method !== 'GET' && sent.push(`${method} ${path.replace(/^.*_matrix.client./, '')}`))
+  const requests = () => sent.filter(what => /\/send\/m\.room\.(encrypted|message)/.test(what)).length
   await Promise.all(asks.map(ask => ask.click()))
-  await until('both to have asked', () => requests === 2)
+  await until('both to have asked', () => requests() === 2).catch(error => { throw new Error(`${error.message}. Sent: ${sent.join('\n')}`) })
   hearAgain()
   const pages = [page, other]
   await Promise.all(pages.map(on => on.getByText(/You both asked at the same moment/).waitFor()))

@@ -29,9 +29,10 @@ const device = async (status: object = HOLDS, {me = ME, state = 'joined'} = {}) 
   const sendRawEvent = vi.fn(async ({content}: {content: {'m.relates_to': {event_id: string}}}) => { calls.push(`close ${content['m.relates_to'].event_id}`) })
   const {engine, emit} = fakeEngine({encryption, messages: {sendRawEvent}})
   const trust = {now: 'unverified'}
+  const direct = vi.fn(async (id: string) => `!${id}`)
   const rooms = [ANN, BEA, ME].map(id => ({room_id: `!${id}`, state, is_direct: true, direct_targets: [id]}))
   const verify = createVerifyPerson({engine, userId: me, rooms: () => rooms, changed: async () => {}, onDispose: () => {}} as unknown as ChatCore, {
-    identities: {look: async () => ({trust: trust.now, unconfirmed: []})}, joining: {direct: async (id: string) => `!${id}`},
+    identities: {look: async () => ({trust: trust.now, unconfirmed: []})}, joining: {direct},
   } as unknown as Pick<ChatApi, 'identities' | 'joining'>)
   await settle()
   const hear = async (id: string, now: object, user = BEA) => {
@@ -39,7 +40,7 @@ const device = async (status: object = HOLDS, {me = ME, state = 'joined'} = {}) 
     await settle()
   }
   const hearRequest = (id: string, user = BEA) => hear(id, {phase: 'requested', is_self: false, initiated_by_us: false}, user)
-  return {verify, calls, encryption, rooms, trust, hear, hearRequest, emit}
+  return {verify, calls, encryption, direct, rooms, trust, hear, hearRequest, emit}
 }
 beforeEach(() => {
   vi.useFakeTimers()
@@ -223,4 +224,54 @@ it('takes the end of a request that was left for its own, and not for that of th
   await settle()
   await hear('mine1', EMOJI)
   expect(verify.current()!.now.step).toBe('compare')
+})
+
+it('waits with the next request until the last one is called off, and makes no chat for one that was left meanwhile', async () => {
+  const {verify, calls, encryption, direct, hear} = await device()
+  await verify.start(BEA)
+  let done!: () => void
+  encryption.cancelVerification.mockReturnValueOnce(new Promise(resolve => { done = () => resolve(null) }))
+  verify.stop()
+  direct.mockClear()
+  void verify.start(BEA)
+  await settle()
+  expect(calls).toEqual(['request bea'])
+  verify.stop()
+  done()
+  await settle()
+  expect(direct).not.toHaveBeenCalled()
+  await verify.start(BEA)
+  await hear('mine2', EMOJI)
+  expect(verify.current()!.now.step).toBe('compare')
+})
+
+it('goes on only with someone who can compare emoji, and calls off what fails', async () => {
+  const {verify, calls, hear} = await device()
+  await verify.start(BEA)
+  await hear('mine1', {phase: 'choose', can_compare: false})
+  await settle()
+  expect(verify.current()!.now).toEqual({step: 'ended', why: 'failed'})
+  expect(calls).toEqual(['request bea', 'cancel bea mine1'])
+})
+
+it('closes only requests from here, and only those the other side ended', async () => {
+  const theirs = await device()
+  await theirs.hearRequest('theirs')
+  await theirs.verify.start(BEA)
+  await theirs.hear('theirs', off)
+  expect(theirs.calls).toEqual(['accept bea theirs'])
+  const mine = await device()
+  await mine.verify.start(BEA)
+  await mine.hear('mine1', EMOJI)
+  await mine.hear('mine1', off)
+  expect(mine.calls, 'their other devices know once it began').toEqual(['request bea'])
+})
+
+it('says that both asked, also when ours is called off before theirs is heard of', async () => {
+  const {verify, hear, hearRequest} = await device()
+  await verify.start(BEA)
+  await hear('mine1', off)
+  await hearRequest('theirs')
+  await hear('theirs', off)
+  expect(verify.current()!.now).toEqual({step: 'ended', why: 'both'})
 })

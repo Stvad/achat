@@ -4,7 +4,7 @@ import {verifyHref} from './route'
 import './trust.css'
 
 /** Characters that could pass for the sign itself. Everyone chooses their own name. */
-const LOOK_ALIKES = /[\u2611\u2705\u2713\u2714\u{1F5F8}\u{1F5F9}\u{1F6E1}\u{1F510}\u{1F512}\u{1F530}\u{10102}\u237B\u221A]\u{FE0F}?/gu
+const LOOK_ALIKES = /[\u2611\u2705\u2713\u2714\u{1F5F8}\u{1F5F9}\u{1FBB1}\uAA9C\u26E8\u{1F6E1}\u{1F50F}\u{1F511}\u{1F5DD}\u{1F510}\u{1F512}\u{1F530}\u{10102}\u237B\u221A]\u{FE0F}?/gu
 /** For names beside a `TrustSign`. */
 export const plainName = (name: string) => name.replace(LOOK_ALIKES, '').replace(/\s+/g, ' ').trim() || name.replace(LOOK_ALIKES, '·')
 

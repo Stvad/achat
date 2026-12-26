@@ -514,10 +514,13 @@ export interface ChatApi {
     look(personId: string): Promise<Identity>
     /** Keeps `of` up to date for the people in a room, until the returned function is called. */
     watch(roomId: string): () => void
+    /** Whether a watched room has nobody else in it. Which rooms are chats with someone is up to the server, so that
+     *  alone doesn't say who is there. */
+    isAloneWith(roomId: string, personId: string): boolean
     /** Those in a watched room whom there's something to warn about. In one that isn't encrypted there's nothing to lose. */
     doubts(roomId: string): readonly Doubt[]
-    /** False while someone there isn't who was verified, and nobody has decided what to do about it. The engine would
-     *  go on sending to whoever has the new identity. */
+    /** False while someone there isn't who was verified, and nobody has decided what to do about it. Nothing is
+     *  sent then anyway: that's looked at once more right before. */
     mayWrite(roomId: string): boolean
     /** Takes someone whose identity `changed` for unverified from now on. */
     acceptChange(personId: string): Promise<void>

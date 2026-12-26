@@ -17,6 +17,7 @@ interface Flow {
   now: Comparison
 }
 
+const isDeclined = (flow: Flow | null) => flow?.now.step === 'ended' && flow.now.why === 'declined'
 const BOTH_ASKED: Comparison = {step: 'ended', why: 'both'}
 const CANT_ASK = 'They can’t be asked right now. Try again in a moment.'
 /** Our signature has to come back from the server before the engine counts it. */
@@ -53,8 +54,8 @@ export const createVerifyPerson = (
   }
   /** When one of their devices calls off a request of ours, their others don't hear it. The request stays open to
    *  them, and they would call off the next one. They do hear it from here. */
-  const closeForAll = ({personId, roomId, id, sending, begins}: Flow) => {
-    if (!begins || !roomId) return
+  const closeForAll = ({personId, roomId, id, sending}: Flow) => {
+    if (!roomId) return // one of theirs
     calledOff = Promise.resolve(id ?? sending).then(event_id => event_id && engine.rpc.messages.sendRawEvent({
       room_id: roomId, event_type: 'm.key.verification.cancel',
       content: {code: 'm.user', reason: 'The request was called off.', 'm.relates_to': {rel_type: 'm.reference', event_id}},
@@ -92,6 +93,7 @@ export const createVerifyPerson = (
     const mine = begin(personId)
     try {
       await calledOff
+      if (mine !== flow) return
       const roomId = await joining.direct(personId)
       if (rooms().find(({room_id}) => room_id === roomId)?.state === 'invited') throw new Error('They’ve invited you to a chat. Accept that first.')
       // The engine asks in the chat with them. One that's only just been made it doesn't find yet, and would make another.
@@ -118,20 +120,21 @@ export const createVerifyPerson = (
     if (mine.now.step === 'waiting') closeForAll(mine)
     show(mine, BOTH_ASKED)
   }
-  const hearRequest = (personId: string, id: string, {is_self, initiated_by_us}: Extract<VerificationView, {phase: 'requested'}>) => {
+  const hearRequest = (personId: string, id: string, {initiated_by_us}: Extract<VerificationView, {phase: 'requested'}>) => {
     const mine = flow?.personId === personId ? flow : null
     if (initiated_by_us) {
       heard.add(id)
       if (mine?.sending) mine.id ??= id // before that, it's one that was left
       return
     }
-    if (is_self || id === mine?.id) return
+    if (id === mine?.id) return
     if (mine?.now.step === 'waiting' && mine.begins) {
       // Nothing of ours is open, so theirs does as well.
       if (!mine.id && !mine.sending) return accept(personId, id)
       return bothAsked(mine)
     }
-    heard.add(id)
+    // Ours can be called off because of this one, which is called off next.
+    if (!isDeclined(mine)) heard.add(id)
     askers.set(personId, id)
     void changed()
   }
@@ -174,8 +177,7 @@ export const createVerifyPerson = (
     if (flow?.personId !== personId) return
     if (id === flow.id) return isOver(flow.now) ? undefined : advance(flow, state)
     // Theirs, which the engine may tell of only once it has called off both. Ours may have been first.
-    const {now} = flow
-    if (state.phase === 'cancelled' && !heard.has(id) && (now.step === 'waiting' || (now.step === 'ended' && now.why === 'declined'))) bothAsked(flow)
+    if (state.phase === 'cancelled' && !heard.has(id) && (flow.now.step === 'waiting' || isDeclined(flow))) bothAsked(flow)
   }))
 
   const asked = () => {

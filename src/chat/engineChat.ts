@@ -9,6 +9,7 @@ import {createDevices} from './devices'
 import {applyDiffs} from './diffs'
 import {createDrafts} from './drafts'
 import {follow} from './follow'
+import {guardSending} from './guardSending'
 import {createHistory} from './history'
 import {createIdentities} from './identities'
 import {createJoining} from './joining'
@@ -124,7 +125,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }
   const openRoom = (roomId: string) => openIn(roomId, null)
 
-  const core: ChatCore = {
+  /** Can send whatever happens, which only what's needed to verify someone may. */
+  const unguarded: ChatCore = {
     engine, changed, ...session, rooms: () => rooms, onDispose: act => endings.push(act), onGap: act => gapListeners.push(act),
     item: ({roomId, threadId, id, eventId}) => {
       // One that a draft kept is from an earlier page, where the engine counted from the start too.
@@ -132,6 +134,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return room ?? thread ?? null
     },
   }
+  const {checkBeforeSending, ...identities} = createIdentities(unguarded)
+  const core: ChatCore = {...unguarded, engine: guardSending(engine, checkBeforeSending)}
   const readers = new Map<string, {own: (item: TimelineItemView) => OwnMessage | null; deleted: (item: TimelineItemView) => OwnMessage | null; assemble: ReturnType<typeof createAssembler>}>()
   const readerOf = (roomId: string, threadId: string | null = null) => {
     const place = placeOf(roomId, threadId)
@@ -190,7 +194,6 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     reading: reading.inside(threadIn),
   })
   const joining = createJoining(core)
-  const identities = createIdentities(core)
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe: listener => {
       listeners.add(listener)
@@ -206,7 +209,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     ...viewOf(NO_THREAD),
     sendText: async (roomId, text) => {
       const {mentions, ...outgoing} = toOutgoing(text)
-      await rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(text, mentions)})
+      await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(text, mentions)})
     },
     media: message => fetchFile(engine, message),
     attachments: createAttachments(core),
@@ -224,7 +227,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     people: createPeople(core),
     joining,
     identities,
-    verifyPerson: createVerifyPerson(core, {identities, joining}),
+    verifyPerson: createVerifyPerson(unguarded, {identities, joining}),
     roomExtensions: createRoomExtensions(core),
     roomSettings: createRoomSettings(core),
     search: createSearch(core),
