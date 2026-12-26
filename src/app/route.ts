@@ -13,6 +13,10 @@ const SCREEN = '#/screen/'
 export const screenHref = (screen: string, argument?: string) =>
   SCREEN + [screen, ...(argument === undefined ? [] : [argument])].map(encodeURIComponent).join('/')
 
+/** The shell's own screen, for the recovery key. */
+export const RECOVERY = 'recovery'
+export const recoveryHref = screenHref(RECOVERY)
+
 /** Opens a room at a message, given the server's id. It leads on to the room itself, so going back skips it. */
 const MESSAGE = 'message'
 export const messageHref = (roomId: string, eventId: string) => panelHref(roomId, MESSAGE, eventId)

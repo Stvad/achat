@@ -1,0 +1,69 @@
+import {useState, type FormEvent} from 'react'
+import {confirmKeySaved} from '@/engine/recovery'
+import {save} from '../save'
+import {hasPasswordManager, offerToPasswordManager} from './passwordManager'
+import {useAttempt, type Me} from './useRecovery'
+
+const compact = (text: string) => text.replace(/\s/g, '').toLowerCase()
+const ASKED = 4
+/** Whether what they typed shows that they have the key: its end is enough, so nobody has to type all of it. */
+export const showsKey = (typed: string, key: string): boolean => [compact(key), compact(key).slice(-ASKED)].includes(compact(typed))
+
+const fileText = (userId: string, key: string) => `Recovery key for ${userId}
+
+${key}
+
+achat asks for it when you sign in on a new device. It brings back your encrypted messages.
+Whoever has it can read them, so don't share it with anyone.
+`
+
+/** Shows a new recovery key, the only time it can be shown, until they prove that they saved it. */
+export const SaveKey = ({me, recoveryKey, onSaved}: {me: Me; recoveryKey: string; onSaved: () => void}) => {
+  const [checking, setChecking] = useState(false)
+  const [typed, setTyped] = useState('')
+  const [done, setDone] = useState('')
+  const {busy, error, attempt} = useAttempt()
+
+  const keep = (act: () => Promise<void>, message: string) => attempt(async () => {
+    setDone('')
+    await act()
+    setDone(message)
+  })
+  const check = (event: FormEvent) => {
+    event.preventDefault()
+    void attempt(async () => {
+      if (!showsKey(typed, recoveryKey)) throw new Error('That isn’t how your key ends. Look at the copy you saved.')
+      await confirmKeySaved(me.engine, me.userId)
+      onSaved()
+    })
+  }
+
+  if (checking)
+    return (
+      <form className="recovery" onSubmit={check}>
+        <h3>Do you have it?</h3>
+        <label>Open the copy you saved, and type its last {ASKED} characters
+          <input value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} required autoFocus />
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="primary" disabled={busy}>{busy ? 'Checking…' : 'Done'}</button>
+        <button type="button" className="secondary" onClick={() => setChecking(false)}>Show the key again</button>
+      </form>
+    )
+  return (
+    <div className="recovery">
+      <h3>Save your recovery key</h3>
+      <p>achat can’t show it again. Keep it where you’ll find it without this device, and don’t share it with anyone.</p>
+      <p className="recovery-key" aria-label="Recovery key">{recoveryKey.split(' ').map((part, i) => <span key={i}>{part} </span>)}</p>
+      <div className="recovery-ways">
+        {hasPasswordManager() &&
+          <button className="secondary" disabled={busy} onClick={() => void keep(() => offerToPasswordManager(me.userId, recoveryKey), '')}>Password manager</button>}
+        <button className="secondary" disabled={busy} onClick={() => void keep(() => navigator.clipboard.writeText(recoveryKey), 'Copied. Now paste it somewhere safe.')}>Copy</button>
+        <button className="secondary" disabled={busy} onClick={() => void keep(() => save(new Blob([fileText(me.userId, recoveryKey)], {type: 'text/plain'}), 'achat recovery key.txt'), '')}>Save as a file</button>
+      </div>
+      <p role="status">{done}</p>
+      {error && <p className="error" role="alert">That didn’t work. Try another way. ({error})</p>}
+      <button className="primary" onClick={() => setChecking(true)}>I saved it</button>
+    </div>
+  )
+}

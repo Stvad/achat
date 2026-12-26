@@ -1,0 +1,9 @@
+.recovery { display: grid; align-content: start; gap: 1rem; padding: 1.25rem 1rem 2rem; }
+.recovery h3 { font-size: 1.2rem; font-weight: 650; }
+.recovery ul { display: grid; gap: .5rem; padding-left: 1.2rem; list-style: disc; }
+.recovery a.primary, .recovery a.secondary { display: grid; place-content: center; text-decoration: none; }
+.recovery .chip { justify-self: start; min-height: 40px; padding: 0 1rem; }
+.recovery .primary.destructive { background: var(--error); color: var(--bg); }
+.recovery [role=status]:empty { display: none; }
+.recovery-key { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-evenly; gap: .4rem .8rem; padding: 1rem .5rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); font: 1.05rem/1.5 ui-monospace, monospace; -webkit-user-select: all; user-select: all; }
+.recovery-ways { display: grid; gap: .5rem; }

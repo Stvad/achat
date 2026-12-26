@@ -14,9 +14,11 @@ import {AppProvider, useChatData} from './context'
 import {noticesFacet, sidePanelItemsFacet} from './extensionPoints'
 import {OldVersionBanner} from './OldVersionBanner'
 import {RecoveryBanner} from './RecoveryBanner'
+import {RecoveryScreen} from './recovery/RecoveryScreen'
+import {RecoverySetting} from './recovery/RecoverySetting'
 import {RoomList} from './RoomList'
 import {RoomView} from './RoomView'
-import {useRoute} from './route'
+import {RECOVERY, useRoute} from './route'
 import {ScreenView} from './ScreenView'
 import {SignIn, type PasswordSignIn} from './SignIn'
 import {SourceLink} from './SourceLink'
@@ -32,7 +34,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   useEffect(() => () => chat.dispose(), [chat])
   const runtime = useMemo(() => resolveAppRuntimeSync(features, {overrides: new Map()}), [])
   const askToSignOut = async () => {
-    const warning = await losesKeys(engine) ? ' Some keys may exist only here. Without them you can never read those messages again.' : ''
+    const warning = await losesKeys(engine, session.user_id) ? ' Some keys may exist only here. Without them you can never read those messages again.' : ''
     if (confirm(`Sign out and delete this device’s messages and keys?${warning}`)) onSignOut()
   }
   return (
@@ -43,13 +45,15 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
             <button className="chip" onClick={() => void askToSignOut()}>Sign out</button>
           </header>
           {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
-          <RecoveryBanner engine={engine} />
+          {screen !== RECOVERY && <RecoveryBanner engine={engine} userId={session.user_id} />}
           <OldVersionBanner engine={engine} userId={session.user_id} />
           <Contributions items={runtime.read(noticesFacet)} props={{}} />
           <Rooms selected={selected} />
+          <RecoverySetting engine={engine} userId={session.user_id} />
           <Contributions items={runtime.read(sidePanelItemsFacet)} props={{}} />
           <small className="quiet pad">{session.user_id} · {__APP_VERSION__} · <SourceLink /></small>
-          {screen && <ScreenView key={screen} screen={screen} argument={argument} />}
+          {screen === RECOVERY ? <RecoveryScreen engine={engine} userId={session.user_id} />
+            : screen && <ScreenView key={screen} screen={screen} argument={argument} />}
         </nav>
         <main>{selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href="#/">All rooms</a></p>}><RoomView roomId={selected} panel={panel} argument={argument} /></Boundary> : <p className="quiet pad">Pick a room.</p>}</main>
       </div>

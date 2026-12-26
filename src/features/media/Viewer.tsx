@@ -2,7 +2,7 @@ import {useEffect, useRef, useState, type PointerEvent} from 'react'
 import {useChat, useChatData} from '@/app/context'
 import {panelHref} from '@/app/route'
 import type {Message} from '@/chat/api'
-import {save} from './save'
+import {save} from '@/app/save'
 import {useBlobUrl} from './useBlobUrl'
 import {FIT, keepInside, zoomAt, type View} from './zoom'
 
