@@ -40,7 +40,8 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   const start = inRoom('where shall we eat?').getByRole('link', {name: /repl(y|ies)/})
   await start.getByText('2 new').waitFor()
   assert.match(await start.innerText(), /^2 replies/)
-  assert.equal(await page.getByText('or dumplings').count(), 0, 'what’s said in a thread stays in it')
+  // Not in the whole page: the list of rooms, out of sight here, shows the newest message, in a thread or not.
+  assert.equal(await page.getByRole('main').getByText('or dumplings').count(), 0, 'what’s said in a thread stays in it')
   await shot('room')
   await start.click()
   await rowIn(thread, 'or dumplings').waitFor()
