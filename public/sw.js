@@ -13,14 +13,16 @@ self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()))
 
 /** As in public/_headers. Extensions can write to the cache, and the browser goes by the headers from there:
- *  with others, a page of theirs could ask for the passkey that merges (docs/decisions/0015-merging-with-a-passkey.md). */
-const PERMISSIONS = 'camera=(), geolocation=(self), microphone=(self), publickey-credentials-get=(), publickey-credentials-create=()'
+ *  with others, a page of theirs could ask for the passkey that merges, or take hold of the window that may
+ *  (docs/decisions/0015-merging-with-a-passkey.md). So all but one are ours. What that one allows, extensions can do anyway. */
+const HEADERS = {
+  'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), geolocation=(self), microphone=(self), publickey-credentials-get=(), publickey-credentials-create=()',
+}
 const keptPage = async cache => {
   const kept = await cache.match('/')
-  if (!kept) return null
-  const headers = new Headers(kept.headers)
-  headers.set('Permissions-Policy', PERMISSIONS)
-  return new Response(kept.body, {headers})
+  const policy = kept?.headers.get('Content-Security-Policy')
+  return kept ? new Response(kept.body, {headers: {...HEADERS, ...(policy && {'Content-Security-Policy': policy})}}) : null
 }
 
 const page = async request => {
@@ -156,7 +158,9 @@ const handleReminder = async ({id}) => {
 
 const READ_MS = 1000
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
-const openWindows = () => self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => [])
+/** Those that show the app. The page for merging is at the same address, but it shows no messages and opens no conversation. */
+const openWindows = async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => []))
+  .filter(({url}) => !new URL(url).pathname.startsWith('/merge/'))
 
 /** What a message says. Undefined, after a second at most, if that can't be told or must not be shown. */
 const readMessage = async ({roomId, sender, event: {type, content} = {}}, encrypted) => {

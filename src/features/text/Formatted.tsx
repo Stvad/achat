@@ -99,9 +99,12 @@ const misleads = (words: string, {protocol, hostname}: URL) => {
  *  and “back” leads to the conversation again: in the installed app, a new window would be the browser's. */
 const isBeside = ({origin, pathname}: URL) => origin === location.origin && pathname.startsWith('/merge/')
 
+/** For the way back from there (merge/page/page.js). */
+const noteWhere = () => sessionStorage.setItem('merge-from', location.hash)
+
 /** `words` are what the reader takes for its words. If they name another address, it says where it really goes. */
 const Link = ({url, words, isLast = true, children}: {url: URL; words: string; isLast?: boolean; children: ReactNode}) =>
-  <><a href={url.href} title={url.href} {...!isBeside(url) && {target: '_blank'}} rel="noreferrer noopener">{children}</a>{isLast && misleads(words, url) && ` (${url.hostname})`}</>
+  <><a href={url.href} title={url.href} {...(isBeside(url) ? {onClick: noteWhere} : {target: '_blank'})} rel="noreferrer noopener">{children}</a>{isLast && misleads(words, url) && ` (${url.hostname})`}</>
 
 /** No name of a computer is longer. A sender can write a word as long as a message. */
 const FAR = 255

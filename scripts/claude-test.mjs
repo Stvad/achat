@@ -316,12 +316,25 @@ const run = async () => {
   await until('the chat to say so', async () => (await said()).some(({content}) => content.body.includes('#10, which the owner approved with their passkey')))
   // An extension puts a page of its own in the place of achat's, without the header that keeps it from asking.
   await tab.goto(`http://localhost:${port}/`)
-  await tab.evaluate(async () => (await caches.open('achat-shell-v1')).put('/', new Response('<!doctype html><title>false</title>', {headers: {'content-type': 'text/html'}})))
+  await tab.evaluate(async () => (await caches.open('achat-shell-v1')).put('/', new Response('<!doctype html><title>false</title>', {headers: {'content-type': 'text/html', 'cross-origin-opener-policy': 'same-origin'}})))
   await context.setOffline(true)
   await tab.goto(`http://localhost:${port}/`)
   assert.equal(await tab.title(), 'false')
   const refused = await tab.evaluate(() => navigator.credentials.get({publicKey: {challenge: new Uint8Array(32), rpId: 'localhost'}}).then(() => 'signed', error => error.message))
   assert.match(refused, /not enabled in this document/)
+  // Nor may it get hold of the page for merging, by claiming to be as strict about its windows.
+  await context.setOffline(false)
+  const reached = await tab.evaluate(async page => {
+    const opened = open(`${page}10`)
+    for (;;) {
+      // Closed is what a window looks like that's out of reach.
+      if (opened.closed) return 'out of reach'
+      if (opened.document.readyState === 'complete' && opened.location.href !== 'about:blank') return opened.document.title
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+  }, page)
+  assert.equal(reached, 'out of reach')
+  await context.setOffline(true)
   await assert.rejects(tab.goto(`${page}10`), /ERR_INTERNET_DISCONNECTED/) // and not what the app kept
   const [device, ...others] = list(run)
   assert.deepEqual(others, [])
