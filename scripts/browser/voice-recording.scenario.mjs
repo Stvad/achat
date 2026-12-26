@@ -41,10 +41,14 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await page.getByRole('button', {name: 'Send', exact: true}).waitFor()
   await shot('text')
   await page.getByLabel('Message', {exact: true}).fill('an old message')
-  await page.getByRole('button', {name: 'Send', exact: true}).click()
+  await page.getByRole('button', {name: 'Send', exact: true}).dblclick()
   await until('it to be sent', () => page.locator('.message[data-status=sent]', {hasText: 'an old message'}).count())
+  assert.equal(await bar.count(), 0, 'the second tap must not reach the microphone that takes the button’s place')
 
-  await microphone.click()
+  await until('the microphone to take taps again', async () => {
+    await microphone.click()
+    return await bar.count()
+  })
   await recordedFor(2)
   await shot('recording')
   await page.getByRole('button', {name: 'Stop and listen'}).click()
