@@ -1,6 +1,8 @@
 import {configDefaults, defineConfig, mergeConfig} from 'vitest/config'
 import app from './vite.config.ts'
 
+process.env.LC_ALL = 'en_US.UTF-8' // for dates in words, whatever this computer speaks
+
 // Apart from what builds the app, because the owner's ✅ is enough for a change to the tests (docs/decisions/0008-deploying.md).
 export default mergeConfig(app, defineConfig({
   test: {
