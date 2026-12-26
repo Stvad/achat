@@ -227,9 +227,9 @@ describe('a signature', () => {
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       if (url.endsWith('/pulls/12/merge') && isFirst) {
         isFirst = false
-        world.mergeAnswers = [405]
+        world.mergeAnswers = [405, 405]
         await world.react(ADMIN, id)
-        expect(world.last().body).toContain('GitHub refused')
+        expect(world.bodies().join()).toContain('GitHub refused')
       }
       return world.fakeFetch(url, init)
     })

@@ -282,6 +282,8 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
     const verdict = !why && approvals.length && changes ? await judge(desk, run.thread_id, approvals, changes) : null
     if (why || verdict === 'objected') found.proposal = await end(desk, run, proposal, why || 'something was written here since')
     if (verdict === 'approved' && state === 'passed') {
+      // Another look may have ended it while this one read the room.
+      if (!await proposals.moveOffer(proposal, proposal.reported)) throw new Error('Another look was faster')
       if (!await merge(desk, found, pull)) return
       // As in `answer`.
       if (!isLastTry) return lookAt(desk, number, {isLastTry: true})
@@ -379,8 +381,8 @@ export const approve = async (desk: Desk, reaction: MatrixEvent, target: string)
 type Obstacle = 'replaced' | 'over' | 'changed' | 'elsewhere' | 'running' | 'not passed' | 'conflict' | 'different' | 'reworded'
 
 /** Looks up whether merging still does exactly what was approved. Whether that approval is enough for it, the caller has to see.
- *  `mayRun`: the checks may still run, and `isRunning` says whether they do. */
-const seeIfSame = async (desk: Desk, approved: Approved, mayRun = false): Promise<{found: Case | null; obstacle: Obstacle} | {found: Case; obstacle: null; pull: Pull; changes: Changes; isRunning: boolean}> => {
+ *  `mayRun`: the checks may still run. */
+const seeIfSame = async (desk: Desk, approved: Approved, mayRun = false): Promise<{found: Case | null; obstacle: Obstacle} | {found: Case; obstacle: null; pull: Pull; changes: Changes}> => {
   const {github, runs, proposals} = desk
   const known = await proposals.byNumber(approved.pull)
   if (known?.run_id && ((await runs.byId(known.run_id))?.pull_number ?? 0) > approved.pull) return {found: null, obstacle: 'replaced'}
@@ -392,13 +394,13 @@ const seeIfSame = async (desk: Desk, approved: Approved, mayRun = false): Promis
   if (pull.sha !== approved.sha) return {found, obstacle: 'changed'}
   if (!pull.isOurs) return {found, obstacle: 'elsewhere'}
   const checks = await github.checks(pull)
-  const isRunning = mayRun && onlyWaitsForChecks(pull, checks)
-  if (!isRunning && outcomeOf(pull, checks) !== 'passed') return {found, obstacle: onlyWaitsForChecks(pull, checks) ? 'running' : 'not passed'}
+  const isRunning = onlyWaitsForChecks(pull, checks)
+  if (isRunning ? !mayRun : outcomeOf(pull, checks) !== 'passed') return {found, obstacle: isRunning ? 'running' : 'not passed'}
   const changes = await github.changes(pull)
   if (changes === 'conflict') return {found, obstacle: 'conflict'}
   if (changes.fingerprint !== approved.changes) return {found, obstacle: 'different'}
   if (approved.words !== await sha256(wordsOf(pull))) return {found, obstacle: 'reworded'}
-  return {found, obstacle: null, pull, changes, isRunning}
+  return {found, obstacle: null, pull, changes}
 }
 
 const REPLACED = 'I didn’t merge that one, because there’s a newer pull request for this.'
@@ -427,15 +429,15 @@ const mergeIfApproved = async (desk: Desk, {id, sender: who, sentAt: at}: Matrix
     case 'different': return lookAgain('the main branch has changed in a way that makes this change something else than that message says')
     case 'reworded': return lookAgain('its title or description has changed since that message')
   }
-  const {found, pull, changes, isRunning} = seen
+  const {found, pull, changes} = seen
   // The rules for this may be stricter than when the message was written.
   if (!approverOf(changes)) return lookAgain('a ✅ can no longer merge what it changes')
   if (!mayMerge(desk.settings.people.get(who), changes)) return reply('Thanks! Only the owner’s ✅ merges it, though, because it changes the checks themselves.')
   const tick = {id, message_id: message.id, person: who, at}
-  if (isRunning) {
+  if (result.early) {
     if (!await desk.proposals.keepApproval({...tick, pull: pull.number, about: keyOf(result)})) return lookAgain('that message no longer counts')
-    // Says so, or merges it if they have passed by now: whoever noticed that may not have seen this one yet.
-    // It's kept, so a failure here must not have the homeserver push it again.
+    // Says that there's a ✅, or merges it if they have passed by now: whoever noticed that may not have seen
+    // this one yet. It's kept, so a failure here must not have the homeserver push it again.
     return look(desk, pull.number).catch(error => console.error('Couldn’t look right after an early ✅', error))
   }
   if (found.run) {

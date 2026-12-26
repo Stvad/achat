@@ -79,22 +79,27 @@ const targetOf = ({content}: MatrixEvent): string | null => {
   const target = relation === 'm.replace' ? related : fields(answered).event_id
   return typeof target === 'string' ? target : null
 }
-/** Whether something in the room was said in a thread, or changes or answers something there. Also if that's too much to find out. */
+/** Whether something in the room was said in a thread, or changes or answers something there, over however
+ *  many steps. Also if that's too much to find out. */
 const connectThread = ({matrix}: Desk, thread: string) => {
   const known = new Map<string, MatrixEvent | null>()
   let lookUps = 0
   return {
     saw: (events: MatrixEvent[]) => { for (const event of events) known.set(event.id, event) },
     has: async (event: MatrixEvent): Promise<boolean> => {
-      if (threadOf(event) === thread) return true
-      const target = threadOf(event) === event.id ? targetOf(event) : null
-      if (target === null) return false
-      if (!known.has(target)) {
-        if (++lookUps > LOOK_UPS) return true
-        known.set(target, await matrix.event(target))
+      const passed = new Set<string>()
+      for (let current: MatrixEvent | null = event; current && !passed.has(current.id);) {
+        if (threadOf(current) === thread) return true
+        passed.add(current.id)
+        const target: string | null = threadOf(current) === current.id ? targetOf(current) : null
+        if (target === null) return false
+        if (!known.has(target)) {
+          if (++lookUps > LOOK_UPS) return true
+          known.set(target, await matrix.event(target))
+        }
+        current = known.get(target)!
       }
-      const other = known.get(target)
-      return !!other && threadOf(other) === thread
+      return false
     },
   }
 }

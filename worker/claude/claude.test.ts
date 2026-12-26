@@ -620,18 +620,17 @@ describe('approving', () => {
     expect(world.last().body).toContain('Merged.')
   })
 
-  it.each([[409, 'changed since'], [405, 'refused']])('says so when GitHub answers %i', async (status, words) => {
+  it.each([409, 405])('says so when GitHub answers %i, and asks anew', async status => {
     world.mergeStatus = status
     await world.react(OWNER, result)
-    expect(world.last().body).toContain(words)
+    expect(world.bodies().slice(-2)).toEqual([expect.stringContaining('because GitHub refused'), expect.stringContaining('The checks passed')])
   })
 
   it('tries again after an error, and notices when the first try had worked', async () => {
     world.mergeStatus = 502
-    const {id, status} = await world.react(OWNER, result)
-    expect(status).toBe(502)
+    await world.react(OWNER, result)
     Object.assign(world.pull!, MERGED)
-    expect(await world.push(id)).toBe(200)
+    await world.nextMinute()
     expect(world.last().body).toContain('Merged')
   })
 

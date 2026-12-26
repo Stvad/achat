@@ -380,6 +380,25 @@ describe('an early ✅ no longer counts', () => {
     expect(said[0].body).toEqual(over('something was written here since'))
   })
 
+  it('when an answer to it from before is edited into an objection', async () => {
+    const id = await offered()
+    const answer = world.put(ADMIN, {msgtype: 'm.text', body: 'nice', 'm.relates_to': {'m.in_reply_to': {event_id: id}}})
+    const next = world.put(FRIEND, {msgtype: 'm.text', body: 'yes', 'm.relates_to': {'m.in_reply_to': {event_id: answer}}})
+    await world.react(OWNER, id)
+    world.put(FRIEND, {msgtype: 'm.text', body: '* wait', 'm.new_content': {msgtype: 'm.text', body: 'wait'}, 'm.relates_to': {rel_type: 'm.replace', event_id: next}})
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+  })
+
+  it('not for answers that lead in a circle', async () => {
+    await approved()
+    const one = world.put(FRIEND, {msgtype: 'm.text', body: 'a'})
+    const other = world.put(FRIEND, {msgtype: 'm.text', body: 'b', 'm.relates_to': {'m.in_reply_to': {event_id: one}}})
+    world.events.get(one)!.content = {msgtype: 'm.text', body: 'a', 'm.relates_to': {'m.in_reply_to': {event_id: other}}}
+    await world.finishChecks('success')
+    expect(world.merges).toHaveLength(1)
+  })
+
   it('not for what’s written elsewhere in the room', async () => {
     await approved()
     const elsewhere = world.put(FRIEND, {msgtype: 'm.text', body: 'lunch?'})
@@ -464,7 +483,7 @@ describe('an early ✅ that ended stays ended', () => {
     world.checks = 'success'
     const said = await since(() => world.push(tick))
     expect(world.merges).toEqual([])
-    expect(said[0].body).toMatch(/something was written here after that ✅/)
+    expect(said[0].body).toMatch(/something was written here since/)
   })
 
   it('when it’s pushed again after a newer one was taken back', async () => {
@@ -520,6 +539,22 @@ describe('an early ✅ that ended stays ended', () => {
     expect(world.merges).toEqual([])
     expect(world.rows('SELECT * FROM claude_approvals')).toEqual([])
     expect(said.map(({body}) => body)).toContainEqual(expect.stringContaining('that message no longer counts'))
+  })
+
+  it.each([
+    ['while we ask GitHub', (url: string) => url.includes('check.yml/runs')],
+    ['while we read the room', (url: string) => url.includes('/messages?')],
+  ])('also when the checks have passed, and it ends %s', async (_, when) => {
+    const id = await offered()
+    world.checks = 'success'
+    during(when, async () => {
+      world.pull!.draft = true
+      await look()
+      world.pull!.draft = false
+    })
+    await world.react(OWNER, id)
+    expect(world.merges).toEqual([])
+    expect(world.shown(id)).toContain('no longer counts')
   })
 
   it('without taking the next one along when a look is slow to say so', async () => {
