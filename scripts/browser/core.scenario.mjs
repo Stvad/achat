@@ -203,13 +203,18 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
     // worker/matrixPush.ts reads `endpoint` and `auth`. The engine adds the rest; docs/architecture.md says who learns it.
     const userId = alice.getUserId()
     const expected = [{kind: 'http', app_id: 'dev.achat.web', pushkey: 'key-1',
-      data: {url: `${app.replace('http:', 'https:')}/_matrix/push/v1/notify`, format: 'event_id_only', endpoint: 'https://push.example/device', auth: 'auth-secret',
+      data: {url: `${app.replace('http:', 'https:')}/_matrix/push/v1/notify`, endpoint: 'https://push.example/device', auth: 'auth-secret',
         p256dh: 'key-1', user_id: userId, default_payload: {user_id: userId}}}]
     await page.getByRole('link', {name: 'Back to rooms'}).click()
     await openSettings(page)
     await page.getByRole('button', {name: 'Turn on'}).click()
     await page.getByText('Notifications are on.').waitFor()
     assert.deepEqual(await pushers(), expected)
+    await shot('notifications')
+    await page.getByRole('radio', {name: 'Only that something came'}).check()
+    await until('the server to hear of it', async () => (await pushers())[0]?.data.format === 'event_id_only')
+    await page.getByRole('radio', {name: 'Name and message'}).check()
+    await until('the server to hear of it', async () => !('format' in (await pushers())[0].data))
     await page.goBack()
     gate.pushersSet = 0
     await page.reload()

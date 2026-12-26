@@ -7,7 +7,7 @@ import {readShared} from '../src/features/shareTarget/shared.ts'
 const ping = {pingId: 'p', deviceId: 'd', sentAt: 0}
 
 /** Runs the real file. `fire` resolves when everything passed to waitUntil has settled. */
-const start = ({windows = [], shown = [], names, reminders, status = 204, showNotification = vi.fn(async () => {})} = {}) => {
+const start = ({windows = [], shown = [], rooms, show, reminders, decryptMessage, status = 204, showNotification = vi.fn(async () => {})} = {}) => {
   const [listeners, stored] = [{}, new Map()]
   const cache = {
     keys: async () => [...stored.keys()], match: async key => stored.get(key)?.clone(),
@@ -15,13 +15,17 @@ const start = ({windows = [], shown = [], names, reminders, status = 204, showNo
   }
   const server = {status, fetch: vi.fn(async () => new Response(null, {status: server.status}))}
   const [openWindow, setAppBadge] = [vi.fn(), vi.fn()]
-  if (names) stored.set('/room-names', new Response(JSON.stringify(names)))
+  if (rooms) stored.set('/rooms', new Response(JSON.stringify(rooms)))
+  if (show) stored.set('/show', new Response(JSON.stringify({show})))
   if (reminders) stored.set('/reminders', new Response(JSON.stringify(reminders)))
   const self = {
     addEventListener: (type, listener) => (listeners[type] = listener), location: {origin: 'https://achat.example'},
     registration: {showNotification, getNotifications: async () => shown}, navigator: {setAppBadge}, clients: {matchAll: async () => windows, openWindow},
   }
-  new Function('self', 'caches', 'fetch', readFileSync('public/sw.js', 'utf8'))(self, {open: async () => cache, delete: async () => stored.clear()}, server.fetch)
+  const load = path => new Function('self', 'caches', 'fetch', 'importScripts', readFileSync(`public${path}`, 'utf8'))(
+    self, {open: async () => cache, delete: async () => stored.clear()}, server.fetch, (...paths) => paths.forEach(load))
+  load('/sw.js')
+  if (decryptMessage) self.decryptMessage = decryptMessage
   const fire = async (type, event) => {
     const waits = []
     listeners[type]({...event, waitUntil: promise => waits.push(promise)})
@@ -78,16 +82,6 @@ it('goes to the open app when a notification is tapped, or opens it', async () =
 })
 
 const message = {data: {json: () => ({type: 'message', roomId: '!a:x', unread: 3})}}
-
-it('announces a message under the name the app stored for the room', async () => {
-  const known = start({names: {'!a:x': 'Dinner'}})
-  await known.fire('push', message)
-  expect(known.showNotification).toHaveBeenCalledWith('Dinner', expect.objectContaining({body: 'New message', tag: '!a:x', silent: false}))
-  expect(known.setAppBadge).toHaveBeenCalledWith(3)
-  const unknown = start()
-  await unknown.fire('push', message)
-  expect(unknown.showNotification).toHaveBeenCalledWith('achat', expect.anything())
-})
 
 it('still shows one while the app is on screen, as iPhones require, but takes it down again', async () => {
   const shown = [{close: vi.fn()}]

@@ -26,7 +26,7 @@ export default tseslint.config(
   },
   {files: ['eslint-rules/**'], rules: {'no-irregular-whitespace': ['error', {skipComments: true}]}},
   {files: ['**/*.{js,mjs}'], languageOptions: {globals: {...globals.node, ...globals.browser}}},
-  {files: ['public/sw.js'], languageOptions: {globals: globals.serviceworker}},
+  {files: ['public/sw.js', 'public/sw/*.js'], languageOptions: {globals: globals.serviceworker}},
 
   // The dependency arrow: engine → chat → app → features. See docs/architecture.md.
   {

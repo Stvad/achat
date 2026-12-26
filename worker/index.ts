@@ -14,6 +14,9 @@ interface Context {
 }
 
 const MAX_BODY = 4096
+/** An event has up to 64 KiB, and six times that where JSON escapes it all. A homeserver whose call is
+ *  refused repeats it for a day, and holds back everything that came after it. */
+const MAX_NOTIFICATION = 512 * 1024
 const REMINDERS = '/push/reminders/sync'
 /** Room for a hundred of them. */
 const MAX_REMINDERS = 16_384
@@ -39,7 +42,7 @@ const answer = async (request: Request, env: Env, context: Context, {origin, pat
   if (request.method === 'GET' && pathname === '/claude/room') return roomRead(env, request, searchParams.get('from'))
   if (request.method !== 'POST') return {status: 404}
   if (pathname === '/_matrix/push/v1/notify') {
-    const body = await readBody(request)
+    const body = await readBody(request, MAX_NOTIFICATION)
     if (!body) return {status: 400}
     if (!isForClaude(body)) return notify(body, vapidKey(env), origin)
     const work = pushed(env, body)

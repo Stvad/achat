@@ -12,12 +12,16 @@ let permission: NotificationPermission
 let stored: Map<string, string>
 /** What the homeserver has registered, key to endpoint. */
 let server: Map<string, string>
+let withContents: boolean | undefined
 let messages: typeof MessagePush
 let test: typeof PushTest
 
 const registrar = {
   session: SESSION,
-  register: async ({endpoint, key}: {endpoint: string; key: string}) => void server.set(key, endpoint),
+  register: async ({endpoint, key, contents}: {endpoint: string; key: string; contents: boolean}) => {
+    server.set(key, endpoint)
+    withContents = contents
+  },
   unregister: async (key: string) => void server.delete(key),
   isRegistered: async (key: string) => server.has(key),
 }
@@ -49,6 +53,7 @@ beforeEach(async () => {
   permission = 'default'
   stored = new Map()
   server = new Map()
+  withContents = undefined
   const registration = {pushManager, active: {postMessage: () => {}}}
   vi.stubGlobal('localStorage', {getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)})
   vi.stubGlobal('window', {PushManager: class {}, Notification: class {}})
@@ -88,6 +93,37 @@ describe('message notifications', () => {
     await startAndSettle()
     expect([made, server.size]).toEqual([0, 0])
     expect(messages.messagePushState()).toEqual({kind: 'off', asked: true})
+  })
+
+  it('has the homeserver send who wrote what, unless the person wants none of it', async () => {
+    const kept = new Map<string, unknown>()
+    vi.stubGlobal('caches', {open: async () => ({put: async (path: string, response: Response) => void kept.set(path, await response.json())}), delete: async () => true})
+    await messages.turnOnMessagePush(registrar)
+    expect([messages.shownInNotifications(), withContents]).toEqual(['message', true])
+    await messages.showInNotifications(registrar, 'nothing')
+    expect([withContents, kept.get('/show')]).toEqual([false, {show: 'nothing'}])
+    await openApp()
+    await startAndSettle()
+    expect([messages.shownInNotifications(), withContents], 'after a new start').toEqual(['nothing', false])
+    await messages.showInNotifications(registrar, 'name')
+    expect([withContents, kept.get('/show')]).toEqual([true, {show: 'name'}])
+    await messages.turnOffMessagePush(registrar)
+    await messages.turnOnMessagePush(registrar)
+    expect(messages.shownInNotifications(), 'after turning them off and on').toBe('name')
+    await messages.forgetNotifications()
+    expect(messages.shownInNotifications(), 'for the next person').toBe('message')
+  })
+
+  it('shows less at once, even if the homeserver can’t be told', async () => {
+    const kept = new Map<string, unknown>()
+    vi.stubGlobal('caches', {open: async () => ({put: async (path: string, response: Response) => void kept.set(path, await response.json())})})
+    await messages.turnOnMessagePush(registrar)
+    const offline = {...registrar, register: async () => { throw new Error('offline') }}
+    await expect(messages.showInNotifications(offline, 'nothing')).rejects.toThrow('offline')
+    expect(kept.get('/show')).toEqual({show: 'nothing'})
+    await openApp()
+    await startAndSettle()
+    expect(withContents, 'the next start tells it').toBe(false)
   })
 
   it('ends the subscription at sign-out even if the server never hears of it', async () => {

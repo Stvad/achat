@@ -4,6 +4,8 @@
 // Page loads try the network first, so a deploy shows up at once. /assets/* names contain
 // a content hash, so those are safe to serve from cache forever. Matrix traffic is on other
 // origins and is never touched here.
+importScripts('/sw/decrypt.js', '/sw/words.js')
+
 const CACHE = 'achat-shell-v1'
 const NETWORK_WAIT_MS = 4000
 
@@ -110,7 +112,9 @@ const stored = async (name, path, key) => {
     return undefined
   }
 }
-const roomName = roomId => stored('achat-room-names-v1', '/room-names', roomId)
+// The app writes both (src/features/messagePush.ts), and deletes them at sign-out.
+const KEPT = 'achat-room-names-v1'
+const about = roomId => stored(KEPT, '/rooms', roomId)
 
 // What it's about, only this device knows (src/features/reminderPush.ts).
 const handleReminder = async ({id}) => {
@@ -120,15 +124,55 @@ const handleReminder = async ({id}) => {
   })
 }
 
-const handleMessage = async ({roomId, eventId, unread}) => {
-  const windows = await self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => [])
-  const inUse = windows.some(({visibilityState}) => visibilityState === 'visible')
-  // One notification per room: a newer message replaces the last.
-  await self.registration.showNotification(await roomName(roomId) ?? 'achat', {
-    body: 'New message', icon: '/icon-192.png', tag: roomId, renotify: !inUse, silent: inUse, data: {roomId, arrived: eventId},
+const READ_MS = 1000
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+const openWindows = () => self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => [])
+
+/** What a message says. Undefined, after a second at most, if that can't be told or must not be shown. */
+const readMessage = async ({roomId, sender, event: {type, content} = {}}, encrypted) => {
+  // achat itself warns about a message that should have been encrypted. A notification has no place for it.
+  if (type !== 'm.room.encrypted') return encrypted && type !== 'm.room.member' ? undefined : self.words.describe(type, content)
+  let tooLate = false
+  const read = async () => {
+    const running = (await openWindows()).length > 0
+    for (;;) {
+      const message = await self.decryptMessage({roomId, sender: sender?.id, content})
+      if (message) return self.words.describe(message.type, {...message.content, 'm.relates_to': content['m.relates_to']})
+      if (message === null || !running || tooLate) return undefined
+      await pause(100) // an open achat may be getting the key just now
+    }
+  }
+  const text = await Promise.race([read(), pause(READ_MS)])
+  tooLate = true
+  return text
+}
+
+let turn = Promise.resolve()
+/** One at a time and in the order they came, because each adds to what the last one shows. */
+const inTurn = show => (turn = turn.then(show, show))
+
+const handleMessage = async push => {
+  const {roomId, eventId, unread} = push
+  const {words} = self
+  const [room = {}, show = 'message'] = await Promise.all([about(roomId), stored(KEPT, '/show', 'show')])
+  const who = show === 'nothing' ? '' : words.oneLine(push.sender?.name) || words.oneLine(push.sender?.id)
+  const reading = show === 'message' ? readMessage(push, room.encrypted).catch(error => console.warn('A message couldn’t be read', error)) : undefined
+  await inTurn(async () => {
+    const text = await reading
+    const {arrived, lines: earlier = []} = (await self.registration.getNotifications({tag: roomId}).catch(() => [])).at(-1)?.data ?? {}
+    // The homeserver sends one again if it didn't hear that it arrived.
+    const lines = earlier.length && arrived === eventId ? earlier : words.addLine(earlier, {who, text})
+    const roomName = show === 'nothing' ? '' : room.name ?? words.oneLine(push.room)
+    const others = lines.some(line => line.who !== who)
+    const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
+    // One notification per room: a newer one replaces the last.
+    await self.registration.showNotification(roomName || who || 'achat', {
+      body: words.toBody(lines, others || (!!roomName && !room.direct)),
+      icon: '/icon-192.png', tag: roomId, renotify: !inUse, silent: inUse, data: {roomId, arrived: eventId, lines},
+    })
+    // The app is on screen and shows the message itself.
+    if (inUse) (await self.registration.getNotifications({tag: roomId})).forEach(notification => notification.close())
   })
-  // The app is on screen and shows the message itself.
-  if (inUse) (await self.registration.getNotifications({tag: roomId})).forEach(notification => notification.close())
   if (Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
 }
 

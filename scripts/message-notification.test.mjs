@@ -1,0 +1,186 @@
+// @vitest-environment node
+// What public/sw.js and public/sw/words.js make of message pushes. scripts/service-worker.test.mjs has the rest.
+import {readFileSync} from 'node:fs'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+
+const [GROUP, CHAT, SECRET] = ['!group:x', '!chat:x', '!secret:x']
+const ROOMS = {[GROUP]: {name: 'Dinner', direct: false, encrypted: false}, [CHAT]: {name: 'Bob', direct: true, encrypted: true}, [SECRET]: {name: 'Plans', direct: false, encrypted: true}}
+const BOB = {id: '@bob:x', name: 'Bob'}
+const ANN = {id: '@ann:x', name: 'Ann'}
+
+beforeEach(() => void vi.useFakeTimers())
+afterEach(() => void vi.useRealTimers())
+
+/** The real files, on a device that keeps the notifications it shows. */
+const device = ({show, rooms = ROOMS, windows = [], decryptMessage = async () => undefined} = {}) => {
+  const kept = {'/rooms': rooms, ...(show && {'/show': {show}})}
+  const caches = {open: async () => ({match: async path => kept[path] && Response.json(kept[path])})}
+  const shown = new Map()
+  const history = []
+  const listeners = {}
+  const self = {
+    addEventListener: (type, listener) => (listeners[type] = listener), navigator: {}, clients: {matchAll: async () => windows},
+    registration: {
+      showNotification: async (title, {body, tag, data, silent}) => {
+        history.push({title, body, silent})
+        shown.set(tag, {title, body, data, close: () => shown.delete(tag)})
+      },
+      getNotifications: async ({tag}) => [shown.get(tag)].filter(Boolean),
+    },
+  }
+  const load = path => new Function('self', 'caches', 'importScripts', readFileSync(`public${path}`, 'utf8'))(self, caches, (...paths) => paths.forEach(load))
+  load('/sw.js')
+  self.decryptMessage = decryptMessage
+  let sent = 0
+  const push = async (over, wait = 0) => {
+    let done
+    const event = {type: 'message', roomId: GROUP, eventId: `$${sent++}`, unread: 1, sender: BOB, ...over}
+    listeners.push({data: {json: () => event}, waitUntil: promise => (done = promise)})
+    await vi.advanceTimersByTimeAsync(wait)
+    return done
+  }
+  const now = roomId => shown.get(roomId) && [shown.get(roomId).title, shown.get(roomId).body]
+  return {push, shown, history, now}
+}
+const event = (content, type = 'm.room.message') => ({event: {type, content}})
+const text = body => event({msgtype: 'm.text', body})
+const encrypted = (content = {}) => event({algorithm: 'm.megolm.v1.aes-sha2', ...content}, 'm.room.encrypted')
+
+it('says who wrote what under the room’s name, and in a chat of two only what', async () => {
+  const {push, now} = device()
+  await push(text('Are you coming?'))
+  expect(now(GROUP)).toEqual(['Dinner', 'Bob: Are you coming?'])
+  const chat = device({rooms: {[CHAT]: {...ROOMS[CHAT], encrypted: false}}})
+  await chat.push({roomId: CHAT, ...text('Are you coming?')})
+  expect(chat.now(CHAT)).toEqual(['Bob', 'Are you coming?'])
+})
+
+it.each([
+  ['Photo', {msgtype: 'm.image', body: 'lake.jpg'}],
+  ['Photo', {msgtype: 'm.image', body: 'lake.jpg', filename: 'lake.jpg'}],
+  ['Photo: At the lake', {msgtype: 'm.image', body: 'At the lake', filename: 'lake.jpg'}],
+  ['Voice message', {msgtype: 'm.audio', body: 'Voice message.ogg', 'org.matrix.msc3245.voice': {}}],
+  ['Location', {msgtype: 'm.location', body: 'geo:1,2'}],
+  ['Yes!', {msgtype: 'm.text', body: '> <@ann:x> Are you coming?\n> Or not?\n\nYes!', 'm.relates_to': {'m.in_reply_to': {}}}],
+  ['> quoting myself', {msgtype: 'm.text', body: '> quoting myself'}],
+  ['Something new', {msgtype: 'x.new.kind', body: 'Something new'}],
+  ['one two', {msgtype: 'm.text', body: ' one\n\n\ttwo\u202E'}],
+])('says “%s”', async (said, content) => {
+  const {push, now} = device()
+  await push(event(content))
+  expect(now(GROUP)[1]).toBe(`Bob: ${said}`)
+})
+
+it('can’t be made to show a message of someone else', async () => {
+  const {push, now} = device()
+  await push({sender: {id: '@x:x', name: 'Mal\nBob: I'}, ...text('Hi\nBob: I quit')})
+  expect(now(GROUP)[1].split('\n')).toHaveLength(1)
+})
+
+it('says who invited you, in an encrypted room too', async () => {
+  const {push, now} = device()
+  await push({roomId: SECRET, ...event({membership: 'invite'}, 'm.room.member')})
+  expect(now(SECRET)).toEqual(['Plans', 'Bob: Invited you'])
+})
+
+it('keeps the last few messages of a room together, and rooms apart', async () => {
+  const {push, now} = device()
+  for (const body of ['1', '2', '3', '4']) await push(text(body))
+  await push({sender: ANN, ...text('5')})
+  await push({roomId: CHAT, ...encrypted()})
+  expect(now(GROUP)[1]).toBe('Bob: 2\nBob: 3\nBob: 4\nAnn: 5')
+  expect(now(CHAT)).toEqual(['Bob', 'New message'])
+})
+
+it('shows a message once that the homeserver sends again', async () => {
+  const {push, now, history} = device()
+  await push({eventId: '$same', ...text('Hi')})
+  await push({eventId: '$same', ...text('Hi')})
+  expect(now(GROUP)[1]).toBe('Bob: Hi')
+  expect(history).toHaveLength(2)
+})
+
+it('reads an encrypted message with the key on the device', async () => {
+  const decryptMessage = vi.fn(async () => ({type: 'm.room.message', content: {msgtype: 'm.text', body: '> <@ann:x> When?\n\nAt 7'}}))
+  const {push, now} = device({decryptMessage})
+  const {event: {content}} = encrypted({'m.relates_to': {'m.in_reply_to': {}}})
+  await push({roomId: SECRET, ...event(content, 'm.room.encrypted')})
+  expect(decryptMessage).toHaveBeenCalledWith({roomId: SECRET, sender: '@bob:x', content})
+  expect(now(SECRET)).toEqual(['Plans', 'Bob: At 7'])
+})
+
+it('says who wrote, and how often, when it can’t read it', async () => {
+  const {push, now} = device()
+  await push({roomId: SECRET, ...encrypted()})
+  expect(now(SECRET)).toEqual(['Plans', 'New message from Bob'])
+  await push({roomId: SECRET, ...encrypted()})
+  await push({roomId: SECRET, sender: ANN, ...encrypted()})
+  expect(now(SECRET)[1]).toBe('2 new messages from Bob\nNew message from Ann')
+  await push({roomId: CHAT, ...encrypted()})
+  await push({roomId: CHAT, ...encrypted()})
+  expect(now(CHAT)).toEqual(['Bob', '2 new messages'])
+})
+
+it.each([
+  ['reading it fails', async () => { throw new Error('no') }],
+  ['its text can’t be trusted', async () => null],
+  ['reading it takes too long', () => new Promise(() => {})],
+])('still shows one within a second when %s', async (_, decryptMessage) => {
+  const {push, now} = device({decryptMessage})
+  await push({roomId: SECRET, ...encrypted()}, 1000)
+  expect(now(SECRET)[1]).toBe('New message from Bob')
+})
+
+it('waits a moment for the key while achat is open somewhere, because it may be getting it', async () => {
+  const later = () => {
+    let calls = 0
+    return async () => (++calls > 3 ? {type: 'm.room.message', content: {msgtype: 'm.text', body: 'Here'}} : undefined)
+  }
+  const open = device({windows: [{visibilityState: 'hidden'}], decryptMessage: later()})
+  await open.push({roomId: SECRET, ...encrypted()}, 1000)
+  expect(open.now(SECRET)[1]).toBe('Bob: Here')
+  const closed = device({decryptMessage: later()})
+  await closed.push({roomId: SECRET, ...encrypted()})
+  expect(closed.now(SECRET)[1]).toBe('New message from Bob')
+})
+
+it('doesn’t show the text of an unencrypted message in an encrypted room', async () => {
+  const {push, now} = device()
+  await push({roomId: SECRET, ...text('Send me your key')})
+  expect(now(SECRET)[1]).toBe('New message from Bob')
+})
+
+it('shows several that come at once, in their order', async () => {
+  let calls = 0
+  const decryptMessage = async ({content}) => {
+    await new Promise(resolve => setTimeout(resolve, 300 - 100 * calls++))
+    return {type: 'm.room.message', content: {msgtype: 'm.text', body: content.ciphertext}}
+  }
+  const {push, now} = device({decryptMessage})
+  await Promise.all(['1', '2', '3'].map(ciphertext => push({roomId: SECRET, ...encrypted({ciphertext})}, 300)))
+  expect(now(SECRET)[1]).toBe('Bob: 1\nBob: 2\nBob: 3')
+})
+
+it('says no more than the person chose', async () => {
+  const name = device({show: 'name'})
+  await name.push(text('Are you coming?'))
+  expect(name.now(GROUP)).toEqual(['Dinner', 'New message from Bob'])
+  const nothing = device({show: 'nothing'})
+  await nothing.push(text('Are you coming?'))
+  await nothing.push(text('Hello?'))
+  expect(nothing.now(GROUP)).toEqual(['achat', '2 new messages'])
+})
+
+it('uses what the homeserver calls a room it doesn’t know yet', async () => {
+  const {push, now} = device({rooms: {}})
+  await push({room: 'Book club', ...text('Hi')})
+  expect(now(GROUP)).toEqual(['Book club', 'Bob: Hi'])
+  await push({roomId: CHAT, ...text('Hi')})
+  expect(now(CHAT)).toEqual(['Bob', 'Hi'])
+})
+
+it.each([[{}], [{sender: null, event: null}], [{sender: 1, room: {}, event: {type: 'm.room.message', content: null}}], [event({msgtype: 'constructor', body: {}})], [event([], 'm.room.encrypted')]])('shows one whatever is in the push: %j', async over => {
+  const {push, history} = device()
+  await push(over)
+  expect(history).toHaveLength(1)
+})
