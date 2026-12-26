@@ -22,7 +22,7 @@ import {createMarks, isShown, toRoom} from './rooms'
 import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
 import {createSpaces} from './spaces'
-import {createThreads} from './threads'
+import {createThreads, NO_THREAD, type ThreadIn} from './threads'
 import {openTimeline, placeOf, type Timeline} from './timeline'
 
 const NOTIFY_MS = 200
@@ -52,7 +52,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   // One sync brings many events. Collapse them into one render, without delaying a lone one,
   // such as your own message appearing.
   const changed = (messagesIn?: string): Promise<void> => {
-    // What changes in a room can show in its threads, such as whether it's encrypted.
+    // Its threads can quote what changed in a room, or was looked up.
     if (messagesIn) shown.forEach((_, place) => (place === messagesIn || place.startsWith(`${messagesIn} `)) && shown.delete(place))
     if (scheduled === undefined) told = new Promise(resolve => {
       scheduled = setTimeout(() => {
@@ -144,7 +144,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const before = shown.get(place)
     if (before?.encrypted === encrypted) return before.messages
     const {own, assemble} = readerOf(roomId, threadId)
-    const loaded = new Map(items.map(item => [item.event_id, item]))
+    // A thread can quote what only the room has loaded.
+    const loaded = new Map([...(open.get(roomId)?.items ?? []), ...items].map(item => [item.event_id, item]))
     const seen = seenBy(items)
     const messages = assemble(items.flatMap(item => {
       const message = own(item)
@@ -153,7 +154,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     shown.set(place, {encrypted, messages})
     return messages
   }
-
+  const viewOf = (threadIn: ThreadIn) => ({
+    messages: (roomId: string) => messagesIn(roomId, threadIn(roomId)),
+    history: createHistory(roomId => openIn(roomId, threadIn(roomId)), threadIn),
+    reading: reading.inside(threadIn),
+  })
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe: listener => {
       listeners.add(listener)
@@ -166,15 +171,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       const room = rooms.find(({room_id}) => room_id === roomId)
       return room && isShown(room) ? summary(room) : null
     },
-    messages: roomId => messagesIn(roomId, null),
+    ...viewOf(NO_THREAD),
     sendText: async (roomId, text) => {
       const {mentions, ...outgoing} = toOutgoing(text)
       await rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(text, mentions)})
     },
     media: message => fetchFile(engine, message),
     attachments: createAttachments(core),
-    history: createHistory(openRoom),
-    reading: reading.api,
     replies: replies.api,
     outbox: createOutbox(core),
     reactions: createReactions(core),
@@ -190,11 +193,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }
   return {
     ...chat,
-    threads: createThreads(chat, threadId => ({
-      messages: roomId => messagesIn(roomId, threadId),
-      history: createHistory(roomId => openIn(roomId, threadId), threadId),
-      reading: reading.inside(threadId),
-    })),
+    threads: createThreads(chat, viewOf),
     dispose: () => {
       stopListening()
       roomList.stop()

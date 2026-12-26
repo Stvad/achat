@@ -113,12 +113,14 @@ const toFile = (webm: ArrayBuffer, roughlyMs: number): Pick<Recorded, 'file' | '
   }
 }
 
+/** Counts for all recorders, because they share one player. */
+let recordings = 0
+
 /** Keeps recordings outside the page, one for each room, so going elsewhere in the app loses nothing. */
 export const createRecorder = (chat: Pick<ChatApi, 'attachments'>, capture: () => Promise<Capture> = captureMicrophone): Recorder => {
   const listeners = new Set<() => void>()
   const states = new Map<string, Recording>()
   let active: {roomId: string; capture: Capture; levels: number[]; timer: ReturnType<typeof setInterval>} | null = null
-  let count = 0
 
   const of = (roomId: string) => states.get(roomId) ?? NONE
   const set = (roomId: string, state: Recording) => {
@@ -144,7 +146,7 @@ export const createRecorder = (chat: Pick<ChatApi, 'attachments'>, capture: () =
     try {
       const sound = toFile(await (await taken.capture.stop()).arrayBuffer(), taken.levels.length * LEVEL_MS)
       const waveform = toBars(taken.levels, Math.min(MAX_LEVELS, Math.max(1, taken.levels.length)))
-      state = {phase: 'review', recorded: {id: `recording-${++count}`, ...sound, waveform}}
+      state = {phase: 'review', recorded: {id: `recording-${++recordings}`, ...sound, waveform}}
     } catch (error) {
       state = {phase: 'none', error: explain(error)}
     }

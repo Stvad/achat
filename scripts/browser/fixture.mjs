@@ -49,7 +49,7 @@ export const serveApp = async homeserver => {
 // where the test can't reach them.
 export const startGate = async homeserver => {
   const port = await freePort()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, uploadsHeld: null, downloadsHeld: null, stop: () => server.close(),
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, readings: [], sendsToRefuse: 0, sendsToForbid: 0, held: null, uploadsHeld: null, downloadsHeld: null, stop: () => server.close(),
     /** Lets one page of history through, then keeps the next ones until the returned function is called. */
     holdSecondPage: () => {
       gate.pagesAsked = 0
@@ -58,6 +58,7 @@ export const startGate = async homeserver => {
   const server = createServer(async (incoming, response) => {
     gate.token = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1] ?? gate.token
     if (/\/pushers\/set/.test(incoming.url)) gate.pushersSet++
+    if (incoming.method === 'POST' && /\/(receipt|read_markers)/.test(incoming.url)) gate.readings.push(decodeURIComponent(incoming.url.split('/rooms/')[1]))
     if (incoming.method === 'PUT' && /\/room_keys\/keys/.test(incoming.url)) gate.keyUploads++
     if (gate.sendsToRefuse > 0 && incoming.method === 'PUT' && /\/send\//.test(incoming.url)) {
       gate.sendsToRefuse--
@@ -112,6 +113,22 @@ export const device = async (homeserver, user, {register = false} = {}) => {
 export const plainText = (client, roomId, body) => fetch(`${client.baseUrl}/_matrix/client/v3/rooms/${roomId}/send/m.room.message/${crypto.randomUUID()}`, {
   method: 'PUT', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: JSON.stringify({msgtype: 'm.text', body}),
 })
+
+/** `before` is the message before it in the thread, which apps that know no threads show it as an answer to. */
+export const sendInThread = (client, roomId, threadId, body, before = threadId) => client.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body,
+  'm.relates_to': {rel_type: 'm.thread', event_id: threadId, is_falling_back: true, 'm.in_reply_to': {event_id: before}}})
+
+/** What a client has of a room, threads included. */
+export const eventsIn = (client, roomId) => [...client.getRoom(roomId).getLiveTimeline().getEvents(), ...client.getRoom(roomId).getThreads().flatMap(({events}) => events)]
+
+let asked = 0
+/** Straight from the server: by event, then kind, then person. */
+export const receiptsIn = async (client, roomId) => {
+  // Synapse gives the same answer to the same first sync for two minutes, so each one asks for something else.
+  const filter = encodeURIComponent(JSON.stringify({room: {timeline: {limit: ++asked}}}))
+  const sync = await (await fetch(`${client.baseUrl}/_matrix/client/v3/sync?filter=${filter}`, {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})).json()
+  return sync.rooms.join[roomId].ephemeral.events.find(({type}) => type === 'm.receipt')?.content ?? {}
+}
 
 export const setUpRecovery = async (client, user) => {
   const crypto = client.getCrypto()

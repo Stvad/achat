@@ -1,11 +1,12 @@
 import {useEffect, useRef, useState, type ReactNode} from 'react'
 import {useChat} from '@/app/context'
+import {panelHref} from '@/app/route'
 import type {Message} from '@/chat/api'
 import {usePlayer} from '../voice/usePlayer'
 import {formatDuration, formatSize} from '../format'
 import {frameOf} from './frame'
 import {SaveFile} from './SaveFile'
-import {photoHref} from './Viewer'
+import {pictureId} from './Viewer'
 import {useNearView} from '../useNearView'
 import {useBlobUrl} from './useBlobUrl'
 
@@ -51,7 +52,7 @@ const Frame = ({message, preview: {ref, url}, size, children, onError}: {
 )
 
 export const Picture = ({message}: {message: Message}) => {
-  const chat = useChat()
+  const {threads} = useChat()
   const preview = usePreview(message)
   const [broken, setBroken] = useState(false)
   if (broken || preview.failed) return <><p className="quiet">This picture can’t be shown here.</p><SaveFile message={message} /></>
@@ -59,7 +60,7 @@ export const Picture = ({message}: {message: Message}) => {
   const frame = <Frame message={message} preview={preview} size={frameOf(message.attachment!, sticker)} onError={() => setBroken(true)} />
   if (sticker) return frame
   return (
-    <button className="photo" data-hold aria-label={`Open ${message.body}`} onClick={() => { location.hash = photoHref(message, chat.threads.here) }}>{frame}</button>
+    <button className="photo" data-hold aria-label={`Open ${message.body}`} onClick={() => { location.hash = panelHref(message.roomId, 'photo', pictureId(message), threads.here) }}>{frame}</button>
   )
 }
 

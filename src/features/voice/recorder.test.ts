@@ -154,3 +154,12 @@ it('can answer a message, which goes on being answered while the recording canâ€
   expect(sent).toHaveBeenCalledWith('!a', expect.objectContaining({replyTo: question}))
   expect(answered).toHaveBeenCalledTimes(1)
 })
+
+it('tells apart recordings of a room and its thread, which have a recorder each and share the player', async () => {
+  const ids = await Promise.all([setUp(), setUp()].map(async ({recorder}) => {
+    await recorder.start('!a')
+    await recorder.finish('!a')
+    return (recorder.of('!a') as {recorded: {id: string}}).recorded.id
+  }))
+  expect(new Set(ids).size).toBe(2)
+})

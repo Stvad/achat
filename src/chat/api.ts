@@ -86,7 +86,7 @@ export interface OutgoingText {
   mentions?: readonly Mention[]
   /** The message it answers. */
   replyTo?: Message
-  /** The thread it belongs in, by the id of the message that is about. One that `replyTo` is in goes first. */
+  /** The thread it goes into. If `replyTo` is in one, it's that one. */
   threadId?: string | null
 }
 
@@ -111,10 +111,10 @@ export interface Message {
   reactions: readonly Reaction[]
   /** What it answers. For one in a thread, the room shows what the thread is about, unless it answers something in it. */
   replyTo: Quote | null
-  /** The thread it's in: the server's id of the message that is about. Answering it stays there. That
-   *  message itself is in it only where the thread is shown by itself (`threads.in`). */
+  /** The thread it's in, named by the server's id of the thread's first message. Answering it stays there.
+   *  The first message itself is in it only where the thread is shown by itself (`threads.in`). */
   threadId: string | null
-  /** How many messages are in the thread about this one. */
+  /** How many messages follow this one in its thread, if it's the first of one. */
   threadReplies: number
   /** On a message of yours: who has read it but none of your later ones, and hasn't written since. */
   seenBy: readonly string[]
@@ -249,8 +249,7 @@ export interface ChatApi {
     here: string | null
     /** The same chat, where the room is only one of its threads: `messages`, `history` and `reading` are
      *  about that, and what's sent there goes into it. So whatever works for a room works for a thread.
-     *  Always the same object for the same thread. `threadId` is the server's id of the message that the
-     *  thread is about, which needs no answers yet. */
+     *  Always the same object for the same thread. Any message in the room can be the first of one. */
     in(roomId: string, threadId: string): ChatApi
   }
   /** src/chat/replies.ts */

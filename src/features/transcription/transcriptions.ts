@@ -22,6 +22,8 @@ export const createTranscriptions = ({chat, transcriber, transcripts}: {
 }) => {
   const known = new Map<string, Transcription>()
   const listeners = new Set<() => void>()
+  /** A room and its thread can both show a message, and ask for it at once. The text goes on it once. */
+  const keeping = new Map<string, Promise<void>>()
   const of = (eventId: string) => known.get(eventId) ?? UNKNOWN
   const set = (eventId: string, change: Partial<Transcription>) => {
     known.set(eventId, {...of(eventId), ...change})
@@ -56,9 +58,13 @@ export const createTranscriptions = ({chat, transcriber, transcripts}: {
       const {eventId, mine} = message
       const text = await transcriber.run(eventId, () => chat.media(message), options)
       if (text === null) return
-      set(eventId, {text, notAdded: null})
-      await transcripts.save(eventId, text).catch(error => console.warn('A transcript couldn’t be saved', error))
-      if (mine) await add(message)
+      const keep = async () => {
+        set(eventId, {text, notAdded: null})
+        await transcripts.save(eventId, text).catch(error => console.warn('A transcript couldn’t be saved', error))
+        if (mine) await add(message)
+      }
+      if (!keeping.has(eventId)) keeping.set(eventId, keep().finally(() => keeping.delete(eventId)))
+      await keeping.get(eventId)
     },
   }
 }

@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import type {Message} from '@/chat/api'
-import {useChat, useChatData, useJumpTarget} from './context'
+import {useChat, useChatData, useDraft, useJumpTarget} from './context'
 import type {Jump} from './jumps'
 import {MessageList} from './MessageList'
 import {rowsAt, useSteadyScroll, type Place} from './steadyScroll'
@@ -264,13 +264,21 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   }
 
   const last = messages.at(-1)
-  // Answering in a thread, over the room, leaves the place in the room alone.
-  const justSent = !covered && last?.mine && last.status === 'sending' ? last.id : null
+  const justSent = last?.mine && last.status === 'sending' ? last.id : null
+  const sentInto = last?.threadId ?? null
+  const {mode} = useDraft(roomId)
+  /** The thread that something was last answered in from here. */
+  const answeredIn = useRef<string | null>(null)
+  useEffect(() => {
+    if (covered) answeredIn.current = null
+    else if (mode?.replyTo) answeredIn.current = mode.replyTo.threadId
+  }, [covered, mode])
   useLayoutEffect(() => {
-    if (!justSent) return
+    // The room also shows what's written in a thread's own view. That mustn't move the room, or count as reading it.
+    if (!justSent || (sentInto !== chat.threads.here && sentInto !== answeredIn.current)) return
     clearLine()
     goToBottom()
-  }, [justSent, goToBottom, clearLine])
+  }, [chat, justSent, sentInto, goToBottom, clearLine])
 
   return (
     <div className="timeline-frame">

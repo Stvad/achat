@@ -1,35 +1,26 @@
 import type {ChatApi} from './api'
 import {placeOf} from './timeline'
 
-type Whole = Omit<ChatApi, 'threads'>
+/** Which of a room's threads something is about. Null for the room itself. */
+export type ThreadIn = (roomId: string) => string | null
+export const NO_THREAD: ThreadIn = () => null
+
 /** What differs between a room and one of its threads. */
-type View = Pick<ChatApi, 'messages' | 'history'> & {reading: Pick<ChatApi['reading'], 'firstUnread' | 'markRead'>}
+type View = Pick<ChatApi, 'messages' | 'history' | 'reading'>
 
-export const createThreads = (chat: Whole, viewOf: (threadId: string) => View): ChatApi['threads'] => {
+export const createThreads = (chat: Omit<ChatApi, 'threads'>, viewOf: (threadIn: ThreadIn) => View): ChatApi['threads'] => {
   const known = new Map<string, ChatApi>()
-
-  const limitedTo = (roomId: string, threadId: string): ChatApi => {
-    const view = viewOf(threadId)
-    const pick = <Of,>(id: string, inThread: Of, elsewhere: Of): Of => (id === roomId ? inThread : elsewhere)
+  const limitedTo = (only: string, threadId: string): ChatApi => {
+    const threadIn: ThreadIn = roomId => (roomId === only ? threadId : null)
+    const into = <Outgoing extends {threadId?: string | null}>(roomId: string, outgoing: Outgoing): Outgoing => ({...outgoing, threadId: threadIn(roomId) ?? outgoing.threadId})
     return {
       ...chat,
+      ...viewOf(threadIn),
       threads: {...threads, here: threadId},
-      messages: id => pick(id, view, chat).messages(id),
-      history: {
-        hasOlder: id => pick(id, view, chat).history.hasOlder(id),
-        loadOlder: id => pick(id, view, chat).history.loadOlder(id),
-        loadBackTo: (id, eventId) => pick(id, view, chat).history.loadBackTo(id, eventId),
-      },
-      reading: {
-        ...chat.reading,
-        firstUnread: id => pick(id, view, chat).reading.firstUnread(id),
-        markRead: (id, upTo) => pick(id, view, chat).reading.markRead(id, upTo),
-      },
-      sendText: (id, text) => chat.sendText(id, pick(id, {threadId, ...text}, text)),
-      attachments: {...chat.attachments, send: (id, attachment) => chat.attachments.send(id, pick(id, {threadId, ...attachment}, attachment))},
+      sendText: (roomId, text) => chat.sendText(roomId, into(roomId, text)),
+      attachments: {...chat.attachments, send: (roomId, attachment) => chat.attachments.send(roomId, into(roomId, attachment))},
     }
   }
-
   const threads: ChatApi['threads'] = {
     here: null,
     in: (roomId, threadId) => {

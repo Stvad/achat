@@ -94,22 +94,14 @@ const Zoomable = ({url, alt, onSwipe, onClose, onError}: {url: string; alt: stri
 }
 
 /** Lasts longer than `Message.id`, which starts over when the room is opened anew. */
-const pictureId = ({eventId, id}: Message) => eventId ?? id
-/** A picture opened from a thread stays among that thread's. No Matrix id has a space in it. */
-export const photoHref = (message: Message, threadId: string | null) =>
-  panelHref(message.roomId, 'photo', threadId === null ? pictureId(message) : `${threadId} ${pictureId(message)}`)
-export const readPhoto = (argument: string): {threadId: string | null; picture: string} => {
-  const [, threadId = null, picture] = /^(?:(\S+) )?(.*)$/s.exec(argument)!
-  return {threadId, picture}
-}
+export const pictureId = ({eventId, id}: Message) => eventId ?? id
 const isPicture = (message: Message) => message.kind === 'm.image'
 
 /** A panel, so the phone's back button closes it. */
 export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: string | null; onClose: () => void}) => {
   const chat = useChat()
-  const {threadId, picture} = readPhoto(argument ?? '')
-  const pictures = useChatData(c => (threadId === null ? c : c.threads.in(roomId, threadId)).messages(roomId).filter(isPicture), [roomId, threadId])
-  const at = pictures.findIndex(({eventId, id}) => [eventId, id].includes(picture))
+  const pictures = useChatData(c => c.messages(roomId).filter(isPicture), [roomId])
+  const at = pictures.findIndex(({eventId, id}) => argument !== null && [eventId, id].includes(argument))
   const message = pictures[at] as Message | undefined
   const preview = useBlobUrl(message ? message.id : null, () => chat.attachments.preview(message!))
   const full = useBlobUrl(message ? message.id : null, () => chat.media(message!))
@@ -118,7 +110,7 @@ export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: s
   const go = (by: number) => {
     const next = pictures[at + by]
     // In place of this one, so that going back closes the viewer whatever was looked at.
-    if (next) location.replace(photoHref(next, threadId))
+    if (next) location.replace(panelHref(roomId, 'photo', pictureId(next), chat.threads.here))
   }
   useEffect(() => {
     const onKey = ({key}: KeyboardEvent) => {

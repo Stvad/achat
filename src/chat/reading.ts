@@ -3,6 +3,7 @@ import type {ChatApi, Message, Sharing} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import {loadBackTo} from './history'
 import {isMessage} from './message'
+import {NO_THREAD, type ThreadIn} from './threads'
 import {placeOf, type Timeline} from './timeline'
 
 const SHARING_KEY = 'achat.sharing'
@@ -81,45 +82,33 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
     return Number((JSON.parse(source) as {origin_server_ts?: unknown}).origin_server_ts) || 0
   }
 
-  /** The server keeps how far you've read apart for each thread. The room shows those messages too, so reading them there counts here. */
-  const lastRead = async (roomId: string, threadId: string | null): Promise<{receipt: string | null; here?: ReadUpTo}> => {
+  /** How far into a thread someone is who has read the room up to there. Goes by the room's own order,
+   *  because a sender's server can claim any time. */
+  const inThread = (roomId: string, threadId: string, read: ReadUpTo): ReadUpTo => {
+    const items = ifOpen(roomId, null)?.items ?? []
+    const last = items.slice(0, items.findIndex(({event_id}) => event_id === read.eventId) + 1)
+      .findLast(({event_id, thread_root}) => event_id !== null && [event_id, thread_root].includes(threadId))
+    return last ? {eventId: last.event_id!, at: last.timestamp} : read
+  }
+
+  /** The server keeps how far you've read apart for each thread. The room shows those messages too, so
+   *  what was read there counts, unless the server knows better. */
+  const lastRead = async (roomId: string, threadId: string | null): Promise<{receipt?: ReadUpTo; here?: ReadUpTo}> => {
     const {main, threads} = await timeline.unreadDiagnostics({room_id: roomId, thread_roots: threadId === null ? [] : [threadId]})
-    if (threadId === null) return {receipt: main.receipt_event_id, here: readHere.get(roomId)}
-    const here = [readHere.get(roomId), readHere.get(placeOf(roomId, threadId))].filter(read => read !== undefined)
+    const known = ({receipt_event_id: eventId}: {receipt_event_id: string | null} = main): ReadUpTo | undefined =>
+      eventId === null ? undefined : {eventId, at: ifOpen(roomId, null)?.items.find(({event_id}) => event_id === eventId)?.timestamp ?? null}
+    if (threadId === null) return {receipt: known(), here: readHere.get(roomId)}
+    const [inRoom, room, here] = [known(), readHere.get(roomId), readHere.get(placeOf(roomId, threadId))]
+    const own = threads.find(({root_event_id}) => root_event_id === threadId)
+    const readInRoom = room && inThread(roomId, threadId, room)
     return {
-      receipt: threads.find(({root_event_id}) => root_event_id === threadId)?.receipt_event_id ?? null,
-      here: here.sort((a, b) => (a.at ?? 0) - (b.at ?? 0)).at(-1),
+      receipt: (own && known(own)) ?? (inRoom && inThread(roomId, threadId, inRoom)),
+      here: here?.at && readInRoom?.at && readInRoom.at > here.at ? readInRoom : here ?? readInRoom,
     }
   }
 
-  /** `threadId` is null for the room. */
-  const inside = (threadId: string | null): Pick<ChatApi['reading'], 'firstUnread' | 'markRead'> => ({
-    firstUnread: async roomId => {
-      const room = timelineOf(roomId, threadId)
-      await room.opened
-      const {receipt, here} = await lastRead(roomId, threadId)
-      const eventId = receipt ?? here?.eventId
-      if (!eventId) return null
-      const read: ReadUpTo = {eventId, at: room.items.find(item => item.event_id === eventId)?.timestamp ?? null}
-      // Not waited for: the messages may show it sooner.
-      if (read.at === null) timeOf(roomId, eventId).then(at => { read.at = at }, () => {})
-      const latest = () => (here?.at && read.at !== null && here.at > read.at ? here : read)
-      if (await loadBackTo(room, () => firstUnread(room.items, latest()).known)) return firstUnread(room.items, latest()).item?.event_id ?? null
-      // Reading began before anything there is now, so all of it is unread. Without knowing that, guessing would mark it read.
-      if (room.reachedStart && latest().at !== null) return room.items.find(item => !item.is_own && isMessage(item))?.event_id ?? null
-      throw new Error('What was read last is too far back.')
-    },
-    markRead: async (roomId, upTo?: Message) => {
-      const item = upTo ? core.item(upTo) : ifOpen(roomId, threadId)?.items.findLast(({event_id}) => event_id !== null)
-      if (item?.event_id) readHere.set(placeOf(roomId, threadId), {eventId: item.event_id, at: item.timestamp})
-      await told
-      if (threadId === null) await timeline.markRead({room_id: roomId, event_id: upTo && eventIdOf(upTo), fully_read: true})
-      else if (item?.event_id) await timeline.markRead({room_id: roomId, event_id: item.event_id, thread_root: threadId})
-    },
-  })
-
-  const api: ChatApi['reading'] = {
-    ...inside(null),
+  /** The same in a thread as in its room. */
+  const shared = {
     typing: roomId => typing.get(roomId) ?? NOBODY,
     setTyping: async (roomId, on) => {
       if (sharing.typing) await messages.setTyping({room_id: roomId, typing: on})
@@ -132,8 +121,38 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       told = tellEngine()
       await told
     },
-  }
-  return {api, inside, stop: stopListening}
+  } satisfies Partial<ChatApi['reading']>
+
+  const inside = (threadIn: ThreadIn): ChatApi['reading'] => ({
+    ...shared,
+    firstUnread: async roomId => {
+      const room = timelineOf(roomId, threadIn(roomId))
+      await room.opened
+      const {receipt, here} = await lastRead(roomId, threadIn(roomId))
+      const from = receipt ?? here
+      if (!from) return null
+      const read = {...from, at: from.at ?? room.items.find(item => item.event_id === from.eventId)?.timestamp ?? null}
+      // Not waited for at first: the messages may show it sooner.
+      const timed = read.at === null ? timeOf(roomId, read.eventId).then(at => { read.at = at }, () => {}) : null
+      const latest = () => (here?.at && read.at !== null && here.at > read.at ? here : read)
+      if (!await loadBackTo(room, () => firstUnread(room.items, latest()).known)) await timed
+      const {known, item} = firstUnread(room.items, latest())
+      if (known) return item?.event_id ?? null
+      // Reading began before anything there is now, so all of it is unread. Without knowing that, guessing would mark it read.
+      if (room.reachedStart && latest().at !== null) return room.items.find(item => !item.is_own && isMessage(item))?.event_id ?? null
+      throw new Error('What was read last is too far back.')
+    },
+    markRead: async (roomId, upTo?: Message) => {
+      const threadId = threadIn(roomId)
+      const item = upTo ? core.item(upTo) : ifOpen(roomId, threadId)?.items.findLast(({event_id}) => event_id !== null)
+      if (item?.event_id) readHere.set(placeOf(roomId, threadId), {eventId: item.event_id, at: item.timestamp})
+      await told
+      if (threadId === null) await timeline.markRead({room_id: roomId, event_id: upTo && eventIdOf(upTo), fully_read: true})
+      // To the server, what a thread is about isn't in it, and it refuses to hear that it was read there.
+      else if (item?.event_id && item.event_id !== threadId) await timeline.markRead({room_id: roomId, event_id: item.event_id, thread_root: threadId})
+    },
+  })
+  return {inside, api: inside(NO_THREAD), stop: stopListening}
 }
 
 /** The same list each time, so nothing is drawn again for it. */

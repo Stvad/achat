@@ -1,15 +1,14 @@
 // Reading a thread by itself, and answering in it.
 import assert from 'node:assert/strict'
-import {menuOf, onScreen, openRoom, plainText, pressLong, until} from './fixture.mjs'
+import {eventsIn, hold, menuOf, onScreen, openRoom, plainText, pressLong, receiptsIn, sendInThread, until} from './fixture.mjs'
 
 const LONG = 70
 
-export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const {room_id: longRoom} = await alice.createRoom({name: 'Long thread', invite: [bob.getUserId()]})
   await bob.joinRoom(longRoom)
   const {event_id: longRoot} = await (await plainText(bob, longRoom, 'what a thread is about')).json()
-  const inThread = (room, root, body, before = root) => bob.sendEvent(room, 'm.room.message', {msgtype: 'm.text', body,
-    'm.relates_to': {rel_type: 'm.thread', event_id: root, is_falling_back: true, 'm.in_reply_to': {event_id: before}}})
+  const inThread = (...message) => sendInThread(bob, ...message)
   for (let sent = 0; sent < LONG; sent += 10) await Promise.all(Array.from({length: 10}, (_, i) => inThread(longRoom, longRoot, `detail ${sent + i}.`)))
   for (let sent = 0; sent < 30; sent += 10) await Promise.all(Array.from({length: 10}, (_, i) => plainText(bob, longRoom, `meanwhile ${sent + i}.`)))
 
@@ -22,9 +21,10 @@ export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, un
   const send = page.getByRole('button', {name: 'Send', exact: true})
   const rowIn = (where, text) => where.locator('.message', {has: page.locator('.text', {hasText: text})})
   const inRoom = text => rowIn(page.locator('main > .timeline-frame'), text)
-  const said = body => until(`Bob to get “${body}”`, () => [...bob.getRoom(roomId).getLiveTimeline().getEvents(), ...bob.getRoom(roomId).getThreads().flatMap(({events}) => events)].find(event => event.getContent().body === body))
+  const said = body => until(`Bob to get “${body}”`, () => eventsIn(bob, roomId).find(event => event.getContent().body === body))
   const relation = event => event.getWireContent()['m.relates_to'] ?? {}
-  const back = () => page.getByRole('button', {name: 'Back to the conversation'}).click()
+  const back = (from = thread) => from.getByRole('button', {name: 'Back to the conversation'}).click()
+  const openThread = (room, root) => page.evaluate(([...ids]) => { location.hash = `#/room/${ids.map(encodeURIComponent).join('/thread/')}` }, [room, root])
 
   const {event_id: rootId} = await bob.sendTextMessage(roomId, 'where shall we eat?')
   const {event_id: firstId} = await inThread(roomId, rootId, 'somewhere with noodles')
@@ -81,13 +81,23 @@ export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, un
 
   await page.getByLabel('Attach a file').setInputFiles('public/icon-192.png')
   await page.getByRole('dialog', {name: 'Send files'}).getByRole('button', {name: 'Send'}).click()
-  const picture = await until('the picture', () => [...bob.getRoom(roomId).getLiveTimeline().getEvents(), ...bob.getRoom(roomId).getThreads().flatMap(({events}) => events)].find(event => event.getContent().msgtype === 'm.image'))
+  const picture = await until('the picture', () => eventsIn(bob, roomId).find(event => event.getContent().msgtype === 'm.image'))
   assert.deepEqual([relation(picture).rel_type, relation(picture).event_id], ['m.thread', rootId])
+  const photo = page.getByRole('region', {name: 'Photo'})
   await thread.getByRole('button', {name: 'Open icon-192.png'}).click()
-  await page.getByRole('region', {name: 'Photo'}).locator('.stage img').waitFor()
-  await back()
-  await rowIn(thread, 'at seven?').waitFor()
-  step('a picture goes into the thread, and closing it leads back there')
+  await photo.locator('.stage img').waitFor()
+  await page.evaluate(() => {
+    const data = new DataTransfer()
+    data.items.add(new File(['x'], 'pasted.txt', {type: 'text/plain'}))
+    document.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true}))
+  })
+  await page.getByRole('dialog', {name: 'Send files'}).getByRole('button', {name: 'Send'}).click()
+  const pasted = await until('what was pasted', () => eventsIn(bob, roomId).find(event => event.getContent().body === 'pasted.txt'))
+  assert.deepEqual([relation(pasted).rel_type, relation(pasted).event_id], ['m.thread', rootId], 'over a picture from the thread it must not go to the room')
+  await back(photo)
+  await photo.waitFor({state: 'detached'})
+  assert.equal(await thread.count(), 1)
+  step('pictures and files go into the thread, and closing one leads back there')
 
   await box.fill('half a thought')
   await back()
@@ -121,7 +131,7 @@ export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, un
   await inRoom('meanwhile 2.').evaluate(element => element.scrollIntoView({block: 'start'}))
   await page.getByRole('button', {name: 'Go to the newest message'}).waitFor()
   const before = await place()
-  await page.evaluate(([room, root]) => { location.hash = `#/room/${encodeURIComponent(room)}/thread/${encodeURIComponent(root)}` }, [longRoom, longRoot])
+  await openThread(longRoom, longRoot)
   await rowIn(thread, `detail ${LONG - 1}.`).waitFor()
   await until('all of the thread, a page at a time', async () => {
     await thread.locator('.timeline').evaluate(element => { element.scrollTop = 0 })
@@ -133,26 +143,35 @@ export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, un
   await box.fill('the last word')
   await send.click()
   await until('what was sent to be on screen', () => rowIn(thread, 'the last word').isVisible())
-  const lastId = await until('the server to have it', () => rowIn(thread, 'the last word').and(page.locator('[data-status=sent]')).getAttribute('data-event', {timeout: 5000}).catch(() => null))
   const {event_id: newsId} = await inThread(longRoom, longRoot, 'one more detail')
   await rowIn(thread, 'one more detail').waitFor()
+  let receipts
   await until('it to count as read, in the thread', async () => {
-    const filter = encodeURIComponent(JSON.stringify({room: {timeline: {limit: 1 + Math.floor(Math.random() * 1000)}}}))
-    const sync = await (await fetch(`${homeserver}/_matrix/client/v3/sync?filter=${filter}`, {headers: {Authorization: `Bearer ${bob.getAccessToken()}`}})).json()
-    const receipts = sync.rooms.join[longRoom].ephemeral.events.find(({type}) => type === 'm.receipt')?.content ?? {}
+    receipts = await receiptsIn(bob, longRoom)
     return receipts[newsId]?.['m.read']?.[alice.getUserId()]?.thread_id === longRoot
-  })
-  assert.ok(lastId)
+  }).catch(error => { throw new Error(`${error.message}. Asked: ${JSON.stringify(gate.readings)}. The server has: ${JSON.stringify(receipts)}`) })
+  step('what’s read in a thread counts there')
+
+  const letUploads = hold(gate, 'uploadsHeld')
+  await page.getByLabel('Attach a file').setInputFiles('public/icon-192.png')
+  await page.getByRole('dialog', {name: 'Send files'}).getByRole('button', {name: 'Send'}).click()
+  await thread.locator('[data-status=sending]').waitFor()
   await back()
   await thread.waitFor({state: 'detached'})
-  assert.equal(await place(), before, 'the room must be where it was')
+  await page.locator('main > .timeline-frame [data-status=sending]').waitFor({state: 'attached'})
+  assert.equal(await place(), before, 'the room must be where it was, also while something is still on its way')
+  letUploads()
   await shot('long')
   step('a long thread loads as far back as it goes, and the room stays where it was')
 
-  await page.evaluate(([room, root]) => { location.hash = `#/room/${encodeURIComponent(room)}/thread/${encodeURIComponent(root)}` }, [longRoom, longRoot])
+  await openThread(longRoom, longRoot)
   await rowIn(thread, 'one more detail').waitFor()
   await page.reload()
   await rowIn(thread, 'one more detail').waitFor()
+  await thread.getByRole('button', {name: 'Open icon-192.png'}).click()
+  await back(photo)
+  await photo.waitFor({state: 'detached'})
+  assert.equal(await thread.count(), 1)
   await back()
   await inRoom('meanwhile 29.').waitFor()
   step('a thread has an address of its own')

@@ -4,9 +4,13 @@ import {useMemo, useSyncExternalStore} from 'react'
 // room id is ever sent to the host serving the app.
 const PREFIX = '#/room/'
 export const roomHref = (roomId: string) => PREFIX + encodeURIComponent(roomId)
-/** Opens a panel (`panelsFacet`) over a room. `argument` is up to the panel, such as a message's `eventId`. */
-export const panelHref = (roomId: string, panel: string, argument?: string) =>
-  [roomHref(roomId), panel, ...(argument === undefined ? [] : [argument])].map((part, i) => (i ? encodeURIComponent(part) : part)).join('/')
+/** Opens a thread over its room. `threadId` is null for the room itself, as in `Message`. */
+const THREAD = 'thread'
+export const threadHref = (roomId: string, threadId: string | null) =>
+  roomHref(roomId) + (threadId === null ? '' : `/${THREAD}/${encodeURIComponent(threadId)}`)
+/** Opens a panel (`panelsFacet`) over a room, or over a thread in it. `argument` is up to the panel, such as a message's `eventId`. */
+export const panelHref = (roomId: string, panel: string, argument?: string, threadId: string | null = null) =>
+  [threadHref(roomId, threadId), ...[panel, ...(argument === undefined ? [] : [argument])].map(encodeURIComponent)].join('/')
 
 const SCREEN = '#/screen/'
 /** Opens a screen (`screensFacet`) over the room list. */
@@ -22,10 +26,12 @@ export interface Route {
   /** Set only when there's no room. */
   screen: string | null
   roomId: string | null
+  /** Shown over the room, and under the panel. */
+  threadId: string | null
   panel: string | null
   argument: string | null
 }
-const ROOM_LIST: Route = {screen: null, roomId: null, panel: null, argument: null}
+const ROOM_LIST: Route = {screen: null, roomId: null, threadId: null, panel: null, argument: null}
 
 export const readRoute = (hash: string): Route => {
   const prefix = [PREFIX, SCREEN].find(start => hash.startsWith(start))
@@ -34,7 +40,10 @@ export const readRoute = (hash: string): Route => {
     const parts = hash.slice(prefix.length).split('/').map(decodeURIComponent)
     if (!parts[0]) return ROOM_LIST
     if (prefix === SCREEN) return {...ROOM_LIST, screen: parts[0], argument: parts[1] || null}
-    return {...ROOM_LIST, roomId: parts[0], panel: parts[1] || null, argument: parts[2] || null}
+    const [roomId, ...over] = parts
+    const threadId = over[0] === THREAD && over[1] ? over[1] : null
+    const [panel, argument] = threadId === null ? over : over.slice(2)
+    return {...ROOM_LIST, roomId, threadId, panel: panel || null, argument: argument || null}
   } catch {
     return ROOM_LIST
   }

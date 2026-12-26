@@ -69,8 +69,6 @@ export interface Panel {
   aboutRoom?: boolean
   /** The page about the room links to it, by its title. */
   fromAbout?: boolean
-  /** It has a text box, such as in `ThreadConversation`. The room's own is away meanwhile. */
-  hasTextBox?: boolean
   /** `onClose` goes back to the conversation, as the button at the top does. */
   Component: ComponentType<{roomId: string; argument: string | null; onClose: () => void}>
 }
