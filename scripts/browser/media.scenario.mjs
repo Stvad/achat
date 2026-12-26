@@ -1,7 +1,7 @@
 // Pictures and videos: choosing, pasting and dropping them, captions, the space they take, looking at them.
 import assert from 'node:assert/strict'
 import {chooseFiles, hold, openRoom, until} from './fixture.mjs'
-import {jpeg as fromParis} from '../../src/chat/photos.testing.ts'
+import {jpeg as fromParis, png, pngText} from '../../src/chat/photos.testing.ts'
 
 const decrypted = async (client, {url, key, iv}) => {
   const bytes = await (await fetch(client.mxcUrlToHttp(url, undefined, undefined, undefined, false, true, true), {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})).arrayBuffer()
@@ -149,7 +149,34 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await chooseFiles(page, [jpeg('later.jpg', Buffer.from(fromParis))])
   await until('the choice to be remembered', () => place.isChecked())
   await staging.getByRole('button', {name: 'Cancel'}).click()
+  await chooseFiles(page, [jpeg('later.jpg', Buffer.from(fromParis))])
+  await place.click()
+  await until('the place to be left out again', async () => !(await place.isChecked()))
+  await staging.getByRole('button', {name: 'Cancel'}).click()
   step('a photo goes without the place it was taken, unless this chat keeps it')
+
+  const converted = png(await pngText('compressed', 'XML:com.adobe.xmp', '<x exif:GPSLatitude="48,51.5N" tiff:Make="A"/>'))
+  await chooseFiles(page, [{name: 'converted.png', mimeType: 'image/png', buffer: Buffer.from(await converted.arrayBuffer())}])
+  await place.waitFor()
+  await staging.getByRole('button', {name: 'Send', exact: true}).click()
+  const {file: sentPng} = await until('Bob to get the PNG', () => received('m.image').find(({body}) => body === 'converted.png'))
+  const [{content}] = await png.texts(new Blob([await decrypted(bob, sentPng)]))
+  assert.equal(content.replace(/ +/g, ' '), '<x tiff:Make="A"/>')
+  step('a PNG goes without a place that is compressed')
+
+  const poster = Buffer.from('8BPS and more')
+  await chooseFiles(page, [{name: 'poster.psd', mimeType: '', buffer: poster}])
+  const anyway = staging.getByRole('checkbox', {name: /Send anyway/})
+  await anyway.waitFor()
+  assert.equal(await place.count(), 0, 'one question is enough')
+  await staging.getByRole('button', {name: 'Send', exact: true}).click()
+  await staging.getByRole('alert').getByText('First decide about poster.psd').waitFor()
+  await shot('may-tell-place')
+  await anyway.click()
+  await staging.getByRole('button', {name: 'Send', exact: true}).click()
+  const {file: sentPoster} = await until('Bob to get the poster', () => [...received('m.image'), ...received('m.file')].find(({body}) => body === 'poster.psd'))
+  assert.ok((await decrypted(bob, sentPoster)).equals(poster))
+  step('a picture that may tell where it was taken, in a way that can’t be taken out, goes only after a yes')
 
   const letUpload = hold(gate, 'uploadsHeld')
   await chooseFiles(page, [jpeg('regret.jpg', wide)])

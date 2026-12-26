@@ -42,9 +42,12 @@ Not chosen: MP4, which both can record but Element X wouldn't play, and shipping
 Phones write the place into photos and videos. achat takes it out before sending, and each chat can be set to keep it (decided by the owner). The choice shows when sending something that has a place, not in a settings screen, because that's when it matters.
 
 - The place is overwritten inside the file (`src/chat/location.ts`). Everything else stays: quality, date, orientation. Redrawing the photo would be simpler and lose all of them.
-- Checked by reading the results with macOS and ffprobe, on made-up files. Covered: JPEG, PNG, HEIC, WebP, AVIF, TIFF and the raw photos built on it (DNG, NEF, CR2, ARW), a video inside a photo, and MP4 and MOV. Not covered: what's visible in the picture, names of places that someone added in a photo editor, raw photos in formats of their own (CR3, RAF, ORF, RW2), and PNGs from converters that keep camera data compressed or as hex text.
+- Checked by reading the results with macOS, ffprobe and ExifTool, on made-up files and on the shortened camera files that ExifTool tests with. Covered: JPEG, PNG, HEIC, WebP, AVIF, TIFF, raw photos (DNG, NEF, CR2, ARW, CR3, RAF, ORF, RW2), a video inside a photo, and MP4 and MOV.
+- A PNG is the exception to overwriting: converters compress what the camera said, so that part is written anew (`src/chat/pngText.ts`). ImageMagick also adds a part for each GPS value, in plain words. Those go.
+- **When in doubt, achat asks.** A picture may say where it was taken in a way achat can't read: Photoshop, JPEG XL, JPEG 2000, raw photos from Sigma and Minolta, any kind it doesn't know, or data that makes no sense. The dialog says so, and nothing goes out until someone ticks “Send anyway” for exactly these files. `attachments.send` refuses them too, so no other way of sending can forget it. A chat that keeps places doesn't ask.
+- Not covered, and nobody is asked: what's visible in the picture, names of places, and videos in other formats or with a track of their own for the place, as action cameras write.
 - HEIC photos lose the place even where it's kept, because they become JPEG on the way.
-- If the data in a file makes no sense, achat makes it unreadable instead of guessing. It never writes outside it: a wrong number there must not cost the photo.
+- If the data in a file makes no sense, achat makes it unreadable instead of guessing. It never writes outside it: a wrong number there must not cost the photo. In a raw photo that data is the photo, so there it asks instead.
 - The choice is stored with the room on the homeserver, so it reaches your other devices. The homeserver can see it, but not any place. If it can't be saved, the dialog says so.
 
 ## To check on real phones

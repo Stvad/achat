@@ -3,7 +3,7 @@ import type {Engine} from '@/engine/engine'
 import type {SendStateView, TimelineItemContentView} from '@/engine/generated/protocol'
 import type {Message} from './api'
 import type {ChatCore} from './core'
-import {createLocation, withoutLocation, type Location} from './location'
+import {createLocation, takeOutLocation, type Location} from './location'
 import {toHtml} from '../../shared/markdown'
 import {isHeic, measure, showable, UNMEASURED} from './measure'
 import {safeMimeType} from './mimeType'
@@ -31,6 +31,8 @@ export interface Attachment {
 export interface OutgoingAttachment {
   file: File
   caption?: string
+  /** Sends it although it may say where it was taken in a way that can't be taken out. Only after asking. */
+  evenWithPlace?: boolean
   /** Makes it a voice message. The waveform goes from 0 to 1. */
   voice?: {durationMs: number; waveform: readonly number[]}
   replyTo?: Message
@@ -41,7 +43,8 @@ export interface OutgoingAttachment {
 export interface Attachments {
   /** Where a photo or video was taken, which `send` leaves out unless the room keeps it. */
   location: Location
-  /** Resolves once it's in line to be sent. From then on the message itself says how it's going. */
+  /** Resolves once it's in line to be sent. From then on the message itself says how it's going. Refuses
+   *  a file whose place is `unclear`, unless the room keeps places or `evenWithPlace` is set. */
   send(roomId: string, attachment: OutgoingAttachment): Promise<void>
   /** A picture of a photo or video that's quick to load. Null if a video came without one. */
   preview(message: Message): Promise<Blob | null>
@@ -99,9 +102,11 @@ export const createAttachments = (core: ChatCore): Attachments => {
   const location = createLocation(core)
   return {
     location,
-    send: async (roomId, {file: chosen, caption, voice, replyTo, threadId}) => {
+    send: async (roomId, {file: chosen, caption, evenWithPlace, voice, replyTo, threadId}) => {
       const keepsLocation = !isHeic(chosen) && await location.isKept(roomId)
-      const file = await showable(keepsLocation ? chosen : await withoutLocation(chosen))
+      const {file: cleaned, unclear} = keepsLocation ? {file: chosen, unclear: false} : await takeOutLocation(chosen)
+      if (unclear && !evenWithPlace) throw new Error(`${chosen.name} may say where it was taken, and achat can’t take that out.`)
+      const file = await showable(cleaned)
       const max = await uploadLimit()
       if (max !== null && file.size > max) {
         throw new Error(`${file.name} is too large. This server takes up to ${Math.floor(max / 1_000_000)} MB.`)

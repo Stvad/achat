@@ -62,6 +62,19 @@ it('sends a photo without its place, unless the room keeps places', async () => 
   expect(await sent({keep: true})).toBe(true)
 })
 
+it('never sends a file that may say where it was taken without a word, unless the room keeps places', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const drawing = new File(['8BPS'], 'poster.psd')
+  const {attachments, engine} = setUp()
+  await expect(attachments.send('!r:x', {file: drawing})).rejects.toThrow('poster.psd may say where it was taken')
+  expect(engine.sendAttachment).not.toHaveBeenCalled()
+  await attachments.send('!r:x', {file: drawing, evenWithPlace: true})
+  expect(engine.sendAttachment).toHaveBeenCalledTimes(1)
+  const keeping = setUp({setting: {keep: true}})
+  await keeping.attachments.send('!r:x', {file: drawing})
+  expect(keeping.engine.sendAttachment).toHaveBeenCalledTimes(1)
+})
+
 it('marks a recording as a voice message', async () => {
   const {attachments, engine} = setUp()
   await attachments.send('!r:x', {file: file(10, 'audio/ogg'), voice: {durationMs: 1234.5, waveform: [0, 1]}})
