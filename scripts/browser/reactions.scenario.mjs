@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {menuOf, openRoom, pressLong, until} from './fixture.mjs'
 
-export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, refuseOnce, refusing, alice, bob, roomId, signIn, unlock, step, shot}) => {
   await page.goto(app)
   await signIn()
   await unlock()
@@ -22,13 +22,18 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   assert.equal(await page.getByRole('dialog').count(), 0)
   step('a quick reaction is two touches away')
 
+  await until('the list of all emoji, before anyone asks for it', () => page.evaluate(() =>
+    performance.getEntriesByType('resource').some(({name, responseEnd}) => name.includes('/EmojiPicker-') && responseEnd > 0)))
+  refuseOnce('/EmojiPicker-') // as after a deploy, which takes the file away
   await (await menuOf(page, 'I passed the exam')).getByRole('button', {name: 'More emoji'}).click()
   await page.getByRole('button', {name: 'grinning face', exact: true}).waitFor()
   await shot('picker')
   await page.getByLabel('Search emoji').fill('party')
   await page.getByRole('button', {name: 'party popper'}).click()
   await until('Bob to see the party', () => reactions().includes('alice 🎉'))
-  step('any emoji can be found by searching')
+  assert.ok(refusing(), 'the list must not be asked for again')
+  refuseOnce(null)
+  step('any emoji can be found by searching, also when a deploy took the list off the server')
 
   await bob.sendEvent(roomId, 'm.reaction', {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key: '👏'}})
   await chip('👏').click()
