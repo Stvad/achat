@@ -170,7 +170,8 @@ export const hasLocation = async (file: File): Promise<boolean> => (await cleane
 /** The same file if it says nothing about a place. */
 export const withoutLocation = async (file: File): Promise<File> => {
   const parts = await cleaned(file)
-  return parts ? new File(parts, file.name, {type: file.type, lastModified: file.lastModified}) : file
+  // Again until nothing is found: in a broken file, what was overwritten can bring another one to light.
+  return parts ? withoutLocation(new File(parts, file.name, {type: file.type, lastModified: file.lastModified})) : file
 }
 
 const SETTING = 'dev.achat.photo_location'
