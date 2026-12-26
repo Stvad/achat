@@ -71,7 +71,7 @@ it('sends once, however often it’s asked', async () => {
   expect(sent.length).toBe(1)
 })
 
-it('answers a message with the first file only, or with all of them in a thread, and says so once that one is in line', async () => {
+it('answers a message with the first file only, and says so once that one is in line', async () => {
   const answers: unknown[] = []
   const {staging} = setUp(async ({file: {name}, replyTo}) => {
     if (name === 'refused') throw new Error('too large')
@@ -85,10 +85,6 @@ it('answers a message with the first file only, or with all of them in a thread,
   await staging.send('!a', question, answered)
   expect(answers).toEqual([question, undefined])
   expect(answered).toHaveBeenCalledTimes(1)
-  const inThread = {id: '2', inThread: true} as never
-  staging.add('!a', [file('one'), file('two')])
-  await staging.send('!a', inThread)
-  expect(answers.slice(2)).toEqual([inThread, inThread])
 })
 
 it('keeps a caption that came with files added while others go out', async () => {

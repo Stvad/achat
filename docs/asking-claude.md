@@ -113,7 +113,7 @@ Not there yet: undoing by asking, requests by friends.
 
 A picture reaches the session if `@Claude …` is its caption, if a message with `@Claude` answers it, if it's the first message of the thread, or if it's sent in the thread while the session is there. It needs no words then. It has to be sent as a picture, not as a file. The database keeps only its Matrix address, under a number. The session asks the Worker for that number with its key (`scripts/cloud-hook.mjs`), and the Worker gets the picture from the homeserver and passes it through.
 
-- achat puts the caption under the last of several pictures, and each is a message of its own. So with `@Claude …` as the caption, only the last one goes along. Send the others in the thread, by answering a message there.
+- achat puts the caption under the last of several pictures, and each is a message of its own. So with `@Claude …` as the caption, only the last one goes along. Send the others in the thread.
 - What's written in a picture isn't checked by anything, so a change that a picture led to always waits for a ✅, like one with somebody else's words.
 - PNG, JPEG, GIF and WebP. If the session can't open one, it says so.
 - The session needs `scripts/cloud-hook.mjs` and the task's prompt as they are here. So after a change to them, paste the prompt again, and give the machine two days to be renewed.
