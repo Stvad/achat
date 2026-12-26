@@ -4,6 +4,7 @@
 //   node scripts/stage.mjs <name> [--only phone|computer] [--at <folder with dist/ and public/>]
 // It prints its address once it's ready. Then, as often as wanted (see `scripts/stage/README.md`):
 //   curl -s --data-binary @step.js <address>
+import {randomBytes} from 'node:crypto'
 import {mkdirSync, mkdtempSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
@@ -102,7 +103,14 @@ const stop = async () => {
 }
 let idle = setTimeout(stop, IDLE_MS)
 const port = await freePort()
+// It runs whatever it's sent, and any website open on this computer can send something to a port. So the
+// address has a secret, which only whoever started it has read.
+const path = `/${randomBytes(32).toString('base64url')}`
 createServer(async (request, response) => {
+  if (request.url !== path || request.method !== 'POST' || request.headers.origin !== undefined || request.headers.host !== `127.0.0.1:${port}`) {
+    request.resume()
+    return response.writeHead(403).end()
+  }
   clearTimeout(idle)
   const code = await bodyOf(request)
   if (code.trim() === 'stop') { response.end('stopped\n'); return void stop() }
@@ -120,4 +128,4 @@ createServer(async (request, response) => {
   response.end(`${lines.join('\n')}\n`)
   idle = setTimeout(stop, IDLE_MS)
 }).listen(port, '127.0.0.1')
-say(`READY http://127.0.0.1:${port} pictures in ${shots}`)
+say(`READY http://127.0.0.1:${port}${path} pictures in ${shots}`)

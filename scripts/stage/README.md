@@ -7,10 +7,10 @@ pnpm build
 node scripts/stage.mjs my-look          # both sizes; --only phone starts sooner
 ```
 
-After about 25 seconds it prints an address and the folder for pictures (`STAGE_SHOTS` sets where that is). Send it JavaScript as often as you like. The app stays as you left it:
+After about 25 seconds it prints an address and the folder for pictures (`STAGE_SHOTS` sets where that is). The address has a secret in it, because the stage runs whatever it's sent: use it as printed, and don't write it down anywhere public. Send it JavaScript as often as you like. The app stays as you left it:
 
 ```sh
-curl -s http://127.0.0.1:20205 --data-binary @- <<'JS'
+curl -s "$ADDRESS" --data-binary @- <<'JS'
 await go(phone, /Lake weekend/)
 log(await shot(phone, 'lake'), await shot(phone, 'lake', 'dark'))
 const dialog = await menu(phone, 'Is there a lock')
