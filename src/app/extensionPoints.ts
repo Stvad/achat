@@ -152,7 +152,8 @@ export interface RoomFilter {
 }
 export const roomFiltersFacet = listFacet<RoomFilters>('room-filters')
 
-/** More results under the rooms that match, while someone types in the search box above the list. */
+/** More results under the rooms that match, while someone types in the search box above the list, or in ⌘K. While they're
+ *  still those for other words, they have to be in something with `aria-busy`, so that Enter doesn't take one of them. */
 export interface SearchSection {
   id: string
   Component: ComponentType<{query: string}>

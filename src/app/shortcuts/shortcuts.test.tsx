@@ -37,7 +37,7 @@ const Page = ({sheet}: {sheet: boolean}) => {
     <>
       <nav><ul className="rooms"><li><a href={roomHref(ROOM)}>A</a></li><li><a href={roomHref(NEXT)}>B</a></li></ul></nav>
       <section className="conversation">
-        <div className="timeline"><ol>{['one', 'two'].map(id => <li key={id} className="message" data-id={id}><div className="bubble">{id}</div></li>)}</ol></div>
+        <div className="timeline"><ol>{['one', 'two'].map(id => <li key={id} className="message" data-id={id} data-sender="Alice"><div className="bubble">{id}</div></li>)}</ol></div>
         <footer className="composer"><textarea /></footer>
       </section>
       {sheet && <Sheet label="Open" onClose={() => {}}>{() => <p>…</p>}</Sheet>}
@@ -84,6 +84,8 @@ it('letters act on a message that keys went to, and are letters anywhere else', 
   expect(done).not.toHaveBeenCalled()
   await press('F6', {shiftKey: true})
   expect(focused()).toBe('two')
+  const row = document.activeElement!
+  expect([row.getAttribute('aria-label'), row.getAttribute('aria-labelledby')]).toEqual(['Alice', `${row.id} ${row.querySelector('.bubble')!.id}`])
   await press('ArrowUp')
   expect(await press('e')).toBe(true)
   expect(done.mock.calls).toEqual([['edit one']])

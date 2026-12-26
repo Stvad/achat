@@ -79,6 +79,8 @@ it('a room can’t take the keys that every page needs, except on a message', ()
   const keys = ['Enter', 'ArrowDown', 'Escape', 'Shift+Enter', 'Alt+ArrowDown', 'F2']
   const {all} = setUp([], {room: [shortcut('greedy', keys), shortcut('polite', keys, {where: 'message'})]})
   expect(all.map(({combinations}) => combinations.length)).toEqual([6, 2])
+  // Nor by giving them to one of achat's.
+  expect(setUp([shortcut('bold', 'Mod+b', {where: 'writing'})], {roomKeys: [{id: 'bold', keys: ['ArrowLeft', 'Mod+m']}]}).all[0].combinations).toHaveLength(1)
   expect(setUp([shortcut('trap', 'Tab', {where: 'message'})]).all[0].combinations).toEqual([])
 })
 

@@ -18,14 +18,14 @@ const nameOf = (combination: Combination) => JSON.stringify(combination)
 
 /** A letter alone may do something only on a message that has the focus. Anywhere else, someone may be writing. And a room
  *  can't take what a page can't be used without, such as Enter and the arrows. */
-const isAllowed = (combination: Combination, {where}: Shortcut, ofRoom: boolean) =>
-  combination.key !== 'Tab' && (where === 'message' || !needsModifier(combination, ofRoom))
+const isAllowed = (combination: Combination, {where}: Shortcut, byRoom: boolean) =>
+  combination.key !== 'Tab' && (where === 'message' || !needsModifier(combination, byRoom))
 
-const combinationsOf = (shortcut: Shortcut, keys: Shortcut['keys'], ofRoom: boolean, mac: boolean) => {
+const combinationsOf = (shortcut: Shortcut, keys: Shortcut['keys'], byRoom: boolean, mac: boolean) => {
   const found = new Map<string, Combination>()
   for (const each of listOf(keys)) {
     const combination = parseKeys(each, mac)
-    if (combination && isAllowed(combination, shortcut, ofRoom)) found.set(nameOf(combination), combination)
+    if (combination && isAllowed(combination, shortcut, byRoom)) found.set(nameOf(combination), combination)
     else console.warn(`“${each}” can’t be the keys of the shortcut “${shortcut.id}”`)
   }
   return [...found.values()]
@@ -37,13 +37,14 @@ const combinationsOf = (shortcut: Shortcut, keys: Shortcut['keys'], ofRoom: bool
  * Keys that someone chose go before those a shortcut came with.
  */
 export const bind = (own: Contributed, room: Contributed, mac = isMac()): readonly Bound[] => {
-  const chosenKeys = ({id, always}: Shortcut) => ((always ? undefined : room.keys.findLast(keys => keys.id === id)) ?? own.keys.findLast(keys => keys.id === id))?.keys
+  const roomsKeys = ({id, always}: Shortcut) => (always ? undefined : room.keys.findLast(keys => keys.id === id))
+  const chosenKeys = (shortcut: Shortcut) => (roomsKeys(shortcut) ?? own.keys.findLast(keys => keys.id === shortcut.id))?.keys
   const isAlways = (id: string) => own.shortcuts.some(shortcut => shortcut.id === id && shortcut.always)
   const ofRoom = room.shortcuts.filter(({id}) => !isAlways(id)).map(shortcut => ({...shortcut, always: false}))
   const others = own.shortcuts.filter(({id}) => !ofRoom.some(shortcut => shortcut.id === id))
   const inOrder = (shortcuts: readonly Shortcut[], isRooms = false): Bound[] => shortcuts.toReversed()
     .sort((a, b) => Number(!!chosenKeys(b)) - Number(!!chosenKeys(a)))
-    .map(shortcut => ({...shortcut, ofRoom: isRooms, combinations: combinationsOf(shortcut, chosenKeys(shortcut) ?? shortcut.keys, isRooms, mac)}))
+    .map(shortcut => ({...shortcut, ofRoom: isRooms, combinations: combinationsOf(shortcut, chosenKeys(shortcut) ?? shortcut.keys, isRooms || !!roomsKeys(shortcut), mac)}))
   const always = inOrder(others.filter(shortcut => shortcut.always))
   // Those can never do anything.
   const taken = new Set(always.flatMap(({where, applies, combinations}) => (where || applies ? [] : combinations.map(nameOf))))

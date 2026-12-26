@@ -47,9 +47,11 @@ let labels = 0
 export const focusRow = (row: HTMLElement) => {
   letGoOfRows()
   const bubble = row.querySelector('.bubble')
-  if (bubble) {
+  if (bubble) { // or a screen reader would only say that it's in a list
     bubble.id ||= `message-${++labels}`
-    row.setAttribute('aria-labelledby', bubble.id) // or a screen reader would only say that it's in a list
+    row.id ||= `${bubble.id}-from`
+    row.setAttribute('aria-label', row.dataset.sender ?? '') // which isn't on the screen for each one
+    row.setAttribute('aria-labelledby', `${row.id} ${bubble.id}`)
   }
   row.tabIndex = -1
   row.focus({preventScroll: true})
@@ -59,6 +61,7 @@ export const letGoOfRows = () => document.querySelectorAll(`${ROW}[tabindex]`).f
   if (row === document.activeElement) (row as HTMLElement).blur()
   row.removeAttribute('tabindex')
   row.removeAttribute('aria-labelledby')
+  row.removeAttribute('aria-label')
 })
 
 /** The one that had the focus last, or the last one in sight. */

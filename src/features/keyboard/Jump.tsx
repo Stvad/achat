@@ -53,7 +53,8 @@ export const Jump = ({close}: {close: () => void}) => {
   const address = chat.joining.addressIn(query)
   const box = useRef<HTMLInputElement>(null)
   const results = useRef<HTMLDivElement>(null)
-  const choices = () => [...results.current!.querySelectorAll<HTMLElement>('a[href], button')]
+  // Not those for what was typed before: a busy section still shows them.
+  const choices = () => [...results.current!.querySelectorAll<HTMLElement>('a[href], button')].filter(choice => !choice.closest('[aria-busy=true]'))
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (isComposing(event.nativeEvent) || event.metaKey || event.ctrlKey || event.altKey) return
