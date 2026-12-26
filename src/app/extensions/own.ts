@@ -75,7 +75,9 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     const list = account()
     return list && list.id !== copy.follows?.id && list.items.some(isThere) ? {...list, items: list.items.filter(isThere)} : null
   }
-  const isAhead = (list: OwnExtensionList | null) => copy.extensions.some(extension => !isSame(extension, list?.items.find(({id}) => id === extension.id)))
+  const inList = (list: OwnExtensionList | null, {id}: OwnExtension) => list?.items.find(each => each.id === id)
+  /** What the person hasn't decided about here isn't told as if they had. */
+  const isAhead = (list: OwnExtensionList | null) => copy.extensions.some(extension => !isSame(extension, inList(list, extension)) && !(extension.unseen && !inList(list, extension)))
 
   /** `seen` are those whose code the person could look at. Null if they agreed to the list before. */
   const takeIn = (list: OwnExtensionList, seen: ReadonlySet<string> | null = null) => {
@@ -133,6 +135,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       told = null
       const isOurs = now?.id === copy.follows?.id
       if (isOver() || (now && !isOurs && now.items.some(isThere))) return null // to be asked about first
+      const isNewest = isOurs && now !== null && now.revision >= copy.follows!.revision
       if (now && isOurs) takeIn(now)
       if (!isAhead(now)) return null
       if (unsaved() !== undefined) { // decided while this waited
@@ -140,7 +143,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         return null
       }
       // Not the id of a list that nobody agreed to here, though it's empty: an older one with that id may have things in it.
-      return told = {id: copy.follows?.id ?? crypto.randomUUID(), revision: Math.max(isOurs && now ? now.revision : 0, copy.follows?.revision ?? 0) + 1, items: copy.extensions.map(plain)}
+      return told = {id: copy.follows?.id ?? crypto.randomUUID(), revision: Math.max(isOurs && now ? now.revision : 0, copy.follows?.revision ?? 0) + 1, items: copy.extensions.filter(extension => !extension.unseen || (isNewest && inList(now, extension))).map(plain)}
     })
     const now = told as OwnExtensionList | null
     if (!now) return

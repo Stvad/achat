@@ -1,6 +1,6 @@
 # Random tests
 
-> **Status:** current, last checked against the code 2026-12-25.
+> **Status:** current, last checked against the code 2026-12-26.
 
 Files named `*.fuzz.test.ts` check rules against made-up cases, with [fast-check](https://fast-check.dev). When a case breaks a rule, fast-check looks for the smallest one that does. They cover what's intricate and what reads other people's data, where nobody thinks of every example.
 

@@ -4,7 +4,6 @@ import {ActionSheet} from './ActionSheet'
 import {arrangeRooms} from './arrangeRooms'
 import {Contributions} from './Boundary'
 import {useChat, useChatData, useDraft, useFacet, useShownRooms, useThreadDrafts} from './context'
-import {formatWhen} from './dates'
 import {pickActions, roomFiltersFacet, roomListButtonsFacet, roomMenuFacet, searchSectionsFacet} from './extensionPoints'
 import {useHoldLink} from './holdLink'
 import {RoomPicture} from './Picture'
@@ -13,6 +12,7 @@ import {roomHref} from './route'
 import {PlaceKeys} from './shortcuts/PlaceKeys'
 import {MOST_PLACES} from './shortcuts/shell'
 import {useStill} from './still'
+import {When} from './When'
 
 const Badge = ({room}: {room: RoomSummary}) => {
   if (room.mentions > 0) return <span className="badge" aria-label={`${room.mentions} mentions`}>@{room.mentions > 1 && ` ${room.mentions}`}</span>
@@ -36,7 +36,7 @@ const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selec
         <span className="room-when">
           {room.favourite && <span role="img" aria-label="Favourite">★</span>}
           {room.notify === 'none' && <span role="img" aria-label="Notifications off"><MutedIcon /></span>}
-          <time>{formatWhen(room.lastActivity)}</time>
+          <When at={room.lastActivity} />
         </span>
         <span className="preview">{room.invited ? 'You’re invited' : draft && !selected ? <><b>Draft:</b> {draft}</> : draftInThread !== undefined && !selected ? <><b>Draft in a thread{draftInThread && ':'}</b> {draftInThread}</> : room.preview}</span>
         {room.invited ? <span className="badge">New</span> : <Badge room={room} />}
