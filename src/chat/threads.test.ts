@@ -16,11 +16,12 @@ const setUp = async ({receipts = {}, room = [], thread = []}: {receipts?: {main?
   const {engine, emit} = fakeEngine({
     account: {setReadReceipts: async () => null},
     messages: {send, edit},
+    members: {list: async () => []},
     timeline: {
       subscribeRoomList: async () => ({subscription: 0, rooms: []}), subscribe, markRead, unsubscribe: async () => null,
       paginate: async () => ({reached_end: true, added: false}),
       unreadDiagnostics: async () => ({main: {receipt_event_id: receipts.main ?? null}, threads: receipts.thread ? [{root_event_id: ROOT, receipt_event_id: receipts.thread}] : []}),
-      eventSource: async () => ({source: '{}'}),
+      eventSource: async () => ({source: JSON.stringify({sender: '@b:x', content: {body: 'long ago'}}), encrypted: true, encryption: null}),
     },
   })
   const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
@@ -113,4 +114,19 @@ it('keeps a thread up to date apart from its room', async () => {
   emit({type: 'timeline_diff', subscription: 2, diffs: [{op: 'push_back', value: item('3', {event_id: '$three', ...inThread})}]})
   await vi.waitFor(() => expect(only.messages(ROOM)).toHaveLength(4))
   expect(chat.messages(ROOM)).toBe(before)
+})
+
+it('goes by the later of what was read here in the thread and in the room', async () => {
+  const {chat, only} = await setUp(both)
+  await only.reading.markRead(ROOM)
+  await chat.reading.markRead(ROOM, chat.messages(ROOM)[0])
+  expect(await only.reading.firstUnread(ROOM)).toBeNull()
+})
+
+it('shows in the thread what was looked up for a quote there', async () => {
+  const {only} = await setUp({thread: [item('1', {event_id: '$one', ...inThread, in_reply_to: {event_id: '$far'}})]})
+  const quote = () => only.messages(ROOM)[0].replyTo
+  expect(quote()).toMatchObject({id: '$far', state: 'unknown'})
+  await only.replies.load(only.messages(ROOM)[0])
+  expect(quote()).toMatchObject({state: 'known', text: 'long ago'})
 })
