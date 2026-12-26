@@ -514,6 +514,18 @@ export interface ChatApi {
     /** Also declines an invitation. */
     leave(roomId: string): Promise<void>
   }
+  /** How everyone on Matrix sees you (src/chat/ownProfile.ts). What it is now: `people.profile`. */
+  ownProfile: {
+    /** As of the last `load`, with what was saved since. */
+    current(): Person | null
+    load(): Promise<void>
+    /** Whether a change is under way, and why the last one failed. */
+    saving(): {now: boolean; error: string}
+    /** This and `setPicture` go one at a time. Most servers also replace what was set for one room only. */
+    rename(name: string): Promise<void>
+    /** Cut to a square. Null takes it away. */
+    setPicture(picture: Blob | null): Promise<void>
+  }
   /** What a room is like for everyone in it (src/chat/roomSettings.ts). */
   roomSettings: {
     /** What this person may do there. */
