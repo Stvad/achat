@@ -76,14 +76,13 @@ export const run = async ({page, app, gate, context, alice, bob, signIn, unlock,
   await readAll()
   step('stays for somebody who is writing, and takes nothing for read until they look')
 
-  const hearAgain = hold(gate, 'syncsHeld') // what's on its way would still get through
-  read = await say('on the train', 40)
   await context.setOffline(true)
+  read = await say('on the train', 40) // the first still gets through, on a request that was already waiting
   await openRoom(page, /Holiday/)
   await until('what’s stored', showsRoom)
-  assert.equal(await text('on the train 0.').count(), 0)
+  assert.equal(await text('on the train 39.').count(), 0)
   await context.setOffline(false)
-  hearAgain()
+  await text('on the train 39.').waitFor()
   await line.waitFor()
   await until('the first of them', async () => await text('on the train 0.').count() && isOnScreen(line))
   assert.ok(!await isRead(read))

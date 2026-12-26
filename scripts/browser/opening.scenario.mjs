@@ -37,6 +37,7 @@ export const run = async ({page, app, gate, browserName, context, homeserver, al
     await frames()
     assert.ok(await below() < 2, `${how}: ${await below()} px of messages are below`)
   }
+  const countsAsRead = id => until('it all to count as read', async () => alice.getUserId() in ((await receiptsIn(alice, roomId))[id]?.['m.read'] ?? {}))
   const slowly = async open => {
     const release = hold(gate, 'downloadsHeld')
     await open()
@@ -71,11 +72,13 @@ export const run = async ({page, app, gate, browserName, context, homeserver, al
   step('from a notification')
 
   await back()
+  let latest
   await slowly(async () => {
     await openRoom(page, /Holiday/)
-    for (let i = 0; i < 5; i++) await plainText(bob, roomId, `meanwhile ${i}.`)
+    for (let i = 0; i < 5; i++) latest = (await (await plainText(bob, roomId, `meanwhile ${i}.`)).json()).event_id
   })
   await isAtTheEnd('with messages arriving', 'meanwhile 4.')
+  await countsAsRead(latest) // or the ones that come next would belong to what was missed before the room opened
   step('while messages arrive')
 
   // More than one sync brings, so the room starts over with its newest messages.
@@ -104,10 +107,7 @@ export const run = async ({page, app, gate, browserName, context, homeserver, al
   assert.ok(await below() < 2)
   step('it’s back at the end when the keyboard closes')
 
-  await until('it all to count as read', async () => {
-    const {'m.read': byPerson = {}} = (await receiptsIn(alice, roomId))[newest] ?? {}
-    return alice.getUserId() in byPerson
-  })
+  await countsAsRead(newest)
   const line = page.locator('.unread-line')
   const opensAtTheLine = async count => {
     await slowly(async () => {

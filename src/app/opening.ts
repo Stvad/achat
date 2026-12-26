@@ -51,8 +51,9 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     missed?.catch(() => true).then(arrived => {
       if (stale) return
       setBehind(false)
-      // What they did before says nothing about messages that came only then.
-      change({searching: true, ...(arrived && {sure: false})})
+      // What was seen before says nothing about messages that came only then. Without any, what was found stands:
+      // another search would begin after what has just been read.
+      if (arrived) change({searching: true, sure: false})
     })
     return () => { stale = true }
   }, [missed, change])
@@ -66,7 +67,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       else setOpening(now => ({...now, searching: false, unreadFrom: id, view: now.view === 'theirs' ? 'theirs' : 'ahead'}))
     }, () => !stale && change({showing: true, searching: false}))
     return () => { stale = true }
-  }, [chat, roomId, searching, behind, change])
+  }, [chat, roomId, searching, change])
   useEffect(() => {
     if (showing) return
     const timer = setTimeout(() => change({showing: true}), PATIENCE_MS)

@@ -5,7 +5,8 @@ import {LANDING_MS, PATIENCE_MS, useOpening} from './opening'
 
 let search: PromiseWithResolvers<string | null>
 let missed: PromiseWithResolvers<boolean> | null = null
-const chat = {reading: {firstUnread: () => search.promise, missed: () => missed && missed.promise}}
+const firstUnread = vi.fn(() => search.promise)
+const chat = {reading: {firstUnread: () => firstUnread(), missed: () => missed && missed.promise}}
 vi.mock('./context', () => ({useChat: () => chat}))
 
 const [goTo, atBottom] = [vi.fn(), {current: true}]
@@ -30,6 +31,7 @@ beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.useFakeTimers()
   goTo.mockClear()
+  firstUnread.mockClear()
   atBottom.current = true
   shown = []
   missed = null
@@ -229,9 +231,10 @@ describe('when what was missed hasn’t arrived yet', () => {
     await draw()
     await find('$old')
     await touch()
-    await arrive(false, '$old')
+    await arrive(false, '$later')
     isOpen(true, '$old')
     expect(goTo).toHaveBeenCalledOnce()
+    expect(firstUnread, 'by now some of it counts as read').toHaveBeenCalledOnce()
   })
 
   it.each(['going to a message', 'sending one', 'losing their place'])('only draws the line after %s', async what => {

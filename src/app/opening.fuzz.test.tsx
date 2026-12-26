@@ -64,13 +64,17 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
       else if (now.act === 'arrive' || now.act === 'arriveNothing') {
         if (!behind) continue
         behind = false
-        if (now.act === 'arrive') reason = false
-        else reason ||= storedIsRead && !ended
-        ended = false
-        // The search for it starts over.
-        search = Promise.withResolvers()
-        search.promise.catch(() => {})
-        answered = false
+        if (now.act === 'arriveNothing') reason ||= storedIsRead && !ended
+        else {
+          reason = false
+          if (answered || ended) {
+            // It searches again.
+            search = Promise.withResolvers()
+            search.promise.catch(() => {})
+            answered = false
+          }
+          ended = false
+        }
         await act(async () => missed!.resolve(now.act === 'arrive'))
       } else if (now.act === 'draw' || now.act === 'startOver') {
         drawn = now.act === 'draw'
