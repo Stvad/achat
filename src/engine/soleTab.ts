@@ -13,6 +13,8 @@ const UNANSWERED = 7
 const ENDS_WITHIN_MS = 30_000
 /** Much less than it takes to be thought frozen. */
 const FRESH_MS = 2000
+/** After that long the browser doesn't say. */
+const SILENT_MS = 1000
 
 export interface Claim {
   release(): void
@@ -24,14 +26,16 @@ export interface Claim {
 /** Which page or worker has the lock, by the browser's own id for it. */
 const holder = async (name: string): Promise<string | undefined> => (await navigator.locks.query()).held?.find(lock => lock.name === name)?.clientId
 
-/** For the one that has the lock now: asks the browser whether it still does. */
-const watchLock = (name: string): (() => Promise<boolean>) => {
-  const me = holder(name)
-  const isHeld = async (): Promise<boolean> => {
+/** For the one that has the lock now: asks the browser whether it still does. Null if it doesn't say. */
+const watchLock = (name: string): (() => Promise<boolean | null>) => {
+  const ask = () => holder(name).catch(() => undefined)
+  const me = ask()
+  const isHeld = async (): Promise<boolean | null> => {
     const asked = Date.now()
-    const held = await holder(name) === await me
+    const [now, mine] = await Promise.all([ask(), me])
     // This tab may have been frozen while the answer was on its way.
-    return Date.now() - asked < FRESH_MS ? held : isHeld()
+    if (Date.now() - asked >= FRESH_MS) return isHeld()
+    return now === undefined || mine === undefined ? null : now === mine
   }
   return isHeld
 }
@@ -73,7 +77,11 @@ export const claimTab = (onTakenOver: (tooLate: boolean) => Promise<void>): Prom
           void onTakenOver(false).finally(release)
         }
         const isHeld = watchLock(NAME)
-        claimed({release, isHeld: async () => await isHeld() && !released})
+        claimed({release, isHeld: async () => {
+          const held = await isHeld()
+          if (held === null && !released) throw new Error('The browser doesn’t say which tab has achat.')
+          return held === true && !released
+        }})
       })
     ask()
     navigator.locks
@@ -96,12 +104,21 @@ export const claimTab = (onTakenOver: (tooLate: boolean) => Promise<void>): Prom
  * looks frozen to other tabs, but its worker goes on. So the workers have a lock too, which each
  * new one takes from the one before, and `onReplaced` has to end that at once. A worker that was
  * frozen may go on for a moment before it hears of that, so it can ask with what this resolves to.
+ * That says no only if another surely took its place: who gets a no doesn't save its login.
  */
 export const replaceWorker = (onReplaced: () => void): Promise<() => Promise<boolean>> => new Promise((placed, failed) => {
   let running = false
   navigator.locks.request(ENGINE, {steal: true}, () => {
     running = true
-    placed(watchLock(ENGINE))
+    const isHeld = watchLock(ENGINE)
+    placed(async () => {
+      for (;;) {
+        const asked = Date.now()
+        const held = await Promise.race([isHeld(), new Promise<null>(resolve => setTimeout(resolve, SILENT_MS, null))])
+        if (held !== null) return held
+        if (Date.now() - asked < FRESH_MS) return true // or it was frozen meanwhile, and has to ask again
+      }
+    })
     return new Promise<never>(() => {})
   }).catch(error => (running ? onReplaced() : failed(error)))
 })

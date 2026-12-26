@@ -165,3 +165,47 @@ it('ends the worker before it, even while that one’s page can do nothing', asy
   expect(await isPlaced(), 'also before it hears of it').toBe(false)
   await vi.waitFor(() => expect(replaced).toHaveBeenCalledOnce())
 })
+
+it.each(['fails', 'never answers', 'names nobody', 'answers late, but nobody took its place'])('doesn’t take it for replaced when the browser can’t say: it %s', async how => {
+  vi.useFakeTimers()
+  const browser = setUp()
+  const real = navigator.locks.query
+  let isBroken = how !== 'answers late, but nobody took its place'
+  navigator.locks.query = () => {
+    if (!isBroken) return real()
+    if (how === 'names nobody') return Promise.resolve({held: []})
+    return how === 'fails' ? Promise.reject(new Error('no locks')) : new Promise(() => {})
+  }
+  const isPlaced = await replaceWorker(() => {})
+  const asked = isPlaced()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(await asked).toBe(true)
+  // It can say later, and then that counts.
+  isBroken = false
+  browser.page = 'b'
+  await replaceWorker(() => {})
+  const again = isPlaced()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(await again).toBe(how === 'answers late, but nobody took its place' ? false : true)
+  vi.useRealTimers()
+})
+
+it('asks once more after it was frozen, whatever it had been told before', async () => {
+  vi.useFakeTimers()
+  const browser = setUp()
+  const isPlaced = await replaceWorker(() => {})
+  const real = navigator.locks.query
+  let answer = () => {}
+  navigator.locks.query = () => new Promise(resolve => { answer = () => void real().then(resolve) })
+  const asked = isPlaced()
+  await vi.advanceTimersByTimeAsync(0)
+  // It freezes with the question open. Another takes its place, and then its time limit is over too.
+  vi.setSystemTime(Date.now() + 60_000)
+  browser.page = 'b'
+  await replaceWorker(() => {})
+  navigator.locks.query = real
+  answer()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(await asked).toBe(false)
+  vi.useRealTimers()
+})
