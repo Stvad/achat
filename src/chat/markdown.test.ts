@@ -42,6 +42,7 @@ describe('what someone typed, as HTML', () => {
     expect(toHtml('**<img src=x onerror=alert(1)>**')).toBe('<strong>&#60;img src=x onerror=alert(1)&#62;</strong>')
     expect(toHtml('[a](javascript:alert)')).toBeNull()
     expect(toHtml('[a"b](https://x.org/"onclick="x) *y*')).toBe('<a href="https://x.org/&#34;onclick=&#34;x">a&#34;b</a> <em>y</em>')
+    for (const typed of ['[a](https://x.org/`b`)', 'https://x.org/`b`', 'https://x.org/[b](https://y.org)']) expect(toHtml(typed), typed).not.toMatch(/"[^">]*</)
     expect(toHtml('\uE000\uE100 *x*')).toBe('<em>x</em>')
   })
 })

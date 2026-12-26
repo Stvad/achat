@@ -30,16 +30,17 @@ type Shelf = ReturnType<typeof createShelf>
 
 const pattern = (text: string) => new RegExp(`${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'gu')
 
-/** What must stay as it is: code, and addresses, which a mark or a name inside would break. */
+/** What must stay as it is: code, and addresses, which a mark or a name inside would break. Nothing that was
+ *  shelved before may be in an address: put back, it would be HTML inside an attribute. */
 const shelveWhole = (text: string, shelf: Shelf): string => text
   .replace(/^([ \t]*)(`{3,})([\w+#-]*)[ \t]*\n([\s\S]*?)\n?^[ \t]*\2[ \t]*$/gm, (_, indent: string, _fence, language: string, code: string) => {
     const lines = code.split('\n').map(line => (line.startsWith(indent) ? line.slice(indent.length) : line.trimStart()))
     return indent + shelf.putBlock(`<pre><code${language && ` class="language-${language}"`}>${escape(lines.join('\n'))}\n</code></pre>`)
   })
   .replace(/`([^`\n]+)`/g, (_, code: string) => shelf.put(`<code>${escape(code)}</code>`))
-  .replace(/\[([^\]\n]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g, (_, label: string, href: string) => shelf.put(link(href, marked(label))))
+  .replace(/\[([^\]\n]+)\]\((https?:\/\/(?:[^\s()\uE000-\uF7FF]|\([^\s()\uE000-\uF7FF]*\))+)\)/g, (_, label: string, href: string) => shelf.put(link(href, marked(label))))
   // Not made into links here, because every client does that itself.
-  .replace(/https?:\/\/\S+/g, address => shelf.put(escape(address)))
+  .replace(/https?:\/\/[^\s\uE000-\uF7FF]+/g, address => shelf.put(escape(address)))
 
 const inline = (text: string): string => marked(text).replace(/\n/g, '<br>')
 
