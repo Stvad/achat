@@ -149,10 +149,17 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     // A thread can quote what only the room has loaded.
     const loaded = new Map([...(open.get(roomId)?.items ?? []), ...items].map(item => [item.event_id, item]))
     const seen = seenBy(items)
-    const messages = assemble(items.flatMap(item => {
+    const parts = items.flatMap(item => {
       const message = own(item)
-      return message ? {own: message, others: {replyTo: replies.quoteIn(roomId, item, loaded, threadId), seenBy: seen.get(item.event_id ?? '') ?? []}} : []
-    }))
+      return message ? {item, message} : []
+    })
+    // The engine's own count is missing for threads from further back. This one is right wherever it shows:
+    // what's loaded goes up to the newest message, so with a thread's first one come all the others.
+    const inThreads = new Map<string, number>()
+    if (threadId === null) parts.forEach(({message}) => message.threadId && inThreads.set(message.threadId, (inThreads.get(message.threadId) ?? 0) + 1))
+    const messages = assemble(parts.map(({item, message}) => ({own: message, others: {
+      replyTo: replies.quoteIn(roomId, item, loaded, threadId), threadReplies: inThreads.get(item.event_id ?? '') ?? 0, seenBy: seen.get(item.event_id ?? '') ?? [],
+    }})))
     shown.set(place, {encrypted, messages})
     return messages
   }

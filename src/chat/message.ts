@@ -36,8 +36,8 @@ const threadOf = ({thread_root, event_id}: TimelineItemView) => (thread_root !==
 /** The engine counts items from the start again in every list, and a room and its threads show the same messages. */
 export const messageId = ({id}: TimelineItemView, threadId: string | null) => (threadId === null ? id : `${threadId} ${id}`)
 
-/** What a message has only next to others: what it answers, and who has seen it. */
-export type FromOthers = Pick<Message, 'replyTo' | 'seenBy'>
+/** What a message has only next to others: what it answers, how many are in the thread it began, and who has seen it. */
+export type FromOthers = Pick<Message, 'replyTo' | 'threadReplies' | 'seenBy'>
 export type OwnMessage = Omit<Message, keyof FromOthers>
 
 export const isMessage = (item: TimelineItemView) => item.sender !== null && describe(item) !== null
@@ -56,7 +56,6 @@ export const toMessage = (item: TimelineItemView, roomId: string, me: string, sh
     sentAt: possibleTime(item.timestamp),
     reactions: toReactions(item, me),
     threadId: shownIn ?? threadOf(item),
-    threadReplies: item.thread_summary?.num_replies ?? 0,
     status: statusOf(item),
     notSentBecause: reasonNotSent(item),
     trustIssue: toTrustIssue(item.shield),

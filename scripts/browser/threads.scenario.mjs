@@ -155,6 +155,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await onScreen(rowIn(thread, 'the last word'))
   const {event_id: newsId} = await inThread(longRoom, longRoot, 'one more detail')
   await rowIn(thread, 'one more detail').waitFor()
+  await page.locator('main > .timeline-frame').getByText(`${LONG + 2} replies in a thread`).waitFor({state: 'attached'})
   let receipts
   await until('it to count as read, in the thread', async () => {
     receipts = await receiptsIn(bob, longRoom)

@@ -32,7 +32,7 @@ const setUp = async ({receipts = {}, room = [], thread = [], eventSource = async
   return {chat, only, send, edit, markRead, subscribe, emit}
 }
 
-const root = item('0', {event_id: ROOT, timestamp: 1, thread_root: ROOT, thread_summary: {num_replies: 2}})
+const root = item('0', {event_id: ROOT, timestamp: 1, thread_root: ROOT})
 const [one, two] = [item('1', {event_id: '$one', timestamp: 2, ...inThread}), item('2', {event_id: '$two', timestamp: 4, ...inThread})]
 const aside = item('9', {event_id: '$aside', timestamp: 3})
 const both = {room: [root, one, aside, two], thread: [root, one, two]}
