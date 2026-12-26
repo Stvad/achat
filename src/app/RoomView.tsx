@@ -51,7 +51,7 @@ const Composer = ({roomId}: {roomId: string}) => {
     <footer className="composer">
       {error && <p className="error" role="alert">{error}</p>}
       {suggestions.list}
-      {mode && <p className="mode"><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
+      {mode && <p className="mode" data-replying={mode.replyTo ? true : undefined}><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
       <Contributions items={actions} props={{roomId}} />
       <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown}
         onChange={e => { composers.setText(roomId, e.target.value); setCursor(e.target.selectionStart) }} onSelect={e => setCursor(e.currentTarget.selectionStart)}
