@@ -285,16 +285,18 @@ export const seeIfLive = async (desk: Desk, number: number): Promise<void> => {
 /** For the hourly check, which makes up for webhooks that never came: pull requests that something may
  *  have happened with, those first that we haven't looked at for the longest time. And the requests
  *  that have a pull request, looked at or not. */
-export const worthALook = async ({github, proposals}: Desk): Promise<{numbers: number[]; requests: Set<string>}> => {
+export const worthALook = async ({github, runs, proposals}: Desk): Promise<{numbers: number[]; requests: Set<string>}> => {
   const pulls = (await github.recentPulls()).filter(({isOurs}) => isOurs)
   const known = new Map((await proposals.among(pulls.map(({number}) => number))).map(proposal => [proposal.number, proposal]))
+  const requests = new Map((await runs.among(pulls.flatMap(pull => requestOf(pull) ?? []))).map(run => [run.id, run]))
+  // What `lookAt` would pass over must not be in here. It would be in the way each time.
   const numbers = pulls.filter(pull => {
-    const proposal = known.get(pull.number)
-    if (!proposal) return pull.state === 'open' || requestOf(pull) !== undefined
-    return (proposal.latest ?? 0) <= pull.number && (pull.state === 'open' || pull.state !== proposal.state)
+    const [proposal, run] = [known.get(pull.number), requests.get(requestOf(pull) ?? '')]
+    if (run && (run.pull_number ?? 0) > pull.number) return false // replaced by a newer one
+    return pull.state === 'open' || (proposal ? pull.state !== proposal.state : run !== undefined)
   }).map(({number}) => number)
   const lookedAt = (number: number) => known.get(number)?.looked_at ?? 0
-  return {numbers: numbers.sort((a, b) => lookedAt(a) - lookedAt(b)).slice(0, LOOKS), requests: new Set(pulls.flatMap(pull => requestOf(pull) ?? []))}
+  return {numbers: numbers.sort((a, b) => lookedAt(a) - lookedAt(b)).slice(0, LOOKS), requests: new Set(requests.keys())}
 }
 
 /** Says once when a request came to nothing. `requests`: those that have a pull request. Null if GitHub doesn't answer. */

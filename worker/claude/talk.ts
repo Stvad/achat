@@ -59,8 +59,10 @@ const showSteps = async (desk: Desk, run: Run, ending = ''): Promise<void> => {
   if (!run.answer_id) return
   const steps = JSON.parse(run.steps) as string[]
   const earlier = steps.length - SHOWN_STEPS
-  const lines = steps.map((step, i) => `${ending || i < steps.length - 1 ? '✓' : '▸'} ${step}`).slice(-SHOWN_STEPS)
-  const list = lines.length ? ['The session says:', ...(earlier > 0 ? [`(${earlier} earlier)`] : []), ...lines].join('\n') : ''
+  const all = steps.map((step, i) => `${ending || i < steps.length - 1 ? '✓' : '▸'} ${step}`)
+  // The first says what the session understood, which matters until the end.
+  const lines = earlier > 0 ? [all[0], `(${earlier} more)`, ...all.slice(1 - SHOWN_STEPS)] : all
+  const list = lines.length ? ['The session says:', ...lines].join('\n') : ''
   await showInstead(desk, run.answer_id, `${run.id}-${steps.length}-${desk.now}`, [run.answer, list, ending].filter(Boolean).join('\n\n'))
     .catch(error => console.error('Couldn’t show what a session is doing', error))
 }
@@ -74,9 +76,10 @@ const line = (value: unknown, max: number) => {
 const postWords = async (desk: Desk, run: Run, said: unknown): Promise<void> => {
   const {id, text} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return
-  const words = quote(withoutInvisible(text.slice(0, MAX_SAID)))
-  if (words === quote('')) return
-  await tellAsker(desk, run, `said-${id}`, `The session says:\n${words}`)
+  const words = withoutInvisible(text.slice(0, MAX_SAID)).trim()
+  if (!words) return
+  await tellAsker(desk, run, `said-${id}`, `The session says:\n${quote(words)}`)
+  await desk.runs.keepWords(run, id, words, desk.now)
   await desk.runs.update(run, {said_at: desk.now})
 }
 
@@ -114,7 +117,7 @@ export const hear = async (desk: Desk, {key, seen, doing, said, state}: Record<s
 /** Says so when a session went away without what was written for it. */
 export const reportLost = async (desk: Desk): Promise<void> => {
   for (const {id, thread_id: thread, event_id: event, sender, text} of await desk.runs.lost(desk.now - SILENCE)) {
-    await say(desk, thread, `lost-${event}`, `“${line(text, 60)}” didn’t reach the session, which has gone silent. To have it done, ask again with @Claude, which starts a new one.`, [sender])
+    await say(desk, thread, `lost-${event}`, `“${line(text, 60)}” didn’t reach the session, which has gone silent. To have it done, ask again here with @Claude, which starts a new one.`, [sender])
     await desk.runs.giveUp(id, desk.now)
   }
 }

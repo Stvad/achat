@@ -33,7 +33,8 @@ describe('what a session is doing', () => {
   it('stays short', async () => {
     for (let step = 1; step <= 12; step++) await world.session({doing: `Step ${step} ${'x'.repeat(500)}`})
     const lines = world.shown('$claude-0').split('\n')
-    expect(lines).toContain('(4 earlier)')
+    expect(lines).toContain('(4 more)')
+    expect(lines.find(line => /^[✓▸]/.test(line))).toMatch(/^✓ Step 1 /)
     expect(lines.filter(line => /^[✓▸]/.test(line))).toHaveLength(8)
     expect(Math.max(...lines.map(line => line.length))).toBeLessThan(210)
   })
@@ -152,7 +153,7 @@ describe('a message in the thread', () => {
     await world.session({seen: 1})
     await world.session({seen: 1, state: 'leaving'})
     await add(OWNER, '@Claude and in green')
-    expect(world.briefs[1]).toMatchObject({earlier_requests_in_this_thread: [{written_later: ['in bold']}]})
+    expect(world.briefs[1]).toMatchObject({earlier_requests_in_this_thread: [{said_since: [{who: 'they', text: 'in bold'}]}]})
   })
 
   it('is refused when apps may show it in different ways', async () => {
@@ -176,7 +177,7 @@ describe('the end', () => {
     await add(OWNER, 'nice!')
     expect(world.sent).toHaveLength(1)
     await add(OWNER, '@Claude in bold')
-    expect(world.briefs[1]).toMatchObject({request: '@Claude in bold', earlier_requests_in_this_thread: [{request: '@Claude show the weekday', written_later: []}]})
+    expect(world.briefs[1]).toMatchObject({request: '@Claude in bold', earlier_requests_in_this_thread: [{request: '@Claude show the weekday', said_since: []}]})
   })
 
   it('doesn’t come before the session has everything', async () => {
@@ -315,6 +316,103 @@ describe('the end', () => {
   })
 })
 
+describe('a new session', () => {
+  const answering = (id: string) => ({'m.relates_to': {'m.in_reply_to': {event_id: id}}})
+  const talk = async () => {
+    await world.session({said: {id: 'one', text: 'Short or long names?'}})
+    pass(1)
+    await add(OWNER, 'short')
+    await world.session({seen: 1})
+    pass(1)
+    await world.session({seen: 1, said: {id: 'two', text: 'Done.\u202E'}})
+    expect(await world.session({seen: 1, said: {id: 'two', text: 'Done.\u202E'}})).toEqual(NOTHING) // again, because our answer got lost
+    await world.session({seen: 1, state: 'leaving'})
+    pass(1)
+  }
+
+  it('starts for each @Claude in the room, though another is still there, and says that it’s new', async () => {
+    await world.write(OWNER, '@Claude show the year')
+    expect(world.briefs[1]).toMatchObject({request: '@Claude show the year', earlier_requests_in_this_thread: []})
+    expect(world.last().body).toMatch(/^On it, in a new session\./)
+  })
+
+  it('knows what both sides said before, in order', async () => {
+    await talk()
+    await add(OWNER, '@Claude in green')
+    expect(world.briefs[1].earlier_requests_in_this_thread).toEqual([{
+      request: '@Claude show the weekday', state: 'working', pull_request: null,
+      said_since: [{who: 'session', text: 'Short or long names?'}, {who: 'they', text: 'short'}, {who: 'session', text: 'Done.'}],
+    }])
+    expect(world.last().body).toMatch(/^On it, in a new session that knows what was said here before\./)
+  })
+
+  it('gets the latest of a long talk', async () => {
+    for (let i = 0; i < 9; i++) {
+      pass(1)
+      await world.session({said: {id: `n${i}`, text: `${i}${'x'.repeat(5000)}`}})
+    }
+    await world.session({state: 'leaving'})
+    await add(OWNER, '@Claude in green')
+    const [{said_since: said}] = world.briefs[1].earlier_requests_in_this_thread as {said_since: {text: string}[]}[]
+    expect(said.map(({text}) => text[0])).toEqual(['6', '7', '8'])
+  })
+
+  it.each(['the first message', 'something Claude said', 'something you wrote'])('goes on with an earlier task when you answer %s from the room, in that thread', async what => {
+    await talk()
+    const own = await add(OWNER, 'nice!')
+    const target = {'the first message': thread, 'something Claude said': world.sent[1].id, 'something you wrote': own.id}[what]!
+    await world.write(OWNER, '@Claude in green', answering(target))
+    expect(world.briefs[1]).toMatchObject({request: '@Claude in green', earlier_requests_in_this_thread: [{request: '@Claude show the weekday'}]})
+    expect(world.last().content['m.relates_to']).toMatchObject({rel_type: 'm.thread', event_id: thread})
+  })
+
+  it('isn’t needed when the earlier one is still there', async () => {
+    await world.write(OWNER, '@Claude in green', answering(world.sent[0].id))
+    expect(texts(await world.session())).toEqual(['@Claude in green'])
+    expect(world.briefs).toHaveLength(1)
+  })
+
+  it('has its change wait if what you answer there is somebody else’s', async () => {
+    const {id} = await add(FRIEND, 'in green please')
+    await world.write(OWNER, '@Claude do that', answering(id))
+    expect(await world.session()).toMatchObject({follow_ups: [{refers_to: ['in green please']}]})
+    expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: expect.stringContaining('somebody else')}])
+  })
+
+  it('gets the first message of the thread, and what later ones answered, though it’s asked for from the room', async () => {
+    thread = world.put(FRIEND, {msgtype: 'm.text', body: 'weekdays would be nice'})
+    await add(OWNER, '@Claude do that', {is_falling_back: false, 'm.in_reply_to': {event_id: thread}})
+    const {id} = await add(FRIEND, 'with the year please')
+    await add(OWNER, '@Claude that too', {is_falling_back: false, 'm.in_reply_to': {event_id: id}})
+    await world.session({seen: 9})
+    await world.session({seen: 9, said: {id: 'one', text: 'Done.'}})
+    await world.session({seen: 9, state: 'leaving'})
+    await world.write(OWNER, '@Claude and in green', answering(world.last().id))
+    expect(world.briefs.at(-1)).toMatchObject({
+      refers_to: ['weekdays would be nice', expect.stringContaining('Done.')],
+      earlier_requests_in_this_thread: [{request: '@Claude do that', said_since: [{who: 'they', text: '@Claude that too', refers_to: ['with the year please']}, {who: 'session'}]}],
+    })
+  })
+
+  it('isn’t taken for one that knows something when its first answer comes late', async () => {
+    world.refusesMessages = 1
+    const {id} = await world.write(OWNER, '@Claude show the year')
+    thread = id
+    await world.session({state: 'leaving'})
+    await add(OWNER, '@Claude in green')
+    pass(6)
+    await world.push(id)
+    expect(world.bodies().filter(body => body.includes('knows what was said'))).toHaveLength(1)
+  })
+
+  it('starts when you answer something that was never a task', async () => {
+    const id = world.put(FRIEND, {msgtype: 'm.text', body: 'years!'})
+    const {id: asked} = await world.write(OWNER, '@Claude do that', answering(id))
+    expect(world.briefs[1]).toMatchObject({refers_to: ['years!'], earlier_requests_in_this_thread: []})
+    expect(world.last().content['m.relates_to']).toMatchObject({event_id: asked})
+  })
+})
+
 describe('a change that could merge by itself', () => {
   beforeEach(async () => {
     world = createWorld({ownerSkipsApproval: true})
@@ -335,6 +433,24 @@ describe('a change that could merge by itself', () => {
     expect(world.last().body).toContain(why)
     await world.react(OWNER, world.last().id)
     expect(world.merges).toHaveLength(1)
+  })
+
+  // What went on with a task from the room is a message in the room, and the likeliest to be answered next.
+  it.each([
+    ['“stop” answers what went on with it, while its session is there', true, (id: string) => world.write(OWNER, '@Claude stop', {'m.relates_to': {'m.in_reply_to': {event_id: id}}}), 'told to stop'],
+    ['“stop” is written in a thread under that', true, (id: string) => world.write(OWNER, 'stop', {'m.relates_to': {rel_type: 'm.thread', event_id: id, is_falling_back: true, 'm.in_reply_to': {event_id: id}}}), 'told to stop'],
+    ['an objection answers what started another session for it', false, (id: string) => world.write(OWNER, '@Claude no, not in green', {'m.relates_to': {'m.in_reply_to': {event_id: id}}}), 'was written'],
+  ])('waits when %s', async (_, isThere, act, why) => {
+    if (!isThere) await world.session({state: 'leaving'})
+    const {id} = await world.write(OWNER, '@Claude in green', {'m.relates_to': {'m.in_reply_to': {event_id: thread}}})
+    await world.session({seen: 9})
+    pass(1)
+    await world.openPull()
+    pass(1)
+    await act(id)
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain(why)
   })
 
   it('waits when the session opened it without having got what was written before', async () => {
