@@ -120,6 +120,17 @@ it('still shows one while the app is on screen, as iPhones require, but takes it
   expect(shown[0].close).toHaveBeenCalledOnce()
 })
 
+it('leads to the message that was announced, because it can be in a thread', async () => {
+  const {fire, showNotification, openWindow} = start()
+  await fire('push', {data: {json: () => ({type: 'message', roomId: '!a:x', eventId: '$e/1', unread: 3})}})
+  const [, {data}] = showNotification.mock.calls[0]
+  await fire('notificationclick', {notification: {close: vi.fn(), data}})
+  expect(openWindow).toHaveBeenCalledWith('/#/room/!a%3Ax/arrived/%24e%2F1')
+  const open = {focus: vi.fn(), postMessage: vi.fn()}
+  await start({windows: [open]}).fire('notificationclick', {notification: {close: vi.fn(), data}})
+  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', arrived: '$e/1'})
+})
+
 it('opens the room whose notification was tapped', async () => {
   const notification = {close: vi.fn(), data: {roomId: '!a:x'}}
   const closed = start()

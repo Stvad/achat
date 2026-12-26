@@ -19,7 +19,11 @@ export interface Pull {
   conflicts: boolean
   createdAt: string
 }
-export type Checks = 'passed' | 'failed' | 'running'
+/** `url`: where to read about them. */
+export interface Checks {
+  state: 'passed' | 'failed' | 'running'
+  url: string
+}
 export interface ChangedFile {
   path: string
   added: number
@@ -44,6 +48,8 @@ export interface GitHub {
   /** Those that something happened with lately, open or not, the latest first. Whether they have conflicts isn't in there. */
   recentPulls(): Promise<Pull[]>
   checks(pull: Pull): Promise<Checks>
+  /** The commit that the main branch is at. */
+  mainCommit(): Promise<string>
   /** What merging would change on the main branch as it is now. */
   changes(pull: Pull): Promise<Changes | 'conflict'>
   merge(pull: Pull, words: string): Promise<Merge>
@@ -101,6 +107,7 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
   }
   const read = async (path: string): Promise<unknown> => await find(path) ?? Promise.reject(failure(path, 404))
 
+  const mainCommit = async () => text(fields(await read(`commits/${BASE_BRANCH}`)).sha)
   const contains = async (sha: string, earlier: string) => ['ahead', 'identical'].includes(text(fields(await find(`compare/${earlier}...${sha}`)).status))
   const write = async (method: string, path: string, body?: object, also: number[] = []): Promise<Response> => {
     const response = await call(path, {method, body: body && JSON.stringify(body)})
@@ -126,20 +133,21 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
       ])
       const since = events.filter(({event}) => event === 'base_ref_changed').map(event => text(event.created_at)).reduce((a, b) => (a > b ? a : b), createdAt)
       // They come oldest first, so with a full page the latest change of base may be missing.
-      if (events.length >= 100) return 'running'
+      if (events.length >= 100) return {state: 'running', url: ''}
       const latest = list(runs).find(run => {
         const pulls = list(run.pull_requests)
         return text(run.created_at) >= since && fields(run.head_repository).full_name === REPOSITORY && pulls.some(pull => pull.number === number) && pulls.every(pull => fields(pull.base).ref === BASE_BRANCH)
       })
-      if (latest?.status !== 'completed') return 'running'
-      return latest.conclusion === 'success' ? 'passed' : 'failed'
+      const isOver = latest?.status === 'completed'
+      return {state: !isOver ? 'running' : latest.conclusion === 'success' ? 'passed' : 'failed', url: text(latest?.html_url)}
     },
+    mainCommit,
     // From a merge that we make for this, not by comparing branches: branches can have a history that makes
     // such a comparison leave out part of what a merge brings. GitHub prepares one too, but goes on showing
     // an old one after the main branch has moved (measured 2026-12-26), and then there was no result, and
     // no way to approve.
     changes: async ({number, sha}) => {
-      const main = text(fields(await read(`commits/${BASE_BRANCH}`)).sha)
+      const main = await mainCommit()
       // One for each look, because several come at once. When it was made is for `tidy`.
       const branch = `${PREVIEWS}${number}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`
       await write('POST', 'git/refs', {ref: `refs/heads/${branch}`, sha: main})
@@ -209,9 +217,14 @@ export const isSigned = async (body: Uint8Array<ArrayBuffer>, signature: string 
   return crypto.subtle.verify('HMAC', key, Uint8Array.from(hex.match(/../g)!, byte => parseInt(byte, 16)), body)
 }
 
+const isAboutDeploy = (event: string | null, payload: unknown, action: string) =>
+  event === 'workflow_run' && fields(fields(payload).workflow_run).path === `.github/workflows/${DEPLOY}` && fields(payload).action === action
+
 /** Whether a webhook says that a deploy is over. */
-export const isDeploy = (event: string | null, payload: unknown): boolean =>
-  event === 'workflow_run' && fields(fields(payload).workflow_run).path === `.github/workflows/${DEPLOY}` && fields(payload).action === 'completed'
+export const isDeploy = (event: string | null, payload: unknown): boolean => isAboutDeploy(event, payload, 'completed')
+
+/** Whether a webhook says that somebody pushed to the main branch: that starts the deploy, also when it's turned off. */
+export const isPushToMain = (event: string | null, payload: unknown): boolean => isAboutDeploy(event, payload, 'requested')
 
 /** The pull requests a webhook is about. It's only a hint to look: what's true is asked from GitHub. */
 export const pullsIn = (event: string | null, payload: unknown): number[] => {

@@ -13,15 +13,19 @@ export interface MatrixEvent {
 }
 
 export interface Matrix {
+  invitedBy(person: string, inviter: string, at: number): Promise<boolean>
   /** Null when Claude can't see such an event, or it was deleted. */
   event(id: string): Promise<MatrixEvent | null>
   /** Repeating a `txn` within a day sends nothing new and returns the first message's id. */
   send(txn: string, content: Fields): Promise<string>
   react(txn: string, id: string, key: string): Promise<void>
   upload(file: Uint8Array<ArrayBuffer>, type: string): Promise<string>
+  /** The file at an `mxc://` address, as it arrives. Null if it's gone. */
+  download(url: string): Promise<ReadableStream | null>
 }
 
 const TIMEOUT = 20_000
+const DOWNLOAD_TIMEOUT = 60_000
 
 export const connectMatrix = (homeserver: string, room: string, token: string): Matrix => {
   const call = async (method: string, path: string, body?: BodyInit, type = 'application/json') => {
@@ -39,13 +43,36 @@ export const connectMatrix = (homeserver: string, room: string, token: string): 
     return answer.event_id
   }
 
+  const rawEvent = async (id: string) => {
+    const {response, answer} = await call('GET', `${inRoom}/event/${encodeURIComponent(id)}`)
+    if (response.status === 404 || response.status === 403) return null
+    if (!response.ok) throw failure('show an event', response.status, answer)
+    return answer.event_id === id ? answer : null
+  }
+
   return {
+    invitedBy: async (person, inviter, at) => {
+      const {response, answer} = await call('GET', `${inRoom}/members?membership=join`)
+      if (!response.ok) throw failure('list members', response.status, answer)
+      const members: unknown[] = Array.isArray(answer.chunk) ? answer.chunk : []
+      let current = members.map(fields).find(event => event.state_key === person)
+      // Profile updates are joins too. Only the first join dates this stay.
+      while (current?.type === 'm.room.member' && current.state_key === person && fields(current.content).membership === 'join') {
+        const previous = fields(current.unsigned).replaces_state
+        if (typeof previous !== 'string') return false
+        const prior = await rawEvent(previous)
+        if (!prior || prior.type !== 'm.room.member' || prior.state_key !== person) return false
+        if (fields(prior.content).membership === 'invite')
+          return prior.sender === inviter && typeof current.origin_server_ts === 'number' && current.origin_server_ts <= at
+        current = prior
+      }
+      return false
+    },
     event: async id => {
-      const {response, answer} = await call('GET', `${inRoom}/event/${encodeURIComponent(id)}`)
-      if (response.status === 404 || response.status === 403) return null
-      if (!response.ok) throw failure('show a message', response.status, answer)
-      const {event_id: eventId, sender, type, origin_server_ts: sentAt, unsigned} = answer
-      if (eventId !== id || typeof sender !== 'string' || typeof type !== 'string' || typeof sentAt !== 'number') return null
+      const answer = await rawEvent(id)
+      if (!answer) return null
+      const {sender, type, origin_server_ts: sentAt, unsigned} = answer
+      if (typeof sender !== 'string' || typeof type !== 'string' || typeof sentAt !== 'number') return null
       const original = fields(answer.content)
       // The server sends the first version, with the last edit beside it. People see only the latter.
       const edit = fields(fields(fields(unsigned)['m.relations'])['m.replace'])
@@ -58,6 +85,13 @@ export const connectMatrix = (homeserver: string, room: string, token: string): 
       const {response, answer} = await call('POST', 'media/v3/upload', file, type)
       if (!response.ok || typeof answer.content_uri !== 'string') throw failure('take a picture', response.status, answer)
       return answer.content_uri
+    },
+    download: async url => {
+      const response = await fetch(`${homeserver}/_matrix/client/v1/media/download/${url.slice('mxc://'.length)}`,
+        {headers: {Authorization: `Bearer ${token}`}, signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT)})
+      if (response.status === 404) return null
+      if (!response.ok) throw failure('give a picture', response.status, {})
+      return response.body
     },
   }
 }

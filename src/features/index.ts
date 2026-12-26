@@ -18,6 +18,7 @@ import {shareTargetFeature} from './shareTarget'
 import {spacesFeature} from './spaces'
 import {startChatFeature} from './startChat'
 import {textFeature} from './text'
+import {threadsFeature} from './threads'
 import {transcriptionFeature} from './transcription'
 import {unsentFeature} from './unsent'
 import {voiceFeature} from './voice'
@@ -44,6 +45,7 @@ export const features: AppExtension[] = [
   shareTargetFeature,
   spacesFeature,
   startChatFeature,
+  threadsFeature,
   transcriptionFeature,
   unsentFeature,
   voiceFeature,

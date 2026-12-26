@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {ADMIN, createWorld, FRIEND, OWNER, SESSION, STRANGER, type World} from './world.testing'
+import {ADMIN, createWorld, FRIEND, OWNER, PNG, STRANGER, type World} from './world.testing'
 
 const MINUTE = 60 * 1000
 const NOTHING = {follow_ups: [], stop: false}
@@ -22,21 +22,23 @@ beforeEach(async () => {
 afterEach(() => vi.useRealTimers())
 
 describe('what a session is doing', () => {
-  it('shows in Claude’s first answer, without another message', async () => {
+  it('comes as replies in the thread that notify nobody, and Claude’s first answer stays as it is', async () => {
+    const answer = world.shown('$claude-0')
     await world.session({doing: 'Reading how dates are shown'})
     await world.session({doing: 'Running\nthe checks\u202E'})
-    expect(world.sent).toHaveLength(1)
-    expect(world.shown('$claude-0')).toBe(`${world.sent[0].body}\n\nThe session says:\n✓ Reading how dates are shown\n▸ Running the checks`)
-    expect(world.shown('$claude-0')).toContain(SESSION)
+    expect(world.bodies().slice(1)).toEqual(['The session says: Reading how dates are shown', 'The session says: Running the checks'])
+    for (const {content} of world.sent.slice(1)) expect(content).toMatchObject({msgtype: 'm.notice', 'm.mentions': {}, 'm.relates_to': {rel_type: 'm.thread', event_id: thread}})
+    expect(world.shown('$claude-0')).toBe(answer)
   })
 
   it('stays short', async () => {
-    for (let step = 1; step <= 12; step++) await world.session({doing: `Step ${step} ${'x'.repeat(500)}`})
-    const lines = world.shown('$claude-0').split('\n')
-    expect(lines).toContain('(4 more)')
-    expect(lines.find(line => /^[✓▸]/.test(line))).toMatch(/^✓ Step 1 /)
-    expect(lines.filter(line => /^[✓▸]/.test(line))).toHaveLength(8)
-    expect(Math.max(...lines.map(line => line.length))).toBeLessThan(210)
+    await world.session({doing: 'x'.repeat(500)})
+    expect(world.last().body.length).toBeLessThan(230)
+  })
+
+  it('is said again when the session does the same again', async () => {
+    for (let time = 0; time < 2; time++) await world.session({doing: 'Running the checks'})
+    expect(world.sent).toHaveLength(3)
   })
 
   it('isn’t worth losing a follow-up for', async () => {
@@ -124,6 +126,12 @@ describe('a message in the thread', () => {
     expect(world.last().body).toContain('somebody else’s words')
   })
 
+  it('brings a link with its address, and then the change waits for a ✅', async () => {
+    await world.write(OWNER, 'like this', {...inThread(), format: 'org.matrix.custom.html', formatted_body: 'like <a href="https://a.x">this</a>'})
+    expect(await world.session()).toMatchObject({follow_ups: [{text: 'like [this](https://a.x)'}]})
+    expect(world.rows('SELECT look_because FROM claude_runs')).toMatchObject([{look_because: expect.stringContaining('a link')}])
+  })
+
   it('makes other changes wait too when it brings somebody else’s words, however old its request is', async () => {
     world = createWorld({ownerSkipsApproval: true})
     vi.stubGlobal('fetch', world.fakeFetch)
@@ -164,18 +172,41 @@ describe('a message in the thread', () => {
 
   it('says what of it can’t be passed on', async () => {
     await world.write(OWNER, 'like this', {...inThread(), msgtype: 'm.image', filename: 'a.png'})
-    expect(world.last().body).toContain('can’t pass on pictures')
+    expect(world.last().body).toContain('can’t open the picture')
     expect(texts(await world.session())).toEqual(['like this'])
+  })
+
+  it('can be a picture, with or without words, and a later session in the thread gets it too', async () => {
+    world.media = {'x/one': PNG}
+    await world.write(OWNER, 'a.png', {...inThread(), msgtype: 'm.image', url: 'mxc://x/one'})
+    expect(world.sent).toHaveLength(1)
+    expect(await world.session()).toEqual({follow_ups: [{id: 1, text: '(a picture)', refers_to: [], pictures: [1]}], stop: false})
+    expect((await world.picture(1)).status).toBe(200)
+    await world.session({seen: 1, state: 'leaving'})
+    await add(OWNER, '@Claude and in green')
+    expect(world.briefs[1]).toMatchObject({earlier_requests_in_this_thread: [{said_since: [{who: 'they', text: '(a picture)', pictures: [1]}]}]})
+    expect((await world.picture(1)).status).toBe(200)
+  })
+
+  it('is missed when it was only a picture and the session went silent', async () => {
+    await world.write(OWNER, 'a.png', {...inThread(), msgtype: 'm.image', url: 'mxc://x/one'})
+    pass(60)
+    await world.checkUp()
+    expect(world.last().body).toContain('“(a picture)” didn’t reach the session')
   })
 })
 
 describe('the end', () => {
   it('comes when nothing was written for a while, and the thread says how to go on', async () => {
     await world.session({doing: 'Reading'})
-    for (let attempt = 0; attempt < 2; attempt++) expect(await world.session({state: 'leaving'})).toEqual(NOTHING)
-    expect(world.shown('$claude-0')).toMatch(/✓ Reading\n\nThis session has ended\. [^\n]*@Claude/)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await world.session({state: 'leaving'})).toEqual(NOTHING)
+      pass(1)
+    }
+    expect(world.sent).toHaveLength(3)
+    expect(world.last()).toMatchObject({body: expect.stringMatching(/^This session has ended\. .*@Claude/), content: {msgtype: 'm.notice'}})
     await add(OWNER, 'nice!')
-    expect(world.sent).toHaveLength(1)
+    expect(world.sent).toHaveLength(3)
     await add(OWNER, '@Claude in bold')
     expect(world.briefs[1]).toMatchObject({request: '@Claude in bold', earlier_requests_in_this_thread: [{request: '@Claude show the weekday', said_since: []}]})
   })
@@ -190,9 +221,28 @@ describe('the end', () => {
 
   it('isn’t final: the session can be woken on Anthropic’s page', async () => {
     await world.session({state: 'leaving'})
-    await world.session()
-    expect(world.shown('$claude-0')).not.toContain('has ended')
+    for (let call = 0; call < 2; call++) await world.session()
+    expect(world.bodies().slice(1)).toEqual([expect.stringContaining('has ended'), expect.stringContaining('is back')])
     await add(OWNER, 'in bold')
+    expect(texts(await world.session())).toEqual(['in bold'])
+    pass(60)
+    await world.session({seen: 1, state: 'leaving'})
+    expect(world.last().body).toContain('has ended')
+    await world.session({seen: 1})
+    expect(world.last().body).toContain('is back')
+  })
+
+  it('is over for whoever answers at once that the session is back', async () => {
+    await world.session({state: 'leaving'})
+    let isWritten = false
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const response = await world.fakeFetch(url, init)
+      if (String(init?.body).includes('is back') && !isWritten) {
+        isWritten = true
+        await add(OWNER, 'in bold')
+      }
+      return response
+    })
     expect(texts(await world.session())).toEqual(['in bold'])
   })
 
@@ -203,7 +253,7 @@ describe('the end', () => {
     await world.session({state: 'busy', doing: 'One more thing'})
     // Until the session is gone: an answer can get lost.
     for (const state of ['listening', 'busy', 'listening', 'leaving']) expect(await world.session({state})).toEqual({follow_ups: [], stop: state !== 'busy'})
-    expect(world.shown('$claude-0')).toContain('Stopped')
+    expect(world.bodies().filter(body => body.startsWith('Stopped.'))).toHaveLength(1)
     await add(OWNER, '@Claude stop')
     expect(world.last().body).toContain('Nothing is running')
     expect(world.briefs).toHaveLength(1)
@@ -244,6 +294,14 @@ describe('the end', () => {
     await add(OWNER, 'Stop!', {is_falling_back: false, 'm.in_reply_to': {event_id: id}})
     await world.write(OWNER, 'Friend: stop', {...inThread(), format: 'org.matrix.custom.html', formatted_body: '<a href="https://matrix.to/#/@friend:x">Friend</a>: stop'})
     expect(await world.session()).toMatchObject({stop: false})
+    const claude = '<a href="https://matrix.to/#/@claude:x">Claude</a>'
+    await world.write(OWNER, 'Claude Friend stop', {...inThread(), format: 'org.matrix.custom.html', formatted_body: `${claude} <a href="https://matrix.to/#/@friend:x">Friend</a> stop`})
+    expect(await world.session()).toMatchObject({stop: false})
+  })
+
+  it.each([['Claude', ': stop'], ['Claude', ':stop'], ['@claude:x', ' stop'], ['Another name', ': stop']])('comes after a mention of Claude as “%s” and “%s”', async (name, words) => {
+    await world.write(OWNER, name + words, {...inThread(), format: 'org.matrix.custom.html', formatted_body: `<a href="https://matrix.to/#/@claude:x">${name}</a>${words}`})
+    expect(await world.session()).toMatchObject({stop: true})
   })
 
   it('comes to one that has been silent for long, too, and Claude says that it may take a while', async () => {
@@ -312,7 +370,7 @@ describe('the end', () => {
     await world.session({state: 'leaving'})
     pass(4 * 60)
     await world.checkUp()
-    expect(world.last().body).toContain('It already does that.')
+    expect(world.bodies().slice(1)).toEqual([expect.stringContaining('It already does that.'), expect.stringContaining('has ended')])
   })
 })
 
@@ -387,7 +445,7 @@ describe('a new session', () => {
     await world.session({seen: 9})
     await world.session({seen: 9, said: {id: 'one', text: 'Done.'}})
     await world.session({seen: 9, state: 'leaving'})
-    await world.write(OWNER, '@Claude and in green', answering(world.last().id))
+    await world.write(OWNER, '@Claude and in green', answering(world.sent.find(({body}) => body.includes('Done.'))!.id))
     expect(world.briefs.at(-1)).toMatchObject({
       refers_to: ['weekdays would be nice', expect.stringContaining('Done.')],
       earlier_requests_in_this_thread: [{request: '@Claude do that', said_since: [{who: 'they', text: '@Claude that too', refers_to: ['with the year please']}, {who: 'session'}]}],
@@ -562,4 +620,23 @@ describe('the key', () => {
     expect(await world.session({seen: '1', doing: {}, said: {id: '../x', text: 5}, state: 7})).toEqual(NOTHING)
     expect(world.sent).toHaveLength(1)
   })
+})
+
+it('lets an invitee steer only their own session and only while still a member', async () => {
+  world.invited.set(FRIEND, OWNER)
+  await add(FRIEND, 'stop')
+  await add(FRIEND, 'in red')
+  expect(await world.session()).toEqual(NOTHING)
+  thread = (await world.write(FRIEND, '@Claude show dates')).id
+  await add(FRIEND, 'in blue')
+  world.invited.delete(FRIEND)
+  await add(FRIEND, 'in green')
+  expect(texts(await world.session())).toEqual(['in blue'])
+})
+
+it('rejects an older request pushed into another person’s newer thread', async () => {
+  world.invited.set(FRIEND, OWNER)
+  pass(-1)
+  await add(FRIEND, '@Claude change dates')
+  expect(world.briefs).toHaveLength(1)
 })

@@ -32,28 +32,34 @@ const statusOf = ({send_state: state}: TimelineItemView): Message['status'] => {
   return state.status === 'failed' && state.recoverable ? 'waiting' : state.status
 }
 
-/** The message a thread is about names itself as its root. */
-const isInThread = ({thread_root, event_id}: TimelineItemView) => !!thread_root && thread_root !== event_id
+/** It won't be tried again by itself. */
+export const didFail = (item: TimelineItemView) => statusOf(item) === 'failed'
 
-/** What a message has only next to others: what it answers, and who has seen it. */
-export type FromOthers = Pick<Message, 'replyTo' | 'seenBy'>
+/** The thread a message is a reply in. The one a thread is about can name itself as its root, but isn't. */
+export const repliesTo = ({thread_root, event_id}: TimelineItemView) => (thread_root !== event_id && thread_root) || null
+
+/** The engine counts items from the start again in every list, and a room and its threads show the same messages. */
+export const messageId = ({id}: TimelineItemView, threadId: string | null) => (threadId === null ? id : `${threadId} ${id}`)
+
+/** What a message has only next to others: what it answers, the thread it began, and who has seen it. */
+export type FromOthers = Pick<Message, 'replyTo' | 'thread' | 'seenBy'>
 export type OwnMessage = Omit<Message, keyof FromOthers>
 
 export const isMessage = (item: TimelineItemView) => item.sender !== null && describe(item) !== null
 
-/** Everything about a message that it says itself. `createAssembler` adds what depends on others. */
-export const toMessage = (item: TimelineItemView, roomId: string, me: string): OwnMessage | null => {
-  const described = describe(item)
+/** Everything about a message that it says itself. `createAssembler` adds what depends on others.
+ *  `shownIn` is the thread it's shown in, null for the room. */
+export const toMessage = (item: TimelineItemView, roomId: string, me: string, shownIn: string | null = null, described = describe(item)): OwnMessage | null => {
   const {caption, edited} = item.content as {caption?: string | null; edited?: boolean}
   if (!described || !item.sender) return null
   return {
-    ...described, caption: caption ?? null, edited: !!edited, id: item.id, eventId: item.event_id, roomId,
+    ...described, caption: caption ?? null, edited: !!edited, id: messageId(item, shownIn), eventId: item.event_id, roomId,
     senderId: item.sender,
     senderName: nameOf(item.sender, item.sender_name, item.sender_name_ambiguous),
     mine: item.is_own,
     sentAt: possibleTime(item.timestamp),
     reactions: toReactions(item, me),
-    inThread: isInThread(item),
+    threadId: shownIn ?? repliesTo(item),
     status: statusOf(item),
     notSentBecause: reasonNotSent(item),
     trustIssue: toTrustIssue(item.shield),
@@ -61,3 +67,7 @@ export const toMessage = (item: TimelineItemView, roomId: string, me: string): O
     content: item.content,
   }
 }
+
+/** Stands for a deleted message that a thread is about. Without it, nothing would lead to the thread. */
+export const toDeleted = (item: TimelineItemView, roomId: string, me: string, shownIn: string | null = null): OwnMessage | null =>
+  item.content.kind === 'redacted' ? toMessage(item, roomId, me, shownIn, {kind: 'deleted', body: ''}) : null

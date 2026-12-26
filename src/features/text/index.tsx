@@ -19,6 +19,8 @@ const Undecryptable = () => (
   <p className="text quiet">Can’t decrypt this yet. If it’s an old message, enter your recovery key.</p>
 )
 
+const Deleted = () => <p className="text quiet">This message was deleted.</p>
+
 const NAMES: Partial<Record<string, string>> = {poll: 'A poll', call_invite: 'A call'}
 
 const Unsupported = ({message}: {message: Message}) =>
@@ -32,6 +34,7 @@ const Caption = ({message}: {message: Message}) => message.caption && (
 export const textFeature = [
   messageRenderersFacet.of({id: 'text', matches: () => true, Component: Text}),
   messageRenderersFacet.of({id: 'undecryptable', matches: m => m.kind === 'undecryptable', Component: Undecryptable}),
+  messageRenderersFacet.of({id: 'deleted', matches: m => m.kind === 'deleted', Component: Deleted}),
   messageRenderersFacet.of({id: 'unsupported', matches: m => m.kind === 'unsupported', Component: Unsupported}),
   messageExtrasFacet.of({id: 'caption', place: 'bottom', Component: Caption}),
 ]
