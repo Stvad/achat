@@ -111,12 +111,14 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
   }
 
   const hearRequest = (id: string, {is_self, initiated_by_us}: Extract<VerificationView, {phase: 'requested'}>) => {
+    // News can come late or twice, also of one that was declined, or that is being called off.
+    if (heard.has(id)) return
     heard.add(id)
     if (initiated_by_us) {
-      if (flow) flow.id ??= id
+      if (flow?.sending) flow.id ??= id
       return
     }
-    if (!is_self || id === flow?.id || id === asker) return
+    if (!is_self) return
     if (joining && hasKeys === false && flow?.now.step === 'waiting') return accept(id)
     asker = id
     void changed()
