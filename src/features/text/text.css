@@ -1,0 +1,19 @@
+.text .as-typed { white-space: pre-wrap; }
+.text.jumbo { font-size: 2.4rem; line-height: 1.25; }
+.text :is(p, ul, ol, blockquote, pre, .wide, h1, h2, h3, h4, h5, h6) + *, .text * + :is(p, ul, ol, blockquote, pre, .wide, h1, h2, h3, h4, h5, h6) { margin-top: .4rem; }
+.text ul { padding-left: 1.2rem; list-style: disc; }
+.text ol { display: block; min-height: 0; padding-left: 1.6rem; list-style: decimal; }
+.text :is(h1, h2, h3, h4, h5, h6) { font-size: 1.05rem; font-weight: 650; }
+.text blockquote { padding-left: .6rem; border-left: 3px solid var(--line); color: var(--quiet); }
+.text code { padding: .1em .3em; border-radius: 5px; background: color-mix(in srgb, var(--ink) 9%, transparent); font: .88em ui-monospace, Menlo, monospace; }
+.text pre { max-width: 100%; padding: .5rem .6rem; border-radius: 8px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.text pre code { padding: 0; background: none; white-space: pre; }
+/* These scroll sideways by themselves instead of answering the message. */
+.text pre, .text .wide { overflow-x: auto; overscroll-behavior-x: contain; touch-action: pan-x pan-y; }
+.text :is(th, td) { padding: .2rem .5rem; border: 1px solid var(--line); text-align: left; }
+.text table { border-collapse: collapse; }
+.mention { padding: 0 .3em; border-radius: 6px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-weight: 600; }
+.mention.me { background: var(--accent); color: var(--on-accent); }
+.spoiler { padding: 0 .2em; border: 0; border-radius: 5px; background: color-mix(in srgb, var(--ink) 9%, transparent); }
+button.spoiler { background: var(--quiet); }
+button.spoiler > * { visibility: hidden; }

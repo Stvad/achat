@@ -1,0 +1,46 @@
+import {renderToStaticMarkup} from 'react-dom/server'
+import {expect, it, vi} from 'vitest'
+import {Formatted, mentionedUser, mentionsOf} from './Formatted'
+
+vi.mock('@/app/context', () => ({useChat: () => ({people: {me: '@me:x.org'}})}))
+const shown = (html: string) => renderToStaticMarkup(<Formatted html={html} />)
+
+it('keeps formatting, lists, code and links', () => {
+  const same = '<strong>a</strong> <em>b</em><ul><li>one</li></ul><pre><code>x &lt; y\n</code></pre><blockquote>q</blockquote>'
+  expect(shown(same)).toBe(same)
+  expect(shown('<ol start="3"><li>c</li></ol>')).toBe('<ol start="3"><li>c</li></ol>')
+  expect(shown('<a href="https://x.org/a">here</a>')).toBe('<a href="https://x.org/a" title="https://x.org/a" target="_blank" rel="noreferrer noopener">here</a>')
+})
+
+it.each([
+  ['<img src="https://spy.example/x.png" onerror="alert(1)" alt="cat">', 'cat'],
+  ['<script>alert(1)</script><style>*{display:none}</style>hi', 'hi'],
+  ['<b onclick="alert(1)" style="position:fixed" class="bar" id="root">hi</b>', '<b>hi</b>'],
+  ['<a href="javascript:alert(1)">hi</a>', 'hi'],
+  ['<a href=" JaVaScRiPt:alert(1)">hi</a>', 'hi'],
+  ['<a href="data:text/html,x">hi</a>', 'hi'],
+  ['<form action="https://spy.example"><input value="x"><button>Send</button></form>', 'Send'],
+  ['<iframe src="https://spy.example"></iframe><svg><a href="javascript:alert(1)">x</a></svg>ok', 'ok'],
+  ['<mx-reply>what it answers</mx-reply>answer', 'answer'],
+  ['<unknown>words</unknown>', 'words'],
+])('makes %j harmless', (html, result) => expect(shown(html)).toBe(result))
+
+it('survives nesting without end', () => {
+  expect(shown(`${'<div>'.repeat(300)}deep`)).toContain('deep')
+})
+
+it('says where a link really goes when its words claim something else', () => {
+  expect(shown('<a href="https://evil.example/">bank.example</a>')).toMatch(/bank\.example<\/a> \(evil\.example\)$/)
+  expect(shown('<a href="https://bank.example/login">https://bank.example</a>')).toMatch(/<\/a>$/)
+  expect(shown('<a href="https://bank.example/a.html">see bank.example/a.html</a>')).toMatch(/<\/a>$/)
+  for (const words of ['Log in at bank.example', 'bank.\u200Bexample', '\u202Eelpmaxe.knab', '<style>x</style>bank.example', '<img alt="bank.example">', 'bank.<b>example</b>'])
+    expect(shown(`<a href="https://evil.example/">${words}</a>`), words).toContain('(evil.example)')
+})
+
+it('shows people as people, and me differently', () => {
+  expect(shown('<a href="https://matrix.to/#/%40bob%3Ax.org">Bob</a>')).toBe('<span class="mention" title="@bob:x.org">Bob</span>')
+  expect(shown('<a href="matrix:u/me:x.org">@Me</a>')).toBe('<span class="mention me" title="@me:x.org">@Me</span>')
+  expect(mentionedUser('https://matrix.to/#/!room:x.org')).toBeNull()
+  expect(mentionedUser('https://matrix.to/#/%E0%A4%A')).toBeNull()
+  expect(mentionsOf('hi <a href="matrix:u/bob:x.org">@Bob</a> <a href="https://x.org">x</a>')).toEqual([{userId: '@bob:x.org', text: '@Bob'}])
+})

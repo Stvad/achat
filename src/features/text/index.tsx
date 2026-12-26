@@ -1,17 +1,12 @@
 import {messageExtrasFacet, messageRenderersFacet} from '@/app/extensionPoints'
 import type {Message} from '@/chat/api'
+import {Formatted} from './Formatted'
 
-const URL_PATTERN = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/g
-
-const Linked = ({text}: {text: string}) =>
-  text.split(URL_PATTERN).map((part, i) =>
-    i % 2 ? <a key={i} href={part} target="_blank" rel="noreferrer noopener">{part}</a> : part)
-
-const Text = ({message}: {message: Message}) => (
-  <p className={message.kind === 'm.notice' ? 'text quiet' : 'text'}>
-    {message.kind === 'm.emote' && <b>{message.senderName} </b>}
-    <Linked text={message.body} />
-  </p>
+const Text = ({message: {kind, body, senderName, content}}: {message: Message}) => (
+  <div className={`text${kind === 'm.notice' ? ' quiet' : ''}${typeof content.jumbo === 'number' ? ' jumbo' : ''}`}>
+    {kind === 'm.emote' && <b>{senderName} </b>}
+    {typeof content.html === 'string' ? <Formatted html={content.html} /> : <span className="as-typed">{body}</span>}
+  </div>
 )
 
 const Undecryptable = () => (
@@ -23,7 +18,9 @@ const NAMES: Partial<Record<string, string>> = {poll: 'A poll', live_location: '
 const Unsupported = ({message}: {message: Message}) =>
   <p className="text quiet">{NAMES[message.body] ?? 'Something'} achat can’t show yet.</p>
 
-const Caption = ({message}: {message: Message}) => message.caption && <p className="text"><Linked text={message.caption} /></p>
+const Caption = ({message: {caption, content}}: {message: Message}) => caption && (
+  <div className="text">{typeof content.html === 'string' ? <Formatted html={content.html} /> : <span className="as-typed">{caption}</span>}</div>
+)
 
 /** The fallback comes first, so any renderer for a specific kind beats it. */
 export const textFeature = [

@@ -1,0 +1,66 @@
+// Mentions and formatted text, both ways.
+import assert from 'node:assert/strict'
+import {menuOf, openRoom, until} from './fixture.mjs'
+
+export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
+  await bob.setDisplayName('Bob Stone')
+  await page.goto(app)
+  await signIn()
+  await unlock()
+  await openRoom(page, /Secret plans/)
+  const box = page.getByLabel('Message', {exact: true})
+  const send = page.getByRole('button', {name: 'Send'})
+  const received = body => until(`Bob to get “${body}”`, () => bob.getRoom(roomId).getLiveTimeline().getEvents().find(e => e.getContent().body === body))
+  const row = text => page.locator('.message', {hasText: text})
+
+  await box.fill('')
+  await box.pressSequentially('hey @sto')
+  await page.getByRole('option', {name: /Bob Stone/}).waitFor()
+  await shot('suggestions')
+  await page.getByRole('option', {name: /Bob Stone/}).click()
+  assert.equal(await box.inputValue(), 'hey @Bob Stone ')
+  assert.ok(await box.evaluate(element => element === document.activeElement && element.selectionStart === element.value.length), 'writing must go on')
+  assert.equal(await page.getByRole('option').count(), 0)
+  await box.pressSequentially('**lunch**?')
+  await send.click()
+  const invitation = (await received('hey @Bob Stone **lunch**?')).getContent()
+  assert.deepEqual(invitation['m.mentions'], {user_ids: [bob.getUserId()]})
+  assert.equal(invitation.formatted_body, `hey <a href="https://matrix.to/#/${encodeURIComponent(bob.getUserId())}">@Bob Stone</a> <strong>lunch</strong>?`)
+  await row('lunch').locator('.mention', {hasText: '@Bob Stone'}).waitFor()
+  await row('lunch').locator('strong', {hasText: 'lunch'}).waitFor()
+  step('a name completed after @ mentions that person, and Markdown is formatted')
+
+  await until('it to be sent', () => page.locator('.message[data-status=sent]', {hasText: 'lunch'}).count())
+  await (await menuOf(page, 'lunch')).getByRole('button', {name: 'Edit'}).click()
+  assert.equal(await box.inputValue(), 'hey @Bob Stone **lunch**?')
+  await box.fill('hey @Bob Stone dinner?')
+  await send.click()
+  await row('dinner').locator('.mention', {hasText: '@Bob Stone'}).waitFor()
+  const edit = await until('the edit', () => bob.getRoom(roomId).getLiveTimeline().getEvents().map(e => e.replacingEvent()?.getContent()['m.new_content'] ?? e.getContent()).find(c => c.body === 'hey @Bob Stone dinner?'))
+  assert.deepEqual(edit['m.mentions'], {user_ids: [bob.getUserId()]}, 'editing must keep the mention')
+  step('editing keeps mentions')
+
+  const formatted_body = `<h2>Plan</h2><ol start="2"><li>pack <em>light</em></li><li>go</li></ol><blockquote>as they said</blockquote>
+    <pre><code class="language-js">const longLine = 'this one is much too wide for a phone, so it has to scroll by itself'</code></pre>
+    <p>See <a href="https://example.com/map">the map</a>, <a href="https://matrix.to/#/${alice.getUserId()}">Alice</a>. <span data-mx-spoiler>It’s Lisbon</span></p>
+    <img src="mxc://localhost/nothing" alt=":wave:" onerror="window.hacked = true"><script>window.hacked = true</script>`
+  await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: 'the plan', format: 'org.matrix.custom.html', formatted_body, 'm.mentions': {user_ids: [alice.getUserId()]}})
+  const plan = page.locator('.message', {has: page.getByRole('heading', {name: 'Plan'})})
+  await plan.locator('li em', {hasText: 'light'}).waitFor()
+  await plan.locator('.mention.me', {hasText: 'Alice'}).waitFor()
+  assert.equal(await plan.getByRole('link', {name: 'the map'}).getAttribute('href'), 'https://example.com/map')
+  assert.equal(await page.evaluate(() => window.hacked), undefined)
+  assert.equal(await plan.locator('img, script').count(), 0)
+  assert.ok(await page.evaluate(() => document.querySelector('.timeline').scrollWidth <= document.querySelector('.timeline').clientWidth), 'only the code may scroll sideways')
+  await shot('formatted')
+  await plan.getByRole('button', {name: 'Show what’s hidden'}).click()
+  await plan.getByText('It’s Lisbon').waitFor()
+  step('formatting from other apps shows, and nothing in it runs')
+
+  await bob.sendTextMessage(roomId, '🎉🎉')
+  await page.locator('.text.jumbo', {hasText: '🎉🎉'}).waitFor()
+  await bob.sendTextMessage(roomId, 'two\nlines, see https://example.org/x')
+  await page.getByRole('link', {name: 'https://example.org/x'}).waitFor()
+  await shot('plain')
+  step('plain text keeps its lines and links')
+}

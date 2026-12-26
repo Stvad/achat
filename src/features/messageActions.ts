@@ -1,5 +1,6 @@
 import {messageActionsFacet} from '@/app/extensionPoints'
 import type {Message} from '@/chat/api'
+import {mentionsOf} from './text/Formatted'
 
 const WRITTEN = ['m.text', 'm.notice', 'm.emote', 'm.location']
 const textOf = ({kind, body, caption}: Message) => caption ?? (WRITTEN.includes(kind) ? body : '')
@@ -12,7 +13,9 @@ export const messageActionsFeature = [
   messageActionsFacet.of({
     id: 'edit', label: 'Edit', applies: (message, chat) => chat.changes.canEdit(message),
     run: (message, {chat, compose}) => compose({
-      label: 'Editing your message', text: message.body, send: text => chat.changes.edit(message, text),
+      label: 'Editing your message', text: message.body,
+      mentions: typeof message.content.html === 'string' ? mentionsOf(message.content.html) : [],
+      send: text => chat.changes.edit(message, text),
     }),
   }),
   messageActionsFacet.of({
