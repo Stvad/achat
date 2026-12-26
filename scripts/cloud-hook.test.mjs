@@ -214,10 +214,10 @@ describe('when Claude is done', () => {
     expect(reports[0].said.text).toHaveLength(6000)
   })
 
-  it('doesn’t wait while something in the background will wake it, nor call that an answer', async () => {
+  it.each([['reviewers', []], ['reviewers and a command', [{id: 'y', type: 'shell', command: 'sleep 60'}]]])('neither waits nor says anything while %s work, which wake it', async (_, others) => {
     await begin()
-    expect((await stop({background_tasks: [{id: 'x', type: 'subagent'}]})).answer).toBeNull()
-    expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening', doing: 'Which one?'}])
+    expect((await stop({last_assistant_message: 'I’m still waiting.', background_tasks: [{id: 'x', type: 'subagent'}, ...others]})).answer).toBeNull()
+    expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening'}])
   })
 })
 

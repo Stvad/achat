@@ -131,11 +131,13 @@ const betweenSteps = (key, {agent_id: part, hook_event_name: name}) => {
 const whenDone = async (key, {last_assistant_message: message, background_tasks: tasks = [], stop_hook_active: isAgain}) => {
   const words = message?.slice(0, MAX_WORDS)
   // Something in the background will wake it, and couldn't while we wait here. But a forgotten
-  // server never does, and then nobody would get these words.
+  // server never does, and then nobody would get these words. A subagent does, so until then
+  // they'd only say that it's waiting.
   if (tasks.length) {
-    if (!isAgain && tasks.every(({type}) => type === 'shell'))
+    const onlyCommands = tasks.every(({type}) => type === 'shell')
+    if (!isAgain && onlyCommands)
       return print({decision: 'block', reason: 'A command of yours still runs in the background, so your last words weren’t posted in the chat. If you’re waiting for it, just end your turn again. If not, stop it, and then say again what you wanted to say.'})
-    const reply = call(key, {state: 'listening', ...(words && {doing: words})})
+    const reply = call(key, {state: 'listening', ...(words && onlyCommands && {doing: words})})
     if (reply.stop) return print(STOPPED)
     const news = takeNews(key, reply)
     return news ? print({decision: 'block', reason: news}) : undefined
