@@ -161,9 +161,8 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   const previousEnded = useRef(Promise.resolve())
   const claim = useRef<Claim | null>(null)
   const restartedAt = useRef(-Infinity)
+  /** The note about erasing doesn't do for this: Safari can lose it. */
   const erasing = useRef(false)
-  /** Whoever signed in meanwhile would be erased too. Safari can lose the note, so it alone doesn't do. */
-  const mayLeadToSignIn = () => !erasing.current && !isErasing()
 
   useEffect(() => {
     let engine: Engine | null = null
@@ -171,7 +170,8 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     let erased: Promise<unknown> | null = null
     let stopped = false
     const show = (next: Phase) => {
-      if (stopped) return
+      // Whatever else happens to the engine: who signed in now, or tried again, would do so in the middle of erasing.
+      if (stopped || erasing.current) return
       if (next.kind === 'signed-out' && hasRunExtensions()) return location.reload()
       setPhase(next)
     }
@@ -215,9 +215,9 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       })
       // Nothing is wiped here: the server can be wrong, and this may be the only copy of some keys.
       started.onEvent(event => {
-        if (event.type !== 'session_ended' || !mayLeadToSignIn()) return
+        if (event.type !== 'session_ended' || isErasing()) return
         if (event.reason === 'lifecycle_failed') show({kind: 'failed', message: 'Something in achat got stuck.'})
-        else findSession(started).then(found => mayLeadToSignIn() && show(found), e => show({kind: 'failed', message: (e as Error).message}))
+        else findSession(started).then(show, e => show({kind: 'failed', message: (e as Error).message}))
       })
       const finishing = unusedCallback.current
       unusedCallback.current = null
@@ -239,7 +239,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       goInstead(roomListHref) // or the next one to sign in would start where this one was
       await erase(engine, outsideEngine, isMine)
       if (hasRunExtensions() || !(await canStillDraw())) return location.reload()
-      if (!(await isMine())) return // and must not lose its place to this one
+      if (!(await isMine())) return setPhase({kind: 'taken-over'}) // and must not lose its place to this one
     } catch (e) {
       console.warn('Not everything was erased', e)
       if (isErasing()) return location.reload() // which finishes it
@@ -267,7 +267,8 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       const {engine} = phase
       const signIn = async ({homeserver, user, password}: PasswordSignIn) => {
         await engine.rpc.auth.login({homeserver, identifier: {kind: 'user', user}, password, device_display_name: 'achat'})
-        setPhase(await findSession(engine))
+        const found = await findSession(engine)
+        setPhase(now => (now.kind === 'signed-out' ? found : now)) // another tab can have taken over
       }
       return <SignIn initialError={phase.error} onPassword={signIn} />
     }
