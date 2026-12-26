@@ -195,7 +195,7 @@ export interface RoomFilter {
   about?: {label: string; href: string}
 }
 export const roomFiltersFacet = listFacet<RoomFilters>('room-filters', 'person', {
-  choices: asks(list(shape<RoomFilter>({id: text, label: text, matches: asks(yes, false)})), []),
+  choices: asks(list(shape<RoomFilter>({id: text, label: text, matches: asks(yes, false), about: maybe(shape<{label: string; href: string}>({label: text, href: text}))})), []),
 })
 
 /** More results under the rooms that match, while someone types in the search box above the list. */
@@ -227,7 +227,7 @@ export interface NewChatRow {
   href: string
   Icon: ComponentType
 }
-export const newChatRowsFacet = listFacet<NewChatRow>('new-chat-rows')
+export const newChatRowsFacet = listFacet<NewChatRow>('new-chat-rows', 'person', {label: text, href: text, Icon: component})
 
 /** Something to do with a room, in the menu it opens in the room list. */
 export interface RoomMenuItem {
