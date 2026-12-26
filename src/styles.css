@@ -76,8 +76,21 @@ label input { color: var(--ink); font-size: 1rem; }
 .message.mine { align-self: flex-end; align-items: flex-end; }
 .message.starts { margin-top: .6rem; }
 .sender { padding: 0 .75rem; color: var(--quiet); font-size: .8rem; }
-.bubble { max-width: 100%; padding: .45rem .75rem; border-radius: 14px; background: var(--panel); }
+.bubble { position: relative; max-width: 100%; padding: .45rem .75rem; border-radius: 14px; background: var(--panel); }
 .mine > .bubble { background: var(--mine); }
+.more { position: absolute; top: -.8rem; right: .3rem; padding: 0 .5rem; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); opacity: 0; }
+.more:focus-visible { opacity: 1; }
+@media (hover: hover) { .message:hover .more { opacity: 1; } }
+/* A phone shows the menu on a long press, which would otherwise select the text. Copying is in the menu. */
+@media (hover: none) {
+  .more:not(:focus-visible) { pointer-events: none; }
+  .bubble { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+}
+.sheet { margin: auto auto 0; width: min(26rem, 100%); max-width: none; padding: .5rem 0 calc(.5rem + env(safe-area-inset-bottom)); border: 0; border-radius: 16px 16px 0 0; background: var(--panel); color: var(--ink); }
+.sheet::backdrop { background: rgb(0 0 0 / .35); }
+.sheet button { width: 100%; min-height: 48px; padding: 0 1.25rem; border: 0; background: none; text-align: left; }
+.sheet .destructive { color: var(--error); }
+@media (min-width: 701px) { .sheet { margin: auto; border-radius: 16px; padding-bottom: .5rem; } }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .meta { display: block; color: var(--quiet); font-size: .7rem; text-align: right; }
 [data-status=failed] .meta { color: var(--error); }
@@ -100,7 +113,13 @@ label input { color: var(--ink); font-size: 1rem; }
 
 .composer { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; padding: .6rem 1rem calc(.6rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
 .composer textarea { flex: 1; width: auto; min-width: 0; min-height: 44px; max-height: 40vh; resize: none; field-sizing: content; }
-.composer .error { flex: 1 1 100%; }
+.composer .error, .mode { flex: 1 1 100%; }
+.mode { display: flex; align-items: center; justify-content: space-between; gap: .5rem; color: var(--quiet); font-size: .85rem; }
+
+.shell > main { position: relative; }
+.panel { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
+.panel > :not(.bar) { overflow-y: auto; }
+.panel .back { display: grid; }
 
 @media (max-width: 700px) {
   .shell { grid-template-columns: 1fr; }

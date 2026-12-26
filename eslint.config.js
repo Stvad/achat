@@ -34,8 +34,8 @@ export default tseslint.config(
     // something that isn't here, add it to the chat API or an extension point.
     files: ['src/features/**/*.{ts,tsx}'],
     rules: only(
-      '^(?!react$|\\./|@/chat/api$|@/app/(context|extensionPoints)$|@/facets/)',
-      'Features may import only react, @/chat/api, @/app/context, @/app/extensionPoints and @/facets.',
+      '^(?!react$|\\./|@/chat/api$|@/app/(context|extensionPoints|route)$|@/facets/)',
+      'Features may import only react, each other, @/chat/api, @/app/context, @/app/extensionPoints, @/app/route and @/facets.',
     ),
   },
   {

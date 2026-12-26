@@ -1,15 +1,27 @@
-import {useSyncExternalStore} from 'react'
+import {useMemo, useSyncExternalStore} from 'react'
 
 // The room lives in the hash, so the phone's back button returns to the room list and no
 // room id is ever sent to the host serving the app.
 const PREFIX = '#/room/'
 export const roomHref = (roomId: string) => PREFIX + encodeURIComponent(roomId)
-export const roomFromHash = (hash: string): string | null => {
-  if (!hash.startsWith(PREFIX)) return null
+/** Opens a panel (`panelsFacet`) over a room. `argument` is up to the panel, such as a message id. */
+export const panelHref = (roomId: string, panel: string, argument?: string) =>
+  [roomHref(roomId), panel, ...(argument === undefined ? [] : [argument])].map((part, i) => (i ? encodeURIComponent(part) : part)).join('/')
+
+export interface Route {
+  roomId: string | null
+  panel: string | null
+  argument: string | null
+}
+const ROOM_LIST: Route = {roomId: null, panel: null, argument: null}
+
+export const readRoute = (hash: string): Route => {
+  if (!hash.startsWith(PREFIX)) return ROOM_LIST
   try {
-    return decodeURIComponent(hash.slice(PREFIX.length)) || null
+    const [roomId, panel, argument] = hash.slice(PREFIX.length).split('/').map(decodeURIComponent)
+    return roomId ? {roomId, panel: panel || null, argument: argument || null} : ROOM_LIST
   } catch {
-    return null
+    return ROOM_LIST
   }
 }
 
@@ -23,4 +35,7 @@ export const followNotificationTaps = () =>
     if (typeof data?.openRoom === 'string') location.hash = roomHref(data.openRoom)
   })
 
-export const useSelectedRoom = () => roomFromHash(useSyncExternalStore(subscribe, () => location.hash))
+export const useRoute = (): Route => {
+  const hash = useSyncExternalStore(subscribe, () => location.hash)
+  return useMemo(() => readRoute(hash), [hash])
+}

@@ -1,8 +1,12 @@
 import {Component, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject} from 'react'
 import type {Message} from '@/chat/api'
-import {useChat, useChatData, useFacet} from './context'
+import {useChat, useChatData, useComposers, useDraft, useFacet} from './context'
 import {formatDay, formatTime} from './dates'
-import {composerActionsFacet, messageRenderersFacet, pickRenderer} from './extensionPoints'
+import {
+  composerActionsFacet, messageActionsFacet, messageExtrasFacet, messageRenderersFacet, panelsFacet, pickRenderer, roomActionsFacet, type MessageExtra,
+} from './extensionPoints'
+import {MessageMenu, useHold} from './MessageMenu'
+import {roomHref} from './route'
 import {TrustNote} from './TrustNote'
 
 /** One broken renderer must not take the conversation down with it. */
@@ -12,25 +16,36 @@ class RenderBoundary extends Component<{fallback: ReactNode; children: ReactNode
   render = () => (this.state.failed ? this.props.fallback : this.props.children)
 }
 
+const Extras = ({message, place}: {message: Message; place: MessageExtra['place']}) =>
+  useFacet(messageExtrasFacet).filter(extra => extra.place === place).map(({id, Component}) => (
+    <RenderBoundary key={id} fallback={null}><Component message={message} /></RenderBoundary>
+  ))
+
 const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup: boolean}) => {
+  const chat = useChat()
   const renderer = pickRenderer(useFacet(messageRenderersFacet), message)
+  const actions = useFacet(messageActionsFacet).filter(action => action.applies?.(message, chat) ?? true)
+  const [menu, setMenu] = useState(false)
+  const hold = useHold(() => actions.length > 0 && setMenu(true))
   return (
     <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}`} data-status={message.status}>
       {startsGroup && !message.mine && <span className="sender">{message.senderName}</span>}
-      <div className="bubble">
+      <div className="bubble" {...hold}>
+        <Extras message={message} place="top" />
         <RenderBoundary key={renderer?.id} fallback={<p className="text">{message.body}</p>}>
           {renderer && <renderer.Component message={message} />}
         </RenderBoundary>
+        <Extras message={message} place="bottom" />
         {message.trustIssue && <TrustNote issue={message.trustIssue} />}
         <span className="meta">
           {message.edited && 'edited · '}
           {message.status === 'failed' ? 'Not sent' : message.status === 'sending' ? 'Sending…'
             : formatTime(message.sentAt)}
         </span>
+        {actions.length > 0 && <button className="more" aria-label="Message options" onClick={() => setMenu(true)}>⋯</button>}
       </div>
-      {message.reactions.length > 0 && (
-        <span className="reactions">{message.reactions.map(r => <span key={r.key} className={r.mine ? 'chip mine' : 'chip'}>{r.key} {r.count}</span>)}</span>
-      )}
+      {menu && <MessageMenu message={message} actions={actions} onClose={() => setMenu(false)} />}
+      <Extras message={message} place="below" />
     </li>
   )
 })
@@ -150,20 +165,29 @@ const touch = matchMedia('(pointer: coarse)')
 const Composer = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const actions = useFacet(composerActionsFacet)
-  const [text, setText] = useState('')
+  const composers = useComposers()
+  const {text, mode} = useDraft(roomId)
   const [error, setError] = useState('')
+  const box = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (mode) box.current?.focus()
+  }, [mode])
   const send = () => {
     const body = text.trim()
     if (!body) return
-    setText('')
+    composers.finish(roomId, {sent: true})
     setError('')
-    chat.sendText(roomId, body).catch(() => {
+    const sent = mode ? mode.send(body) : chat.sendText(roomId, body)
+    sent.catch(() => {
       setError('That didn’t send. Your text is back in the box.')
-      setText(current => current || body)
+      if (composers.read(roomId).text) return
+      if (mode) composers.start(roomId, {...mode, text: body})
+      else composers.setText(roomId, body)
     })
   }
   const onKeyDown = (event: KeyboardEvent) => {
     // On phones Enter makes a new line, as in every other phone chat app.
+    if (event.key === 'Escape' && mode) return composers.finish(roomId)
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || touch.matches) return
     event.preventDefault()
     send()
@@ -171,14 +195,31 @@ const Composer = ({roomId}: {roomId: string}) => {
   return (
     <footer className="composer">
       {error && <p className="error" role="alert">{error}</p>}
+      {mode && <p className="mode"><span>{mode.label}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
       {actions.map(({id, Component}) => <Component key={id} roomId={roomId} />)}
-      <textarea rows={1} value={text} onChange={e => setText(e.target.value)} onKeyDown={onKeyDown} placeholder="Message" aria-label="Message" enterKeyHint={touch.matches ? 'enter' : 'send'} />
+      <textarea ref={box} rows={1} value={text} onChange={e => composers.setText(roomId, e.target.value)} onKeyDown={onKeyDown} placeholder="Message" aria-label="Message" enterKeyHint={touch.matches ? 'enter' : 'send'} />
       <button className="primary" onClick={send} disabled={!text.trim()}>Send</button>
     </footer>
   )
 }
 
-export const RoomView = ({roomId}: {roomId: string}) => {
+const PanelView = ({roomId, panel, argument}: {roomId: string; panel: string; argument: string | null}) => {
+  const found = useFacet(panelsFacet).find(({id}) => id === panel)
+  return (
+    <section className="panel" aria-label={found?.title}>
+      <header className="bar">
+        <a href={roomHref(roomId)} className="icon-button back" aria-label="Back to the conversation">‹</a>
+        <h2>{found?.title ?? 'Nothing here'}</h2>
+      </header>
+      <RenderBoundary key={`${panel}/${argument}`} fallback={<p className="error pad">This didn’t work. Go back and try again.</p>}>
+        {found && <found.Component roomId={roomId} argument={argument} />}
+      </RenderBoundary>
+    </section>
+  )
+}
+
+export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: string | null; argument: string | null}) => {
+  const roomActions = useFacet(roomActionsFacet)
   const room = useChatData(c => c.room(roomId), [roomId])
   if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href="#/">All rooms</a></p>
   return (
@@ -187,9 +228,11 @@ export const RoomView = ({roomId}: {roomId: string}) => {
         <a href="#/" className="icon-button back" aria-label="Back to rooms">‹</a>
         <h2>{room.name}</h2>
         <span className="quiet">{room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
+        {roomActions.map(({id, Component}) => <Component key={id} roomId={roomId} />)}
       </header>
       <Timeline roomId={roomId} />
       {!room.invited && <Composer roomId={roomId} />}
+      {panel && <PanelView roomId={roomId} panel={panel} argument={argument} />}
     </>
   )
 }

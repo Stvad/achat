@@ -3,8 +3,11 @@ import type {
   MessageShieldView, RoomListItemView, RoomListOptionsView, SubscriptionId, TimelineItemContentView, TimelineItemView,
 } from '@/engine/generated/protocol'
 import type {ChatApi, Message, RoomSummary} from './api'
+import {createChanges} from './changes'
+import type {ChatCore} from './core'
 import {applyDiffs} from './diffs'
 import {safeMimeType} from './mimeType'
+import {createPeople} from './people'
 import {createReuser} from './reuse'
 
 const NOTIFY_MS = 200
@@ -186,6 +189,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     return room
   }
 
+  const core: ChatCore = {
+    engine, changed, userId: session.userId,
+    item: ({roomId, id}) => open.get(roomId)?.items.find(item => item.id === id) ?? null,
+  }
   const reuseRooms = createReuser<RoomSummary>()
   const reusers = new Map<string, ReturnType<typeof createReuser<Message>>>()
 
@@ -233,6 +240,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       if (typeof source !== 'string') throw new Error('This message has no file.')
       return new Blob([await engine.media(source)], {type: safeMimeType(mime)})
     },
+    changes: createChanges(core),
+    people: createPeople(core),
     notifications: {
       session: session.deviceId,
       register: async ({endpoint, key, auth}) => {

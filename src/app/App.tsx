@@ -15,7 +15,7 @@ import {noticesFacet, sidePanelItemsFacet} from './extensionPoints'
 import {RecoveryBanner} from './RecoveryBanner'
 import {RoomList} from './RoomList'
 import {RoomView} from './RoomView'
-import {useSelectedRoom} from './route'
+import {useRoute} from './route'
 import {SignIn, type PasswordSignIn} from './SignIn'
 import {useUpdateReady} from './updates'
 
@@ -23,7 +23,7 @@ const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
 
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
-  const selected = useSelectedRoom()
+  const {roomId: selected, panel, argument} = useRoute()
   const updateReady = useUpdateReady()
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
   useEffect(() => () => chat.dispose(), [chat])
@@ -45,7 +45,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
           {runtime.read(sidePanelItemsFacet).map(({id, Component}) => <Component key={id} />)}
           <small className="quiet pad">{session.user_id} · {__APP_VERSION__}</small>
         </nav>
-        <main>{selected ? <RoomView key={selected} roomId={selected} /> : <p className="quiet pad">Pick a room.</p>}</main>
+        <main>{selected ? <RoomView key={selected} roomId={selected} panel={panel} argument={argument} /> : <p className="quiet pad">Pick a room.</p>}</main>
       </div>
     </AppProvider>
   )

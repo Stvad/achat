@@ -1,11 +1,12 @@
 import {createContext, useContext, useMemo, useSyncExternalStore, type ReactNode} from 'react'
 import type {ChatApi} from '@/chat/api'
 import type {Facet, FacetRuntime} from '@/facets/facet.js'
+import {createComposers, type Composers, type Draft} from './composers'
 
-const Context = createContext<{chat: ChatApi; runtime: FacetRuntime} | null>(null)
+const Context = createContext<{chat: ChatApi; runtime: FacetRuntime; composers: Composers} | null>(null)
 
 export const AppProvider = ({chat, runtime, children}: {chat: ChatApi; runtime: FacetRuntime; children: ReactNode}) => {
-  const value = useMemo(() => ({chat, runtime}), [chat, runtime])
+  const value = useMemo(() => ({chat, runtime, composers: createComposers()}), [chat, runtime])
   return <Context value={value}>{children}</Context>
 }
 
@@ -16,6 +17,11 @@ const useApp = () => {
 }
 
 export const useChat = (): ChatApi => useApp().chat
+export const useComposers = (): Composers => useApp().composers
+export const useDraft = (roomId: string): Draft => {
+  const composers = useComposers()
+  return useSyncExternalStore(composers.subscribe, () => composers.read(roomId))
+}
 export const useFacet = <Input, Output>(facet: Facet<Input, Output>): Output => useApp().runtime.read(facet)
 
 /** Reads from the chat and re-reads after every change. `select` must depend only on `deps`. */

@@ -41,6 +41,12 @@ export interface Message {
   content: Readonly<Record<string, unknown>>
 }
 
+export interface Person {
+  id: string
+  name: string
+  me: boolean
+}
+
 export interface ChatApi {
   /** Calls back after anything visible changed, at most once per frame or so. */
   subscribe(listener: () => void): () => void
@@ -61,6 +67,18 @@ export interface ChatApi {
   markRead(roomId: string): Promise<void>
   join(roomId: string): Promise<void>
   media(message: Message): Promise<Blob>
+  /** Changes to messages already sent (src/chat/changes.ts). */
+  changes: {
+    canEdit(message: Message): boolean
+    edit(message: Message, body: string): Promise<void>
+    canDelete(message: Message): boolean
+    /** For everyone, and for good. */
+    delete(message: Message): Promise<void>
+  }
+  /** src/chat/people.ts */
+  people: {
+    inRoom(roomId: string): Promise<Person[]>
+  }
   /** Asks the homeserver to push to this device through Web Push (worker/matrixPush.ts). */
   notifications: {
     /** Changes with every sign-in. */
