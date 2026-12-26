@@ -100,12 +100,14 @@ const withdraw = async (desk: Desk, proposal: Proposal, instead: string, reporte
   await desk.proposals.update(proposal, {reported})
 }
 
-/** What the message says at its end was about the time before. The rest stays, to read later what was merged. */
-const sayMerged = async (desk: Desk, run: Run, proposal: Proposal): Promise<void> => {
-  const message = await desk.matrix.event(proposal.offer_id!).catch(() => null)
-  const words = typeof message?.content.body === 'string' ? message.content.body.split('\n\n').slice(0, -1) : []
-  await showInstead(desk, proposal.offer_id!, `${run.id}-${proposal.number}-merged`, [...words, 'There was a ✅, and it’s merged.'].join('\n\n')).catch(error => console.error('Couldn’t say in the message that it’s merged', error))
-  await desk.proposals.closeOffer(proposal)
+/** What the message that asked says at its end was about the time before. The rest stays, to read later what
+ *  was merged, if it was that. */
+const sayMerged = async (desk: Desk, run: Run, {number, offer_id: offer, reported}: Proposal, pull: Pull): Promise<void> => {
+  const isWhatItSaid = reported?.startsWith(`${pull.sha}-`) && reported.includes(`-${await sha256(wordsOf(pull))}-`)
+  const message = isWhatItSaid && await desk.matrix.event(offer!)
+  const body = message && typeof message.content.body === 'string' ? [...message.content.body.split('\n\n').slice(0, -1), 'It’s merged.'].join('\n\n')
+    : 'This no longer counts, because it has changed since, and that was merged.'
+  await showInstead(desk, offer!, `${run.id}-${number}-merged`, body)
 }
 
 const finish = async (desk: Desk, found: Case, pull: Pull): Promise<void> => {
@@ -123,9 +125,10 @@ const finish = async (desk: Desk, found: Case, pull: Pull): Promise<void> => {
   else if (run) await tell(desk, found, `${pull.number}-closed`, CLOSED)
   else await withdraw(desk, proposal, CLOSED)
   if (run) await desk.runs.update(run, {}) // notes that something happened with it
-  if (run && proposal.offer_id && state === 'merged') await sayMerged(desk, run, proposal)
+  if (run && proposal.offer_id && state === 'merged') await sayMerged(desk, run, proposal, pull).catch(error => console.error('Couldn’t say in the message that it’s merged', error))
   // If nobody heard of it here, nobody waits to hear that it's live.
-  await desk.proposals.update(proposal, state === 'merged' && (run || proposal.message_id) ? {state, merged_sha: pull.mergeCommit, merged_at: desk.now} : {state})
+  await desk.proposals.update(found.proposal, {state, ...(state === 'merged' && (run || proposal.message_id) && {merged_sha: pull.mergeCommit, merged_at: desk.now}), ...(run && {offer_id: null, ended_because: null})})
+  if (run) await desk.proposals.forgetApprovals(pull.number)
 }
 
 /** Merges it, or returns what kept it from that. `found` and `pull` are as they were just looked up.
@@ -252,6 +255,7 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   if (!found || found.proposal.state === 'merged') return
   const {run} = found
   found.proposal = await proposals.update(found.proposal, {looked_at: desk.now, is_draft: pull.draft ? 1 : 0, ...(found.proposal.seen_sha !== pull.sha && {seen_sha: pull.sha, seen_at: desk.now, overdue_at: null})})
+  if (run) for (const old of await proposals.replacedOffers(run.id, number)) await end(desk, run, old, 'there’s a newer pull request for this')
   if (pull.state !== 'open') return finish(desk, found, pull)
   // Somebody closed it, so somebody should look.
   if (found.proposal.state === 'closed') found.proposal = await proposals.update(found.proposal, {state: 'open', look_because: found.proposal.look_because ?? 'it was closed before'})
@@ -271,10 +275,10 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
   if (found.proposal.found !== canBeMerged) found.proposal = await proposals.update(found.proposal, {found: canBeMerged})
   const now: Approved = {pull: number, sha: pull.sha, changes: changes?.fingerprint ?? '', words}
   if (run) {
-    for (const old of await proposals.replacedOffers(run.id, number)) await end(desk, run, old, 'there’s a newer pull request for this')
     const proposal = found.proposal = (await proposals.byNumber(number))! // a ✅ or another look may have come meanwhile
     const approvals = proposal.offer_id ? (await proposals.approvals(number)).filter(({about}) => about === keyOf(now)) : []
-    const why = proposal.offer_id && whyOver(proposal, pull, state, changes, now)
+    const why = proposal.offer_id && (whyOver(proposal, pull, state, changes, now)
+      ?? ((await desk.matrix.event(proposal.offer_id))?.original[RESULT] ? null : 'my message was deleted'))
     const verdict = !why && approvals.length && changes ? await judge(desk, run.thread_id, approvals, changes) : null
     if (why || verdict === 'objected') found.proposal = await end(desk, run, proposal, why || 'something was written here since')
     if (verdict === 'approved' && state === 'passed') {
@@ -332,7 +336,7 @@ const whatInstead = async ({settings, runs, proposals, mergePage}: Desk, message
   const {state, reported, merged_at: mergedAt, message_id: latest} = proposal
   if (state === 'merged') return (mergedAt ?? 0) < sentAt ? 'It’s merged already.' : null
   if (state === 'closed') return 'Its pull request was closed without merging, so there’s nothing to merge.'
-  if (/-(passed|running|approved)$/.test(reported ?? ''))
+  if (/-(passed|running|approved)(-unshown)?$/.test(reported ?? ''))
     return latest ? `Please put it on the latest message about this one: https://matrix.to/#/${settings.room}/${latest}` : 'Please put it on the latest message in this thread that asks for a ✅.'
   if (reported?.endsWith('-look')) {
     const problem = proposal.found && (JSON.parse(proposal.found) as Found).change.problem
@@ -348,7 +352,8 @@ export const approve = async (desk: Desk, reaction: MatrixEvent, target: string)
   const {settings, matrix, proposals} = desk
   const message = await matrix.event(target)
   if (message?.sender !== settings.claude) return
-  const result = fields(message.content[RESULT]) as Partial<Result>
+  // Of a deleted message its server may still show the last edit.
+  const result = fields(message.original[RESULT] && message.content[RESULT]) as Partial<Result>
   const known = result.pull === undefined ? null : await proposals.byNumber(result.pull)
   const isAsking = result.early ? known?.offer_id === target && known.ended_because === null : result.outcome === 'passed'
   const isResult = isAsking && result.pull !== undefined && result.sha !== undefined

@@ -75,10 +75,12 @@ export const connectProposals = (db: Database) => {
       'UPDATE claude_proposals SET reported = ? WHERE number = ? AND offer_id = ? AND reported IS ? AND ended_because IS NULL RETURNING *', reported, number, offer, old) !== null,
     endOffer: async ({number, offer_id: offer}: Proposal, why: string): Promise<boolean> => await first(
       'UPDATE claude_proposals SET ended_because = ? WHERE number = ? AND offer_id IS ? AND ended_because IS NULL RETURNING *', why, number, offer) !== null,
-    closeOffer: async (old: Proposal): Promise<Proposal> => {
-      await db.prepare('DELETE FROM claude_approvals WHERE pull = ?').bind(old.number).run()
-      return (await first('UPDATE claude_proposals SET offer_id = NULL, ended_because = NULL, reported = NULL WHERE number = ? RETURNING *', old.number))!
+    /** Null if another look has done it, and perhaps asked anew since. */
+    closeOffer: async ({number, offer_id: offer}: Proposal): Promise<Proposal | null> => {
+      await db.prepare('DELETE FROM claude_approvals WHERE pull = ? AND message_id IS ?').bind(number, offer).run()
+      return first('UPDATE claude_proposals SET offer_id = NULL, ended_because = NULL, reported = NULL WHERE number = ? AND offer_id IS ? AND ended_because IS NOT NULL RETURNING *', number, offer)
     },
+    forgetApprovals: (number: number) => db.prepare('DELETE FROM claude_approvals WHERE pull = ?').bind(number).run(),
     /** Of earlier pull requests for the same request. */
     replacedOffers: (run: string, number: number) => all<Proposal>('SELECT * FROM claude_proposals WHERE run_id = ? AND number < ? AND offer_id IS NOT NULL', run, number),
     /** False if what it was put on no longer counts. The same one can come twice. */
@@ -88,7 +90,6 @@ export const connectProposals = (db: Database) => {
       ON CONFLICT (id) DO UPDATE SET id = id RETURNING *
     `, id, pull, message, person, at, about) !== null,
     approvals: (number: number) => all<Approval>('SELECT * FROM claude_approvals WHERE pull = ? ORDER BY at', number),
-    forgetApprovals: (number: number) => db.prepare('DELETE FROM claude_approvals WHERE pull = ?').bind(number).run(),
     repairs: (number: number) => all<Repair>('SELECT * FROM claude_repairs WHERE number = ? ORDER BY id', number),
     /** Its id, or null if another look was faster, or sessions were started too often today. One
      *  statement, because several looks come at once, and each start costs something. */

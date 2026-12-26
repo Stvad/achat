@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {RESULT} from './results'
-import {ADMIN, createWorld, FRIEND, OWNER, PNG, type World} from './world.testing'
+import {ADMIN, createWorld, FRIEND, MERGED, OWNER, PNG, type World} from './world.testing'
 
 // A ✅ while the checks still run: it merges once they pass, and only what it was put on.
 
@@ -178,8 +178,31 @@ describe('while the checks run', () => {
   it('says in the message that it’s merged', async () => {
     const {id} = await approved()
     await world.finishChecks('success')
-    expect(world.shown(id)).toMatch(/│ Dates show the weekday\.[^]*There was a ✅, and it’s merged\.$/)
+    expect(world.shown(id)).toMatch(/│ Dates show the weekday\.[^]*\n\nIt’s merged\.$/)
     expect(world.shown(id)).not.toContain('still running')
+  })
+
+  it('doesn’t say in the message that it’s merged if that was something else', async () => {
+    const id = await offered()
+    await change(() => Object.assign(world.pull!, {...MERGED, head: {...world.pull!.head, sha: 'bbb'}}))
+    expect(world.shown(id)).toMatch(/^This no longer counts, because it has changed since/)
+    expect(world.last().body).toMatch(/^Merged\./)
+  })
+
+  it('asks anew when its message was deleted', async () => {
+    const id = await offered()
+    world.events.get(id)!.content = {}
+    await look()
+    expect(world.last().id).not.toBe(id)
+    expect(world.last().body).toContain('still running')
+  })
+
+  it('takes no ✅ on its message once that was deleted, though its last edit is still there', async () => {
+    const id = await offered()
+    await world.finishChecks('success')
+    world.events.get(id)!.content = {}
+    await world.react(OWNER, id)
+    expect(world.merges).toEqual([])
   })
 
   it('doesn’t ask again when they run once more after they passed, but takes a ✅', async () => {
@@ -324,10 +347,18 @@ describe('an early ✅ no longer counts', () => {
     expect(said[0]).toMatchObject({body: over('a ✅ can no longer merge it'), content: {'m.mentions': {user_ids: [OWNER, ADMIN]}}})
   })
 
-  it('when its session opens another pull request for the same', async () => {
+  it('when the message that it’s on is deleted', async () => {
+    const {id} = await approved()
+    world.events.get(id)!.content = {}
+    const said = await since(() => world.finishChecks('success'))
+    expect(world.merges).toEqual([])
+    expect(said.map(({body}) => body)).toEqual([over('my message was deleted'), expect.stringContaining('The checks passed')])
+  })
+
+  it.each(['open', 'closed'])('when its session opens another pull request for the same, which is %s when we first see it', async state => {
     const {id} = await approved(ADMIN)
     world.others = [{...world.pull!, number: 12}]
-    const said = await since(() => world.openPull({number: 14, head: {...world.pull!.head, sha: 'bbb'}}))
+    const said = await since(() => world.openPull({number: 14, state, head: {...world.pull!.head, sha: 'bbb'}}))
     expect(said[0].body).toEqual(over('there’s a newer pull request for this'))
     expect(world.shown(id)).toContain('no longer counts')
   })
@@ -491,6 +522,19 @@ describe('an early ✅ that ended stays ended', () => {
     expect(said.map(({body}) => body)).toContainEqual(expect.stringContaining('that message no longer counts'))
   })
 
+  it('without taking the next one along when a look is slow to say so', async () => {
+    await approved()
+    during((_, init) => String(init?.body).includes('m.replace'), async () => {
+      await look()
+      await world.react(ADMIN, world.last().id)
+    })
+    await push()
+    expect(world.bodies().filter(body => body.includes('still running'))).toHaveLength(2)
+    expect(world.shown(world.last().id)).toContain('There’s a ✅')
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([{sha: 'bbb', number: '12'}])
+  })
+
   it('and one that comes while it ends gets an answer', async () => {
     const {id} = await approved()
     const late = world.put(ADMIN, {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key: '✅'}}, 'm.reaction')
@@ -520,6 +564,50 @@ it('keeps a ✅ though something fails right after, and doesn’t say sorry for 
   expect(world.shown(id)).toContain('There’s a ✅')
   await world.finishChecks('success')
   expect(world.merges).toHaveLength(1)
+})
+
+describe('finds a ✅ in the room', () => {
+  it.each([['is ahead', 60], ['is behind', -60]])('though the clock of who gave it %s', async (_, minutes) => {
+    const id = await offered()
+    const tick = world.put(OWNER, {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key: '✅'}}, 'm.reaction')
+    world.events.get(tick)!.origin_server_ts += minutes * 60_000
+    await world.push(tick)
+    for (let count = 0; count < 150; count++) world.events.get(world.put(FRIEND, {msgtype: 'm.text', body: 'lunch?'}))!.origin_server_ts -= count === 140 ? 60 * 60_000 : 0
+    await world.finishChecks('success')
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('without asking for more than we may, however much is answered and edited there', async () => {
+    await approved()
+    const earlier = Array.from({length: 40}, (_, n) => world.put(FRIEND, {msgtype: 'm.text', body: `idea ${n}`}))
+    for (const id of earlier) world.put(FRIEND, {msgtype: 'm.text', body: 'yes', 'm.relates_to': {'m.in_reply_to': {event_id: id}}})
+    let asked = 0
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (asked++, world.fakeFetch(url, init)))
+    await world.finishChecks('success')
+    expect(world.merges).toHaveLength(1)
+    expect(asked).toBeLessThan(40)
+  })
+
+  it('or takes it for objected to, if that’s about too many older ones to look up', async () => {
+    const old = Array.from({length: 40}, (_, n) => world.put(FRIEND, {msgtype: 'm.text', body: `idea ${n}`}))
+    for (let count = 0; count < 100; count++) world.put(FRIEND, {msgtype: 'm.text', body: 'lunch?'})
+    await approved()
+    for (const id of old) world.put(FRIEND, {msgtype: 'm.text', body: 'yes', 'm.relates_to': {'m.in_reply_to': {event_id: id}}})
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+  })
+})
+
+it('says what it should in the end, though it was cut off before it could', async () => {
+  const id = await offered()
+  // Nothing after this in the same call gets through either, as when the Worker is stopped.
+  let isCut = false
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (isCut ||= String(init?.body).includes('m.replace')) ? Promise.reject(new Error('stopped')) : world.fakeFetch(url, init))
+  await world.finishChecks('success')
+  vi.stubGlobal('fetch', world.fakeFetch)
+  world.rows('UPDATE claude_proposals SET look_at = NULL RETURNING *')
+  await look()
+  expect(world.shown(id)).toContain('The checks passed')
 })
 
 it('looks again when the homeserver doesn’t show the ✅ in the room yet', async () => {

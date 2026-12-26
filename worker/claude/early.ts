@@ -54,33 +54,49 @@ export const end = async (desk: Desk, run: Run, proposal: Proposal, why: string)
   const approvals = await desk.proposals.approvals(number)
   if (approvals.length) await tellAsker(desk, run, `${number}-${approvals.at(-1)!.id}-over`, `I haven’t merged it, because ${why}. So the ✅ no longer counts. I’ll ask for a new one when there’s something to approve.`, approvals.map(({person}) => person))
   if (offer) await showInstead(desk, offer, `${run.id}-${number}-over-${desk.now}`, `This no longer counts, because ${why}. When there’s something to approve, I’ll post a new message.`)
-  return desk.proposals.closeOffer(proposal)
+  const closed = await desk.proposals.closeOffer(proposal)
+  if (!closed) throw new Error('Another look was faster')
+  return closed
 }
 
 /** Changes the message that asks. Of several looks at once only one may, and the others come again. */
 export const showOffer = async (desk: Desk, run: Run, proposal: Proposal, body: string, reported: string, more: Fields): Promise<Proposal> => {
-  if (!await desk.proposals.moveOffer(proposal, reported)) throw new Error('Another look was faster')
-  const moved = {...proposal, reported}
-  try {
-    await showInstead(desk, proposal.offer_id!, `${run.id}-${proposal.number}-offer-${desk.now}`, body, more)
-  } catch (error) {
-    await desk.proposals.moveOffer(moved, proposal.reported)
-    throw error
-  }
-  return moved
+  // Until it's shown, it's noted as something else, so that the next look does it again if this one is cut off.
+  const unshown = `${reported}-unshown`
+  if (!await desk.proposals.moveOffer(proposal, unshown)) throw new Error('Another look was faster')
+  await showInstead(desk, proposal.offer_id!, `${run.id}-${proposal.number}-offer-${desk.now}`, body, more)
+  await desk.proposals.moveOffer({...proposal, reported: unshown}, reported)
+  return {...proposal, reported}
 }
 
+// Cloudflare lets us ask others only so often in one call.
 const PAGES = 5
-const LATE = 10 * 60 * 1000
+const LOOK_UPS = 10
 
-/** Whether something in the room was said in a thread, or changes or answers something there. */
-const belongsTo = async ({matrix}: Desk, {id, content}: MatrixEvent, thread: string): Promise<boolean> => {
+/** The message that this one changes or answers, or null. */
+const targetOf = ({content}: MatrixEvent): string | null => {
   const {rel_type: relation, event_id: related, 'm.in_reply_to': answered} = fields(content['m.relates_to'])
-  if (relation === 'm.thread') return related === thread
   const target = relation === 'm.replace' ? related : fields(answered).event_id
-  if (typeof target !== 'string') return id === thread
-  const other = await matrix.event(target)
-  return other !== null && threadOf(other) === thread
+  return typeof target === 'string' ? target : null
+}
+/** Whether something in the room was said in a thread, or changes or answers something there. Also if that's too much to find out. */
+const connectThread = ({matrix}: Desk, thread: string) => {
+  const known = new Map<string, MatrixEvent | null>()
+  let lookUps = 0
+  return {
+    saw: (events: MatrixEvent[]) => { for (const event of events) known.set(event.id, event) },
+    has: async (event: MatrixEvent): Promise<boolean> => {
+      if (threadOf(event) === thread) return true
+      const target = threadOf(event) === event.id ? targetOf(event) : null
+      if (target === null) return false
+      if (!known.has(target)) {
+        if (++lookUps > LOOK_UPS) return true
+        known.set(target, await matrix.event(target))
+      }
+      const other = known.get(target)
+      return !!other && threadOf(other) === thread
+    },
+  }
 }
 
 /** Goes back through the room to the latest of these that is still there and enough for `changes`. `objected`:
@@ -89,19 +105,20 @@ const belongsTo = async ({matrix}: Desk, {id, content}: MatrixEvent, thread: str
 export const judge = async (desk: Desk, thread: string, ticks: Tick[], changes: Changes): Promise<'approved' | 'objected' | null> => {
   const {matrix, settings} = desk
   const left = new Map(ticks.map(tick => [tick.id, tick]))
-  const oldest = Math.min(...ticks.map(({at}) => at))
+  const inThread = connectThread(desk, thread)
   let [isObjected, from]: [boolean, string | null] = [false, null]
   for (let page = 0; page < PAGES; page++) {
     const {events, older} = await matrix.messages(from)
+    inThread.saw(events)
     for (const event of events) {
       const tick = left.get(event.id)
       if (tick) {
         left.delete(tick.id)
         if (parseApproval(event) === tick.message_id && mayMerge(settings.people.get(tick.person), changes)) return isObjected ? 'objected' : 'approved'
         if (!left.size) return null
-      } else isObjected ||= event.type === 'm.room.message' && event.sender !== settings.claude && await belongsTo(desk, event, thread)
+      } else isObjected ||= event.type === 'm.room.message' && event.sender !== settings.claude && await inThread.has(event)
     }
-    if (older === null || events.some(({sentAt}) => sentAt < oldest - LATE)) throw new Error('A ✅ isn’t in the room yet')
+    if (older === null) throw new Error('A ✅ isn’t in the room yet')
     from = older
   }
   return 'objected' // or perhaps not, but there's too much to read
