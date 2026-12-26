@@ -17,7 +17,7 @@ const APP_HEADERS = Object.fromEntries(readFileSync('public/_headers', 'utf8').s
 const ASSETS = {'page.txt': ['index.html', 'text/plain'], 'page.js': ['page.js', 'text/javascript'], 'page.css': ['page.css', 'text/css']} // as vite.config.ts makes them
 const APPROVED = {pull: 7, sha: 'aaa', changes: 'c', words: 'w'}
 const CHANGE = {
-  commit: 'aaa', version: 'one',
+  commit: 'aaa', since: Date.parse('2026-12-26T20:15:00'), version: 'one',
   title: 'Show the weekday <b>beside</b> each date', what: 'Dates in a chat say which day of the week it was.\n\n- also in search', notTested: 'A real iPhone.',
   files: [{path: 'src/app/dates.ts', added: 3, removed: 1}, {path: 'worker/reminders.ts', added: 12, removed: 0}], parts: ['the server part, which also decides who may approve'], problem: null,
 }
@@ -81,6 +81,7 @@ const run = async () => {
   await phone.tab.goto(`${page}7`)
   await phone.reads('Show the weekday <b>beside</b> each date')
   await phone.reads('only on this page')
+  await phone.reads(/last changed on Dec 26, 2026, 8:15/)
   await phone.reads('the server part, which also decides')
   await shoot(phone, 'change')
   await phone.press('Merge #7')

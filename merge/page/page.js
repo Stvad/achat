@@ -59,7 +59,8 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 const showPull = async number => {
   let [seen, openedAt] = [null, 0]
-  // Also when the page is loaded anew, as after reading on GitHub and going back.
+  // Also when the page is loaded anew, as after reading on GitHub and going back. Code in achat could change this
+  // note, so the page also says how old the change is.
   const [note, isNews] = [`read-${number}`, version => version !== undefined && ![null, version].includes(sessionStorage.getItem(`read-${number}`))]
   const isShown = view => JSON.stringify(view) === JSON.stringify(seen?.view)
   const load = async () => {
@@ -87,10 +88,11 @@ const showPull = async number => {
     if (!change) return show(make('h1', {}, `#${number}`), make('p', {}, {
       merged: 'This is merged.', closed: 'This was closed without merging.', open: 'There’s nothing to merge here now: its checks haven’t passed, or it doesn’t fit with other changes made since.',
     }[state]), link)
-    const {title, what, notTested, files, parts, problem} = change
+    const {title, what, notTested, files, parts, problem, since} = change
     const count = key => files.reduce((sum, file) => sum + file[key], 0)
     show(
       make('h1', {}, `#${number}: ${title}`),
+      make('p', {}, `Its code last changed on ${new Date(since).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}.`),
       parts.length ? make('section', {className: 'warning'}, make('h2', {}, 'Look closely: it changes'), ...parts.map(part => make('p', {}, part))) : null,
       make('section', {}, make('h2', {}, 'What changed, in its own words'), make('p', {}, what)),
       make('section', {}, make('h2', {}, 'Not tested'), make('p', {}, notTested)),

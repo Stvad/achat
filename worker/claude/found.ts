@@ -14,12 +14,12 @@ export interface Found {
   approve: Approved
 }
 
-/** `words`: the hash of what it says about itself. */
-export const foundOf = (pull: Pull, changes: Changes, words: string): Found => {
+/** `words`: the hash of what it says about itself. `since`: when we first saw its commit. */
+export const foundOf = (pull: Pull, changes: Changes, words: string, since: number): Found => {
   const {title, changed, untested} = partsOf(pull)
   return {
     change: {
-      commit: pull.sha, version: `${pull.sha}-${changes.fingerprint}-${words}`,
+      commit: pull.sha, since, version: `${pull.sha}-${changes.fingerprint}-${words}`,
       title: plain(title), what: plain(changed), notTested: plain(untested),
       files: changes.files.map(({path, added, removed}) => ({path: plain(path), added, removed})), parts: sensitiveParts(changes), problem: whyNoButton(changes),
     },

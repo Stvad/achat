@@ -61,6 +61,19 @@ it.each([['text/javascript', 1, []], ['text/html; charset=utf-8', 0, ['part-miss
   expect(postMessage.mock.calls.flat()).toEqual(told)
 })
 
+// An extension can put anything into the cache, and the browser goes by the headers that come from there. A
+// page without this one could ask for the owner's passkey, and look like the page for merging.
+it.each([['none', {}], ['others', {'permissions-policy': 'publickey-credentials-get=(self)'}], ['one that can’t be read', {'permissions-policy': '(('}]])('shows the kept page only with the server’s permissions, whatever it was kept with: %s', async (_, headers) => {
+  const {fire, stored, server} = start()
+  const [, permissions] = /^ {2}Permissions-Policy: (.*)$/m.exec(readFileSync('public/_headers', 'utf8'))
+  stored.set('/', new Response('kept', {headers: {'content-type': 'text/html', ...headers}}))
+  server.fetch.mockRejectedValue(new TypeError('offline'))
+  let answer
+  await fire('fetch', {request: {method: 'GET', url: 'https://achat.example/', mode: 'navigate'}, respondWith: promise => (answer = promise)})
+  const response = await answer
+  expect([await response.text(), response.headers.get('permissions-policy'), response.headers.get('content-type')]).toEqual(['kept', permissions, 'text/html'])
+})
+
 // The owner merges with a passkey there, so nothing kept on the device may stand in for it.
 it('leaves the page for merging to the server', async () => {
   const {fire, stored, server} = start()
