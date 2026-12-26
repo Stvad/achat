@@ -85,7 +85,9 @@ export const startGate = async homeserver => {
     if (/\/messages\?/.test(incoming.url)) {
       if (++gate.pagesAsked > 1) await gate.held
     }
-    const body = gate.meddle && incoming.method !== 'OPTIONS' ? await text(incoming) : null
+    const gone = Symbol('the page closed meanwhile')
+    const body = gate.meddle && incoming.method !== 'OPTIONS' ? await text(incoming).catch(() => gone) : null
+    if (body === gone) return response.destroy()
     const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body, token: gate.token})
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
     const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: incoming.headers}, async answer => {

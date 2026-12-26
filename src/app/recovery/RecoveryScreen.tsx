@@ -21,8 +21,9 @@ const Steps = ({me}: {me: Me}) => {
   const make = (how: typeof createRecoveryKey, label: string) => (
     <button className="primary" disabled={busy} onClick={() => void attempt(async () => show(await how(me)))}>{busy ? 'One moment…' : label}</button>
   )
-  const problem = error && <p className="error" role="alert">{error}</p>
   const startOver = <button className="chip" onClick={() => setDoing('starting-over')}>I can’t get my keys back</button>
+  // Making a key can fail for good, and then this must not be the end of the way.
+  const problem = error && <><p className="error" role="alert">{error}</p>{state !== 'locked' && state !== 'stranded' && startOver}</>
 
   if (doing === 'starting-over') return <StartOver me={me} onKey={show} onBack={() => setDoing(null)} />
   if (doing === 'done')
@@ -39,7 +40,6 @@ const Steps = ({me}: {me: Me}) => {
           <p>Only your devices can read your encrypted messages. If you lose this one, a recovery key is the only way to get them back.</p>
           {problem}
           {make(createRecoveryKey, 'Make my recovery key')}
-          {state === 'unfinished' && error && startOver}
         </div>
       )
     case 'unsaved':

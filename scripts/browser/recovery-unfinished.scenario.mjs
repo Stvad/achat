@@ -7,11 +7,6 @@ const givePassword = async page => {
   await page.getByLabel('Your account’s password').fill(PASSWORD)
   await page.getByRole('button', {name: 'Delete the old keys'}).click()
 }
-const startOver = async page => {
-  await page.getByRole('button', {name: 'I can’t get my keys back'}).click()
-  await page.getByRole('button', {name: 'Start over'}).click()
-  await givePassword(page)
-}
 
 export const run = async world => {
   const {homeserver, gate, browserName, step, shot} = world
@@ -113,7 +108,19 @@ export const run = async world => {
     const {page: last} = pair[0]
     await last.getByRole('link', {name: 'Back to rooms'}).click()
     await openRecovery(last)
-    await startOver(last)
+    const [another, lost, key] = [last.getByRole('button', {name: 'Make a new one'}), last.getByRole('button', {name: 'I can’t get my keys back'}), last.getByLabel('Recovery key', {exact: true})]
+    await another.or(lost).first().waitFor()
+    if (!await lost.count()) {
+      await another.click()
+      await key.or(lost).first().waitFor()
+    }
+    if (!await key.count()) {
+      await lost.click()
+      await last.getByRole('button', {name: 'Start over'}).click()
+      const password = last.getByLabel('Your account’s password')
+      await password.or(key).first().waitFor()
+      if (await password.count()) await givePassword(last)
+    }
     await confirmSaved(last, await shownKey(last))
   }
   for (const each of pair) await each.close()
