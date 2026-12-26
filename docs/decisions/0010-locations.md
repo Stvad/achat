@@ -18,7 +18,7 @@ Not chosen: map pictures from a company, or from a server of ours, which would h
 
 ## What goes out
 
-A Matrix `m.location` message with a `geo:` address, which is in the specification. Element's additions for telling "where I am" from "a place I mean" (MSC3488) are still a proposal, and the engine neither sends nor reports them. So a card says "Location" and not whose.
+A Matrix `m.location` message with a `geo:` address, which is in the specification. Element's additions for telling "where I am" from "a place I mean" (MSC3488) are still a proposal, and the engine has no way to set them and doesn't pass them on. So a card says "Location" and not whose.
 
 Coordinates are rounded to five digits, about a metre.
 
