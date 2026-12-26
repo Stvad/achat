@@ -39,21 +39,36 @@ it('tells listeners about each change', () => {
   expect(listener).toHaveBeenCalledTimes(1)
 })
 
+it('remembers who is mentioned in a draft, also while something else is being edited', () => {
+  const composers = createComposers()
+  const [ann, bob] = [{userId: '@ann:x', text: '@Ann'}, {userId: '@bob:x', text: '@Bob'}]
+  composers.setText('a', 'ask @Ann')
+  composers.mention('a', ann)
+  composers.start('a', {label: 'Editing', text: 'hi @Bob', mentions: [bob], send})
+  expect(composers.read('a').mentions).toEqual([ann, bob])
+  composers.finish('a', {sent: true})
+  expect(composers.read('a')).toMatchObject({text: 'ask @Ann', mentions: expect.arrayContaining([ann])})
+  composers.finish('a', {sent: true})
+  expect(composers.read('a').mentions).toEqual([])
+  composers.restore('a', {body: 'ask @Ann', mentions: [ann]}, null)
+  expect(composers.read('a')).toMatchObject({text: 'ask @Ann', mentions: [ann]})
+})
+
 it('gives back what didn’t send, without losing what was typed since', () => {
   const composers = createComposers()
   const edit = {label: 'Editing', text: 'old words', send}
   composers.setText('a', 'typed since')
-  composers.restore('a', 'didn’t send', null)
+  composers.restore('a', {body: 'didn’t send'}, null)
   expect(composers.read('a').text).toBe('didn’t send\ntyped since')
 
   composers.setText('a', 'my draft')
-  composers.restore('a', 'new words', edit)
+  composers.restore('a', {body: 'new words'}, edit)
   expect(composers.read('a')).toMatchObject({text: 'new words', mode: edit})
   composers.finish('a')
   expect(composers.read('a').text).toBe('my draft')
 
   composers.start('a', edit)
-  composers.restore('a', 'didn’t send', null)
+  composers.restore('a', {body: 'didn’t send'}, null)
   expect(composers.read('a').text).toBe('old words')
   composers.finish('a', {sent: true})
   expect(composers.read('a').text).toBe('didn’t send\nmy draft')

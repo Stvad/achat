@@ -19,11 +19,48 @@ export interface Reaction {
   key: string
   count: number
   mine: boolean
+  /** User ids, in the order they reacted. */
+  by: readonly string[]
 }
 
-/** What someone wrote, on its way out. An object, so that mentions and formatting can join it. */
+/** Why shown content may not be what its sender wrote. A `sign` is a small mark that explains itself. */
+export interface TrustIssue {
+  text: string
+  level: 'warning' | 'note' | 'sign'
+}
+
+/** Someone a text is meant for, by the exact words that stand for them in it. */
+export interface Mention {
+  userId: string
+  text: string
+}
+
+/** What other people are told about you. */
+export interface Sharing {
+  /** How far you've read. */
+  reading: boolean
+  /** That you're writing something. */
+  typing: boolean
+}
+
+/** The message a reply answers. */
+export interface Quote {
+  /** The server's id for it, for `history.showAround`. */
+  id: string
+  senderName: string | null
+  text: string
+  /** `unknown` until `replies.load` has fetched and checked it. `gone`: deleted, or nothing that can be shown. */
+  state: 'unknown' | 'known' | 'gone'
+  /** Show it with the quote: the server can make a reply quote a message it made up. */
+  trustIssue: TrustIssue | null
+}
+
+/** What someone wrote, on its way out. */
 export interface OutgoingText {
+  /** May contain basic Markdown. */
   body: string
+  /** Those whose words are no longer in `body` are left out. */
+  mentions?: readonly Mention[]
 }
 
 export interface Message {
@@ -45,13 +82,18 @@ export interface Message {
   caption: string | null
   edited: boolean
   reactions: readonly Reaction[]
+  /** What it answers. In a thread that is what the thread is about, unless it answers something in it. */
+  replyTo: Quote | null
+  /** Whether it's part of a thread. Answering it stays in the thread. */
+  inThread: boolean
+  /** On a message of yours: who has read it but none of your later ones, and hasn't written since. */
+  seenBy: readonly string[]
   /** `waiting`: a try failed, for example offline, and it will be tried again. `failed`: it won't. */
   status: 'sent' | 'sending' | 'waiting' | 'failed'
   /** Why it failed, if that's known and worth saying. */
   notSentBecause: string | null
-  /** Why the shown content may not be what the sender wrote. The shell displays this, not
-   *  renderers, so a custom one can't hide it. A `sign` is a small mark that explains itself. */
-  trustIssue: {text: string; level: 'warning' | 'note' | 'sign'} | null
+  /** The shell displays this, not renderers, so a custom one can't hide it. */
+  trustIssue: TrustIssue | null
   /** What the engine knows about it beyond this; its shape depends on `kind`. Written by the sender: don't trust it. */
   content: Readonly<Record<string, unknown>>
 }
@@ -72,16 +114,44 @@ export interface ChatApi {
   rooms(): readonly RoomSummary[]
   room(roomId: string): RoomSummary | null
   messages(roomId: string): readonly Message[]
-  /** Whether there may be history before what's loaded. Can turn true again: after a gap in
-   *  syncing, the room restarts from its newest messages. */
-  hasOlder(roomId: string): boolean
-  /** Loads one page, which may contain nothing visible. */
-  loadOlder(roomId: string): Promise<void>
-  sendText(roomId: string, text: OutgoingText): Promise<void>
+  /** Sends basic Markdown as formatted text too. */
+  sendText(roomId: string, text: OutgoingText, how?: {replyTo?: Message}): Promise<void>
   sendFile(roomId: string, file: File): Promise<void>
-  markRead(roomId: string): Promise<void>
   join(roomId: string): Promise<void>
   media(message: Message): Promise<Blob>
+  /** Which part of a conversation `messages` returns: the newest, or a part further back (src/chat/history.ts). */
+  history: {
+    /** Whether there may be messages before the ones shown. Can turn true again: after a gap in
+     *  syncing, the room restarts from its newest messages. */
+    hasOlder(roomId: string): boolean
+    /** Loads one page, which may contain nothing visible. */
+    loadOlder(roomId: string): Promise<void>
+    /** Whether messages are missing between the ones shown and the newest. */
+    hasNewer(roomId: string): boolean
+    loadNewer(roomId: string): Promise<void>
+    /** Goes to the part around a message, given the server's id, and answers with the message's own id. */
+    showAround(roomId: string, eventId: string): Promise<string>
+    showNewest(roomId: string): void
+  }
+  /** src/chat/reading.ts */
+  reading: {
+    /** Shows the part of the room with the first message you haven't read, and answers with its id. Null when there's none. */
+    goToFirstUnread(roomId: string): Promise<string | null>
+    /** Up to a message, or everything. Clears the unread count. */
+    markRead(roomId: string, upTo?: Message): Promise<void>
+    /** User ids of others who are writing. */
+    typing(roomId: string): readonly string[]
+    /** Does nothing when you don't share it. Lasts a few seconds, so repeat it. */
+    setTyping(roomId: string, typing: boolean): Promise<void>
+    sharing(): Sharing
+    share(change: Partial<Sharing>): Promise<void>
+  }
+  /** src/chat/replies.ts */
+  replies: {
+    canReply(message: Message): boolean
+    /** Fetches what a message replies to, if it isn't known yet. */
+    load(message: Message): Promise<void>
+  }
   /** Your messages that haven't been sent (src/chat/outbox.ts). */
   outbox: {
     canRetry(message: Message): boolean
@@ -89,6 +159,14 @@ export interface ChatApi {
     canDrop(message: Message): boolean
     /** Rejects when it was sent after all. */
     drop(message: Message): Promise<void>
+  }
+  /** src/chat/reactions.ts */
+  reactions: {
+    canReact(message: Message): boolean
+    /** Adds your reaction, or takes it back. */
+    toggle(message: Message, key: string): Promise<void>
+    /** The ones you use most, first. */
+    frequent(): Promise<readonly string[]>
   }
   /** Changes to messages already sent (src/chat/changes.ts). */
   changes: {
@@ -100,6 +178,8 @@ export interface ChatApi {
   }
   /** src/chat/people.ts */
   people: {
+    /** Your own user id. */
+    me: string
     inRoom(roomId: string): Promise<Person[]>
   }
   /** Asks the homeserver to push to this device through Web Push (worker/matrixPush.ts). */

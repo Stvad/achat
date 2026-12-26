@@ -1,5 +1,5 @@
 import type {ComponentType} from 'react'
-import type {ChatApi, Message} from '@/chat/api'
+import type {ChatApi, Mention, Message} from '@/chat/api'
 import {dedupById, defineFacet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
 
@@ -30,11 +30,21 @@ export interface MessageAction {
   label: string
   /** Shown in the colour for things that can't be undone. */
   destructive?: boolean
+  /** Swiping the message to the right does this too. With several, the last one that applies wins. */
+  onSwipe?: boolean
   applies?(message: Message, chat: ChatApi): boolean
   /** If it rejects, the menu shows the reason. */
   run(message: Message, app: {chat: ChatApi; compose(mode: ComposerMode): void}): void | Promise<void>
 }
 export const messageActionsFacet = listFacet<MessageAction>('message-actions')
+
+/** Something above the actions in the menu a message opens. */
+export interface MessageMenuTop {
+  id: string
+  applies?(message: Message, chat: ChatApi): boolean
+  Component: ComponentType<{message: Message; close: () => void}>
+}
+export const messageMenuTopFacet = listFacet<MessageMenuTop>('message-menu-top')
 
 /** A control in the room's header. Usually a link to a panel (`panelHref`). */
 export interface RoomAction {
@@ -57,6 +67,31 @@ export interface ComposerAction {
   Component: ComponentType<{roomId: string}>
 }
 export const composerActionsFacet = listFacet<ComposerAction>('composer-actions')
+
+/** Something to offer while writing, such as people's names after an @. */
+export interface ComposerSuggestion {
+  id: string
+  label: string
+  detail?: string
+  /** Takes the place of what `trigger` matched. */
+  text: string
+  /** Whom it stands for. `mention.text` must be part of `text`. */
+  mention?: Mention
+}
+export interface ComposerSuggester {
+  id: string
+  /** Matched against the text before the cursor, so it should end in `$`. */
+  trigger: RegExp
+  suggest(match: RegExpExecArray, roomId: string, chat: ChatApi): Promise<readonly ComposerSuggestion[]>
+}
+export const composerSuggestersFacet = listFacet<ComposerSuggester>('composer-suggesters')
+
+/** A line between the conversation and the text box, such as who is typing. Render nothing when there's nothing. */
+export interface RoomStatus {
+  id: string
+  Component: ComponentType<{roomId: string}>
+}
+export const roomStatusFacet = listFacet<RoomStatus>('room-status')
 
 /** Something to tell or ask the person, above the room list. Render nothing when there's nothing. */
 export interface Notice {
@@ -85,5 +120,6 @@ const judge = (check: () => boolean): boolean => {
 export const pickRenderer = (renderers: readonly MessageRenderer[], message: Message): MessageRenderer | undefined =>
   renderers.findLast(renderer => judge(() => renderer.matches(message)))
 
-export const pickActions = (actions: readonly MessageAction[], message: Message, chat: ChatApi): readonly MessageAction[] =>
+/** Those that apply to a message. */
+export const pickActions = <T extends {applies?: MessageAction['applies']}>(actions: readonly T[], message: Message, chat: ChatApi): readonly T[] =>
   actions.filter(action => judge(() => action.applies?.(message, chat) ?? true))

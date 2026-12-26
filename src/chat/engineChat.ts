@@ -1,40 +1,26 @@
 import type {Engine} from '@/engine/engine'
-import type {
-  MessageShieldView, RoomListItemView, TimelineItemView,
-} from '@/engine/generated/protocol'
+import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Message, RoomSummary} from './api'
+import {createAssembler} from './assemble'
 import {createChanges} from './changes'
-import type {ChatCore} from './core'
+import {eventIdOf, type ChatCore} from './core'
 import {applyDiffs} from './diffs'
-import {follow, type Followed} from './follow'
+import {follow} from './follow'
+import {createHistory} from './history'
+import {toOutgoing} from './markdown'
 import {safeMimeType} from './mimeType'
 import {createNotifications} from './notifications'
 import {createOutbox, reasonNotSent} from './outbox'
 import {createPeople} from './people'
+import {createReactions, toReactions} from './reactions'
+import {createReading, seenBy} from './reading'
+import {createReplies} from './replies'
+import {openTimeline, type Timeline} from './timeline'
+import {toTrustIssue} from './trust'
 
 const NOTIFY_MS = 200
-const PAGE = 40
 /** Rooms kept up to date after leaving them, so going back is instant. */
 const OPEN_ROOMS = 5
-
-const SHIELD_TEXT: Record<MessageShieldView['code'], string> = {
-  authenticity_not_guaranteed: 'Restored from backup, so this device can’t confirm who sent it',
-  unknown_device: 'Sent from an unknown or deleted device',
-  unsigned_device: 'Sent from a device its owner hasn’t verified',
-  unverified_identity: 'You haven’t verified this person',
-  verification_violation: 'The sender’s identity changed since you verified it',
-  mismatched_sender: 'The sender doesn’t match the device that encrypted this',
-  sent_in_clear: 'Not encrypted',
-}
-
-export const toTrustIssue = (shield: MessageShieldView | null): Message['trustIssue'] => {
-  // Nearly everyone is unverified, so saying it on every message would hide what matters.
-  if (!shield || shield.code === 'unverified_identity') return null
-  const text = SHIELD_TEXT[shield.code]
-  // True of all history on a new device, so spelling it out on each message would only be noise.
-  if (shield.code === 'authenticity_not_guaranteed') return {text, level: 'sign'}
-  return {text, level: shield.critical ? 'warning' : 'note'}
-}
 
 /** Null for what isn't a message, such as someone joining, or is gone. */
 const describe = ({row, content}: TimelineItemView): Pick<Message, 'kind' | 'body'> | null => {
@@ -59,9 +45,13 @@ const statusOf = ({send_state: state}: TimelineItemView): Message['status'] => {
   return state.status === 'failed' && state.recoverable ? 'waiting' : state.status
 }
 
+/** The message a thread is about names itself as its root. */
+const isInThread = ({thread_root, event_id}: TimelineItemView) => !!thread_root && thread_root !== event_id
+
 /** Anyone can take any name, so where two people could be mixed up, the id tells them apart. */
 const nameOf = (id: string, name: string | null, ambiguous: boolean) => (!name ? id : ambiguous ? `${name} (${id})` : name)
 
+/** Everything about a message that it says itself. `createAssembler` adds what depends on others. */
 export const toMessage = (item: TimelineItemView, roomId: string, me: string): Message | null => {
   const described = describe(item)
   const {caption, edited} = item.content as {caption?: string | null; edited?: boolean}
@@ -72,7 +62,10 @@ export const toMessage = (item: TimelineItemView, roomId: string, me: string): M
     senderName: nameOf(item.sender, item.sender_name, item.sender_name_ambiguous),
     mine: item.is_own,
     sentAt: item.timestamp,
-    reactions: item.reactions.map(({key, senders}) => ({key, count: senders.length, mine: senders.includes(me)})),
+    reactions: toReactions(item, me),
+    replyTo: null,
+    inThread: isInThread(item),
+    seenBy: [],
     status: statusOf(item),
     notSentBecause: reasonNotSent(item),
     trustIssue: toTrustIssue(item.shield),
@@ -94,15 +87,6 @@ const toRoom = (room: RoomListItemView): RoomSummary => ({
  *  the old one could hide its history for good. */
 const isShown = (room: RoomListItemView) => (room.state === 'joined' || room.state === 'invited') && room.room_kind !== 'space'
 
-interface OpenRoom {
-  items: TimelineItemView[]
-  /** `items` as the chat API has them, until they change. */
-  messages: readonly Message[] | null
-  read: (item: TimelineItemView) => Message | null
-  reachedStart: boolean
-  timeline: Followed
-}
-
 /** The engine replaces an item when it changes, so one that is the same object has the same result. */
 const remembered = <From extends object, To>(convert: (from: From) => To) => {
   const known = new WeakMap<From, To>()
@@ -117,41 +101,46 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const listeners = new Set<() => void>()
   let version = 0
   let scheduled: ReturnType<typeof setTimeout> | undefined
+  let told: Promise<void> = Promise.resolve()
   let notifiedAt = 0
 
   // One sync brings many events. Collapse them into one render, without delaying a lone one,
   // such as your own message appearing.
-  const changed = () => {
-    scheduled ??= setTimeout(() => {
-      scheduled = undefined
-      notifiedAt = Date.now()
-      version++
-      listeners.forEach(listener => listener())
-    }, Math.max(0, notifiedAt + NOTIFY_MS - Date.now()))
+  const changed = (): Promise<void> => {
+    if (scheduled === undefined) told = new Promise(resolve => {
+      scheduled = setTimeout(() => {
+        scheduled = undefined
+        notifiedAt = Date.now()
+        version++
+        listeners.forEach(listener => listener())
+        resolve()
+      }, Math.max(0, notifiedAt + NOTIFY_MS - Date.now()))
+    })
+    return told
   }
 
   const rooms: RoomListItemView[] = []
   let shownRooms: readonly RoomSummary[] | null = null
   let ready = false
-  const open = new Map<string, OpenRoom>()
+  const open = new Map<string, Timeline>()
   const summary = remembered(toRoom)
 
   const stopListening = engine.onEvent(event => {
     // With nothing saved and no connection there's nothing to wait for.
     if (event.type !== 'sync_status' || event.state === 'syncing') return
     ready = true
-    changed()
+    void changed()
   })
 
   const roomList = follow(engine, () => rpc.timeline.subscribeRoomList({}), () => {}, event => {
     if (event.type !== 'room_list_diff') return
     applyDiffs(rooms, event.diffs)
     shownRooms = null
-    changed()
+    void changed()
   })
   roomList.started.catch(error => console.error('The room list didn’t load', error))
 
-  const openRoom = (roomId: string): OpenRoom => {
+  const openRoom = (roomId: string): Timeline => {
     const known = open.get(roomId)
     if (known) {
       // Back to the end of the line, so that the room on screen is never the oldest.
@@ -159,35 +148,37 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       open.set(roomId, known)
       return known
     }
-    const timeline = follow(engine, () => rpc.timeline.subscribe({room_id: roomId, hidden_events: false}), ({items}) => {
-      room.items.push(...items)
-      room.messages = null
-      changed()
-    }, event => {
-      if (event.type === 'timeline_diff') {
-        applyDiffs(room.items, event.diffs)
-        room.messages = null
-      // Can turn false again: after a gap, the room restarts from its newest messages.
-      } else if (event.type === 'timeline_pagination') room.reachedStart = event.reached_start
-      else return
-      changed()
-    })
-    const room: OpenRoom = {items: [], messages: null, read: remembered(item => toMessage(item, roomId, session.userId)), reachedStart: false, timeline}
+    const room = openTimeline(engine, roomId, {kind: 'live'}, changed)
     open.set(roomId, room)
     // Not kept after a failure, so the next look at the room tries again.
-    timeline.started.catch(() => open.get(roomId) === room && open.delete(roomId))
+    room.opened.catch(() => open.get(roomId) === room && open.delete(roomId))
     const [oldest] = open.keys()
     if (open.size > OPEN_ROOMS) {
-      open.get(oldest)!.timeline.stop()
+      open.get(oldest)!.close()
       open.delete(oldest)
     }
     return room
   }
 
+  const history = createHistory({engine, changed}, openRoom)
   const core: ChatCore = {
     engine, changed, ...session,
-    item: ({roomId, id}) => open.get(roomId)?.items.find(item => item.id === id) ?? null,
+    item: ({roomId, id}) => history.read(roomId).items.find(([known]) => known === id)?.[1] ?? null,
+    subscription: ({roomId, id}) => history.subscriptionOf(roomId, id),
   }
+  const readers = new Map<string, {own: (item: TimelineItemView) => Message | null; assemble: ReturnType<typeof createAssembler>}>()
+  const readerOf = (roomId: string) => {
+    const reader = readers.get(roomId) ?? {own: remembered((item: TimelineItemView) => toMessage(item, roomId, session.userId)), assemble: createAssembler()}
+    readers.set(roomId, reader)
+    return reader
+  }
+  const isMessage = (item: TimelineItemView) => item.sender !== null && describe(item) !== null
+  const replies = createReplies(core, {
+    read: (roomId, item) => readerOf(roomId).own(item),
+    // Null means the engine doesn't know yet.
+    isEncrypted: roomId => rooms.find(({room_id}) => room_id === roomId)?.encrypted !== false,
+  })
+  const reading = createReading(core, history, openRoom, isMessage)
 
   return {
     subscribe: listener => {
@@ -203,26 +194,24 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return room ? summary(room) : null
     },
     messages: roomId => {
-      const room = openRoom(roomId)
-      return room.messages ??= room.items.flatMap(item => room.read(item) ?? [])
+      const {own, assemble} = readerOf(roomId)
+      const {items} = history.read(roomId)
+      const loaded = new Map(items.map(([, item]) => [item.event_id, item]))
+      const seen = seenBy(items.map(([, item]) => item), isMessage)
+      return assemble(items.flatMap(([id, item]) => {
+        const message = own(item)
+        return message ? {own: message, others: {id, replyTo: replies.quoteIn(roomId, item, loaded), seenBy: seen.get(item.event_id ?? '') ?? []}} : []
+      }))
     },
-    hasOlder: roomId => !open.get(roomId)?.reachedStart,
-    loadOlder: async roomId => {
-      const room = openRoom(roomId)
-      const subscription = await room.timeline.started
-      const {reached_end} = await rpc.timeline.paginate({subscription, direction: 'backward', count: PAGE})
-      room.reachedStart = reached_end
-      changed()
-    },
-    sendText: async (roomId, {body}) => {
-      await rpc.messages.send({room_id: roomId, body})
+    sendText: async (roomId, text, {replyTo} = {}) => {
+      const answered = replyTo && eventIdOf(replyTo)
+      // Where it will appear.
+      history.api.showNewest(roomId)
+      await rpc.messages.send({room_id: roomId, ...toOutgoing(text), in_reply_to: answered})
     },
     sendFile: async (roomId, file) => {
       const details = {room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream'}
       await engine.sendAttachment(details, file)
-    },
-    markRead: async roomId => {
-      await rpc.timeline.markRead({room_id: roomId})
     },
     join: async roomId => {
       await rpc.rooms.join({address: roomId, via: []})
@@ -232,14 +221,19 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       if (typeof source !== 'string') throw new Error('This message has no file.')
       return new Blob([await engine.media(source)], {type: safeMimeType(mime)})
     },
+    history: history.api,
+    reading: reading.api,
+    replies: replies.api,
     outbox: createOutbox(core),
+    reactions: createReactions(core),
     changes: createChanges(core),
     people: createPeople(core),
     notifications: createNotifications(core),
     dispose: () => {
       stopListening()
       roomList.stop()
-      open.forEach(({timeline}) => timeline.stop())
+      reading.stop()
+      open.forEach(timeline => timeline.close())
       clearTimeout(scheduled)
       listeners.clear()
     },

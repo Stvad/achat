@@ -6,7 +6,7 @@ import {messageActionsFacet, messageRenderersFacet, pickActions, pickRenderer} f
 
 const message = (over: Partial<Message>): Message => ({
   id: '1', eventId: '$1', roomId: '!a:x', senderId: '@b:x', senderName: 'b', mine: false, sentAt: 0, kind: 'm.text', body: '', edited: false,
-  caption: null, reactions: [], status: 'sent', notSentBecause: null, trustIssue: null, content: {}, ...over,
+  caption: null, reactions: [], replyTo: null, inThread: false, seenBy: [], status: 'sent', notSentBecause: null, trustIssue: null, content: {}, ...over,
 })
 const rendererFor = (m: Message, extra: Parameters<typeof resolveFacetRuntimeSync>[0] = []) =>
   pickRenderer(resolveFacetRuntimeSync([features, extra]).read(messageRenderersFacet), m)?.id
@@ -37,6 +37,7 @@ it('leaves out a contribution that can’t judge a message, instead of failing',
   ])
   const theirs = message({kind: 'm.image'})
   expect(pickRenderer(runtime.read(messageRenderersFacet), theirs)?.id).toBe('image')
-  const chat = {changes: {canEdit: () => false, canDelete: () => false}} as unknown as ChatApi
+  const no = () => false
+  const chat = {changes: {canEdit: no, canDelete: no}, outbox: {canRetry: no, canDrop: no}, replies: {canReply: no}} as unknown as ChatApi
   expect(pickActions(runtime.read(messageActionsFacet), theirs, chat).map(({id}) => id)).toEqual(['fine'])
 })

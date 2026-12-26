@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, `src/app/context`, `src/app/extensionPoints` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `extensionPoints`, `gestures`, `route` and `Sheet` in `src/app` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -48,14 +48,23 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 |---|---|
 | `messageRenderersFacet` | How one kind of message looks |
 | `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions |
-| `messageActionsFacet` | An entry in the menu a message opens on a long press or right-click |
+| `messageActionsFacet` | An entry in the menu a message opens on a long press or right-click. With `onSwipe`, swiping the message does it too |
+| `messageMenuTopFacet` | Something above those entries, such as quick reactions |
 | `composerActionsFacet` | A control beside the text box |
+| `composerSuggestersFacet` | What to offer while writing, such as names after an @ |
+| `roomStatusFacet` | A line above the text box, such as who is typing |
 | `roomActionsFacet` | A control in the room's header |
 | `panelsFacet` | A screen over the room with its own address, so the back button closes it |
 | `noticesFacet` | A question or warning above the room list |
 | `sidePanelItemsFacet` | A setting below the room list |
 
 An action can put the text box in a mode (`ComposerMode`), such as editing: it brings its own text and its own way to send, and the person's draft comes back afterwards.
+
+## Reading a conversation
+
+`chat.messages` returns the newest messages, or a part further back joined with them once the two meet (`src/chat/history.ts`). `useJump` goes to any message, given the server's id, from anywhere in the app. A room opens at the first message after your own read receipt.
+
+The engine reads each room's whole history in the background, for its search index, and an open room gets all of it. Every message is a real row, so a very long room may get slow. Not measured.
 
 ## Notifications
 
@@ -82,6 +91,7 @@ A browser gives an app one subscription, so everything that sends notifications 
 - **Trust labels** sit in the shell's message row, outside the replaceable renderer, so a customization can't hide that a message wasn't encrypted or its sender can't be confirmed. Messages whose keys came from the server backup get only a small shield that explains itself when tapped, because that's true of all history on a new device. It matters because a dishonest homeserver could add keys to the backup and forge old messages.
 - **A forced sign-out erases nothing by itself.** The device may hold the only copy of some keys, so the person chooses. Signing in again as the same person keeps them. The engine does throw away the login itself, so even a server's mistake means signing in again. The cost: signing a lost phone out remotely doesn't wipe it.
 
+- **Formatted text** arrives as HTML that the sender wrote. `src/features/text/Formatted.tsx` reads it as data and rebuilds it from a list of known elements. A link whose words name another address says where it goes.
 - **A name that two people in a room share** is shown with the Matrix id, because anyone can take any name.
 
 The session token, the encryption keys, decrypted messages and recently opened files sit in browser storage unencrypted, as in other web clients. Whoever has the unlocked device has the messages.
@@ -90,7 +100,8 @@ The session token, the encryption keys, decrypted messages and recently opened f
 
 It does more than matrix-js-sdk did. What a person or server might notice:
 
-- Read receipts are private: the server learns what you've read, the people in the room don't.
+- The server learns what you've read, and so do the people in the room, unless you turn that off under "What others see". Typing notices have a switch there too. Both choices are kept on the device.
+- Reactions, and which message one answers, are not encrypted. The server can read them, and could change what a reply points at. So a quote shows its original's own warning, and nothing until that's known.
 - Every sync says you're online, for as long as the app runs.
 - Unlocking with the recovery key adds an encrypted `dev.zirco.msc4483.account_data.key` to the account, which protects Sable's own settings.
 - It knows the addresses of some services, for link previews, GIFs and widgets. achat uses none of them, and the Content-Security-Policy blocks them.

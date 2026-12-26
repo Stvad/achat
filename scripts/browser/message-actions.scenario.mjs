@@ -40,6 +40,7 @@ export const run = async ({browserName, context, page, gate, app, alice, bob, ro
     await page.getByRole('dialog').getByRole('button', {name: 'Copy text'}).waitFor()
     await new Promise(resolve => setTimeout(resolve, 100))
     assert.ok(await page.getByRole('dialog').isVisible(), 'lifting the finger must not close the menu')
+    assert.equal(await page.locator('.reactions').count(), 0, 'or press what appeared under it')
     await page.keyboard.press('Escape')
   }
   await box.fill('')

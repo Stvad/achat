@@ -1,6 +1,7 @@
 import {expect, it} from 'vitest'
 import type {MessageShieldView, SendStateView, TimelineItemView} from '@/engine/generated/protocol'
-import {toMessage, toTrustIssue} from './engineChat'
+import {toMessage} from './engineChat'
+import {toTrustIssue} from './trust'
 
 const item = (over: object) => ({
   id: 'x', row: 'message', event_id: '$x', sender: '@b:x', sender_name: 'Bea', is_own: false, timestamp: 5, reactions: [], shield: null, send_state: null,
@@ -29,7 +30,7 @@ it('keeps a file’s caption apart from its name', () => {
 
 it('counts reactions and knows which are mine', () => {
   expect(read({reactions: [{key: '👍', senders: ['@b:x', '@me:x']}, {key: '🎉', senders: ['@b:x']}]})?.reactions)
-    .toEqual([{key: '👍', count: 2, mine: true}, {key: '🎉', count: 1, mine: false}])
+    .toEqual([{key: '👍', count: 2, mine: true, by: ['@b:x', '@me:x']}, {key: '🎉', count: 1, mine: false, by: ['@b:x']}])
 })
 
 it('says a message failed only when nothing will try again', () => {

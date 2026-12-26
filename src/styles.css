@@ -66,12 +66,25 @@ label input { color: var(--ink); font-size: 1rem; }
 .setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; padding: .6rem 1rem; border-top: 1px solid var(--line); font-size: .9rem; }
 .setting > span { flex: 1; }
 
-.timeline { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; }
-.timeline ol { display: flex; flex-direction: column; gap: 2px; min-height: 100%; justify-content: flex-end; padding: 1rem; }
-.older, .day { align-self: center; padding: .6rem; color: var(--quiet); font-size: .8rem; }
+.timeline-frame { position: relative; flex: 1; min-height: 0; display: flex; }
+.timeline { flex: 1; min-width: 0; overflow-y: auto; overflow-anchor: none; }
+.timeline > ol { display: flex; flex-direction: column; gap: 2px; min-height: 100%; justify-content: flex-end; padding: 1rem; }
+.edge, .day { align-self: center; padding: .6rem; color: var(--quiet); font-size: .8rem; }
 .message { display: flex; flex-direction: column; align-items: flex-start; max-width: min(36rem, 85%); }
 .message.mine { align-self: flex-end; align-items: flex-end; }
 .message.starts { margin-top: .6rem; }
+/* Until it's known where to start reading, so the text doesn't jump away. */
+.timeline[data-opening] { visibility: hidden; }
+.unread-line { display: flex; align-items: center; gap: .6rem; padding: .6rem 0 .2rem; color: var(--accent); font-size: .8rem; font-weight: 600; }
+.unread-line::before, .unread-line::after { content: ''; flex: 1; border-top: 1px solid var(--accent); }
+.to-newest { position: absolute; right: .9rem; bottom: .9rem; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--accent); font-size: 1.3rem; box-shadow: 0 1px 4px rgb(0 0 0 / .15); }
+.toast { position: absolute; bottom: .9rem; left: 50%; translate: -50%; padding: .4rem .9rem; border-radius: 99px; background: var(--ink); color: var(--bg); font-size: .85rem; white-space: nowrap; }
+/* Up and down scroll the conversation. Sideways is ours, for swiping. */
+.message { position: relative; touch-action: pan-y; }
+.message > .bubble { transform: translateX(var(--swipe, 0)); transition: transform .18s; }
+.message[data-swipe] > .bubble { transition: none; }
+.message[data-swipe]::before { content: '↩'; position: absolute; left: .4rem; top: 50%; translate: 0 -50%; color: var(--quiet); font-size: 1.3rem; }
+.message[data-swipe=ready]::before { color: var(--accent); font-weight: 700; }
 .sender { padding: 0 .75rem; color: var(--quiet); font-size: .8rem; }
 .bubble { position: relative; max-width: 100%; padding: .45rem .75rem; border-radius: 14px; background: var(--panel); }
 .mine > .bubble { background: var(--mine); }
@@ -88,7 +101,7 @@ label input { color: var(--ink); font-size: 1rem; }
 .sheet button { width: 100%; min-height: 48px; padding: 0 1.25rem; border: 0; background: none; text-align: left; }
 .sheet .destructive { color: var(--error); }
 @media (min-width: 701px) { .sheet { margin: auto; border-radius: 16px; padding-bottom: .5rem; } }
-.text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.text { overflow-wrap: anywhere; }
 .meta { display: block; color: var(--quiet); font-size: .7rem; text-align: right; }
 [data-status=failed] .meta { color: var(--error); }
 .not-sent { min-height: 44px; margin: -.4rem 0; padding: 0; border: 0; background: none; font-size: .8rem; text-align: right; }
@@ -99,10 +112,16 @@ label input { color: var(--ink); font-size: 1rem; }
 .trust-sign::after { content: ''; position: absolute; inset: -12px; }
 .trust-sign svg { width: 12px; height: 12px; fill: none; stroke: var(--quiet); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 
-.composer { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; padding: .6rem 1rem calc(.6rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.composer { position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; padding: .6rem 1rem calc(.6rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
 .composer textarea { flex: 1; width: auto; min-width: 0; min-height: 44px; max-height: 40vh; resize: none; field-sizing: content; }
+/* Above the text box, over the conversation, so nothing moves while writing. */
+.suggestions { position: absolute; right: 1rem; bottom: 100%; left: 1rem; max-height: 14rem; overflow-y: auto; margin-bottom: .3rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 2px 10px rgb(0 0 0 / .15); }
+.suggestions li { min-height: 44px; padding: .6rem .9rem; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suggestions li[aria-selected=true] { background: var(--mine); }
 .composer .error, .mode { flex: 1 1 100%; }
 .mode { display: flex; align-items: center; justify-content: space-between; gap: .5rem; color: var(--quiet); font-size: .85rem; }
+.mode > span { flex: 1; min-width: 0; }
+.mode q { display: block; overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; quotes: none; }
 
 .shell > main { position: relative; }
 .panel { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }

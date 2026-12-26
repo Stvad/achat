@@ -1,0 +1,122 @@
+import type {TimelineItemView} from '@/engine/generated/protocol'
+import type {ChatApi, Message, Sharing} from './api'
+import {eventIdOf, type ChatCore} from './core'
+import type {createHistory} from './history'
+import type {Timeline} from './timeline'
+
+const SHARING_KEY = 'achat.sharing'
+const DEFAULT_SHARING: Sharing = {reading: true, typing: true}
+
+const readSharing = (): Sharing => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SHARING_KEY) ?? '{}') as Partial<Sharing>
+    return {reading: saved.reading ?? DEFAULT_SHARING.reading, typing: saved.typing ?? DEFAULT_SHARING.typing}
+  } catch {
+    return {reading: false, typing: false} // Unreadable. Better to tell too little.
+  }
+}
+
+export interface ReadUpTo {
+  eventId: string
+  at: number
+}
+
+/**
+ * The first of others' messages after what was read last. `known` is false when what's loaded
+ * doesn't go back far enough to tell.
+ *
+ * What was read last can be something that isn't shown, such as a reaction, so the time decides
+ * when it isn't in the list.
+ */
+export const firstUnread = (items: readonly TimelineItemView[], read: ReadUpTo, isMessage: (item: TimelineItemView) => boolean): {known: boolean; item?: TimelineItemView} => {
+  const at = items.findIndex(item => item.event_id === read.eventId)
+  const events = items.filter(item => item.event_id !== null)
+  if (at < 0 && !(events.length && events[0].timestamp <= read.at)) return {known: false}
+  return {known: true, item: (at < 0 ? events.filter(item => item.timestamp > read.at) : items.slice(at + 1)).find(item => !item.is_own && isMessage(item))}
+}
+
+/** For each of your messages, who has read it but none of your later ones. Leaves out those who
+ *  have written since, because that says it already. */
+export const seenBy = (items: readonly TimelineItemView[], isMessage: (item: TimelineItemView) => boolean): Map<string, string[]> => {
+  const seen = new Map<string, string[]>()
+  const [arrived, done] = [new Set<string>(), new Set<string>()]
+  for (const item of items.toReversed()) {
+    item.read_by.forEach(reader => arrived.add(reader))
+    if (!isMessage(item)) continue
+    if (!item.is_own) done.add(item.sender!)
+    else if (item.event_id) {
+      const readers = [...arrived].filter(reader => reader !== item.sender && !done.has(reader))
+      if (readers.length) seen.set(item.event_id, readers)
+      readers.forEach(reader => done.add(reader))
+    }
+  }
+  return seen
+}
+
+export const createReading = (core: ChatCore, history: ReturnType<typeof createHistory>, newestIn: (roomId: string) => Timeline, isMessage: (item: TimelineItemView) => boolean) => {
+  const {timeline, messages, account} = core.engine.rpc
+  let sharing = readSharing()
+  const typing = new Map<string, readonly string[]>()
+  // The engine keeps receipts to yourself until told otherwise, so nothing leaks if this fails.
+  const tellEngine = () => account.setReadReceipts({public: sharing.reading})
+  let told = tellEngine()
+  told.catch(() => {})
+
+  const stopListening = core.engine.onEvent(event => {
+    if (event.type !== 'typing') return
+    typing.set(event.room_id, event.user_ids)
+    void core.changed()
+  })
+
+  /** What was read here. The server's answer to it takes a while to come back, or longer when offline. */
+  const readHere = new Map<string, ReadUpTo>()
+  const lastRead = async (roomId: string): Promise<ReadUpTo | null> => {
+    const [here, there] = [readHere.get(roomId) ?? null, await lastReceipt(roomId)]
+    return here && (!there || here.at > there.at) ? here : there
+  }
+  const lastReceipt = async (roomId: string): Promise<ReadUpTo | null> => {
+    const eventId = (await timeline.unreadDiagnostics({room_id: roomId})).main.receipt_event_id
+    if (!eventId) return null
+    const loaded = newestIn(roomId).items.find(item => item.event_id === eventId)
+    if (loaded) return {eventId, at: loaded.timestamp}
+    const {source} = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
+    return {eventId, at: Number((JSON.parse(source) as {origin_server_ts?: unknown}).origin_server_ts) || 0}
+  }
+
+  const api: ChatApi['reading'] = {
+    goToFirstUnread: async roomId => {
+      await newestIn(roomId).opened
+      const read = await lastRead(roomId)
+      if (!read) return null
+      const find = () => firstUnread(history.read(roomId).items.map(([, item]) => item), read, isMessage)
+      const here = find()
+      if (here.known) return here.item ? history.idOf(roomId, here.item.event_id!) ?? null : null
+      return history.goTo(roomId, read.eventId, () => {
+        const item = find().item
+        return item && history.idOf(roomId, item.event_id!)
+      })
+    },
+    markRead: async (roomId, upTo?: Message) => {
+      const item = upTo ? core.item(upTo) : newestIn(roomId).items.findLast(({event_id}) => event_id !== null)
+      if (item?.event_id) readHere.set(roomId, {eventId: item.event_id, at: item.timestamp})
+      await told
+      await timeline.markRead({room_id: roomId, event_id: upTo && eventIdOf(upTo), fully_read: true})
+    },
+    typing: roomId => typing.get(roomId) ?? NOBODY,
+    setTyping: async (roomId, on) => {
+      if (sharing.typing) await messages.setTyping({room_id: roomId, typing: on})
+    },
+    sharing: () => sharing,
+    share: async change => {
+      sharing = {...sharing, ...change}
+      localStorage.setItem(SHARING_KEY, JSON.stringify(sharing))
+      void core.changed()
+      told = tellEngine()
+      await told
+    },
+  }
+  return {api, stop: stopListening}
+}
+
+/** The same list each time, so nothing is drawn again for it. */
+const NOBODY: readonly string[] = []

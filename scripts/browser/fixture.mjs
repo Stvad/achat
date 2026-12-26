@@ -206,11 +206,17 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
 
-/** Opens a message's menu the way a phone does, with a long press. */
-export const menuOf = async (page, text) => {
-  const bubble = page.locator('.message', {hasText: text}).locator('.bubble')
-  await bubble.dispatchEvent('pointerdown', {pointerType: 'touch', clientX: 5, clientY: 5})
-  await page.getByRole('dialog').waitFor()
-  await bubble.dispatchEvent('pointerup', {pointerType: 'touch'})
-  return page.getByRole('dialog')
+/** Holds a finger on something until a dialog opens. */
+export const hold = async element => {
+  const finger = {pointerType: 'touch', clientX: 5, clientY: 5}
+  await element.dispatchEvent('pointerdown', finger)
+  const dialog = element.page().getByRole('dialog')
+  await dialog.waitFor()
+  await element.dispatchEvent('pointerup', finger)
+  // Browsers may still count it as a tap.
+  await element.dispatchEvent('click')
+  return dialog
 }
+
+/** Opens a message's menu the way a phone does, with a long press. */
+export const menuOf = (page, text) => hold(page.locator('.message', {hasText: text}).locator('.bubble'))

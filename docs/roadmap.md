@@ -44,9 +44,9 @@ Afterwards, delete the test: `worker/deliveryTest.ts`, its tables and routes, `s
 
 ## 2. A client good enough to switch to
 
-The engine already does nearly all of this, so it's mostly interface. Done on `rust-engine`: editing and deleting, who is in a room, and messages that keep trying when the server is busy or the phone is offline.
+The engine already does nearly all of this, so it's mostly interface. Done on `rust-engine`: editing and deleting, who is in a room, messages that keep trying when the server is busy or the phone is offline, replies, reactions, mentions, formatted text, opening at the first unread message, read receipts and typing notices.
 
-- **Talking:** replies, sending reactions, mentions, formatted text, trying again or dropping a failed message, read receipts and typing, and later threads.
+- **Talking:** answering with a file, mentioning everyone, skin tones for emoji, and a view for threads. Their messages show in the room, marked.
 - **Voice and media:** recording, a better player with speed control, captions, thumbnails, pasting and dropping files, a full-screen viewer.
 - **Rooms and people:** search, starting a chat, invitations, leaving, room settings and notifications for each room, pictures, spaces.
 - **Trust:** verifying a person or a device by comparing emoji, seeing your devices, setting up recovery.

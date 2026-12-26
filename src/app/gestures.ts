@@ -1,0 +1,104 @@
+import {useEffect, useRef, type PointerEvent} from 'react'
+
+const HOLD_MS = 450
+const MOVED_PX = 10
+
+/** Things that have a use of their own for being pressed. */
+const CONTROLS = 'a, button, input, audio, video'
+const isForControl = ({target, currentTarget}: {target: EventTarget; currentTarget: EventTarget}) => {
+  const control = (target as Element).closest(CONTROLS)
+  return !!control && control !== currentTarget
+}
+
+/** Props for an element that opens something when held, or right-clicked with a mouse. iPhones
+ *  send no `contextmenu` for a long press, hence the timer. With null, the browser's own menu
+ *  opens as usual. */
+export const useHold = (onHold: (() => void) | null) => {
+  const press = useRef<{timer: ReturnType<typeof setTimeout>; x: number; y: number} | null>(null)
+  const held = useRef(false)
+  const cancel = () => {
+    clearTimeout(press.current?.timer)
+    press.current = null
+  }
+  useEffect(() => cancel, [])
+  if (!onHold) return {}
+  const hold = () => {
+    held.current = true
+    onHold()
+  }
+  return {
+    onPointerDown: (event: PointerEvent) => {
+      cancel()
+      held.current = false
+      if (event.pointerType === 'mouse' || isForControl(event)) return
+      press.current = {x: event.clientX, y: event.clientY, timer: setTimeout(hold, HOLD_MS)}
+    },
+    onPointerMove: ({clientX, clientY}: PointerEvent) => {
+      if (press.current && Math.hypot(clientX - press.current.x, clientY - press.current.y) > MOVED_PX) cancel()
+    },
+    onPointerUp: cancel,
+    onPointerCancel: cancel,
+    /** Letting go after holding a link or a button must not also use it. */
+    onClickCapture: (event: {preventDefault(): void; stopPropagation(): void}) => {
+      if (!held.current) return
+      held.current = false
+      event.preventDefault()
+      event.stopPropagation()
+    },
+    onContextMenu: (event: {preventDefault(): void; target: EventTarget; currentTarget: EventTarget}) => {
+      // The browser's own menu is more use there, or on selected text.
+      if (isForControl(event) || getSelection()?.toString()) return
+      event.preventDefault()
+      onHold()
+    },
+  }
+}
+
+const SWIPE_PX = 56
+/** An iPhone goes back when a swipe starts at the edge of the screen. */
+const SCREEN_EDGE_PX = 24
+/** These move sideways themselves. Anything else that does can stop `pointerdown` from bubbling. */
+const OWN_GESTURES = 'input, textarea, pre, table, audio, video'
+
+/** How far a swipe to the right has pulled something: with the finger at first, then less and less. */
+export const pull = (dragged: number): number => {
+  const distance = Math.max(0, dragged)
+  return distance <= SWIPE_PX ? distance : SWIPE_PX + 24 * (1 - Math.exp((SWIPE_PX - distance) / 40))
+}
+
+/** Props for an element that does something when a finger swipes it to the right. Its style follows
+ *  through `--swipe`, in pixels, and `data-swipe`, which is `ready` once letting go will do it. */
+export const useSwipe = (onSwipe: (() => void) | null) => {
+  const start = useRef<{x: number; y: number; swiping: boolean} | null>(null)
+  const end = (element: HTMLElement) => {
+    start.current = null
+    element.style.removeProperty('--swipe')
+    delete element.dataset.swipe
+  }
+  return {
+    onPointerDown: ({pointerType, clientX: x, clientY: y, target, isPrimary}: PointerEvent<HTMLElement>) => {
+      const mine = onSwipe && isPrimary && pointerType !== 'mouse' && x > SCREEN_EDGE_PX && !(target as Element).closest(OWN_GESTURES)
+      start.current = mine ? {x, y, swiping: false} : null
+    },
+    onPointerMove: ({clientX, clientY, currentTarget}: PointerEvent<HTMLElement>) => {
+      const from = start.current
+      if (!from) return
+      const [right, down] = [clientX - from.x, Math.abs(clientY - from.y)]
+      if (!from.swiping) {
+        if (Math.hypot(right, down) <= MOVED_PX) return
+        if (right < down * 1.5) return end(currentTarget)
+        from.swiping = true
+      }
+      const ready = right >= SWIPE_PX
+      if (ready && currentTarget.dataset.swipe !== 'ready') navigator.vibrate?.(10)
+      currentTarget.dataset.swipe = ready ? 'ready' : 'pulling'
+      currentTarget.style.setProperty('--swipe', `${pull(right)}px`)
+    },
+    onPointerUp: ({currentTarget}: PointerEvent<HTMLElement>) => {
+      const ready = currentTarget.dataset.swipe === 'ready'
+      end(currentTarget)
+      if (ready) onSwipe?.()
+    },
+    onPointerCancel: ({currentTarget}: PointerEvent<HTMLElement>) => end(currentTarget),
+  }
+}
