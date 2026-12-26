@@ -31,7 +31,7 @@ A message that can be approved is never made out of one that can't, by editing i
 
 `.github/workflows/deploy.yml`, on GitHub's machines:
 
-1. `check` runs all checks again, because two changes that pass alone can fail together. It's the same workflow as for a pull request (`check.yml`).
+1. `check` runs all checks again, because two changes that pass alone can fail together. It's the same workflow as for a pull request that's ready for review (`check.yml`).
    - **Except when exactly the same code has passed already** (the owner chose that on 2026-12-26). `same` finds that out, in one of two ways. The rule is in `scripts/already-checked.mjs`, and the version that's live decides, so that no change to it speaks for itself. In any doubt, everything is checked.
      - **This very commit was checked**: somebody started `check.yml` for it on a branch, all of it passed, no run of it that GitHub still lists failed or was repeated, and then it was put on `main`. That's how the lead merges several changes at once, and `pnpm merge` when `main` has moved. Neither what the commit says nor who pushed it counts.
      - **A pull request that was checked was merged**, by our app or with `pnpm merge`. The branch must have had the newest `main`, so that merging changed nothing, and all checks of its last commit must have passed. A run of the checks doesn't say what it tested the branch with, so they count only if it was never for anything but `main`, and nothing else ever came from that branch.

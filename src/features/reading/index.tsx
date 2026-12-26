@@ -52,16 +52,16 @@ const Typing = ({roomId}: {roomId: string}) => {
 const Share = ({what, label, on, off}: {what: keyof Sharing; label: string; on: string; off: string}) => {
   const {reading} = useChat()
   const [shared, setShared] = useState(() => reading.sharing()[what])
-  const [failed, setFailed] = useState(false)
+  const [problem, setProblem] = useState('')
   const change = async () => {
-    setFailed(false)
+    setProblem('')
     setShared(!shared)
-    await reading.share({[what]: !shared}).catch(() => setFailed(true))
+    await reading.share({[what]: !shared}).then(isKept => !isKept && setProblem('That couldn’t be saved, so it’s only until achat starts again.'), () => setProblem('That didn’t work yet. Reload to try again.'))
   }
   return (
     <label className="share">
       <input type="checkbox" checked={shared} onChange={() => void change()} />
-      <span><b>{label}</b> {shared ? on : off}{failed && <span className="error"> That didn’t work yet. Reload to try again.</span>}</span>
+      <span><b>{label}</b> {shared ? on : off}{problem && <span className="error"> {problem}</span>}</span>
     </label>
   )
 }

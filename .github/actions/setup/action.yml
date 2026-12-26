@@ -1,4 +1,4 @@
-# What every job of check.yml needs before it can run anything. Without caches, because a deploy
+# What every job of check.yml and draft.yml needs before it can run anything. Without caches, because a deploy
 # relies on it too, and anything that ran on the main branch could have changed what's in them.
 name: Set up
 inputs:
