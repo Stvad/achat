@@ -351,7 +351,9 @@ const run = async () => {
   assert.deepEqual(github.merges.slice(merges).map(({sha, commit_message: words}) => [sha, words]), [['eee', 'Approved with the owner’s passkey.']])
   await until('the chat to say so', async () => (await said()).some(({content}) => content.body.includes('#10, which the owner approved with their passkey')))
   // An extension puts a page of its own in the place of achat's, without the header that keeps it from asking.
+  await tab.evaluate(async () => (await caches.open('achat-shell-v1')).delete('/'))
   await tab.goto(`http://localhost:${port}/`)
+  await until('the service worker to keep achat, so that it doesn’t do so later', () => tab.evaluate(async () => !!await (await caches.open('achat-shell-v1')).match('/')))
   await tab.evaluate(async () => (await caches.open('achat-shell-v1')).put('/', new Response('<!doctype html><title>false</title>', {headers: {'content-type': 'text/html', 'cross-origin-opener-policy': 'same-origin'}})))
   await context.setOffline(true)
   await tab.goto(`http://localhost:${port}/`)

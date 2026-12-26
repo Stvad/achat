@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {PassThrough} from 'node:stream'
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it} from 'vitest'
-import {askOn, gitIn, merge, storeOf} from './merge.mjs'
+import {latestOf, askOn, gitIn, merge, storeOf} from './merge.mjs'
 
 const NAMES = {GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@example.com', GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_TEMPLATE_DIR: '', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'maintenance.auto', GIT_CONFIG_VALUE_0: 'false'} // quicker
@@ -147,6 +147,16 @@ describe('merging a pull request', () => {
   it('waits for its check', async () => {
     runs.pull = {status: 'in_progress', conclusion: '', url: ''}
     expect(await run({}, {wait: count => { if (count === 3) runs.pull = passed }})).toBeNull()
+  })
+
+  it('waits for the next check if the last was skipped, as for a draft that has just become ready', async () => {
+    runs.pull = {...passed, conclusion: 'skipped'}
+    expect(await run({}, {wait: count => { if (count === 3) runs.pull = passed }})).toBeNull()
+  })
+
+  it('goes by the latest run that wasn’t skipped', () => {
+    const skipped = {...passed, conclusion: 'skipped'}
+    expect([latestOf([skipped, failed, passed]), latestOf([skipped]), latestOf([])]).toEqual([failed, skipped, undefined])
   })
 
   it.each(['failure', 'cancelled'])('merges nothing if its check ended with %s', async conclusion => {
