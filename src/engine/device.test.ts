@@ -6,7 +6,7 @@ import {eraseOldVersion} from './oldVersion'
 import {deleteSearchIndex} from './searchIndex'
 import {isKeyUnsaved, noteUnsavedKey} from './unsavedKey'
 
-vi.mock('./oldVersion', () => ({eraseOldVersion: vi.fn(), SESSION_KEY: 'achat.session'}))
+vi.mock('./oldVersion', () => ({eraseOldVersion: vi.fn()}))
 vi.mock('./searchIndex', () => ({deleteSearchIndex: vi.fn()}))
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -202,14 +202,14 @@ it('names who else has keys here, and doesn’t take silence for nobody', async 
   expect(await asked).toBeNull()
 })
 
-it('makes room for the note that it’s erasing, but not with the login of the old version, which has to be ended first', async () => {
+it('makes room for the note that it’s erasing with texts that aren’t sent, and leaves what is still needed to end things on servers', async () => {
   databasesNamed()
-  localStorage.setItem('achat.session', '{}')
-  localStorage.setItem('achat.draft @me:x text !a', 'long')
   const {localStorage: real} = globalThis
-  vi.stubGlobal('localStorage', new Proxy(real, {get: (_, name) => name === 'setItem' && real.getItem('achat.draft @me:x text !a') ? () => { throw new Error('full') } : (...given: string[]) => (real[name as 'getItem'] as (...given: string[]) => unknown)(...given)}))
-  await wipe({stop: async () => {
-    expect(isErasing()).toBe(true)
-    expect(localStorage.getItem('achat.session')).toBe('{}')
-  }} as unknown as Engine, [])
+  const long = 'achat.draft @me:x text !a'
+  real.setItem(long, 'long')
+  real.setItem('achat.reminder-push', '{}')
+  vi.stubGlobal('localStorage', new Proxy(real, {get: (_, name) => name === 'setItem' && real.getItem(long) ? () => { throw new Error('full') } : (...given: string[]) => (real[name as 'getItem'] as (...given: string[]) => unknown)(...given)}))
+  let then: unknown
+  await wipe(stopped, [async () => { then = [isErasing(), real.getItem(long), real.getItem('achat.reminder-push')] }])
+  expect(then).toEqual([true, null, '{}'])
 })

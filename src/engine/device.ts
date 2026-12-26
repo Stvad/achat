@@ -1,7 +1,7 @@
 import {deleteDatabases} from './databases'
 import type {Engine} from './engine'
 import {forgetPendingOAuth} from './oauth'
-import {eraseOldVersion, SESSION_KEY as OLD_SESSION_KEY} from './oldVersion'
+import {eraseOldVersion} from './oldVersion'
 import {deleteSearchIndex} from './searchIndex'
 import {forgetUnsavedKey, isKeyUnsaved} from './unsavedKey'
 
@@ -10,6 +10,8 @@ const PREFIX = 'achat'
 /** Saved from the moment the person chose to erase this device until nothing is left. Its value is
  *  different each time: a tab that was frozen meanwhile must not go on with a later one. */
 const ERASING_KEY = 'achat.erasing'
+/** Texts that aren't sent yet (src/chat/drafts.ts). */
+const DRAFTS = 'achat.draft '
 /** The last note whose erasing was finished. */
 const ERASED_KEY = 'achat.erased'
 
@@ -31,8 +33,8 @@ const noteErasing = (): string | null => {
     try {
       save()
     } catch {
-      // It's full, and mostly of what goes now anyway. Not the old login, which still has to be ended on the server.
-      Object.keys(localStorage).filter(key => key.startsWith(PREFIX) && key !== OLD_SESSION_KEY).forEach(key => localStorage.removeItem(key))
+      // It's full. The texts go now anyway, and nothing else can be that long. The rest is needed to end things on servers.
+      Object.keys(localStorage).filter(key => key.startsWith(DRAFTS)).forEach(key => localStorage.removeItem(key))
       save()
     }
     return note
