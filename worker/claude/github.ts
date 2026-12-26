@@ -1,0 +1,136 @@
+// What Claude's part of the Worker asks of GitHub, and how it knows a webhook really comes from there.
+import {fields, type Fields} from './matrix'
+import {BASE_BRANCH, REPOSITORY} from './settings'
+
+export interface Pull {
+  number: number
+  url: string
+  title: string
+  body: string
+  branch: string
+  sha: string
+  /** Into our base branch and from this repository, not a fork. */
+  isOurs: boolean
+  draft: boolean
+  state: 'open' | 'closed' | 'merged'
+  conflicts: boolean
+}
+export type Checks = 'passed' | 'failed' | 'running'
+export interface Changes {
+  files: number
+  /** Every file it touches, renamed ones under both names. */
+  paths: string[]
+  added: number
+  removed: number
+  /** GitHub lists at most 300 files, so a change can touch more than `paths` says. */
+  complete: boolean
+}
+export type Merge = 'merged' | 'changed' | 'refused'
+
+export interface GitHub {
+  pull(number: number): Promise<Pull | null>
+  recentPulls(): Promise<Pull[]>
+  checks(sha: string): Promise<Checks>
+  changes(sha: string): Promise<Changes>
+  merge(pull: Pull, sha: string): Promise<Merge>
+  screenshots(branch: string): Promise<{name: string; file: Uint8Array<ArrayBuffer>}[]>
+}
+
+const TIMEOUT = 20_000
+const LISTED_FILES = 300
+const MAX_SCREENSHOTS = 4
+const MAX_SCREENSHOT = 3_000_000
+const CHECKS = 'check.yml'
+
+const list = (value: unknown): Fields[] => (Array.isArray(value) ? value.map(fields) : [])
+const text = (value: unknown) => (typeof value === 'string' ? value : '')
+
+const toPull = (pull: Fields): Pull => {
+  const [head, base] = [fields(pull.head), fields(pull.base)]
+  return {
+    number: Number(pull.number), url: text(pull.html_url), title: text(pull.title), body: text(pull.body),
+    branch: text(head.ref), sha: text(head.sha),
+    isOurs: base.ref === BASE_BRANCH && fields(head.repo).full_name === REPOSITORY,
+    draft: pull.draft === true,
+    state: pull.merged_at ? 'merged' : pull.state === 'open' ? 'open' : 'closed',
+    conflicts: pull.mergeable === false,
+  }
+}
+
+export const connectGitHub = (token: string, api = 'https://api.github.com'): GitHub => {
+  const call = (path: string, init: RequestInit = {}, accept = 'application/vnd.github+json') =>
+    fetch(`${api}/repos/${REPOSITORY}/${path}`, {
+      ...init, signal: AbortSignal.timeout(TIMEOUT),
+      headers: {Authorization: `Bearer ${token}`, Accept: accept, 'User-Agent': 'achat', 'X-GitHub-Api-Version': '2022-11-28'},
+    })
+  const failure = (path: string, status: number) => new Error(`GitHub answered ${status} to ${path}`)
+  const read = async (path: string): Promise<unknown> => {
+    const response = await call(path)
+    if (!response.ok) throw failure(path, response.status)
+    return response.json()
+  }
+
+  return {
+    pull: async number => {
+      const response = await call(`pulls/${number}`)
+      if (response.status === 404) return null
+      if (!response.ok) throw failure('pulls', response.status)
+      return toPull(fields(await response.json()))
+    },
+    recentPulls: async () => list(await read(`pulls?state=all&base=${BASE_BRANCH}&sort=created&direction=desc&per_page=50`)).map(toPull),
+    // The workflow's own runs, not commit statuses: anyone who can push can set those.
+    checks: async sha => {
+      const {workflow_runs: runs} = fields(await read(`actions/workflows/${CHECKS}/runs?event=pull_request&head_sha=${sha}&per_page=1`))
+      const [latest] = list(runs)
+      if (latest?.status !== 'completed') return 'running'
+      return latest.conclusion === 'success' ? 'passed' : 'failed'
+    },
+    changes: async sha => {
+      const files = list(fields(await read(`compare/${BASE_BRANCH}...${sha}`)).files)
+      const sum = (key: string) => files.reduce((total, file) => total + Number(file[key]), 0)
+      return {
+        files: files.length,
+        paths: files.flatMap(file => [text(file.filename), text(file.previous_filename)]).filter(Boolean),
+        added: sum('additions'), removed: sum('deletions'), complete: files.length < LISTED_FILES,
+      }
+    },
+    merge: async ({number, title}, sha) => {
+      // `sha` makes GitHub refuse if anything was pushed since.
+      const response = await call(`pulls/${number}/merge`, {
+        method: 'PUT', body: JSON.stringify({sha, merge_method: 'squash', commit_title: `${title} (#${number})`}),
+      })
+      if (response.ok) return 'merged'
+      if (response.status === 409) return 'changed'
+      if (response.status < 500 && response.status !== 429) return 'refused'
+      throw failure('merge', response.status)
+    },
+    screenshots: async branch => {
+      const response = await call(`contents/?ref=${encodeURIComponent(branch)}`)
+      if (response.status === 404) return []
+      if (!response.ok) throw failure('contents', response.status)
+      const names = list(await response.json())
+        .filter(file => file.type === 'file' && /^[\w.-]+\.png$/.test(text(file.name)) && Number(file.size) <= MAX_SCREENSHOT)
+        .map(file => text(file.name)).slice(0, MAX_SCREENSHOTS)
+      return Promise.all(names.map(async name => {
+        const file = await call(`contents/${name}?ref=${encodeURIComponent(branch)}`, {}, 'application/vnd.github.raw+json')
+        if (!file.ok) throw failure('contents', file.status)
+        return {name, file: new Uint8Array(await file.arrayBuffer())}
+      }))
+    },
+  }
+}
+
+/** Whether GitHub sent `body`: only it and we know the secret that `signature` (X-Hub-Signature-256) was made with. */
+export const isSigned = async (body: Uint8Array<ArrayBuffer>, signature: string | null, secret: string): Promise<boolean> => {
+  const hex = /^sha256=([0-9a-f]{64})$/.exec(signature ?? '')?.[1]
+  if (!hex) return false
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), {name: 'HMAC', hash: 'SHA-256'}, false, ['verify'])
+  return crypto.subtle.verify('HMAC', key, Uint8Array.from(hex.match(/../g)!, byte => parseInt(byte, 16)), body)
+}
+
+/** The pull requests a webhook is about. It's only a hint to look: what's true is asked from GitHub. */
+export const pullsIn = (event: string | null, payload: unknown): number[] => {
+  const {pull_request: pull, workflow_run: run} = fields(payload)
+  const pulls = event === 'pull_request' ? [fields(pull)] : event === 'workflow_run' ? list(fields(run).pull_requests) : []
+  return pulls.map(({number}) => number).filter(Number.isSafeInteger) as number[]
+}
