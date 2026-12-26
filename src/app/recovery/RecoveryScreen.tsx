@@ -70,7 +70,8 @@ const Steps = ({me}: {me: Me}) => {
       return (
         <div className="recovery">
           <h3>Recovery is on</h3>
-          <p>Your recovery key opens your encrypted messages on a new device. If you can’t find it, make a new one here. The old one stops working.</p>
+          <p>Your recovery key opens your encrypted messages on a new device. You saved it when it was made, here or in another app such as Element. achat can’t show it again.</p>
+          <p>Can’t find it? Make a new one here. You lose no messages by that. Only the old key stops working.</p>
           {problem}
           {make(replaceRecoveryKey, 'Make a new recovery key')}
         </div>

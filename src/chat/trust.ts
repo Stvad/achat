@@ -2,7 +2,7 @@ import type {MessageShieldView} from '@/engine/generated/protocol'
 import type {TrustIssue} from './api'
 
 const SHIELD_TEXT: Record<MessageShieldView['code'], string> = {
-  authenticity_not_guaranteed: 'Restored from backup, so this device can’t confirm who sent it',
+  authenticity_not_guaranteed: 'From your backup, so this device can’t check who wrote it',
   unknown_device: 'Sent from an unknown or deleted device',
   unsigned_device: 'Sent from a device its owner hasn’t verified',
   unverified_identity: 'You haven’t verified this person',

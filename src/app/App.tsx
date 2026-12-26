@@ -57,8 +57,13 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const askToSignOut = async () => {
     const asked = stayOpen()
     const [keys, unsent] = await Promise.all([losesKeys(engine, session.user_id), hasDrafts()])
-    const warnings = [keys && ' Some keys may exist only here. Without them you can never read those messages again.', unsent && ' What you started writing and haven’t sent is deleted too.']
-    if (confirm(`Sign out and delete this device’s messages and keys?${warnings.filter(Boolean).join('')}`)) onSignOut()
+    const about = [
+      'Sign out and delete this device’s messages and keys?',
+      keys ? 'Some keys may exist only here. Without them you can never read those messages again. To keep them, cancel, and open “Recovery” in Settings first.'
+        : 'Your messages come back when you sign in again and enter your recovery key. If you don’t have it, cancel, and make a new one under “Recovery” in Settings first.',
+      unsent && 'What you started writing and haven’t sent is deleted too.',
+    ]
+    if (confirm(about.filter(Boolean).join('\n\n'))) onSignOut()
     asked()
   }
   /** The shell's own screens have the place of a conversation. The others go over the room list. */

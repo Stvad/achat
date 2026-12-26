@@ -6,13 +6,13 @@ import {noticesFacet} from '@/app/extensionPoints'
 import type {ChatApi, Reminder} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
-import {messagePushState} from '../messagePush'
+import {messagePushState, turnOnMessagePush} from '../messagePush'
 import {syncReminderPushes} from '../reminderPush'
 import {remindersFeature} from '.'
 import {keepServerInformed} from './keepServerInformed'
 import {TimeChoices} from './TimeChoices'
 
-vi.mock('../messagePush', () => ({messagePushState: vi.fn(), subscribeToState: () => () => {}}))
+vi.mock('../messagePush', () => ({messagePushState: vi.fn(), turnOnMessagePush: vi.fn(async () => {}), subscribeToState: () => () => {}}))
 vi.mock('../reminderPush', () => ({syncReminderPushes: vi.fn(async () => {})}))
 
 const HOUR = 3_600_000
@@ -129,6 +129,19 @@ it('means an hour from when it’s picked, not from when the choices were opened
   await act(async () => document.dispatchEvent(new Event('visibilitychange')))
   await act(async () => button('In an hour').click())
   expect(onPick).toHaveBeenCalledWith(6 * HOUR)
+})
+
+it('offers to turn on notifications where they’re missing', async () => {
+  const props = {onPick: async () => {}, onDone: () => {}}
+  await choose(props)
+  expect(button('Turn on notifications')).toBeUndefined()
+  vi.mocked(messagePushState).mockReturnValue(OFF)
+  await choose({...props})
+  await act(async () => button('Turn on notifications').click())
+  expect(turnOnMessagePush).toHaveBeenCalledWith(chat.notifications)
+  vi.mocked(messagePushState).mockReturnValue({kind: 'blocked'})
+  await choose({...props})
+  expect(button('Turn on notifications'), 'only the phone’s settings help then').toBeUndefined()
 })
 
 describe('a time that isn’t saved yet', () => {

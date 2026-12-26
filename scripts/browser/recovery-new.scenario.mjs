@@ -71,6 +71,7 @@ export const run = async world => {
   await page.getByRole('button', {name: 'Password manager'}).click()
   await page.getByRole('button', {name: 'Save as a file'}).click()
   await until('the file', () => kept.saved.length)
+  await page.getByText('is in your downloads').waitFor()
   assert.deepEqual([kept.copied, kept.managed.map(JSON.parse)], [[key], [{id: `Recovery key for ${id}`, password: key}]])
   assert.ok(kept.saved[0].includes(key) && kept.saved[0].includes(id))
   await page.getByRole('button', {name: 'I saved it'}).click()
