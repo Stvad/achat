@@ -22,8 +22,15 @@ vi.mock('@/chat/engineChat', () => ({
     },
   }),
 }))
+/** Says how syncing goes, as each engine that was started would. */
+const engines = vi.hoisted(() => [] as {ended: boolean; sync: Set<(state: string) => void>}[])
 vi.mock('@/engine/engine', () => ({
-  startEngine: () => ({onCrash: () => {}, onEvent: () => {}, stop: async () => {}, rpc: {session: {restore: async () => ({user_id: '@me:x', device_id: 'D1'})}}}),
+  startEngine: () => {
+    const own = {ended: false, sync: new Set<(state: string) => void>()}
+    engines.push(own)
+    return {onCrash: () => {}, onEvent: () => {}, stop: async () => { own.ended = true },
+      onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {session: {restore: async () => ({user_id: '@me:x', device_id: 'D1'})}}}
+  },
 }))
 vi.mock('@/engine/soleTab', () => ({isTabFree: async () => true, claimTab: async () => ({isHeld: async () => true, release: () => {}})}))
 vi.mock('./RoomList', () => ({RoomList: () => null}))
@@ -105,6 +112,37 @@ afterEach(async () => {
   page.remove()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+
+describe('when syncing gets into trouble', () => {
+  const say = (state: string) => act(async () => engines.at(-1)!.sync.forEach(listener => listener(state)))
+  const isRunning = () => vi.waitFor(async () => {
+    await settle()
+    expect(page.querySelector('.shell')).not.toBeNull()
+  })
+  const notice = () => page.querySelector('.sync-notice')?.textContent ?? null
+
+  it('starts an engine that is stuck again, once, and then only says so', async () => {
+    await open()
+    const before = engines.length
+    await say('stuck')
+    await isRunning()
+    expect([engines.length, engines[before - 1].ended]).toEqual([before + 1, true])
+    expect(notice()).toBeNull()
+    await say('stuck')
+    await say('failing')
+    expect(engines.length).toBe(before + 1)
+    expect(notice()).toContain('New messages aren’t arriving')
+  })
+
+  it('says that messages aren’t arriving until they do', async () => {
+    await open()
+    const before = engines.length
+    await say('failing')
+    expect(notice()).toContain('New messages aren’t arriving')
+    await say('fine')
+    expect([notice(), engines.length]).toEqual([null, before])
+  })
 })
 
 describe('without Settings open', () => {

@@ -166,6 +166,15 @@ The engine keeps an index of message text on the device, because no server can s
 
 The session token, the encryption keys, decrypted messages, recently opened files and what isn't sent yet sit in browser storage unencrypted, as in other web clients. Whoever has the unlocked device has the messages.
 
+## When syncing fails again and again
+
+While the server can be reached, the engine repeats a failed sync at once, about 100 times a second, even if the server said to wait. So its worker's requests go through `src/engine/syncBrake.ts`. Asking again from the same position, right after an answer, means that the last answer didn't help. Each time it has to wait longer, up to 15 seconds.
+
+- **The server answered, and the engine still doesn't get on:** it lost track of something it has stored. The app starts a fresh engine, as reloading the page would. If that one gets stuck within ten minutes too, it isn't tried again.
+- **Whatever the reason,** a line over the app says that new messages aren't arriving, until they do.
+
+The known cause is [an opened thread whose first record is thrown away](https://github.com/Stvad/achat/issues/108) when a key arrives late. Nothing stored is wrong for good, and sending goes on working, so without this it only looks as if nobody writes.
+
 ## What the engine does unasked
 
 It does more than matrix-js-sdk did. What a person or server might notice:

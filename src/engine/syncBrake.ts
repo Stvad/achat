@@ -1,0 +1,87 @@
+/** `stuck`: the server answers, and the engine still doesn't get on, so what it has in memory or
+ *  stored is in the way. `failing`: syncing fails again and again, whatever the reason. `fine`: not any more. */
+export type SyncState = 'stuck' | 'failing' | 'fine'
+
+/** An engine that got on asks from a new position. One that waited for news in vain asks from the same,
+ *  but only after half a minute. */
+const AT_ONCE_MS = 5000
+/** Now and then one fails. */
+const FREE_TRIES = 2
+const FIRST_WAIT_MS = 250
+const LONGEST_WAIT_MS = 15_000
+const STUCK_AFTER = 4
+const FAILING_AFTER = 5
+
+interface Asked {
+  position: string
+  tries: number
+  began: number
+  /** Null while there's no answer. */
+  ended: number | null
+  accepted: boolean
+}
+
+const urlOf = (input: RequestInfo | URL) => new URL(input instanceof Request ? input.url : input)
+
+/** Whom a sync is for: the engine has one for rooms, and one for keys. */
+const connectionOf = async (request: Request): Promise<string> => {
+  const body = await request.clone().json().catch(() => null) as {conn_id?: unknown} | null
+  return String(body?.conn_id)
+}
+
+/**
+ * Stands between the engine and the network. While the server can be reached, the engine repeats a sync
+ * that failed at once, about 100 times a second, even if the server said to wait. This makes it wait
+ * longer each time, and reports that it's in trouble.
+ */
+export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => void): typeof fetch => {
+  const last = new Map<string, Asked>()
+  const failing = new Set<string>()
+  const getsOn = (connection: string) => {
+    if (failing.delete(connection) && !failing.size) report('fine')
+  }
+  const waiting = new Set<() => void>()
+  const wait = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
+    const end = () => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', end)
+      waiting.delete(end)
+      resolve()
+    }
+    const timer = setTimeout(end, ms)
+    signal.addEventListener('abort', end)
+    waiting.add(end)
+  })
+
+  return async (input, init) => {
+    const {pathname, searchParams} = urlOf(input)
+    if (!pathname.endsWith('/sync')) return send(input, init)
+    const request = new Request(input, init)
+    const [connection, position] = [await connectionOf(request), searchParams.get('pos') ?? '']
+    const before = last.get(connection)
+    const isRepeated = before?.position === position && before.ended !== null
+      && before.ended - before.began < AT_ONCE_MS && Date.now() - before.ended < AT_ONCE_MS
+    const now: Asked = {position, tries: isRepeated ? before.tries + 1 : 0, began: 0, ended: null, accepted: false}
+    last.set(connection, now)
+    if (now.tries === STUCK_AFTER && before?.accepted) report('stuck')
+    if (now.tries === FAILING_AFTER) {
+      failing.add(connection)
+      report('failing')
+    }
+    if (!isRepeated) getsOn(connection)
+    if (now.tries > FREE_TRIES) await wait(Math.min(FIRST_WAIT_MS * 2 ** (now.tries - FREE_TRIES - 1), LONGEST_WAIT_MS), request.signal)
+
+    now.began = Date.now()
+    // One that the server keeps open until there's news has been accepted.
+    const heldOpen = setTimeout(getsOn, AT_ONCE_MS, connection)
+    try {
+      const response = await send(request)
+      now.accepted = response.ok
+      if (response.ok) waiting.forEach(end => end()) // the server is back, for the other connection too
+      return response
+    } finally {
+      clearTimeout(heldOpen)
+      now.ended = Date.now()
+    }
+  }
+}

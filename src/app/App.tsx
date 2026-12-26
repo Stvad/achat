@@ -25,6 +25,7 @@ import {goInstead, roomListHref, SETTINGS, useRoute} from './route'
 import {ScreenView} from './ScreenView'
 import {Settings, SettingsLink} from './Settings'
 import {SignIn, type PasswordSignIn} from './SignIn'
+import {SyncNotice} from './SyncNotice'
 import {useUpdateReady} from './updates'
 
 const Rooms = ({selected}: {selected: string | null}) =>
@@ -50,6 +51,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   return (
     <AppProvider chat={chat} runtime={runtime}>
       <div className="shell" data-view={selected ? 'room' : 'list'}>
+        <SyncNotice engine={engine} />
         <nav>
           <div className="under-screen" inert={!!screen}>
             <header className="bar"><h1>achat</h1><SettingsLink /></header>
@@ -69,6 +71,8 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
 }
 
 const SLOW_MS = 15_000
+/** If a fresh engine gets stuck this soon, another won't help either. */
+const RESTART_AGAIN_MS = 10 * 60_000
 
 /** For what depends on the browser's storage, which can hang. Then only a fresh page helps. */
 const Waiting = ({what}: {what: string}) => {
@@ -114,13 +118,14 @@ const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
 export const App = ({callback}: {callback: OAuthCallback | null}) => {
   const [phase, setPhase] = useState<Phase>({kind: 'starting'})
   const [wanted, setWanted] = useState(false)
-  /** Goes up to start over with a fresh engine, after signing out. */
+  /** Goes up to start over with a fresh engine, after signing out or when it's stuck. */
   const [round, setRound] = useState(0)
   // The code in it works once, so a second start must not use it again.
   const unusedCallback = useRef(callback)
   /** Resolves once this tab's previous engine has let go of everything. */
   const previousEnded = useRef(Promise.resolve())
   const claim = useRef<Claim | null>(null)
+  const restartedAt = useRef(-Infinity)
 
   useEffect(() => {
     let engine: Engine | null = null
@@ -158,6 +163,14 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       }
       const started = engine = startEngine()
       started.onCrash(message => show({kind: 'failed', message}))
+      // As reloading the page would do. What's stored is fine, but the engine lost track of it.
+      started.onSyncState(state => {
+        if (state !== 'stuck' || stopped || isErasing() || Date.now() - restartedAt.current < RESTART_AGAIN_MS) return
+        console.warn('Syncing is stuck, so the engine starts again')
+        restartedAt.current = Date.now()
+        show({kind: 'starting'})
+        setRound(n => n + 1)
+      })
       // Nothing is wiped here: the server can be wrong, and this may be the only copy of some keys.
       started.onEvent(event => {
         if (event.type !== 'session_ended' || isErasing()) return
