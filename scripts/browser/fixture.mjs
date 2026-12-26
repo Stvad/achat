@@ -271,6 +271,21 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
 
+const openPlus = where => where.getByRole('button', {name: 'Photos, files and more'}).click()
+/** `where` is the page, or the thread beside its room. */
+export const chooseFiles = async (where, files, kind = 'File') => {
+  await openPlus(where)
+  const page = where.page?.() ?? where
+  const menu = page.getByRole('dialog', {name: 'Send', exact: true})
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menu.getByRole('button', {name: kind, exact: true}).click()])
+  await menu.waitFor({state: 'detached'}) // as on a phone, which can take a while to hand over a file
+  await chooser.setFiles(files)
+}
+export const chooseLocation = async where => {
+  await openPlus(where)
+  await where.getByRole('button', {name: 'Your location'}).click()
+}
+
 /** On a computer, a screen of the shell has the place of a conversation. Waited for, because both are drawn again for the new size. */
 export const isBesideRooms = (page, screen) => until('it to have its place beside the rooms', async () => {
   const [list, beside] = await Promise.all([page.locator('nav').boundingBox(), page.getByRole('region', {name: screen, exact: true}).boundingBox()])

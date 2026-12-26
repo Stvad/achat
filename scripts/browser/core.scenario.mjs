@@ -1,6 +1,6 @@
 // Signing in, reading, sending, history, notifications and signing out.
 import assert from 'node:assert/strict'
-import {encryption, isBesideRooms, openSettings, PASSWORD, plainText, post, signOut, until} from './fixture.mjs'
+import {chooseFiles, encryption, isBesideRooms, openSettings, PASSWORD, plainText, post, signOut, until} from './fixture.mjs'
 
 // Chromium alone, because the others offer no push here. No real push service is reachable from a test.
 export const prepare = async (context, {browserName}) => {
@@ -146,7 +146,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   assert.equal(await page.getByRole('listitem').getByText('Not encrypted').count(), 1, 'encrypted messages must not be flagged')
   step('a message the server could have forged is flagged')
 
-  await page.getByLabel('Attach a file').setInputFiles('public/icon-192.png')
+  await chooseFiles(page, 'public/icon-192.png')
   await page.getByRole('dialog', {name: 'Send files'}).getByRole('button', {name: 'Send', exact: true}).click()
   const image = page.getByRole('img', {name: 'icon-192.png'})
   await image.waitFor()
