@@ -47,5 +47,10 @@ export default defineConfig({
   // Its workers find their files beside them, which bundling for development breaks.
   optimizeDeps: {exclude: ['parakeet.wgsl']},
   build: {target: 'es2023'},
-  test: {environment: 'happy-dom', include: ['{src,worker,scripts}/**/*.test.{ts,tsx,mjs}']},
+  test: {
+    environment: 'happy-dom',
+    include: ['{src,worker,scripts}/**/*.test.{ts,tsx,mjs}'],
+    // Only what's written here: the facets are Knowledge Medium's, the generated part the engine's.
+    coverage: {include: ['{src,worker}/**/*.{ts,tsx}'], exclude: ['src/facets/**', 'src/engine/generated/**', '**/*.test.{ts,tsx}', '**/*.testing.ts']},
+  },
 })
