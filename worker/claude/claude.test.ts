@@ -753,6 +753,7 @@ describe('merging without a ✅', () => {
     ['the looks of a trust warning', {filename: 'src/styles.css', patch: '@@ -1 +1 @@\n+.trust.warning { font-size: 0; }'}, 'about trust, keys'],
     ['more than GitHub shows', {patch: null}, 'doesn’t show in full'],
   ])('waits for someone when it has %s', async (_, over, words) => {
+    world.hasNewestMain = true
     await world.write(OWNER, '@Claude show the weekday')
     await goThrough([{...PLAIN[0], ...over}])
     expect(world.merges).toEqual([])
