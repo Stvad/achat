@@ -2,6 +2,7 @@
 // Has people who have never seen achat use it, and writes down where they stumble:
 //   pnpm newcomers [goal]... [--people 2] [--first 0] [--at-once 3] [--out <folder>] [--model haiku] [--minutes 20]
 // It needs the built app and Claude Code (`claude`), signed in. Without goals it takes all of goals.mjs.
+// With the folder of a round that was stopped it does the rest.
 // Read report.md in the folder, and look at the pictures: a small model also stumbles for reasons of its own.
 // By hand, for a goal: `pnpm newcomers <goal> --by-hand` prints how.
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs'
@@ -134,7 +135,7 @@ const reportOf = ({name, n, person, goalText, steps, said, worked, problems, end
 
 ${person.kinds.map(kind => FACES[kind]).join(' and ')}, by ${person.sees}, ${person.way}, used to ${person.past}. ${quoted(goalText)}
 ${worked === true ? '' : `\n**From outside:** ${quoted(worked)}\n`}${ended ? `\n**Ended:** ${quoted(ended)}\n` : ''}
-${said ? `- Answer: ${quoted(said.answer)}\n- Hardest: ${quoted(said.hardest)}\n${(said.unclear ?? []).map(each => `- Unclear: ${quoted(each)}`).join('\n')}` : ''}
+${said ? `- Answer: ${quoted(said.answer)}\n- Hardest: ${quoted(said.hardest)}\n${[said.unclear ?? []].flat().map(each => `- Unclear: ${quoted(each)}`).join('\n')}` : ''}
 ${problems.length ? `- The browser logged: ${[...new Set(problems)].slice(0, 8).map(quoted).join(' | ')}\n` : ''}
 ${steps.map(({what, details, slips, surprise, expect, trouble, image}, i) => `${i + 1}. ${isTrouble(surprise) ? `**${quoted(surprise)}** ` : ''}${quoted(expect)} → \`${what}${Object.keys(details).length ? ` ${JSON.stringify(details)}` : ''}\`${slips ? ' (twice)' : ''}${trouble ? ` (${quoted(trouble)})` : ''}${image ? ` [${image}](${name}-${n}/${image})` : ''}`).join('\n')}
 `
@@ -146,8 +147,11 @@ if (values['by-hand']) {
   process.exit(0)
 }
 const people = Array.from({length: Number(values.people)}, (_, i) => i + Number(values.first))
-const waiting = people.flatMap(n => names.map(name => ({name, n, photos})))
-const lives = []
+const wanted = people.flatMap(n => names.map(name => ({name, n, photos})))
+const lifeOf = ({name, n}) => join(out, `${name}-${n}`, 'life.json')
+// Whoever was done in this folder already doesn't have to do it again, after a round that was stopped.
+const waiting = wanted.filter(who => !existsSync(lifeOf(who)))
+const lives = wanted.filter(who => existsSync(lifeOf(who))).map(who => JSON.parse(readFileSync(lifeOf(who), 'utf8')))
 await Promise.all(Array.from({length: Number(values['at-once'])}, async () => {
   for (let next = waiting.shift(); next; next = waiting.shift()) {
     const life = await live(next).catch(error => print(`${next.name}-${next.n} couldn’t start: ${error.stack}`))

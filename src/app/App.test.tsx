@@ -23,7 +23,7 @@ vi.mock('@/chat/engineChat', () => ({
   }),
 }))
 /** Says how syncing goes, as each engine that was started would. */
-const account = vi.hoisted(() => ({signedIn: true}))
+const account = vi.hoisted(() => ({signedIn: true, backedUp: true}))
 const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>}[])
 vi.mock('@/engine/engine', () => ({
   startEngine: () => {
@@ -32,7 +32,10 @@ vi.mock('@/engine/engine', () => ({
     return {onCrash: () => {}, onEvent: () => {}, stop: () => { own.ended = true; return own.ending },
       onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
       session: {restore: async () => (account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null), listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}]},
-      encryption: {status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true})},
+      encryption: {
+        status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true}),
+        signOutSafety: async () => ({encryption: {recovery: 'enabled'}, backup_uploaded: account.backedUp, has_encrypted_rooms: true}),
+      },
     }}
   },
 }))
@@ -178,6 +181,18 @@ describe('when syncing gets into trouble', () => {
     await settle()
     expect(engines.length).toBe(before)
   })
+
+  it.each([[true, 'come back when you sign in again and enter your recovery key'], [false, 'you can never read those messages again']])(
+    'says before signing out what becomes of the messages, if they are backed up: %s', async (backedUp, words) => {
+      account.backedUp = backedUp
+      await open('#/screen/settings')
+      const confirm = vi.fn(() => false)
+      vi.stubGlobal('confirm', confirm)
+      await press('Sign out')
+      await settle()
+      expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(words))
+      expect(confirm).toHaveBeenCalledWith(expect.stringMatching('open “Recovery”|under “Recovery”'))
+    })
 
   it('waits with that until someone has finished recording', async () => {
     await open()

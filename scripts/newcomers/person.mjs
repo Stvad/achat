@@ -35,6 +35,7 @@ const toolsFor = ({sees, kinds, extra}) => {
     wait: ['Do nothing for a while.', {seconds: number('At most 60.')}],
     answer: ['Answer a question that the browser or the phone itself asks.', {yes: {type: 'boolean'}}],
     choose_photos: ['Pick from your photos, once your device shows them.', {names: {type: 'array', items: {type: 'string'}}}],
+    see_what_you_kept: ['Look at what you’ve kept outside of the app: your downloads and your password manager.', {}],
     ...extra.includes('airplane_mode') && {airplane_mode: ['Switch your phone’s airplane mode on or off, in the phone’s own quick settings.', {on: {type: 'boolean'}}]},
     ...kinds.length > 1 && {pick_up: ['Turn to your other device. Everything you do is on the one you turned to last.', {device: oneOf(kinds)}]},
   }

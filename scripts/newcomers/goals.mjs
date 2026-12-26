@@ -17,8 +17,8 @@ const isSignedOut = ({phone}) => phone.page.getByLabel('Server').isVisible()
 export const GOALS = {
   'sign-in': {
     signedOut: true,
-    says: ({recoveryKey}) => `You have just been told to try achat instead of Element, which you’ve used for years with the same account. ${ACCOUNT} When you set up Element, it gave you a “recovery key” that you kept in a note: ${recoveryKey}. Sign in, and make sure that you can read what Kim wrote in “Dinner club” a week ago. Say what it was.`,
-    worked: ({said}) => orShow(/alder|petrov|cinema|flat|kitchen/i.test(said.answer), said.answer),
+    says: ({recoveryKey}) => `You have just been told to try achat instead of Element, which you’ve used for years with the same account. ${ACCOUNT} When you set up Element, it gave you a “recovery key” that you kept in a note: ${recoveryKey}. Sign in, and make sure that you can read what was written before today. Say which address Kim gave in “Dinner club” a good week ago.`,
+    worked: ({said}) => orShow(/27 alder/i.test(said.answer), said.answer),
   },
   'sign-in-new': {
     signedOut: true, newHere: true, only: ['bob', 'hike'],

@@ -1,6 +1,7 @@
 // A phone or a computer with achat open, for somebody who can only do with it what people can: see or
 // hear what's on the screen, and touch it. Nothing here may say more than that: no names from the code,
 // nothing that's out of sight, nor whether a tap did anything.
+import {readFileSync} from 'node:fs'
 import {chromium} from 'playwright'
 import {setTimeout as sleep} from 'node:timers/promises'
 
@@ -73,10 +74,18 @@ export const openDevice = async ({kind, sees, app, frontPort, photos}) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write', 'microphone', 'geolocation'], {origin: app})
   const problems = []
   let [question, chooser, places, isOffline] = [null, null, [], false]
+  /** What the person has outside of the app: files they saved, and what's in their password manager. */
+  const kept = []
+  let news = null
 
-  // A headless browser has no question about notifications, and no push service can be reached.
-  await context.exposeFunction('askThePerson', () => new Promise(resolve => {
-    question = {text: 'The browser asks: “achat wants to send you notifications.” Yes is “Allow”, no is “Block”.', answer: resolve}
+  // A headless browser asks nothing by itself, and no push service can be reached.
+  const asks = (text, answer) => { question = {text: `The browser asks: ${text}`, answer} }
+  await context.exposeFunction('askThePerson', (about, id, password) => new Promise(resolve => {
+    if (about === 'notifications') return asks('“achat wants to send you notifications.” Yes is “Allow”, no is “Block”.', resolve)
+    asks(`“Save password?” For: ${id}. Yes is “Save”, no is “Never”.`, yes => {
+      if (yes) kept.push(`In your password manager, for “${id}”: ${password}`)
+      resolve(yes)
+    })
   }))
   await context.addInitScript(() => {
     const KEY = 'newcomer.notifications'
@@ -84,9 +93,10 @@ export const openDevice = async ({kind, sees, app, frontPort, photos}) => {
     delete window.askThePerson
     Object.defineProperty(Notification, 'permission', {get: () => localStorage.getItem(KEY) ?? 'default'})
     Notification.requestPermission = async () => {
-      if (Notification.permission === 'default') localStorage.setItem(KEY, await ask() ? 'granted' : 'denied')
+      if (Notification.permission === 'default') localStorage.setItem(KEY, await ask('notifications') ? 'granted' : 'denied')
       return Notification.permission
     }
+    CredentialsContainer.prototype.store = async ({id, password}) => { void ask('password', id, password) }
     const PUSH = 'newcomer.push'
     const current = () => localStorage.getItem(PUSH) && {
       endpoint: 'https://push.example/device',
@@ -103,12 +113,17 @@ export const openDevice = async ({kind, sees, app, frontPort, photos}) => {
   const page = await context.newPage()
   page.setDefaultTimeout(10_000)
   page.on('dialog', dialog => {
-    question = {text: `The browser asks: “${dialog.message()}” Yes is “OK”, no is “Cancel”.`,
-      answer: yes => (yes ? dialog.accept(dialog.type() === 'prompt' ? dialog.defaultValue() : undefined) : dialog.dismiss())}
+    asks(`“${dialog.message()}” Yes is “OK”, no is “Cancel”.`, yes => (yes ? dialog.accept(dialog.type() === 'prompt' ? dialog.defaultValue() : undefined) : dialog.dismiss()))
+  })
+  page.on('download', async download => {
+    const name = download.suggestedFilename()
+    kept.push(`In your downloads, ${name}:\n${/\.txt$/.test(name) ? readFileSync(await download.path(), 'utf8') : '(It opens fine.)'}`)
+    news = `The browser says: “${name}” was downloaded.`
   })
   page.on('filechooser', opened => { chooser = opened })
   page.on('pageerror', error => problems.push(`page error: ${error.message}`))
-  page.on('console', message => message.type() === 'error' && problems.push(message.text().slice(0, 300)))
+  // The engine grumbles about rooms that it hasn't loaded yet, and files that aren't there are part of signing in.
+  page.on('console', message => message.type() === 'error' && !/matrix_sdk|Failed to load resource/.test(message.text()) && problems.push(message.text().slice(0, 300)))
   const cdp = await context.newCDPSession(page)
   const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', {type, touchPoints: points})
 
@@ -175,6 +190,9 @@ export const openDevice = async ({kind, sees, app, frontPort, photos}) => {
       await page.goto('about:blank')
       await page.goto(app)
     },
+    see_what_you_kept: () => {
+      news = kept.length ? `Outside of the app you have:\n${kept.join('\n')}` : 'You haven’t saved anything outside of the app.'
+    },
     airplane_mode: ({on}) => {
       isOffline = on
       return context.setOffline(on)
@@ -204,9 +222,11 @@ export const openDevice = async ({kind, sees, app, frontPort, photos}) => {
     // A question of the browser stops the page, and with it any picture.
     if (question) return {text: `${question.text} Use “answer”.`}
     const system = [
+      news,
       isOffline && 'At the top of the screen is the sign for airplane mode.',
       chooser && `Your ${kind} shows your photos to pick from: ${photos.map(({name}) => name).join(', ')}. Use “choose_photos”, with no names to close it.`,
     ].filter(Boolean)
+    news = null
     const picture = await page.screenshot({scale: 'css', caret: 'initial'})
     if (sees === 'picture') return {text: system.join('\n'), picture}
     const heard = await readAloud(page)
