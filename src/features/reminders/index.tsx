@@ -11,7 +11,7 @@ import {keepServerInformed} from './keepServerInformed'
 import './reminders.css'
 import {TimeChoices} from './TimeChoices'
 import {formatDue} from './times'
-import {useReminders} from './useReminders'
+import {useNow, useReminders} from './useReminders'
 
 const PANEL = 'remind'
 const SCREEN = 'reminders'
@@ -98,10 +98,12 @@ const Remind = ({roomId, argument: eventId, onClose}: {roomId: string; argument:
   return <TimeChoices eventId={eventId} current={current} onDone={onClose} onPick={at => (current ? chat.reminders.move(current.id, at) : chat.reminders.set(message!, at))} />
 }
 
+const When = ({at}: {at: number}) => formatDue(at, useNow())
+
 /** On a message that has one. */
 const Mark = ({message: {roomId, eventId, threadId}}: {message: Message}) => {
   const reminder = useReminderOf(roomId, eventId)
-  return reminder && eventId ? <a className="reminder-mark" href={panelHref(roomId, PANEL, eventId, threadId)}>⏰ {formatDue(reminder.at, Date.now())}</a> : null
+  return reminder && eventId ? <a className="reminder-mark" href={panelHref(roomId, PANEL, eventId, threadId)}>⏰ <When at={reminder.at} /></a> : null
 }
 
 export const remindersFeature = [
