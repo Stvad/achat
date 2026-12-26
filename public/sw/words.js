@@ -25,6 +25,7 @@
     if (type === 'm.room.member') return content.membership === 'invite' ? 'Invited you' : ''
     if (type !== 'm.room.message') return ''
     const {msgtype, filename} = content
+    if (msgtype === 'm.key.verification.request') return 'Wants to compare emoji' // its text says that the app can't do it
     const text = oneLine(withoutQuote(content))
     const kind = 'org.matrix.msc3245.voice' in content ? 'Voice message' : Object.hasOwn(KIND, msgtype) ? KIND[msgtype] : null
     if (!kind) return text

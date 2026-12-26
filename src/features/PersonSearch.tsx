@@ -1,6 +1,7 @@
 import {useEffect, useState, type ReactNode} from 'react'
 import {useChat} from '@/app/context'
 import {Picture} from '@/app/Picture'
+import {plainName} from '@/app/TrustSign'
 import type {Person} from '@/chat/api'
 import './PersonSearch.css'
 
@@ -12,7 +13,7 @@ export const PersonRow = ({person, onPick, disabled, children}: {person: Person;
   <li>
     <button type="button" className="person-row" disabled={disabled} onClick={onPick}>
       <Picture id={person.id} name={person.name} picture={person.picture} shape="person" />
-      <span className="name">{person.name}{person.me && ' (you)'}</span>
+      <span className="name">{plainName(person.name)}{person.me && ' (you)'}</span>
       <small className="quiet">{person.id}</small>
       {children}
     </button>

@@ -99,3 +99,9 @@ export const ownDevice = async (homeserver, user, client, but) => {
   if (found.length !== 1) throw new Error(`${user} has ${found.length} such devices`)
   return found[0].device_id
 }
+
+/** What a page shows to compare. */
+export const emojiOn = async page => {
+  await page.getByRole('heading', {name: /see the same\?$|show the same\?$/}).waitFor()
+  return page.locator('.emoji-to-compare li span').allInnerTexts()
+}

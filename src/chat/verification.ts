@@ -1,6 +1,7 @@
 import type {VerificationView} from '@/engine/generated/protocol'
 import {holdsKeys, watchEncryption} from '@/engine/recovery'
 import type {ChatApi, Comparison} from './api'
+import {calledOffAt, CROSSED, isOver as isComparisonOver, toCompare} from './comparison'
 import type {ChatCore} from './core'
 
 interface Flow {
@@ -16,12 +17,7 @@ interface Flow {
   again?: boolean
   now: Comparison
 }
-const isOver = ({now: {step}}: Flow) => step === 'done' || step === 'ended'
-
-/** What the engine says when the other device's request was sooner than this one's. */
-const CROSSED = /another ongoing request/
-/** The engine has fixed words for why. The other device can choose only among them. */
-const DIFFERENT = ['The SAS did not match.', 'The expected key did not match the verified one', 'The hash commitment did not match.']
+const isOver = ({now}: Flow) => isComparisonOver(now)
 
 export const createVerification = ({engine, userId, changed, onDispose}: ChatCore): ChatApi['verification'] => {
   const {encryption} = engine.rpc
@@ -113,7 +109,7 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
   const hearRequest = (id: string, {is_self, initiated_by_us}: Extract<VerificationView, {phase: 'requested'}>) => {
     heard.add(id)
     if (initiated_by_us) {
-      if (flow) flow.id ??= id
+      if (flow?.sending) flow.id ??= id // before that, it's one that was left
       return
     }
     if (!is_self || id === flow?.id || id === asker) return
@@ -130,7 +126,7 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
         return
       case 'compare':
         if (mine.now.step !== 'waiting') return
-        return show(mine, {step: 'compare', emoji: state.emojis.map(({symbol, description: name}) => ({symbol, name})), numbers: state.decimals})
+        return show(mine, toCompare(state))
       case 'done':
         joining = false
         return show(mine, {step: 'done'})
@@ -143,8 +139,7 @@ export const createVerification = ({engine, userId, changed, onDispose}: ChatCor
           mine.sending = undefined
           return show(mine, {step, asked: false})
         }
-        const differs = state.phase === 'cancelled' && DIFFERENT.includes(state.reason)
-        return show(mine, {step: 'ended', why: differs ? 'different' : step === 'waiting' ? 'declined' : step === 'compare' ? 'stopped' : 'failed'})
+        return show(mine, calledOffAt(mine.now, state))
       }
     }
   }

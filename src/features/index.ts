@@ -22,6 +22,7 @@ import {textFeature} from './text'
 import {threadsFeature} from './threads'
 import {transcriptionFeature} from './transcription'
 import {unsentFeature} from './unsent'
+import {verifyPersonFeature} from './verifyPerson'
 import {voiceFeature} from './voice'
 
 /** One per line, by name, so that two added at once don't collide. When two renderers match the
@@ -50,5 +51,6 @@ export const features: AppExtension[] = [
   threadsFeature,
   transcriptionFeature,
   unsentFeature,
+  verifyPersonFeature,
   voiceFeature,
 ]

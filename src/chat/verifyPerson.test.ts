@@ -1,0 +1,226 @@
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import type {ChatApi} from './api'
+import type {ChatCore} from './core'
+import {fakeEngine} from './engine.testing'
+import {createVerifyPerson} from './verifyPerson'
+
+const HOLDS = {verification: 'verified', cross_signing_ready: true, recovery: 'enabled'}
+const NEEDS = {verification: 'unverified', cross_signing_ready: false, recovery: 'incomplete'}
+const EMOJI = {phase: 'compare', emojis: [{symbol: '🐶', description: 'Dog'}], decimals: [1, 2, 3]}
+const CROSSED = new Error('cancelled on creation by another ongoing request')
+const [ANN, BEA, ME] = ['@ann:x', '@bea:x', '@me:x']
+const settle = () => vi.advanceTimersByTimeAsync(0)
+
+const device = async (status: object = HOLDS, {me = ME, state = 'joined'} = {}) => {
+  const calls: string[] = []
+  const call = (name: string) => vi.fn(async ({user_id, flow_id, mismatch}: {user_id: string; flow_id?: string; mismatch?: boolean}) => {
+    calls.push([name, user_id.slice(1, 4), flow_id, mismatch && 'mismatch'].filter(Boolean).join(' '))
+    return null
+  })
+  let asks = 0
+  const encryption = {
+    status: async () => status,
+    requestVerification: vi.fn(async (params: {user_id: string}) => {
+      await call('request')(params)
+      return `mine${++asks}`
+    }),
+    acceptVerification: call('accept'), startSasVerification: call('emoji'), confirmVerification: call('confirm'), cancelVerification: call('cancel'),
+  }
+  const sendRawEvent = vi.fn(async ({content}: {content: {'m.relates_to': {event_id: string}}}) => { calls.push(`close ${content['m.relates_to'].event_id}`) })
+  const {engine, emit} = fakeEngine({encryption, messages: {sendRawEvent}})
+  const trust = {now: 'unverified'}
+  const rooms = [ANN, BEA, ME].map(id => ({room_id: `!${id}`, state, is_direct: true, direct_targets: [id]}))
+  const verify = createVerifyPerson({engine, userId: me, rooms: () => rooms, changed: async () => {}, onDispose: () => {}} as unknown as ChatCore, {
+    identities: {look: async () => ({trust: trust.now, unconfirmed: []})}, joining: {direct: async (id: string) => `!${id}`},
+  } as unknown as Pick<ChatApi, 'identities' | 'joining'>)
+  await settle()
+  const hear = async (id: string, now: object, user = BEA) => {
+    emit({type: 'verification', user_id: user, flow_id: id, state: now})
+    await settle()
+  }
+  const hearRequest = (id: string, user = BEA) => hear(id, {phase: 'requested', is_self: false, initiated_by_us: false}, user)
+  return {verify, calls, encryption, rooms, trust, hear, hearRequest, emit}
+}
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+it('compares with the one who was picked, and says verified only once the engine counts them so', async () => {
+  const {verify, calls, trust, hear} = await device()
+  await verify.start(BEA)
+  await hear('mine1', {phase: 'choose', can_compare: true})
+  await hear('mine1', EMOJI)
+  expect(verify.current()).toEqual({personId: BEA, now: {step: 'compare', emoji: [{symbol: '🐶', name: 'Dog'}], numbers: [1, 2, 3]}})
+  expect(calls).toEqual(['request bea', 'emoji bea mine1'])
+  await verify.match()
+  expect(calls.at(-1)).toBe('confirm bea mine1')
+  await hear('mine1', {phase: 'done'})
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(verify.current()!.now.step).toBe('matched')
+  trust.now = 'verified'
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(verify.current()!.now.step).toBe('done')
+})
+
+it('says that it failed when the engine never counts them as verified', async () => {
+  const {verify, hear} = await device()
+  await verify.start(BEA)
+  await hear('mine1', EMOJI)
+  await verify.match()
+  await hear('mine1', {phase: 'done'})
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(verify.current()!.now).toEqual({step: 'ended', why: 'failed'})
+})
+
+it('verifies nobody who ends it before the person here confirmed', async () => {
+  const {verify, calls, trust, hear} = await device()
+  trust.now = 'verified'
+  await verify.start(BEA)
+  await hear('mine1', EMOJI)
+  await hear('mine1', {phase: 'done'})
+  expect(verify.current()!.now).toEqual({step: 'ended', why: 'failed'})
+  expect(calls).not.toContain('confirm bea mine1')
+})
+
+it('asks before it takes up a request, and only from someone with a chat here', async () => {
+  const {verify, calls, hearRequest, hear} = await device()
+  await hearRequest('stranger', '@else:x')
+  await hearRequest('own device', ME)
+  expect(verify.asked()).toBeNull()
+  await hearRequest('theirs')
+  expect(verify.asked()).toEqual({id: 'theirs', personId: BEA})
+  expect(calls).toEqual([])
+  await verify.start(BEA)
+  await hear('theirs', {phase: 'choose', can_compare: true})
+  expect(calls, 'who asked begins').toEqual(['accept bea theirs'])
+  expect(verify.asked()).toBeNull()
+})
+
+it('mixes up nobody: what one person sends changes nothing about another', async () => {
+  const {verify, calls, hear, hearRequest} = await device()
+  await verify.start(BEA)
+  await hear('mine1', EMOJI, ANN)
+  await hearRequest('hers', ANN)
+  expect(verify.current()).toEqual({personId: BEA, now: {step: 'waiting', asked: true}})
+  await hear('mine1', EMOJI)
+  await hear('mine1', {phase: 'cancelled', reason: ''}, ANN)
+  expect(verify.current()!.now.step).toBe('compare')
+  expect(calls).toEqual(['request bea'])
+})
+
+const BOTH = {step: 'ended', why: 'both'}
+const off = {phase: 'cancelled', reason: ''}
+it.each([
+  ['theirs is heard of first', async ({hearRequest, hear}: Awaited<ReturnType<typeof device>>) => { await hearRequest('theirs'); await hear('theirs', off); await hear('mine1', off) }],
+  ['theirs is called off first', async ({hear}: Awaited<ReturnType<typeof device>>) => { await hear('theirs', off); await hear('mine1', off) }],
+  ['ours is called off first', async ({hear}: Awaited<ReturnType<typeof device>>) => { await hear('mine1', off); await hear('theirs', off) }],
+])('says so when both asked at the same moment, and %s', async (_, happens) => {
+  const world = await device()
+  await world.verify.start(BEA)
+  await happens(world)
+  expect(world.verify.current()!.now).toEqual(BOTH)
+  expect(world.verify.asked(), 'the engine calls it off').toBeNull()
+  expect(world.calls, 'closed once, or their other devices call off the next one').toEqual(['request bea', 'close mine1'])
+  await world.hearRequest('next')
+  await world.verify.start(BEA)
+  expect(world.calls.at(-1), 'nothing is taken up before that').toBe('accept bea next')
+})
+
+it('says the same when the engine refuses to ask', async () => {
+  const {verify, encryption} = await device()
+  encryption.requestVerification.mockRejectedValueOnce(CROSSED)
+  await verify.start(BEA)
+  expect(verify.current()!.now).toEqual(BOTH)
+})
+
+it('takes up their request when it comes before its own went out', async () => {
+  const {verify, calls, rooms, hearRequest} = await device()
+  const [chat] = rooms.splice(1)
+  const started = verify.start(BEA)
+  await vi.advanceTimersByTimeAsync(400)
+  await hearRequest('theirs')
+  rooms.push(chat)
+  await vi.advanceTimersByTimeAsync(1000)
+  await started
+  expect(calls).toEqual(['accept bea theirs'])
+})
+
+it('goes by a No also after the other one had asked before', async () => {
+  const {verify, calls, hear, hearRequest} = await device()
+  await hearRequest('early')
+  await hear('early', off)
+  await verify.start(BEA)
+  await hear('mine1', off)
+  await hear('early', off)
+  expect(verify.current()!.now).toEqual({step: 'ended', why: 'declined'})
+  expect(calls).toEqual(['request bea', 'close mine1'])
+})
+
+it('asks nobody without the account’s keys, and stops when they go', async () => {
+  const without = await device(NEEDS)
+  expect(without.verify.canVerify()).toBe(false)
+  await expect(without.verify.start(BEA)).rejects.toThrow('doesn’t have your account’s keys')
+  expect(without.calls).toEqual([])
+  const {verify, calls, emit} = await device()
+  await verify.start(BEA)
+  emit({type: 'encryption_status', status: NEEDS})
+  await settle()
+  expect(verify.current()).toBeNull()
+  expect(calls).toEqual(['request bea', 'cancel bea mine1'])
+})
+
+it('asks nobody whose invitation is still open', async () => {
+  const {verify, calls} = await device(HOLDS, {state: 'invited'})
+  await expect(verify.start(BEA)).rejects.toThrow('Accept that first')
+  expect(calls).toEqual([])
+  expect(verify.current()).toBeNull()
+})
+
+it('waits until the engine knows the chat, because it would make another', async () => {
+  const {verify, calls, rooms} = await device()
+  const [chat] = rooms.splice(1)
+  const started = verify.start(BEA)
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(calls).toEqual([])
+  rooms.push(chat)
+  await vi.advanceTimersByTimeAsync(1000)
+  await started
+  expect(calls).toEqual(['request bea'])
+})
+
+it('tells the other side when the emoji differ, and declines only who is shown', async () => {
+  const {verify, calls, hear, hearRequest} = await device()
+  await verify.start(BEA)
+  await hear('mine1', EMOJI)
+  await verify.differ()
+  expect(calls.at(-1)).toBe('cancel bea mine1 mismatch')
+  expect(verify.current()!.now).toEqual({step: 'ended', why: 'different'})
+  verify.stop()
+  await hearRequest('hers', ANN)
+  await hearRequest('theirs')
+  verify.decline()
+  await settle()
+  expect(calls.at(-1)).toBe('cancel ann hers')
+  expect(verify.asked()).toEqual({id: 'theirs', personId: BEA})
+})
+
+it('takes the end of a request that was left for its own, and not for that of the next', async () => {
+  const {verify, encryption, hear} = await device()
+  let send!: (id: string) => void
+  encryption.requestVerification.mockReturnValueOnce(new Promise(resolve => { send = resolve }))
+  void verify.start(BEA)
+  await settle()
+  verify.stop()
+  void verify.start(BEA)
+  await hear('left', {phase: 'requested', is_self: false, initiated_by_us: true})
+  await hear('left', off)
+  send('left')
+  await settle()
+  await hear('mine1', EMOJI)
+  expect(verify.current()!.now.step).toBe('compare')
+})

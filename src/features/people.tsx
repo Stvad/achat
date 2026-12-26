@@ -1,15 +1,16 @@
 import {useCallback, useEffect, useState} from 'react'
-import {ActionSheet, type SheetAction} from '@/app/ActionSheet'
+import {ActionSheet} from '@/app/ActionSheet'
 import {useChat, useChatData, useFacet, useKept} from '@/app/context'
-import {panelsFacet, roomMenuFacet} from '@/app/extensionPoints'
+import {panelsFacet, personActionsFacet, pickActions, roomMenuFacet, type PersonPlace} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref, roomListHref} from '@/app/route'
+import {TrustSign} from '@/app/TrustSign'
 import type {ChatApi, NotifyMode, Person, RoomPerson, RoomSummary} from '@/chat/api'
 import {PersonRow, PersonSearch} from './PersonSearch'
 import {useAttempt} from './useAttempt'
 import './people.css'
 
-type Allowed = Awaited<ReturnType<ChatApi['roomSettings']['allowed']>>
+type Allowed = PersonPlace['allowed']
 
 /** Leaving can't be undone in a private room, so it says what's lost. */
 const leave = async (room: RoomSummary, {chat}: {chat: ChatApi}) => {
@@ -83,20 +84,15 @@ const ROLE = {admin: 'Admin', moderator: 'Moderator'}
 
 const RoomPeople = ({room, people, allowed, refresh}: {room: RoomSummary; people: readonly RoomPerson[]; allowed: Allowed; refresh: () => Promise<void>}) => {
   const chat = useChat()
+  const actions = useFacet(personActionsFacet)
   const [chosen, setChosen] = useState<RoomPerson | null>(null)
-  const actionsFor = (person: RoomPerson): SheetAction[] => [
-    ...(person.me ? [] : [{id: 'message', label: 'Send a message', run: async () => {
-      const here = location.hash
-      const roomId = await chat.joining.direct(person.id)
-      if (location.hash === here) location.hash = roomHref(roomId)
-    }}]),
-    {id: 'copy', label: 'Copy Matrix id', run: () => navigator.clipboard.writeText(person.id)},
-    ...(allowed.remove(person) ? [{id: 'remove', label: person.invited ? 'Take back the invitation' : 'Remove from this room', destructive: true, run: async () => {
-      if (!person.invited && !confirm(`Remove ${person.name} from “${room.name}”?`)) return
-      await chat.people.remove(room.id, person.id)
+  const place: PersonPlace = {chat, room, allowed}
+  const actionsFor = (person: RoomPerson) => pickActions(actions, person, place).toSorted((a, b) => Number(!!a.destructive) - Number(!!b.destructive)).map(({id, label, destructive, run}) => ({
+    id, destructive, label: typeof label === 'string' ? label : label(person, place), run: async () => {
+      await run(person, place)
       await refresh()
-    }}] : []),
-  ]
+    },
+  }))
   return (
     <section aria-label="People">
       <h3>{people.filter(({invited}) => !invited).length} in this room</h3>
@@ -104,7 +100,7 @@ const RoomPeople = ({room, people, allowed, refresh}: {room: RoomSummary; people
         {allowed.invite && <li><a className="person-row" href={panelHref(room.id, 'invite')}><span className="picture person" data-hue="3" aria-hidden="true">+</span><span className="name">Add people</span></a></li>}
         {people.map(person => (
           <PersonRow key={person.id} person={person} onPick={() => setChosen(person)}>
-            <span className="role">{person.invited ? 'Invited' : person.role && ROLE[person.role]}</span>
+            <span className="role"><TrustSign personId={person.id} />{person.invited ? 'Invited' : person.role && ROLE[person.role]}</span>
           </PersonRow>
         ))}
       </ul>
@@ -180,5 +176,21 @@ const Invite = ({roomId}: {roomId: string}) => {
 export const peopleFeature = [
   panelsFacet.of({id: 'about', title: 'About', aboutRoom: true, Component: About}),
   panelsFacet.of({id: 'invite', title: 'Add people', Component: Invite}),
+  personActionsFacet.of({
+    id: 'message', label: 'Send a message', applies: person => !person.me,
+    run: async (person, {chat}) => {
+      const here = location.hash
+      const roomId = await chat.joining.direct(person.id)
+      if (location.hash === here) location.hash = roomHref(roomId)
+    },
+  }),
+  personActionsFacet.of({id: 'copy', label: 'Copy Matrix id', run: person => navigator.clipboard.writeText(person.id)}),
+  personActionsFacet.of({
+    id: 'remove', label: ({invited}) => (invited ? 'Take back the invitation' : 'Remove from this room'), destructive: true, applies: (person, {allowed}) => allowed.remove(person),
+    run: async (person, {chat, room}) => {
+      if (!person.invited && !confirm(`Remove ${person.name} from “${room.name}”?`)) return
+      await chat.people.remove(room.id, person.id)
+    },
+  }),
   roomMenuFacet.of({id: 'leave', label: () => 'Leave', destructive: true, applies: room => !room.invited, run: leave}),
 ]

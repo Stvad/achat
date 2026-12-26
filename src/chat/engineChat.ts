@@ -10,6 +10,7 @@ import {applyDiffs} from './diffs'
 import {createDrafts} from './drafts'
 import {follow} from './follow'
 import {createHistory} from './history'
+import {createIdentities} from './identities'
 import {createJoining} from './joining'
 import {toOutgoing} from '../../shared/markdown'
 import {isMessage, messageId, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
@@ -30,6 +31,7 @@ import {createSpaces} from './spaces'
 import {createThreadNews, createThreadsSince} from './threadNews'
 import {createThreadList, createThreads, NO_THREAD, summarizeThreads, type ThreadIn} from './threads'
 import {createVerification} from './verification'
+import {createVerifyPerson} from './verifyPerson'
 import {openTimeline, placeOf, type Timeline} from './timeline'
 
 const NOTIFY_MS = 200
@@ -187,6 +189,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     history: createHistory(roomId => openIn(roomId, threadIn(roomId)), threadIn),
     reading: reading.inside(threadIn),
   })
+  const joining = createJoining(core)
+  const identities = createIdentities(core)
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe: listener => {
       listeners.add(listener)
@@ -218,7 +222,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     devices: createDevices(core),
     verification: createVerification(core),
     people: createPeople(core),
-    joining: createJoining(core),
+    joining,
+    identities,
+    verifyPerson: createVerifyPerson(core, {identities, joining}),
     roomExtensions: createRoomExtensions(core),
     roomSettings: createRoomSettings(core),
     search: createSearch(core),
