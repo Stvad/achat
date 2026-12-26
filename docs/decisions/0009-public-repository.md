@@ -15,6 +15,11 @@ The owner's approval gates the merge, and everything on `main` goes live. GitHub
 - a deploy key on the owner's Mac, for what's approved there
 - once it's set up, an app whose key only the Worker holds, for requests in the group chat ([decision 8](0008-deploying.md))
 
+Tried on 2026-12-26 with the owner's account, admin rights included, and from a cloud session: GitHub refused every push and merge.
+
+- **The list names deploy keys in general.** Any other deploy key that may write gets in too, so there must be only the one.
+- **The owner's own login can change the rule**, and so can agents on the owner's Mac, which use it. They are trusted with that. A cloud session isn't able to: Anthropic's proxy stops it, and Claude's GitHub app is documented to only read these settings.
+
 ## Rejected
 
 - **GitHub Pro**, which has the same rules for private repositories.
