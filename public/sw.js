@@ -101,6 +101,10 @@ self.addEventListener('fetch', event => {
 // stored first and deleted once the server has them, so none is lost offline.
 const REPORTS = 'achat-push-reports-v1'
 
+/** For every notification. Android draws `badge` small and in one colour, from its transparency alone, and
+ *  shows a bell without it. */
+const LOOK = {icon: '/icon-192.png', badge: '/badge-96.png'}
+
 const readJson = data => {
   try {
     return data.json() ?? {}
@@ -132,7 +136,7 @@ const storeReport = async report => {
 const handlePing = async (ping, receivedAt) => {
   const time = new Date(ping.sentAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})
   // Awaited first: a push that couldn't be shown must not be reported as having arrived.
-  await self.registration.showNotification('achat', {body: `Test notification, sent at ${time}. Nothing to do.`, icon: '/icon-192.png'})
+  await self.registration.showNotification('achat', {body: `Test notification, sent at ${time}. Nothing to do.`, ...LOOK})
   await storeReport({pingId: ping.pingId, deviceId: ping.deviceId, receivedAt})
   await sendReports().catch(() => {}) // usually offline; the next push or app start sends it
 }
@@ -152,7 +156,7 @@ const KEPT = 'achat-room-names-v1'
 const handleReminder = async ({id}) => {
   const {roomName = 'achat', roomId, eventId} = await stored('achat-reminders-v1', '/reminders', id) ?? {}
   await self.registration.showNotification(roomName, {
-    body: 'Reminder about a message', icon: '/icon-192.png', tag: `reminder:${id}`, renotify: true, data: {roomId, eventId},
+    body: 'Reminder about a message', ...LOOK, tag: `reminder:${id}`, renotify: true, data: {roomId, eventId},
   })
 }
 
@@ -224,7 +228,7 @@ const handleMessage = async push => {
     // A newer one replaces the last with this tag.
     await self.registration.showNotification(title, {
       body: words.toBody(lines, others || !titleSaysWho),
-      icon: '/icon-192.png', tag, renotify: !inUse, silent: inUse, data: {roomId, threadId, arrived: eventId, lines, show},
+      ...LOOK, tag, renotify: !inUse, silent: inUse, data: {roomId, threadId, arrived: eventId, lines, show},
     })
     // The app is on screen and shows the message itself.
     if (inUse) (await self.registration.getNotifications({tag})).forEach(notification => notification.close())
@@ -238,7 +242,7 @@ const handlePush = async (data, receivedAt) => {
   if (ping) return handlePing(ping, receivedAt)
   if (push.type === 'message' && typeof push.roomId === 'string') return handleMessage(push)
   if (push.type === 'reminder' && typeof push.id === 'string') return handleReminder(push)
-  await self.registration.showNotification('achat', {body: 'Something new.', icon: '/icon-192.png'})
+  await self.registration.showNotification('achat', {body: 'Something new.', ...LOOK})
 }
 
 self.addEventListener('push', event => event.waitUntil(handlePush(event.data, Date.now())))
