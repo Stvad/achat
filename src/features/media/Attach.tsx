@@ -16,7 +16,7 @@ const Places = ({roomId, items, disabled}: {roomId: string; items: readonly Stag
   const {location} = chat.attachments
   /** Null until it's known. */
   const [kept, setKept] = useState<boolean | null>(null)
-  /** It said so when it was opened, so the box stays while someone changes it. */
+  /** It kept places at some time while this was open, so the box stays for changing it back. */
   const [wasKept, setWasKept] = useState(false)
   const [unsaved, setUnsaved] = useState(false)
   useEffect(() => {
@@ -36,6 +36,7 @@ const Places = ({roomId, items, disabled}: {roomId: string; items: readonly Stag
         <label className="keep-place">
           <input type="checkbox" checked={kept ?? false} disabled={disabled || kept === null} onChange={({target: {checked}}) => {
             setKept(checked)
+            setWasKept(was => was || checked)
             location.keep(roomId, checked).then(() => setUnsaved(false), () => setUnsaved(true))
           }} />
           <span>Include where it was taken{kept !== null && <small className="quiet">{unsaved ? 'This couldn’t be saved, so it holds only until you close achat.' : kept ? 'achat does this in this chat until you untick it.' : 'achat takes this out. Tick to keep it in this chat.'}</small>}</span>
