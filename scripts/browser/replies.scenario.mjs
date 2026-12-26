@@ -81,7 +81,8 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   const {event_id: rootId} = await bob.sendTextMessage(roomId, 'which film?')
   await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: 'the long one',
     'm.relates_to': {rel_type: 'm.thread', event_id: rootId, is_falling_back: true, 'm.in_reply_to': {event_id: rootId}}})
-  await row('the long one').locator('.quote', {hasText: 'In a thread'}).getByText('which film?').waitFor()
+  await row('the long one').locator('.quote').getByText('which film?').waitFor()
+  await row('the long one').getByText('In a thread').waitFor()
   assert.equal(await row('which film?').locator('.quote').count(), 0, 'what the thread is about answers nothing itself')
   await (await menuOf(page, 'the long one')).getByRole('button', {name: 'Reply'}).click()
   await box.fill('too long')

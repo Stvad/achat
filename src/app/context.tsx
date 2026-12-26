@@ -5,10 +5,26 @@ import {createComposers, type Composers, type Draft} from './composers'
 import {createJumps, type Jumps} from './jumps'
 import {roomHref} from './route'
 
-const Context = createContext<{chat: ChatApi; runtime: FacetRuntime; composers: Composers; jumps: Jumps} | null>(null)
+interface App {
+  chat: ChatApi
+  /** The same as `chat`, except in a thread, where that has only the thread. */
+  wholeChat: ChatApi
+  runtime: FacetRuntime
+  composers: Composers
+  jumps: Jumps
+}
+const Context = createContext<App | null>(null)
+
+/** One of each for a chat, so a thread has its own, and what's half written in it is still there on coming back. */
+const views = new WeakMap<ChatApi, Pick<App, 'chat' | 'composers' | 'jumps'>>()
+const viewOf = (chat: ChatApi) => {
+  const view = views.get(chat) ?? {chat, composers: createComposers(), jumps: createJumps()}
+  views.set(chat, view)
+  return view
+}
 
 export const AppProvider = ({chat, runtime, children}: {chat: ChatApi; runtime: FacetRuntime; children: ReactNode}) => {
-  const value = useMemo(() => ({chat, runtime, composers: createComposers(), jumps: createJumps()}), [chat, runtime])
+  const value = useMemo(() => ({...viewOf(chat), wholeChat: chat, runtime}), [chat, runtime])
   return <Context value={value}>{children}</Context>
 }
 
@@ -18,21 +34,32 @@ const useApp = () => {
   return app
 }
 
+/** Inside, the room is only this thread: `useChat` gives `ChatApi.threads.in`, and the text box and jumps are its own. */
+export const ThreadProvider = ({roomId, threadId, children}: {roomId: string; threadId: string; children: ReactNode}) => {
+  const {wholeChat, runtime} = useApp()
+  const value = useMemo(() => ({...viewOf(wholeChat.threads.in(roomId, threadId)), wholeChat, runtime}), [wholeChat, runtime, roomId, threadId])
+  return <Context value={value}>{children}</Context>
+}
+
 export const useChat = (): ChatApi => useApp().chat
+/** Always the one with everything, for what there's one of for each sign-in, such as the sound that's playing. */
+export const useWholeChat = (): ChatApi => useApp().wholeChat
 export const useComposers = (): Composers => useApp().composers
 export const useDraft = (roomId: string): Draft => {
   const composers = useComposers()
   return useSyncExternalStore(composers.subscribe, () => composers.read(roomId))
 }
-/** Returns a function that shows a message, given the server's id, in its room. `messageHref` is the link for it. */
+/** Returns a function that shows a message, given the server's id, in its room, or in the thread this is used
+ *  in. `messageHref` is the link for it. */
 export const useJump = () => {
-  const {jumps} = useApp()
+  const {jumps, chat} = useApp()
+  const inThread = chat.threads.here !== null
   return useCallback((roomId: string, eventId: string, {replace = false} = {}) => {
     jumps.ask({roomId, eventId})
-    if (location.hash === roomHref(roomId)) return
+    if (inThread || location.hash === roomHref(roomId)) return
     if (replace) location.replace(roomHref(roomId))
     else location.hash = roomHref(roomId)
-  }, [jumps])
+  }, [jumps, inThread])
 }
 /** For the room's view: where someone asked to go, and what to call once there. */
 export const useJumpTarget = (roomId: string) => {

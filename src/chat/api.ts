@@ -86,6 +86,8 @@ export interface OutgoingText {
   mentions?: readonly Mention[]
   /** The message it answers. */
   replyTo?: Message
+  /** The thread it belongs in, by the id of the message that is about. One that `replyTo` is in goes first. */
+  threadId?: string | null
 }
 
 export interface Message {
@@ -107,10 +109,13 @@ export interface Message {
   caption: string | null
   edited: boolean
   reactions: readonly Reaction[]
-  /** What it answers. In a thread that is what the thread is about, unless it answers something in it. */
+  /** What it answers. For one in a thread, the room shows what the thread is about, unless it answers something in it. */
   replyTo: Quote | null
-  /** Whether it's part of a thread. Answering it stays in the thread. */
-  inThread: boolean
+  /** The thread it's in: the server's id of the message that is about. Answering it stays there. That
+   *  message itself is in it only where the thread is shown by itself (`threads.in`). */
+  threadId: string | null
+  /** How many messages are in the thread about this one. */
+  threadReplies: number
   /** On a message of yours: who has read it but none of your later ones, and hasn't written since. */
   seenBy: readonly string[]
   /** `waiting`: a try failed, for example offline, and it will be tried again. `failed`: it won't. */
@@ -237,6 +242,16 @@ export interface ChatApi {
     setTyping(roomId: string, typing: boolean): Promise<void>
     sharing(): Sharing
     share(change: Partial<Sharing>): Promise<void>
+  }
+  /** src/chat/threads.ts */
+  threads: {
+    /** The thread that this object is limited to. Null for the usual one, which has everything. */
+    here: string | null
+    /** The same chat, where the room is only one of its threads: `messages`, `history` and `reading` are
+     *  about that, and what's sent there goes into it. So whatever works for a room works for a thread.
+     *  Always the same object for the same thread. `threadId` is the server's id of the message that the
+     *  thread is about, which needs no answers yet. */
+    in(roomId: string, threadId: string): ChatApi
   }
   /** src/chat/replies.ts */
   replies: {

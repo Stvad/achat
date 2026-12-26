@@ -3,7 +3,7 @@ import type {ChatApi, Message, Sharing} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import {loadBackTo} from './history'
 import {isMessage} from './message'
-import type {Timeline} from './timeline'
+import {placeOf, type Timeline} from './timeline'
 
 const SHARING_KEY = 'achat.sharing'
 const DEFAULT_SHARING: Sharing = {reading: true, typing: true}
@@ -58,8 +58,8 @@ export const seenBy = (items: readonly TimelineItemView[]): Map<string, string[]
   return seen
 }
 
-/** `ifOpen` gives a room's timeline without loading it, for marking rooms read that nobody looks at. */
-export const createReading = (core: ChatCore, timelineOf: (roomId: string) => Timeline, ifOpen: (roomId: string) => Timeline | undefined) => {
+/** `ifOpen` gives a timeline without loading it, for marking rooms read that nobody looks at. */
+export const createReading = (core: ChatCore, timelineOf: (roomId: string, threadId: string | null) => Timeline, ifOpen: (roomId: string, threadId: string | null) => Timeline | undefined) => {
   const {timeline, messages, account} = core.engine.rpc
   let sharing = readSharing()
   const typing = new Map<string, readonly string[]>()
@@ -74,19 +74,30 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string) => Ti
     void core.changed()
   })
 
-  /** What was read here. The server's answer to it takes a while to come back, or longer when offline. */
+  /** What was read here, by room and thread. The server's answer to it takes a while to come back, or longer when offline. */
   const readHere = new Map<string, ReadUpTo>()
   const timeOf = async (roomId: string, eventId: string): Promise<number> => {
     const {source} = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
     return Number((JSON.parse(source) as {origin_server_ts?: unknown}).origin_server_ts) || 0
   }
 
-  const api: ChatApi['reading'] = {
+  /** The server keeps how far you've read apart for each thread. The room shows those messages too, so reading them there counts here. */
+  const lastRead = async (roomId: string, threadId: string | null): Promise<{receipt: string | null; here?: ReadUpTo}> => {
+    const {main, threads} = await timeline.unreadDiagnostics({room_id: roomId, thread_roots: threadId === null ? [] : [threadId]})
+    if (threadId === null) return {receipt: main.receipt_event_id, here: readHere.get(roomId)}
+    const here = [readHere.get(roomId), readHere.get(placeOf(roomId, threadId))].filter(read => read !== undefined)
+    return {
+      receipt: threads.find(({root_event_id}) => root_event_id === threadId)?.receipt_event_id ?? null,
+      here: here.sort((a, b) => (a.at ?? 0) - (b.at ?? 0)).at(-1),
+    }
+  }
+
+  /** `threadId` is null for the room. */
+  const inside = (threadId: string | null): Pick<ChatApi['reading'], 'firstUnread' | 'markRead'> => ({
     firstUnread: async roomId => {
-      const room = timelineOf(roomId)
+      const room = timelineOf(roomId, threadId)
       await room.opened
-      const receipt = (await timeline.unreadDiagnostics({room_id: roomId})).main.receipt_event_id
-      const here = readHere.get(roomId)
+      const {receipt, here} = await lastRead(roomId, threadId)
       const eventId = receipt ?? here?.eventId
       if (!eventId) return null
       const read: ReadUpTo = {eventId, at: room.items.find(item => item.event_id === eventId)?.timestamp ?? null}
@@ -99,11 +110,16 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string) => Ti
       throw new Error('What was read last is too far back.')
     },
     markRead: async (roomId, upTo?: Message) => {
-      const item = upTo ? core.item(upTo) : ifOpen(roomId)?.items.findLast(({event_id}) => event_id !== null)
-      if (item?.event_id) readHere.set(roomId, {eventId: item.event_id, at: item.timestamp})
+      const item = upTo ? core.item(upTo) : ifOpen(roomId, threadId)?.items.findLast(({event_id}) => event_id !== null)
+      if (item?.event_id) readHere.set(placeOf(roomId, threadId), {eventId: item.event_id, at: item.timestamp})
       await told
-      await timeline.markRead({room_id: roomId, event_id: upTo && eventIdOf(upTo), fully_read: true})
+      if (threadId === null) await timeline.markRead({room_id: roomId, event_id: upTo && eventIdOf(upTo), fully_read: true})
+      else if (item?.event_id) await timeline.markRead({room_id: roomId, event_id: item.event_id, thread_root: threadId})
     },
+  })
+
+  const api: ChatApi['reading'] = {
+    ...inside(null),
     typing: roomId => typing.get(roomId) ?? NOBODY,
     setTyping: async (roomId, on) => {
       if (sharing.typing) await messages.setTyping({room_id: roomId, typing: on})
@@ -117,7 +133,7 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string) => Ti
       await told
     },
   }
-  return {api, stop: stopListening}
+  return {api, inside, stop: stopListening}
 }
 
 /** The same list each time, so nothing is drawn again for it. */

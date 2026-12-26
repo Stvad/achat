@@ -31,7 +31,10 @@ const statusOf = ({send_state: state}: TimelineItemView): Message['status'] => {
 }
 
 /** The message a thread is about names itself as its root. */
-const isInThread = ({thread_root, event_id}: TimelineItemView) => !!thread_root && thread_root !== event_id
+const threadOf = ({thread_root, event_id}: TimelineItemView) => (thread_root !== event_id && thread_root) || null
+
+/** The engine counts items from the start again in every list, and a room and its threads show the same messages. */
+export const messageId = ({id}: TimelineItemView, threadId: string | null) => (threadId === null ? id : `${threadId} ${id}`)
 
 /** What a message has only next to others: what it answers, and who has seen it. */
 export type FromOthers = Pick<Message, 'replyTo' | 'seenBy'>
@@ -39,19 +42,21 @@ export type OwnMessage = Omit<Message, keyof FromOthers>
 
 export const isMessage = (item: TimelineItemView) => item.sender !== null && describe(item) !== null
 
-/** Everything about a message that it says itself. `createAssembler` adds what depends on others. */
-export const toMessage = (item: TimelineItemView, roomId: string, me: string): OwnMessage | null => {
+/** Everything about a message that it says itself. `createAssembler` adds what depends on others.
+ *  `shownIn` is the thread it's shown in, null for the room. */
+export const toMessage = (item: TimelineItemView, roomId: string, me: string, shownIn: string | null = null): OwnMessage | null => {
   const described = describe(item)
   const {caption, edited} = item.content as {caption?: string | null; edited?: boolean}
   if (!described || !item.sender) return null
   return {
-    ...described, caption: caption ?? null, edited: !!edited, id: item.id, eventId: item.event_id, roomId,
+    ...described, caption: caption ?? null, edited: !!edited, id: messageId(item, shownIn), eventId: item.event_id, roomId,
     senderId: item.sender,
     senderName: nameOf(item.sender, item.sender_name, item.sender_name_ambiguous),
     mine: item.is_own,
     sentAt: possibleTime(item.timestamp),
     reactions: toReactions(item, me),
-    inThread: isInThread(item),
+    threadId: shownIn ?? threadOf(item),
+    threadReplies: item.thread_summary?.num_replies ?? 0,
     status: statusOf(item),
     notSentBecause: reasonNotSent(item),
     trustIssue: toTrustIssue(item.shield),

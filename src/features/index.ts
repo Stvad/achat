@@ -14,6 +14,7 @@ import {searchMessagesFeature} from './searchMessages'
 import {spacesFeature} from './spaces'
 import {startChatFeature} from './startChat'
 import {textFeature} from './text'
+import {threadsFeature} from './threads'
 import {transcriptionFeature} from './transcription'
 import {unsentFeature} from './unsent'
 import {voiceFeature} from './voice'
@@ -25,6 +26,7 @@ export const features: AppExtension[] = [
   captionsFeature,
   mediaFeature,
   mentionsFeature,
+  threadsFeature, // before replies, so that a message says that it's in a thread and then what it answers
   repliesFeature,
   messageActionsFeature,
   messageNotificationsFeature,

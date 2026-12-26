@@ -1,6 +1,6 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi} from './api'
-import {isMessage} from './message'
+import {isMessage, messageId} from './message'
 import type {Timeline} from './timeline'
 
 const PAGE = 100
@@ -25,7 +25,7 @@ export const loadBackTo = async (timeline: Timeline, found: () => boolean): Prom
   return true
 }
 
-export const createHistory = (timelineOf: (roomId: string) => Timeline): ChatApi['history'] => ({
+export const createHistory = (timelineOf: (roomId: string) => Timeline, threadId: string | null = null): ChatApi['history'] => ({
   hasOlder: roomId => !timelineOf(roomId).reachedStart,
   loadOlder: roomId => timelineOf(roomId).loadOlder(),
   loadBackTo: async (roomId, eventId) => {
@@ -34,6 +34,6 @@ export const createHistory = (timelineOf: (roomId: string) => Timeline): ChatApi
     await loadBackTo(timeline, () => find() !== undefined)
     const item = find()
     if (!item || !isMessage(item)) throw new Error('That message isn’t there any more.')
-    return item.id
+    return messageId(item, threadId)
   },
 })

@@ -163,8 +163,8 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, isLost}: Ste
     const edge = scroller.current!.getBoundingClientRect().bottom
     const {rows, first: cutOff} = rowsAt(scroller.current!, edge)
     const shown = rows.item(cutOff - 1)?.dataset.id
-    // The server keeps reading in a thread apart, so a message in one says nothing about the room.
-    const message = all.slice(0, all.findIndex(({id}) => id === shown) + 1).findLast(({status, inThread}) => status === 'sent' && !inThread)
+    // The server keeps reading in a thread apart, so in the room a message in one says nothing.
+    const message = all.slice(0, all.findIndex(({id}) => id === shown) + 1).findLast(({status, threadId}) => status === 'sent' && threadId === chat.threads.here)
     if (!message || message.sentAt <= before) return
     readTo.current = message.sentAt
     chat.reading.markRead(roomId, message).catch(() => { readTo.current = before })
@@ -264,7 +264,8 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   }
 
   const last = messages.at(-1)
-  const justSent = last?.mine && last.status === 'sending' ? last.id : null
+  // Answering in a thread, over the room, leaves the place in the room alone.
+  const justSent = !covered && last?.mine && last.status === 'sending' ? last.id : null
   useLayoutEffect(() => {
     if (!justSent) return
     clearLine()
@@ -276,7 +277,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
       <div className="timeline" ref={scroller} onScroll={onScroll} onPointerDown={vouch} onWheel={vouch} onKeyDown={vouch} data-opening={settled ? undefined : ''}>
         <ol>
           <li ref={top} className="edge">
-            {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older ? 'Loading…' : 'Start of the conversation'}
+            {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older ? 'Loading…' : chat.threads.here ? 'Start of the thread' : 'Start of the conversation'}
           </li>
           <MessageList messages={messages} unreadFrom={unreadFrom} />
         </ol>
