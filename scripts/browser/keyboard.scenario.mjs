@@ -21,7 +21,9 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await page.getByLabel('Username').fill(me)
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', {name: 'Sign in'}).click()
-  await until('the rooms in their order', async () => (await page.locator('.room-name').allTextContents()).slice(0, 3).join() === 'Anchor,Boat,Canoe')
+  // Just after signing in, the list has the rooms before it knows their last messages, and so their order.
+  await until('the rooms in their order', async () => (await page.locator('.rooms .preview').allTextContents()).slice(0, 3).join() === 'welcome to Anchor,welcome to Boat,welcome to Canoe'
+    && !(await page.locator('.rooms time').allTextContents()).includes(''))
 
   const mod = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform)) ? 'Meta' : 'Control'
   const {keyboard} = page
