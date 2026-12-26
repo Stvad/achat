@@ -71,7 +71,7 @@ describe('a chat where others see something only if that’s allowed', () => {
     /** Only this person's, or only asks. */
     const quiet: Record<string, string[]> = {
       history: ['loadOlder', 'loadBackTo'], reading: ['firstUnread', 'markRead', 'setTyping', 'share'], threads: ['of', 'list', 'markAllRead'], replies: ['load'], outbox: ['drop'], reactions: ['frequent'],
-      reminders: ['prepare', 'set', 'move', 'remove', 'dropUnreadable'], marks: ['unread', 'favourite', 'lowPriority', 'notify'], pictures: ['url'], people: ['inRoom', 'known', 'find', 'profile'], devices: ['list'],
+      reminders: ['prepare', 'set', 'move', 'remove', 'dropUnreadable'], marks: ['unread', 'favourite', 'lowPriority', 'notify'], pictures: ['url'], people: ['inRoom', 'known', 'met', 'find', 'profile'], devices: ['list'],
       verification: ['start', 'join', 'match', 'differ'], joining: ['invitation', 'look'], roomSettings: ['allowed', 'newcomersReadHistory'], roomExtensions: ['load'], ownExtensions: ['update', 'load', 'save', 'forget', 'dropUnreadable'],
       search: ['messages'], notifications: ['register', 'unregister', 'isRegistered', 'registeredKeys'],
     }
