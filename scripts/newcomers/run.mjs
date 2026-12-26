@@ -30,6 +30,11 @@ const print = console.log
 // The Matrix SDK also logs through a global logger that ignores the one it's given.
 for (const method of ['log', 'debug', 'info', 'warn', 'trace']) console[method] = () => {}
 
+// A friend's app that is stopped while it sends something says so where nobody can catch it.
+process.on('unhandledRejection', error => {
+  if (!/was stopped/.test(error?.message)) throw error
+})
+
 const STEPS = 60
 const FACES = {phone: 'Phone', computer: 'Computer'}
 
