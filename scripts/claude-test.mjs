@@ -126,7 +126,7 @@ const run = async () => {
   const asked = await write(owner, '@Claude show them', {'m.relates_to': {'m.in_reply_to': {event_id: idea}}})
   const worker = await startWorker(port, {
     VAPID_PRIVATE_KEY: JSON.stringify(vapid), CLAUDE_MATRIX_TOKEN: token, CLAUDE_TASK_URL: `${task}/fire`, CLAUDE_TASK_TOKEN: 'task-token',
-    CLAUDE_SETTINGS: JSON.stringify({homeserver: homeserver.url, room, claude, owner: '@owner:localhost', friends: ['@friend:localhost'], ownerSkipsApproval: true}),
+    CLAUDE_SETTINGS: JSON.stringify({homeserver: homeserver.url, room, claude, owner: '@owner:localhost', ownerSkipsApproval: true}),
     GITHUB_APP: JSON.stringify({...registered, installation}), GITHUB_WEBHOOK_SECRET: webhookSecret, GITHUB_API: github.url,
   })
   cleanups.push(worker.stop)
@@ -135,10 +135,6 @@ const run = async () => {
   const [{authorization, version, brief}] = fires
   assert.deepEqual([authorization, version, brief.request, brief.refers_to], ['Bearer task-token', '2026-10-21', '@Claude show them', ['weekdays!']])
   step('a request made while the Worker was away starts one session, and Claude answers in its thread')
-
-  await hears('For now I can only build', await write(friend, '@Claude make it pink'))
-  assert.equal(fires.length, 1)
-  step('a friend gets a friendly no')
 
   // The hook as it runs in the cloud session, which has the brief in its first prompt.
   const state = mkdtempSync(join(tmpdir(), 'achat-session-'))
@@ -242,6 +238,10 @@ const run = async () => {
   await hears('Merged.', latest.event_id)
   assert.deepEqual(github.merges.slice(2), [{sha: 'ddd', merge_method: 'squash', commit_title: 'Send a place (#9)', commit_message: 'Approved in the group chat.'}])
   step('a pull request that nobody asked for here is posted in the room, and merges on a ✅ on its latest result only')
+
+  await hears('https://claude.ai/code/session_1', await write(friend, '@Claude make it pink'))
+  assert.equal(fires[2].brief.request, '@Claude make it pink')
+  step('the owner’s invite lets an unlisted member start the same scheduled task')
 
   assert.deepEqual(github.odd, [])
 }

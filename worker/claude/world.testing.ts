@@ -26,6 +26,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   const events = new Map<string, {sender: string; type: string; content: Content; origin_server_ts: number; unsigned?: object}>()
   const byTxn = new Map<string, {id: string; at: number}>()
   const world = {
+    joinedAt: 0,
+    invited: new Map<string, string>(),
     rows,
     events,
     sent: [] as Sent[],
@@ -82,6 +84,13 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
 
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {status})
   const homeserver = (method: string, path: string, init: RequestInit) => {
+    if (path === `client/v3/rooms/${ROOM}/members?membership=join`) return json({chunk: [...world.invited.keys()].map(person => ({
+      type: 'm.room.member', state_key: person, sender: person, origin_server_ts: world.joinedAt, content: {membership: 'join'}, unsigned: {replaces_state: `$invite-${person}`},
+    }))})
+    for (const [person, sender] of world.invited) {
+      const id = `$invite-${person}`
+      if (path === `client/v3/rooms/${ROOM}/event/${id}`) return json({type: 'm.room.member', state_key: person, sender, event_id: id, content: {membership: 'invite'}})
+    }
     const [, eventId] = /\/event\/(.+)$/.exec(path) ?? []
     if (eventId) {
       const event = events.get(eventId)
