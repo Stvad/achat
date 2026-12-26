@@ -203,4 +203,20 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await rowIn(thread, 'This message was deleted').waitFor()
   await shot('deleted')
   step('a thread stays when the message it’s about is deleted')
+
+  await bob.setDisplayName('Someone whose name goes on for longer than any line has room for')
+  await fetch(`${bob.baseUrl}/_matrix/client/v3/rooms/${roomId}/send/m.room.message/${crypto.randomUUID()}`, {
+    method: 'PUT', headers: {Authorization: `Bearer ${bob.getAccessToken()}`},
+    body: JSON.stringify({msgtype: 'm.text', body: 'believe me', 'm.relates_to': {rel_type: 'm.thread', event_id: rootId}}),
+  })
+  await page.setViewportSize({width: 390, height: 844})
+  await goTo(roomId)
+  const preview = room.locator('.thread-replies', {hasText: 'believe me'})
+  const warning = preview.getByText('Not encrypted')
+  await warning.waitFor()
+  await shot('warning')
+  const [inside, around] = await Promise.all([warning.boundingBox(), preview.boundingBox()])
+  assert.ok(inside.x + inside.width <= around.x + around.width, 'a long name must not push the warning out of sight')
+  assert.ok((await preview.getByText('believe me').boundingBox()).width > 30)
+  step('a reply that the server could have forged is marked in the room too')
 }

@@ -80,13 +80,16 @@ export const summarizeThreads = (items: readonly TimelineItemView[], read: (item
   const replies = items.filter(item => repliesTo(item) !== null && isMessage(item))
   return new Map([...Map.groupBy(replies, item => repliesTo(item)!)].map(([threadId, all]) => {
     const sent = all.filter(item => !didFail(item))
-    const latest = sent.toReversed().flatMap(item => read(item) ?? [])
+    const latest = sent.toReversed().flatMap(item => {
+      const message = read(item)
+      return message ? [{message, picture: item.sender_avatar}] : []
+    })
     const people = new Map<string, ThreadSummary['people'][number]>()
-    latest.forEach(({senderId: id, senderName: name}, i) => people.has(id) || people.set(id, {id, name, picture: sent.at(-1 - i)!.sender_avatar}))
+    for (const {message: {senderId: id, senderName: name}, picture} of latest) if (!people.has(id)) people.set(id, {id, name, picture})
     return [threadId, {
       replies: sent.length, lastAt: possibleTime(sent.at(-1)?.timestamp ?? 0), unread: unreadIn(threadId), failed: sent.length < all.length,
       people: [...people.values()],
-      last: latest[0] ? toEnd(latest[0]) : null,
+      last: latest[0] ? toEnd(latest[0].message) : null,
     }]
   }))
 }

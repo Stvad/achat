@@ -13,6 +13,10 @@ export const Participants = ({people}: Pick<ThreadSummary, 'people'>) => people.
   </span>
 )
 
-export const LastReply = ({last}: {last: ThreadEnd}) => (
-  <span className="thread-last"><b>{last.mine ? 'You' : last.senderName}</b>{last.trustIssue && <QuoteWarning issue={last.trustIssue} />} {wordsOf(last)}</span>
+/** The warning has a place of its own, because a sender could push it out of sight with a long name. */
+export const LastReply = ({last: {mine, senderName, trustIssue, ...last}}: {last: ThreadEnd}) => (
+  <span className="thread-end">
+    {trustIssue && <QuoteWarning issue={trustIssue} />}
+    <span className="thread-last"><b>{mine ? 'You' : senderName}</b> <span>{wordsOf(last)}</span></span>
+  </span>
 )

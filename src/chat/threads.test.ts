@@ -128,6 +128,8 @@ it('says who wrote in a thread, the latest first, and what came last', async () 
   const locked = await summaryOf(reply('1', '@b:x'), reply('2', '@c:x', {content: {kind: 'unable_to_decrypt'}}))
   expect(locked.last).toMatchObject({senderName: 'c', kind: 'undecryptable', body: ''})
   expect((await summaryOf(reply('1', '@b:x'), reply('2', '@c:x', {content: {kind: 'redacted'}}))).last).toMatchObject({body: '1'})
+  const inClear = await summaryOf(reply('1', '@b:x', {shield: {code: 'sent_in_clear', critical: true}, content: {kind: 'audio', filename: 'x.ogg', voice: true, source: 's'}}))
+  expect(inClear.last).toMatchObject({voice: true, trustIssue: {level: 'warning'}})
 })
 
 it('leaves out who has seen a message in the room only for what they wrote there', async () => {
