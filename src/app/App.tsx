@@ -8,6 +8,7 @@ import {claimTab, isTabFree} from '@/engine/soleTab'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
 import {forgetNotifications} from '@/features/messagePush'
+import {forgetTranscriptions} from '@/features/transcription/useTranscription'
 import {Boundary, Contributions} from './Boundary'
 import {AppProvider, useChatData} from './context'
 import {noticesFacet, sidePanelItemsFacet} from './extensionPoints'
@@ -72,6 +73,8 @@ const Waiting = ({what}: {what: string}) => {
   )
 }
 
+/** Forgets what features keep outside the engine's databases. */
+const outsideEngine = [forgetNotifications, forgetTranscriptions]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 
 type Phase =
@@ -128,7 +131,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       if (stopped) return release()
       if (isErasing()) {
         show({kind: 'erasing'})
-        const finished = finishErasing(forgetNotifications).then(() => null, (e: Error) => e)
+        const finished = finishErasing(outsideEngine).then(() => null, (e: Error) => e)
         erased = finished
         const failure = await finished
         if (failure) {
@@ -193,10 +196,10 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
           <p>The server says this device was signed out. Your messages and keys are still here.</p>
           <button className="primary" onClick={() => setPhase({kind: 'signed-out', engine: phase.engine})}>Sign in again</button>
           <small className="quiet">As {phase.userId}, to keep them.</small>
-          <button className="chip" onClick={() => confirm('Delete the messages and keys on this device? Keys that aren’t in your backup are lost for good.') && void startOver(wipe(phase.engine, forgetNotifications))}>Erase them instead</button>
+          <button className="chip" onClick={() => confirm('Delete the messages and keys on this device? Keys that aren’t in your backup are lost for good.') && void startOver(wipe(phase.engine, outsideEngine))}>Erase them instead</button>
         </main>
       )
     case 'running':
-      return <Shell engine={phase.engine} session={phase.session} onSignOut={() => void startOver(signOut(phase.engine, forgetNotifications))} />
+      return <Shell engine={phase.engine} session={phase.session} onSignOut={() => void startOver(signOut(phase.engine, outsideEngine))} />
   }
 }

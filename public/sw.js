@@ -26,8 +26,10 @@ const asset = async request => {
   const cache = await caches.open(CACHE)
   const cached = await cache.match(request)
   if (cached) return cached
-  const response = await fetch(request)
-  if (response.ok) void cache.put(request, response.clone())
+  // For a file that a deploy took away, the server answers with the app's page. Keeping that, here or
+  // in the browser's own cache, would break the file for good if another deploy brings it back.
+  const response = await fetch(request, {cache: 'no-cache'})
+  if (response.ok && !response.headers.get('content-type')?.startsWith('text/html')) void cache.put(request, response.clone())
   return response
 }
 

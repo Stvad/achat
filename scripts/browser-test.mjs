@@ -38,7 +38,7 @@ setTimeout(() => {
 
 const attempt = async ({browserName, scenario}) => {
   const {run, prepare} = await import(`./browser/${scenario}.scenario.mjs`)
-  const browser = await playwright[browserName].launch()
+  const browser = await playwright[browserName].launch(process.env.REAL_SPEECH ? {channel: browserName} : {}) // the usual one has no graphics chip
   browsers.add(browser)
   const world = await setUp({browser, browserName, scenario, homeserver: homeserver.url, shots,
     prepare: context => prepare?.(context, {browserName})})

@@ -50,7 +50,7 @@ The engine already does nearly all of this, so it's mostly interface. Done: edit
 - **Voice and media:** done, but not tried on real phones ([decision 6](decisions/0006-voice-and-media.md) says what to check). Left out: several photos as one message, and playing a video before all of it has arrived.
 - **Rooms and people:** done, except changing roles, banning, managing spaces, and choosing a picture for yourself.
 - **Trust:** verifying a person or a device by comparing emoji, seeing your devices, setting up recovery.
-- **Voice transcription:** designed in decision 5.
+- **Voice transcription:** version 1 works on the device, in English ([decision 5](decisions/0005-voice-transcription.md)). The model's own demo runs on an iPhone; achat with it hasn't been tried on a phone.
 
 Calls only if someone misses them.
 

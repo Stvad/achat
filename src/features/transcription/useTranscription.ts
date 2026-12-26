@@ -1,0 +1,67 @@
+import {useCallback, useEffect, useState, useSyncExternalStore} from 'react'
+import {useChat} from '@/app/context'
+import type {ChatApi} from '@/chat/api'
+import * as device from './device'
+import {isDownloaded, openParakeet, removeDecodedSound, removeDownload, whyNot} from './parakeet'
+import {createTranscriber, type Transcriber, type Work} from './transcriber'
+import {createTranscriptions, type Transcription, type Transcriptions} from './transcriptions'
+import {openTranscripts} from './transcripts'
+
+/** One for each sign-in, so nothing of one account is left for the next. */
+let current: {chat: ChatApi; transcriber: Transcriber; transcriptions: Transcriptions} | undefined
+const useCurrent = () => {
+  const chat = useChat()
+  if (current?.chat !== chat) {
+    const transcriber = createTranscriber({open: openParakeet, onLoaded: device.setLoaded})
+    current = {chat, transcriber, transcriptions: createTranscriptions({chat, transcriber, transcripts: openTranscripts()})}
+  }
+  return current
+}
+
+// A phone soon ends an app that keeps this much memory in the background.
+document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && current?.transcriber.rest())
+
+/** For signing out. The transcripts themselves go with the other databases. */
+export const forgetTranscriptions = async (): Promise<void> => {
+  const ended = current?.transcriber.stop()
+  device.forget()
+  await ended
+  await removeDecodedSound()
+}
+
+let reason: Promise<string | null> | undefined
+/** Null if this device can transcribe, or else why not. Undefined until that's known. */
+export const useWhyNot = (): string | null | undefined => {
+  const [known, setKnown] = useState<string | null>()
+  useEffect(() => {
+    (reason ??= whyNot()).then(setKnown, error => {
+      console.warn('Can’t tell whether this device can transcribe', error)
+      reason = undefined
+    })
+  }, [])
+  return known
+}
+
+export const useDownload = () => {
+  const {transcriber} = useCurrent()
+  const work = useSyncExternalStore(transcriber.subscribe, () => transcriber.of('model'))
+  const [here, setHere] = useState(false)
+  const look = () => void isDownloaded().then(setHere, () => {})
+  return {
+    work, here, look, download: transcriber.download,
+    remove: async () => {
+      device.setAutomatic(false)
+      transcriber.rest()
+      await removeDownload()
+      look()
+    },
+  }
+}
+
+export const useTranscription = (eventId: string): Transcription & {work: Work | null; transcriptions: Transcriptions} => {
+  const {transcriber, transcriptions} = useCurrent()
+  useEffect(() => void transcriptions.look(eventId), [transcriptions, eventId])
+  const known = useSyncExternalStore(transcriptions.subscribe, useCallback(() => transcriptions.of(eventId), [transcriptions, eventId]))
+  const work = useSyncExternalStore(transcriber.subscribe, useCallback(() => transcriber.of(eventId), [transcriber, eventId]))
+  return {...known, work, transcriptions}
+}

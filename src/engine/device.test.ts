@@ -29,13 +29,12 @@ const databasesNamed = (...names: string[]) => {
 const stopped = {stop: async () => {}} as Engine
 const signedIn = (session: object, stop = async () => {}) => ({stop, rpc: {session}}) as unknown as Engine
 const never = () => new Promise(() => {})
-const nothingElse = async () => {}
 
 it('deletes the engine’s data even when erasing the old version’s fails, and says that it failed', async () => {
   const deleted = databasesNamed('achat-session', 'achat-account-a1')
   localStorage.setItem('achat.oauth-pending', '{}')
   vi.mocked(eraseOldVersion).mockRejectedValueOnce(new Error('stuck'))
-  await expect(wipe(stopped, nothingElse)).rejects.toThrow('stuck')
+  await expect(wipe(stopped, [])).rejects.toThrow('stuck')
   expect(deleted).toEqual(['achat-session', 'achat-account-a1'])
   expect(localStorage.getItem('achat.oauth-pending')).toBeNull()
 })
@@ -43,33 +42,33 @@ it('deletes the engine’s data even when erasing the old version’s fails, and
 it('says that it failed when the search index may be left, and goes on with it on the next start', async () => {
   databasesNamed()
   vi.mocked(deleteSearchIndex).mockRejectedValueOnce(new Error('still open'))
-  await expect(wipe(stopped, nothingElse)).rejects.toThrow('still open')
+  await expect(wipe(stopped, [])).rejects.toThrow('still open')
   expect(isErasing()).toBe(true)
   vi.mocked(deleteSearchIndex).mockClear()
-  await finishErasing(nothingElse)
+  await finishErasing([])
   expect(deleteSearchIndex).toHaveBeenCalledOnce()
   expect(isErasing()).toBe(false)
 })
 
 it('finishes on the next start what it couldn’t erase, and only then', async () => {
   const deleted = databasesNamed('achat-account-a1')
-  await finishErasing(nothingElse)
+  await finishErasing([])
   expect(deleted).toEqual([])
 
   vi.mocked(eraseOldVersion).mockRejectedValueOnce(new Error('stuck'))
-  await expect(wipe(stopped, nothingElse)).rejects.toThrow('stuck')
+  await expect(wipe(stopped, [])).rejects.toThrow('stuck')
   deleted.length = 0
-  await finishErasing(nothingElse)
+  await finishErasing([])
   expect(deleted).toEqual(['achat-account-a1'])
   deleted.length = 0
-  await finishErasing(nothingElse)
+  await finishErasing([])
   expect(deleted).toEqual([])
 })
 
 it('isn’t done before the rest is forgotten too, but doesn’t depend on it', async () => {
   databasesNamed()
   let fail: (error: Error) => void = () => {}
-  const wiping = wipe(stopped, () => new Promise((_, reject) => { fail = reject }))
+  const wiping = wipe(stopped, [async () => { throw new Error('no cache') }, () => new Promise((_, reject) => { fail = reject })])
   await new Promise(resolve => setTimeout(resolve))
   expect(isErasing()).toBe(true)
   fail(new Error('no push service'))
@@ -80,7 +79,7 @@ it('isn’t done before the rest is forgotten too, but doesn’t depend on it', 
 it('erases after a sign-out that the server never answers, or that a closed page cuts short', async () => {
   vi.useFakeTimers()
   const deleted = databasesNamed('achat-account-a1')
-  const done = signOut(signedIn({logout: never, listAccounts: never}), nothingElse)
+  const done = signOut(signedIn({logout: never, listAccounts: never}), [])
   expect(isErasing()).toBe(true)
   await vi.advanceTimersByTimeAsync(30_000)
   await done
@@ -91,20 +90,20 @@ it('leaves alone what came after another tab had finished erasing', async () => 
   const deleted = databasesNamed('achat-account-a1')
   // This tab froze while signing out. Another one took over, erased, and signed in again.
   const logout = async () => {
-    await finishErasing(nothingElse)
+    await finishErasing([])
     deleted.length = 0
   }
-  await signOut(signedIn({logout, listAccounts: async () => []}), nothingElse)
+  await signOut(signedIn({logout, listAccounts: async () => []}), [])
   expect(deleted).toEqual([])
 })
 
 it('notes that it’s erasing before it ends the engine, and erases even if that can’t be saved', async () => {
   const deleted = databasesNamed('achat-account-a1')
-  await wipe({stop: async () => expect(isErasing()).toBe(true)} as unknown as Engine, nothingElse)
+  await wipe({stop: async () => expect(isErasing()).toBe(true)} as unknown as Engine, [])
   expect(deleted).toEqual(['achat-account-a1'])
 
   vi.stubGlobal('localStorage', {getItem: () => null, removeItem: () => {}, setItem: () => { throw new Error('full') }})
-  await wipe(stopped, nothingElse)
+  await wipe(stopped, [])
   expect(deleted).toEqual(['achat-account-a1', 'achat-account-a1'])
 })
 
