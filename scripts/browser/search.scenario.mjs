@@ -137,7 +137,8 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   await page.goto(`${app}/#/`)
   await signIn()
   await unlock()
-  await until('a new index', () => filesWith('paddle'), 30_000)
+  // A file that is written to while it's being read can't be read.
+  await until('a new index', () => filesWith('paddle').catch(() => 0), 30_000)
   page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', {name: 'Sign out'}).click()
   await page.getByLabel('Server').waitFor()
