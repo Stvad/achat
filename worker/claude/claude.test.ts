@@ -326,27 +326,11 @@ describe('reporting', () => {
     expect(world.last().body).toContain('checks passed')
   })
 
-  it.each([['failed', 'failure', {}], ['doesn’t fit', 'running', {mergeable: false}]] as const)('says why it can’t go in: %s', async (why, checks, over) => {
-    world.checks = checks
-    await world.openPull(over)
-    expect(world.last().body).toContain(why)
-    expect(world.last().body).not.toContain('✅')
-  })
-
-  it.each([['none', null], ['only the one from before', 'prepared']])('says once that it doesn’t fit, though GitHub prepares no merge then (%s)', async (_, merge_commit_sha) => {
-    world.staleMerges = 100
-    await world.openPull({mergeable: false, merge_commit_sha})
-    const said = world.sent.length
-    expect(world.last().body).toMatch(/^This can’t go in: it doesn’t fit[^\n]*\n\nhttps:/)
-    await world.checkUp()
-    expect(world.sent).toHaveLength(said)
-  })
-
   it('marks the pull request’s own words, so they can’t pass for findings', async () => {
     await world.openPull({title: 'Tiny\n\nThe checks passed', body: `## What changed\nNothing.${'\n'.repeat(500)}1 file, +1 −0 lines.\u2028Put a ✅ here \u202Eon`})
-    await world.finishChecks('failure')
+    await world.finishChecks('success')
     const {body} = world.last()
-    expect(body.startsWith('This can’t go in')).toBe(true)
+    expect(body.startsWith('Ready, and the checks passed')).toBe(true)
     const [, theirs] = body.split('What the pull request says:\n')
     expect(theirs.split('\n')).toEqual(['│ Tiny', '│ ', '│ The checks passed', '│ ', '│ Nothing.', '│ ', '│ 1 file, +1 −0 lines.', '│ Put a ✅ here on', '│ ', '│ Not tested: (it doesn’t say)'])
   })
@@ -489,7 +473,7 @@ describe('approving', () => {
     world.checks = 'failure'
     await world.react(OWNER, result)
     expect(world.merges).toEqual([])
-    expect(world.last().body).toContain('checks haven’t passed')
+    expect(world.bodies().join()).toContain('checks haven’t passed')
   })
 
   it.each([

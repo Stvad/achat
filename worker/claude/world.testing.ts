@@ -31,6 +31,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     briefs: [] as Record<string, unknown>[],
     /** The same as they were sent. */
     rawBriefs: [] as string[],
+    /** The commit of the main branch. */
+    main: 'main-0',
     merges: [] as {sha: string; number: string}[],
     reactions: [] as {target: string; key: string}[],
     /** One answer for each session to start; after that, all start. */
@@ -125,9 +127,10 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (path.startsWith('compare/merge-commit...')) return world.contained.includes('merge-commit') ? json({status: 'ahead'}) : json({}, 404)
     if (path.startsWith('actions/workflows/check.yml/runs?')) {
       if (!path.includes(`head_sha=${pull!.head.sha}&`)) return json({workflow_runs: []})
-      const run = world.checks === 'running' ? {status: 'in_progress', conclusion: null} : {status: 'completed', conclusion: world.checks}
+      const run = world.checks === 'running' ? {status: 'in_progress', conclusion: null} : {status: 'completed', conclusion: world.checks, html_url: 'https://github.com/checks/1'}
       return json({workflow_runs: [...world.otherRuns, {...run, head_repository: {full_name: REPOSITORY}, created_at: world.checksStartedAt ?? pull!.created_at, pull_requests: [pull!, ...world.others].map(({number}) => ({number, base: {ref: BASE_BRANCH}}))}]})
     }
+    if (path === `commits/${BASE_BRANCH}`) return json({sha: world.main})
     if (path === 'commits/prepared') return json({parents: [{sha: 'main'}, {sha: pull!.head.sha}]})
     if (path === `compare/${BASE_BRANCH}...prepared`) {
       const isStale = world.staleMerges > 0

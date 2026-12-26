@@ -18,7 +18,11 @@ export interface Pull {
   conflicts: boolean
   createdAt: string
 }
-export type Checks = 'passed' | 'failed' | 'running'
+/** `url`: where to read about them. */
+export interface Checks {
+  state: 'passed' | 'failed' | 'running'
+  url: string
+}
 export interface ChangedFile {
   path: string
   added: number
@@ -43,6 +47,8 @@ export interface GitHub {
   /** Those that something happened with lately, open or not, the latest first. Whether they have conflicts isn't in there. */
   recentPulls(): Promise<Pull[]>
   checks(pull: Pull): Promise<Checks>
+  /** The commit that the main branch is at. */
+  mainCommit(): Promise<string>
   /** What merging would change on the main branch as it is now. Null while GitHub is working that out. */
   changes(pull: Pull): Promise<Changes | null>
   merge(pull: Pull, words: string): Promise<Merge>
@@ -114,14 +120,15 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
       ])
       const since = events.filter(({event}) => event === 'base_ref_changed').map(event => text(event.created_at)).reduce((a, b) => (a > b ? a : b), createdAt)
       // They come oldest first, so with a full page the latest change of base may be missing.
-      if (events.length >= 100) return 'running'
+      if (events.length >= 100) return {state: 'running', url: ''}
       const latest = list(runs).find(run => {
         const pulls = list(run.pull_requests)
         return text(run.created_at) >= since && fields(run.head_repository).full_name === REPOSITORY && pulls.some(pull => pull.number === number) && pulls.every(pull => fields(pull.base).ref === BASE_BRANCH)
       })
-      if (latest?.status !== 'completed') return 'running'
-      return latest.conclusion === 'success' ? 'passed' : 'failed'
+      const isOver = latest?.status === 'completed'
+      return {state: !isOver ? 'running' : latest.conclusion === 'success' ? 'passed' : 'failed', url: text(latest?.html_url)}
     },
+    mainCommit: async () => text(fields(await read(`commits/${BASE_BRANCH}`)).sha),
     // From the merge that GitHub has prepared, not by comparing branches: branches can have a history
     // that makes such a comparison leave out part of what a merge brings.
     changes: async ({sha, mergeCommit}) => {

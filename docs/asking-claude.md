@@ -112,7 +112,7 @@ When a pull request from a branch of this repository, opened with the owner's ac
 |---|---|
 | Something is pushed after that, or it's a draft again | The message says that it no longer counts. The next result is a new message, because somebody has to look again |
 | Its title or description changes | The same, because that's what was approved. This holds for requests too |
-| The checks fail, or it doesn't fit with `main` | The message that's there says so, or a new one if there's none. Nobody is notified |
+| The checks fail, or it doesn't fit with `main` | The message that's there says so. If there's none, Claude says nothing: it can't reach the session that made it, and nobody else can do anything about it |
 | A ✅ can't merge it ([decision 8](decisions/0008-deploying.md)) | Claude tells the owner to read it and merge it from their computer |
 | It's closed | The message says so |
 
@@ -124,12 +124,23 @@ A new `@Claude …` in the room is always a task of its own, with a new session 
 
 To go on with an earlier task, write `@Claude …` in its thread, or answer any message of it from the room that way. While its session is there, it gets that, and in the thread it needs no `@Claude`. After that, a new one starts, in the same thread. We can't wake a session that has ended: Anthropic refuses messages between cloud sessions (tried 2026-12-26).
 
+### When a request's change can't go in
+
+If a request's pull request no longer fits with `main`, or its checks fail on GitHub, that goes to its session and not to whoever asked. In the thread there's only a quiet line.
+
+- If the session is still there, it gets a message from achat itself. It doesn't count as something that somebody wrote, so it changes nothing about who has to approve.
+- If it has ended, another session goes on with the same request, branch and pull request. That doesn't use up one of the day's requests, but there are no more of those starts in a day than requests for one person.
+- It's told again only when `main` or the branch has changed, and not of a newer `main` while it's still at it.
+- After three tries, or three hours in which nothing changed, Claude says once that it needs somebody. When the checks pass again, that's forgotten.
+
+Nobody tells us which pull requests a change to `main` has broken. So Claude looks at some after each deploy, and every hour.
+
 ### Writing in the thread
 
 | You write | Then |
 |---|---|
 | Text, while its session is there | It reaches the session after what it's doing right now, which can take some minutes. A 👀 on your message says that it has. Changing or deleting the message afterwards doesn't |
-| `stop` | The session ends after what it's doing right now. A pull request that it has opened already then waits for a ✅ |
+| `stop` | The session ends after what it's doing right now. A pull request that it has opened already then waits for a ✅, and nobody keeps it up to date any more |
 | Something, when there's a pull request already | It waits for a ✅, because what you wrote may not be in it |
 | Something that answers another person's message, or somebody else writes | Claude leaves it alone. With `@Claude`, what you answer goes along, and the change waits for a ✅ |
 | `@Claude …`, after the session has ended | A new session, which knows what was asked in the thread before, and the latest of what both sides said |

@@ -27,6 +27,8 @@ export interface Run {
   heard_at: number | null
   stop_at: number | null
   ended_at: number | null
+  /** When a later session took it over. */
+  restarted_at: number | null
 }
 /** Something written in the thread for the session that is at work there. */
 interface FollowUp {
@@ -37,6 +39,8 @@ interface FollowUp {
   /** JSON, a list of texts. */
   refers_to: string
   written_at: number
+  /** 1 if nobody wrote it but we did. It counts for nothing about who has to approve. */
+  is_ours: number
 }
 // The first 12 digits of a UUID are random.
 const newId = () => crypto.randomUUID().replace('-', '').slice(0, 12)
@@ -85,6 +89,9 @@ export const connectRuns = (db: Database) => {
       return {...old, ...change}
     },
 
+    /** How many times a later session has taken over a request since `since`. */
+    restarts: async (since: number): Promise<number> => (await first<{count: number}>('SELECT COUNT(*) AS count FROM claude_runs WHERE restarted_at > ?', since))!.count,
+
     // From here on: talking with its session.
 
     /** The session called. If it had ended, it's back, unless it was told to stop. */
@@ -106,16 +113,16 @@ export const connectRuns = (db: Database) => {
     hasFollowUp: async (eventId: string) => await first('SELECT 1 AS found FROM claude_follow_ups WHERE event_id = ?', eventId) !== null,
     /** False if the session ended a moment ago. One statement, and so is `end`: what's written while
      *  a session is leaving either reaches it, or is known not to. */
-    addFollowUp: async ({id}: Run, {event_id: event, sender, text, refers_to: others, written_at: at}: Omit<FollowUp, 'id'>): Promise<boolean> => await first(`
-      INSERT INTO claude_follow_ups (run_id, event_id, sender, text, refers_to, written_at)
-      SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM claude_runs WHERE id = ?1 AND ended_at IS NULL AND stop_at IS NULL)
+    addFollowUp: async ({id}: Run, {event_id: event, sender, text, refers_to: others, written_at: at, is_ours: isOurs}: Omit<FollowUp, 'id'>): Promise<boolean> => await first(`
+      INSERT INTO claude_follow_ups (run_id, event_id, sender, text, refers_to, written_at, is_ours)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE EXISTS (SELECT 1 FROM claude_runs WHERE id = ?1 AND ended_at IS NULL AND stop_at IS NULL)
       ON CONFLICT (event_id) DO UPDATE SET run_id = run_id RETURNING id
-    `, id, event, sender, text, others, at) !== null,
+    `, id, event, sender, text, others, at, isOurs) !== null,
     keepWords: ({id}: Run, saidId: string, text: string, now: number) => run(
       'INSERT INTO claude_said (run_id, said_id, text, said_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', id, saidId, text, now),
     /** What was said between a session and whoever wrote to it, also what it no longer got. */
-    conversation: async ({id}: Run) => (await all<{who: 'they' | 'session'; text: string; refers_to: string}>(`
-      SELECT who, text, refers_to FROM (SELECT 'they' AS who, text, refers_to, written_at AS at FROM claude_follow_ups WHERE run_id = ?1
+    conversation: async ({id}: Run) => (await all<{who: 'they' | 'session' | 'achat'; text: string; refers_to: string}>(`
+      SELECT who, text, refers_to FROM (SELECT CASE WHEN is_ours THEN 'achat' ELSE 'they' END AS who, text, refers_to, written_at AS at FROM claude_follow_ups WHERE run_id = ?1
         UNION ALL SELECT 'session', text, '[]', said_at FROM claude_said WHERE run_id = ?1) ORDER BY at
     `, id)).map(({who, text, refers_to: others}) => ({who, text, ...(others !== '[]' && {refers_to: JSON.parse(others) as string[]})})),
     waiting: ({id}: Run) => all<FollowUp>('SELECT * FROM claude_follow_ups WHERE run_id = ? AND settled_at IS NULL ORDER BY id', id),
@@ -129,13 +136,13 @@ export const connectRuns = (db: Database) => {
      *  later, or the last thing isn't known to have reached this session, whatever kept it from that. */
     hasNews: async ({id}: Run, since: number) => await first(`
       SELECT 1 AS found FROM claude_runs WHERE id = ?1
-      AND (written_at > ?2 OR EXISTS (SELECT 1 FROM claude_follow_ups WHERE run_id = ?1 AND (settled_at IS NULL OR was_lost))
-        OR (written_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM claude_follow_ups WHERE run_id = ?1 AND claude_follow_ups.written_at = claude_runs.written_at)))
+      AND (written_at > ?2 OR EXISTS (SELECT 1 FROM claude_follow_ups WHERE run_id = ?1 AND NOT is_ours AND (settled_at IS NULL OR was_lost))
+        OR (written_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM claude_follow_ups WHERE run_id = ?1 AND NOT is_ours AND claude_follow_ups.written_at = claude_runs.written_at)))
     `, id, since) !== null,
     /** Follow-ups for sessions that haven't called since `since`. */
-    lost: (since: number) => all<FollowUp & {thread_id: string}>(`
-      SELECT f.*, r.thread_id FROM claude_follow_ups f JOIN claude_runs r ON r.id = f.run_id
-      WHERE f.settled_at IS NULL AND f.written_at < ?1 AND max(r.created_at, coalesce(r.heard_at, 0)) < ?1 ORDER BY f.id
+    lost: (since: number) => all<FollowUp & {thread_id: string; pull_number: number | null}>(`
+      SELECT f.*, r.thread_id, r.pull_number FROM claude_follow_ups f JOIN claude_requests r ON r.id = f.run_id
+      WHERE f.settled_at IS NULL AND f.written_at < ?1 AND max(r.created_at, coalesce(r.heard_at, 0), coalesce(r.restarted_at, 0)) < ?1 ORDER BY f.id
     `, since),
     giveUp: (id: number, now: number) => run('UPDATE claude_follow_ups SET settled_at = ?, was_lost = 1 WHERE id = ?', now, id),
   }

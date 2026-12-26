@@ -98,10 +98,13 @@ describe('a pull request that didn’t start in the chat', () => {
 
   it('takes the words before the first heading if the description has none for what changed, and says where its session is', async () => {
     await open({body: 'Dates show the weekday.\n\nhttps://claude.ai/code/session_01Ab\n\n## How\nMagic.'})
+    await world.finishChecks('success')
+    const {id, body} = world.last()
+    expect(body).toContain('│ Dates show the weekday.')
+    expect(body).not.toContain('Magic')
+    await push('bbb')
     await world.finishChecks('failure')
-    expect(world.last().body).toContain('Open the session (https://claude.ai/code/session_01Ab) and ask for a fix')
-    expect(world.last().body).toContain('│ Dates show the weekday.')
-    expect(world.last().body).not.toContain('Magic')
+    expect(world.shown(id)).toContain('Open the session (https://claude.ai/code/session_01Ab) and ask for a fix')
   })
 })
 
@@ -238,11 +241,15 @@ it('says that a ✅ can’t merge a change to the checks, and tells the owner, w
   expect(world.last().body).toContain('Merged')
 })
 
-it('says once that it doesn’t fit, without notifying anyone', async () => {
-  await open({mergeable: false})
+it.each([['doesn’t fit', {mergeable: false}, 'running'], ['has failed checks', {}, 'failure']] as const)('says nothing when it %s from the start: nobody here can do anything about that', async (_, over, checks) => {
+  world.checks = checks
+  await open(over)
   await world.checkUp()
-  expect(world.sent).toHaveLength(1)
-  expect(world.last()).toMatchObject({body: expect.stringContaining('doesn’t fit'), content: {'m.mentions': {}}})
+  expect([world.sent, world.briefs]).toEqual([[], []])
+  await push('bbb')
+  world.pull!.mergeable = true
+  await world.finishChecks('success')
+  expect(world.last().body).toContain('Ready')
 })
 
 it('has a request in its thread wait for a ✅, because the pull request’s words aren’t the asker’s', async () => {

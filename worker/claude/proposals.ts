@@ -20,6 +20,12 @@ export interface Proposal {
   merged_at: number | null
   live_at: number | null
   deploy_failed_at: number | null
+  /** What was wrong when a session was last told to fix it, and that commit. */
+  repair_key: string | null
+  repair_sha: string | null
+  repair_at: number | null
+  /** Since it last passed. */
+  repair_tries: number
 }
 
 export const connectProposals = (db: Database) => {
@@ -37,6 +43,11 @@ export const connectProposals = (db: Database) => {
         .bind(...names.map(name => change[name]!), old.number, old.message_id).run()
       return {...old, ...change}
     },
+    /** False if a session was told of exactly this before. One statement, because several webhooks come at once. */
+    beginRepair: async (number: number, key: string, sha: string, now: number): Promise<boolean> => await first(
+      'UPDATE claude_proposals SET repair_key = ?1, repair_sha = ?2, repair_at = ?3, repair_tries = repair_tries + 1 WHERE number = ?4 AND repair_key IS NOT ?1 RETURNING *', key, sha, now, number) !== null,
+    /** The session didn't get it, so the next look tells one again. */
+    repairAgain: (number: number | null) => db.prepare('UPDATE claude_proposals SET repair_key = NULL WHERE number = ?').bind(number).run(),
     /** Makes `message` the one about it, and returns it. */
     movedTo: async (number: number, message: string): Promise<string> => (await first('UPDATE claude_proposals SET message_id = ? WHERE number = ? RETURNING *', message, number))!.message_id!,
     /** Those that we know of among these. */

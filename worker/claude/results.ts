@@ -9,6 +9,7 @@ import type {Changes, Checks, Pull} from './github'
 import {sha256} from './hash'
 import {fields, type Fields, type MatrixEvent} from './matrix'
 import type {Proposal} from './proposals'
+import {repair} from './repair'
 import {describe, linkTo, wordsOf, type Outcome} from './report'
 import type {Run} from './runs'
 import {mayApprove, REPOSITORY} from './settings'
@@ -20,6 +21,8 @@ const PATIENCE = 3 * HOUR
 /** How many pull requests the hourly check looks at, each once and without waiting for GitHub:
  *  Cloudflare's free plan allows 50 requests to others each time. */
 const LOOKS = 3
+/** Said once that a request's pull request can't go in, after sessions have tried. */
+const GAVE_UP = 'gave-up'
 const CLOSED = 'The pull request was closed without merging, so this won’t go in.'
 
 /** Goes along in a result, so that a ✅ on it covers one commit, and only as long as merging it does
@@ -78,8 +81,8 @@ const showScreenshots = async ({github, matrix}: Desk, run: Run, sha: string): P
   }
 }
 
-const outcomeOf = ({conflicts, draft}: Pull, checks: Checks): Exclude<Outcome, 'look'> | null =>
-  conflicts ? 'conflict' : draft || checks === 'running' ? null : checks
+const outcomeOf = ({conflicts, draft}: Pull, {state}: Checks): Exclude<Outcome, 'look'> | null =>
+  conflicts ? 'conflict' : draft || state === 'running' ? null : state
 
 /** Replaces what the message about a pull request without a request says. From then on, a ✅ on it does
  *  nothing. Never the other way round, a message that can be approved in place of one that can't:
@@ -162,12 +165,13 @@ const seeIfOutdated = async (desk: Desk, proposal: Proposal, pull: Pull): Promis
   if (why && isAsking(proposal)) await withdraw(desk, proposal, `This no longer counts, because the pull request ${why}. I’ll post the new result when it’s ready: ${linkTo(pull.number)}`)
 }
 
-/** Posts the result of a pull request without a request. A new message only if somebody has to look:
- *  otherwise the one that's there says something else, and nobody is notified. */
+/** Posts the result of a pull request without a request, if somebody has to look. Otherwise the message
+ *  that's there, if any, says something else, and nobody is notified. */
 const post = async (desk: Desk, proposal: Proposal, body: string, reported: string, result: Result): Promise<void> => {
   const {message_id: before, number} = proposal
-  if (before && result.outcome !== 'passed' && result.outcome !== 'look') return withdraw(desk, proposal, body, reported)
-  const notify = everyone(desk, role => (result.outcome === 'passed' ? mayApprove(role) : result.outcome === 'look' && role === 'owner'))
+  // Whoever made it deals with those. We can't reach them, and nobody here has to know.
+  if (result.outcome !== 'passed' && result.outcome !== 'look') return withdraw(desk, proposal, body, reported)
+  const notify = everyone(desk, role => (result.outcome === 'passed' ? mayApprove(role) : role === 'owner'))
   // `before` is in there, because the same result can be right again after another.
   const id = await desk.matrix.send(`claude-pull-${number}-${reported}-${before ?? ''}`, {msgtype: 'm.text', body, 'm.mentions': notify.length ? {user_ids: notify} : {}, [RESULT]: result})
   await desk.proposals.update(proposal, {message_id: id, reported})
@@ -208,16 +212,20 @@ export const lookAt = async (desk: Desk, number: number, {attempts = 5, isLastTr
   if (found.proposal.state === 'closed') found.proposal = await proposals.update(found.proposal, {state: 'open', look_because: found.proposal.look_because ?? 'it was closed before'})
 
   // Somebody who asked wants to hear of drafts and conflicts early. About other drafts nobody hears anything.
-  const state = !run && (pull.draft || !pull.isOurs) ? null : outcomeOf(pull, await github.checks(pull))
+  const checks = await github.checks(pull)
+  const state = !run && (pull.draft || !pull.isOurs) ? null : outcomeOf(pull, checks)
   if (!state) return run ? announce(desk, found, pull) : seeIfOutdated(desk, found.proposal, pull)
+  if (state === 'passed') {
+    if (found.proposal.repair_tries) found.proposal = await proposals.update(found.proposal, {repair_tries: 0, repair_key: null})
+  } else if (run && (found.proposal.reported?.endsWith(GAVE_UP) || await repair(desk, run, found.proposal, pull, state, checks.url))) return
   const changes = state === 'conflict' ? null : await settled(desk, pull, attempts) // GitHub prepares no merge with conflicts
   const outcome = state === 'passed' && changes && !canMergeFromChat(changes) ? 'look' : state
   const result: Result = {pull: number, sha: pull.sha, changes: changes?.fingerprint ?? '', words: await sha256(wordsOf(pull)), outcome}
   // The words only matter to somebody who may approve them.
-  const reported = [pull.sha, result.changes, ...(outcome === 'passed' ? [result.words] : []), outcome].join('-')
+  const reported = run && state !== 'passed' ? `${pull.sha}-${GAVE_UP}` : [pull.sha, result.changes, ...(outcome === 'passed' ? [result.words] : []), outcome].join('-')
   if (found.proposal.reported === reported) return
   const reasons = changes ? await reasonsToWait(desk, found, pull, changes) : []
-  const body = describe(pull, run, changes, outcome, reasons)
+  const body = describe(pull, run, changes, outcome, reasons, (await proposals.byNumber(number))!.repair_tries)
   return run ? answer(desk, {...found, run}, pull, changes, reasons, body, reported, result, isLastTry) : post(desk, found.proposal, body, reported, result)
 }
 
@@ -245,7 +253,10 @@ export const approve = async (desk: Desk, reaction: MatrixEvent, target: string)
   const changed = 'It has changed since that message, so I didn’t merge it. I’ll post the new result when its checks are done. Please look at that one.'
   if (pull.sha !== result.sha) return reply(changed)
   if (!pull.isOurs) return reply('The pull request no longer goes where it should, so I didn’t merge it. Please look at it on GitHub.')
-  if (outcomeOf(pull, await github.checks(pull)) !== 'passed') return reply('I can’t merge it: its checks haven’t passed, or it doesn’t fit with other changes made since.')
+  if (outcomeOf(pull, await github.checks(pull)) !== 'passed') {
+    await reply('I can’t merge it now: its checks haven’t passed, or it doesn’t fit with other changes made since. I’ll post the new result when that has changed.')
+    return lookAt(desk, pull.number)
+  }
   const lookAgain = async (why: string) => {
     await reply(`${why}, so I didn’t merge it. Please look at the new result.`)
     return lookAt(desk, pull.number)

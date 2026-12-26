@@ -35,10 +35,10 @@ const sessionOf = ({body}: Pull, run: Run | null): string | null =>
   run ? run.session_url : /https:\/\/claude\.ai\/code\/session_\w{1,64}\b/.exec(withoutComments(body))?.[0] ?? null
 
 /** Our own findings come first, and only then what the pull request says about itself. */
-export const describe = (pull: Pull, run: Run | null, changes: Changes | null, outcome: Outcome, reasons: string[]): string => {
+export const describe = (pull: Pull, run: Run | null, changes: Changes | null, outcome: Outcome, reasons: string[], tries = 0): string => {
   const session = sessionOf(pull, run)
-  const next = (ask: string, otherwise: string) =>
-    session ? `Open the session (${session}) and ask ${ask}.` : run ? `Open the session and ask ${ask}.` : `Whoever made it has to ${otherwise}.`
+  const next = (ask: string, otherwise: string) => tries ? `I had it looked into ${tries} times, without success. ${session ? `The last session may say why: ${session} ` : ''}Write here what to do, or close the pull request.`
+    : session ? `Open the session (${session}) and ask ${ask}.` : run ? `Open the session and ask ${ask}.` : `Whoever made it has to ${otherwise}.`
   const size = !changes ? '' : changes.complete ? `${changes.count} ${changes.count === 1 ? 'file' : 'files'}, +${sum(changes, 'added')} −${sum(changes, 'removed')} lines.\n` : '300 files or more.\n'
   return [
     outcome === 'failed' ? `This can’t go in: its checks failed. ${next('for a fix', 'fix it')}`

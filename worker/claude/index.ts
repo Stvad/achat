@@ -106,7 +106,11 @@ export const webhook = async (env: ClaudeEnv, request: Request, later: (work: Pr
   const event = request.headers.get('x-github-event')
   const attempt = (work: Promise<unknown>) => later(work.catch(error => console.error('Claude couldn’t follow a webhook', error)))
   for (const number of pullsIn(event, payload)) attempt(lookAt(desk, number))
-  if (isDeploy(event, payload)) for (const number of await desk.proposals.onTheirWay(desk.now)) attempt(seeIfLive(desk, number))
+  if (isDeploy(event, payload)) {
+    for (const number of await desk.proposals.onTheirWay(desk.now)) attempt(seeIfLive(desk, number))
+    // The main branch has moved, and nobody tells us which pull requests no longer fit.
+    attempt(worthALook(desk).then(({numbers}) => Promise.all(numbers.map(number => lookAt(desk, number, {attempts: 1})))))
+  }
   return 202
 }
 
