@@ -96,7 +96,7 @@ export const connectProposals = (db: Database) => {
     claimRepair: async ({number, sha, key, at, is_start: isStart}: Pick<Repair, 'number' | 'sha' | 'key' | 'at' | 'is_start'>, dailyLimit: number): Promise<number | null> => (await db.prepare(`
       INSERT INTO claude_repairs (number, sha, key, at, is_start) SELECT ?1, ?2, ?3, ?4, ?5
       WHERE NOT EXISTS (SELECT 1 FROM claude_repairs WHERE number = ?1 AND NOT was_lost AND at > ?4 - ${MINUTE})
-      AND (?5 = 0 OR (SELECT COUNT(*) FROM claude_repairs WHERE is_start AND problem IS NULL AND at > ?4 - ${DAY}) < ?6)
+      AND (?5 = 0 OR (SELECT COUNT(*) FROM claude_repairs WHERE is_start AND problem IS NULL AND NOT was_lost AND at > ?4 - ${DAY}) < ?6)
       RETURNING id
     `).bind(number, sha, key, at, isStart, dailyLimit).first<{id: number}>())?.id ?? null,
     repairRefused: (id: number, problem: string) => db.prepare('UPDATE claude_repairs SET problem = ? WHERE id = ?').bind(problem, id).run(),

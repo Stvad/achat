@@ -1,5 +1,7 @@
-// Several calls to the Worker at once, whose requests to others are answered in an order that the case chooses.
+// Several calls to the Worker at once, whose requests to others are answered in an order that the case chooses,
+// or fail.
 import {createHash, createHmac, createPrivateKey, createSign, getRandomValues, randomUUID, timingSafeEqual} from 'node:crypto'
+import fc from 'fast-check'
 import {vi} from 'vitest'
 import {createAnswers} from '@/fuzz.testing'
 import type {World} from './world.testing'
@@ -16,15 +18,32 @@ const instantCrypto = {
 /** Until nothing can go on without an answer. */
 const settle = async () => { for (let i = 0; i < 3; i++) await new Promise(resolve => setImmediate(resolve)) }
 
+/** Which requests fail, counted from the start: refused, not heard at all, or heard but the answer gets lost. */
+export interface Failing {
+  after: number
+  count: number
+  how: 'refused' | 'unheard' | 'unanswered'
+}
+export const failing: fc.Arbitrary<Failing> = fc.record({after: fc.nat(24), count: fc.integer({min: 1, max: 3}), how: fc.constantFrom('refused', 'unheard', 'unanswered')})
+
 export const createOverlap = (world: World) => {
   const {later, answer, answerAll} = createAnswers()
-  let waits = false
   vi.stubGlobal('crypto', {subtle: instantCrypto, randomUUID, getRandomValues})
-  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (waits ? later(() => world.fakeFetch(url, init)) : world.fakeFetch(url, init)))
+  vi.stubGlobal('fetch', world.fakeFetch)
   return {
-    /** Starts them all, and answers what they ask in the order of `picks`, then the rest as it was asked. */
-    run: async (calls: (() => Promise<unknown>)[], picks: number[]): Promise<void> => {
-      waits = true
+    /** Starts them all, and answers what they ask in the order of `picks`, then the rest as it was asked. Returns
+     *  the addresses that failed. */
+    run: async (calls: (() => Promise<unknown>)[], picks: number[], {after, count, how}: Failing = {after: 0, count: 0, how: 'refused'}): Promise<string[]> => {
+      let requests = 0
+      const failed: string[] = []
+      vi.stubGlobal('fetch', (url: string, init?: RequestInit) => later(async () => {
+        const at = requests++
+        if (at < after || at >= after + count) return world.fakeFetch(url, init)
+        failed.push(url)
+        if (how === 'refused') return new Response('{}', {status: 502})
+        if (how === 'unanswered') await world.fakeFetch(url, init)
+        throw new TypeError('Failed to fetch')
+      }))
       const all = Promise.all(calls.map(call => call()))
       await settle()
       for (const pick of picks) {
@@ -32,8 +51,9 @@ export const createOverlap = (world: World) => {
         await settle()
       }
       await answerAll(settle)
-      waits = false
+      vi.stubGlobal('fetch', world.fakeFetch)
       await all
+      return failed
     },
   }
 }
