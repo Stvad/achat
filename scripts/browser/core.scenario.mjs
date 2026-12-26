@@ -258,11 +258,9 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
     return gate.pagesAsked > 1
   })
   const settled = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
-  // Scrolls again, because the second page can be asked for before the first is drawn, and then the
-  // conversation opens at its end.
-  await until('the first page to be drawn, so that there is something to scroll', () => timeline.evaluate(element => {
-    element.scrollTop = 0
-    return element.scrollHeight - element.clientHeight > 100
+  await until('the first page to be drawn, so that there is something to scroll', () => timeline.evaluate(e => {
+    e.scrollTop = 0 // again, because with nothing drawn yet the app rightly follows the bottom
+    return e.scrollHeight - e.clientHeight - e.scrollTop > 100
   }))
   await settled()
   const top = await page.locator('.message').first().elementHandle()
