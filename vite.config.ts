@@ -50,7 +50,7 @@ const startParts: Plugin = {
   name: 'start-parts',
   enforce: 'post',
   generateBundle(_, bundle) {
-    const parts = ['worker', 'sable_wasm_bg'].map(name => {
+    const parts = ['worker', 'sable_wasm_bg', 'searchWorker', 'sable_search_worker_bg'].map(name => {
       const [file, ...others] = Object.keys(bundle).filter(path => new RegExp(`^assets/${name}-[\\w-]{8}\\.\\w+$`).test(path))
       if (!file || others.length) throw new Error(`There must be one ${name} in the build, not ${others.length + (file ? 1 : 0)}`)
       return `/${file}`

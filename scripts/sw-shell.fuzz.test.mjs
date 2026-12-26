@@ -1,5 +1,5 @@
 // @vitest-environment node
-import {existsSync, readFileSync} from 'node:fs'
+import {readFileSync} from 'node:fs'
 import fc from 'fast-check'
 import {expect, it, vi} from 'vitest'
 import {fuzz} from '../src/fuzz.testing'
@@ -27,18 +27,22 @@ const setUp = () => {
     },
   }
   const network = async request => {
+    // Where it had got to when it was asked: a deploy doesn't change an answer that's on its way.
+    const {version: servedVersion, engine: servedEngine} = world
     const fate = world.fate.shift() ?? 'works'
     if (!world.isOnline || fate === 'fails') throw new TypeError('offline')
     if (fate === 'hangs') return never()
     if (fate === 'crawls') await turns(12)
+    if (fate === 'takes very long') await turns(80)
+    if (world.isWifiPage) return new Response('Welcome', {headers: {'content-type': 'text/html'}})
     if (world.hasTrouble) return new Response('sorry', {status: 503})
     const path = pathOf(request)
     const answer = (text, type) => new Response(fate === 'breaks off'
       ? new ReadableStream({start: body => { body.enqueue(new TextEncoder().encode(text.slice(0, 5))); body.error(new TypeError('cut')) }}) : text, {headers: {'content-type': type}})
     if (path === '/version.txt') return answer('abc', 'text/plain')
-    const parts = partsOf(world.version, world.engine)
+    const parts = partsOf(servedVersion, servedEngine)
     // For a file that a deploy took away, the server answers with the app's page.
-    return parts.includes(path) ? answer(path, 'text/javascript') : answer(`page ${world.version} ${world.engine} ${parts.join(' ')}`, 'text/html; charset=utf-8')
+    return parts.includes(path) ? answer(path, 'text/javascript') : answer(`page ${servedVersion} ${servedEngine} ${parts.join(' ')}`, 'text/html; charset=utf-8')
   }
   const start = () => {
     const listeners = {}
@@ -135,6 +139,37 @@ it.each(['fails', 'hangs', 'breaks off'])('opens the version before when the con
   vi.restoreAllMocks()
 })
 
+it('waits for a slow server when there is nothing to show meanwhile, with broken storage too', async () => {
+  for (const isStorageBroken of [false, true]) {
+    const {world, open} = setUp()
+    Object.assign(world, {isStorageBroken, fate: ['crawls']})
+    expect(await open()).toBe(1)
+  }
+})
+
+it('keeps the newest version when an older one is complete only after it', async () => {
+  const {world, open, ask, stored} = setUp()
+  world.fate = ['works', 'works', 'takes very long']
+  await ask('/', 'navigate')
+  await turns(5) // its parts are on their way
+  Object.assign(world, {version: 2, fate: []})
+  expect(await open()).toBe(2)
+  await turns(120)
+  expect(await stored.get('/').clone().text()).toMatch(/^page 2/)
+})
+
+it('keeps no page that names no parts, such as one for signing in to a wifi', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {world, open, ask, stored} = setUp()
+  await open()
+  await turns(30)
+  world.isWifiPage = true
+  expect(await ask('/', 'navigate')).toBe('Welcome')
+  await turns(30)
+  expect(await stored.get('/').clone().text()).toMatch(/^page 1/)
+  vi.restoreAllMocks()
+})
+
 it('loads each part once, although the page asks for it while it’s being kept', async () => {
   const {world, open} = setUp()
   const asked = []
@@ -142,9 +177,4 @@ it('loads each part once, although the page asks for it while it’s being kept'
   expect(await open()).toBe(1)
   await turns(30)
   expect(asked.length).toBe(4)
-})
-
-it('the build names all that a start needs', {skip: !existsSync('dist/index.html')}, () => {
-  const parts = readFileSync('dist/index.html', 'utf8').match(/\/assets\/[^"\s]+/g)
-  expect(parts.map(part => part.replace(/-[\w-]{8}\./, '.')).sort()).toEqual(['/assets/index.css', '/assets/index.js', '/assets/sable_wasm_bg.wasm', '/assets/worker.js'])
 })

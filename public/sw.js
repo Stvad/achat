@@ -28,16 +28,24 @@ const keptPage = async () => {
 
 /** Only with every part it needs to start, which it names itself (vite.config.ts). The connection can drop
  *  before they've all come, or another deploy can take them away. Then the page before still opens. */
-const keepWhole = async response => {
-  const parts = (await response.clone().text()).match(/\/assets\/[^"\s]+/g) ?? []
+const keepWhole = async (response, start) => {
+  const parts = (await response.clone().text()).match(/\/assets\/[^"\s]+/g)
+  if (!parts) throw new Error('This isn’t achat') // such as a page for signing in to a wifi
   await Promise.all(parts.map(keepPart))
+  if (start < newestKept) return
+  newestKept = start
   await (await caches.open(CACHE)).put('/', response)
 }
+/** Counted, because an older version can be complete only after a newer one. */
+let [starts, newestKept] = [0, 0]
 
 const page = event => {
-  coming.clear() // what hangs since the last start mustn't hold up this one
   const fresh = fetch(event.request)
-  if (new URL(event.request.url).pathname === '/') event.waitUntil(fresh.then(async response => response.ok && keepWhole(response.clone())).catch(error => console.warn('This version isn’t kept', error)))
+  if (new URL(event.request.url).pathname === '/') {
+    coming.clear() // what hangs since the last start mustn't hold up this one
+    const start = ++starts
+    event.waitUntil(fresh.then(async response => response.ok && keepWhole(response.clone(), start)).catch(error => console.warn('This version isn’t kept', error)))
+  }
   const kept = keptPage()
   const works = fresh.then(async response => (response.status < 500 ? response : await kept ?? response), async error => {
     const instead = await kept
