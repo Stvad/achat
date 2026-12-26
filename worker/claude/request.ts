@@ -47,7 +47,7 @@ export const LINK = '(a link)'
 const LINK_OR_TAG = /<a\s+href="[^"<>]*"\s*>[^<>]*<\/a\s*>|<(\/?)([a-z][a-z0-9]*)((?:\s+[a-z-]+="[^"<>]*")*)\s*\/?>/gi
 // Not `s` and `del`: without its line, crossed-out text says the opposite.
 const INLINE = new Set('strong b em i u sup sub code span'.split(' '))
-const BLOCK = new Set('p br hr pre ul ol li blockquote h1 h2 h3 h4 h5 h6'.split(' '))
+const BLOCK = new Set('p br hr pre ul ol li blockquote h1 h2 h3 h4 h5 h6 table thead tbody tr th td'.split(' '))
 /** Not `data-mx-spoiler`, colours and the like, which hide things. */
 const ATTRIBUTES: Record<string, string> = {code: 'class', ol: 'start'}
 
@@ -68,6 +68,7 @@ const display = (html: string, claude: string): string | null => {
     const tag = name.toLowerCase()
     isKnown &&= (INLINE.has(tag) || BLOCK.has(tag)) && [...attributes.matchAll(/([a-z-]+)=/gi)].every(([, attribute]) => attribute.toLowerCase() === ATTRIBUTES[tag])
     if (tag === 'blockquote') return end ? '”\n' : '\n“'
+    if (tag === 'th' || tag === 'td') return end ? ' | ' : ''
     return INLINE.has(tag) ? '' : tag === 'li' && !end ? '\n- ' : '\n'
   })
   // What's left of a tag wasn't a tag we understand.
