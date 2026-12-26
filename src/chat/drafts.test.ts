@@ -1,3 +1,4 @@
+import {IDBFactory, IDBKeyRange, IDBObjectStore} from 'fake-indexeddb'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {createDrafts, forgetDrafts, hasDrafts} from './drafts'
 
@@ -101,4 +102,21 @@ it('knows after a restart where files wait, but not of one that was dropped mean
   await files.drop('files', '!a', 1)
   answer([['@me:x', 'files', '!a', 1, 0], ['@me:x', 'files', '!b', 2, 0]])
   await vi.waitFor(() => expect([...files.places()]).toEqual(['!b']))
+})
+
+it('doesn’t bring back a file that was sent while the device was still trying to keep it', async () => {
+  vi.resetModules() // the open database is kept there
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+  const {createDrafts} = await import('./drafts')
+  const {files} = createDrafts('@me:x')
+  const {put} = IDBObjectStore.prototype
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (this: IDBObjectStore, ...given) {
+    const request = put.apply(this, given)
+    this.transaction.abort() // as Safari's storage does now and then
+    return request
+  })
+  await Promise.all([files.keep('files', '!a', 1, 'photo'), files.drop('files', '!a', 1)])
+  expect(await files.all('files')).toEqual([])
+  vi.restoreAllMocks()
 })
