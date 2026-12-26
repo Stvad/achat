@@ -19,10 +19,10 @@ export interface Approval extends Approved {
 export const keyOf = ({sha, changes, words}: Approved) => [sha, changes, words].join('-')
 
 /** Only now nothing but the checks can still change what becomes of it: a draft is still being reviewed. */
-export const onlyWaitsForChecks = (pull: Pull, checks: Checks): boolean => pull.isOurs && !pull.draft && !pull.conflicts && checks.state === 'running'
+export const onlyWaitsForChecks = (pull: Pull, checks: Checks): boolean => pull.isOurs && !pull.draft && checks.state === 'running'
 
-/** When somebody last wrote in the thread or stopped the session. An approval from before that may not be meant any more. */
-const newsAt = ({written_at: writtenAt, stop_at: stopAt}: Run) => Math.max(writtenAt ?? 0, stopAt ?? 0)
+/** When somebody last wrote in the thread, “stop” included. An approval from before that may not be meant any more. */
+const newsAt = ({written_at: writtenAt}: Run) => writtenAt ?? 0
 
 /** Why neither the message that asked early nor the approvals on it count any more, or null if they do.
  *  `now` is what there is to approve now, if there's something. */
@@ -58,4 +58,4 @@ export const isApproved = async ({matrix, proposals, settings}: Desk, run: Run, 
 
 /** Whether what was written in the thread may still change it: it came after the commit, or the session hasn't got it yet. */
 export const hasOpenWish = async ({runs}: Desk, run: Run, {seen_at: seenAt}: Proposal): Promise<boolean> =>
-  (run.written_at ?? 0) > seenAt! || (await runs.waiting(run)).some(({from_achat: fromAchat}) => !fromAchat)
+  newsAt(run) > seenAt! || (await runs.waiting(run)).some(({from_achat: fromAchat}) => !fromAchat)

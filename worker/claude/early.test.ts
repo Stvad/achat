@@ -74,6 +74,7 @@ describe('while the checks run', () => {
     const said = await since(() => world.finishChecks('success'))
     expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
     expect(said.map(({body}) => body)).toEqual([expect.stringMatching(/^Merged\./)])
+    expect(world.rows('SELECT * FROM claude_approvals')).toEqual([])
   })
 
   it('without a ✅ says in the same message that they passed, and takes one then', async () => {
@@ -110,14 +111,68 @@ describe('while the checks run', () => {
     expect(world.last().content[RESULT]).toBeUndefined()
   })
 
-  it('doesn’t ask while something from the thread may still change it', async () => {
+  describe('doesn’t ask while something from the thread may still change it', () => {
+    const isAsking = () => world.last().body.includes('still running')
+
+    it('because it came after the commit, though the session has it', async () => {
+      await world.openPull({draft: true})
+      pass(1)
+      await writeInThread(OWNER, 'in bold, too')
+      await world.session({seen: 1})
+      await change(() => { world.pull!.draft = false })
+      expect(world.last().body).toContain('when its checks are done')
+      await world.finishChecks('success')
+      expect(world.last().body).toContain('The checks passed')
+    })
+
+    it('because the session hasn’t got it yet', async () => {
+      await writeInThread(OWNER, 'in bold, too')
+      pass(1)
+      await world.openPull()
+      expect(isAsking()).toBe(false)
+      await world.session({seen: 1})
+      await look()
+      expect(isAsking()).toBe(true)
+    })
+
+    it('but does if only achat wrote to the session', async () => {
+      await world.openPull({draft: true, mergeable: false})
+      expect(world.rows('SELECT * FROM claude_follow_ups WHERE from_achat')).toHaveLength(1)
+      await change(() => Object.assign(world.pull!, {mergeable: true, draft: false}))
+      expect(isAsking()).toBe(true)
+    })
+  })
+
+  it('doesn’t ask about one that no longer goes into the main branch', async () => {
     await world.openPull({draft: true})
-    pass(1)
-    await writeInThread(OWNER, 'in bold, too')
-    await change(() => { world.pull!.draft = false })
-    expect(world.last().body).toContain('when its checks are done')
+    const said = await since(() => change(() => Object.assign(world.pull!, {draft: false, base: {ref: 'old-app'}})))
+    expect(said.map(({body}) => body).join()).not.toContain('✅')
+  })
+
+  it('leaves the button for the fingerprint until they have passed', async () => {
+    const found = () => (world.rows('SELECT found FROM claude_proposals')[0] as {found: string | null}).found
+    await offered()
+    expect(found()).toBeNull()
     await world.finishChecks('success')
-    expect(world.last().body).toContain('The checks passed')
+    expect(found()).not.toBeNull()
+  })
+
+  it('doesn’t ask again when they run once more after they passed, and takes no ✅ meanwhile', async () => {
+    const id = await offered()
+    await world.finishChecks('success')
+    expect(await since(() => change(() => { world.checks = 'running' }))).toEqual([])
+    expect(world.shown(id)).toContain('The checks passed')
+    await world.react(OWNER, id)
+    expect(world.last().body).toContain('its checks haven’t passed')
+    expect(world.rows('SELECT * FROM claude_approvals')).toEqual([])
+  })
+
+  it('no longer asks in that message if it turns out that no ✅ can merge it', async () => {
+    const id = await offered()
+    world.onPage = []
+    await world.finishChecks('success')
+    expect(world.shown(id)).toContain('This no longer counts')
+    expect(world.last().body).toContain('can’t be approved yet')
   })
 
   it('doesn’t ask for a plain request of the owner’s that merges by itself', async () => {
@@ -265,6 +320,16 @@ describe('taking an early ✅ back', () => {
     expect(world.shown(id)).toContain('It waits for an admin to put a ✅')
     await world.react(OWNER, id)
     expect(world.merges).toHaveLength(1)
+  })
+
+  it('doesn’t make an older one count that something was written after', async () => {
+    const {id} = await approved()
+    await writeInThread(OWNER, 'wait')
+    pass(1)
+    const {id: newer} = await world.react(ADMIN, id)
+    takeBack(newer)
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
   })
 
   it('shows while they still run', async () => {
