@@ -77,7 +77,7 @@ export const run = async ({browserName, context, page, gate, app, alice, bob, ro
   await page.getByRole('region', {name: 'About'}).waitFor()
   await page.goBack()
   await box.waitFor()
-  assert.equal(await page.getByRole('region', {name: 'About'}).count(), 0)
+  await page.getByRole('region', {name: 'About'}).waitFor({state: 'detached'})
   step('a panel opens over the room, and the back button closes it')
 
   await bob.sendEvent(roomId, 'org.matrix.msc3381.poll.start', {

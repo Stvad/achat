@@ -20,7 +20,7 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await page.getByRole('option', {name: /Bob Stone/}).click()
   assert.equal(await box.inputValue(), 'hey @Bob Stone ')
   assert.ok(await box.evaluate(element => element === document.activeElement && element.selectionStart === element.value.length), 'writing must go on')
-  assert.equal(await page.getByRole('option').count(), 0)
+  await page.getByRole('option').first().waitFor({state: 'detached'})
   await box.pressSequentially('**lunch**?')
   await send.click()
   const invitation = (await received('hey @Bob Stone **lunch**?')).getContent()

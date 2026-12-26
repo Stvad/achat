@@ -47,7 +47,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await until('it to count as read in the thread', async () => (await receiptsIn(alice, roomId))[firstId]?.['m.read']?.[alice.getUserId()]?.thread_id === rootId)
   await back(thread)
   await list.getByRole('link', {name: /who brings what\?/}).waitFor()
-  assert.equal(await list.getByText('New', {exact: true}).count(), 0)
+  await list.getByText('New', {exact: true}).first().waitFor({state: 'detached'})
   await back(list)
   await rowIn(room, 'who brings what?').waitFor()
   await until('nothing to be marked as new', async () => await news.count() + await start.locator('.badge').count() === 0)

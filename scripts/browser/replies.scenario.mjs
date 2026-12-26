@@ -56,7 +56,7 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   assert.equal(answer.replyEventId, questionId)
   assert.deepEqual(answer.getContent()['m.mentions'], {user_ids: [bob.getUserId()]}, 'the person answered must be notified')
   await row('yes, at eight').locator('.quote', {hasText: 'are you coming tonight?'}).waitFor()
-  assert.equal(await page.getByText(/^Replying to/).count(), 0)
+  await page.getByText(/^Replying to/).waitFor({state: 'detached'})
   step('a reply quotes what it answers, on both sides')
 
   // As a server could: a message nobody encrypted, quoted by one that is.
