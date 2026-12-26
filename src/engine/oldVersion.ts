@@ -10,7 +10,7 @@ interface OldSession {
   oauthClientId?: string
 }
 
-const SESSION_KEY = 'achat.session'
+export const SESSION_KEY = 'achat.session'
 const ANSWER_MS = 5000
 
 const readSession = (): OldSession | null => {

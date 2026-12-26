@@ -1,12 +1,12 @@
 import {afterEach, expect, it, vi} from 'vitest'
 import * as device from './device'
-import {isErasing, losesKeys} from './device'
+import {isErasing, losesKeys, othersHere} from './device'
 import type {Engine} from './engine'
 import {eraseOldVersion} from './oldVersion'
 import {deleteSearchIndex} from './searchIndex'
 import {isKeyUnsaved, noteUnsavedKey} from './unsavedKey'
 
-vi.mock('./oldVersion', () => ({eraseOldVersion: vi.fn()}))
+vi.mock('./oldVersion', () => ({eraseOldVersion: vi.fn(), SESSION_KEY: 'achat.session'}))
 vi.mock('./searchIndex', () => ({deleteSearchIndex: vi.fn()}))
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -191,4 +191,25 @@ it('warns about keys that exist only here, and when it can’t tell', async () =
   noteUnsavedKey('@me:x')
   expect(await losesKeys(engine(safe), '@me:x')).toBe(true)
   expect(await losesKeys(engine(new Error('no answer')), '@me:x')).toBe(true)
+})
+
+it('names who else has keys here, and doesn’t take silence for nobody', async () => {
+  vi.useFakeTimers()
+  const accounts = [{account_id: 'a1', user_id: '@me:x'}, {account_id: 'a2', user_id: '@ann:x'}]
+  expect(await othersHere(signedIn({listAccounts: async () => accounts}), 'a1')).toEqual(['@ann:x'])
+  const asked = othersHere(signedIn({listAccounts: never}), 'a1')
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(await asked).toBeNull()
+})
+
+it('makes room for the note that it’s erasing, but not with the login of the old version, which has to be ended first', async () => {
+  databasesNamed()
+  localStorage.setItem('achat.session', '{}')
+  localStorage.setItem('achat.draft @me:x text !a', 'long')
+  const {localStorage: real} = globalThis
+  vi.stubGlobal('localStorage', new Proxy(real, {get: (_, name) => name === 'setItem' && real.getItem('achat.draft @me:x text !a') ? () => { throw new Error('full') } : (...given: string[]) => (real[name as 'getItem'] as (...given: string[]) => unknown)(...given)}))
+  await wipe({stop: async () => {
+    expect(isErasing()).toBe(true)
+    expect(localStorage.getItem('achat.session')).toBe('{}')
+  }} as unknown as Engine, [])
 })

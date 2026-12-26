@@ -35,10 +35,12 @@ vi.mock('./SignIn', () => ({
 
 const SESSION = 'achat-session'
 /** A new login gets the same name once the one before is erased, as in the engine. */
-const ACCOUNT = 'achat-account-a1'
+const storeOf = (user: string) => `achat-account-${user}`
 
 interface Saved {
   login: number
+  /** Ann or Bob, who take turns on this device. */
+  user: string
   /** False after the server ended the session. The messages and keys are still there then. */
   active: boolean
 }
@@ -49,7 +51,10 @@ class World {
   readonly engines: FakeEngine[] = []
   /** Logins somebody asked to erase. */
   readonly unwanted = new Set<number>()
-  private readonly confirmed = new Set<Page>()
+  /** What each was asked before it began to erase, and who was signed in. */
+  private readonly confirmed = new Map<Page, {question: string; login?: number | null}>()
+  /** Who signs in next. */
+  user = 'ann'
   /** Then some of the login may stay, if the tab that knew about it was frozen or closed. Another must still not go. */
   lostNote = false
   private note: string | null = null
@@ -76,9 +81,16 @@ class World {
     const [note, page] = [localStorage.getItem('achat.erasing'), this.browser.current]
     if (note === null || note === this.note) return
     this.note = note
-    const login = this.engines.findLast(other => other.page === page)?.login
-    if (!this.lostNote && (!page || !this.confirmed.delete(page))) this.wrong('The device is being erased, and nobody asked for that')
+    const {question, login = this.loginIn(page)} = this.confirmed.get(page!) ?? {}
+    this.confirmed.delete(page!)
+    if (!this.lostNote && question === undefined) this.wrong('The device is being erased, and nobody asked for that')
     else if (login) this.unwanted.add(login)
+    // Others only if the question said so.
+    for (const other of (this.browser.stores.get(SESSION)?.content ?? []) as Saved[]) if (question?.includes(`@${other.user}:x`)) this.unwanted.add(other.login)
+  }
+
+  private loginIn(page: Page | null) {
+    return this.engines.findLast(other => other.page === page)?.login
   }
 
   /** As Safari does when the process that keeps it ends. The tab may write it again. */
@@ -99,11 +111,10 @@ class World {
         this.starting.push(this.browser.open())
       },
       deleted: (name, content) => {
-        const {login} = content as Saved
-        if (!this.unwanted.has(login)) this.wrong(`${name} of login ${login} was deleted, and nobody asked for that`)
+        for (const {login} of [content as Saved | Saved[]].flat()) if (!this.unwanted.has(login)) this.wrong(`${name} of login ${login} was deleted, and nobody asked for that`)
       },
-      confirm: page => {
-        this.confirmed.add(page)
+      confirm: (page, question) => {
+        this.confirmed.set(page, {question, login: this.loginIn(page)})
         return true
       },
       // Its engine then ends in the middle of what it was writing, which may be the only copy of a new token.
@@ -181,6 +192,7 @@ class FakeEngine implements Runner {
   readonly page: Page
   ended = false
   login: number | null = null
+  private user = 'ann'
   private active = false
   onmessage: ((event: {data: EngineReply}) => void) | null = null
   onerror: (() => void) | null = null
@@ -196,19 +208,22 @@ class FakeEngine implements Runner {
 
   terminate() {
     this.ended = true
-    for (const name of [SESSION, ACCOUNT]) this.world.browser.closeStore(this, name)
+    for (const name of [SESSION, storeOf(this.user)]) this.world.browser.closeStore(this, name)
   }
 
   private send(reply: EngineReply) {
     this.world.browser.later(this.page, () => !this.ended && this.onmessage?.({data: reply}), true)
   }
 
-  private onSession(act: (saved: Saved | undefined, save: (next: Saved | undefined) => void) => void) {
+  /** `save` puts one in place of whatever there is of the same person. Null takes it away. */
+  private onSession(act: (saved: readonly Saved[], save: (user: string, next: Omit<Saved, 'user'> | null) => void) => void) {
     this.world.browser.openStore(this, SESSION, store => {
-      act(store.content as Saved | undefined, next => {
+      const saved = (store.content ?? []) as Saved[]
+      act(saved, (user, next) => {
         const newer = this.world.engines.slice(this.world.engines.indexOf(this) + 1)
         if (newer.length) this.world.wrong('An engine whose place another one took still wrote to the saved session')
-        store.content = next
+        const all = [...saved.filter(other => other.user !== user), ...(next ? [{...next, user}] : [])]
+        store.content = all.length ? all : undefined
       })
       this.world.browser.closeStore(this, SESSION)
     })
@@ -216,45 +231,64 @@ class FakeEngine implements Runner {
 
   private answer(request: EngineRequest, reply: (value: unknown) => void) {
     const {browser} = this.world
-    const info = (login: number, active: boolean) => ({account_id: 'a1', user_id: '@me:x', device_id: `D${login}`, needs_reauth: !active})
-    const enter = (login: number) => browser.openStore(this, ACCOUNT, store => {
-      store.content ??= {login, active: true}
-      const kept = (store.content as Saved).login
-      if (kept !== login && !this.world.lostNote) this.world.wrong(`Login ${login} found the keys of login ${kept}`)
-      this.login = login
-      this.active = true
-      this.world.indexOf = login
-      reply(info(login, true))
-    })
+    const info = ({login, user, active}: Saved) => ({account_id: user, user_id: `@${user}:x`, device_id: `D${login}`, needs_reauth: !active})
+    const enter = (saved: Saved) => {
+      const {login, user} = saved
+      if (this.user !== user) browser.closeStore(this, storeOf(this.user))
+      browser.openStore(this, storeOf(user), store => {
+        store.content ??= saved
+        const kept = (store.content as Saved).login
+        if (kept !== login && !this.world.lostNote) this.world.wrong(`Login ${login} found the keys of login ${kept}`)
+        this.login = login
+        this.user = user
+        this.active = true
+        this.world.indexOf = login
+        reply(info({...saved, active: true}))
+      })
+    }
     if (request.kind === 'shutdown') return browser.later(this, () => {
       const finish = () => {
-        browser.closeStore(this, ACCOUNT)
+        browser.closeStore(this, storeOf(this.user))
         reply(null)
       }
       if (!this.active) return finish()
       this.onSession((_, save) => {
-        save({login: this.login!, active: true})
+        save(this.user, {login: this.login!, active: true})
         finish()
       })
     })
     switch (request.kind === 'call' && request.method) {
       case 'session.restore':
-        return this.onSession(saved => (saved?.active ? enter(saved.login) : reply(null)))
+        return this.onSession(saved => {
+          const last = saved.find(({active}) => active)
+          if (last) enter(last)
+          else reply(null)
+        })
       case 'session.list_accounts':
         return this.onSession(saved => {
-          if (saved) this.login = saved.login
-          reply(saved ? [info(saved.login, saved.active)] : [])
+          if (!this.active) this.login = saved[0]?.login ?? this.login // whom the app asks about
+          reply(saved.map(info))
         })
+      case 'session.remove_account': {
+        const {account_id: user} = (request as {params: {account_id: string}}).params
+        return this.onSession((saved, save) => {
+          const login = saved.find(other => other.user === user)?.login
+          if (login && !this.world.unwanted.has(login)) this.world.wrong(`Login ${login} was taken away, and nobody asked for that`)
+          save(user, null)
+          reply(null)
+        })
+      }
       case 'auth.login':
         return this.onSession((saved, save) => {
-          const login = saved?.login ?? ++this.world.logins
-          save({login, active: true})
-          enter(login)
+          const {user} = this.world
+          const login = saved.find(other => other.user === user)?.login ?? ++this.world.logins
+          save(user, {login, active: true})
+          enter({login, user, active: true})
         })
       case 'session.logout':
         // The server's answer, then what the engine makes of it.
         return browser.later(this, () => this.onSession((_, save) => {
-          save(undefined)
+          save(this.user, null)
           this.active = false
           reply(null)
         }))
@@ -267,7 +301,7 @@ class FakeEngine implements Runner {
 
   /** New tokens, which it gets now and then. */
   renew() {
-    if (this.active) this.onSession((_, save) => this.active && save({login: this.login!, active: true}))
+    if (this.active) this.onSession((_, save) => this.active && save(this.user, {login: this.login!, active: true}))
   }
 
   crash() {
@@ -280,14 +314,14 @@ class FakeEngine implements Runner {
     this.onSession((_, save) => {
       if (!this.active) return
       this.active = false
-      save({login: this.login!, active: false})
+      save(this.user, {login: this.login!, active: false})
       this.send({events: [{type: 'session_ended', reason: 'signed_out'} as never]})
     })
   }
 }
 
 const WEIGHTS = {
-  step: 12, go: 6, click: 6, visit: 10, freezeWhileSigningOut: 6, open: 3, close: 1, freeze: 3, wake: 8, renew: 3, signOutByServer: 1, crash: 1, failure: 3,
+  step: 12, go: 6, click: 6, visit: 10, freezeWhileSigningOut: 6, open: 3, close: 1, freeze: 3, wake: 8, renew: 3, signOutByServer: 2, crash: 1, failure: 3, someoneElse: 2, fill: 1,
 }
 type Kind = keyof typeof WEIGHTS | 'loseNote'
 const happening = (weights: Partial<Record<Kind, number>>) => fc.record({
@@ -337,6 +371,8 @@ const happen = async (world: World, {kind, pick}: {kind: Kind; pick: number}) =>
     case 'wake': return void (frozen.length && (frozen[pick % frozen.length].frozen = false))
     case 'failure': return void browser.failures++
     case 'loseNote': return world.loseNote()
+    case 'fill': return browser.fill()
+    case 'someoneElse': return void (world.user = world.user === 'ann' ? 'bob' : 'ann')
     default: return engine?.[kind]()
   }
 }
@@ -352,7 +388,7 @@ const finish = async (world: World) => {
   await world.open()
   let steps = 0
   while (await world.step(0)) if (++steps > 1000) throw new Error('It never comes to rest')
-  const left = [...browser.stores.values()].flatMap(({content}) => (content ? (content as Saved).login : [])).concat(world.indexOf ?? [])
+  const left = [...browser.stores.values()].flatMap(({content}) => (content ? [content as Saved | Saved[]].flat().map(({login}) => login) : [])).concat(world.indexOf ?? [])
   const forgotten = left.find(login => world.unwanted.has(login))
   if (forgotten && !world.lostNote) throw new Error(`Login ${forgotten} should be erased, but some of it is still there and nothing goes on erasing it`)
 }
@@ -390,6 +426,52 @@ it('erases a login when someone signs out', () => inWorld(async world => {
   expect([...world.browser.stores.values()].map(({content}) => content)).toEqual([undefined, undefined])
   expect(world.buttons(page).map(({textContent}) => textContent)).toEqual(['Sign in'])
 }))
+
+it.each(['Sign out', 'Erase them instead'])('asks about everybody whose login is on this device before it erases them: %s', how => inWorld(async world => {
+  const {page} = (await visit(world, 0))!
+  const signedOutByServer = async () => {
+    world.engines[0].signOutByServer()
+    while (world.buttons(page)[0]?.textContent !== 'Sign in again') await world.step(0)
+  }
+  await signedOutByServer()
+  world.user = 'bob'
+  await visit(world, 0)
+  if (how !== 'Sign out') await signedOutByServer()
+  await world.click(page, world.buttons(page).find(({textContent}) => textContent === how))
+  for (let i = 0; i < 200; i++) await world.step(0)
+  expect([...world.unwanted].sort()).toEqual([1, 2])
+  expect(world.buttons(page).map(({textContent}) => textContent)).toEqual(['Sign in'])
+}))
+
+it('erases once, although someone pressed “Sign out” twice', () => inWorld(async world => {
+  const {page, button} = (await visit(world, 0))!
+  await world.browser.as(page, () => {
+    document.body.append(world.views.get(page)!.element)
+    button.click()
+    button.click()
+    world.views.get(page)!.element.remove()
+  })
+  for (let i = 0; i < 80; i++) await world.step(0)
+  expect(world.engines.length).toBe(2)
+  expect(world.buttons(page).map(({textContent}) => textContent)).toEqual(['Sign in'])
+}))
+
+it('erases what was signed out and no later login, although there was no room for the note, whenever this tab wakes up', async () => {
+  let later = 0
+  for (let when = 0; when < 30; when++) await inWorld(async world => {
+    const {page, button} = (await visit(world, 0))!
+    world.browser.fill()
+    await world.click(page, button)
+    for (let i = 0; i < when; i++) await world.step(0)
+    page.frozen = true
+    const other = await visit(world, 0)
+    if (world.logins > 1) later++
+    page.frozen = false
+    if (other) world.close(other.page) // or it would hold up what the first one deletes
+    while (await world.step(0));
+  })
+  expect(later).toBeGreaterThan(5)
+})
 
 it('erases a login although the note about it gets lost, whenever that is', async () => {
   let lost = 0

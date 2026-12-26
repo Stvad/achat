@@ -1,7 +1,7 @@
 import {deleteDatabases} from './databases'
 import type {Engine} from './engine'
 import {forgetPendingOAuth} from './oauth'
-import {eraseOldVersion} from './oldVersion'
+import {eraseOldVersion, SESSION_KEY as OLD_SESSION_KEY} from './oldVersion'
 import {deleteSearchIndex} from './searchIndex'
 import {forgetUnsavedKey, isKeyUnsaved} from './unsavedKey'
 
@@ -26,8 +26,15 @@ export const isErasing = (): boolean => localStorage.getItem(ERASING_KEY) !== nu
 /** Null if the note can't be saved. Then nothing goes on with it after this page. */
 const noteErasing = (): string | null => {
   const note = String(Math.random())
+  const save = () => localStorage.setItem(ERASING_KEY, note)
   try {
-    localStorage.setItem(ERASING_KEY, note)
+    try {
+      save()
+    } catch {
+      // It's full, and mostly of what goes now anyway. Not the old login, which still has to be ended on the server.
+      Object.keys(localStorage).filter(key => key.startsWith(PREFIX) && key !== OLD_SESSION_KEY).forEach(key => localStorage.removeItem(key))
+      save()
+    }
     return note
   } catch (error) {
     console.warn('It can’t be saved that this device is being erased', error)
@@ -76,6 +83,16 @@ export const wipe = async (engine: Engine, alsoForget: AlsoForget, isMine: IsMin
 export const finishErasing = async (alsoForget: AlsoForget, isMine: IsMine): Promise<void> => {
   const note = localStorage.getItem(ERASING_KEY)
   if (note !== null) await erase(alsoForget, note, isMine)
+}
+
+/** Who else was signed in on this device and still has messages and keys here. Erasing takes those too.
+ *  Null if the engine can't tell. */
+export const othersHere = async ({rpc}: Engine, accountId: string): Promise<string[] | null> => {
+  try {
+    return (await inTime(rpc.session.listAccounts())).filter(account => account.account_id !== accountId).map(({user_id}) => user_id)
+  } catch {
+    return null
+  }
 }
 
 /** Whether signing out may delete the only copy of some keys. */
