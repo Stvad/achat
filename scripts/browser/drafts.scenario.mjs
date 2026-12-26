@@ -21,7 +21,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await send()
   await until('it to be sent', () => page.locator('.message[data-status=sent]', {hasText: 'my old words'}).count())
 
-  await (await menuOf(page, 'are you coming?')).getByRole('button', {name: 'Reply'}).click()
+  await (await menuOf(page, 'are you coming?')).getByRole('button', {name: 'Reply', exact: true}).click()
   await box().fill('yes, and I’ll bring')
   await page.reload()
   await written('yes, and I’ll bring')

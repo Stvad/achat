@@ -158,9 +158,9 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   assert.ok(await rowIn(room, 'white bread?').isVisible(), 'the room must still be there')
   await shot('beside')
   await inRoom.fill('in the room')
-  await inRoom.press('Enter')
+  await room.getByRole('button', {name: 'Send', exact: true}).click()
   await inThread.fill('in the thread')
-  await inThread.press('Enter')
+  await thread.getByRole('button', {name: 'Send', exact: true}).click()
   assert.deepEqual([threadOf(await said('in the room')), threadOf(await said('in the thread'))], [null, rootId])
   await onScreen(rowIn(room, 'in the room'))
   const paste = where => where.evaluate(element => {
@@ -171,6 +171,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   for (const [box, threadId] of [[inRoom, null], [inThread, rootId]]) {
     await paste(box)
     const staged = page.getByRole('dialog', {name: 'Send files'})
+    await staged.waitFor()
     assert.equal(await staged.count(), 1)
     const before = eventsIn(bob, roomId).filter(event => event.getContent().body === 'pasted.txt').length
     await staged.getByRole('button', {name: 'Send'}).click()

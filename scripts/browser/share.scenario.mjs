@@ -61,6 +61,7 @@ export const run = async ({page, app, browserName, bob, roomId, signIn, unlock, 
   const photo = await until('Bob to get the photo', () => received().find(({msgtype}) => msgtype === 'm.image'))
   assert.deepEqual([photo.filename, photo.body], ['paris.jpg', 'look where I am'])
   assert.equal(await box.inputValue(), 'half a thought')
+  await box.fill('')
   step('a shared photo gets the same questions as one chosen in achat, and what was half written stays')
 
   const {event_id: threadId} = await bob.sendTextMessage(roomId, 'which lake?')
