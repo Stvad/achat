@@ -84,7 +84,7 @@ label input { color: var(--ink); font-size: 1rem; }
 .message[data-swipe] > .bubble { transition: none; }
 .message[data-swipe]::before { content: attr(data-swipe-icon); position: absolute; left: .4rem; top: 50%; translate: 0 -50%; color: var(--quiet); font-size: 1.3rem; }
 .message[data-swipe=ready]::before { color: var(--accent); font-weight: 700; }
-.sender { padding: 0 .75rem; color: var(--quiet); font-size: .8rem; }
+.sender { overflow-wrap: anywhere; padding: 0 .75rem; color: var(--quiet); font-size: .8rem; }
 .bubble { position: relative; max-width: 100%; padding: .45rem .75rem; border-radius: 14px; background: var(--panel); }
 .mine > .bubble { background: var(--mine); }
 .more { position: absolute; top: -.8rem; right: .3rem; padding: 0 .5rem; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); opacity: 0; }
@@ -129,9 +129,9 @@ label input { color: var(--ink); font-size: 1rem; }
 .suggestions { position: absolute; right: 1rem; bottom: 100%; left: 1rem; max-height: 14rem; overflow-y: auto; margin-bottom: .3rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 2px 10px rgb(0 0 0 / .15); }
 .suggestions li { min-height: 44px; padding: .6rem .9rem; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .suggestions li[aria-selected=true] { background: var(--mine); }
-.composer .error, .mode { flex: 1 1 100%; }
+.composer .error, .mode { flex: 1 1 100%; min-width: 0; }
 .mode { display: flex; align-items: center; justify-content: space-between; gap: .5rem; color: var(--quiet); font-size: .85rem; }
-.mode > span { flex: 1; min-width: 0; }
+.mode > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .mode q { display: block; overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; quotes: none; }
 
 .shell > nav, .shell > main { position: relative; }
