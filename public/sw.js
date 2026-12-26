@@ -102,7 +102,7 @@ self.addEventListener('fetch', event => {
 const REPORTS = 'achat-push-reports-v1'
 
 /** For every notification. Android draws `badge` small and in one colour, from its transparency alone, and
- *  shows a bell without it. */
+ *  shows a bell for an installed app without it. */
 const LOOK = {icon: '/icon-192.png', badge: '/badge-96.png'}
 
 const readJson = data => {
