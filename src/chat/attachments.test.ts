@@ -89,9 +89,12 @@ it('sends a HEIC photo as a JPEG where that works, whatever it says about its pl
   expect((await sent(unclearHeic, {keep: true})).name).toBe('a.heic')
   vi.stubGlobal('createImageBitmap', async () => ({width: 4, height: 3, close: () => {}}))
   vi.stubGlobal('document', {createElement: () => ({
-    getContext: () => ({fillRect: () => {}, drawImage: () => {}}), toBlob: (done: (blob: Blob) => void) => done(new Blob(['redrawn'])),
+    getContext: () => ({fillRect: () => {}, drawImage: () => {}}), toBlob: (done: (blob: Blob) => void) => done(new Blob([Uint8Array.of(0xff, 0xd8, 0xff, 0xd9)])),
   })})
   expect((await sent(unclearHeic)).name).toBe('a.jpg')
+  expect(await hasLocation(await sent(heic))).toBe(false)
+  const keeping = await sent(heic, {keep: true})
+  expect([keeping.name, await hasLocation(keeping)]).toEqual(['a.jpg', true])
   vi.unstubAllGlobals()
 })
 

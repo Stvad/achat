@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import {expect} from 'vitest'
 import {fuzz, share} from '@/fuzz.testing'
-import {hasLocation, takeOutLocation, withoutLocation} from './location'
+import {hasLocation, takeOutLocation, withoutLocation, withPlaceOf} from './location'
 import {heic, hex, joined, jpeg, latin1, png, pngText, uint32} from './photos.testing'
 
 // Whatever is in a file, taking out the place never fails, never changes the length, and never writes
@@ -210,3 +210,24 @@ fuzz('leaves no place in broken EXIF, and never changes the picture after it', 3
     expect(after.slice(-picture.length)).toEqual(picture)
     expect(mayTellPlace(after.subarray(10, 10 + exif.length))).toBe(false)
   }))
+
+/** What each GPS value says, in the order they stand, read with other code than the app's. */
+const valuesIn = (exif: Uint8Array): [kind: number, type: number, value: string][] => {
+  const [all, end] = [Buffer.from(exif), exif[0] === 0x49 ? 'LE' : 'BE'] as const
+  const [short, long] = [(at: number) => all[`readUInt16${end}`](at), (at: number) => all[`readUInt32${end}`](at)]
+  const entries = (list: number) => Array.from({length: short(list)}, (_, i) => list + 2 + i * 12)
+  const list = long(entries(long(4)).find(entry => short(entry) === 0x8825)! + 8)
+  return entries(list).map(entry => {
+    const size = {2: 1, 5: 8, 7: 1}[short(entry + 2)]! * long(entry + 4)
+    const at = size > 4 ? long(entry + 8) : entry + 8
+    return [short(entry), short(entry + 2), all.toString('hex', at, at + size)]
+  })
+}
+fuzz('gives a redrawn photo exactly the place it had', 150, fc.asyncProperty(tiff, noise(), noise(), async ({bytes}, before, picture) => {
+  const photo = new File([joined(before, latin1('\0\0\0\0'), bytes)], 'a.heic')
+  const drawn = joined(latin1('\xff\xd8'), picture)
+  const after = await bytesOf(await withPlaceOf(photo, new File([drawn], 'a.jpg')))
+  const size = new DataView(after.buffer).getUint16(4)
+  expect(joined(after.slice(0, 2), after.slice(4 + size))).toEqual(drawn)
+  expect(valuesIn(after.slice(12, 4 + size))).toEqual(valuesIn(bytes))
+}))
