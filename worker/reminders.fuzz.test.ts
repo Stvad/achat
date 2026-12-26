@@ -34,7 +34,7 @@ fuzz('the newest list decides, in whichever order they arrive', 300, fc.asyncPro
     }
     await Promise.all(now.map(async ({device, revision, wait}) => {
       while (wait--) await null
-      expect(await syncReminders(db, {list: LIST, revision, reminders: timesOf(revision), subscription: {endpoint: endpoint(device), keys}}, APP, NOW)).toHaveProperty('status', 204)
+      expect(await syncReminders(db, {list: LIST, revision, reminders: timesOf(revision), subscription: {endpoint: endpoint(device), keys}}, APP, NOW)).toHaveProperty('status', 200)
     }))
     for (const {device, revision} of now) {
       devices.add(device)

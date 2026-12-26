@@ -447,5 +447,8 @@ export interface ChatApi {
     register(target: {endpoint: string; key: string; auth: string}): Promise<void>
     unregister(key: string): Promise<void>
     isRegistered(key: string): Promise<boolean>
+    /** The keys of all of this person's devices with achat's notifications on. The homeserver takes one
+     *  off when its device is signed out, wherever that's done. */
+    registeredKeys(): Promise<string[]>
   }
 }

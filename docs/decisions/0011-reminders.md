@@ -27,17 +27,37 @@ A change needs a connection. The list has a revision number, so a device can tel
 
 A device tells the Worker the whole list again at every start and after every change: random ids and times. So nothing depends on one call arriving. What the Worker stores, and when it's gone:
 
-- **Each device's push address**, under a random id that stands for the list. It stays even with no reminder waiting, because a reminder set on the laptop should also ring on a phone that nobody has opened since. For the same reason, a device with notifications on makes an empty list if there's none, so the Worker has the addresses even of people who never use reminders. An address goes when notifications are turned off there, when that device signs out or finds that it was signed out, and when the push service says that the subscription is dead.
+- **Each device's push address**, under a random id that stands for the list. It stays even with no reminder waiting, because a reminder set on the laptop should also ring on a phone that nobody has opened since. For the same reason, a device with notifications on makes an empty list if there's none, so the Worker has the addresses even of people who never use reminders. An address goes when notifications are turned off there, when that device signs out, when any device of that person finds that it was signed out, and when the push service says that the subscription is dead.
 - **The time of each reminder**, until it's sent or removed.
 
 Two devices' lists can arrive at once or in the wrong order, so the Worker takes a list over in one transaction, and only if no device of that list has sent a newer revision.
 
 It never hears of the room, the sender or the message. The service worker finds the room's name on the device. If the phone hasn't heard of the reminder yet, the notification says only that there is one.
 
-- **The list's id is the permission.** Whoever knows it can change those times. It's random, and only in the encrypted list.
-- **A device with notifications off tells the Worker nothing.** So what's moved or removed there may still ring elsewhere, until a device with notifications on is opened.
-- **A lost phone that you sign out from elsewhere** goes on ringing with the names of rooms, because nothing tells our Worker. Its messages stay on it too.
+- **The list's id is the permission.** Whoever knows it can change those times, and see the push keys they're for. It's random, and only in the encrypted list.
 - **Rejected: a Durable Object with an alarm** for each person. It would be exact to the second, but it's another kind of storage to look after, for less than a minute.
+
+### When a device has notifications off, or was signed out from elsewhere
+
+Until 2026-12-26 a device with notifications off told the Worker nothing. So a reminder moved or removed there still rang elsewhere at the old time. And a phone that was signed out from elsewhere went on ringing with the names of rooms, because nothing told the Worker.
+
+The homeserver knows which devices have achat's notifications on, and takes one off that list when it's signed out, wherever that's done. Any device of the account can read the list. So now:
+
+1. A device with notifications off tells the Worker the times too, but only if another device of that person is on the homeserver's list.
+2. The Worker answers with the push keys of the devices that it wakes for these reminders.
+3. The device then asks the homeserver for its list, and tells the Worker to forget those that aren't on it.
+
+What the Worker newly learns:
+
+- **That a device with notifications off belongs to these reminders.** It sees that device's network address when it calls, as any server does. Our code doesn't store or log it.
+- **A change as soon as it's made**, not only when a device with notifications on is next opened.
+- **That a device was signed out from elsewhere.**
+
+It learns nothing about people who have notifications off everywhere, apart from one call after the last device that had them on was signed out. The push keys of other apps, such as Element, are on the homeserver's list too, and never leave the device.
+
+- **The order matters.** A device tells the Worker its key only once the homeserver has it, and the homeserver is asked only after the Worker has answered. So a key that the Worker knows and the homeserver doesn't is gone, not new. If the homeserver doesn't answer, or leaves out the very device that asks, nobody is forgotten.
+- **What stays:** a phone that was signed out, through achat or another app, rings until achat is opened on another device of that person. If notifications are off on all the others, that has to be one that told the Worker about reminders while the phone was still signed in. The phone's messages stay on it in any case.
+- **Rejected: keeping the devices' addresses in the encrypted list.** The homeserver already has such a list, and keeps it right by itself.
 
 ## Running it
 

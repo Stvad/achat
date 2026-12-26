@@ -1,8 +1,8 @@
 // Being reminded of a message: setting it, what the server can see, and dealing with it when it's due.
 import assert from 'node:assert/strict'
-import {menuOf, openRoom, openSettings, signOut, until} from './fixture.mjs'
+import {menuOf, openRoom, openSettings, PASSWORD, signOut, until} from './fixture.mjs'
 
-export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, unlock, step, shot, answerPush}) => {
   // What the server has for Alice's account.
   const onServer = async () => {
     const response = await fetch(`${homeserver}/_matrix/client/v3/user/${encodeURIComponent(alice.getUserId())}/account_data/dev.achat.reminders`,
@@ -80,4 +80,30 @@ export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, un
   await all.getByRole('button', {name: 'Remove'}).click()
   await all.getByText(/No reminders/).waitFor()
   step('it can be moved and removed')
+
+  // Alice's phone, and Element beside it. Notifications are off on the page.
+  const matrix = async (method, path, body, token = alice.getAccessToken()) =>
+    (await fetch(`${homeserver}/_matrix/client/v3/${path}`, {method, headers: {authorization: `Bearer ${token}`}, body: JSON.stringify(body)})).json()
+  const password = {type: 'm.login.password', identifier: {type: 'm.id.user', user: alice.getUserId()}, password: PASSWORD}
+  const phone = await matrix('POST', 'login', password)
+  const addPusher = (app_id, pushkey, token) => matrix('POST', 'pushers/set', {
+    kind: 'http', app_id, pushkey, app_display_name: 'x', device_display_name: 'x', lang: 'en', append: false, data: {url: 'https://push.example/_matrix/push/v1/notify'},
+  }, token)
+  await addPusher('im.vector.app', 'element-key')
+  await addPusher('dev.achat.web', 'phone-key', phone.access_token)
+  const told = []
+  answerPush((path, body) => {
+    told.push({path, ...body})
+    return {devices: ['phone-key']}
+  })
+  await page.reload()
+  const {list} = await until('the page to tell our server', () => told[0])
+  assert.deepEqual([told[0].path, told[0].reminders, 'subscription' in told[0]], ['reminders/sync', [], false])
+  const {session} = await matrix('DELETE', `devices/${phone.device_id}`, {})
+  await matrix('DELETE', `devices/${phone.device_id}`, {auth: {...password, session}})
+  assert.ok(told.every(({path}) => path === 'reminders/sync'), 'the phone was still signed in')
+  await page.reload()
+  assert.deepEqual(await until('the phone to be forgotten', () => told.find(({path}) => path === 'reminders/forget')), {path: 'reminders/forget', list, key: 'phone-key'})
+  assert.ok(!JSON.stringify(told).includes('element-key'))
+  step('a phone that was signed out from elsewhere no longer rings, and nothing is said of other apps')
 }

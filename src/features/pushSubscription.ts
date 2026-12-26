@@ -72,6 +72,6 @@ export const releaseSubscription = async (user: User): Promise<void> => {
 
 /** Takes down the notifications on screen whose tag this says yes to. */
 export const closeNotifications = async (matches: (tag: string) => boolean): Promise<void> => {
-  const shown = await (await navigator.serviceWorker.getRegistration())?.getNotifications() ?? []
+  const shown = await (await navigator.serviceWorker?.getRegistration())?.getNotifications() ?? []
   shown.filter(({tag}) => matches(tag)).forEach(notification => notification.close())
 }

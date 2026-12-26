@@ -52,6 +52,12 @@ const save = (saved: Saved) => {
   setState(readState())
 }
 
+/** This device's push key, once the homeserver has it from this sign-in. */
+export const registeredKey = (session: string): string | undefined => {
+  const registered = load()?.registered
+  return registered?.session === session ? registered.key : undefined
+}
+
 export const messagePushState = (): MessagePushState => (state ??= readState())
 export const subscribeToState = (listener: () => void): (() => void) => {
   listeners.add(listener)

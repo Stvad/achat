@@ -30,14 +30,15 @@ const isReminder = (value: unknown): value is {id: string; at: number} => {
 }
 
 /**
- * Takes over a person's whole list, for all of their devices, and wakes this one from now on. The app
- * repeats it at every start and after every change, so nothing depends on any one of these arriving.
+ * Takes over a person's whole list, for all of their devices, and wakes this one from now on, unless it
+ * sends no subscription: then nothing is kept of it. The app repeats it at every start and after every
+ * change, so nothing depends on any one of these arriving. Answers with the push keys of all devices it wakes.
  *
  * A device can have an old list: it sends the one it knows before it has heard of newer changes.
  */
 export const syncReminders = async (db: Database, {list, revision, reminders, subscription}: Body, appOrigin: string, now: number): Promise<Answer> => {
-  const target = await parseTarget(subscription)
-  if (!target || !isId(list) || !isCount(revision) || !Array.isArray(reminders) || reminders.length > MOST_IN_LIST || !reminders.every(isReminder))
+  const target = subscription === undefined ? undefined : await parseTarget(subscription)
+  if (target === null || !isId(list) || !isCount(revision) || !Array.isArray(reminders) || reminders.length > MOST_IN_LIST || !reminders.every(isReminder))
     return refuse(400, 'Those aren’t valid reminders.')
   const {rows} = (await db.prepare('SELECT (SELECT COUNT(*) FROM reminders) + (SELECT COUNT(*) FROM reminder_devices) AS "rows"').first<{rows: number}>())!
 
@@ -60,27 +61,33 @@ export const syncReminders = async (db: Database, {list, revision, reminders, su
   }
   await db.batch([
     ...update,
-    db.prepare(`
+    ...(target ? [db.prepare(`
       INSERT INTO reminder_devices (list, revision, endpoint, p256dh, auth, app_origin)
       VALUES (?1, MAX(?2, COALESCE((SELECT MAX(revision) FROM reminder_devices WHERE list = ?1), 0)), ?3, ?4, ?5, ?6)
       ON CONFLICT (list, endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, app_origin = excluded.app_origin
-    `).bind(list, revision, target.endpoint, target.keys.p256dh, target.keys.auth, appOrigin),
+    `).bind(list, revision, target.endpoint, target.keys.p256dh, target.keys.auth, appOrigin)] : []),
     // Those already due have been sent, except for rows that are still here.
     db.prepare(`
       INSERT OR IGNORE INTO reminders (list, id, endpoint, due_at)
       SELECT list, value ->> 'id', endpoint, value ->> 'at' FROM json_each(?3), reminder_devices WHERE list = ?1 AND value ->> 'at' > ?4 AND ${isNewest}
     `).bind(list, revision, all, now),
   ])
-  return DONE
+  const {results} = await db.prepare('SELECT p256dh FROM reminder_devices WHERE list = ?').bind(list).all<{p256dh: string}>()
+  return {status: 200, body: {devices: results.map(({p256dh}) => p256dh)}}
 }
 
-const removeDevice = (db: Database, list: string, endpoint: string) => db.batch(
-  ['reminders', 'reminder_devices'].map(table => db.prepare(`DELETE FROM ${table} WHERE list = ? AND endpoint = ?`).bind(list, endpoint)))
+const removeDevice = (db: Database, list: string, endpointOrKey: string) => {
+  const devices = 'FROM reminder_devices WHERE list = ?1 AND ?2 IN (endpoint, p256dh)'
+  return db.batch([`DELETE FROM reminders WHERE list = ?1 AND endpoint IN (SELECT endpoint ${devices})`, `DELETE ${devices}`]
+    .map(statement => db.prepare(statement).bind(list, endpointOrKey)))
+}
 
-/** This device is no longer to be woken. */
-export const forgetDevice = async (db: Database, {list, endpoint}: Body): Promise<Answer> => {
-  if (!isId(list) || typeof endpoint !== 'string') return refuse(400, 'That isn’t a device.')
-  await removeDevice(db, list, endpoint)
+/** This device is no longer to be woken. Others know it only by its push key, which also tells it from
+ *  the same device with a new one. */
+export const forgetDevice = async (db: Database, {list, endpoint, key}: Body): Promise<Answer> => {
+  const device = endpoint ?? key
+  if (!isId(list) || typeof device !== 'string') return refuse(400, 'That isn’t a device.')
+  await removeDevice(db, list, device)
   return DONE
 }
 

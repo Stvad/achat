@@ -27,9 +27,10 @@ export const until = async (what, check, ms = 10_000) => {
 
 // Serves dist/ with the production headers, so a CSP that breaks the app fails here. The only
 // change is letting the page reach the test homeserver.
-// `refuseOnce` takes part of a file's name, and fails the next request for it.
+// `refuseOnce` takes part of a file's name, and fails the next request for it. Our Worker isn't here:
+// `answerPush` stands in for it, and gets each path below /push/ with its body.
 export const serveApp = async homeserver => {
-  let refused = null
+  let [refused, answerPush] = [null, null]
   const headers = readFileSync('public/_headers', 'utf8')
   const permissions = /Permissions-Policy: (.*)/.exec(headers)[1]
   const csp = /Content-Security-Policy: (.*)/.exec(headers)[1]
@@ -37,9 +38,13 @@ export const serveApp = async homeserver => {
   const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
     '.png': 'image/png', '.webmanifest': 'application/manifest+json'}
   const port = await freePort()
-  const server = createServer((request, response) => {
+  const server = createServer(async (request, response) => {
     const {pathname} = new URL(request.url, 'http://x')
     if (pathname === '/push/key') return response.writeHead(200).end(JSON.stringify({publicKey: 'test'}))
+    if (pathname.startsWith('/push/')) {
+      const answer = answerPush?.(pathname.slice('/push/'.length), JSON.parse(await text(request) || '{}'))
+      return response.writeHead(answer ? 200 : 404, {'content-type': 'application/json'}).end(JSON.stringify(answer ?? {}))
+    }
     if (refused && pathname.includes(refused)) {
       refused = null
       return response.writeHead(503).end()
@@ -49,7 +54,7 @@ export const serveApp = async homeserver => {
     response.writeHead(200, {'content-type': types[extname(file)] ?? 'application/octet-stream', 'content-security-policy': csp, 'permissions-policy': permissions})
     createReadStream(file).pipe(response)
   }).listen(port, '127.0.0.1')
-  return {url: `http://localhost:${port}`, stop: () => server.close(), refuseOnce: name => { refused = name }, refusing: () => refused !== null}
+  return {url: `http://localhost:${port}`, stop: () => server.close(), refuseOnce: name => { refused = name }, answerPush: answer => { answerPush = answer }, refusing: () => refused !== null}
 }
 
 // Stands between the page and the homeserver, because the page's requests come from a worker,
@@ -218,7 +223,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   const people = await setUpPeople(homeserver, `${browserName}-${scenario}`)
   const {me, alice, bob, recoveryKey} = people
   const gate = await startGate(homeserver)
-  const {url: app, stop: stopApp, refuseOnce, refusing} = await serveApp(gate.url)
+  const {url: app, stop: stopApp, refuseOnce, answerPush, refusing} = await serveApp(gate.url)
   const context = await openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
   // Desktop WebKit plays through the speakers, even without a window.
   await context.addInitScript(() => {
@@ -261,7 +266,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     await page.getByText('Unlock your encrypted history').or(page.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
   }
   return {
-    ...people, homeserver, browserName, app, refuseOnce, refusing, gate, context, page, problems, signIn, unlock,
+    ...people, homeserver, browserName, app, refuseOnce, answerPush, refusing, gate, context, page, problems, signIn, unlock,
     shot: async (label, of = page) => shots && of.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),
     step: text => console.log(`[${browserName}] ${scenario}: ${text}`),
     /** What the pages show and logged, for a failure. */
