@@ -10,8 +10,8 @@ import {dirname, join, resolve} from 'node:path'
 export const APP = 'https://achat.vlad-ccc.workers.dev'
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
-const get = async url => {
-  const response = await fetch(url, {signal: AbortSignal.timeout(120_000)})
+const get = async (url, minutes = 2) => {
+  const response = await fetch(url, {signal: AbortSignal.timeout(minutes * 60_000)})
   if (!response.ok) throw new Error(`${url} answered ${response.status}`)
   return Buffer.from(await response.arrayBuffer())
 }
@@ -22,15 +22,20 @@ export const obtain = async ({path, sha256: hash}, urls) => {
   if (!/^\w[\w.-]*(\/\w[\w.-]*)*$/.test(path)) throw new Error(`Not a path: ${path}`)
   const file = join('.local', path)
   if (existsSync(file) && sha256(readFileSync(file)) === hash) return file
+  const problems = []
   for (const url of urls) {
-    const bytes = await get(url).catch(() => null)
-    if (!bytes || sha256(bytes) !== hash) continue
+    const bytes = await get(url, 10).catch(error => void problems.push(`${url}: ${error.message}`)) // a slow line is shared by several
+    if (!bytes) continue
+    if (sha256(bytes) !== hash) {
+      problems.push(`${url} has something else`)
+      continue
+    }
     mkdirSync(dirname(file), {recursive: true})
     writeFileSync(`${file}.part`, bytes)
     renameSync(`${file}.part`, file)
     return file
   }
-  throw new Error(`Nobody has the right ${path}: ${urls.join(', ')}`)
+  throw new Error(`Nobody has the right ${path}. ${problems.join('. ')}`)
 }
 
 const AT_ONCE = 8

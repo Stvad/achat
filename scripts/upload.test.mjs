@@ -115,6 +115,14 @@ describe('uploading a release', () => {
     expect((await upload()).code).toBe(0)
   })
 
+  it('says what each address answered when nobody has a file', async () => {
+    release(file('speech/a.bin', 'aaa'))
+    pages['/speech/a.bin'] = 'something else'
+    const {said} = await upload()
+    expect(said).toContain(`${url}/speech/a.bin has something else`)
+    expect(said).toContain(`${url}/source/speech/a.bin answered 404`)
+  })
+
   it('doesn’t download what’s here already', async () => {
     release(file('speech/a.bin', 'aaa'))
     put('.local/speech/a.bin', 'aaa')
