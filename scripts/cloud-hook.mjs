@@ -79,8 +79,8 @@ const takeNews = (key, {follow_ups: followUps}) => {
   } catch {
     // The next call says it too.
   }
-  const messages = JSON.stringify(fresh.map(({text, refers_to: others}) => ({text, ...(others.length && {refers_to: others})}))).replaceAll('<', '\\u003c')
-  const [introduction, rules] = ['Written in the chat thread of your request, by the person who asked for it. This comes from the hook.',
+  const messages = JSON.stringify(fresh.map(({text, refers_to: others, from}) => ({...(from && {from}), text, ...(others.length && {refers_to: others})}))).replaceAll('<', '\\u003c')
+  const [introduction, rules] = ['Written in the chat thread of your request, by the person who asked for it. This comes from the hook. What has `from: achat` is from achat itself, about your pull request, and not from a person.',
     'The same rules hold for `text` as for the request. `refers_to` is what they answer, perhaps by somebody else. Take it into account, and go on.']
   if (messages.length < MAX_CONTEXT) return `${introduction}\n${messages}\n${rules}`
   const long = file(`messages-${fresh[0].id}.json`)

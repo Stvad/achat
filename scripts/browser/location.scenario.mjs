@@ -63,7 +63,7 @@ export const run = async ({browserName, context, page, app, gate, alice, bob, ro
     await page.keyboard.press('Escape')
     await page.getByRole('dialog').waitFor({state: 'detached'})
   }
-  await (await menuOf(page, '51.50070')).getByRole('button', {name: 'Reply'}).click()
+  await (await menuOf(page, '51.50070')).getByRole('button', {name: 'Reply', exact: true}).click()
   await page.getByLabel('Message', {exact: true}).fill('on my way')
   assert.equal(await page.getByRole('button', {name: 'Send your location'}).count(), 0, 'the text needs the room')
   await page.getByRole('button', {name: 'Send', exact: true}).click()

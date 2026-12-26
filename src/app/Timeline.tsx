@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import type {Message} from '@/chat/api'
-import {useChat, useChatData, useJumpTarget} from './context'
+import {useChat, useChatData, useJump, useJumpTarget} from './context'
 import type {Jump} from './jumps'
 import {MessageList} from './MessageList'
 import {rowsAt, useSteadyScroll, type Place} from './steadyScroll'
@@ -163,8 +163,7 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, isLost}: Ste
     const edge = scroller.current!.getBoundingClientRect().bottom
     const {rows, first: cutOff} = rowsAt(scroller.current!, edge)
     const shown = rows.item(cutOff - 1)?.dataset.id
-    // The server keeps reading in a thread apart, so a message in one says nothing about the room.
-    const message = all.slice(0, all.findIndex(({id}) => id === shown) + 1).findLast(({status, inThread}) => status === 'sent' && !inThread)
+    const message = all.slice(0, all.findIndex(({id}) => id === shown) + 1).findLast(({status}) => status === 'sent')
     if (!message || message.sentAt <= before) return
     readTo.current = message.sentAt
     chat.reading.markRead(roomId, message).catch(() => { readTo.current = before })
@@ -200,6 +199,7 @@ const flash = (row: Element) => row.animate({backgroundColor: ['var(--mine)', 't
 const useJumping = (roomId: string, scroller: Scroller, messages: readonly Message[], goTo: Steady['goTo']) => {
   const chat = useChat()
   const {jump, done} = useJumpTarget(roomId)
+  const goElsewhere = useJump()
   const [failed, setFailed] = useState<Jump | null>(null)
   const [target, setTarget] = useState<{jump: Jump; id: string} | null>(null)
   // Only once the failure is known here, or the view would count as read for a moment.
@@ -209,9 +209,16 @@ const useJumping = (roomId: string, scroller: Scroller, messages: readonly Messa
     if (!jump) return
     let stale = false
     setFailed(null)
-    chat.history.loadBackTo(roomId, jump.eventId).then(id => !stale && setTarget({jump, id}), () => !stale && setFailed(jump))
+    chat.history.loadBackTo(roomId, jump.eventId).then(id => !stale && setTarget({jump, id}), async () => {
+      // The server may have been too slow to say that it's in a thread. By now it's here.
+      const threadId = chat.threads.here === null ? await chat.threads.of(roomId, jump.eventId) : null
+      if (stale) return
+      if (threadId === null) return setFailed(jump)
+      done(jump)
+      void goElsewhere(roomId, jump.eventId, {replace: true})
+    })
     return () => { stale = true }
-  }, [chat, roomId, jump])
+  }, [chat, roomId, jump, done, goElsewhere])
   const landing = target?.jump === jump ? target : null
   useLayoutEffect(() => {
     const row = landing && rowOf(scroller, landing.id)
@@ -276,7 +283,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
       <div className="timeline" ref={scroller} onScroll={onScroll} onPointerDown={vouch} onWheel={vouch} onKeyDown={vouch} data-opening={settled ? undefined : ''}>
         <ol>
           <li ref={top} className="edge">
-            {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older ? 'Loading…' : 'Start of the conversation'}
+            {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older ? 'Loading…' : chat.threads.here ? 'Start of the thread' : 'Start of the conversation'}
           </li>
           <MessageList messages={messages} unreadFrom={unreadFrom} />
         </ol>

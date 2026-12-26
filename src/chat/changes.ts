@@ -21,7 +21,7 @@ export const createChanges = ({engine, item}: ChatCore): ChatApi['changes'] => {
       await messages.edit({room_id: message.roomId, event_id: eventIdOf(message), body, media_caption: true})
       return true
     },
-    canDelete: message => message.mine && message.status === 'sent',
+    canDelete: message => message.mine && message.status === 'sent' && message.kind !== 'deleted',
     delete: async message => {
       await messages.redact({room_id: message.roomId, event_id: eventIdOf(message)})
     },

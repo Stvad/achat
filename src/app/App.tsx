@@ -21,7 +21,7 @@ import {OldVersionBanner} from './OldVersionBanner'
 import {RecoveryBanner} from './RecoveryBanner'
 import {RoomList} from './RoomList'
 import {RoomView} from './RoomView'
-import {roomListHref, SETTINGS, useRoute} from './route'
+import {goInstead, roomListHref, SETTINGS, useRoute} from './route'
 import {ScreenView} from './ScreenView'
 import {Settings, SettingsLink} from './Settings'
 import {SignIn, type PasswordSignIn} from './SignIn'
@@ -31,7 +31,7 @@ const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
 
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
-  const {screen, roomId: selected, panel, argument} = useRoute()
+  const {screen, roomId: selected, threadId, panel, argument} = useRoute()
   const inSettings = screen === SETTINGS
   const updateReady = useUpdateReady()
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
@@ -64,7 +64,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
         </nav>
         <main>
           {inSettings ? <Settings userId={session.user_id} onSignOut={() => void askToSignOut()} />
-            : selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomView roomId={selected} panel={panel} argument={argument} /></Boundary>
+            : selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomView roomId={selected} threadId={threadId} panel={panel} argument={argument} /></Boundary>
             : <p className="quiet pad">Pick a room.</p>}
         </main>
       </div>
@@ -183,7 +183,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       // While the question was open, another tab may have taken over, and may have another login by now.
       if (!(await isMine())) return
       setPhase({kind: 'erasing'})
-      location.replace(roomListHref) // or the next one to sign in would start where this one was
+      goInstead(roomListHref) // or the next one to sign in would start where this one was
       await erase(engine, outsideEngine)
       if (!(await isMine())) return // and must not lose its place to this one
     } catch (e) {

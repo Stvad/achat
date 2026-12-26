@@ -39,6 +39,11 @@ export const say = ({matrix}: Desk, thread: string, txn: string, body: string, n
   // Not m.notice, the usual type for programs: it doesn't notify anyone.
   matrix.send(`claude-${txn}`, {msgtype: 'm.text', body, 'm.mentions': notify.length ? {user_ids: notify} : {}, ...inThread(thread), ...more})
 
+/** Says something in passing, in a notice, which notifies nobody. That's never worth failing anything else for. */
+export const mention = async (desk: Desk, run: Run, occasion: string, body: string): Promise<void> => {
+  await say(desk, run.thread_id, `${run.id}-${occasion}`, body, [], {msgtype: 'm.notice'}).catch(error => console.error('Couldn’t say something in passing', error))
+}
+
 /** Changes what one of Claude's messages says. Its reactions and place stay, and nobody is notified. */
 export const showInstead = ({matrix}: Desk, id: string, txn: string, body: string): Promise<string> =>
   matrix.send(`claude-${txn}`, {

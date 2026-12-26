@@ -34,6 +34,8 @@ export interface OutgoingAttachment {
   /** Makes it a voice message. The waveform goes from 0 to 1. */
   voice?: {durationMs: number; waveform: readonly number[]}
   replyTo?: Message
+  /** As for a text. */
+  threadId?: string | null
 }
 
 export interface Attachments {
@@ -97,7 +99,7 @@ export const createAttachments = (core: ChatCore): Attachments => {
   const location = createLocation(core)
   return {
     location,
-    send: async (roomId, {file: chosen, caption, voice, replyTo}) => {
+    send: async (roomId, {file: chosen, caption, voice, replyTo, threadId}) => {
       const keepsLocation = !isHeic(chosen) && await location.isKept(roomId)
       const file = await showable(keepsLocation ? chosen : await withoutLocation(chosen))
       const max = await uploadLimit()
@@ -106,7 +108,7 @@ export const createAttachments = (core: ChatCore): Attachments => {
       }
       const {thumbnail, ...measured} = voice ? {...UNMEASURED, duration_ms: Math.round(voice.durationMs)} : await measure(file)
       await engine.sendAttachment({
-        room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream', caption: caption || null, formatted_caption: caption ? toHtml(caption) : null, ...answerTo(core, replyTo),
+        room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream', caption: caption || null, formatted_caption: caption ? toHtml(caption) : null, ...answerTo({replyTo, threadId}),
         info: {...measured, voice: !!voice, waveform: voice ? [...voice.waveform] : null, animated: null, audio_metadata: null, gif: false},
       }, file, thumbnail)
     },
