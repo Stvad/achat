@@ -22,25 +22,35 @@ const readSession = (): OldSession | null => {
   }
 }
 
-const ask = async (url: string, init: RequestInit = {}): Promise<Response> => {
-  const response = await fetch(url, {...init, signal: AbortSignal.timeout(ANSWER_MS)})
-  // A 401 means the server no longer knows the session, which is what we're after.
-  if (!response.ok && response.status !== 401) throw new Error(`The server answered ${response.status}`)
+const ask = (url: string, init: RequestInit = {}): Promise<Response> => fetch(url, {...init, signal: AbortSignal.timeout(ANSWER_MS)})
+
+const accepted = (response: Response): Response => {
+  if (!response.ok) throw new Error(`The server answered ${response.status}`)
   return response
+}
+
+const logOut = async (homeserverUrl: string, accessToken: string): Promise<void> => {
+  const response = await ask(`${homeserverUrl}/_matrix/client/v3/logout`, {method: 'POST', headers: {Authorization: `Bearer ${accessToken}`}})
+  const refusal = response.ok ? null : await response.json().catch(() => null) as {errcode?: string; soft_logout?: boolean} | null
+  // The server no longer knows the session, which is what we're after. A soft logout is only an expired token.
+  if (refusal?.errcode === 'M_UNKNOWN_TOKEN' && !refusal.soft_logout) return
+  accepted(response)
 }
 
 /** Rejects unless the session is over. */
 const endSession = async ({homeserverUrl, accessToken, refreshToken, oauthClientId}: OldSession): Promise<void> => {
-  if (!oauthClientId) return void await ask(`${homeserverUrl}/_matrix/client/v3/logout`, {method: 'POST', headers: {Authorization: `Bearer ${accessToken}`}})
-  const metadata = await (await ask(`${homeserverUrl}/_matrix/client/v1/auth_metadata`)).json() as {revocation_endpoint?: string}
+  if (!oauthClientId) return logOut(homeserverUrl, accessToken)
+  const metadata = await accepted(await ask(`${homeserverUrl}/_matrix/client/v1/auth_metadata`)).json() as {revocation_endpoint?: string}
   if (!metadata.revocation_endpoint) throw new Error('The server names no way to end the old session')
   // The refresh token, because the access token has most likely expired.
   const token = refreshToken ? {token: refreshToken, token_type_hint: 'refresh_token'} : {token: accessToken, token_type_hint: 'access_token'}
-  await ask(metadata.revocation_endpoint, {method: 'POST', body: new URLSearchParams({...token, client_id: oauthClientId})})
+  accepted(await ask(metadata.revocation_endpoint, {method: 'POST', body: new URLSearchParams({...token, client_id: oauthClientId})}))
 }
 
-const erase = async (userId = ''): Promise<void> => {
-  await deleteDatabases(name => [`matrix-js-sdk:achat-sync:${userId}`, `achat-crypto:${userId}`].some(start => name.startsWith(start)))
+const eraseDatabases = (userId = ''): Promise<void> =>
+  deleteDatabases(name => [`matrix-js-sdk:achat-sync:${userId}`, `achat-crypto:${userId}`].some(start => name.startsWith(start)))
+
+const eraseLogin = (): void => {
   Object.keys(localStorage)
     .filter(key => key === SESSION_KEY || /^(mx_pending_events_|mxjssdk_memory_)/.test(key))
     .forEach(key => localStorage.removeItem(key))
@@ -54,12 +64,15 @@ export const retireOldVersion = async (userId: string): Promise<void> => {
   const session = readSession()
   if (session && session.userId !== userId) return
   if (session) await endSession(session)
-  await erase(`${userId}:`)
+  // The login last, because without it nothing would try again.
+  await eraseDatabases(`${userId}:`)
+  eraseLogin()
 }
 
 /** Erases all of it, whether or not the server can be told. */
 export const eraseOldVersion = async (): Promise<void> => {
   const session = readSession()
+  eraseLogin()
   if (session) await endSession(session).catch(error => console.warn('The old session was not ended', error))
-  await erase()
+  await eraseDatabases()
 }

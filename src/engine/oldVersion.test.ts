@@ -56,7 +56,7 @@ describe('retiring what the matrix-js-sdk version left', () => {
     ['the server can’t be reached', () => { throw new TypeError('offline') }],
     ['the server fails', () => new Response(null, {status: 502})],
     ['the server asks to slow down', () => new Response('{}', {status: 429})],
-    ['the sign-in server refuses', url => (url.endsWith('/auth_metadata') ? metadata() : new Response('{}', {status: 400}))],
+    ['the sign-in server refuses', url => (url.endsWith('/auth_metadata') ? metadata() : new Response('{}', {status: 401}))],
   ])('keeps everything to try again when %s', async (_, failure) => {
     save(session)
     answer = failure
@@ -67,9 +67,16 @@ describe('retiring what the matrix-js-sdk version left', () => {
 
   it('goes on when the server no longer knows the session', async () => {
     save({...session, oauthClientId: undefined})
-    answer = () => new Response(null, {status: 401})
+    answer = () => Response.json({errcode: 'M_UNKNOWN_TOKEN'}, {status: 401})
     await retireOldVersion(ME)
     expect(databases).toEqual(['achat-session'])
+  })
+
+  it('keeps a session that only needs refreshing: it still exists on the server', async () => {
+    save({...session, oauthClientId: undefined})
+    answer = () => Response.json({errcode: 'M_UNKNOWN_TOKEN', soft_logout: true}, {status: 401})
+    await expect(retireOldVersion(ME)).rejects.toThrow()
+    expect(databases).toHaveLength(3)
   })
 
   it('leaves another account’s keys alone: this one’s backup doesn’t have them', async () => {
@@ -92,5 +99,12 @@ it('erases it even when the server can’t be reached, when asked to erase the d
   answer = () => { throw new TypeError('offline') }
   await eraseOldVersion()
   expect(databases).toEqual(['achat-session'])
+  expect(localStorage.getItem('achat.session')).toBeNull()
+})
+
+it('erases the login even when the databases can’t be deleted', async () => {
+  save(session)
+  vi.stubGlobal('indexedDB', {databases: async () => { throw new Error('broken') }})
+  await expect(eraseOldVersion()).rejects.toThrow('broken')
   expect(localStorage.getItem('achat.session')).toBeNull()
 })
