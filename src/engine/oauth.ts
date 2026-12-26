@@ -101,7 +101,7 @@ export const completeOAuth = async (callback: OAuthCallback): Promise<OAuthSessi
   const who = await readJson(await fetch(`${homeserver}/_matrix/client/v3/account/whoami`, {
     headers: {Authorization: `Bearer ${accessToken}`},
   }), 'Signing in failed')
-  if (typeof who.user_id !== 'string' || !who.user_id) throw new Error('Signing in failed: the server didn’t say who you are.')
+  if (typeof who.user_id !== 'string' || !/^@[^:]+:./.test(who.user_id)) throw new Error('Signing in failed: the server didn’t say who you are.')
   return {
     homeserver, redirect_uri: redirectUri(), client_id: clientId, user_id: who.user_id,
     device_id: typeof who.device_id === 'string' && who.device_id ? who.device_id : deviceId,

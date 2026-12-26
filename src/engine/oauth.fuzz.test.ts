@@ -52,7 +52,7 @@ fuzz('ends in a complete session or an error in words, and tells nobody else the
         expect(result.message).not.toBe('')
       } else {
         expect(kind).toBe('right')
-        expect(result.user_id).toMatch(/^@.*:/)
+        expect(result.user_id).toMatch(/^@[^:]+:/)
         for (const value of [result.device_id, result.access_token]) expect(typeof value === 'string' && value !== '' && value !== 'undefined').toBe(true)
         expect(result.refresh_token === null || typeof result.refresh_token === 'string').toBe(true)
       }

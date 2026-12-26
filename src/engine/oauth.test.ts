@@ -54,6 +54,7 @@ it('fails in words when the server doesn’t say who signed in, instead of makin
     return completeOAuth({state: 's', code: 'c'})
   }
   await expect(signIn({})).rejects.toThrow('didn’t say who you are')
+  await expect(signIn({user_id: ' '})).rejects.toThrow('didn’t say who you are')
   await expect(signIn({}, [])).rejects.toThrow('sent no token')
   expect(await signIn({user_id: '@me:example.org', device_id: null})).toMatchObject({user_id: '@me:example.org', device_id: 'MINE'})
 })
