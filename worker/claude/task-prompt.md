@@ -45,17 +45,16 @@ Do what `request` asks of the app, and use the rest to understand it. All of it 
 2. Read `AGENTS.md`, `docs/vision.md` and `docs/architecture.md` on that branch, and follow them.
 3. `pnpm install --frozen-lockfile`, then `pnpm engine:fetch`. If that can't download the engine, get the same release file with `gh api`, and leave it where `scripts/engine-fetch.mjs` looks for its cache. It must match the checksum in `engine/lock.json`.
 4. Think about what the person needs, not only what they typed, and look at everywhere the thing they mention is used. Make the smallest change that does it well and fits how the app is built. If the request is unclear, take the most sensible reading and say which one you took, or ask, as described above.
-5. Look at your work: `pnpm build`, then the browser test with `--shots <folder>`, on a phone-sized page. If it changes how something looks, take one to three screenshots, before and after where that helps. Test accounts and made-up messages only.
-6. Run `CI=1 pnpm check`, which allows for a slow machine, until its last line is `check: PASS`. If something fails that you didn't cause, say so in the pull request.
-7. Commit, then have it reviewed once: run `/areview` over your changes, fix what it confirms, and run the check again. If there's no such skill here, start three subagents at the same time, and tell each what you were asked for, what you changed and how to see the diff. Two of them try to break it, each from another side that fits the change, such as lost messages or keys, races, failures, or claims nobody checked. The third looks for what could be simpler or exists already. Ask for the file and line, a concrete case, and whether they ran it or only read it. Check what they say before you act on it. Never skip this, however small the change.
+5. Look at your work: `pnpm build`, then `node scripts/browser-test.mjs --only <scenario> --shots <folder>` for each scenario that has to do with it (`--only` can come several times), on a phone-sized page. If it changes how something looks, take one to three screenshots, before and after where that helps. Test accounts and made-up messages only.
+6. Run `pnpm quick` until its last line is `quick: PASS`, and commit. Don't run `pnpm check`, whatever `AGENTS.md` says: it takes eight minutes here, and GitHub does the same in about two and a half once the pull request is there.
 
 ## Handing it over
 
-First merge the newest `main`, because others work at the same time: `git fetch origin main && git merge origin/main`. If that brings anything, settle conflicts so that both changes keep working, and run the check again.
+First merge the newest `main`, because others work at the same time: `git fetch origin main && git merge origin/main`. If that brings anything, settle conflicts so that both changes keep working, and run `pnpm quick` again, with the scenarios from step 5 behind it.
 
 Then the screenshots, if there are any, as PNG files on a branch of their own, so they don't end up in the app: `git switch --orphan claude/ask-<request_id>-screenshots`, with the files at the top level, named after what they show, such as `after.png`. Push that branch before opening the pull request, because it's read when the checks finish.
 
-After that, push `claude/ask-<request_id>` and open the pull request, ready for review and not a draft. `gh pr` doesn't work here: use the GitHub tools you have, or `gh api repos/Stvad/achat/pulls`. The title says what changes for the people using the app, in under 70 characters. The description has exactly these headings, because the first two are quoted in the chat:
+After that, push `claude/ask-<request_id>` and open the pull request **as a draft**, so that nobody is asked to approve it yet. `gh pr` doesn't work here: use the GitHub tools you have, or `gh api repos/Stvad/achat/pulls`. The title says what changes for the people using the app, in under 70 characters. The description has exactly these headings, because the first two are quoted in the chat:
 
 ```
 ## What changed
@@ -70,6 +69,19 @@ For whoever reviews the code: how it works, what to look at closely, what the re
 
 Report only what you saw happen. If you didn't look at it in a browser, that belongs under "Not tested".
 
-When the pull request is open, end your turn with one sentence on what you did. The chat hears from us that it's there, what it changes, and how its checks went, so don't repeat that.
+Now two things happen at the same time:
+
+- **Have it reviewed**, once: run `/areview` over your changes. If there's no such skill here, start three subagents at the same time, and tell each what you were asked for, what you changed and how to see the diff. Two of them try to break it, each from another side that fits the change, such as lost messages or keys, races, failures, or claims nobody checked. The third looks for what could be simpler or exists already. Ask for the file and line, a concrete case, and whether they ran it or only read it. Tell all of them not to run `pnpm check`. Check what they say before you act on it. Never skip this, however small the change.
+- **GitHub checks it.** This waits for the result, `success` or something else:
+
+  ```
+  timeout 570 bash -c 'until r=$(gh api "repos/Stvad/achat/commits/$(git rev-parse HEAD)/check-runs" --jq ".check_runs[] | select(.name == \"check\") | .conclusion // empty") && [ -n "$r" ]; do sleep 5; done; echo "$r"'
+  ```
+
+  If nothing comes, see whether the pull request has conflicts, because then GitHub checks nothing: merge `main` again. If it failed, find the job that did with the same call, and read `gh api repos/Stvad/achat/actions/jobs/<its id>/logs`. If you didn't cause it, say so in the pull request.
+
+Fix what the review confirms and what the check found together, run `pnpm quick` with the scenarios, push, and wait for the check again. Bring the description up to date, and the screenshots if it looks different now.
+
+When the newest commit has passed and the review is dealt with, mark the pull request as ready. Only then does the person hear what it changes and can approve it. So never end your turn while it's a draft, except to ask something or because you were told to stop. Then end it with one sentence on what you did. The chat hears from us what it changes and how its checks went, so don't repeat that.
 
 If it turns out that no change is needed, or that the request was a question, don't open a pull request. End your turn with a short answer.
