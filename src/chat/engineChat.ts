@@ -15,6 +15,7 @@ import {toOutgoing} from '../../shared/markdown'
 import {isMessage, messageId, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
 import {createNotifications} from './notifications'
 import {createOutbox} from './outbox'
+import {createOwnExtensions} from './ownExtensions'
 import {createPeople} from './people'
 import {createPictures} from './pictures'
 import {createPlaces} from './places'
@@ -220,6 +221,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     people: createPeople(core),
     joining: createJoining(core),
     roomExtensions: createRoomExtensions(core),
+    ownExtensions: createOwnExtensions(core),
     roomSettings: createRoomSettings(core),
     search: createSearch(core),
     spaces: createSpaces(core),

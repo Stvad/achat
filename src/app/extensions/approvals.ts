@@ -1,4 +1,5 @@
 import type {RoomExtension} from '@/chat/api'
+import {hashOf} from '@/chat/hash'
 import {forgetNote} from './watch'
 
 /** The service worker answers from here (public/sw.js). */
@@ -18,9 +19,6 @@ export interface Decision {
   /** It's off because achat got stuck while it ran. */
   stuck: boolean
 }
-
-const hashOf = async (source: string) =>
-  [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source)))].map(byte => byte.toString(16).padStart(2, '0')).join('')
 
 const textOrNull = (value: unknown) => (typeof value === 'string' ? value : null)
 const read = (key: string): Decision | null => {

@@ -224,6 +224,18 @@ export interface RoomExtension {
   addedBy: string
 }
 
+/** A small program that changes achat for one person, on all of their devices. */
+export interface OwnExtension {
+  id: string
+  /** As its author calls it. */
+  name: string
+  /** SHA-256 of exactly the code that the person agreed to. */
+  hash: string
+  on: boolean
+  /** Only in these rooms. Null for everywhere. */
+  rooms: readonly string[] | null
+}
+
 export interface ExtensionCode {
   source: string
   /** The name of whoever sent the code. In a room that isn't encrypted, the server could have made it up, and the code too. */
@@ -527,6 +539,21 @@ export interface ChatApi {
     /** Sends the code as a message, and resolves once `list` has it. With the `id` of one that's there, it's the new version of that. */
     put(roomId: string, code: {name: string; source: string}, id?: string): Promise<void>
     remove(roomId: string, id: string): Promise<void>
+  }
+  /** Extensions that are only this person's (src/chat/ownExtensions.ts). To the chat they're only text, too. */
+  ownExtensions: {
+    /** Null while they can't be read, for example before the history is unlocked. */
+    list(): readonly OwnExtension[] | null
+    /** Goes up with every change, on any device, for the same list. Null while there's none. */
+    version(): {id: string; revision: number} | null
+    /** The code. Rejects if it isn't exactly what the person agreed to. */
+    load(extension: OwnExtension): Promise<string>
+    /** Saves code that the person agreed to. With the `id` of one that's there, it takes its place. */
+    put(extension: {name: string; source: string; rooms: readonly string[] | null}, id?: string): Promise<void>
+    change(id: string, change: Partial<Pick<OwnExtension, 'on' | 'rooms'>>): Promise<void>
+    remove(id: string): Promise<void>
+    /** Like `reminders.dropUnreadable`. */
+    dropUnreadable(): Promise<void>
   }
   /** Looks through messages on this device, encrypted ones too (src/chat/search.ts). */
   search: {
