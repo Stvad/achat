@@ -4,7 +4,7 @@ import {RoomPicker} from '@/app/RoomPicker'
 import {roomListHref, screenHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
-import type {ChatApi, Message, OwnExtension, OwnExtensionList} from '@/chat/api'
+import type {ChatApi, Message, OwnExtension, OwnExtensionList, TrustIssue} from '@/chat/api'
 import {pointing} from '../changeThis/pointing'
 import {useAttempt} from '../useAttempt'
 import {findExtension, readClaims} from './code'
@@ -141,18 +141,19 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
   )
 }
 
-/** Opens the page with this code filled in, as if the person had pasted it. */
-const look = ({drafts}: ChatApi, source: string) => {
+/** Opens the page with the code from a message filled in, and who it's from. */
+const look = ({drafts, room}: ChatApi, {senderName, roomId, trustIssue}: Message, source: string) => {
   const waiting = drafts.saved(PART).get(PLACE) as Partial<Unsent> | undefined
   if (waiting && isWritten(waiting) && waiting.source !== source && !confirm('There’s other code that you haven’t added yet. Put this in its place?')) return
-  drafts.save(PART, PLACE, {source, replacing: null, rooms: null} satisfies Unsent)
+  const from = {name: senderName, encrypted: room(roomId)?.encrypted !== false, trustIssue}
+  drafts.save(PART, PLACE, {source, replacing: null, rooms: null, from} satisfies Unsent)
   location.hash = screenHref(SCREEN, String(Date.now())) // another address each time, for when the page is open already
 }
 /** In a message that has the code of an extension, such as Claude's answer to a request. */
 export const InMessage = ({message}: {message: Message}) => {
   const chat = useWholeChat()
   const source = useMemo(() => findExtension(message.body), [message.body])
-  return source && <p><button className="chip" onClick={() => look(chat, source)}>Look at this extension</button></p>
+  return source && <p><button className="chip" onClick={() => look(chat, message, source)}>Look at this extension</button></p>
 }
 
 /** Code that wasn't added yet. `replacing` is the id of the extension that it's a new version of. */
@@ -160,13 +161,15 @@ interface Unsent {
   source: string
   replacing: string | null
   rooms: readonly string[] | null
+  /** Who sent the message that this code is from, as long as nobody changed it here. */
+  from?: {name: string; encrypted: boolean; trustIssue: TrustIssue | null}
 }
 const isWritten = ({source, replacing, rooms}: Partial<Unsent>) =>
   typeof source === 'string' && source.trim() !== '' && (replacing === null || typeof replacing === 'string') && (rooms === null || Array.isArray(rooms))
 
 const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Unsent) => void; onDone: () => void}) => {
   const {own} = useExtensions()
-  const {source, replacing, rooms} = unsent
+  const {source, replacing, rooms, from} = unsent
   const {busy, error, attempt} = useAttempt()
   const [looking, setLooking] = useState(false)
   /** The same if it's tried again, or there would be two. */
@@ -186,6 +189,8 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       <Named name={name!} />
       {description && <Claim title="What its author says">{description}</Claim>}
       <Where rooms={rooms} />
+      {from && <p className="quiet">From a message of {from.name}.{!from.encrypted && ' That conversation isn’t encrypted, so its server could have changed it.'}</p>}
+      {from?.trustIssue && <p className={from.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{from.trustIssue.text}. Someone else could have made this, the code included.</p>}
       <Code source={source} />
       <p>{REACH}</p>
       {error && <p className="error" role="alert">{error}</p>}
@@ -201,7 +206,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       void look()
     }}>
       <h3>{replacing ? 'A new version' : 'Add an extension'}</h3>
-      <CodeField source={source} onChange={changed => onChange({...unsent, source: changed})} />
+      <CodeField source={source} onChange={changed => onChange({...unsent, source: changed, from: undefined})} />
       {sameName.length > 0 && <label>As
         <select value={replacing ?? ''} onChange={e => onChange({...unsent, replacing: e.target.value || null, rooms: sameName.find(({id}) => id === e.target.value)?.rooms ?? rooms})}>
           <option value="">Another one beside it</option>

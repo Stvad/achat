@@ -43,6 +43,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   const mine = page.getByRole('region', {name: 'Your extensions'})
   await mine.getByRole('button', {name: 'Next'}).click()
   assert.equal((await mine.locator('pre').innerText()).trim(), CODE)
+  await mine.getByText(/From a message of bob.*isn’t encrypted/).waitFor()
   await mine.getByRole('button', {name: 'Turn on'}).click()
   await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
   await mine.getByRole('link', {name: 'Back to rooms'}).click()
