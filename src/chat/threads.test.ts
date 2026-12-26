@@ -190,7 +190,10 @@ it('marks a room read up to the last message in the room, not the one in a threa
 
 describe('after a while', () => {
   beforeEach(() => void vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']}))
-  afterEach(() => void vi.useRealTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
   const later = () => vi.advanceTimersByTime(10_000)
 
   it('notices that another device has read a thread', async () => {
@@ -220,6 +223,59 @@ describe('after a while', () => {
     expect(listThreads).toHaveBeenCalledTimes(2)
     chat.dispose()
     warn.mockRestore()
+  })
+
+  /** A room in which the server can't list threads, asked about once. */
+  const unlistable = async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const given = await setUp({room: [aside]}, false)
+    given.listThreads.mockRejectedValue(new Error('busy'))
+    given.chat.messages(ROOM)
+    await vi.waitFor(() => {
+      expect(given.chat.messages(ROOM)).toHaveLength(1)
+      expect(given.listThreads).toHaveBeenCalledTimes(1)
+    })
+    const settle = () => new Promise(resolve => setImmediate(resolve))
+    await settle()
+    return {...given, afterTimes: async (times: number) => {
+      for (let i = 0; i < times; i++) {
+        later()
+        await settle()
+      }
+      return given.listThreads.mock.calls.length
+    }}
+  }
+
+  it('asks a server that can’t list threads less and less often, but goes on', async () => {
+    const {chat, afterTimes} = await unlistable()
+    const [anHour, fiveMinutes] = [360, 30]
+    expect(await afterTimes(3), 'soon at first').toBe(3)
+    const byThen = await afterTimes(anHour)
+    expect(byThen).toBeLessThan(20)
+    expect(await afterTimes(fiveMinutes + 1)).toBeGreaterThan(byThen)
+    chat.dispose()
+  })
+
+  it('doesn’t go on asking for the threads of a room that was left', async () => {
+    const {chat, emit, afterTimes} = await unlistable()
+    emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'set', index: 0, value: {...summary, state: 'left'}}]})
+    expect(await afterTimes(3)).toBe(1)
+    chat.dispose()
+  })
+
+  it('counts nothing more once the chat has ended, even if the server answers only then', async () => {
+    const counting = vi.fn()
+    const {chat, listThreads} = await setUp({room: [aside], counting}, false)
+    let answer: (listed: Awaited<ReturnType<typeof listThreads>>) => void = () => {}
+    listThreads.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+    await vi.waitFor(() => {
+      expect(chat.messages(ROOM)).toHaveLength(1)
+      expect(listThreads).toHaveBeenCalled()
+    })
+    chat.dispose()
+    answer({roots: [item('0', {...root, thread_summary: {num_replies: 1, latest_event_id: '$two', latest_timestamp: 4, latest_sender: '@b:x'}})], next_batch: null})
+    await new Promise(resolve => setImmediate(resolve))
+    expect(counting).not.toHaveBeenCalled()
   })
 
   it('counts again when the engine couldn’t, or didn’t know of a reply yet', async () => {
