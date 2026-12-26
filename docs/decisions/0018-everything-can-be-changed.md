@@ -57,9 +57,9 @@ What it gets and when it may send are rules for honest code, like the closed poi
 
 **A personal one** is kept in the account's data, encrypted with the key that the recovery key unlocks, as reminders are. The list has the hash of each one's code, which is an entry of its own, because an entry can have 64 KB. The server can't read any of it, or add code. So agreeing once counts for all your devices, and so does switching it off.
 
-The server can hold back a change, such as switching one off, or bring back an older list. Each device remembers the number of the newest one it saw and takes nothing older. A new device can't know, so it shows what it would run and asks once. One that was never unlocked has none.
+The server can hold back a change, such as switching one off, or bring back an older list. So each device keeps a copy, of the list and of the code, and merges it with what the account has. Each extension counts its changes, and nothing older counts. A new device can't know, so it shows what it would run and asks once.
 
-Each device also has its own copy, of the list and of the code that was agreed to. So extensions start at once, and without a connection. If the account's data is lost, can't be read any more, or was replaced by another app with something that isn't such a list, a device goes on with its copy, and the page about extensions says so and offers to save it to the account again. It never takes a missing list for "all switched off". New devices have no extensions until then.
+From its copy, a device starts extensions at once and without a connection, and switching one off works without one, too. If the account's data is lost, or another app replaced it with something that isn't such a list, a device puts its copy back. A device that was never unlocked has only what was added on it.
 
 **Moving up.** The file is the same everywhere. "Offer it to this conversation" puts it into the room, where each person is asked. "Suggest it for everyone" sends it to the group chat as a request to Claude, who makes it part of achat.
 

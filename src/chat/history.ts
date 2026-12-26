@@ -28,6 +28,7 @@ export const loadBackTo = async (timeline: Timeline, found: () => boolean): Prom
 
 export const createHistory = (timelineOf: (roomId: string) => Timeline, threadIn: ThreadIn = NO_THREAD): ChatApi['history'] => ({
   hasOlder: roomId => !timelineOf(roomId).reachedStart,
+  isHeldUp: roomId => timelineOf(roomId).isHeldUp,
   loadOlder: roomId => timelineOf(roomId).loadOlder(),
   loadBackTo: async (roomId, eventId) => {
     const timeline = timelineOf(roomId)

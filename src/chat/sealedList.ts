@@ -9,7 +9,7 @@ export interface ListVersion {
   /** One more with every change, on whichever device, to tell which of two lists is newer. */
   revision: number
 }
-interface SealedList<Item> extends ListVersion {
+export interface SealedList<Item> extends ListVersion {
   items: readonly Item[]
 }
 
@@ -93,36 +93,43 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
     last = done.catch(() => {})
     return done
   }
-  /** Null changes nothing. With `after`, it's the next version of that list, even if the server has an older one. */
-  const save = (make: (now: SealedList<Item> | null) => Item[] | null, after?: ListVersion): Promise<void> =>
+  /** `make` gets what's there right now, and returns what to put in its place. Null changes nothing. */
+  const update = (make: (now: SealedList<Item> | null) => SealedList<Item> | null): Promise<void> =>
     inTurn(async () => {
       asked = true
       if (!(await connected())) throw new Error('You’re offline. Try again when achat is connected.')
       const now = await read()
       if (now === undefined) throw new Error(locked)
-      const items = make(now)
-      if (!items) return
-      const {id, revision} = after ?? now ?? {id: crypto.randomUUID(), revision: 0}
-      const next: SealedList<Item> = {id, revision: Math.max(revision, now?.revision ?? 0) + 1, items: items.sort(inOrder)}
+      const made = make(now)
+      if (!made) return
+      const next: SealedList<Item> = {...made, items: made.items.toSorted(inOrder)}
       await account.setSealedData({event_type: TYPE, content: {id: next.id, revision: next.revision, [field]: next.items}})
       own = next
       await read()
     })
-  const change = (make: (now: readonly Item[]) => Item[]) => save(now => make(now?.items ?? NONE))
+  const next = (now: SealedList<Item> | null, items: readonly Item[]) => ({id: now?.id ?? crypto.randomUUID(), revision: (now?.revision ?? 0) + 1, items})
+  const change = (make: (now: readonly Item[]) => Item[]) => update(now => next(now, make(now?.items ?? NONE)))
+
+  const look = () => {
+    if (asked) return
+    asked = true
+    void refresh()
+  }
 
   return {
     list: () => {
-      if (!asked) {
-        asked = true
-        void refresh()
-      }
+      look()
       return known === undefined ? null : known?.items ?? NONE
     },
     version: () => (known ? {id: known.id, revision: known.revision} : null),
-    prepare: () => save(now => (now ? null : [])),
+    /** All of it. Undefined while it can't be read, null when there's none. */
+    whole: () => {
+      look()
+      return known
+    },
+    prepare: () => update(now => (now ? null : next(null, NONE))),
     change,
-    /** Puts all of this in the place of what's there. */
-    replace: (items: readonly Item[], after: ListVersion) => save(() => [...items], after),
+    update,
     dropUnreadable: () => inTurn(async () => {
       const {state, can_seal} = await account.sealedData({event_type: TYPE})
       if (state !== 'locked' || !can_seal) return

@@ -7,6 +7,8 @@ import {createExtensions} from './running'
 
 const [ROOM, OTHER, ME] = ['!a:x', '!b:x', '@ann:x']
 const NOTE = 'achat.extensions-running'
+/** Whose code has the word, as the next start would read it. */
+const noted = () => (JSON.parse(localStorage.getItem(NOTE) ?? '{"running": []}') as {running: string[]}).running
 const one = (eventId = '$1', id = 'links') => ({id, eventId, addedBy: '@bob:x'})
 const settle = () => new Promise(resolve => setTimeout(resolve))
 
@@ -268,14 +270,15 @@ it('leaves off what achat got stuck in at the last start, however late, and only
 })
 
 it('writes the note before any of its code runs, and not at all means not running', async () => {
-  const noted: (string | null)[] = []
-  const look = () => noted.push(localStorage.getItem(NOTE))
+  const seen: string[][] = []
+  const look = () => seen.push(noted())
   programs = {noting: (points: never) => { look(); return linking(() => { look(); return [] })(points) }}
   load.mockImplementationOnce(async () => { look(); return {default: programs.noting as never} })
   const {links} = await running('noting')
   links()
-  expect(noted).toEqual(Array(3).fill(expect.stringContaining('links')))
-  expect(localStorage.getItem(NOTE), 'it came back').toBeNull()
+  expect(seen).toEqual(Array(3).fill([expect.stringContaining('links')]))
+  await settle()
+  expect(noted(), 'it came back').toEqual([])
   const page = start()
   refuse(key => key === NOTE)
   load.mockClear()
@@ -283,6 +286,22 @@ it('writes the note before any of its code runs, and not at all means not runnin
   await settle()
   expect(load).not.toHaveBeenCalled()
   expect(page.state()).toBe('failed')
+})
+
+it('leaves off one that hung in something it began, unless achat went on for a while', async () => {
+  const [stuck, page] = [await running().then(hangs), pages.at(-1)!]
+  stuck() // before three seconds were over
+  const next = start({hung: true})
+  next.extensions.follow(ROOM, [one()])
+  await settle()
+  expect(next.state()).toBe('stuck')
+  page.dispose()
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await next.extensions.turnOn(ROOM, one(), 'good')
+  await vi.waitFor(() => expect(next.state()).toBe('on'))
+  expect(localStorage.getItem(NOTE)).toContain('links')
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(localStorage.getItem(NOTE)).toBeNull()
 })
 
 it('goes on watching one that was switched off and on again while it loaded', async () => {
@@ -295,10 +314,10 @@ it('goes on watching one that was switched off and on again while it loaded', as
   await extensions.turnOn(ROOM, one(), 'good')
   loads[0]()
   await settle()
-  expect(localStorage.getItem(NOTE)).toContain('links')
+  expect(noted()).toHaveLength(1)
   loads[1]()
   await settle()
-  expect(localStorage.getItem(NOTE)).toBeNull()
+  expect(noted()).toEqual([])
 })
 
 it('leaves no note when achat is put away or ends while one loads, nor starts it then', async () => {
@@ -313,7 +332,7 @@ it('leaves no note when achat is put away or ends while one loads, nor starts it
     ends()
     expect(localStorage.getItem(NOTE)).toBeNull()
     await settle()
-    expect(localStorage.getItem(NOTE)).toBeNull()
+    expect(noted()).toEqual([])
     // Put away, it may go on. Another tab or engine may have the place of one that ended.
     if (ends === dispose) expect(runs).not.toHaveBeenCalled()
   }

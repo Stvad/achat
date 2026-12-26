@@ -26,10 +26,9 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load}: 
   const approvals = createApprovals(userId, isOver)
   const runner = createRunner(runtime, load)
   const own = createOwn({userId, runner, safe, isOver})
-  for (const key of takeStuck()) {
-    approvals.stop(key)
-    own.stop(key)
-  }
+  const stuck = takeStuck()
+  stuck.forEach(approvals.stop)
+  own.stop(stuck)
 
   const carriedBy = new Map<string, readonly RoomExtension[]>()
   /** Starts and stops what has to be, after the room or the person decided something. */

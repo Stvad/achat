@@ -1,6 +1,6 @@
 import {createElement, Suspense, type ComponentType, type ReactNode} from 'react'
 import type {ChatApi} from '@/chat/api'
-import {onlyRoom, wholeOf, type RoomChat} from '@/chat/oneRoom'
+import {onlyByTap, onlyRoom, wholeOf, type RoomChat} from '@/chat/oneRoom'
 import {Boundary} from '../Boundary'
 import {composerMode} from '../extensionPoints'
 import {ExtensionError, type Guard} from './shapes'
@@ -28,17 +28,41 @@ const withChat = (given: readonly unknown[], change: (chat: ChatApi) => ChatApi 
  * `watched` runs its code with a note of it, in case it never comes back. That covers what achat calls, the
  * components that it hands over, and their effects, but not what those start by themselves, such as a timer.
  */
-export const createGuard = ({onlyIn, watched, onSlow, onBroken}: {
+export const createGuard = ({onlyIn, watched, tell, onSlow, onBroken}: {
   onlyIn: string | null
   watched: <Answer>(act: () => Answer) => Answer
+  /** Says what it did that has no effect, for the person and the author. */
+  tell: (problem: string) => void
   onSlow: () => void
   onBroken: (error: unknown) => void
 }): Guard & {
   /** For an effect of one of its components. React would let one that fails take down what's around it. */
   effect: (act: () => unknown) => (() => void) | undefined
+  /** For what one of its elements does when it's tapped or typed in. */
+  handle: (act: () => unknown) => unknown
+  /** Whether it's being asked something. Its hooks would then become those of whatever is drawing. */
+  isAsked: () => boolean
 } => {
   let slow = 0
   let isInside = false
+  let isAsked = false
+  /** How many things that the person asked for are still going on. */
+  let acting = 0
+  const limitedChats = new WeakMap<object, object>()
+  /** Lets it send only while something goes on that the person asked for. The browser's own idea of that
+   *  (`userActivation`) lasts for seconds after any tap, wherever it was. */
+  const byTap = (chat: ChatApi): ChatApi | RoomChat => {
+    const only = onlyIn === null ? chat : onlyRoom(chat, onlyIn)
+    const known = limitedChats.get(only) as RoomChat | undefined
+    if (known) return known
+    const limited = onlyByTap(only, () => {
+      if (acting > 0) return
+      tell('It tried to send something by itself. That works only when you tap or press something.')
+      throw new ExtensionError('An extension can send only in what an action or an event such as onClick runs, or before the promise that returns is done.')
+    })
+    limitedChats.set(only, limited)
+    return limited
+  }
   /** Also when its code calls achat's, and that calls its code again: then the outer one speaks for both. */
   const run = <Answer,>(act: () => Answer, onTook: (ms: number) => void = () => {}): Answer => {
     if (isInside) return act()
@@ -60,7 +84,7 @@ export const createGuard = ({onlyIn, watched, onSlow, onBroken}: {
   }
   const guard: Guard = {
     limit: given => {
-      const theirs = onlyIn === null ? [...given] : withChat(given, chat => onlyRoom(chat, onlyIn))
+      const theirs = withChat(given, byTap)
       return theirs.map(each => {
         const {compose} = (each ?? {}) as {compose?: unknown}
         return typeof compose === 'function' ? {...each as object, compose: (mode: unknown) => compose(composerMode(mode, guard)) as unknown} : each
@@ -68,19 +92,26 @@ export const createGuard = ({onlyIn, watched, onSlow, onBroken}: {
     },
     ask: (act, check, otherwise) => {
       if (slow >= SLOW_TIMES) return otherwise()
+      const wasAsked = isAsked
+      isAsked = true
       try {
         return check(run(act, ms => { if (ms > SLOWEST_MS && ++slow === SLOW_TIMES) onSlow() }))
       } catch (error) {
         console.warn('An extension couldn’t answer', error)
         return otherwise()
+      } finally {
+        isAsked = wasAsked
       }
     },
-    act: async act => {
+    act: async (act, byPerson) => {
+      if (byPerson) acting++
       try {
         return await run(act)
       } catch (error) {
         console.warn('An extension couldn’t do that', error)
         throw new ExtensionError(`That comes from an extension, and it didn’t work. It says: “${reasonOf(error)}”`, {cause: error})
+      } finally {
+        if (byPerson) acting--
       }
     },
     component: <Props extends object>(Component: ComponentType<Props>) => {
@@ -96,6 +127,19 @@ export const createGuard = ({onlyIn, watched, onSlow, onBroken}: {
   }
   return {
     ...guard,
+    isAsked: () => isAsked,
+    handle: act => {
+      acting++
+      let goesOn = false
+      try {
+        const doing = run(act)
+        if (!(doing instanceof Promise)) return doing
+        goesOn = true
+        return doing.finally(() => acting--)
+      } finally {
+        if (!goesOn) acting--
+      }
+    },
     effect: act => {
       const end = attempt(act)
       return typeof end === 'function' ? () => void attempt(end as () => unknown) : undefined

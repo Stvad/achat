@@ -23,10 +23,25 @@ type Wish = Pick<Change, 'id' | 'how'> & {point: Point}
 const wishesFacet = defineFacet<Wish>({id: 'changes'})
 
 type Effect = (act: () => unknown, deps?: React.DependencyList) => void
-/** React as extensions get it: an effect that fails ends the extension, not achat. */
+/** React as extensions get it: an effect that fails ends the extension, not achat, and so does a hook in the wrong place. */
 const reactFor = (guard: ExtensionGuard) => {
   const guarded = (use: typeof React.useEffect): Effect => (act, deps) => use(() => guard.effect(act), deps)
-  return {...React, useEffect: guarded(React.useEffect), useLayoutEffect: guarded(React.useLayoutEffect), useInsertionEffect: guarded(React.useInsertionEffect)}
+  const effects = {useEffect: guarded(React.useEffect), useLayoutEffect: guarded(React.useLayoutEffect), useInsertionEffect: guarded(React.useInsertionEffect)}
+  const elements = {
+    createElement: ((type: React.ElementType, props: Record<string, unknown> | null, ...children: React.ReactNode[]) => React.createElement(type, typeof type === 'string' ? withHandlers(guard, props) : props, ...children)) as typeof React.createElement,
+    cloneElement: ((element: React.ReactElement, props: Record<string, unknown>, ...children: React.ReactNode[]) => React.cloneElement(element, typeof element.type === 'string' ? withHandlers(guard, props) ?? undefined : props, ...children)) as typeof React.cloneElement,
+  }
+  const parts = Object.entries({...React, ...elements, ...effects} as Record<string, unknown>)
+  return Object.fromEntries(parts.map(([name, part]) => [name, /^use/.test(name) ? hookFor(guard, part as (...given: unknown[]) => unknown) : part])) as Omit<typeof React, keyof typeof effects> & typeof effects
+}
+/** What a person does, unlike `onLoad` or `onScroll`. */
+const BY_PERSON = /^on(Click|DoubleClick|ContextMenu|Key\w+|Submit|Change|Input|Paste|Drop|Pointer(Down|Up)|Mouse(Down|Up)|Touch(Start|End))(Capture)?$/
+const withHandlers = (guard: ExtensionGuard, props: Record<string, unknown> | null | undefined) => props && Object.fromEntries(Object.entries(props).map(([name, value]) =>
+  [name, typeof value === 'function' && BY_PERSON.test(name) ? (...given: unknown[]) => guard.handle(() => (value as (...given: unknown[]) => unknown)(...given)) : value]))
+/** React would take it for a hook of achat's component that is asking, and that one would never draw again. */
+const hookFor = <Given extends unknown[], Answer>(guard: ExtensionGuard, use: (...given: Given) => Answer) => (...given: Given): Answer => {
+  if (guard.isAsked()) throw new Error('Hooks, such as useState and useChatData, work only in a component.')
+  return use(...given)
 }
 
 /** What an extension is called with. There's nothing else that it could import. */
@@ -47,13 +62,13 @@ const offer = (kind: Kind, guard: ExtensionGuard) => {
     React: reactFor(guard),
     /** Reads from the chat, and draws again when it changes. As in our own features (`src/app/context.tsx`). */
     useChatData: <T,>(select: (chat: ChatApi) => T, deps: readonly unknown[]): T =>
-      useChatData(chat => select(guard.limit([chat])[0] as ChatApi), deps),
+      hookFor(guard, useChatData<T>)(chat => select(guard.limit([chat])[0] as ChatApi), deps),
     panelHref,
   }
 }
 
 /** Asks an extension what it brings, and makes sure that achat can use it. Throws, in words for its author, if not. */
-export const bring = (extension: Extension, kind: Kind, guard: ExtensionGuard, tell: Change['tell']): Brought => {
+export const bring = (extension: Extension, kind: Kind, guard: ExtensionGuard, tell: Change['tell'], rooms: readonly string[] | null = null): Brought => {
   if (typeof extension !== 'function') throw new Error('Its default export isn’t a function.')
   const found = resolveAppRuntimeSync(extension(offer(kind, guard)), {overrides: new Map()})
   const contributions = Object.entries(POINTS).filter(([, point]) => isOpen(point, kind)).flatMap(([name, point]) => found.contributions(point).map(contribution => {
@@ -63,6 +78,9 @@ export const bring = (extension: Extension, kind: Kind, guard: ExtensionGuard, t
       throw new Error(`${name}: ${(error as Error).message}`, {cause: error})
     }
   }))
+  if (kind === 'person' && rooms) { // these aren't read inside a room
+    for (const [name, point] of Object.entries(POINTS)) if (point.openTo === 'person' && found.contributions(point).length) tell(`${name} has an effect only in all of achat, not in one conversation.`)
+  }
   const changes = found.contributions(wishesFacet).map(({value}) => ({...value, guard, tell}))
   if (!contributions.length && !changes.length) throw new Error('It adds nothing that achat knows.')
   return {contributions, changes}

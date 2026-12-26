@@ -92,8 +92,10 @@ It can't import anything, so it's called with what it needs (`src/app/extensions
 |---|---|
 | The points by their names, such as `messageActionsFacet` | One that isn't for it says so when it's used |
 | `change(point, id, how)` | Changes what's there under this id, by achat or by another extension. `how` gets it and returns what should be there instead, or `null` for nothing. It's asked once, so it should depend on nothing else |
-| `React` | For components, with `createElement` instead of JSX |
+| `React` | For components, with `createElement` instead of JSX. Hooks work only in components |
 | `useChatData`, `panelHref` | As in our own features |
+
+It can send something only in what a person started: an action, or an event of its own elements such as `onClick`, until the promise that returns is done. Anywhere else it's refused, and the page about extensions says so. Like the limit to one room, that's a rule for honest code.
 
 Of two contributions with the same id, the later one takes the place of the earlier: first achat's, then the room's, then the person's own. Changes are made after everything of the same kind is added. So its own ids should begin with its name.
 
@@ -107,19 +109,21 @@ When one doesn't work, messages show as if it weren't there:
 | fails in a function that it changed | achat's own answers instead, if it was a question, such as whether an action applies. If it was to do something, the person sees that it failed |
 | changes something that isn't there, or is `fixed` | That has no effect, and the page says so |
 | takes over 200 ms for an answer, such as the links in a line, twice | It's off until achat starts again |
-| never comes back | Only the next start helps, and it's off there. A note names it before each call and is taken away after (`src/app/extensions/watch.ts`) |
-| hangs in something it started itself, such as a timer | Adding `?safe` to achat's address starts without any |
+| never comes back | Only the next start helps, and it's off there. A note names it while its code runs (`src/app/extensions/watch.ts`) |
+| hangs in something it started itself, such as a timer | The same, if that was within three seconds. Later, adding `?safe` to achat's address starts without any |
 
 ### A person's own
 
 The same kind of file, for one person on all of their devices ("Your extensions", in Settings). Only the way it travels differs:
 
-1. **In the account** (`src/chat/ownExtensions.ts`). A list, encrypted like the reminders (`src/chat/sealedList.ts`), says which there are, whether each is on, in which rooms, and the hash of its code. The code of each is an entry of its own. The server can't read or add any, so agreeing on one device counts for all.
-2. **On the device** (`src/app/extensions/own.ts`). A copy of the list and the code. It starts from that, also offline. It takes over a newer list at once and never an older one, which only the server could bring. If the account has no list any more, or an older one, it goes on with its copy, changes nothing in the account, and offers to save its copy there again.
-3. **A new device** can't tell an old list from the newest, so it shows what it would run and asks once.
-4. **It can use more points**, and gets the whole `ChatApi`. Work in the background starts and ends with it (`src/app/background.ts`).
+1. **In the account** (`src/chat/ownExtensions.ts`). A list, encrypted like the reminders (`src/chat/sealedList.ts`), says which there are, whether each is on, in which rooms, and the hash of its code. Each code is an entry of its own, by its hash. The server can't read or add any, so agreeing on one device counts for all.
+2. **On the device** (`src/app/extensions/own.ts`). A copy of the list and the code. It starts from that, and what's decided there counts there at once, both also without a connection. The other devices hear of it when they can.
+3. **Two devices that don't know of each other's changes** both keep them (`src/app/extensions/merge.ts`): each extension counts its changes, and apart from those how often it was switched on or off. After as many switches on both, it's off. A removed one stays in the list as removed, so that nobody brings it back.
+4. **A list that's older or gone** changes nothing: the device merges what it has with what's there, takes nothing from an older list that it doesn't know, and saves the result. Only the server or another app can cause that.
+5. **A new device** can't tell an old list from the newest, so it shows what it would run and asks once.
+6. **It can use more points** than one of a room, and gets the whole `ChatApi`. Work in the background starts and ends with it (`src/app/background.ts`).
 
-Switching one off works without a connection, on this device. One that achat got stuck with is off only on the device where that happened.
+One that achat got stuck with is off only on the device where that happened.
 
 ### After a gap in syncing
 

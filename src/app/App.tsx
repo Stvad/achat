@@ -41,6 +41,12 @@ const Rooms = ({selected}: {selected: string | null}) =>
 
 const Notices = () => <Contributions items={useFacet(noticesFacet)} props={{}} />
 
+/** An installed achat has no address bar, so this may be the only way to start without extensions. */
+const Broken = () => (
+  <p className="error pad">Something in achat broke. <button className="chip" onClick={() => location.reload()}>Open it again</button>{' '}
+    {hasRunExtensions() && <a className="chip" href="/?safe">Without extensions</a>}</p>
+)
+
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
   const {screen, roomId: selected, threadId, panel, argument} = useRoute()
   const updateReady = useStill(useUpdateReady())
@@ -70,6 +76,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
       <div className="shell" data-view={selected || own ? 'main' : 'list'}>
         <SyncNotice engine={engine} />
         <nav>
+          <Boundary fallback={<Broken />}>
           <div className="under-screen" inert={!!screen && !own}>
             <header className="bar"><h1>achat</h1><SettingsLink open={screen === SETTINGS} /></header>
             {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
@@ -79,10 +86,11 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
             <Rooms selected={selected} />
           </div>
           {screen && !own && <ScreenView key={screen} screen={screen} argument={argument} />}
+          </Boundary>
         </nav>
         <main>
           {/* For what breaks while the room below is being left. Its own boundary goes with it. */}
-          <Boundary fallback={<p className="error pad">Something in achat broke. <button className="chip" onClick={() => location.reload()}>Open it again</button></p>}>
+          <Boundary fallback={<Broken />}>
           {own ?? (selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomProvider value={selected}><RoomView roomId={selected} threadId={threadId} panel={panel} argument={argument} /></RoomProvider></Boundary>
             : <p className="quiet pad">Pick a room.</p>)}
           </Boundary>

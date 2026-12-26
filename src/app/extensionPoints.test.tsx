@@ -50,7 +50,7 @@ it('leaves out a contribution that can’t judge a message, instead of failing',
   expect(pickActions(runtime.read(messageActionsFacet), theirs, chat).map(({id}) => id)).toEqual(['fine'])
 })
 
-const guard = createGuard({onlyIn: null, watched: act => act(), onSlow: () => {}, onBroken: () => {}})
+const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
 
 it('has a point that says who may use it for everything features contribute, with the parts it says', () => {
   const runtime = resolveFacetRuntimeSync(features)

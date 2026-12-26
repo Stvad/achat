@@ -52,7 +52,7 @@ fuzz('gives achat only what it can use, whatever an extension brings', 200, fc.a
     const layers = createLayers(resolveFacetRuntimeSync(own))
     parts.forEach(({point, id, item, change, person, how}, i) => {
       const kind = person ? 'person' : 'room'
-      const guard = createGuard({onlyIn: person ? null : ROOM, watched: act => act(), onSlow: () => {}, onBroken: () => {}})
+      const guard = createGuard({onlyIn: person ? null : ROOM, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
       try {
         const extension = (achat: Record<string, {of: (value: unknown) => never}> & {change: (...given: unknown[]) => never}) =>
           (change ? achat.change(achat[point], id, how) : achat[point].of({...item, id}))
