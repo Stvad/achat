@@ -106,7 +106,7 @@ export const RoomList = ({selected}: {selected: string | null}) => {
   useLayoutEffect(() => { shownRooms.current = [...main, ...(lowOpen ? low : [])].map(({id}) => id) }, [shownRooms, main, low, lowOpen])
   return (
     <>
-      <input className="search" type="search" placeholder="Search" aria-label="Search" value={query} onChange={e => setQuery(e.target.value)} />
+      <input className="search" type="search" placeholder="Search" aria-label="Search" value={query} onFocus={e => e.target.select()} onChange={e => setQuery(e.target.value)} />
       {filters.length > 0 && (
         <div className="filters" role="group" aria-label="Show only">
           {filters.map(({id, label}) => (
