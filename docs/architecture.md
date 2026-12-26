@@ -110,7 +110,20 @@ When one doesn't work, messages show as if it weren't there:
 | never comes back | Only the next start helps, and it's off there. A note names it before each call and is taken away after (`src/app/extensions/watch.ts`) |
 | hangs in something it started itself, such as a timer | Adding `?safe` to achat's address starts without any |
 
-The engine misses changes to this kind of state in a gap in syncing, for example while a phone slept, and goes on giving what it had until achat starts again. So after a gap, achat asks the server instead, for the room on the screen. The server can only give all of the room's state, which in a very big room can be megabytes.
+### A person's own
+
+The same kind of file, for one person on all of their devices ("Your extensions", in Settings). Only the way it travels differs:
+
+1. **In the account** (`src/chat/ownExtensions.ts`). A list, encrypted like the reminders (`src/chat/sealedList.ts`), says which there are, whether each is on, in which rooms, and the hash of its code. The code of each is an entry of its own. The server can't read or add any, so agreeing on one device counts for all.
+2. **On the device** (`src/app/extensions/own.ts`). A copy of the list and the code. It starts from that, also offline. It takes over a newer list at once and never an older one, which only the server could bring. If the account has no list any more, or an older one, it goes on with its copy, changes nothing in the account, and offers to save its copy there again.
+3. **A new device** can't tell an old list from the newest, so it shows what it would run and asks once.
+4. **It can use more points**, and gets the whole `ChatApi`. Work in the background starts and ends with it (`src/app/background.ts`).
+
+Switching one off works without a connection, on this device. One that achat got stuck with is off only on the device where that happened.
+
+### After a gap in syncing
+
+The engine misses changes to a room's extensions in a gap in syncing, for example while a phone slept, and goes on giving what it had until achat starts again. So after a gap, achat asks the server instead, for the room on the screen. The server can only give all of the room's state, which in a very big room can be megabytes.
 
 ## What isn't sent yet
 

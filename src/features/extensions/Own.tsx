@@ -12,7 +12,7 @@ export const SCREEN = 'extensions'
 /** Again whenever the account's list changes, too. */
 const useOwn = () => {
   const {own} = useExtensions()
-  return useChatData(chat => ({own, readable: chat.ownExtensions.list() !== null, list: own.list(), asking: own.asking(), isLost: own.isLost()}), [own, own.list()])
+  return useChatData(chat => ({own, readable: chat.ownExtensions.list() !== null, list: own.list(), asking: own.asking(), isBehind: own.isBehind()}), [own, own.list()])
 }
 
 const Where = ({rooms}: {rooms: readonly string[] | null}) => {
@@ -54,24 +54,24 @@ const Asked = ({extensions}: {extensions: readonly OwnExtension[]}) => {
   const {own} = useExtensions()
   const {busy, error, attempt} = useAttempt()
   const [codes, setCodes] = useState<ReadonlyMap<string, string> | null>(null)
-  const on = extensions.filter(extension => extension.on)
-  const look = () => attempt(async () => setCodes(new Map(await Promise.all(on.map(async extension => [extension.id, await own.codeAsked(extension)] as const)))))
-  // Only the first time, or for another list.
+  const look = () => attempt(async () => setCodes(new Map(await Promise.all(extensions.map(async extension => [extension.id, await own.codeAsked(extension)] as const)))))
+  // Only the first time. Another list gets a component of its own.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => void look(), [extensions])
+  useEffect(() => void look(), [])
   return (
     <>
       <p>You have these extensions on another device. This one hasn’t run them yet, and can’t tell whether the server shows it your newest list. If one is missing here or shouldn’t be on, change that on the other device first.</p>
-      {on.map(({id, name, rooms}) => (
+      {extensions.map(({id, name, rooms, on}) => (
         <section key={id}>
           <Named name={name} />
           <Where rooms={rooms} />
+          {!on && <p>{WORDS.off}</p>}
           {codes?.has(id) && <Code source={codes.get(id)!} />}
         </section>
       ))}
       <p>{REACH}</p>
       {error && <p className="error" role="alert">{error} <button className="chip" onClick={() => void look()}>Try again</button></p>}
-      <button className="primary" disabled={busy || !codes} onClick={() => void attempt(own.accept)}>Use them here too</button>
+      <button className="primary" disabled={busy || !codes} onClick={() => void attempt(() => own.accept(extensions))}>Use them here too</button>
     </>
   )
 }
@@ -138,17 +138,17 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
 
 export const OwnExtensions = () => {
   const {safe} = useExtensions()
-  const {own, readable, list, asking, isLost} = useOwn()
+  const {own, readable, list, asking, isBehind} = useOwn()
   const [unsent, setUnsent] = useKept<Unsent>('extension', 'own', isWritten)
   const {busy, error, attempt} = useAttempt()
-  if (asking) return <div className="extensions"><Asked extensions={asking} /></div>
+  if (asking) return <div className="extensions"><Asked key={JSON.stringify(asking)} extensions={asking} /></div>
   if (unsent) return <div className="extensions"><Add unsent={unsent} onChange={setUnsent} onDone={() => setUnsent(null)} /></div>
   return (
     <div className="extensions">
       <p>An extension is a small program that changes achat. These are only yours: nobody else notices, and all of your devices have them.{!list.length && readable && ' You have none.'}</p>
       {!readable && <p className="quiet">Your extensions can’t be read from your account right now. That needs a connection, and your recovery key once on this device, in Settings under “Recovery”.</p>}
-      {isLost && <div className="newer" role="status">
-        <p>Your account doesn’t have these any more. This device still does.</p>
+      {isBehind && <div className="newer" role="status">
+        <p>Your account doesn’t have these any more, or not as you left them. This device still does.</p>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="secondary" disabled={busy} onClick={() => void attempt(own.saveAgain)}>Save them to your account again</button>
       </div>}

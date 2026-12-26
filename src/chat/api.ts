@@ -552,6 +552,9 @@ export interface ChatApi {
     put(extension: {name: string; source: string; rooms: readonly string[] | null}, id?: string): Promise<void>
     change(id: string, change: Partial<Pick<OwnExtension, 'on' | 'rooms'>>): Promise<void>
     remove(id: string): Promise<void>
+    /** Puts these in the place of the account's list, when that was lost or is older than what this device last had,
+     *  which is `after`. All devices take it for the next version. */
+    saveAgain(extensions: readonly (OwnExtension & {source: string})[], after: {id: string; revision: number}): Promise<void>
     /** Like `reminders.dropUnreadable`. */
     dropUnreadable(): Promise<void>
   }

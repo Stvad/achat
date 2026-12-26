@@ -4,7 +4,7 @@
 .extensions section { padding-bottom: 1.2rem; border-bottom: 1px solid var(--line); }
 .extensions .quiet, .extensions figcaption { font-size: .85rem; }
 .extensions [role=status] { font-weight: 600; }
-.extensions .choices { margin: 0; }
+.extensions .choices { flex-wrap: wrap; margin: 0; }
 .extensions .choices .chip { min-height: 40px; padding: 0 1rem; }
 .extensions figure, .extensions figcaption { display: grid; gap: .4rem; min-width: 0; }
 /* What the author wrote looks like nothing achat says itself. */

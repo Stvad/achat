@@ -52,6 +52,10 @@ export const createOwnExtensions = (core: ChatCore): ChatApi['ownExtensions'] =>
       // Matrix can't delete it. What's left of it can't run, so failing here holds nothing up.
       await account.setData({event_type: codeOf(id), content: {}}).catch(error => console.warn('The code of an extension is still kept', error))
     },
+    saveAgain: async (extensions, after) => {
+      for (const {id, source} of extensions) await account.setSealedData({event_type: codeOf(id), content: {source}})
+      await saved.replace(extensions.map(({id, name, hash, on, rooms}) => ({id, name, hash, on, rooms})), after)
+    },
     dropUnreadable: saved.dropUnreadable,
   }
 }

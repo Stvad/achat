@@ -36,6 +36,10 @@ const chat = {
     },
     change: (id, change) => save(list => list.map(each => (each.id === id ? {...each, ...change} : each))),
     remove: id => save(list => list.filter(each => each.id !== id)), dropUnreadable: async () => {},
+    saveAgain: async (extensions, {id, revision}) => {
+      extensions.forEach(each => codes.set(each.id, each.source))
+      account = {id, revision: Math.max(revision, account?.revision ?? 0) + 1, list: extensions.map(({id, name, hash, on, rooms}) => ({id, name, hash, on, rooms}))}
+    },
   },
 } satisfies Pick<ChatApi, 'ownExtensions' | 'subscribe'>
 
@@ -116,16 +120,35 @@ it('runs nothing from another device until the person has seen it', async () => 
   expect(own.list()).toEqual([])
   expect(loaded).not.toHaveBeenCalled()
   await expect(own.put(put('mine'), 'two')).rejects.toThrow('Look first')
-  await own.accept()
+  await own.accept(own.asking()!)
   await settle()
   expect([own.asking(), runs()]).toEqual([null, ['code']])
+})
+
+it('takes a yes only for what was shown', async () => {
+  await (await createDevice().start()).own.put(put('code'))
+  const {own, runs} = await createDevice().start()
+  const shown = own.asking()!
+  await chat.ownExtensions.put(put('better'), 'one')
+  await expect(own.accept(shown)).rejects.toThrow('changed meanwhile')
+  expect([runs(), own.list()]).toEqual([[], []])
+})
+
+it('asks also after it has seen a list with nothing in it, or nothing on', async () => {
+  const phone = await createDevice().start()
+  await phone.own.put(put('code'))
+  await chat.ownExtensions.change('one', {on: false})
+  const {own, runs} = await createDevice().start()
+  await chat.ownExtensions.change('one', {on: true})
+  await tell()
+  expect([own.asking()?.length, runs()]).toEqual([1, []])
 })
 
 it('follows what another device decides, at once', async () => {
   const [phone, tablet] = [createDevice(), createDevice()]
   await (await phone.start()).own.put(put('code'))
   const {own, runs} = await tablet.start()
-  await own.accept()
+  await own.accept(own.asking()!)
   await chat.ownExtensions.change('one', {on: false})
   await tell()
   expect([runs(), own.state('one').kind]).toEqual([[], 'off'])
@@ -146,6 +169,14 @@ it('takes nothing older than what it had, which only the server could bring', as
   expect([runs(), own.state('one').kind]).toEqual([[], 'off'])
   const next = await device.start()
   expect([next.runs(), next.own.asking()]).toEqual([[], null])
+  expect(next.own.isBehind()).toBe(true)
+  await expect(next.own.put(put('more'), 'two'), 'it would bring back the old list').rejects.toThrow('doesn’t have what this device has')
+  expect(account).toEqual(before)
+  await next.own.saveAgain()
+  expect([next.own.isBehind(), account!.list[0].on, account!.id]).toEqual([false, false, before!.id])
+  await next.own.put(put('more'), 'two')
+  await settle()
+  expect(next.runs()).toEqual(['more'])
 })
 
 it('goes on with its copy when the account lost the list, and can save it again', async () => {
@@ -157,9 +188,9 @@ it('goes on with its copy when the account lost the list, and can save it again'
   account = null
   codes.clear()
   const {own, runs} = await device.start()
-  expect([runs(), own.isLost()]).toEqual([['code'], true])
+  expect([runs(), own.isBehind()]).toEqual([['code'], true])
   await own.saveAgain()
-  expect([runs(), own.isLost()]).toEqual([['code'], false])
+  expect([runs(), own.isBehind()]).toEqual([['code'], false])
   expect(account!.list.map(({name, on}) => [name, on])).toEqual([['code', true], ['other', false]])
 })
 
@@ -169,8 +200,21 @@ it('turns one off here without a connection, and says that the others don’t kn
   await own.put(put('code'))
   online = false
   await expect(own.turnOff('one')).rejects.toThrow('off on this device')
-  expect(runs()).toEqual([])
+  expect([runs(), own.state('one').kind]).toEqual([[], 'off'])
+  // Another device changes something else about it, not knowing.
+  online = true
+  await chat.ownExtensions.put(put('better'), 'one')
+  online = false
+  await tell()
   expect((await device.start()).runs()).toEqual([])
+  online = true
+  await chat.ownExtensions.change('one', {rooms: [ROOM]})
+  await tell()
+  expect([account!.list[0].on, own.state('one').kind], 'now they know').toEqual([false, 'off'])
+  const next = await device.start()
+  await next.own.turnOn('one')
+  await settle()
+  expect(next.runs(ROOM)).toEqual(['better'])
 })
 
 it('waits for code that hasn’t arrived, and runs no other in its place', async () => {

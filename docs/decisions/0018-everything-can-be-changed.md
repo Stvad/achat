@@ -1,6 +1,6 @@
 # 18. Everything in achat can be changed from inside
 
-2026-12-26. **Proposed.** Step 1 is built, and [the architecture](../architecture.md#extension-points) says how it works. The rest is the plan, in order. The owner still has to answer three questions, marked below with (?).
+2026-12-26. **Proposed.** Steps 1 and 3 are built, and [the architecture](../architecture.md#extension-points) says how it works. The rest is the plan, in order. The owner still has to answer three questions, marked below with (?).
 
 [Decision 7](0007-changing-achat-by-asking.md) says who a change is for and how one travels. This one says what can be changed, and what every feature has to do for that.
 

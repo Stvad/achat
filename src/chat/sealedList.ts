@@ -3,11 +3,13 @@ import type {ChatCore} from './core'
 /** How long a change waits for the connection, for example when a notification has just opened achat. */
 const CONNECT_MS = 10_000
 
-interface SealedList<Item> {
+export interface ListVersion {
   /** Random, and stays the same. */
   id: string
   /** One more with every change, on whichever device, to tell which of two lists is newer. */
   revision: number
+}
+interface SealedList<Item> extends ListVersion {
   items: readonly Item[]
 }
 
@@ -91,8 +93,8 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
     last = done.catch(() => {})
     return done
   }
-  /** Null changes nothing. */
-  const save = (make: (now: SealedList<Item> | null) => Item[] | null): Promise<void> =>
+  /** Null changes nothing. With `after`, it's the next version of that list, even if the server has an older one. */
+  const save = (make: (now: SealedList<Item> | null) => Item[] | null, after?: ListVersion): Promise<void> =>
     inTurn(async () => {
       asked = true
       if (!(await connected())) throw new Error('You’re offline. Try again when achat is connected.')
@@ -100,8 +102,8 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
       if (now === undefined) throw new Error(locked)
       const items = make(now)
       if (!items) return
-      const {id, revision} = now ?? {id: crypto.randomUUID(), revision: 0}
-      const next: SealedList<Item> = {id, revision: revision + 1, items: items.sort(inOrder)}
+      const {id, revision} = after ?? now ?? {id: crypto.randomUUID(), revision: 0}
+      const next: SealedList<Item> = {id, revision: Math.max(revision, now?.revision ?? 0) + 1, items: items.sort(inOrder)}
       await account.setSealedData({event_type: TYPE, content: {id: next.id, revision: next.revision, [field]: next.items}})
       own = next
       await read()
@@ -119,6 +121,8 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
     version: () => (known ? {id: known.id, revision: known.revision} : null),
     prepare: () => save(now => (now ? null : [])),
     change,
+    /** Puts all of this in the place of what's there. */
+    replace: (items: readonly Item[], after: ListVersion) => save(() => [...items], after),
     dropUnreadable: () => inTurn(async () => {
       const {state, can_seal} = await account.sealedData({event_type: TYPE})
       if (state !== 'locked' || !can_seal) return

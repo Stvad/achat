@@ -66,7 +66,7 @@ Sources, read 2026-12-26: [scheduled tasks](https://code.claude.com/docs/en/rout
 
 ## Personal and room changes
 
-They are extensions: small modules contributing to the same extension points as our own features. One for a room is built, and makes #123 a link. [How it works](../architecture.md#extensions-that-a-room-carries) is in the architecture. Personal ones aren't built.
+They are extensions: small modules contributing to the same extension points as our own features. One for a room is built, and makes #123 a link. [How it works](../architecture.md#extensions-that-a-room-carries) is in the architecture. A person's own are built too, and kept in their account. [Decision 18](0018-everything-can-be-changed.md) has the reasons.
 
 What was decided for a room's:
 
@@ -77,7 +77,7 @@ What was decided for a room's:
 - **Our service worker serves the approved copy.** A blob address, Knowledge Medium's way, would have needed a looser Content-Security-Policy.
 - **It runs in the page and can read what the page can, keys included.** For now that's accepted for code by the owner or their own sessions, which each person turns on knowingly. Code from others waits for a sandbox that sees only that room.
 
-Still open for personal ones: they'd be stored encrypted in your account data. Yours beats the room's, and the room's beats the app's. None can hide a trust warning, and `?safe` starts without any.
+For personal ones: they're stored encrypted in your account data. Yours beats the room's, and the room's beats the app's. None can hide a trust warning, and `?safe` starts without any.
 
 ## Order
 

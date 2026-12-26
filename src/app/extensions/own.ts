@@ -11,6 +11,8 @@ interface Kept extends OwnExtension {
   address: string | null
   /** achat got stuck while it ran, on this device. */
   stuck: boolean
+  /** Switched off on this device, and the account doesn't know yet. */
+  offHere: boolean
 }
 /** What this device last took from the account, and runs. */
 interface Copy {
@@ -52,24 +54,37 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   }
   const run = () => {
     if (isOver()) return
-    const wanted = (copy?.extensions ?? []).flatMap(({id, on, address, stuck, rooms}) =>
-      (on && address && !stuck && !safe ? [[keyOf(id), {address, reach: {kind: 'person', rooms}}] as const] : []))
+    const wanted = (copy?.extensions ?? []).flatMap(({id, on, offHere, address, stuck, rooms}) =>
+      (on && !offHere && address && !stuck && !safe ? [[keyOf(id), {address, reach: {kind: 'person', rooms}}] as const] : []))
     runner.run('own', new Map(wanted))
   }
 
   const isOlder = (version: {id: string; revision: number}) => copy?.id === version.id && version.revision < copy.revision
+  /** The account's list was lost, replaced by another app, or is older than what this device has. Only the server can do
+   *  the last, unless achat has just started and is still catching up. */
+  const isBehind = () => {
+    if (!copy || !chat?.ownExtensions.list()) return false
+    const version = chat.ownExtensions.version()
+    return version ? isOlder(version) : copy.extensions.length > 0
+  }
+
   /** Takes over what's in the account now, one time after the other. */
   const take = (): Promise<void> => {
     const taken = last.then(async () => {
-      const [list, version] = [chat?.ownExtensions.list(), chat?.ownExtensions.version()]
-      if (!chat || !list || !version || isOlder(version)) return
-      const {load} = chat.ownExtensions
+      if (!chat) return
+      const {ownExtensions} = chat
+      for (const {id, offHere} of isBehind() ? [] : copy?.extensions ?? []) {
+        if (offHere && ownExtensions.list()?.some(each => each.id === id && each.on)) await ownExtensions.change(id, {on: false}).catch(() => {}) // tried again below
+      }
+      const [list, version] = [ownExtensions.list(), ownExtensions.version()]
+      if (!list || !version || isOlder(version)) return
       const before = copy?.extensions ?? []
       const extensions = await Promise.all(list.map(async (extension): Promise<Kept> => {
-        const had = before.find(({id, hash}) => id === extension.id && hash === extension.hash)
-        if (had?.address) return {...had, ...extension}
-        const address = await load(extension).then(keepCode).then(kept => kept.address, () => null)
-        return {...extension, address, stuck: false}
+        const known = before.find(({id}) => id === extension.id)
+        const offHere = extension.on && !!known?.offHere
+        if (known?.address && known.hash === extension.hash) return {...known, ...extension, offHere}
+        const address = await ownExtensions.load(extension).then(keepCode).then(kept => kept.address, () => null)
+        return {...extension, address, stuck: false, offHere}
       }))
       const addresses = (those: readonly Kept[]) => new Set(those.flatMap(({address}) => address ?? []))
       const [had, has] = [addresses(before), addresses(extensions)]
@@ -78,27 +93,28 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       ;[...had].filter(address => !has.has(address)).forEach(dropCode)
       run()
       clearTimeout(lookAgain)
-      if (extensions.some(({address}) => !address)) lookAgain = setTimeout(() => void take(), LOOK_AGAIN_MS)
+      if (extensions.some(({address, offHere}) => !address || offHere)) lookAgain = setTimeout(() => void take(), LOOK_AGAIN_MS)
     })
     last = taken.catch(error => console.warn('Your extensions couldn’t be brought up to date', error))
     return taken
   }
 
-  /** What another device put on, while this one hasn't been told that it may run it. */
+  /** What the account has, while the person hasn't agreed to it on this device. */
   const asking = (): readonly OwnExtension[] | null => {
     const [list, version] = [chat?.ownExtensions.list(), chat?.ownExtensions.version()]
-    return list && version && copy?.id !== version.id && list.some(({on}) => on) ? list : null
+    return list?.length && version && copy?.id !== version.id ? list : null
   }
   const follow = () => {
     const version = chat?.ownExtensions.version()
-    if (!version || asking()) return
-    if (copy?.id !== version.id || version.revision > copy.revision) void take().catch(() => {})
+    if (version && copy?.id === version.id && version.revision > copy.revision) void take().catch(() => {})
   }
 
   /** Changes the account's list, and takes the result over at once. */
   const change = async (act: (own: ChatApi['ownExtensions']) => Promise<void>) => {
     if (!chat) throw new Error('achat is still starting. Try again in a moment.')
     if (asking()) throw new Error('Look first at the extensions that you have on your other devices.')
+    // Made to an older list, it would bring back what was changed since.
+    if (isBehind()) throw new Error('Your account doesn’t have what this device has. Try again in a moment, or save it to your account again.')
     await act(chat.ownExtensions)
     await take()
   }
@@ -118,7 +134,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     list: (): readonly OwnExtension[] => copy?.extensions ?? [],
     state: (id: string): ExtensionState => {
       const extension = copy?.extensions.find(each => each.id === id)
-      if (!extension?.on) return {kind: 'off'}
+      if (!extension?.on || extension.offHere) return {kind: 'off'}
       if (extension.stuck) return {kind: 'stuck'}
       if (!extension.address) return {kind: 'missing'}
       return safe ? {kind: 'safe'} : runner.state(keyOf(id))
@@ -131,29 +147,33 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     asking,
     /** The code of one that's asked about. */
     codeAsked: async (extension: OwnExtension) => chat!.ownExtensions.load(extension),
-    accept: take,
-    /** The account has no list, though this device has a copy: it was lost, or another app replaced it. */
-    isLost: () => !!copy?.extensions.length && !!chat?.ownExtensions.list() && chat.ownExtensions.version() === null,
-    saveAgain: () => change(async own => {
-      for (const {id, name, rooms, on, address} of copy?.extensions ?? []) {
-        const source = address && await readCode(address)
-        if (!source) continue
-        await own.put({name, source, rooms}, id)
-        if (!on) await own.change(id, {on})
-      }
-    }),
+    /** `shown` is what the person was shown. It may have changed since. */
+    accept: async (shown: readonly OwnExtension[]) => {
+      if (JSON.stringify(asking()) !== JSON.stringify(shown)) throw new Error('This has changed meanwhile. Look at it again.')
+      await take()
+    },
+    isBehind,
+    /** Puts what this device has in the place of the account's list. */
+    saveAgain: async () => {
+      if (!copy || !chat) return
+      const {id, revision, extensions} = copy
+      const withCode = await Promise.all(extensions.map(async extension => ({...extension, on: extension.on && !extension.offHere, source: extension.address && await readCode(extension.address)})))
+      await chat.ownExtensions.saveAgain(withCode.flatMap(({source, ...extension}) => (source ? [{...extension, source}] : [])), {id, revision})
+      await take()
+    },
     /** `source` is what the person was shown. With `id`, it's a new version of that one. */
     put: (extension: {name: string; source: string; rooms: readonly string[] | null}, id?: string) => change(own => own.put(extension, id)),
     turnOn: async (id: string) => {
+      changeHere(id, {offHere: false}) // or it would be switched off again on the way
       await change(own => own.change(id, {on: true}))
       changeHere(id, {stuck: false})
       run()
     },
     /** On this device at once, whether or not the others can be told. */
     turnOff: async (id: string) => {
-      changeHere(id, {on: false})
+      changeHere(id, {offHere: true})
       run()
-      await change(own => own.change(id, {on: false})).catch((error: Error) => { throw new Error(`It’s off on this device, but your other devices couldn’t be told. ${error.message}`, {cause: error}) })
+      await change(own => own.change(id, {on: false})).catch((error: Error) => { throw new Error(`It’s off on this device, but your other devices don’t know yet. ${error.message}`, {cause: error}) })
     },
     setRooms: (id: string, rooms: readonly string[] | null) => change(own => own.change(id, {rooms})),
     remove: (id: string) => change(own => own.remove(id)),

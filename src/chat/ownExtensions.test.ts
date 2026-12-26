@@ -86,3 +86,21 @@ it('refuses what’s too long, and keeps the one that was there', async () => {
   await expect(device().put({name: 'a', source: 'x'.repeat(45_000), rooms: null})).rejects.toThrow('too long')
   expect(setSealedData).not.toHaveBeenCalled()
 })
+
+it('saves them again as the next version, whatever the server has by now', async () => {
+  const {device, kept} = setUp()
+  const own = device()
+  await own.put({name: 'a', source: 'code', rooms: null})
+  const old = structuredClone([...kept])
+  await own.change(own.list()![0].id, {on: false})
+  const [has, version] = [own.list()!, own.version()!]
+  for (const now of [old, []]) {
+    kept.clear()
+    now.forEach(([type, value]) => kept.set(type, value))
+    const next = device()
+    await next.saveAgain(has.map(each => ({...each, source: 'code'})), version)
+    expect(next.version()).toEqual({id: version.id, revision: version.revision + 1})
+    expect(next.list()).toEqual(has)
+    expect(await next.load(has[0])).toBe('code')
+  }
+})
