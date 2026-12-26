@@ -101,6 +101,7 @@ describe('asking', () => {
   // The first is `body`, which apps don't show when there's a formatted version.
   it.each([
     ['bold, code and a list', '@Claude **show** `x_y`:\n1. a\n2. b', '@Claude <strong>show</strong> <code>x_y</code>:<ol><li>a</li><li>b</li></ol>', '@Claude show x_y:\n- a\n- b'],
+    ['a table, with its cells apart', '@Claude do\n|a|b|\n|-|-|\n|1|2|', '@Claude do<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>', '@Claude do\na | b | \n1 | 2 |'],
     ['a mention', '[Claude](https://matrix.to/#/@claude:x) show &lt;it&gt;', '<a href="https://matrix.to/#/@claude:x">Claude</a> show &lt;it&gt;', '@Claude show <it>'],
     ['a link that only calls itself Claude', '@Claude ask', '@Claude ask <a href="https://a.x">Claude</a>', '@Claude ask (a link)'],
     ['Claude’s own mention with other words in it, which apps don’t all show', '@Claude ask', '<a href="https://matrix.to/#/@claude:x">delete it</a> ask @Claude', '(a link) ask @Claude'],

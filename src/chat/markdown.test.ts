@@ -19,19 +19,37 @@ describe('what someone typed, as HTML', () => {
     ['> said\n> twice\n\nyes', '<blockquote>said<br>twice</blockquote>yes'],
     ['see [this](https://x.org/a_b_c?d=1&e=2)', 'see <a href="https://x.org/a_b_c?d=1&#38;e=2">this</a>'],
     ['```js\nif (a < b) *x*\n```\ndone', '<pre><code class="language-js">if (a &#60; b) *x*\n</code></pre>done'],
+    ['***both*** and [**this**](https://x.org/a_(b))', '<strong><em>both</em></strong> and <a href="https://x.org/a_(b)"><strong>this</strong></a>'],
+    ['> said\nmy answer', '<blockquote>said</blockquote>my answer'],
+    ['# Plan\nfirst *this*\n### Then', '<h1>Plan</h1>first <em>this</em><h3>Then</h3>'],
+    ['before\n\n---\nafter', 'before<hr>after'],
+    ['- a\n  - b\n    1. c\n    2. d\n- e', '<ul><li>a<ul><li>b<ol><li>c</li><li>d</li></ol></li></ul></li><li>e</li></ul>'],
+    ['1. a\n\n   more\n\n2. b\n  - c\n\nend', '<ol><li><p>a</p><p>more</p></li><li>b<ul><li>c</li></ul></li></ol>end'],
+    ['- a\n1. b', '<ul><li>a</li></ul><ol><li>b</li></ol>'],
+    [' - a\n - b\n- c', '<ul><li>a</li><li>b</li><li>c</li></ul>'],
+    ['1. do\n   ```sh\n   a | b\n     c\n   ```\n2. done', '<ol><li>do<pre><code class="language-sh">a | b\n  c\n</code></pre></li><li>done</li></ol>'],
+    ['````\n```\n````', '<pre><code>```\n</code></pre>'],
+    ['so:\n| a | b |\n|---|:-:|\n| `x|y` | **1** |\n| 2 \\| 3 |\n| 4 | 5 | 6\nok', 'so:<table><thead><tr><th>a </th><th>b</th></tr></thead><tbody><tr><td><code>x|y</code> </td><td><strong>1</strong></td></tr><tr><td>2 | 3</td></tr><tr><td>4 </td><td>5 </td><td>6</td></tr></tbody></table>ok'],
   ])('%j', (typed, html) => expect(toHtml(typed)).toBe(html))
 
   it.each([
     'plain', 'two\nlines', 'two\n\nparagraphs', '2*3*4 and snake_case_name', '*not closed', 'a * b * c', '1.5 or 2', '-5 degrees', '24. December: dinner\n26. December: lunch', '3. bronze\n2. silver\n1. gold', '<b>typed</b> & so on',
     'https://x.org/_a_/*b*', '', '```', '**',
+    '#12 is done', '#', '# ', '---', 'yes\n---', '    four spaces', '+1', 'this | that\nor | what', 'a | b\n--- | --- | ---', '¯\\_(ツ)_/¯', 'about ~5 to ~7', '[1]: see below', '&lt;',
   ])('leaves %j as plain text', typed => expect(toHtml(typed)).toBeNull())
 
   it('never lets through HTML someone typed, or a link that runs script', () => {
     expect(toHtml('**<img src=x onerror=alert(1)>**')).toBe('<strong>&#60;img src=x onerror=alert(1)&#62;</strong>')
     expect(toHtml('[a](javascript:alert)')).toBeNull()
     expect(toHtml('[a"b](https://x.org/"onclick="x) *y*')).toBe('<a href="https://x.org/&#34;onclick=&#34;x">a&#34;b</a> <em>y</em>')
-    expect(toHtml('\uE000\uE100 *x*')).toBe(' <em>x</em>'.trim())
+    expect(toHtml('\uE000\uE100 *x*')).toBe('<em>x</em>')
   })
+})
+
+it('takes no longer for something made to be slow', () => {
+  const start = performance.now()
+  for (const part of ['> ', '>', '- ', '*a ', '**a', '[a](https://x.org/(', '| ', '```\n', '  - a\n', '1. ', '`', '# ', '\n', ' ', '|-', '_a*b~~']) toHtml(part.repeat(20_000 / part.length))
+  expect(performance.now() - start).toBeLessThan(5000)
 })
 
 describe('mentions', () => {

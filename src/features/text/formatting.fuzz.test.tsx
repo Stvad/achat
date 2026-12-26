@@ -63,7 +63,7 @@ fuzz('spells out an address with look-alike letters', 50, fc.property(fc.array(f
 // What people type here, as others will see it.
 const typedPiece = fc.oneof(
   {weight: 4, arbitrary: fc.constantFrom('WORD', 'X', '2', 'snake_CASE_name')}, {weight: 3, arbitrary: fc.constantFrom(' ', '\n', '\n\n')},
-  fc.constantFrom('*', '**', '_', '__', '~~', '`', '```', '```js\n', '\n```\n', '> ', '- ', '1. ', '2) ', '24. ', '[', ']', '(', ')', '[LINK](https://x.org/a_b)', 'https://x.org/_a_', '<b>', '</b>', '<img src=x>', '&lt;', '"', '\\', '@Ann', '@Ann Lee', '\uE000', '\uE100'),
+  fc.constantFrom('*', '**', '_', '__', '~~', '`', '```', '```js\n', '\n```\n', '> ', '- ', '1. ', '2) ', '24. ', '  - ', '   ', '# ', '### ', '---', '\n---\n', '| ', '|', '\n|---|---|\n', '***', '\\|', '[', ']', '(', ')', '[LINK](https://x.org/a_b)', 'https://x.org/_a_', '<b>', '</b>', '<img src=x>', '&lt;', '"', '\\', '@Ann', '@Ann Lee', '\uE000', '\uE100'),
   fc.string({unit: 'grapheme', maxLength: 3}),
 )
 const typed = fc.array(typedPiece, {maxLength: 14}).map(all => all.join(''))
@@ -79,7 +79,7 @@ fuzz('keeps every word that was typed, makes no tags of them, and mentions only 
   const drawn = draw(formatted)
   checkSafe(drawn)
   // The language of a block of code is kept, but not shown.
-  const languages = [...formatted.matchAll(/<pre><code class="language-([\w-]+)"/g)].map(([, language]) => language).join('')
+  const languages = [...formatted.matchAll(/<pre><code class="language-([\w+#-]+)"/g)].map(([, language]) => language).join('')
   const capitals = (text: string) => text.replace(/[^A-Z]/g, '').split('').sort().join('')
   expect(capitals(drawn.textContent + languages)).toBe(capitals(body))
   const pills = [...drawn.querySelectorAll('.mention')].map(pill => pill.getAttribute('title')!)
