@@ -20,6 +20,7 @@ import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
 import {createRoomSettings} from './roomSettings'
+import {createSearch} from './search'
 import {createSpaces} from './spaces'
 import {openTimeline, type Timeline} from './timeline'
 
@@ -170,6 +171,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     people: createPeople(core),
     joining: createJoining(core),
     roomSettings: createRoomSettings(core),
+    search: createSearch(core),
     spaces: createSpaces(core),
     notifications: createNotifications(core),
     dispose: () => {

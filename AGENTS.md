@@ -3,7 +3,7 @@ working here:
 - give real opinions and push back. Say which claims you measured and which you reasoned.
 - keys and messages are paramount. Never let a change drop the encryption store or a session, or answer an edge case by signing someone out. Element on another device may be the only other copy.
 - never sign a development build in to a real account: use the test homeserver. Never ask for a password or recovery key.
-- nothing private in commits, docs or tests: no real names, room names, message text, Matrix ids or account ids.
+- this repository is public, history and pull requests included. Nothing private in commits, docs, tests or pull requests: no real names, room names, message text, Matrix ids or account ids.
 - avoid machinery for marginal cases. This is for a small group of friends, and rollouts can be coordinated.
 - fix small adjacent problems within the task and say so. Suggest larger refactorings instead of doing them unasked.
 
@@ -40,7 +40,8 @@ git:
 - work in a worktree and open a ready-for-review pull request. Only the lead commits in the main checkout.
 - once a changeset is complete and committed, whether or not it has a pull request, run one round of `/areview` over it, fix what it confirms, and only then call it done. A changeset is what one pull request would hold; a small fix that belongs to one doesn't need its own round.
 - the owner's approval gates the merge, and everything on `main` goes live. So never merge into `main` or push a feature to it without that approval: open a pull request.
-- one session, the lead, merges and runs `pnpm deploy` right after, from the main checkout. If you weren't told that you're the lead, you aren't.
+- GitHub refuses everyone who pushes or merges into `main`, the owner's account included, except the holder of one key (decision 9). A refusal there is the rule working: don't look for a way around it.
+- one session, the lead, has that key (`git push-main`), and runs `pnpm deploy` before it pushes, from the main checkout. If you weren't told that you're the lead, you aren't.
 - ask the owner again before a deploy that changes the engine or how keys are stored: putting the old version back doesn't undo that.
 
 docs:

@@ -1,6 +1,6 @@
 // Answering a message, and going from the answer to the original.
 import assert from 'node:assert/strict'
-import {menuOf, openRoom, plainText, until} from './fixture.mjs'
+import {menuOf, onScreen, openRoom, plainText, until} from './fixture.mjs'
 
 const swipe = async (page, context, browserName, bubble) => {
   const {x, y, width, height} = await bubble.boundingBox()
@@ -100,10 +100,7 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await quote.click()
   letHistoryThrough()
   await row('the original question').waitFor()
-  await until('the original to be on screen', () => row('the original question').evaluate(element => {
-    const {top, bottom} = element.getBoundingClientRect()
-    return top >= 0 && bottom <= innerHeight
-  }))
+  await onScreen(row('the original question'))
   assert.equal(await row('said early in the thread').count(), 1, 'messages in threads must not be missing around it')
   await shot('original')
   step('tapping a quote goes to the original, also when it wasn’t loaded')
@@ -133,10 +130,7 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   // As a search result or a link to a message does, with the room closed.
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await page.evaluate(([room, message]) => { location.hash = `#/room/${encodeURIComponent(room)}/message/${encodeURIComponent(message)}` }, [longRoom, originalId])
-  await until('the message a link leads to', async () => await row('the original question').count() && row('the original question').evaluate(element => {
-    const {top, bottom} = element.getBoundingClientRect()
-    return top >= 0 && bottom <= innerHeight && getComputedStyle(element).visibility === 'visible'
-  }))
+  await onScreen(row('the original question'))
   await page.goBack()
   await page.getByRole('link', {name: /Long read/}).waitFor()
   await openRoom(page, /Long read/)

@@ -1,6 +1,6 @@
 # The engine
 
-achat's Matrix engine is [Sable](https://git.sable.moe/SableClient/sable-next)'s Rust core, compiled to WebAssembly. Our fork is a pinned upstream commit (`upstream.json`) plus `patches/`, applied in name order. The built bundle isn't in git: `lock.json` names it by a hash of its inputs, and it's stored on a GitHub release of this repo.
+achat's Matrix engine is [Sable](https://git.sable.moe/SableClient/sable-next)'s Rust core, compiled to WebAssembly. Our fork is a pinned upstream commit (`upstream.json`) plus `patches/`, applied in name order. The bundle has two modules: the engine, and `sable_search_worker`, which holds the search index. It isn't in git: `lock.json` names it by a hash of its inputs, and it's stored on a GitHub release of this repo.
 
 ```bash
 pnpm engine:fetch        # put the locked bundle in src/engine/generated/; silent when it's there
@@ -51,6 +51,6 @@ Sable is copyright its contributors and licensed under the GNU Affero General Pu
 
 achat contains Sable's code, so the app as a whole is under the same terms:
 
-- Everyone we give it to, which includes everyone who opens the web app, may have the source of the version they got: this repo at that commit, with `engine/`. Because we changed the engine, the app itself has to offer that somewhere visible (section 13).
-- They may share it and change it. Nothing has to be public, and nothing is owed to people who never got the app.
+- Everyone we give it to, which includes everyone who opens the web app, may have the source of the version they got: this repo at that commit, with `engine/`. Because we changed the engine, the app itself has to offer that somewhere visible (section 13): `src/app/SourceLink.tsx`.
+- They may share it and change it. Nothing is owed to people who never got the app. The repository is public by choice.
 - Upstream's part is at the commit in `upstream.json`. If their server goes away, we still owe it: `.local/engine/source` has a copy.

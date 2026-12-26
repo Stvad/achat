@@ -2,6 +2,7 @@ import {deleteDatabases} from './databases'
 import type {Engine} from './engine'
 import {forgetPendingOAuth} from './oauth'
 import {eraseOldVersion} from './oldVersion'
+import {deleteSearchIndex} from './searchIndex'
 
 /** Every database of the engine starts with this (see STORE_ID in worker.ts). */
 const PREFIX = 'achat'
@@ -37,7 +38,7 @@ const erase = async (alsoForget: AlsoForget, note: string | null): Promise<void>
   if (!wanted()) return
   forgetPendingOAuth()
   // Each on its own, so that none can keep another from being deleted.
-  const results = await Promise.allSettled([deleteDatabases(name => name.startsWith(PREFIX) && wanted()), eraseOldVersion(),
+  const results = await Promise.allSettled([deleteDatabases(name => name.startsWith(PREFIX) && wanted()), inTime(deleteSearchIndex(wanted)), eraseOldVersion(),
     ...alsoForget.map(forget => inTime(forget()).catch(error => console.warn('Not everything else was forgotten', error)))])
   const failure = results.find(result => result.status === 'rejected')
   if (failure) throw failure.reason

@@ -187,12 +187,19 @@ const compile = () => {
     `--remap-path-prefix=${join(local, 'rustup')}=/rustup`,
     `--remap-path-prefix=${source}=/sable`,
   ]
-  run(join(local, 'cargo/bin/cargo'), ['build', '--locked', '-p', 'sable-wasm', '--target', target, '--profile', profile],
-    {cwd: source, env: {...env, CARGO_ENCODED_RUSTFLAGS: flags.join('\x1f')}})
-  return join(targetDir, target, profile, 'sable_wasm.wasm')
+  // One at a time: cargo gives crates built together the same features, which would put SQLite into the engine too.
+  for (const {crate} of MODULES)
+    run(join(local, 'cargo/bin/cargo'), ['build', '--locked', '-p', crate, '--target', target, '--profile', profile],
+      {cwd: source, env: {...env, CARGO_ENCODED_RUSTFLAGS: flags.join('\x1f')}})
+  return join(targetDir, target, profile)
 }
 
-const FILES = ['LICENSE', 'protocol.ts', 'sable_wasm.d.ts', 'sable_wasm.js', 'sable_wasm_bg.wasm']
+const MODULES = [
+  {crate: 'sable-wasm', name: 'sable_wasm', optimise: ['-O3', '--gufa', '-O3']},
+  // Holds the search index. Nothing in it runs hot, so it's kept small.
+  {crate: 'sable-search-worker', name: 'sable_search_worker', optimise: ['-Oz']},
+]
+const FILES = ['LICENSE', 'protocol.ts', ...MODULES.flatMap(({name}) => [`${name}.d.ts`, `${name}.js`, `${name}_bg.wasm`])]
 
 const collect = to => {
   for (const file of FILES) copyFileSync(join(local, 'out', file), join(to, file))
@@ -220,15 +227,17 @@ await main(async () => {
   if (!dev || !existsSync(source)) await step('getting the source', prepareSource)
   checkRustVersion()
   if (dev || patchFiles().length) await step(dev ? 'generating protocol.ts' : 'checking protocol.ts', syncTypes)
-  const wasm = await step('compiling', compile)
+  const compiled = await step('compiling', compile)
 
   const out = join(local, 'out')
-  const bound = join(out, 'sable_wasm_bg.wasm')
   rmSync(out, {recursive: true, force: true})
-  await step('binding', () => run(join(bindgen, 'wasm-bindgen'),
-    ['--target', 'web', '--out-dir', out, '--out-name', 'sable_wasm', ...(dev ? [] : ['--remove-producers-section']), wasm]))
-  // Without -g, wasm-opt also drops the function names: half of the file.
-  if (!dev) await step('optimising', () => run(join(binaryen, 'bin/wasm-opt'), ['-O3', '--gufa', '-O3', bound, '-o', bound]))
+  for (const {name, optimise} of MODULES) {
+    const bound = join(out, `${name}_bg.wasm`)
+    await step(`binding ${name}`, () => run(join(bindgen, 'wasm-bindgen'),
+      ['--target', 'web', '--out-dir', out, '--out-name', name, ...(dev ? [] : ['--remove-producers-section']), join(compiled, `${name}.wasm`)]))
+    // Without -g, wasm-opt also drops the function names: half of the file.
+    if (!dev) await step(`optimising ${name}`, () => run(join(binaryen, 'bin/wasm-opt'), [...optimise, bound, '-o', bound]))
+  }
   copyFileSync(join(source, 'src/generated/protocol.ts'), join(out, 'protocol.ts'))
   copyFileSync(join(source, 'LICENSE'), join(out, 'LICENSE'))
 
