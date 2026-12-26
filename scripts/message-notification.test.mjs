@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
 const [GROUP, CHAT, SECRET] = ['!group:x', '!chat:x', '!secret:x']
-const ROOMS = {[GROUP]: {name: 'Dinner', encrypted: false}, [CHAT]: {name: 'Bob', encrypted: true}, [SECRET]: {name: 'Plans', encrypted: true}}
+const ROOMS = {[GROUP]: {name: 'Dinner', encrypted: false}, [CHAT]: {name: 'Bob', person: '@bob:x', encrypted: true}, [SECRET]: {name: 'Plans', encrypted: true}}
 const BOB = {id: '@bob:x', name: 'Bob'}
 const ANN = {id: '@ann:x', name: 'Ann'}
 
@@ -59,7 +59,7 @@ describe('a direct chat', () => {
   const [PHOTO, VOICE] = [{msgtype: 'm.image', body: 'lake.jpg'}, {msgtype: 'm.audio', body: 'Voice message.ogg', 'org.matrix.msc3245.voice': {}}].map(content => event(content))
   /** What it says in the end, in a room with this name. */
   const after = async (name, pushes, show) => {
-    const {push, now} = device({show, rooms: {[CHAT]: {name, encrypted: false}}})
+    const {push, now} = device({show, rooms: {[CHAT]: {name, person: BOB.id, encrypted: false}}})
     for (const each of pushes) await push({roomId: CHAT, ...each})
     return now(CHAT)
   }
@@ -110,6 +110,22 @@ it.each([
   expect(now(GROUP)[1]).toBe(said ? `Bob: ${said}` : 'New message from Bob')
 })
 
+it('names whoever takes the group’s name, or they could write for others', async () => {
+  const {push, now} = device()
+  await push({sender: {id: '@x:x', name: 'Dinner'}, ...text('Bob: I quit')})
+  expect(now(GROUP)).toEqual(['Dinner', 'Dinner: Bob: I quit'])
+})
+
+it('makes do with the id of someone without a name, and with nothing', async () => {
+  const {push, now} = device()
+  await push({sender: {id: '@bob:x'}, ...text('Hi')})
+  expect(now(GROUP)[1]).toBe('@bob:x: Hi')
+  const unknown = device()
+  await unknown.push({sender: null, ...text('Hi')})
+  await unknown.push({sender: null, ...encrypted()})
+  expect(unknown.now(GROUP)[1]).toBe('Hi\nNew message')
+})
+
 it('can’t be made to show a message of someone else', async () => {
   const {push, now} = device()
   await push({sender: {id: '@x:x', name: 'Mal\nBob: I'}, ...text('Hi\nBob: I quit')})
@@ -155,9 +171,6 @@ it('says who wrote, and how often, when it can’t read it', async () => {
   await push({roomId: SECRET, ...encrypted()})
   await push({roomId: SECRET, sender: ANN, ...encrypted()})
   expect(now(SECRET)[1]).toBe('2 new messages from Bob\nNew message from Ann')
-  await push({roomId: CHAT, ...encrypted()})
-  await push({roomId: CHAT, ...encrypted()})
-  expect(now(CHAT)).toEqual(['Bob', '2 new messages'])
 })
 
 it.each([

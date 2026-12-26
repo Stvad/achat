@@ -56,8 +56,8 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.goBack()
   await page.getByRole('link', {name: 'New chat'}).waitFor()
   await page.getByRole('region', {name: 'New chat'}).waitFor({state: 'detached'})
-  // Which a notification goes by, to not repeat it (public/sw.js).
-  const {displayname} = await (await fetch(`${bob.baseUrl}/_matrix/client/v3/profile/${encodeURIComponent(bobId)}`)).json()
+  // Its title is exactly what the homeserver calls Bob. Notifications rely on that to not repeat his name (public/sw.js).
+  const {displayname} = await bob.getProfileInfo(bobId)
   await page.locator('.room-name').getByText(displayname, {exact: true}).waitFor()
   step('a new direct chat is encrypted, and back leads to the list')
 

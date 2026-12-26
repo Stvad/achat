@@ -218,7 +218,7 @@ const run = async () => {
 
   await page.evaluate(async ({roomId, group}) => {
     const kept = await caches.open('achat-room-names-v1')
-    await kept.put('/rooms', new Response(JSON.stringify({[roomId]: {name: 'Dinner plans', direct: false, encrypted: false}, [group]: {name: 'Birthday', direct: false, encrypted: false}})))
+    await kept.put('/rooms', new Response(JSON.stringify({[roomId]: {name: 'Dinner plans', encrypted: false}, [group]: {name: 'Birthday', encrypted: false}})))
     await kept.put('/show', new Response(JSON.stringify({show: 'message'})))
   }, fromHomeserver)
   // With the app closed, because the service worker takes the notification down again when it's open.
