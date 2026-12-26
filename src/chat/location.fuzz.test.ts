@@ -130,15 +130,27 @@ const checkPart = async ({before, after}: Part, type: string) => {
 }
 
 const box = (type: string) => (inside: Uint8Array) => joined(uint32(inside.length + 8), latin1(type), inside)
+/** The size as 1, and the real one after the type. That's how long recordings are written. */
+const longBox = (type: string, size?: number) => (inside: Uint8Array) => joined(uint32(1), latin1(type), uint32(0), uint32(size ?? inside.length + 16), inside)
+/** With a size that says something else, or that the box goes on to the end (0). */
+const claiming = (type: string, size: number) => (inside: Uint8Array) => joined(uint32(size), latin1(type), inside)
 
 fuzz('takes every place out of a photo and changes nothing else', 150, fc.asyncProperty(parts, all => checkPart(all, 'image/jpeg')))
 
+type Wrap = (type: string) => (inside: Uint8Array) => Uint8Array
 /** What isn't sound or picture can say where it was, whatever kind of box it's in. */
-const videoBox = fc.tuple(fc.constantFrom('moov', 'udta', 'uuid', 'meta', 'moof', 'mdat', 'free'), parts).map(([type, all]): Part => {
-  const before = box(type)(all.before)
-  return {before, after: ['mdat', 'free'].includes(type) ? before : box(type)(all.after)}
+const videoBox = (wrap: fc.Arbitrary<Wrap>) => fc.tuple(fc.constantFrom('moov', 'udta', 'uuid', 'meta', 'moof', 'mdat', 'free'), wrap, parts).map(([type, wrapped, all]): Part => {
+  const before = wrapped(type)(all.before)
+  return {before, after: ['mdat', 'free'].includes(type) ? before : wrapped(type)(all.after)}
 })
-fuzz('takes every place out of a video and changes nothing else', 150, fc.asyncProperty(fc.array(videoBox, {minLength: 1, maxLength: 4}).map(joinParts), all => checkPart(all, 'video/mp4')))
+/** Nothing can follow these, because nobody could tell where it begins. */
+const lastBox = videoBox(fc.oneof(
+  fc.nat(7).filter(size => size !== 1).map((size): Wrap => type => claiming(type, size)),
+  fc.nat(7).map((size): Wrap => type => longBox(type, size)),
+  fc.constantFrom<Wrap>(type => claiming(type, 0x7fffffff), type => longBox(type, 0xffffffff)), // as when it was cut off
+))
+const video = fc.tuple(fc.array(videoBox(fc.constantFrom<Wrap>(box, longBox)), {maxLength: 4}), fc.oneof(lastBox, noise(7).map(plain))).map(([boxes, last]) => joinParts([...boxes, last]))
+fuzz('takes every place out of a video and changes nothing else', 150, fc.asyncProperty(video, all => checkPart(all, 'video/mp4')))
 
 // Files that are broken, or made to be. What must hold then is less, but it must always hold.
 
@@ -176,10 +188,12 @@ const mayTellPlace = (exif: Uint8Array): boolean => {
 }
 
 fuzz('leaves no place in broken EXIF, and never changes the picture after it', 300, fc.asyncProperty(
-  tiff, damage, fc.option(fc.nat(3000)), fc.uint8Array({minLength: 100, maxLength: 3000}).map(bytes => bytes.map(byte => byte | 0x80)), async ({bytes, pointingTo}, changes, beyond, picture) => {
+  tiff, damage, fc.option(fc.nat(3000)), fc.uint8Array({minLength: 100, maxLength: 3000}).map(bytes => bytes.map(byte => byte | 0x80)), fc.nat(2), async ({bytes, pointingTo}, changes, beyond, picture, hiddenBehind) => {
     const exif = beyond === null ? bytes.slice() : pointingTo(bytes.length + beyond)
     changes.forEach(({at, byte}) => { exif[Math.floor(at * exif.length)] = byte })
-    const {bytes: after} = await clean(joined(jpegHead(exif.length), exif, picture), 'image/jpeg')
-    expect(after.slice(-picture.length)).toEqual(picture)
-    expect(mayTellPlace(after.subarray(10, 10 + exif.length))).toBe(false)
+    // Each of these is found, and only without it the next one. Then nothing says any more how long the EXIF is.
+    const marks = latin1('II*\0'.repeat(hiddenBehind))
+    const {bytes: after} = await clean(joined(jpegHead(marks.length + exif.length), marks, exif, picture), 'image/jpeg')
+    if (!hiddenBehind) expect(after.slice(-picture.length)).toEqual(picture)
+    expect(mayTellPlace(after.subarray(10 + marks.length, 10 + marks.length + exif.length))).toBe(false)
   }))

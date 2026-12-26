@@ -139,9 +139,10 @@ const fromVideo = async (file: Blob): Promise<BlobPart[] | null> => {
     const short = head.getUint32(0)
     // 1 means that the size follows as a longer number, 0 that it goes on to the end.
     const size = short === 1 && head.byteLength === 16 ? Number(head.getBigUint64(8)) : short || file.size - at
-    if (size < 8) break
-    const box = file.slice(at, at + size)
-    at += size
+    // Nobody can tell where a box ends that claims to be smaller than its own head. The rest can still say a place.
+    const end = size < 8 ? file.size : at + size
+    const box = file.slice(at, end)
+    at = end
     if (SKIPPED.includes(asText(new Uint8Array(head.buffer, 4, 4)))) {
       parts.push(box)
       continue

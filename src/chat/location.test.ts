@@ -84,6 +84,12 @@ it('copes with a video that is cut off or isn’t one', async () => {
   }
 })
 
+it('takes the place out of what follows a broken part of a video', async () => {
+  const [before, place] = ['\0\0\0\x02moov ', '+48.8582+002.2945/']
+  const after = await withoutLocation(new File([box('ftyp', 'isom'), `${before}${place} after`], 'clip.mp4', {type: 'video/mp4'}))
+  expect(await text(after)).toBe(await text(new Blob([box('ftyp', 'isom'), `${before}${' '.repeat(place.length)} after`])))
+})
+
 const changedBytes = async (a: Blob, b: Blob) => {
   const [before, after] = [await text(a), await text(b)]
   expect(after.length).toBe(before.length)
