@@ -43,13 +43,14 @@ const Notifications = ({room}: {room: RoomSummary}) => {
 }
 
 /** Only what was changed. Someone else may change the rest before this is saved. */
-interface Details {
+export interface Details {
   name?: string
   topic?: string
 }
-const isChanged = ({name, topic}: Details) => typeof name === 'string' || typeof topic === 'string'
+export const isChanged = ({name, topic}: Details) => typeof name === 'string' || typeof topic === 'string'
 
-const Edit = ({room, details, onChange, onDone}: {room: RoomSummary; details: Details; onChange: (details: Details) => void; onDone: () => void}) => {
+/** For a space too, which is a room to the server. */
+export const Edit = ({room, details, onChange, onDone}: {room: Pick<RoomSummary, 'id' | 'name' | 'topic' | 'picture'>; details: Details; onChange: (details: Details) => void; onDone: () => void}) => {
   const chat = useChat()
   const {name = room.name, topic = room.topic} = details
   const [picture, setPicture] = useState<File | null | 'remove'>(null)
@@ -153,7 +154,7 @@ const About = ({roomId}: {roomId: string}) => {
   )
 }
 
-const Invite = ({roomId}: {roomId: string}) => {
+export const Invite = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const [there, setThere] = useState<readonly string[]>([])
   const [said, setSaid] = useState<{text: string; error?: boolean} | null>(null)

@@ -1,0 +1,70 @@
+// Spaces: making one, putting rooms in, inviting someone, and being invited.
+import assert from 'node:assert/strict'
+import {until} from './fixture.mjs'
+
+export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
+  const [aliceId, bobId] = [alice.getUserId(), bob.getUserId()]
+  const screen = name => page.getByRole('region', {name, exact: true})
+  await page.goto(app)
+  await signIn()
+  await unlock()
+
+  await page.getByRole('link', {name: 'New chat'}).click()
+  await shot('new-chat')
+  await page.getByRole('link', {name: 'New space'}).click()
+  await screen('New space').getByLabel('Name').fill('Village')
+  await screen('New space').getByRole('button', {name: 'Create space'}).click()
+  const space = screen('Space')
+  await space.getByRole('heading', {name: 'Village'}).waitFor()
+  await space.getByText('No rooms yet.').waitFor()
+  await space.getByRole('link', {name: 'Add a room'}).click()
+  await screen('Add a room').getByRole('button', {name: /Secret plans/}).click()
+  await space.getByRole('button', {name: /^Secret plans/}).waitFor()
+  await shot('space')
+  step('someone can make a space and put a room in')
+
+  await space.getByRole('link', {name: 'Invite'}).click()
+  await screen('Invite to the space').getByLabel('Find a person').fill(bobId)
+  page.once('dialog', dialog => dialog.accept())
+  await screen('Invite to the space').getByRole('button', {name: new RegExp(bobId)}).click()
+  await screen('Invite to the space').getByText('is invited.').waitFor()
+  const village = (await until('Bob to be invited', () => bob.getRooms().find(room => room.name === 'Village' && room.getMyMembership() === 'invite'))).roomId
+  await bob.joinRoom(village)
+  assert.deepEqual((await bob.getRoomHierarchy(village)).rooms[0].children_state.map(({state_key: id}) => id), [roomId])
+  step('someone else can be invited to it')
+
+  await page.goto(`${app}/#/`)
+  await page.getByRole('button', {name: 'Village'}).click()
+  await shot('filter')
+  await page.getByRole('link', {name: /About the space “Village”/}).click()
+  page.once('dialog', dialog => dialog.accept())
+  await space.getByRole('button', {name: 'Take Secret plans out of the space'}).click()
+  await space.getByText('No rooms yet.').waitFor()
+  assert.equal(alice.getRoom(roomId).getMyMembership(), 'join')
+  step('a room can be taken out again, and stays as it is')
+
+  const {room_id: club} = await bob.createRoom({name: 'Club', creation_content: {type: 'm.space'}, invite: [aliceId]})
+  const {room_id: open} = await bob.createRoom({name: 'Open talk', preset: 'public_chat'})
+  await bob.sendStateEvent(club, 'm.space.child', {via: ['localhost']}, open)
+  await page.goto(`${app}/#/`)
+  const invitation = page.getByRole('complementary', {name: 'Invitation to a space'})
+  await invitation.getByText(`(${bobId}) invited you to the space “Club”`).waitFor()
+  await shot('invited')
+  await invitation.getByRole('button', {name: 'Join'}).click()
+  await space.getByRole('heading', {name: 'Club'}).waitFor()
+  await space.getByRole('button', {name: /^Open talk/}).waitFor()
+  assert.equal(await space.getByRole('link', {name: 'Add a room'}).count(), 0)
+  assert.equal(await space.getByRole('button', {name: 'Take Open talk out of the space'}).count(), 0)
+  await shot('club')
+  await space.getByRole('button', {name: /^Open talk/}).click()
+  await page.getByRole('heading', {name: 'Open talk', level: 2}).waitFor()
+  assert.equal((await alice.getRoomHierarchy(club)).rooms.length, 2)
+  step('an invitation to a space is shown, and its rooms can be joined, but not changed without the rights')
+
+  await page.goto(`${app}/#/screen/space/${encodeURIComponent(club)}`)
+  page.once('dialog', dialog => dialog.accept())
+  await space.getByRole('button', {name: 'Leave this space'}).click()
+  await until('Alice to be out of the space', () => bob.getRoom(club).getMember(aliceId).membership === 'leave')
+  assert.equal(bob.getRoom(open).getMember(aliceId).membership, 'join')
+  step('leaving a space leaves its rooms alone')
+}

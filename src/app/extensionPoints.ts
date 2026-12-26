@@ -146,6 +146,8 @@ export interface RoomFilter {
   id: string
   label: string
   matches(room: RoomSummary): boolean
+  /** Where to read and change more about it. Leads there from the list while it's on. */
+  about?: {label: string; href: string}
 }
 export const roomFiltersFacet = listFacet<RoomFilters>('room-filters')
 
@@ -170,6 +172,15 @@ export interface RoomListButton {
   Component: ComponentType
 }
 export const roomListButtonsFacet = listFacet<RoomListButton>('room-list-buttons')
+
+/** A row on the screen "New chat", over the people. It leads somewhere. */
+export interface NewChatRow {
+  id: string
+  label: string
+  href: string
+  Icon: ComponentType
+}
+export const newChatRowsFacet = listFacet<NewChatRow>('new-chat-rows')
 
 /** Something to do with a room, in the menu it opens in the room list. */
 export interface RoomMenuItem {

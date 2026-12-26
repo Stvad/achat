@@ -263,10 +263,18 @@ export interface ThreadPage {
  *  `some-unreadable`: part of it couldn't be fetched or decrypted. `full`: only the newest are kept. */
 export type SearchReach = 'everything' | 'still-reading' | 'some-unreadable' | 'full'
 
+/** A group of rooms. It has people of its own, and being in it doesn't put anyone into its rooms. */
 export interface Space {
   id: string
   name: string
+  topic: string
+  picture: string | null
+  /** With those in spaces within it. */
   roomIds: ReadonlySet<string>
+}
+/** A room that a space lists. All but `access` was written by whoever made the room. */
+export interface SpaceRoom extends Pick<RoomPreview, 'id' | 'name' | 'picture' | 'people' | 'space' | 'access'> {
+  via: readonly string[]
 }
 
 export interface Device {
@@ -537,7 +545,19 @@ export interface ChatApi {
   }
   /** Groups of rooms (src/chat/spaces.ts). */
   spaces: {
+    /** Those you're in. */
     list(): Space[]
+    invitations(): readonly Pick<Space, 'id' | 'name'>[]
+    /** Resolves to its id. */
+    create(space: {name: string; people: readonly string[]}): Promise<string>
+    /** What it lists itself, in its order. Asks the server. */
+    roomsIn(spaceId: string): Promise<SpaceRoom[]>
+    members(spaceId: string): Promise<Person[]>
+    /** What you may do with its list, its people, and its name and picture. */
+    allowed(spaceId: string): Promise<{rooms: boolean; invite: boolean; change: boolean}>
+    add(spaceId: string, roomId: string): Promise<void>
+    /** Only from the list: the room and everyone in it stay as they are. */
+    remove(spaceId: string, roomId: string): Promise<void>
   }
   /** Asks the homeserver to push to this device through Web Push (worker/matrixPush.ts). */
   notifications: {

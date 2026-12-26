@@ -1,6 +1,7 @@
-import type {RoomListItemView} from '@/engine/generated/protocol'
-import type {ChatApi} from './api'
+import type {RoomListItemView, SpaceHierarchyRoomView} from '@/engine/generated/protocol'
+import type {ChatApi, SpaceRoom} from './api'
 import type {ChatCore} from './core'
+import {toPerson} from './people'
 
 /** Every room under a space, those in spaces within it included. Spaces can contain each other. */
 export const roomsUnder = (spaceId: string, rooms: ReadonlyMap<string, RoomListItemView>): Set<string> => {
@@ -15,12 +16,51 @@ export const roomsUnder = (spaceId: string, rooms: ReadonlyMap<string, RoomListI
   return found
 }
 
-export const createSpaces = ({rooms}: ChatCore): ChatApi['spaces'] => ({
-  list: () => {
-    const spaces = rooms().filter(({room_kind, state}) => room_kind === 'space' && state === 'joined')
-    if (!spaces.length) return []
-    const byId = new Map(rooms().map(room => [room.room_id, room]))
-    return spaces.map(space => ({id: space.room_id, name: space.display_name, roomIds: roomsUnder(space.room_id, byId)}))
-      .sort((a, b) => a.name.localeCompare(b.name))
-  },
-})
+/** A space is only a list, so it could go on for ever. */
+const PAGES = 10
+
+export const createSpaces = ({engine: {rpc}, userId, rooms}: ChatCore): ChatApi['spaces'] => {
+  const spaces = (state: RoomListItemView['state']) => rooms().filter(room => room.room_kind === 'space' && room.state === state)
+  const mayEnter = ({join_rule: rule, allowed_room_ids: allowed}: SpaceHierarchyRoomView) =>
+    rule === 'public' || (rule.includes('restricted') && allowed.some(id => rooms().some(room => room.room_id === id && room.state === 'joined')))
+  return {
+    list: () => {
+      const joined = spaces('joined')
+      if (!joined.length) return []
+      const byId = new Map(rooms().map(room => [room.room_id, room]))
+      return joined.map(space => ({
+        id: space.room_id, name: space.display_name, topic: space.topic_preview ?? '', picture: space.display_avatar_url, roomIds: roomsUnder(space.room_id, byId),
+      })).sort((a, b) => a.name.localeCompare(b.name))
+    },
+    invitations: () => spaces('invited').map(({room_id: id, display_name: name}) => ({id, name})),
+    create: ({name, people}) => rpc.rooms.create({name, kind: 'space', invite: [...people], public: false, encrypted: false, federate: true}),
+    roomsIn: async spaceId => {
+      const found = new Map<string, SpaceHierarchyRoomView>()
+      let from: string | null = null
+      for (let page = 0; page < PAGES; page++) {
+        const {rooms: more, next_batch}: {rooms: SpaceHierarchyRoomView[]; next_batch: string | null} = await rpc.spaces.hierarchy({space_id: spaceId, from})
+        more.forEach(room => found.set(room.room_id, room))
+        from = next_batch
+        if (!from) break
+      }
+      // The server leaves out what it may not tell. Those we're in are known here.
+      const own = new Map(rooms().filter(({state}) => state === 'joined').map(room => [room.room_id, room]))
+      // One or the other: what the device knows can be from before a change, so together they'd show a removed room.
+      const children = (found.get(spaceId)?.children ?? own.get(spaceId)?.space_children ?? []).map(({room_id, via}) => [room_id, via] as const)
+      return children.map(([id, via]): SpaceRoom => {
+        const [there, here] = [found.get(id), own.get(id)]
+        return {
+          id, via, name: here?.display_name ?? there?.name ?? there?.canonical_alias ?? id, picture: here?.display_avatar_url ?? there?.avatar_url ?? null,
+          people: there?.num_joined_members ?? null, space: (here ?? there)?.room_kind === 'space', access: here ? 'joined' : there && mayEnter(there) ? 'open' : 'maybe',
+        }
+      })
+    },
+    allowed: async spaceId => {
+      const permissions = await rpc.members.permissions({room_id: spaceId})
+      return {rooms: permissions.can_manage_children, invite: permissions.can_invite, change: permissions.can_change_settings}
+    },
+    add: async (spaceId, roomId) => { await rpc.spaces.add({space_id: spaceId, room_id: roomId}) },
+    remove: async (spaceId, roomId) => { await rpc.spaces.remove({space_id: spaceId, room_id: roomId}) },
+    members: async spaceId => (await rpc.members.list({room_id: spaceId, memberships: ['join']})).map(member => toPerson(member, userId)),
+  }
+}
