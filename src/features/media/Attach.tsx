@@ -44,13 +44,16 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const [dropping, setDropping] = useState<DOMRect | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const sendButton = useRef<HTMLButtonElement>(null)
+  const captionBox = useRef<HTMLTextAreaElement>(null)
   const open = items.length > 0
   useEffect(() => {
     if (!open) dialog.current?.close()
     // Escape pressed twice closes it whatever the app says, so after sending, what's left has to show again.
     else if (!dialog.current?.open) {
       dialog.current?.showModal()
-      sendButton.current?.focus() // or it would be on the button that removes the first file
+      // With a keyboard, so that the first space typed isn't a press of a button. On a phone the caption would bring up its keyboard, over the picture.
+      const ready = touch.matches ? sendButton : captionBox
+      ready.current?.focus()
     }
   }, [open, sending])
 
@@ -128,7 +131,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
           ))}
         </ul>
         {error && <p className="error" role="alert">{error}</p>}
-        <textarea rows={1} value={caption} readOnly={sending} placeholder="Caption" aria-label="Caption" onChange={event => staging.setCaption(roomId, event.target.value)} onKeyDown={onKeyDown} />
+        <textarea ref={captionBox} rows={1} value={caption} readOnly={sending} placeholder="Caption" aria-label="Caption" onChange={event => staging.setCaption(roomId, event.target.value)} onKeyDown={onKeyDown} />
         {items.some(({hasPlace}) => hasPlace) && <KeepPlace roomId={roomId} disabled={sending} />}
         <div className="staging-actions">
           <button className="chip" disabled={sending} onClick={() => staging.clear(roomId)}>Cancel</button>

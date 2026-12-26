@@ -131,6 +131,24 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   assert.equal(received('m.image').length, 4)
   step('pictures can be pasted and dropped, and nothing goes out without asking')
 
+  await page.addInitScript(() => {
+    const real = window.matchMedia.bind(window)
+    window.matchMedia = query => (query === '(pointer: coarse)' && sessionStorage.getItem('has-mouse') ? {matches: false} : real(query))
+  })
+  await page.evaluate(() => sessionStorage.setItem('has-mouse', 'yes'))
+  await page.reload()
+  await page.getByLabel('Message', {exact: true}).focus()
+  assert.ok(await give('paste', '.composer textarea'))
+  await staging.getByRole('img', {name: 'paste.jpg'}).waitFor()
+  await page.keyboard.type('up on the hill')
+  assert.equal(await staging.getByLabel('Caption').inputValue(), 'up on the hill', 'a space may not press “Send”')
+  assert.equal(received('m.image').length, 4)
+  await page.keyboard.press('Enter')
+  await until('Bob to get it', () => received('m.image').some(({body, filename}) => body === 'up on the hill' && filename === 'paste.jpg'))
+  await page.evaluate(() => sessionStorage.removeItem('has-mouse'))
+  await page.reload()
+  step('on a computer, what’s typed after pasting a picture is its caption')
+
   const place = staging.getByRole('checkbox', {name: /Include where it was taken/})
   const sendFromParis = async tick => {
     const name = `paris-${tick}.jpg`
