@@ -19,5 +19,6 @@ CREATE TABLE claude_follow_ups (
   text TEXT NOT NULL,
   refers_to TEXT NOT NULL,   -- JSON: the texts of the messages it answers
   created_at INTEGER NOT NULL,
-  settled_at INTEGER         -- the session has it, or never will, and whoever wrote it knows
+  settled_at INTEGER,        -- the session has it, or never will, and whoever wrote it knows
+  was_lost INTEGER NOT NULL DEFAULT 0 -- 1 if it never will
 ) STRICT;

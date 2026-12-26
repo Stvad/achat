@@ -346,6 +346,25 @@ describe('a change that could merge by itself', () => {
     expect(world.last().body).toContain('was written')
   })
 
+  it.each([
+    ['what was written got lost with its session', async () => { await add(OWNER, 'in bold'); pass(30); await world.checkUp(); await world.openPull() }, 'was written'],
+    ['its session had ended before the “stop”', async () => { await world.openPull(); await world.session({state: 'leaving'}); pass(1); await add(OWNER, 'stop') }, 'told to stop'],
+    ['its session had ended before something else was written', async () => { await world.openPull(); await world.session({state: 'leaving'}); pass(1); await add(OWNER, 'not like that') }, 'was written'],
+    ['something newer was asked for in its thread', async () => { await world.openPull(); await world.session({state: 'leaving'}); pass(1); await add(OWNER, '@Claude undo that') }, 'was written'],
+  ])('waits when %s', async (_, act, why) => {
+    await act()
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain(why)
+  })
+
+  it('says that a “stop” came after the session, and holds the change', async () => {
+    await world.openPull()
+    await world.session({state: 'leaving'})
+    await add(OWNER, 'stop')
+    expect(world.last().body).toContain('waits for a ✅')
+  })
+
   it('waits also when that is written in the last moment', async () => {
     await world.openPull()
     pass(1)

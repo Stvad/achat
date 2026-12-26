@@ -102,7 +102,7 @@ export const connectRuns = (db: Database) => {
     askToStop: async ({id}: Run, now: number): Promise<void> => {
       await run('UPDATE claude_runs SET stop_at = coalesce(stop_at, ?) WHERE id = ?', now, id)
       // Written before the stop, and overtaken by it.
-      await run('UPDATE claude_follow_ups SET settled_at = ? WHERE run_id = ? AND settled_at IS NULL', now, id)
+      await run('UPDATE claude_follow_ups SET settled_at = ?, was_lost = 1 WHERE run_id = ? AND settled_at IS NULL', now, id)
     },
 
     hasFollowUp: async (eventId: string) => await first('SELECT 1 AS found FROM claude_follow_ups WHERE event_id = ?', eventId) !== null,
@@ -118,15 +118,18 @@ export const connectRuns = (db: Database) => {
     /** The session has all up to `seen`. Returns those that are news. */
     taken: ({id}: Run, seen: number, now: number) => all<FollowUp>(
       'UPDATE claude_follow_ups SET settled_at = ? WHERE run_id = ? AND id <= ? AND settled_at IS NULL RETURNING *', now, id, seen),
-    /** Whether something was written that a pull request opened at `since` may not have in it. */
-    hasNews: async ({id}: Run, since: number) => await first(
-      'SELECT 1 AS found FROM claude_follow_ups WHERE run_id = ? AND (settled_at IS NULL OR created_at > ?)', id, since) !== null,
+    /** Whether something was written that a pull request opened at `since` may not have in it: its session
+     *  didn't get it, or it came later in the same thread, perhaps as a request of its own. */
+    hasNews: async ({id, thread_id: thread}: Run, since: number) => await first(`
+      SELECT 1 AS found FROM claude_runs r LEFT JOIN claude_follow_ups f ON f.run_id = r.id WHERE r.thread_id = ?1
+      AND (f.created_at > ?3 OR (r.id = ?2 AND f.id IS NOT NULL AND (f.settled_at IS NULL OR f.was_lost)) OR (r.id != ?2 AND r.created_at > ?3))
+    `, thread, id, since) !== null,
     /** Follow-ups for sessions that haven't called since `since`. */
     lost: (since: number) => all<FollowUp & {thread_id: string}>(`
       SELECT f.*, r.thread_id FROM claude_follow_ups f JOIN claude_runs r ON r.id = f.run_id
       WHERE f.settled_at IS NULL AND f.created_at < ?1 AND max(r.created_at, coalesce(r.heard_at, 0)) < ?1 ORDER BY f.id
     `, since),
-    settle: (id: number, now: number) => run('UPDATE claude_follow_ups SET settled_at = ? WHERE id = ?', now, id),
+    giveUp: (id: number, now: number) => run('UPDATE claude_follow_ups SET settled_at = ?, was_lost = 1 WHERE id = ?', now, id),
   }
 }
 export type Runs = ReturnType<typeof connectRuns>

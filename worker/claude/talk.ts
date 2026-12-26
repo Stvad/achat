@@ -31,12 +31,22 @@ export const mayCallAgain = (run: Run, now: number): boolean => isThere(run) && 
 export const isStop = (text: string, addressed: boolean): boolean =>
   (addressed ? text.replace(LINK, '').replace(/@?claude\S*/i, '') : text).replace(/[\s:,.!]+/g, '').toLowerCase() === 'stop'
 
-/** Tells the sessions among `earlier` to stop, and so again when it's repeated. Null if there are none,
- *  or else whether one of them has called lately. */
-export const stop = async ({runs, now}: Desk, earlier: Run[]): Promise<{soon: boolean} | null> => {
+/** Its change could still go in. */
+export const isPending = (run: Run): boolean => run.state === 'working' && run.pull_number !== null
+
+/** Stops what `earlier` requests are still about to do, and so again when it's repeated. Returns what to
+ *  say about it, or null if there's nothing to stop. */
+export const stop = async ({runs, now}: Desk, earlier: Run[]): Promise<string | null> => {
   const going = earlier.filter(run => run.state !== 'failed' && run.ended_at === null && now - run.created_at < KEY_LASTS)
-  for (const run of going) await runs.askToStop(run, now)
-  return going.length ? {soon: going.some(run => isRecent(run, now))} : null
+  const pending = earlier.filter(isPending)
+  for (const run of new Set([...going, ...pending])) await runs.askToStop(run, now)
+  if (!going.length && !pending.length) return null
+  return [
+    !going.length ? 'The session has ended already.'
+      : going.some(run => isRecent(run, now)) ? 'I’ll stop after what I’m doing right now.'
+      : 'I’ll stop. I haven’t heard from the session for a while, so if it’s still there, that’s when it next calls.',
+    ...(pending.length ? ['Its pull request waits for a ✅. If you don’t want it, just leave it.'] : []),
+  ].join(' ')
 }
 
 export interface Reply {
@@ -105,6 +115,6 @@ export const hear = async (desk: Desk, {key, seen, doing, said, state}: Record<s
 export const reportLost = async (desk: Desk): Promise<void> => {
   for (const {id, thread_id: thread, event_id: event, sender, text} of await desk.runs.lost(desk.now - SILENCE)) {
     await say(desk, thread, `lost-${event}`, `“${line(text, 60)}” didn’t reach the session, which has gone silent. To have it done, ask again with @Claude, which starts a new one.`, [sender])
-    await desk.runs.settle(id, desk.now)
+    await desk.runs.giveUp(id, desk.now)
   }
 }

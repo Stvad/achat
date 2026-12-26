@@ -3,7 +3,7 @@ import {say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
 import {LINK, seenText, type Request} from './request'
 import {OTHERS_WORDS, type Run, type Runs} from './runs'
-import {createKey, isListening, isStop, mayCallAgain, stop} from './talk'
+import {createKey, isListening, isPending, isStop, mayCallAgain, stop} from './talk'
 
 const MINUTE = 60 * 1000
 
@@ -92,8 +92,8 @@ export const ask = async (desk: Desk, event: MatrixEvent, request: Request): Pro
   // Only those that were asked for before this was written: anyone can have us look at an old message again.
   const earlier = (await runs.inThread(thread)).filter(run => (run.asked_at ?? run.created_at) <= event.sentAt)
   if (!addressed) {
-    // Then it's for a session that's there, from somebody who could have asked for it, and not said to somebody else.
-    if (!earlier.some(run => run.ended_at === null) || !role || !builder.worksFor(role)) return
+    // Then it's for a session that's there, or about its change, from somebody who could have asked for it, and not said to somebody else.
+    if (!earlier.some(run => run.ended_at === null || isPending(run)) || !role || !builder.worksFor(role)) return
     const answered = answers === null ? null : await matrix.event(answers)
     if (answered && ![event.sender, settings.claude].includes(answered.sender)) return
   }
@@ -106,12 +106,17 @@ export const ask = async (desk: Desk, event: MatrixEvent, request: Request): Pro
   if (await runs.hasFollowUp(event.id)) return
   if (text !== null && isStop(text, addressed)) {
     const stopping = await stop(desk, earlier)
-    if (stopping) return refuse(stopping.soon ? 'I’ll stop after what I’m doing right now.' : 'I’ll stop. I haven’t heard from the session for a while, so if it’s still there, that’s when it next calls.', 'stopping')
+    if (stopping) return refuse(stopping, 'stopping')
     return addressed ? refuse('Nothing is running in this thread.') : undefined
   }
   const running = earlier.findLast(run => isListening(run, now) || (!addressed && mayCallAgain(run, now)))
   if (running && await passOn(desk, running, event, request)) return
-  if (!addressed) return running && refuse('My session here has just ended. To go on, write “@Claude …”, which starts a new one.')
+  if (!addressed && !running) {
+    // Nobody is there to read it, but it may be an objection.
+    for (const run of earlier.filter(isPending)) await runs.update(run, {look_because: run.look_because ?? 'something was written in its thread after its session had ended'})
+    return
+  }
+  if (!addressed) return refuse('My session here has just ended. To go on, write “@Claude …”, which starts a new one.')
 
   // Before claiming, because a failure after that can't be tried again: a session may have started.
   const {texts, isClear, bringsOthersWords, missing} = await read(desk, event, thread, request.refersTo)
