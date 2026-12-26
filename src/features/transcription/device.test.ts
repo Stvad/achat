@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
-const OFF = {automatic: false, asked: false, crashed: false}
+const OFF = {automatic: false, crashed: false}
 const started: (typeof import('./device'))[] = []
 const start = async () => {
   vi.resetModules()
@@ -22,7 +22,7 @@ it('is off at first, and remembers being turned on', async () => {
   const device = await start()
   expect(device.current()).toEqual(OFF)
   device.setAutomatic(true)
-  expect((await start()).current()).toEqual({automatic: true, asked: true, crashed: false})
+  expect((await start()).current()).toEqual({automatic: true, crashed: false})
 })
 
 it('turns automatic off when the app ended while the model was in memory, and says so until it’s set again', async () => {
@@ -30,10 +30,10 @@ it('turns automatic off when the app ended while the model was in memory, and sa
   before.setAutomatic(true)
   before.setLoaded(true)
   const after = await start()
-  expect(after.current()).toEqual({automatic: false, asked: true, crashed: true})
-  expect((await start()).current()).toEqual({automatic: false, asked: true, crashed: true})
+  expect(after.current()).toEqual({automatic: false, crashed: true})
+  expect((await start()).current()).toEqual({automatic: false, crashed: true})
   after.setAutomatic(true)
-  expect((await start()).current()).toEqual({automatic: true, asked: true, crashed: false})
+  expect((await start()).current()).toEqual({automatic: true, crashed: false})
 })
 
 it('doesn’t mistake leaving the app for a crash', async () => {
@@ -41,7 +41,7 @@ it('doesn’t mistake leaving the app for a crash', async () => {
   before.setAutomatic(true)
   before.setLoaded(true)
   hide('hidden')
-  expect((await start()).current()).toEqual({automatic: true, asked: true, crashed: false})
+  expect((await start()).current()).toEqual({automatic: true, crashed: false})
 })
 
 it('watches again once the app is back in front', async () => {
@@ -103,9 +103,13 @@ describe('offering to do it automatically', () => {
 
   it('happens under the newest voice message sent since the app was opened', async () => {
     const device = await start()
+    const changed = vi.fn()
+    device.subscribe(changed)
     device.sawYours({eventId: 'old', sentAt: 999})
     expect(device.offeredUnder()).toBeNull()
+    expect(changed).not.toHaveBeenCalled()
     device.sawYours({eventId: 'first', sentAt: 1001})
+    expect(changed).toHaveBeenCalledOnce()
     expect(device.offeredUnder()).toBe('first')
     device.sawYours({eventId: 'second', sentAt: 1002})
     device.sawYours({eventId: 'first', sentAt: 1001})

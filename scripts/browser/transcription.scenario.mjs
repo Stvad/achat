@@ -14,12 +14,13 @@ const REAL = process.env.REAL_SPEECH
 const STAND_IN = `
   let stored = localStorage.testModel === 'stored'
   export const checkSupport = async () => ({supported: true, executionProfile: {precision: 'fp16'}, audioDecoding: {available: true}})
-  export const getModelCacheInfo = async () => ({assetCount: stored ? 33 : 0})
+  export const getModelCacheInfo = async () => ({assetCount: stored ? 33 : 0, sizeBytes: stored ? 405_363_502 : 0})
   export const deleteCachedModels = async () => { stored = false; delete localStorage.testModel }
   export const createTranscriber = ({modelUrls, onLoadProgress}) => ({
     loadCachedModel: async () => stored,
     transcribe: async (sound, {onProgress} = {}) => {
       if (!stored) onLoadProgress({phase: 'weights', loadedBytes: 1, totalBytes: 2})
+      await window.testDownload
       stored = true
       localStorage.testModel = 'stored'
       onProgress?.({metrics: {processedAudioSeconds: 8}})
@@ -114,10 +115,14 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   assert.ok(await message(2).getByRole('button', {name: 'Add transcript'}).isVisible(), 'your older messages must not change by themselves')
   step('new ones are transcribed without a tap, but your older ones aren’t changed')
 
-  if (!REAL && await page.evaluate(() => globalThis.MediaRecorder?.isTypeSupported('audio/webm;codecs=opus'))) {
+  const canRecord = !REAL && await page.evaluate(() => globalThis.MediaRecorder?.isTypeSupported('audio/webm;codecs=opus'))
+  const record = async () => {
     await page.getByRole('button', {name: 'Record a voice message'}).click()
     await page.getByRole('timer').getByText('0:01').waitFor()
     await page.getByRole('button', {name: 'Send voice message'}).click()
+  }
+  if (canRecord) {
+    await record()
     await until('Bob to get its text', () => bob.getRoom(roomId).getLiveTimeline().getEvents().map(e => e.getContent())
       .some(({filename, body, file}) => file && filename && body !== filename && words.test(body)))
     step('one sent from here gets its text by itself')
@@ -141,17 +146,25 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await page.addInitScript(() => localStorage.removeItem('achat.transcription-loaded'))
   await page.reload()
   await openRoom(page, /Secret plans/)
-  const {event_id: first} = await sendVoice(alice, roomId, sound)
+  const heard = () => bob.getRoom(roomId).getLiveTimeline().getEvents().map(e => e.getContent()).filter(({msgtype}) => msgtype === 'm.audio')
+  const before = heard().length
+  await (canRecord ? record() : sendVoice(alice, roomId, sound))
   await offer.getByText('This needs a download of 405 MB').waitFor()
   await page.emulateMedia({colorScheme: 'dark'})
   await shot('offer-with-download')
+  await page.evaluate(() => { window.testDownload = new Promise(resolve => { window.testDownloaded = resolve }) })
   await offer.getByRole('button', {name: 'Add automatically'}).click()
-  await until('Bob to get its text', async () => {
-    const now = await heardBy(bob, first)
-    return now?.filename && now.body !== now.filename
+  await offer.getByRole('status').waitFor()
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await offer.waitFor({state: 'hidden'})
+  await page.evaluate(() => window.testDownloaded())
+  await until('Bob to get its text', () => {
+    const {filename, body} = heard()[before] ?? {}
+    return filename && body !== filename
   })
-  assert.ok(await message(2).getByRole('button', {name: 'Add transcript'}).isVisible(), 'your older messages must not change by themselves')
-  step('accepting the offer adds text to that message, and leaves older ones alone')
+  await openRoom(page, /Secret plans/)
+  await message(2).getByRole('button', {name: 'Add transcript'}).waitFor()
+  step('accepting the offer adds text to that message, even after leaving the room, and leaves older ones alone')
   await page.getByRole('link', {name: 'Back to rooms'}).click()
 
   const databases = () => page.evaluate(async () => (await indexedDB.databases()).map(({name}) => name))

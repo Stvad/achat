@@ -1,7 +1,6 @@
 import {useEffect, useState} from 'react'
+import {DOWNLOAD_MB} from './parakeet'
 import type {Work} from './transcriber'
-
-const DOWNLOAD_MB = 405
 
 export const describeDownload = (work: Work) =>
   work.phase === 'downloading' ? `Downloading… ${Math.floor(work.fraction * 100)}%` : 'Getting ready…'

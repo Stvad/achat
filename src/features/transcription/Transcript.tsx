@@ -2,14 +2,14 @@ import {useEffect, useSyncExternalStore, type ReactNode} from 'react'
 import type {Message} from '@/chat/api'
 import {useNearView} from '../useNearView'
 import * as device from './device'
-import {DownloadNote} from './DownloadNote'
+import {describeDownload, DownloadNote} from './DownloadNote'
 import {Offer} from './Offer'
 import type {Work} from './transcriber'
 import type {SentMessage} from './transcriptions'
 import {useTranscription, useWhyNot} from './useTranscription'
 
 const describe = (work: Work) => {
-  if (work.phase === 'downloading') return `Downloading what this needs… ${Math.floor(work.fraction * 100)}%`
+  if (work.phase === 'downloading') return describeDownload(work)
   return work.phase === 'waiting' ? 'Waiting to transcribe…' : 'Transcribing…'
 }
 
@@ -53,7 +53,7 @@ const Sent = ({message}: {message: SentMessage}) => {
     }
     if (work) return <p className="transcript quiet" role="status">{describe(work)}</p>
     if (text === undefined) return null
-    if (text === null && offered) return <Offer sentAt={sentAt} />
+    if (text === null && offered) return <Offer onAccepted={() => void transcriptions.run(message)} />
     if (text === null) {
       return (
         <Button onClick={() => void transcriptions.run(message)}>
