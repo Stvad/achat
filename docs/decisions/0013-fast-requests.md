@@ -42,6 +42,6 @@ Each from one request, so these are examples and not averages.
 |---|---|---|
 | Message to pull request | 39.5 min | 2.6 min |
 | Message to asking for a ✅ | not recorded | 11.8 min |
-| Merge to live | 4.4 min | PENDING |
+| Merge to live | 4.4 min | it waits for its ✅ |
 
 The second is the smaller change of the two: a line of layout, against a new behaviour of the quick reactions. Six of its 11.8 minutes were a second round of fixes and checks, for a small flaw that had been there before. That's what the last line of the table above is for. The first round of checks and review was over after 6.5 minutes.
