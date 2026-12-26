@@ -1,0 +1,82 @@
+import {expect, it, vi} from 'vitest'
+import type {Engine} from '@/engine/engine'
+import type {TimelineItemContentView} from '@/engine/generated/protocol'
+import type {Message} from './api'
+import {createAttachments, toAttachment} from './attachments'
+import type {ChatCore} from './core'
+import {fitInside} from './measure'
+
+const read = (content: object) => toAttachment(content as TimelineItemContentView, null)
+
+it('describes files and nothing else', () => {
+  expect(read({kind: 'message', body: 'hi'})).toBeNull()
+  expect(read({kind: 'image', filename: 'a.png', width: 40, height: 30, caption: 'us'})).toMatchObject({filename: 'a.png', width: 40, height: 30, caption: 'us', voice: false, waveform: []})
+  expect(read({kind: 'audio', filename: 'v.ogg', voice: true, duration_ms: 4200, waveform: [0, 0.5, 1]})).toMatchObject({voice: true, durationMs: 4200, waveform: [0, 0.5, 1]})
+  expect(read({kind: 'sticker', body: 'wave'})?.filename).toBe('wave')
+})
+
+it('doesn’t take the sender’s word for what makes no sense', () => {
+  expect(read({kind: 'image', filename: 'a.png', width: 0, height: 30})).toMatchObject({width: null, height: null})
+  expect(read({kind: 'image', filename: 'a.png', width: 1e12, height: 30})).toMatchObject({width: null, height: null})
+  expect(read({kind: 'image', filename: 'a.png', blurhash: 'nonsense'})?.blurhash).toBeNull()
+  expect(read({kind: 'audio', filename: 'v', duration_ms: -5, waveform: [-1, 7, 'x', NaN, 0.5]})).toMatchObject({durationMs: null, waveform: [0, 1, 0, 0, 0.5]})
+  expect(read({kind: 'audio', filename: 'v', waveform: Array(5000).fill(1)})?.waveform.length).toBe(1024)
+})
+
+it('says how far an upload is', () => {
+  const upload = (state: object | null) => toAttachment({kind: 'file', filename: 'a'} as TimelineItemContentView, state as never)?.upload
+  expect(upload({status: 'sending', progress: {index: 0, current: 3, total: 10}})).toEqual({sent: 3, total: 10})
+  expect(upload({status: 'sending', progress: null})).toBeNull()
+  expect(upload(null)).toBeNull()
+})
+
+const file = (size: number, type = 'application/zip') => Object.defineProperty(new File(['x'], 'big.zip', {type}), 'size', {value: size})
+const setUp = (over: {upload_size?: number | null; transaction_id?: string | null; cancelled?: boolean} = {}) => {
+  const engine = {
+    media: vi.fn(async () => new Uint8Array(1)), sendAttachment: vi.fn(async () => {}),
+    rpc: {messages: {mediaConfig: async () => ({upload_size: over.upload_size ?? null}), cancelSend: vi.fn(async () => over.cancelled ?? true)}},
+  }
+  const core = {engine: engine as unknown as Engine, userId: '@me:x', changed: () => {}, item: () => ({transaction_id: over.transaction_id ?? null})} as unknown as ChatCore
+  return {engine, attachments: createAttachments(core)}
+}
+
+it('refuses a file the server won’t take before reading it', async () => {
+  const {attachments, engine} = setUp({upload_size: 5_000_000})
+  await expect(attachments.send('!r:x', {file: file(5_000_001)})).rejects.toThrow('big.zip is too large. This server takes up to 5 MB.')
+  expect(engine.sendAttachment).not.toHaveBeenCalled()
+  await attachments.send('!r:x', {file: file(5_000_000)})
+  expect(engine.sendAttachment).toHaveBeenCalled()
+})
+
+it('marks a recording as a voice message', async () => {
+  const {attachments, engine} = setUp()
+  await attachments.send('!r:x', {file: file(10, 'audio/ogg'), voice: {durationMs: 1234.5, waveform: [0, 1]}})
+  expect(engine.sendAttachment).toHaveBeenCalledWith(expect.objectContaining({
+    mime: 'audio/ogg', info: expect.objectContaining({voice: true, waveform: [0, 1], duration_ms: 1235}),
+  }), expect.anything(), null)
+})
+
+it('says so when it’s too late to cancel', async () => {
+  const message = {id: 'x', roomId: '!r:x'} as Message
+  await setUp({transaction_id: 't'}).attachments.cancel(message)
+  await expect(setUp({transaction_id: 't', cancelled: false}).attachments.cancel(message)).rejects.toThrow('already sent')
+  await expect(setUp().attachments.cancel(message)).rejects.toThrow('already sent')
+})
+
+it('previews with the sender’s thumbnail, and falls back to the file for pictures only', async () => {
+  const preview = async (kind: string, content: object) => {
+    const {engine, attachments} = setUp()
+    const blob = await attachments.preview({kind, content, attachment: toAttachment({kind: kind.slice(2), filename: 'a', ...content} as TimelineItemContentView, null)} as Message)
+    return [blob?.type ?? null, ...engine.media.mock.calls.flat()]
+  }
+  expect(await preview('m.image', {source: 'full', thumbnail: 'small', mime: 'image/png'})).toEqual(['image/jpeg', 'small'])
+  expect(await preview('m.image', {source: 'full', mime: 'image/png'})).toEqual(['image/png', 'full', 800])
+  expect(await preview('m.image', {source: 'full', thumbnail: 'small', mime: 'image/gif'})).toEqual(['image/gif', 'full'])
+  expect(await preview('m.video', {source: 'full', mime: 'video/mp4'})).toEqual([null])
+})
+
+it('fits a picture inside a square without enlarging or losing it', () => {
+  expect(fitInside(4000, 3000, 800)).toEqual({width: 800, height: 600})
+  expect(fitInside(20, 10, 800)).toEqual({width: 20, height: 10})
+  expect(fitInside(10_000, 3, 800)).toEqual({width: 800, height: 1})
+})

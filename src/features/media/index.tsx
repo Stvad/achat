@@ -63,36 +63,6 @@ const Video = ({message}: {message: Message}) => {
   return <button className="file" onClick={() => setWanted(true)} disabled={wanted}>{wanted ? 'Loading…' : `Play ${message.body}`}</button>
 }
 
-const SPEED = {min: 1, max: 3, step: 0.25}
-const SPEED_KEY = 'achat.playback-speed'
-
-const Audio = ({message}: {message: Message}) => {
-  const [ref, near] = useNearView()
-  const {url, error} = useMediaUrl(message, near)
-  const player = useRef<HTMLAudioElement>(null)
-  const [speed, setSpeed] = useState(() => Number(localStorage.getItem(SPEED_KEY)) || 1)
-  const applySpeed = () => {
-    if (player.current) player.current.playbackRate = speed
-  }
-  useEffect(applySpeed)
-  const change = (by: number) => {
-    const changed = Math.min(SPEED.max, Math.max(SPEED.min, speed + by))
-    localStorage.setItem(SPEED_KEY, String(changed))
-    setSpeed(changed)
-  }
-  return (
-    <div className="audio" ref={ref}>
-      {error && <p className="text quiet">{message.body}: {error}</p>}
-      <audio ref={player} src={url} controls onLoadedMetadata={applySpeed} onPlay={applySpeed} />
-      <span className="speed" role="group" aria-label="Playback speed">
-        <button onClick={() => change(-SPEED.step)} disabled={speed <= SPEED.min} aria-label="Slower">−</button>
-        <output>{speed}×</output>
-        <button onClick={() => change(SPEED.step)} disabled={speed >= SPEED.max} aria-label="Faster">+</button>
-      </span>
-    </div>
-  )
-}
-
 const FileLink = ({message}: {message: Message}) => {
   const chat = useChat()
   const [error, setError] = useState('')
@@ -114,7 +84,7 @@ const AttachFile = ({roomId}: {roomId: string}) => {
   const send = async (file: File | undefined) => {
     if (!file) return
     setState('sending')
-    setState(await chat.sendFile(roomId, file).then(() => 'idle' as const, error => {
+    setState(await chat.attachments.send(roomId, {file}).then(() => 'idle' as const, error => {
       console.warn('The file didn’t send', error)
       return 'failed' as const
     }))
@@ -135,7 +105,6 @@ const kind = (...kinds: string[]) => (message: Message) => kinds.includes(messag
 export const mediaFeature = [
   messageRenderersFacet.of({id: 'image', matches: kind('m.image', 'm.sticker'), Component: Image}),
   messageRenderersFacet.of({id: 'video', matches: kind('m.video'), Component: Video}),
-  messageRenderersFacet.of({id: 'audio', matches: kind('m.audio'), Component: Audio}),
   messageRenderersFacet.of({id: 'file', matches: kind('m.file'), Component: FileLink}),
   composerActionsFacet.of({id: 'attach-file', Component: AttachFile}),
 ]

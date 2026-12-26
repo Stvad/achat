@@ -117,16 +117,14 @@ export const setUpRecovery = async (client, user) => {
   return key.encodedPrivateKey
 }
 
-export const secondOfSilence = () => {
-  const wav = Buffer.alloc(44 + 8000)
-  wav.write('RIFF')
-  wav.writeUInt32LE(wav.length - 8, 4)
-  wav.write('WAVEfmt ', 8)
-  // Header size, then PCM and one channel, samples and bytes a second, bytes and bits a sample.
-  new Uint8Array(wav.buffer, wav.byteOffset).set(new Uint8Array(new Uint32Array([16, 1 | 1 << 16, 4000, 8000, 2 | 16 << 16]).buffer), 16)
-  wav.write('data', 36)
-  wav.writeUInt32LE(8000, 40)
-  return wav
+/** Eight seconds of a humming sound, the way Element sends a recording. */
+export const sendVoice = async (client, roomId, {waveform = Array.from({length: 60}, (_, i) => Math.round(150 + 850 * Math.abs(Math.sin(i / 4) * Math.cos(i / 11))))} = {}) => {
+  const file = readFileSync(new URL('tone.ogg', import.meta.url))
+  const {content_uri: url} = await client.uploadContent(file, {type: 'audio/ogg', name: 'Voice message.ogg'})
+  return client.sendEvent(roomId, 'm.room.message', {
+    msgtype: 'm.audio', body: 'Voice message.ogg', url, info: {mimetype: 'audio/ogg', size: file.length, duration: 8000},
+    'org.matrix.msc1767.audio': {duration: 8000, waveform}, 'org.matrix.msc3245.voice': {},
+  })
 }
 
 export const encryption = {type: 'm.room.encryption', state_key: '', content: {algorithm: 'm.megolm.v1.aes-sha2'}}

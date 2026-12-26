@@ -1,6 +1,6 @@
 // Signing in, reading, sending, history, notifications and signing out.
 import assert from 'node:assert/strict'
-import {encryption, PASSWORD, plainText, post, secondOfSilence, until} from './fixture.mjs'
+import {encryption, PASSWORD, plainText, post, until} from './fixture.mjs'
 
 // Chromium alone, because the others offer no push here. No real push service is reachable from a test.
 export const prepare = async (context, {browserName}) => {
@@ -154,17 +154,6 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
     ['application/octet-stream', '<script>alert(1)</script>'], 'a sender must not choose a type that can run script')
   step('files are sent encrypted, and decrypt')
 
-  await page.getByLabel('Attach a file').setInputFiles({name: 'note.wav', mimeType: 'audio/wav', buffer: secondOfSilence()})
-  const player = page.locator('audio')
-  await until('the recording to load', () => player.evaluate(element => element.readyState > 0))
-  const faster = page.getByRole('button', {name: 'Faster'})
-  await faster.click()
-  assert.equal(await player.evaluate(element => element.playbackRate), 1.25)
-  while (await faster.isEnabled()) await faster.click()
-  assert.equal(await player.evaluate(element => element.playbackRate), 3)
-  await page.getByRole('button', {name: 'Slower'}).click()
-  assert.equal(await player.evaluate(element => element.playbackRate), 2.75)
-  step('a recording plays at 1× to 3×, in steps of a quarter')
   await shot('room')
 
   await page.reload()

@@ -1,0 +1,39 @@
+.voice { display: grid; grid-template-columns: 44px auto 1fr; align-items: center; gap: .1rem .6rem; width: 17.5rem; max-width: 100%; }
+.voice .play { grid-row: span 2; }
+.voice .waveform { grid-column: 2 / -1; }
+.voice-title, .voice-wide { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.voice-title { font-size: .9rem; }
+.voice-time { display: flex; justify-content: space-between; color: var(--quiet); font-size: .8rem; font-variant-numeric: tabular-nums; }
+
+.play { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 99px; background: var(--accent); color: var(--on-accent); }
+.play svg { width: 24px; height: 24px; fill: currentColor; }
+.play[data-state=loading] { animation: voice-waiting 1s ease-in-out infinite alternate; }
+@keyframes voice-waiting { to { opacity: .45; } }
+
+.waveform, .speed { position: relative; touch-action: pan-y; cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.waveform > input, .speed > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+.waveform:has(:focus-visible), .speed:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+.waveform { height: 34px; padding: 3px 0; }
+.waveform svg { display: block; width: 100%; height: 28px; stroke: color-mix(in srgb, var(--quiet) 55%, transparent); stroke-width: 2; stroke-linecap: round; }
+.waveform .played { position: absolute; inset: 3px 0 0; stroke: var(--accent); }
+.waveform-aim { position: absolute; bottom: 100%; padding: .1rem .5rem; border-radius: 99px; background: var(--ink); color: var(--bg); font-size: .8rem; font-variant-numeric: tabular-nums; translate: -50%; }
+
+.speed { display: inline-grid; place-items: center; flex: none; min-width: 3rem; height: 28px; padding: 0 .5rem; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 99px; color: var(--accent); font-size: .85rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.speed::after { content: ''; position: absolute; inset: -4px -8px -10px; }
+/* Fixed, because the timeline would cut it off, and above the finger. */
+.speed-readout { position: fixed; z-index: 2; display: grid; justify-items: center; gap: .35rem; padding: .5rem .9rem .7rem; border-radius: 14px; background: var(--ink); color: var(--bg); translate: -50% calc(-100% - 18px); pointer-events: none; }
+.speed-readout b { font-size: 1.6rem; line-height: 1.1; }
+.speed-scale { width: 7rem; height: 4px; border-radius: 9px; background: color-mix(in srgb, var(--bg) 30%, transparent); overflow: hidden; }
+.speed-scale i { display: block; height: 100%; background: var(--bg); }
+
+.now-playing { position: relative; display: flex; align-items: center; gap: .6rem; padding: .25rem .4rem .25rem 1rem; background: var(--panel); border-bottom: 1px solid var(--line); }
+.now-playing a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
+.now-playing .play { width: 36px; height: 36px; }
+.now-playing button.icon-button { border: 0; background: none; }
+.now-playing-line { position: absolute; inset: auto 0 -1px; height: 2px; }
+.now-playing-line i { display: block; height: 100%; background: var(--accent); }
+/* Over the conversation, so that nothing being read moves. */
+.room-banners { position: relative; z-index: 1; }
+.room-banners .now-playing { position: absolute; inset: 0 0 auto; }
+/* With both columns in view, the one above the room list is enough. */
+@media (min-width: 701px) { .room-banners .now-playing { display: none; } }

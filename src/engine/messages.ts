@@ -2,7 +2,7 @@ import type {CoreEvent, SendAttachmentRequest} from './generated/protocol'
 
 export type EngineRequest =
   | {kind: 'call'; method: string; params: unknown}
-  | {kind: 'media'; source: string}
+  | {kind: 'media'; source: string; within: number}
   | {kind: 'attachment'; details: AttachmentDetails; bytes: Uint8Array<ArrayBuffer>}
   | {kind: 'shutdown'}
 

@@ -5,6 +5,7 @@ import {useChat, useChatData, useComposers, useDraft, useFacet} from './context'
 import {formatDay, formatTime} from './dates'
 import {
   composerActionsFacet, messageActionsFacet, messageExtrasFacet, messageRenderersFacet, panelsFacet, pickActions, pickRenderer, roomActionsFacet,
+  roomBannersFacet,
   type MessageExtra,
 } from './extensionPoints'
 import {MessageMenu, useHold} from './MessageMenu'
@@ -227,6 +228,7 @@ const Invitation = ({roomId}: {roomId: string}) => {
 
 export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: string | null; argument: string | null}) => {
   const roomActions = useFacet(roomActionsFacet)
+  const banners = useFacet(roomBannersFacet)
   const room = useChatData(c => c.room(roomId), [roomId])
   /** Whether the entry before this one in the history is the room itself. */
   const [cameFromRoom, setCameFromRoom] = useState(!panel)
@@ -243,6 +245,7 @@ export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: stri
         <span className="quiet">{room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
         <Contributions items={roomActions} props={{roomId}} />
       </header>
+      <div className="room-banners"><Contributions items={banners} props={{roomId}} /></div>
       {room.invited ? <Invitation roomId={roomId} /> : <><Timeline roomId={roomId} covered={!!panel} /><Composer roomId={roomId} /></>}
       {panel && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={closePanel} />}
     </>
