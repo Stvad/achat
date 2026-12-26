@@ -4,7 +4,9 @@ import type {TimelineItemContentView} from '@/engine/generated/protocol'
 import type {Message} from './api'
 import {createAttachments, fetchFile, toAttachment} from './attachments'
 import type {ChatCore} from './core'
+import {hasLocation} from './location'
 import {fitInside} from './measure'
+import {jpeg} from './photos.testing'
 
 const read = (content: object) => toAttachment(content as TimelineItemContentView, null)
 
@@ -31,10 +33,10 @@ it('says how far an upload is', () => {
 })
 
 const file = (size: number, type = 'application/zip') => Object.defineProperty(new File(['x'], 'big.zip', {type}), 'size', {value: size})
-const setUp = (over: {upload_size?: number | null} = {}) => {
+const setUp = (over: {upload_size?: number | null; setting?: unknown} = {}) => {
   const engine = {
     media: vi.fn(async () => new Uint8Array(1)), sendAttachment: vi.fn(async () => {}),
-    rpc: {messages: {mediaConfig: async () => ({upload_size: over.upload_size ?? null})}},
+    rpc: {room_state: {accountData: async () => over.setting ?? null, setAccountData: async () => null}, messages: {mediaConfig: async () => ({upload_size: over.upload_size ?? null})}},
   }
   const core = {engine: engine as unknown as Engine, userId: '@me:x', changed: () => {}} as unknown as ChatCore
   return {engine, attachments: createAttachments(core)}
@@ -46,6 +48,18 @@ it('refuses a file the server won’t take before reading it', async () => {
   expect(engine.sendAttachment).not.toHaveBeenCalled()
   await attachments.send('!r:x', {file: file(5_000_000)})
   expect(engine.sendAttachment).toHaveBeenCalled()
+})
+
+it('sends a photo without its place, unless the room keeps places', async () => {
+  const photo = new File([jpeg], 'a.jpg', {type: 'image/jpeg'})
+  const sent = async (setting?: unknown) => {
+    const {attachments, engine} = setUp({setting})
+    vi.spyOn(console, 'warn').mockImplementation(() => {}) // there's no canvas here to measure it with
+    await attachments.send('!r:x', {file: photo})
+    return hasLocation((engine.sendAttachment.mock.calls as unknown as [object, File][])[0][1])
+  }
+  expect(await sent()).toBe(false)
+  expect(await sent({keep: true})).toBe(true)
 })
 
 it('marks a recording as a voice message', async () => {

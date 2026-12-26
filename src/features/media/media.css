@@ -35,6 +35,9 @@
 .staged-file { display: grid; gap: .3rem; max-width: 12rem; padding: 1rem; text-align: center; overflow-wrap: anywhere; }
 .staging .staged-remove { position: absolute; top: .3rem; right: .3rem; width: 36px; min-height: 36px; padding: 0; border-radius: 99px; background: rgb(0 0 0 / .55); color: #fff; font-size: 1.2rem; text-align: center; }
 .sheet.staging textarea { width: 100%; resize: none; field-sizing: content; min-height: 44px; max-height: 30vh; background: var(--bg); }
+.sheet .keep-place { display: flex; align-items: center; gap: .75rem; min-height: 48px; margin-top: .5rem; color: var(--ink); }
+.sheet .keep-place input { flex: none; width: 22px; height: 22px; accent-color: var(--accent); }
+.keep-place small { display: block; }
 .staging-actions { display: flex; align-items: center; justify-content: space-between; margin-top: .75rem; }
 .staging .staging-actions button { width: auto; }
 .staging .staging-actions .chip { padding: 0 1rem; border: 1px solid var(--line); }

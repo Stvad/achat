@@ -3,6 +3,11 @@ import assert from 'node:assert/strict'
 import {menuOf, openRoom, until} from './fixture.mjs'
 
 export const prepare = context => context.addInitScript(() => {
+  const {play} = HTMLMediaElement.prototype
+  HTMLMediaElement.prototype.play = function () {
+    window.testAudio = this
+    return play.call(this)
+  }
   MediaDevices.prototype.getUserMedia = async () => {
     if (window.testRefuse) throw new DOMException('no', 'NotAllowedError')
     const audio = new AudioContext()
@@ -46,6 +51,18 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   await bar.getByRole('button', {name: 'Play'}).click()
   await bar.getByRole('button', {name: 'Pause'}).waitFor()
   await until('its sound to end', () => bar.getByRole('button', {name: 'Play'}).count())
+  const speed = bar.locator('.speed')
+  await speed.click()
+  assert.equal(await speed.innerText(), '1.5×')
+  await bar.getByRole('button', {name: 'Play'}).click()
+  await until('it to play faster', () => page.evaluate(() => window.testAudio?.playbackRate === 1.5 && !window.testAudio.paused))
+  const spot = await speed.boundingBox()
+  await page.mouse.move(spot.x + spot.width / 2, spot.y + spot.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(spot.x + spot.width / 2 + 40, spot.y + spot.height / 2, {steps: 4})
+  await shot('review-speed')
+  await page.mouse.up()
+  assert.equal(await speed.innerText(), '2×')
   await shot('review')
   assert.equal(received().length, 0, 'nothing may be sent before asking')
   assert.ok(await page.evaluate(() => window.testStream.getTracks().every(track => track.readyState === 'ended')), 'the microphone must be off')

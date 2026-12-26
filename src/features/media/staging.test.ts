@@ -5,7 +5,8 @@ import {createStaging} from './staging'
 const file = (name: string) => new File([name], name)
 const setUp = (send: (sent: OutgoingAttachment) => Promise<void> = async () => {}) => {
   const sent: [string, string | undefined][] = []
-  const staging = createStaging({attachments: {send: vi.fn(async (_roomId: string, attachment: OutgoingAttachment) => {
+  const has = async ({size}: Blob) => size === 'from Paris'.length
+  const staging = createStaging({attachments: {location: {has}, send: vi.fn(async (_roomId: string, attachment: OutgoingAttachment) => {
     await send(attachment)
     sent.push([attachment.file.name, attachment.caption])
   })} as never})
@@ -54,6 +55,12 @@ it('doesn’t pass a caption on to files it wasn’t written for', () => {
   staging.remove('!a', staging.of('!a').items[0].id)
   staging.add('!a', [file('unrelated')])
   expect(staging.of('!a').caption).toBe('')
+})
+
+it('notices which files say where they were taken', async () => {
+  const {staging} = setUp()
+  staging.add('!a', [file('from Paris'), file('one')])
+  await vi.waitFor(() => expect(staging.of('!a').items.map(({hasPlace}) => hasPlace)).toEqual([true, false]))
 })
 
 it('sends once, however often it’s asked', async () => {

@@ -25,12 +25,15 @@ const Blur = ({message}: {message: Message}) => {
   return blurhash ? <canvas ref={canvas} aria-hidden /> : null
 }
 
+/** A file of yours is at another address once it's sent, and in between a failure may pass. */
+const addressOf = ({status, content: {source}}: Message) => `${status} ${source}`
+const hasFailed = (error: string | undefined, {status}: Message) => error !== undefined && status === 'sent'
+
 const usePreview = (message: Message) => {
   const chat = useChat()
   const [ref, near] = useNearView<HTMLSpanElement>()
-  const {url, error} = useBlobUrl(near ? message.id : null, () => chat.attachments.preview(message), `${message.status} ${message.content.source}`)
-  // Until it's sent, a failure may pass.
-  return {ref, url, failed: error !== undefined && message.status === 'sent'}
+  const {url, error} = useBlobUrl(near ? message.id : null, () => chat.attachments.preview(message), addressOf(message))
+  return {ref, url, failed: hasFailed(error, message)}
 }
 
 /** A picture in the space its size asks for, with its blur until it's there. */
@@ -66,10 +69,10 @@ export const Video = ({message}: {message: Message}) => {
   const preview = usePreview(message)
   const [wanted, setWanted] = useState(false)
   const [broken, setBroken] = useState(false)
-  const {url, error} = useBlobUrl(wanted ? message.id : null, () => chat.media(message))
+  const {url, error} = useBlobUrl(wanted ? message.id : null, () => chat.media(message), addressOf(message))
   const size = frameOf(message.attachment!) ?? {width: 280, height: 180}
   const {durationMs} = message.attachment!
-  if (error || broken) {
+  if (broken || hasFailed(error, message)) {
     return <><p className="quiet">{error ?? 'This video can’t be played here.'}</p><SaveFile message={message} /></>
   }
   const style = {width: size.width, aspectRatio: `${size.width} / ${size.height}`}

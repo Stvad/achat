@@ -37,7 +37,19 @@ Ogg with Opus. Element X on the iPhone refuses any other type (`VoiceMessageMedi
 
 Not chosen: MP4, which both can record but Element X wouldn't play, and shipping an encoder, as Sable does, which is more code for a second encoding.
 
+## Where a photo was taken
+
+Phones write the place into photos and videos. achat takes it out before sending, and each chat can be set to keep it (decided by the owner). The choice shows when sending something that has a place, not in a settings screen, because that's when it matters.
+
+- The place is overwritten inside the file (`src/chat/location.ts`). Everything else stays: quality, date, orientation. Redrawing the photo would be simpler and lose all of them.
+- Checked by reading the results with macOS and ffprobe, on made-up files. Covered: JPEG, PNG, HEIC, WebP, AVIF, TIFF and the raw photos built on it (DNG, NEF, CR2, ARW), a video inside a photo, and MP4 and MOV. Not covered: what's visible in the picture, names of places that someone added in a photo editor, raw photos in formats of their own (CR3, RAF, ORF, RW2), and PNGs from converters that keep camera data compressed or as hex text.
+- HEIC photos lose the place even where it's kept, because they become JPEG on the way.
+- If the data in a file makes no sense, achat makes it unreadable instead of guessing. It never writes outside it: a wrong number there must not cost the photo.
+- The choice is stored with the room on the homeserver, so it reaches your other devices. The homeserver can see it, but not any place. If it can't be saved, the dialog says so.
+
 ## To check on real phones
+
+- That a photo and a video taken with the phone arrive without a place in the friend's photo app, and with it once a chat keeps it.
 
 - Recording: the microphone question, the sound itself, and what a phone call or a locked screen does to it.
 - Playing on with the screen locked, the controls there, and going on to the next message.

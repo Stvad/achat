@@ -3,7 +3,8 @@ import type {Engine} from '@/engine/engine'
 import type {SendStateView, TimelineItemContentView} from '@/engine/generated/protocol'
 import type {Message} from './api'
 import {eventIdOf, type ChatCore} from './core'
-import {measure, showable, UNMEASURED} from './measure'
+import {createLocation, withoutLocation, type Location} from './location'
+import {isHeic, measure, showable, UNMEASURED} from './measure'
 import {safeMimeType} from './mimeType'
 
 /** What comes with a file, checked: the sender wrote it, so any of it may be missing or untrue. */
@@ -34,6 +35,8 @@ export interface OutgoingAttachment {
 }
 
 export interface Attachments {
+  /** Where a photo or video was taken, which `send` leaves out unless the room keeps it. */
+  location: Location
   /** Resolves once it's in line to be sent. From then on the message itself says how it's going. */
   send(roomId: string, attachment: OutgoingAttachment): Promise<void>
   /** A picture of a photo or video that's quick to load. Null if a video came without one. */
@@ -89,9 +92,12 @@ export const createAttachments = (core: ChatCore): Attachments => {
     limit = undefined
     return null
   }))
+  const location = createLocation(core)
   return {
+    location,
     send: async (roomId, {file: chosen, caption, voice, replyTo}) => {
-      const file = await showable(chosen)
+      const keepsLocation = !isHeic(chosen) && await location.isKept(roomId)
+      const file = await showable(keepsLocation ? chosen : await withoutLocation(chosen))
       const max = await uploadLimit()
       if (max !== null && file.size > max) {
         throw new Error(`${file.name} is too large. This server takes up to ${Math.floor(max / 1_000_000)} MB.`)
