@@ -2,11 +2,12 @@
 import {threadOf, type Desk} from './desk'
 import {fields, type MatrixEvent} from './matrix'
 import {MAX_TEXT, seenText, textOf, withoutInvisible} from './request'
+import {RESULT} from './results'
 import type {Role, Settings} from './settings'
 
 interface Writer {
   sender: string
-  role: Role | 'claude' | 'other'
+  role: Role | 'claude' | 'member'
 }
 export interface Message extends Writer {
   id: string
@@ -21,7 +22,8 @@ export interface Message extends Writer {
   unsure?: true
   /** The first message of the thread it's in, or itself. */
   thread: string
-  /** The pull requests that thread is about. */
+  /** The pull requests that thread is about. For an older result, which a newer one has replaced, only the
+   *  result itself has it, and not what was written in its thread. */
   pulls: number[]
   answers: string | null
 }
@@ -39,7 +41,7 @@ export interface Page {
 
 const FILES = ['m.image', 'm.video', 'm.audio', 'm.file']
 
-const writerOf = ({sender}: MatrixEvent, {claude, people}: Settings): Writer => ({sender, role: sender === claude ? 'claude' : people.get(sender) ?? 'other'})
+const writerOf = ({sender}: MatrixEvent, {claude, people}: Settings): Writer => ({sender, role: sender === claude ? 'claude' : people.get(sender) ?? 'member'})
 
 const toMessage = (event: MatrixEvent, settings: Settings, pulls: Map<string, number[]>): Message | null => {
   const {content} = event
@@ -51,9 +53,11 @@ const toMessage = (event: MatrixEvent, settings: Settings, pulls: Map<string, nu
   const isWhole = seen !== null && seen.length < MAX_TEXT && (seen !== '' || FILES.includes(content.msgtype))
   const {event_id: answers} = fields(answered)
   const thread = threadOf(event)
+  const {pull} = event.sender === settings.claude ? fields(event.original[RESULT]) : {}
+  const ownPull = typeof pull === 'number' ? [pull] : []
   return {
     id: event.id, at: event.sentAt, edited: event.editedAt, ...writerOf(event, settings), kind: content.msgtype, text: seen ?? text, ...(!isWhole && {unsure: true}),
-    thread, pulls: pulls.get(thread) ?? [], answers: typeof answers === 'string' && !(relation === 'm.thread' && isFallback === true) ? answers : null,
+    thread, pulls: pulls.get(thread) ?? ownPull, answers: typeof answers === 'string' && !(relation === 'm.thread' && isFallback === true) ? answers : null,
   }
 }
 

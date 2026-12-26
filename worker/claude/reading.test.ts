@@ -28,8 +28,8 @@ describe('reading the room', () => {
     const at = Date.now()
     expect(await read()).toEqual({older: null, newest: at, reactions: [], messages: [
       {id: root, at, sender: OWNER, role: 'owner', edited: null, kind: 'm.text', text: 'weekdays?', thread: root, pulls: [], answers: null},
-      {id: reply, at, sender: FRIEND, role: 'friend', edited: null, kind: 'm.text', text: 'yes', thread: root, pulls: [], answers: null},
-      {id: expect.any(String), at, sender: STRANGER, role: 'other', edited: null, kind: 'm.text', text: 'no', thread: root, pulls: [], answers: reply},
+      {id: reply, at, sender: FRIEND, role: 'member', edited: null, kind: 'm.text', text: 'yes', thread: root, pulls: [], answers: null},
+      {id: expect.any(String), at, sender: STRANGER, role: 'member', edited: null, kind: 'm.text', text: 'no', thread: root, pulls: [], answers: reply},
     ]})
   })
 
@@ -71,7 +71,7 @@ describe('reading the room', () => {
     const id = world.put(OWNER, {msgtype: 'm.text', body: 'hi'})
     world.put(FRIEND, {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key: '✅'}}, 'm.reaction')
     world.put(FRIEND, {}, 'm.reaction')
-    expect((await read()).reactions).toEqual([{to: id, key: '✅', sender: FRIEND, role: 'friend'}])
+    expect((await read()).reactions).toEqual([{to: id, key: '✅', sender: FRIEND, role: 'member'}])
   })
 
   it('says which pull requests a thread is about, and takes nobody’s word for it', async () => {
@@ -92,6 +92,15 @@ describe('reading the room', () => {
     await world.webhook('pull_request', {pull_request: {number: 12}})
     const [{pulls, edited}] = (await read()).messages
     expect([pulls, edited]).toEqual([[12], Date.now()])
+  })
+
+  it('still says it of a result that a newer one has replaced', async () => {
+    await world.openPull({head: {ref: 'claude/other', sha: 'aaa', repo: {full_name: 'Stvad/achat'}}})
+    await world.finishChecks('success')
+    world.pull!.head.sha = 'bbb'
+    await world.finishChecks('success')
+    const {messages} = await read()
+    expect(messages.map(({pulls, text}) => [pulls, text.includes('newer result')])).toEqual([[[12], true], [[12], false]])
   })
 
   it('says how new a page is by what the owner and Claude did, because others’ servers can claim any time', async () => {

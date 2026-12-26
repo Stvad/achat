@@ -2,7 +2,7 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
-import {parseApproval, parseRequest, textOf} from './request'
+import {hasLink, parseApproval, parseRequest, seenText, textOf} from './request'
 import {RESULT} from './results'
 import {ADMIN, CLAUDE, createWorld, FRIEND, OWNER, STRANGER, type World} from './world.testing'
 
@@ -127,7 +127,7 @@ const content = fc.record({
 }, {requiredKeys: []})
 
 fuzz('makes a request or an approval only of what is one, whatever a message contains', 400, fc.property(content, fc.constantFrom('m.room.message', 'm.reaction', 'other'), (given, type) => {
-  const event = {id: '$x', sender: STRANGER, type, sentAt: 0, editedAt: null, content: given as Record<string, unknown>}
+  const event = {id: '$x', sender: STRANGER, type, sentAt: 0, editedAt: null, original: {}, content: given as Record<string, unknown>}
   const request = parseRequest(event, CLAUDE)
   if (request) {
     expect([type, request.text === null || typeof request.text === 'string', typeof request.thread]).toEqual(['m.room.message', true, 'string'])
@@ -136,3 +136,13 @@ fuzz('makes a request or an approval only of what is one, whatever a message con
   const approval = parseApproval(event)
   if (approval !== null) expect([type, typeof approval]).toEqual(['m.reaction', 'string'])
 }))
+
+const pieces = (...more: string[]) => fc.array(fc.oneof(fc.constantFrom(...more), fc.string({maxLength: 4})), {maxLength: 6}).map(parts => parts.join('').replace(/["<>]/g, ''))
+
+fuzz('keeps an address to one word, and never passes on a link without saying so', 500, fc.property(
+  pieces(' ', '\n', ')', '(', '&#32;', '&#10;', '&#41;', '&amp;#32;', '&amp;#41;', '&nbsp;', '&lt;', 'https://matrix.to/#/@claude:x'), pieces('Claude', '@', ' ', '&#32;'), (address, words) => {
+    const content = {msgtype: 'm.text', body: 'x', format: 'org.matrix.custom.html', formatted_body: `before <a href="${address}">${words}</a> after`}
+    const seen = seenText(content, CLAUDE)!
+    if (hasLink(content, CLAUDE)) expect(/\]\(([^\s()]|&#(32|10|41);)*\) after$/.test(seen), seen).toBe(true)
+    else expect(seen).toMatch(/^before @?claude(:x)? after$/i)
+  }))

@@ -1,5 +1,5 @@
 import {useEffect, useSyncExternalStore} from 'react'
-import {roomHref} from '@/app/route'
+import {threadHref} from '@/app/route'
 import {PlayButton} from './PlayButton'
 import {SpeedControl} from './SpeedControl'
 import {usePlayback, usePlayer} from './usePlayer'
@@ -13,7 +13,7 @@ const Bar = ({id}: {id: string}) => {
   return (
     <section className="now-playing" aria-label="Now playing">
       <PlayButton state={state} onClick={() => player.toggle(track)} />
-      <a href={roomHref(track.roomId)}>{track.title}</a>
+      <a href={threadHref(track.roomId, track.threadId ?? null)}>{track.title}</a>
       <SpeedControl />
       <button className="icon-button" aria-label="Stop playing" onClick={() => player.stop()}>×</button>
       <span className="now-playing-line" aria-hidden><i style={{width: `${duration ? Math.min(100, (position / duration) * 100) : 0}%`}} /></span>

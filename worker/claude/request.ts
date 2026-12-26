@@ -41,10 +41,8 @@ const decode = (html: string) => html.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|
   const code = decimal ? Number(decimal) : hex ? parseInt(hex, 16) : null
   return code === null ? ENTITIES[name] ?? all : code <= 0x10FFFF ? String.fromCodePoint(code) : all
 })
-/** Stands for a link and its words. */
-export const LINK = '(a link)'
-// Links first, and only with plain text in them: any other `<a` is refused below.
-const LINK_OR_TAG = /<a\s+href="[^"<>]*"\s*>[^<>]*<\/a\s*>|<(\/?)([a-z][a-z0-9]*)((?:\s+[a-z-]+="[^"<>]*")*)\s*\/?>/gi
+// Links first, and only with text and plain formatting in them: any other `<a` is refused below.
+const LINK_OR_TAG = /<a\s+href="([^"<>]*)"\s*>((?:[^<>]|<\/?(?:strong|b|em|i|u|code)>)*)<\/a\s*>|<(\/?)([a-z][a-z0-9]*)((?:\s+[a-z-]+="[^"<>]*")*)\s*\/?>/gi
 // Not `s` and `del`: without its line, crossed-out text says the opposite.
 const INLINE = new Set('strong b em i u sup sub code span'.split(' '))
 const BLOCK = new Set('p br hr pre ul ol li blockquote h1 h2 h3 h4 h5 h6'.split(' '))
@@ -53,18 +51,24 @@ const ATTRIBUTES: Record<string, string> = {code: 'class', ol: 'start'}
 
 /** Whether a link is what apps insert when somebody picks Claude from a list. With other words in it, some
  *  apps show those and some show Claude's name. */
-const isOwnMention = (link: string, claude: string) => {
-  const [, address, words] = /^<a\s+href="([^"]*)"\s*>([^<]*)</i.exec(link) ?? []
-  return addressesOf(claude).includes(address) && ['claude', claude.toLowerCase().slice(1)].includes(words.trim().replace(/^@/, '').toLowerCase())
-}
+const isOwnMention = (address: string, words: string, claude: string) =>
+  addressesOf(claude).includes(address) && ['claude', claude.toLowerCase().slice(1)].includes(words.trim().replace(/^@/, '').toLowerCase())
 
-/** What apps display of a formatted message, or null if that may depend on the app. */
+/** One word, whatever is in it, so that it can't pass for the text after it. */
+const readAddress = (address: string) => decode(address).replace(/[\s<>]/g, encodeURIComponent)
+  .replaceAll('(', '%28').replaceAll(')', '%29').replaceAll('&', '&amp;') // because `display` decodes it again
+
+/** Whether there's a link or a mention in it, except of Claude. Apps may not show all that it says: the
+ *  address is out of sight, and for a person many show a name they know instead of the words. */
+export const hasLink = ({formatted_body: html}: Fields, claude: string): boolean =>
+  typeof html === 'string' && [...html.matchAll(LINK_OR_TAG)].some(([, address, words]) => address !== undefined && !isOwnMention(address, words, claude))
+
+/** What apps display of a formatted message, and the addresses of its links, or null if the first may
+ *  depend on the app in any way but the one that `hasLink` tells of. */
 const display = (html: string, claude: string): string | null => {
   let isKnown = true
-  const text = html.replace(LINK_OR_TAG, (all, end?: string, name?: string, attributes = '') => {
-    // Without its words: if the address is a person's, apps display a name instead, and they don't
-    // agree on how to read an address.
-    if (name === undefined) return isOwnMention(all, claude) ? '@Claude' : LINK
+  const text = html.replace(LINK_OR_TAG, (_, address = '', words = '', end?: string, name?: string, attributes = '') => {
+    if (name === undefined) return isOwnMention(address, words, claude) ? '@Claude' : `[${words.replace(/<[^<>]*>/g, '')}](${readAddress(address)})`
     const tag = name.toLowerCase()
     isKnown &&= (INLINE.has(tag) || BLOCK.has(tag)) && [...attributes.matchAll(/([a-z-]+)=/gi)].every(([, attribute]) => attribute.toLowerCase() === ATTRIBUTES[tag])
     if (tag === 'blockquote') return end ? '”\n' : '\n“'
@@ -74,9 +78,9 @@ const display = (html: string, claude: string): string | null => {
   return isKnown && !/[<>]/.test(text) ? decode(text).replace(/\n\s*\n/g, '\n') : null
 }
 
-/** The text of a message as people see it, which is all that the session gets to read. A message can
- *  carry a second, formatted version, which apps display instead of the first. Null if we can't be
- *  sure what they display. */
+/** The text of a message as people see it, and where its links go, which is all that the session gets
+ *  to read. A message can carry a second, formatted version, which apps display instead of the first.
+ *  Null if we can't be sure what they display. */
 export const seenText = (content: Fields, claude: string): string | null => {
   const text = textOf(content)
   if (!text || !('formatted_body' in content)) return text
@@ -84,6 +88,13 @@ export const seenText = (content: Fields, claude: string): string | null => {
   if (format !== 'org.matrix.custom.html' || typeof html !== 'string') return null
   return display(html, claude)?.replace(INVISIBLE, '').trim().slice(0, MAX_TEXT) || null
 }
+
+const MXC = /^mxc:\/\/[a-z0-9][a-z0-9.:-]*\/[\w-]+$/i // nothing that could lead to another address
+/** Stands for the words of a message that has none. */
+export const WORDLESS = '(a picture)'
+/** Where a message's picture is, or null if it has none that we can get. */
+export const pictureOf = ({msgtype, url}: Fields): string | null =>
+  msgtype === 'm.image' && typeof url === 'string' && MXC.test(url) ? url : null
 
 export interface Request {
   /** Null if we can't be sure that people see the same. */

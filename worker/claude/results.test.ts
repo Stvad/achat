@@ -421,6 +421,42 @@ describe('a request with several pull requests', () => {
   })
 })
 
+it.each(['with the request', 'later in the thread'])('waits when a picture came %s, and so does the next request', async when => {
+  enter({ownerSkipsApproval: true})
+  const picture = {msgtype: 'm.image', filename: 'a.png', url: 'mxc://x/one'}
+  const {id} = await world.write(OWNER, '@Claude show the weekday', when === 'with the request' ? picture : {})
+  const inThread = {'m.relates_to': {rel_type: 'm.thread', event_id: id, is_falling_back: true, 'm.in_reply_to': {event_id: id}}}
+  if (when === 'with the request') await world.write(OWNER, 'and in green', inThread)
+  else {
+    await world.write(OWNER, 'a.png', {...picture, ...inThread})
+    await world.session()
+    await world.session({seen: 1})
+  }
+  vi.setSystemTime(Date.now() + 1000)
+  await world.openPull()
+  await world.finishChecks('success')
+  expect(world.last().body).toContain('because a picture came with the request')
+  await world.write(OWNER, '@Claude show the year')
+  await world.openPull({number: 13})
+  await world.finishChecks('success')
+  expect(world.last().body).toContain('another request with somebody else’s words')
+  expect(world.merges).toEqual([])
+})
+
+it('waits when an earlier request in the thread came with a picture', async () => {
+  enter({ownerSkipsApproval: true})
+  const {id} = await world.write(OWNER, '@Claude show the weekday')
+  await world.write(OWNER, 'a.png', {msgtype: 'm.image', url: 'mxc://x/one', 'm.relates_to': {rel_type: 'm.thread', event_id: id, is_falling_back: true, 'm.in_reply_to': {event_id: id}}})
+  await world.session({seen: 1, state: 'leaving'})
+  vi.setSystemTime(Date.now() + 30 * 60 * 60 * 1000)
+  await world.write(OWNER, '@Claude and the year', {'m.relates_to': {rel_type: 'm.thread', event_id: id, is_falling_back: false, 'm.in_reply_to': {event_id: '$claude-0'}}})
+  vi.setSystemTime(Date.now() + 1000)
+  await world.openPull()
+  await world.finishChecks('success')
+  expect(world.last().body).toContain('because a picture came with the request')
+  expect(world.merges).toEqual([])
+})
+
 it('counts a request with somebody else’s words as active when its change is merged', async () => {
   enter({ownerSkipsApproval: true})
   const id = world.put(FRIEND, {msgtype: 'm.text', body: 'weekdays!'})
