@@ -26,6 +26,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
 
   const text = body => page.locator('.message .text', {hasText: body})
   const line = page.locator('.unread-line')
+  const box = page.getByLabel('Message', {exact: true})
   const onScreen = locator => locator.evaluate(element => {
     const [{top, bottom}, frame] = [element.getBoundingClientRect(), document.querySelector('.timeline').getBoundingClientRect()]
     return top >= frame.top && bottom <= frame.bottom
@@ -63,10 +64,10 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await back()
   step('found later, it goes there')
 
-  await findsItLate('Touched room', () => page.locator('.timeline').click({position: {x: 5, y: 300}}))
-  assert.ok(await opensAtNewest(), 'somebody has begun to read at the end')
+  await findsItLate('Answered room', () => box.click())
+  assert.ok(await opensAtNewest(), 'somebody has begun to answer')
   await back()
-  step('but is only marked for somebody who has begun to read at the end')
+  step('but it only draws the line for somebody who has begun to answer')
 
   await openRoom(page, /Busy room/)
   await line.waitFor()
@@ -104,7 +105,6 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   step('messages that arrive while you’re further up count as read once you get to them')
 
   await openRoom(page, /Secret plans/)
-  const box = page.getByLabel('Message', {exact: true})
   await box.fill('did you see this?')
   await until('Bob to see her typing', () => bob.getRoom(roomId).getMember(alice.getUserId()).typing)
   await page.getByRole('button', {name: 'Send'}).click()

@@ -3,6 +3,7 @@ import type {Message} from '@/chat/api'
 import {useChat, useChatData, useJump, useJumpTarget} from './context'
 import type {Jump} from './jumps'
 import {MessageList} from './MessageList'
+import {LANDING_MS, PATIENCE_MS, useOpening} from './opening'
 import {rowsAt, useSteadyScroll, type Place} from './steadyScroll'
 
 const RETRY_MS = 5000
@@ -47,78 +48,10 @@ const useOlderPages = (scroller: RefObject<Element | null>, marker: RefObject<El
   return {failed: !!error, retry: () => setError('')}
 }
 
-/** How long someone may look at an empty screen. */
-const PATIENCE_MS = 4000
-/** For a message to be drawn, once it's loaded. */
-const LANDING_MS = 1000
-
 type Scroller = RefObject<HTMLElement | null>
 type Steady = ReturnType<typeof useSteadyScroll>
 
 const rowOf = (scroller: Scroller, id: string) => scroller.current!.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)
-
-interface Opening {
-  opened: boolean
-  /** Goes on after giving up on waiting for it. */
-  searching: boolean
-  unreadFrom: string | null
-  sure: boolean
-  /** Whether the view has gone to the line, or needn't. */
-  landed: boolean
-}
-const SEARCHING: Opening = {opened: false, searching: true, unreadFrom: null, sure: true, landed: false}
-const OPENED: Opening = {...SEARCHING, opened: true, searching: false}
-
-/**
- * Finds the first unread message once, when the room opens, and goes there. `showing` is false until
- * that's settled. `sure` is false after giving up on that, or on a lost place (`doubt`): what's on
- * screen then may have unread messages above it, so nothing counts as read until the person does
- * something there (`vouch`). Found later, the message is only marked for someone who has, and gone to
- * otherwise. `jumping` skips all that, unless the message can't be found.
- */
-const useOpening = (roomId: string, scroller: Scroller, messages: readonly Message[], goTo: Steady['goTo'], {jumping, failed}: {jumping: boolean; failed: boolean}) => {
-  const chat = useChat()
-  const [line, setLine] = useState(jumping ? OPENED : SEARCHING)
-  const {opened, searching, unreadFrom, sure, landed} = line
-  useEffect(() => {
-    if (!searching) return
-    let stale = false
-    const settle = (change: (now: Opening) => Opening) => { if (!stale) setLine(change) }
-    const timer = setTimeout(() => settle(now => ({...now, opened: true, sure: false})), PATIENCE_MS)
-    chat.reading.firstUnread(roomId).then(
-      id => settle(now => ({...OPENED, unreadFrom: id, landed: now.opened && now.sure})),
-      () => settle(now => ({...OPENED, sure: now.opened && now.sure})),
-    ).finally(() => clearTimeout(timer))
-    return () => {
-      stale = true
-      clearTimeout(timer)
-    }
-  }, [chat, roomId, searching])
-  const [forJump, setForJump] = useState(jumping)
-  useEffect(() => {
-    if (!forJump || jumping) return
-    setForJump(false)
-    if (failed) setLine(SEARCHING)
-  }, [forJump, jumping, failed])
-  const showing = opened && (landed || !unreadFrom)
-  useLayoutEffect(() => {
-    const row = unreadFrom && !landed && scroller.current!.querySelector<HTMLElement>('.unread-line')
-    if (!row) return
-    goTo(row, 'top')
-    setLine(now => ({...now, landed: true}))
-  }, [scroller, unreadFrom, landed, messages, goTo])
-  useEffect(() => {
-    if (showing || !opened) return
-    const timer = setTimeout(() => setLine(now => ({...now, landed: true})), LANDING_MS) // It was deleted just then.
-    return () => clearTimeout(timer)
-  }, [showing, opened])
-  return {
-    showing, unreadFrom, sure,
-    doubt: useCallback(() => setLine({...OPENED, sure: false}), []),
-    vouch: useCallback(() => setLine(now => (now.sure ? now : {...now, sure: true})), []),
-    clear: useCallback(() => setLine(OPENED), []),
-  }
-}
 
 /** Goes back to where someone was reading after the list started over with the newest messages, as it
  *  does when too much was missed while offline. */
@@ -264,7 +197,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const pages = useOlderPages(scroller, top, older, () => chat.history.loadOlder(roomId))
 
   const {jump, failed} = useJumping(roomId, scroller, messages, goTo)
-  const {showing, unreadFrom, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, messages, goTo, {jumping: jump !== null, failed})
+  const {showing, unreadFrom, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, messages, steady, {jumping: jump !== null, failed})
   useKeepPlace(roomId, scroller, messages, steady, doubt)
   const settled = showing && !lost
   const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready: settled && sure && !jump && !failed && !covered, unreadFrom})
