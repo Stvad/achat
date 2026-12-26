@@ -81,14 +81,15 @@ const misleads = (words: string, {protocol, hostname}: URL) => {
 
 const drawAll = (parent: Node, look: Look, depth: number): ReactNode[] => [...parent.childNodes].map((node, i) => <Fragment key={i}>{draw(node, look, depth + 1)}</Fragment>)
 
-const WHOLE = new Set(['a', 'code', 'pre'])
-
 const draw = (node: Node, look: Look, depth: number): ReactNode => {
-  if (node.nodeType === Node.TEXT_NODE) return look.words(node.textContent ?? '')
+  if (node.nodeType === Node.TEXT_NODE) {
+    const text = node.textContent ?? ''
+    return node.parentElement?.closest('a, code, pre') ? text : look.words(text)
+  }
   if (depth > DEEPEST) return node.textContent
   if (!(node instanceof Element)) return null
   const tag = node.localName
-  const children = () => drawAll(node, WHOLE.has(tag) ? {...look, words: asTheyAre} : look, depth)
+  const children = () => drawAll(node, look, depth)
   if (SAME.has(tag)) return createElement(tag, null, ...children())
   switch (tag) {
     case 'br': return <br />

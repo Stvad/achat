@@ -22,9 +22,9 @@ import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
 import {createReminders} from './reminders'
+import {createRoomData} from './roomData'
 import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
-import {createShared} from './shared'
 import {createSpaces} from './spaces'
 import {openTimeline, type Timeline} from './timeline'
 
@@ -178,8 +178,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     pictures: createPictures(core),
     people: createPeople(core),
     joining: createJoining(core),
+    roomData: createRoomData(core),
     roomSettings: createRoomSettings(core),
-    shared: createShared(core),
     search: createSearch(core),
     spaces: createSpaces(core),
     notifications: createNotifications(core),

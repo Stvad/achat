@@ -71,11 +71,11 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 
 An action can put the text box in a mode (`ComposerMode`), such as editing: it can bring its own text, `composerModesFacet` says how it's sent, and the person's draft comes back afterwards.
 
+A feature that a room can switch on for everyone in it keeps its setting in the room, with `chat.roomData` (`src/chat/roomData.ts`): one state event for each feature, `dev.achat.room.<name>`. It reaches everyone's devices by itself, and only those with the power to change the room's settings can write it. State is never encrypted, so the screen where someone fills it in has to say so. `src/features/issueLinks` is the first.
+
 ## What isn't sent yet
 
 `chat.drafts` keeps it on the device ([decision 12](decisions/0012-keeping-what-isnt-sent.md) says what and why), and `useKept` does that for a form. Text is in `localStorage`, files and recordings in the database `achat-drafts`, both by account. Only the tab that signed in or started last may write there.
-
-A feature that a room can switch on for everyone in it keeps its setting in the room, with `chat.shared` (`src/chat/shared.ts`): one state event for each feature, `dev.achat.room.<name>`. It reaches everyone's devices by itself, and only those with the power to change the room's settings can write it. State is never encrypted, so the screen where someone fills it in has to say so. `src/features/issueLinks` is the first.
 
 ## Reading a conversation
 

@@ -20,7 +20,8 @@ export interface TextLinks {
   id: string
   /** What becomes a link. Needs the flag `g`. */
   pattern: RegExp
-  /** What the address begins with. The pattern's first group is its end. Null where there are no such links.
+  /** What the address begins with. The pattern's first group, a number or a
+   *  plain word, is its end. Null where there are no such links.
    *  Asked for every message whenever anything changes, so answer from what `chat` has at hand. */
   address(roomId: string, chat: ChatApi): string | null
 }

@@ -373,14 +373,12 @@ export interface ChatApi {
     /** Null removes it. */
     setPicture(roomId: string, picture: File | null): Promise<void>
   }
-  /** What a feature keeps in a room, for everyone in it and all their devices (src/chat/shared.ts). `name` is the
+  /** What a feature keeps in a room, for everyone in it and all their devices (src/chat/roomData.ts). `name` is the
    *  feature's own. Never encrypted, so say so where someone fills it in. */
-  shared: {
+  roomData: {
     /** Null when there's nothing, and until it's known. Anyone allowed to can have written it, with any app: check what's in it. */
     read(roomId: string, name: string): Readonly<Record<string, unknown>> | null
-    /** Usually only admins and moderators. */
-    maySave(roomId: string, name: string): Promise<boolean>
-    /** Null takes it away. */
+    /** Null takes it away. Needs about the same power as `roomSettings.allowed` calls `change`, and rejects without it. */
     save(roomId: string, name: string, content: Readonly<Record<string, unknown>> | null): Promise<void>
   }
   /** Looks through messages on this device, encrypted ones too (src/chat/search.ts). */

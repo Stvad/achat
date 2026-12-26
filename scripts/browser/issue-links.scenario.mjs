@@ -1,8 +1,8 @@
 // A setting of the room that makes #12 a link, for everyone there.
 import assert from 'node:assert/strict'
-import {openRoom, until} from './fixture.mjs'
+import {hold, openRoom, until} from './fixture.mjs'
 
-export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const {room_id: other} = await bob.createRoom({name: 'Elsewhere', invite: [alice.getUserId()]})
   await alice.joinRoom(other)
   await bob.sendTextMessage(other, 'the bus is #12')
@@ -54,6 +54,16 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await formatted.getByRole('link', {name: '#12'}).waitFor()
   step('a change by someone else, or on another device, shows without reopening the room')
 
+  // While the phone sleeps, more is said than one sync brings. The change is in what's left out.
+  const wake = hold(gate, 'syncsHeld')
+  await bob.sendTextMessage(roomId, 'goodnight #1')
+  await alice.sendStateEvent(roomId, type, {repository: 'octocat/Spoon-Knife'}, '')
+  for (let i = 0; i < 40; i++) await bob.sendTextMessage(roomId, `dream #${i + 100}`)
+  wake()
+  await page.getByRole('listitem').getByText('dream #139').waitFor()
+  await until('the change made meanwhile', async () => /Spoon-Knife/.test(await page.getByRole('link', {name: '#139'}).getAttribute('href')))
+  step('a change made while the phone slept isn’t missed')
+
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await openRoom(page, /Elsewhere/)
   await page.getByRole('listitem').getByText('the bus is #12').waitFor()
@@ -67,11 +77,11 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await page.goto(app)
   await page.reload()
   await openRoom(page, /Secret plans/)
-  await formatted.getByRole('link', {name: '#12'}).waitFor()
+  await page.getByRole('link', {name: '#139'}).waitFor()
   await about()
   await page.getByRole('link', {name: 'GitHub links'}).click()
   await panel.getByRole('button', {name: 'Turn off'}).click()
   await closeAbout()
-  await until('the links to go', async () => await formatted.getByRole('link').count() === 0)
+  await until('the links to go', async () => await page.getByRole('link', {name: /^#/}).count() === 0)
   step('it’s there after starting again, and can be switched off')
 }

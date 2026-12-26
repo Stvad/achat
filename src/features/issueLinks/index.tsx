@@ -7,7 +7,7 @@ import {findRepository, ISSUE, toRepository} from './repository'
 import './issueLinks.css'
 
 const NAME = 'issue-links'
-const repositoryOf = (chat: ChatApi, roomId: string) => toRepository(chat.shared.read(roomId, NAME)?.repository)
+const repositoryOf = (chat: ChatApi, roomId: string) => toRepository(chat.roomData.read(roomId, NAME)?.repository)
 
 const Settings = ({roomId, onClose}: {roomId: string; onClose: () => void}) => {
   const chat = useChat()
@@ -17,10 +17,10 @@ const Settings = ({roomId, onClose}: {roomId: string; onClose: () => void}) => {
   const {busy, error, attempt} = useAttempt()
   useEffect(() => {
     // Not knowing isn't a no. The server has the last word anyway.
-    chat.shared.maySave(roomId, NAME).then(setMaySave, () => setMaySave(true))
+    chat.roomSettings.allowed(roomId).then(({change}) => setMaySave(change), () => setMaySave(true))
   }, [chat, roomId])
   const save = (content: () => {repository: string} | null) => attempt(async () => {
-    await chat.shared.save(roomId, NAME, content())
+    await chat.roomData.save(roomId, NAME, content())
     onClose()
   })
   const typedRepository = () => {
