@@ -9,10 +9,20 @@ const ASK_AGAIN_MS = 1000
 /** Asked this often without an answer, the tab with the claim must be frozen. */
 const UNANSWERED = 7
 
-/** Resolves once this tab is the only one, with a function that gives the claim up.
+export interface Claim {
+  release(): void
+  /** Asks the browser, because a tab that was frozen, or busy with a question to the person, may not
+   *  have heard yet that another one took its place. */
+  isHeld(): Promise<boolean>
+}
+
+/** Which page has the claim, by the browser's own id for it. */
+const holder = async (): Promise<string | undefined> => (await navigator.locks.query()).held?.find(lock => lock.name === NAME)?.clientId
+
+/** Resolves once this tab is the only one.
  *  `onTakenOver` must stop the engine, and resolve once it has ended. When `tooLate`, another tab
  *  already has the claim, so the engine must not even finish what it was writing. */
-export const claimTab = (onTakenOver: (tooLate: boolean) => Promise<void>): Promise<() => void> => {
+export const claimTab = (onTakenOver: (tooLate: boolean) => Promise<void>): Promise<Claim> => {
   const channel = new BroadcastChannel(NAME)
   return new Promise((claimed, failed) => {
     const waiting = new AbortController()
@@ -41,7 +51,8 @@ export const claimTab = (onTakenOver: (tooLate: boolean) => Promise<void>): Prom
           channel.postMessage(ALIVE)
           ending ??= onTakenOver(false).finally(release)
         }
-        claimed(release)
+        const me = holder()
+        claimed({release, isHeld: async () => await holder() === await me})
       })
     ask()
     navigator.locks
@@ -59,4 +70,4 @@ export const claimTab = (onTakenOver: (tooLate: boolean) => Promise<void>): Prom
   })
 }
 
-export const isTabFree = async (): Promise<boolean> => !(await navigator.locks.query()).held?.some(lock => lock.name === NAME)
+export const isTabFree = async (): Promise<boolean> => (await holder()) === undefined

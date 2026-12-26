@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {claimTab as claim} from './soleTab'
+import {claimTab as claim, type Claim} from './soleTab'
 
 /** The browser's lock, as every tab sees it. `page` is whose turn it is to do something. */
 const setUp = () => {
@@ -36,7 +36,7 @@ const setUp = () => {
   }})
   return stub
 }
-const claimed: (() => void)[] = []
+const claimed: Claim[] = []
 const claimTab: typeof claim = async onTakenOver => {
   const mine = await claim(onTakenOver)
   claimed.push(mine)
@@ -44,7 +44,7 @@ const claimTab: typeof claim = async onTakenOver => {
 }
 beforeEach(() => void vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']}))
 afterEach(() => {
-  claimed.splice(0).forEach(release => release()) // or the next test's tabs would hear it
+  claimed.splice(0).forEach(({release}) => release()) // or the next test's tabs would hear it
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -90,19 +90,21 @@ it('asks again when the claim went to another tab that was waiting too', async (
   expect([taken, locks.steals]).toEqual([['b'], 0])
 })
 
-it('takes the claim from a frozen tab, which hears that it’s too late', async () => {
+it('takes the claim from a frozen tab, which hears that it’s too late and knows it no longer has it', async () => {
   const locks = setUp()
   const onTakenOver = vi.fn(async () => {})
   // Frozen: messages don't reach it.
   const channels = vi.spyOn(BroadcastChannel.prototype, 'postMessage').mockImplementation(() => {})
-  await claimTab(onTakenOver)
+  const frozen = await claimTab(onTakenOver)
+  expect(await frozen.isHeld()).toBe(true)
   locks.page = 'b'
   const next = claimTab(async () => {})
   await pass(6000)
   expect(locks.steals).toBe(0)
   await pass(2000)
-  await next
+  expect(await (await next).isHeld()).toBe(true)
   expect(onTakenOver).toHaveBeenCalledExactlyOnceWith(true)
+  expect(await frozen.isHeld()).toBe(false)
   channels.mockRestore()
 
   // Awake again, it doesn't answer for the tab that has the claim now.

@@ -1,0 +1,350 @@
+import fc from 'fast-check'
+import {act, useState} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {expect, it, vi} from 'vitest'
+import {isErasing} from '@/engine/device'
+import type {EngineReply, EngineRequest} from '@/engine/messages'
+import {fuzz} from '@/fuzz.testing'
+import {App} from './App'
+import {Browser, type Page, type Runner} from './browser.testing'
+
+// Several tabs of the real app, with the engine's worker and the browser replaced. Whatever the
+// person, the browser and the server do, and in whatever order, a login that nobody asked to erase
+// stays, one that somebody did ask to erase goes, and only one engine works at a time.
+
+const forget = vi.hoisted(() => ({all: async () => {}}))
+vi.mock('@/features', () => ({features: []}))
+vi.mock('@/features/messagePush', () => ({forgetNotifications: () => forget.all()}))
+vi.mock('@/features/transcription/useTranscription', () => ({forgetTranscriptions: async () => {}}))
+vi.mock('@/chat/engineChat', () => ({
+  createEngineChat: () => ({subscribe: () => () => {}, version: () => 0, ready: () => true, dispose: () => {}}),
+}))
+vi.mock('./RoomList', () => ({RoomList: () => null}))
+vi.mock('./RecoveryBanner', () => ({RecoveryBanner: () => null}))
+vi.mock('./OldVersionBanner', () => ({OldVersionBanner: () => null}))
+vi.mock('./SignIn', () => ({
+  SignIn: ({onPassword}: {onPassword: (details: object) => Promise<void>}) => {
+    const [busy, setBusy] = useState(false)
+    return <button disabled={busy} onClick={() => { setBusy(true); onPassword({}).catch(() => setBusy(false)) }}>Sign in</button>
+  },
+}))
+
+const SESSION = 'achat-session'
+/** A new login gets the same name once the one before is erased, as in the engine. */
+const ACCOUNT = 'achat-account-a1'
+
+interface Saved {
+  login: number
+  /** False after the server ended the session. The messages and keys are still there then. */
+  active: boolean
+}
+
+class World {
+  readonly browser: Browser
+  readonly views = new Map<Page, {root: Root; element: HTMLElement}>()
+  readonly engines: FakeEngine[] = []
+  /** Logins somebody asked to erase. */
+  readonly unwanted = new Set<number>()
+  private readonly confirmed = new Set<Page>()
+  logins = 0
+  /** Collected, because the app would catch what's thrown in the middle of its work. */
+  private readonly wrongs: string[] = []
+
+  wrong(what: string) {
+    this.wrongs.push(what)
+  }
+
+  check() {
+    // A tab that has just woken up may not have heard yet that another one took its place.
+    const running = this.engines.filter(({ended, page}) => !ended && !page.frozen && this.browser.isUpToDate(page))
+    if (running.length > 1) this.wrong('Two engines run at once')
+    if (this.wrongs.length) throw new Error(this.wrongs[0])
+  }
+
+  constructor() {
+    this.browser = new Browser(act as (work: () => Promise<void>) => Promise<void>, {
+      reload: page => {
+        if (page.ended) return
+        this.close(page)
+        this.starting.push(this.browser.open())
+      },
+      deleted: (name, content) => {
+        const {login} = content as Saved
+        if (!this.unwanted.has(login)) this.wrong(`${name} of login ${login} was deleted, and nobody asked for that`)
+      },
+      confirm: page => {
+        this.confirmed.add(page)
+        return true
+      },
+      // Its engine then ends in the middle of what it was writing, which may be the only copy of a new token.
+      robbedAwake: () => this.wrong('A tab that was awake was not asked for its place'),
+      // Said in a tab whose place another one has taken, it no longer counts: that one may have a new login.
+      toldWhoHolds: (page, itself) => {
+        const login = this.engines.findLast(other => other.page === page)?.login
+        if (this.confirmed.delete(page) && itself && login) this.unwanted.add(login)
+      },
+    })
+    this.browser.install()
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const world = this
+    vi.stubGlobal('Worker', class extends FakeEngine { constructor() { super(world) } })
+    forget.all = () => new Promise(resolve => this.browser.later(this.browser.current, resolve))
+  }
+
+  /** Pages that have been opened, but not run yet. */
+  readonly starting: Page[] = []
+
+  async open() {
+    this.starting.push(this.browser.open())
+    await this.start()
+  }
+
+  async start() {
+    for (const page of this.starting.splice(0)) {
+      const element = document.createElement('div')
+      const root = createRoot(element)
+      this.views.set(page, {root, element})
+      await this.browser.as(page, () => root.render(<App callback={null} />))
+    }
+  }
+
+  close(page: Page) {
+    this.browser.close(page)
+    this.engines.filter(engine => engine.page === page).forEach(engine => engine.terminate())
+  }
+
+  async step(pick: number) {
+    const went = await this.browser.step(pick)
+    await this.start()
+    this.check()
+    return went
+  }
+
+  buttons(page: Page) {
+    return [...this.views.get(page)!.element.querySelectorAll('button')]
+  }
+
+  async click(page: Page, button: HTMLButtonElement | undefined) {
+    if (!button || page.frozen || !this.browser.isUpToDate(page)) return
+    await this.browser.as(page, () => {
+      document.body.append(this.views.get(page)!.element)
+      button.click()
+      this.views.get(page)!.element.remove()
+    })
+    await this.start()
+  }
+
+  async end() {
+    this.browser.end()
+    await act(async () => this.views.forEach(({root}) => root.unmount()))
+  }
+}
+
+/** Does with storage what the real one does, as far as tabs could notice. */
+class FakeEngine implements Runner {
+  readonly page: Page
+  ended = false
+  login: number | null = null
+  private active = false
+  onmessage: ((event: {data: EngineReply}) => void) | null = null
+  onerror: (() => void) | null = null
+
+  constructor(private readonly world: World) {
+    this.page = world.browser.current!
+    world.engines.push(this)
+  }
+
+  postMessage({id, request}: {id: number; request: EngineRequest}) {
+    this.world.browser.later(this, () => this.answer(request, value => this.send({id, value})), true)
+  }
+
+  terminate() {
+    this.ended = true
+    for (const name of [SESSION, ACCOUNT]) this.world.browser.closeStore(this, name)
+  }
+
+  private send(reply: EngineReply) {
+    this.world.browser.later(this.page, () => !this.ended && this.onmessage?.({data: reply}), true)
+  }
+
+  private onSession(act: (saved: Saved | undefined, save: (next: Saved | undefined) => void) => void) {
+    this.world.browser.openStore(this, SESSION, store => {
+      act(store.content as Saved | undefined, next => {
+        const newer = this.world.engines.slice(this.world.engines.indexOf(this) + 1)
+        if (newer.length) this.world.wrong('An engine whose place another one took still wrote to the saved session')
+        store.content = next
+      })
+      this.world.browser.closeStore(this, SESSION)
+    })
+  }
+
+  private answer(request: EngineRequest, reply: (value: unknown) => void) {
+    const {browser} = this.world
+    const info = (login: number, active: boolean) => ({account_id: 'a1', user_id: '@me:x', device_id: `D${login}`, needs_reauth: !active})
+    const enter = (login: number) => browser.openStore(this, ACCOUNT, store => {
+      store.content ??= {login, active: true}
+      const kept = (store.content as Saved).login
+      if (kept !== login) this.world.wrong(`Login ${login} found the keys of login ${kept}`)
+      this.login = login
+      this.active = true
+      reply(info(login, true))
+    })
+    if (request.kind === 'shutdown') return browser.later(this, () => {
+      const finish = () => {
+        browser.closeStore(this, ACCOUNT)
+        reply(null)
+      }
+      if (!this.active) return finish()
+      this.onSession((_, save) => {
+        save({login: this.login!, active: true})
+        finish()
+      })
+    })
+    switch (request.kind === 'call' && request.method) {
+      case 'session.restore':
+        return this.onSession(saved => (saved?.active ? enter(saved.login) : reply(null)))
+      case 'session.list_accounts':
+        return this.onSession(saved => {
+          if (saved) this.login = saved.login
+          reply(saved ? [info(saved.login, saved.active)] : [])
+        })
+      case 'auth.login':
+        return this.onSession((saved, save) => {
+          const login = saved?.login ?? ++this.world.logins
+          save({login, active: true})
+          enter(login)
+        })
+      case 'session.logout':
+        // The server's answer, then what the engine makes of it.
+        return browser.later(this, () => this.onSession((_, save) => {
+          save(undefined)
+          this.active = false
+          reply(null)
+        }))
+      case 'encryption.sign_out_safety':
+        return reply({encryption: {recovery: 'enabled'}, backup_uploaded: true, has_encrypted_rooms: true})
+      default:
+        return reply(null)
+    }
+  }
+
+  /** New tokens, which it gets now and then. */
+  renew() {
+    if (this.active) this.onSession((_, save) => this.active && save({login: this.login!, active: true}))
+  }
+
+  crash() {
+    this.send({crashed: 'It crashed.'})
+  }
+
+  /** The server ends the session, which leaves the messages and keys. */
+  signOutByServer() {
+    if (!this.active) return
+    this.onSession((_, save) => {
+      if (!this.active) return
+      this.active = false
+      save({login: this.login!, active: false})
+      this.send({events: [{type: 'session_ended', reason: 'signed_out'} as never]})
+    })
+  }
+}
+
+const KINDS = ['step', 'go', 'click', 'visit', 'freezeWhileSigningOut', 'open', 'close', 'freeze', 'wake', 'renew', 'signOutByServer', 'crash', 'failure'] as const
+const WEIGHTS: Record<typeof KINDS[number], number> = {
+  step: 12, go: 6, click: 6, visit: 10, freezeWhileSigningOut: 6, open: 3, close: 1, freeze: 3, wake: 8, renew: 3, signOutByServer: 1, crash: 1, failure: 3,
+}
+const happening = fc.record({
+  kind: fc.oneof(...KINDS.map(kind => ({weight: WEIGHTS[kind], arbitrary: fc.constant(kind)}))),
+  pick: fc.nat(20),
+})
+
+/** Somebody goes on in a tab until they are signed in there, and could sign out. */
+const visit = async (world: World, pick: number, patience = 80) => {
+  const {browser} = world
+  if (browser.pages.every(({frozen}) => frozen)) await world.open()
+  const awake = browser.pages.filter(({frozen}) => !frozen)
+  let page = awake.at(pick % awake.length)!
+  for (let i = 0; i < patience; i++) {
+    if (page.ended) page = browser.pages.at(-1)! // it was loaded again
+    const [button] = world.buttons(page)
+    if (button?.textContent === 'Sign out') return {page, button}
+    if (button && !button.disabled && browser.isUpToDate(page)) await world.click(page, button)
+    else await world.step(0)
+  }
+  return null
+}
+
+const happen = async (world: World, {kind, pick}: {kind: typeof KINDS[number]; pick: number}) => {
+  const {browser} = world
+  const [awake, frozen] = [browser.pages.filter(page => !page.frozen), browser.pages.filter(page => page.frozen)]
+  const page = awake.length ? awake[pick % awake.length] : null
+  const engine = world.engines.findLast(other => other.page === page && !other.ended)
+  switch (kind) {
+    case 'step': return void await world.step(pick)
+    case 'go':
+      for (let i = 0; i < pick * 2; i++) await world.step(0)
+      return
+    case 'open': return browser.pages.length < 4 ? world.open() : undefined
+    case 'click': return page ? world.click(page, world.buttons(page).at(Math.floor(pick / awake.length) % 2)) : undefined
+    case 'visit': return void await visit(world, pick)
+    case 'freezeWhileSigningOut': {
+      const there = await visit(world, pick)
+      if (!there) return
+      await world.click(there.page, there.button)
+      for (let i = 0; i < pick; i++) await world.step(0)
+      there.page.frozen = true
+      return
+    }
+    case 'close': return page ? world.close(page) : undefined
+    case 'freeze': return void (page && (page.frozen = true))
+    case 'wake': return void (frozen.length && (frozen[pick % frozen.length].frozen = false))
+    case 'failure': return void browser.failures++
+    default: return engine?.[kind]()
+  }
+}
+
+/** Uses achat in one more tab, then closes everything and opens it until it has nothing left to do. */
+const finish = async (world: World) => {
+  const {browser} = world
+  browser.failures = 0
+  await world.open()
+  // Not while a frozen tab may still have open what has to be erased.
+  if (!isErasing() && !await visit(world, -1, 400) && !isErasing()) throw new Error('achat can’t be used in a new tab')
+  browser.pages.slice().forEach(page => world.close(page))
+  await world.open()
+  let steps = 0
+  while (await world.step(0)) if (++steps > 1000) throw new Error('It never comes to rest')
+  const left = [...browser.stores.values()].flatMap(({content}) => (content ? (content as Saved).login : []))
+  const forgotten = left.find(login => world.unwanted.has(login))
+  if (forgotten) throw new Error(`Login ${forgotten} should be erased, but some of it is still there and nothing goes on erasing it`)
+}
+
+const inWorld = async (story: (world: World) => Promise<void>) => {
+  const world = new World()
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    await world.open()
+    await story(world)
+    await finish(world)
+  } finally {
+    await world.end()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  }
+}
+
+fuzz('keeps every login until someone asks to erase it, then erases all of it, with one engine at a time', 60, fc.asyncProperty(
+  fc.array(happening, {maxLength: 40, size: 'max'}), happenings => inWorld(async world => {
+    for (const each of happenings) await happen(world, each)
+  })))
+
+it('erases nothing any more once another tab took over while this one asked about signing out', () => inWorld(async world => {
+  const {page, button} = (await visit(world, 0))!
+  await world.click(page, button)
+  page.frozen = true
+  expect((await visit(world, 0))!.page).not.toBe(page)
+  page.frozen = false
+  for (let i = 0; i < 60; i++) await world.step(0)
+  expect(isErasing()).toBe(false)
+}))
