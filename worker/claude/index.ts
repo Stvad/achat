@@ -11,6 +11,7 @@ import {parseApproval, parseRequest} from './request'
 import {approve, catchUp, lookAt, seeIfLive} from './results'
 import {connectRuns} from './runs'
 import {APP_ID, parseSettings} from './settings'
+import {hear, reportLost, type Reply} from './talk'
 
 export interface ClaudeEnv {
   DB: Database
@@ -30,6 +31,7 @@ export const CHECK_UP = '7 * * * *'
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
 const MAX_WEBHOOK = 1_000_000
+const MAX_REPORT = 32_000
 
 /** Null until all secrets are set: without them the feature is off. */
 const openDesk = (env: ClaudeEnv): Desk | null => {
@@ -106,13 +108,34 @@ export const webhook = async (env: ClaudeEnv, request: Request, later: (work: Pr
   return 202
 }
 
+/** A session calls about its request. Anyone can call this: its key says which one, and that it may. */
+export const sessionCalled = async (env: ClaudeEnv, request: Request): Promise<{status: number; body?: Reply}> => {
+  const desk = openDesk(env)
+  if (!desk) return {status: 503}
+  const text = await request.text()
+  let report: Record<string, unknown>
+  try {
+    if (text.length > MAX_REPORT) return {status: 400}
+    report = fields(JSON.parse(text))
+  } catch {
+    return {status: 400}
+  }
+  try {
+    const reply = await hear(desk, report)
+    return reply ? {status: 200, body: reply} : {status: 401}
+  } catch (error) {
+    console.error('Claude couldn’t listen to a session', error)
+    return {status: 502} // so that it says it again
+  }
+}
+
 export const checkUp = async (env: ClaudeEnv): Promise<void> => {
   const desk = openDesk(env)
   if (!desk) return
   const open = await desk.runs.open(desk.now)
-  if (!open.length) return
   // One that can't be answered must not keep the others waiting, nor its own result.
   const attempt = <T>(work: Promise<T>) => work.catch(error => void console.error('Claude couldn’t check on a request', error))
+  await attempt(reportLost(desk))
   await Promise.all(open.map(async run => {
     const current = await attempt(answer(desk, run)) ?? run
     await attempt(catchUp(desk, current))

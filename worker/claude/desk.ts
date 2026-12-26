@@ -32,6 +32,13 @@ export const say = ({matrix}: Desk, thread: string, txn: string, body: string, n
   // Not m.notice, the usual type for programs: it doesn't notify anyone.
   matrix.send(`claude-${txn}`, {msgtype: 'm.text', body, 'm.mentions': notify.length ? {user_ids: notify} : {}, ...inThread(thread), ...more})
 
+/** Changes what one of Claude's messages says. Its reactions and place stay, and nobody is notified. */
+export const showInstead = ({matrix}: Desk, id: string, txn: string, body: string): Promise<string> =>
+  matrix.send(`claude-${txn}`, {
+    msgtype: 'm.text', body: `* ${body}`, 'm.mentions': {},
+    'm.new_content': {msgtype: 'm.text', body, 'm.mentions': {}}, 'm.relates_to': {rel_type: 'm.replace', event_id: id},
+  })
+
 export const everyone = ({settings}: Desk, may: (role: Role) => boolean): string[] => [...settings.people].filter(([, role]) => may(role)).map(([id]) => id)
 
 export const tellAsker = (desk: Desk, run: Run, occasion: string, body: string, alsoNotify: string[] = [], more?: Fields): Promise<string> =>

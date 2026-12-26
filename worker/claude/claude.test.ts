@@ -20,7 +20,7 @@ describe('asking', () => {
   it('starts a session with the request, and answers in a thread with the link', async () => {
     const {id, status} = await world.write(OWNER, '@Claude show the weekday')
     expect(status).toBe(200)
-    expect(world.briefs).toEqual([{request_id: world.runId(), request: '@Claude show the weekday', refers_to: [], earlier_requests_in_this_thread: []}])
+    expect(world.briefs).toEqual([{chat_key: expect.any(String), request_id: world.runId(), request: '@Claude show the weekday', refers_to: [], earlier_requests_in_this_thread: []}])
     expect(world.sent).toHaveLength(1)
     expect(world.last().body).toContain(SESSION)
     expect(world.last().content).toMatchObject({'m.relates_to': {rel_type: 'm.thread', event_id: id}, 'm.mentions': {user_ids: [OWNER]}})
@@ -66,6 +66,7 @@ describe('asking', () => {
   it('passes on what the request refers to, and what was asked in the thread before', async () => {
     world.events.set('$idea', {sender: FRIEND, type: 'm.room.message', content: {msgtype: 'm.text', body: 'Weekdays would be nice'}, origin_server_ts: 0})
     const first = await world.write(OWNER, '> <@friend:x> Weekdays would be nice\n\n@Claude do that', {'m.relates_to': {'m.in_reply_to': {event_id: '$idea'}}})
+    await world.session({state: 'leaving'})
     await world.write(OWNER, '@Claude in bold', {'m.relates_to': {rel_type: 'm.thread', event_id: first.id, is_falling_back: true, 'm.in_reply_to': {event_id: '$claude-0'}}})
     expect(world.briefs[0]).toMatchObject({request: '@Claude do that', refers_to: ['Weekdays would be nice']})
     expect(world.briefs[1]).toMatchObject({

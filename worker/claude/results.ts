@@ -6,6 +6,7 @@ import type {Changes, Checks, Pull} from './github'
 import {fields, type MatrixEvent} from './matrix'
 import type {Run} from './runs'
 import {mayApprove, REPOSITORY} from './settings'
+import {isListening} from './talk'
 import {canMergeFromChat, sensitiveParts} from './touched'
 
 const HOUR = 60 * 60 * 1000
@@ -238,7 +239,8 @@ export const catchUp = async (desk: Desk, run: Run): Promise<void> => {
   } catch (error) {
     problem = error
   }
-  if (run.state === 'working' && run.pull_number === null && run.overdue_at === null && desk.now - run.created_at >= PATIENCE) {
+  // If the session said its last words in the thread, or is still at it, there's nothing to wonder about.
+  if (run.ended_at === null && !isListening(run, desk.now) && run.state === 'working' && run.pull_number === null && run.overdue_at === null && desk.now - run.created_at >= PATIENCE) {
     await tellAsker(desk, run, 'overdue', (problem
       ? 'I can’t read GitHub, so I don’t know whether a pull request came out of this. '
       : 'No pull request has come out of this after three hours. ')
