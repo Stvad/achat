@@ -175,7 +175,7 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
       const levels = whole.flatMap(piece => piece.levels)
       const webm = await new Blob(whole.map(({sound}) => sound)).arrayBuffer()
       // One for each room. If there's a newer one already, this one waits until achat opens again.
-      if (!webm.byteLength || wanted.has(kept) || !['none', 'asking'].includes(of(roomId).phase)) continue
+      if (!webm.byteLength || !['none', 'asking'].includes(of(roomId).phase)) continue
       wanted.add(kept)
       set(roomId, review(webm, levels, kept))
     }

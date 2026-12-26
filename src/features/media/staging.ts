@@ -65,8 +65,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   const captions = drafts.saved(CAPTION)
   drafts.files.all(FILES).then(kept => {
     new Set([...kept.map(({place}) => place), ...captions.keys()]).forEach(roomId => {
-      const isHere = (id: number) => of(roomId).items.some(item => item.id === id)
-      stage(roomId, kept.flatMap(({place, id, pieces: [file]}) => (place === roomId && file instanceof File && !isHere(id) ? [{id, file}] : [])), 'first')
+      stage(roomId, kept.flatMap(({place, id, pieces: [file]}) => (place === roomId && file instanceof File ? [{id, file}] : [])), 'first')
       const caption = captions.get(roomId)
       if (typeof caption === 'string') change(roomId, {caption: [caption, of(roomId).caption].filter(Boolean).join('\n')})
     })
