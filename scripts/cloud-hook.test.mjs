@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {spawn} from 'node:child_process'
-import {existsSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
@@ -149,6 +149,30 @@ describe('when Claude is done', () => {
     expect((await stop({background_tasks: [{id: 'x', type: 'subagent'}]}, {ACHAT_WAIT_MS: '60000'})).answer).toBeNull()
     expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening', doing: 'Which one?'}])
   })
+})
+
+it('is put in place by the setup script', async () => {
+  const at = path => join(folder, path)
+  for (const path of ['bin', 'opt', 'home']) mkdirSync(at(path))
+  // Stand-ins for what downloads things. The last argument of curl is where to put it.
+  for (const name of ['npm', 'npx', 'n']) writeFileSync(at(`bin/${name}`), '#!/bin/sh\nexit 1\n', {mode: 0o755})
+  writeFileSync(at('bin/curl'), `#!/bin/sh\nfor last; do :; done\ncp ${resolve('scripts/cloud-hook.mjs')} "$last"\n`, {mode: 0o755})
+  const script = readFileSync('scripts/cloud-setup.sh', 'utf8').replaceAll('/opt/achat', at('opt/achat')).replaceAll('/usr/local/bin', at('bin'))
+  const env = {...process.env, HOME: at('home'), PATH: `${at('bin')}:${process.env.PATH}`, ACHAT_URL: url, ACHAT_STATE: at('state')}
+  const shell = (command, input = '') => new Promise(done => {
+    const child = spawn('bash', ['-c', command], {env})
+    child.on('close', done)
+    child.stdin.end(input)
+  })
+  expect(await shell(script)).toBe(0)
+  rmSync(at('bin/curl'))
+  const {hooks} = JSON.parse(readFileSync(at('home/.claude/settings.json'), 'utf8'))
+  await shell(hooks.UserPromptSubmit[0].hooks[0].command, JSON.stringify({hook_event_name: 'UserPromptSubmit', prompt: PROMPT}))
+  expect(await shell('tell-chat "Reading how dates are shown"')).toBe(0)
+  expect(reports).toEqual([expect.objectContaining({key: KEY, doing: 'Reading how dates are shown'})])
+  const [stopping] = hooks.Stop[0].hooks
+  const [, minutes] = /WAIT = .*\?\? (\d+) \* 60_000/.exec(readFileSync('scripts/cloud-hook.mjs', 'utf8'))
+  expect(stopping.timeout).toBeGreaterThan(minutes * 60 + 2 * 60)
 })
 
 it('keeps the key where only this session’s user can read it', async () => {

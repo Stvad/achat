@@ -67,9 +67,9 @@ export const connectRuns = (db: Database) => {
       "SELECT * FROM claude_runs WHERE answered_at IS NULL OR (state = 'working' AND pull_number IS NOT NULL) OR (live_at IS NULL AND max(created_at, coalesce(merged_at, 0)) > ?)",
     ).bind(now - 7 * DAY).all<Run>()).results,
 
-    /** Whether another request with somebody else's words is being worked on, or was today. */
+    /** Whether another request with somebody else's words is being worked on, or its session was at work today. */
     othersWordsAbout: async ({id}: Run, now: number) => await db
-      .prepare("SELECT 1 AS found FROM claude_runs WHERE look_because = ? AND id != ? AND (state IN ('starting', 'working') OR created_at > ?)")
+      .prepare("SELECT 1 AS found FROM claude_runs WHERE look_because = ? AND id != ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(heard_at, 0)) > ?)")
       .bind(OTHERS_WORDS, id, now - DAY).first() !== null,
 
     /** Null if that message already has a run, or its author has no requests left today. One statement,
@@ -97,7 +97,7 @@ export const connectRuns = (db: Database) => {
      *  a session is leaving either reaches it, or is known not to. */
     addFollowUp: async (run: Run, {event_id: event, sender, text, refers_to: others}: Omit<FollowUp, 'id'>, now: number): Promise<boolean> => await first(`
       INSERT INTO claude_follow_ups (run_id, event_id, sender, text, refers_to, created_at)
-      SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM claude_runs WHERE id = ?1 AND ended_at IS NULL)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM claude_runs WHERE id = ?1 AND ended_at IS NULL AND stop_at IS NULL)
       ON CONFLICT (event_id) DO UPDATE SET run_id = run_id RETURNING id
     `, run.id, event, sender, text, others, now) !== null,
     waiting: (run: Run) => all<FollowUp>('SELECT * FROM claude_follow_ups WHERE run_id = ? AND taken_at IS NULL AND lost_at IS NULL ORDER BY id', run.id),
@@ -114,9 +114,6 @@ export const connectRuns = (db: Database) => {
       // Said before the stop, and overtaken by it.
       await db.prepare('UPDATE claude_follow_ups SET lost_at = ? WHERE run_id = ? AND taken_at IS NULL').bind(now, run.id).run()
     },
-    /** True once after somebody asked for it. */
-    takeStop: async (run: Run, now: number): Promise<boolean> =>
-      await first('UPDATE claude_runs SET stop_at = NULL, ended_at = ? WHERE id = ? AND stop_at IS NOT NULL RETURNING id', now, run.id) !== null,
     /** Follow-ups for sessions that haven't called since `since`. */
     lost: (since: number) => all<FollowUp & {thread_id: string}>(`
       SELECT f.*, r.thread_id FROM claude_follow_ups f JOIN claude_runs r ON r.id = f.run_id

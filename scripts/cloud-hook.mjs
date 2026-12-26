@@ -61,7 +61,7 @@ const read = (key, {follow_ups: followUps}) => {
   return `Written in the chat thread of your request, by the person who asked for it: ${messages}\nThe same rules hold for it as for the request. Take it into account, and go on.`
 }
 
-const STOPPED = {continue: false, stopReason: 'Stopped from the chat.'}
+const STOPPED = {continue: false, stopReason: 'Stopped from the chat. To go on, ask there with @Claude, which starts a new session.'}
 
 const betweenSteps = (key, input) => {
   const asked = file(input.agent_id ? 'asked-by-a-part' : 'asked')
@@ -69,7 +69,7 @@ const betweenSteps = (key, input) => {
   writeFileSync(asked, '')
   if (input.agent_id) return void call(key, {state: 'busy'}) // it would hear what's meant for the whole
   const reply = call(key, {state: 'listening'})
-  if (reply.stop) return print(STOPPED)
+  if (reply.stop) return print(STOPPED) // and so after every step from now on
   const news = read(key, reply)
   if (news) print({hookSpecificOutput: {hookEventName: 'PostToolUse', additionalContext: news}})
 }

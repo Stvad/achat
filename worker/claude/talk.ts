@@ -59,21 +59,22 @@ export const hear = async (desk: Desk, report: Record<string, unknown>): Promise
 
   const {id, text} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
   const words = typeof text === 'string' ? withoutInvisible(text).trim().slice(0, MAX_SAID) : ''
-  if (words && typeof id === 'string' && /^[\w-]{1,64}$/.test(id)) await tellAsker(desk, run, `said-${id}`, words)
+  if (words && typeof id === 'string' && /^[\w-]{1,64}$/.test(id)) await tellAsker(desk, run, `said-${id}`, `From the session:\n${words}`) // not our own findings
 
+  const nothing = {follow_ups: [], stop: false}
+  const canAct = state === 'listening' || state === 'leaving' // or it's a part of the session, or a command in it
+  if (run.stop_at !== null) {
+    // Each time, because an answer can get lost.
+    if (canAct && run.ended_at === null && await runs.end(run, now)) await showSteps(desk, run, 'Stopped. To go on, write “@Claude …” here, which starts a new session.')
+    return {follow_ups: [], stop: canAct}
+  }
   const step = line(doing, MAX_STEP)
   if (step) run = await runs.addStep(run, step)
   // Somebody can wake it on Anthropic's page after it ended.
   if (step || (run.ended_at !== null && state !== 'leaving')) await showSteps(desk, run)
-  const nothing = {follow_ups: [], stop: false}
-  if (state !== 'listening' && state !== 'leaving') { // a part of it that couldn't act on anything
+  if (!canAct) {
     await runs.heard(run, now)
     return nothing
-  }
-
-  if (await runs.takeStop(run, now)) {
-    await showSteps(desk, run, 'Stopped. To go on, write “@Claude …” here, which starts a new session.')
-    return {follow_ups: [], stop: true}
   }
   const seen = Number.isSafeInteger(report.seen) ? report.seen as number : 0
   for (const {event_id: event} of await runs.taken(run, seen, now)) await matrix.react(`claude-seen-${event}`, event, '👀').catch(() => {})
