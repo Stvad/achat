@@ -94,11 +94,14 @@ describe('reading the room', () => {
     expect([pulls, edited]).toEqual([[12], Date.now()])
   })
 
-  it('says how new a page is by all that’s on it, because a sender’s server chooses the time', async () => {
+  it('says how new a page is by what the owner and Claude did, because others’ servers can claim any time', async () => {
+    for (let count = 0; count < 3; count++) world.events.get(world.put(FRIEND, {msgtype: 'm.text', body: 'x'}))!.origin_server_ts = 1000
+    expect((await read()).newest).toBeNull()
     const id = world.put(OWNER, {msgtype: 'm.text', body: 'hi'})
-    world.put(FRIEND, {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key: '✅'}}, 'm.reaction')
-    world.events.get(id)!.origin_server_ts = 1000
-    expect(await read()).toMatchObject({newest: Date.now(), messages: [{at: 1000}]})
+    world.events.get(id)!.origin_server_ts = 5
+    expect((await read()).newest).toBe(5)
+    world.put(OWNER, {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key: '✅'}}, 'm.reaction')
+    expect((await read()).newest).toBe(Date.now())
   })
 
   it('leaves out what isn’t a message or a reaction', async () => {

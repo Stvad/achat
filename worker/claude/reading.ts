@@ -30,7 +30,8 @@ export interface Page {
   messages: Message[]
   /** Those put on while this page was written, so `to` can be on an older one. */
   reactions: (Writer & {to: string; key: string})[]
-  /** The latest time of anything on it. */
+  /** The latest time of anything by the owner or Claude. Others' servers could claim an old time, to have
+   *  who reads stop too early. Null if there's nothing by them: that says nothing. */
   newest: number | null
   /** Where the page before this one begins. Null if this is the first. */
   older: string | null
@@ -65,10 +66,11 @@ const toReaction = (event: MatrixEvent, settings: Settings): Page['reactions'][n
 export const readRoom = async ({matrix, settings, proposals}: Desk, from: string | null): Promise<Page> => {
   const [{events, older}, pulls] = await Promise.all([matrix.messages(from), proposals.byThread()])
   const inOrder = events.reverse()
+  const times = events.filter(event => ['owner', 'claude'].includes(writerOf(event, settings).role)).map(({sentAt}) => sentAt)
   return {
     messages: inOrder.map(event => toMessage(event, settings, pulls)).filter(message => message !== null),
     reactions: inOrder.map(event => toReaction(event, settings)).filter(reaction => reaction !== null),
-    newest: events.length ? Math.max(...events.map(({sentAt}) => sentAt)) : null,
+    newest: times.length ? Math.max(...times) : null,
     older,
   }
 }
