@@ -324,6 +324,38 @@ describe('unlocking where the key doesn’t open the backup', () => {
     expect(isKeyUnsaved(ME)).toBe(false)
   })
 
+  it.each(['its answer got lost', 'the next look failed'])('counts the key as unsaved when another device’s backup came in between and %s', async how => {
+    vi.useFakeTimers({toFake: ['setTimeout']})
+    const {account, key} = await withBackupFromElsewhere()
+    let isLosing = false
+    const {me} = account.device(async call => {
+      // Another device makes a newer one, and stores its key before this one stores its own.
+      if (call === 'create the backup answered') account.backup = {}
+      if (call === 'store answered') {
+        isLosing = how === 'the next look failed'
+        if (!isLosing) throw new Error('lost')
+      } else if (isLosing && call === 'see the backup key') {
+        isLosing = false
+        throw new Error('lost')
+      }
+    })
+    const failing = expect(turnOnBackup(me, key)).rejects.toThrow('lost')
+    await vi.waitFor(() => expect(how === 'its answer got lost' || vi.getTimerCount() > 0).toBe(true))
+    await vi.runAllTimersAsync()
+    await failing
+    vi.useRealTimers()
+    expect(account.opens(key)).toBe(false)
+    expect(isKeyUnsaved(ME)).toBe(true)
+  })
+
+  it('is on although the second look failed once', async () => {
+    const {account, key} = await withBackupFromElsewhere()
+    let looks = 0
+    const {me} = account.device(async call => { if (call === 'see the backup key' && ++looks === 2) throw new Error('lost') })
+    await turnOnBackup(me, key)
+    expect([account.opens(key), isKeyUnsaved(ME)]).toEqual([true, false])
+  })
+
   it('leaves no note behind when it failed before it changed anything', async () => {
     const {account, key} = await withBackupFromElsewhere()
     await expect(turnOnBackup(account.device(failingAt('create the backup')).me, key)).rejects.toThrow()

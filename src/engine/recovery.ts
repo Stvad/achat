@@ -99,23 +99,30 @@ const PAUSE_MS = 4000
 /** Turns the backup on. If this recovery key doesn't open it, that takes a new one. The server keeps
  *  the old one, but nothing uses it any more. */
 export const turnOnBackup = async ({engine, session}: Me, key: string): Promise<void> => {
+  const {encryption, account} = engine.rpc
   const wasUnsaved = isKeyUnsaved(session.user_id)
-  const status = () => engine.rpc.encryption.keyBackupStatus()
+  /** Whether this device can read the backup, and what the account keeps for the recovery key, sealed as it is. */
+  const look = async () => {
+    const [{can_restore: opens}, kept] = await Promise.all([encryption.keyBackupStatus(), account.data({event_type: 'm.megolm_backup.v1'})])
+    return {opens, kept: JSON.stringify(kept)}
+  }
+  const before = await look()
   // If it stops half-way, this key may not open the new backup. If this one is open, there won't be a new one.
-  if (!(await status()).can_restore) noteUnsavedKey(session.user_id)
+  if (!before.opens) noteUnsavedKey(session.user_id)
   try {
     const isOn = async (mayMakeOne: boolean) => await recover(engine, key, mayMakeOne) === 'opened'
     // Of two devices at the same moment, the one whose backup is replaced can still store its key for it. The other
     // then has a backup that the recovery key doesn't open. So each looks again, which also puts that right.
-    const turnOn = async () => await isOn(true) && await isOn(false)
+    const turnOn = async () => await isOn(true) && await isOn(false).catch(() => isOn(false))
     if (!(await turnOn())) {
       noteUnsavedKey(session.user_id)
       await new Promise(resolve => setTimeout(resolve, PAUSE_MS * (1 + 3 * Math.random())))
-      if (!(await isOn(false)) && !(await turnOn())) throw new Error('The backup isn’t on yet. Try again in a moment.')
+      if (!(await turnOn())) throw new Error('The backup isn’t on yet. Try again in a moment.')
     }
     forgetUnsavedKey()
   } catch (error) {
-    const isAsBefore = await status().then(({can_restore: opens}) => !opens, () => false)
+    const now = await look().catch(() => null)
+    const isAsBefore = now && !now.opens && now.kept === before.kept
     if (isAsBefore && !wasUnsaved) forgetUnsavedKey()
     throw error
   }

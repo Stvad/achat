@@ -131,3 +131,34 @@ fuzz('a key doesn’t count as unsaved when nothing changed, and does when it ma
     if (await works) expect([account.opens(key), isKeyUnsaved('@me:x')]).toEqual([true, false])
     else if (opened) expect([account.opens(key), isKeyUnsaved('@me:x')]).toEqual([true, wasUnsaved])
   }))
+
+fuzz('a key that this device may have put out of use counts as unsaved, whatever fails and whatever another app does meanwhile', 100,
+  fc.asyncProperty(fc.array(fc.constantFrom('works', 'works', 'works', 'works', 'fails', 'another backup', 'another backup and its key'), {minLength: 1, maxLength: 40, size: 'max'}), async happenings => {
+    localStorage.clear()
+    vi.useFakeTimers({toFake: ['setTimeout']})
+    const account = new Account()
+    vi.stubGlobal('fetch', account.fetch)
+    const key = await account.setUpElsewhere()
+    const [id] = Object.keys(account.secrets.backup)
+    account.backup = {}
+    let kept = account.secrets.backup[id]
+    let at = 0
+    const {me} = account.device(async () => {
+      const happens = happenings[at++]
+      if (happens === 'fails') throw new Error('it failed')
+      if (happens?.startsWith('another')) {
+        account.backup = {}
+        if (happens.endsWith('its key')) kept = account.secrets.backup[id] = account.backup
+      }
+    })
+    let works: boolean | undefined
+    void turnOnBackup(me, key).then(() => { works = true }, () => { works = false })
+    while (works === undefined) {
+      await settle()
+      if (vi.getTimerCount()) vi.advanceTimersToNextTimer()
+    }
+    vi.useRealTimers()
+    const isUnsaved = isKeyUnsaved('@me:x')
+    if (works) expect(isUnsaved).toBe(false)
+    else if (account.secrets.backup[id] !== kept && !account.opens(key)) expect(isUnsaved).toBe(true)
+  }))
