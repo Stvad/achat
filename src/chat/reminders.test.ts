@@ -140,6 +140,19 @@ it('waits for the connection before a change, but not forever', async () => {
   expect(reminders.list()![0].at).toBe(5)
 })
 
+it('gives up on a server that never answers, and doesn’t hold up the next change', async () => {
+  vi.useFakeTimers()
+  const {reminders, engine, setSealedData} = setUp({state: 'sealed', content: saved(1, reminder())})
+  const {sealedData} = engine.rpc.account
+  engine.rpc.account.sealedData = () => new Promise(() => {})
+  const failing = expect(reminders.set(message(), 5)).rejects.toThrow('answer')
+  await vi.advanceTimersByTimeAsync(30_000)
+  await failing
+  engine.rpc.account.sealedData = sealedData
+  await reminders.set(message(), 6)
+  expect([setSealedData.mock.calls.length, reminders.list()![0].at]).toEqual([1, 6])
+})
+
 it('changes nothing when it couldn’t be saved', async () => {
   const {reminders, setSealedData} = setUp({state: 'sealed', content: saved(1, reminder())})
   setSealedData.mockRejectedValue(new Error('no'))

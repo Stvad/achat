@@ -4,6 +4,7 @@ import {eventIdOf, type ChatCore} from './core'
 const TYPE = 'dev.achat.reminders'
 /** How long a change waits for the connection, for example when a notification has just opened achat. */
 const CONNECT_MS = 10_000
+const ANSWER_MS = 15_000
 /** Enough to know it again. All of them have to fit into one 64 KB event. */
 const MOST_TEXT = 140
 
@@ -15,6 +16,12 @@ interface Saved {
   /** Soonest first. */
   reminders: readonly Reminder[]
 }
+
+/** The engine waits for the server without end, as after sleep, and every later change waits for this one. */
+const inTime = <T,>(answer: Promise<T>): Promise<T> => new Promise((resolve, reject) => {
+  const limit = setTimeout(() => reject(new Error('The server doesn’t answer. Try again in a moment.')), ANSWER_MS)
+  answer.finally(() => clearTimeout(limit)).then(resolve, reject)
+})
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
 const LEVELS: readonly unknown[] = ['warning', 'note', 'sign'] satisfies TrustIssue['level'][]
@@ -44,8 +51,9 @@ const beginningOf = ({kind, caption, body}: Message) => {
  * One list in the account's data, encrypted with the key that the recovery key unlocks. The server
  * can't read it, and nothing is ever saved without that key.
  *
- * The engine answers with what the last sync brought. So what was saved here counts until that has
- * caught up: a change made to the old list would undo the one before it.
+ * The engine asks the server each time, so a change starts from what another device saved last. An
+ * answer can be on its way for a while. So what was saved here counts until one has that or something
+ * later: a change made to the old list would undo the one before it.
  */
 export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
   const {account, session} = core.engine.rpc
@@ -69,7 +77,7 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
   })
 
   const fromServer = async (): Promise<Saved | null | undefined> => {
-    const {state, content, can_seal} = await account.sealedData({event_type: TYPE})
+    const {state, content, can_seal} = await inTime(account.sealedData({event_type: TYPE}))
     if (state === 'sealed') return parseSaved(content)
     // One that isn't encrypted didn't come from achat. The server may have made it up.
     // And none at all can also mean that the engine hasn't heard of them yet.
