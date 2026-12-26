@@ -265,7 +265,7 @@ export const unlockWaysFacet = listFacet<UnlockWay>('unlock-ways', 'none', {labe
 
 /** The colours that everything is drawn with (src/styles.css). Not the one of errors, which warnings about trust have, too. */
 export const THEME_COLOURS = ['bg', 'panel', 'ink', 'quiet', 'line', 'accent', 'on-accent', 'mine'] as const
-/** As in CSS. One for both, or one for a light and one for a dark screen. */
+/** Such as `#1f5c4d`. One for both, or one for a light and one for a dark screen. */
 export type Colour = string | {light: string; dark: string}
 /** Other colours, for one room or for all of achat. Where several change the same one, the last wins. */
 export interface Theme {
@@ -273,7 +273,8 @@ export interface Theme {
   colours: Partial<Record<typeof THEME_COLOURS[number], Colour>>
 }
 const cssColour: Check<string> = value => {
-  if (typeof value !== 'string' || !CSS.supports('color', value)) throw new Error('should be a colour, as in CSS')
+  // Others can be see-through, or stand for one that's changed as well.
+  if (typeof value !== 'string' || !/^#(?:[0-9a-f]{3}){1,2}$/i.test(value)) throw new Error('should be a colour such as “#1f5c4d”')
   return value
 }
 const colour: Check<Colour> = (value, guard) => (typeof value === 'object' ? exactly<{light: string; dark: string}>({light: cssColour, dark: cssColour})(value, guard) : cssColour(value, guard))

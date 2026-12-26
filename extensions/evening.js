@@ -13,5 +13,6 @@ export default ({themesFacet}) => themesFacet.of({
     accent: {light: '#96451a', dark: '#f0a873'},
     'on-accent': {light: '#fff8ef', dark: '#2a1509'},
     line: {light: '#ecd9c4', dark: '#43322a'},
+    quiet: {light: '#6b5c50', dark: '#b8a698'},
   },
 })
