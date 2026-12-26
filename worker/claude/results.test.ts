@@ -122,11 +122,11 @@ describe('after a new push', () => {
     await world.react(OWNER, first)
     await world.finishChecks('success')
     expect(world.merges).toEqual([])
-    expect(inRoom()).toHaveLength(2)
+    const [, {id: second}] = inRoom()
     expect(world.shown(first)).toMatch(/newer/)
     await world.react(OWNER, first)
     expect(world.merges).toEqual([])
-    await world.react(OWNER, world.last().id)
+    await world.react(OWNER, second)
     expect(world.merges).toEqual([{sha: 'bbb', number: '12'}])
   })
 
@@ -268,7 +268,7 @@ it('has a request in its thread wait for a ✅, because the pull request’s wor
 describe('when GitHub isn’t ready', () => {
   it('a result that couldn’t be had comes a minute later, not with the hourly check', async () => {
     await open()
-    world.staleMerges = 6 // all five times that we ask at once, and once more
+    world.failedMerges = 2
     await world.finishChecks('success')
     expect(world.sent).toEqual([])
     await world.nextMinute()
@@ -280,12 +280,12 @@ describe('when GitHub isn’t ready', () => {
     vi.stubGlobal('fetch', world.fakeFetch)
     await world.nextMinute()
     expect(looks).not.toHaveBeenCalled()
-  }, 10_000)
+  })
 
   it('it’s asked less and less often, and then only hourly', async () => {
     await open()
     world.checks = 'success'
-    world.staleMerges = 1000
+    world.failedMerges = 1000
     let looks = 0
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
       if (/\/pulls\/12$/.test(url)) looks++

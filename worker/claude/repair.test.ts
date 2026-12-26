@@ -137,6 +137,13 @@ it('goes to another session when the first went silent before hearing of it', as
   expect(world.bodies().join()).not.toContain('didn’t reach')
 })
 
+it('is a conflict also when GitHub hasn’t noticed it', async () => {
+  world.pull!.mergeable = true
+  world.hasConflict = true
+  await world.finishChecks('success')
+  expect(await news()).toEqual([expect.objectContaining({text: expect.stringContaining('newest origin/main')})])
+})
+
 it('is noticed soon after a push to main', async () => {
   world.pull!.mergeable = false
   await world.nextMinute()
@@ -162,6 +169,12 @@ describe('giving up', () => {
     await fail(3, 3)
     expect(given()).toEqual([expect.stringMatching(/checks failed\. I had it looked into 3 times[^]*claude\.ai[^]*│ Show the weekday/)])
     expect(since().filter(({body}) => body.includes('looked into.'))).toHaveLength(3)
+  })
+
+  it('is what a ✅ hears about, too', async () => {
+    await fail(4)
+    await world.react(OWNER, world.last().id)
+    expect(world.last().body).toContain('can’t go in as it is')
   })
 
   it('is taken back when a person says what to do', async () => {
@@ -278,7 +291,7 @@ describe('the brakes', () => {
       await world.session({state: 'leaving'})
       world.main = `main-${hour}`
       Object.assign(world.pull!, {mergeable: null})
-      world.staleMerges = 100
+      world.failedMerges = 1
       await world.finishDeploy('success')
       await conflict()
     }

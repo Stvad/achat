@@ -1,5 +1,6 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
+import {createDevice} from '@/chat/drafts.testing'
 import {createAnswers, fuzz, mostly} from '@/fuzz.testing'
 import {webmToOgg} from './oggOpus'
 import {createRecorder, type Capture, type Recording} from './recorder'
@@ -27,12 +28,12 @@ fuzz('never leaves the microphone on, and loses no recording', 300, fc.asyncProp
     const microphones: Microphone[] = []
     const {later, answer, answerAll} = createAnswers()
     let sent = 0
-    const recorder = createRecorder({attachments: {send: async () => { await later(() => {}); sent++ }} as never}, () => later((): Capture => {
+    const recorder = createRecorder({attachments: {send: async () => { await later(() => {}); sent++ }} as never, drafts: createDevice().reopen()}, () => later((): Capture => {
       let ended = () => {}
       const microphone: Microphone = {on: true, end: () => ended()}
       microphones.push(microphone)
       const off = () => { microphone.on = false }
-      return {level: () => 0.5, stop: () => { off(); return later(() => new Blob([chrome])) }, cancel: off, onEnded: listener => { ended = listener }}
+      return {level: () => 0.5, stop: () => { off(); return later(() => new Blob([chrome])) }, cancel: off, onPiece: () => {}, onEnded: listener => { ended = listener }}
     }))
     const phases = () => ROOMS.map(room => recorder.of(room).phase)
     const settle = () => vi.advanceTimersByTimeAsync(0)
