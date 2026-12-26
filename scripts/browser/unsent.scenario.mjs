@@ -1,8 +1,8 @@
-// Messages the server refuses: trying again, and giving up.
+// Messages the server refuses: trying again, and giving up. And what was sent, but not by the time achat closed.
 import assert from 'node:assert/strict'
-import {openRoom, until} from './fixture.mjs'
+import {hold, menuOf, openRoom, until} from './fixture.mjs'
 
-export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   await page.goto(app)
   await signIn()
   await unlock()
@@ -12,7 +12,8 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
     await box.fill(text)
     await page.getByRole('button', {name: 'Send'}).click()
   }
-  const got = text => bob.getRoom(roomId).getLiveTimeline().getEvents().filter(e => e.getContent().body === text).length
+  const events = () => bob.getRoom(roomId).getLiveTimeline().getEvents()
+  const got = text => events().filter(e => e.getContent().body === text).length
   const failed = page.locator('.message[data-status=failed]')
 
   gate.sendsToForbid = 1
@@ -42,4 +43,54 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   assert.equal(got('better not'), 0)
   assert.equal(await page.getByText('better not').count(), 0, 'it must stay gone')
   step('or dropped for good')
+
+  // From here on the server holds everything back until achat has been closed and opened again, so whatever
+  // arrives was kept on the device.
+  const {event_id: question} = await bob.sendTextMessage(roomId, 'are you coming?')
+  await send('my old words')
+  await until('it to be sent', () => page.locator('.message[data-status=sent]', {hasText: 'my old words'}).count())
+
+  let letGo = hold(gate, 'sendsHeld')
+  await send('on its way')
+  await page.locator('.message:not([data-status=sent])', {hasText: 'on its way'}).waitFor()
+  await page.reload()
+  await page.locator('.message', {hasText: 'on its way'}).waitFor()
+  assert.equal(await box.inputValue(), '', 'it must not be in the box as well')
+  letGo()
+  await until('the message', () => got('on its way') > 0)
+  await page.locator('.message[data-status=sent]', {hasText: 'on its way'}).waitFor()
+  assert.equal(got('on its way'), 1)
+  step('a message goes out after achat was closed and opened')
+
+  letGo = hold(gate, 'sendsHeld')
+  await (await menuOf(page, 'my old words')).getByRole('button', {name: 'Edit'}).click()
+  await send('my new words')
+  await page.waitForFunction(() => document.querySelector('.composer .mode') === null)
+  await page.reload()
+  await box.waitFor()
+  letGo()
+  await until('the change', () => events().some(event => event.replacingEvent()?.getContent()['m.new_content'].body === 'my new words'))
+  assert.equal(await box.inputValue(), '', 'it must not be in the box as well')
+  step('so does a change to a message')
+
+  letGo = hold(gate, 'sendsHeld')
+  await (await menuOf(page, 'are you coming?')).getByRole('button', {name: 'React with ❤️'}).click()
+  await page.locator('.message', {hasText: 'are you coming?'}).getByRole('button', {name: /^❤️ \d/}).waitFor()
+  await page.reload()
+  await box.waitFor()
+  letGo()
+  await until('the heart', () => bob.getRoom(roomId).relations.getChildEventsForEvent(question, 'm.annotation', 'm.reaction')?.getRelations().some(event => event.getSender() === alice.getUserId()))
+  step('so does a reaction')
+
+  letGo = hold(gate, 'uploadsHeld')
+  await page.getByLabel('Attach a file').setInputFiles({name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('some notes')})
+  const staging = page.getByRole('dialog', {name: 'Send files'})
+  await staging.getByRole('button', {name: 'Send', exact: true}).click()
+  await staging.waitFor({state: 'hidden'})
+  await page.reload()
+  await page.locator('.message', {hasText: 'notes.txt'}).waitFor()
+  letGo()
+  await until('the file', () => events().some(event => event.getContent().msgtype === 'm.file'))
+  assert.equal(await staging.isVisible(), false, 'it must not be offered again')
+  step('so does a file')
 }
