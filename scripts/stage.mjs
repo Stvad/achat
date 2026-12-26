@@ -1,43 +1,51 @@
 #!/usr/bin/env node
 // The built app with a lived-in account, for looking at it: an invented person, her friends, and ten days of
 // what they wrote. It stays open and runs the JavaScript it's sent, so whoever looks can act on what they see.
-//   node scripts/stage.mjs <name> [--only phone|computer] [--at <folder with dist/ and public/>]
+//   node scripts/stage.mjs <name> [--only phone|computer] [--at <another checkout with its own build>]
 // It prints its address once it's ready. Then, as often as wanted (see `scripts/stage/README.md`):
 //   curl -s --data-binary @step.js <address>
 import {randomBytes} from 'node:crypto'
-import {mkdirSync, mkdtempSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {text as bodyOf} from 'node:stream/consumers'
+import {fileURLToPath} from 'node:url'
 import {parseArgs, inspect} from 'node:util'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {chromium} from 'playwright'
 import * as fixture from './browser/fixture.mjs'
+import {unlockWith} from './browser/newcomer.mjs'
 import {freePort, startHomeserver} from './homeserver.mjs'
 import {tellStory} from './stage/story.mjs'
 
 const {values: {only, at}, positionals: [name = 'stage']} = parseArgs({allowPositionals: true, options: {only: {type: 'string'}, at: {type: 'string'}}})
 const IDLE_MS = 15 * 60_000
-const shots = resolve(process.env.STAGE_SHOTS ?? join(tmpdir(), 'achat-stage'), name)
+const shots = resolve(process.env.STAGE_SHOTS ?? join(tmpdir(), 'achat-stage'), `${name}-${process.pid}`)
 mkdirSync(shots, {recursive: true})
-const clockDir = new URL('stage/clock', import.meta.url).pathname
+const clockDir = fileURLToPath(new URL('stage/clock', import.meta.url))
 if (at) process.chdir(at)
 
 const say = console.log
 for (const method of ['log', 'debug', 'info', 'warn', 'trace']) console[method] = () => {} // the SDK is talkative
 
-const clock = join(mkdtempSync(join(tmpdir(), 'achat-clock-')), 'offset')
+const clockFolder = mkdtempSync(join(tmpdir(), 'achat-clock-'))
+process.on('exit', () => rmSync(clockFolder, {recursive: true, force: true}))
+const clock = join(clockFolder, 'offset')
 writeFileSync(clock, '0')
-Object.assign(process.env, {STAGE_CLOCK: clock, PYTHONPATH: clockDir})
+Object.assign(process.env, {STAGE_CLOCK: clock, PYTHONPATH: clockDir, PYTHONDONTWRITEBYTECODE: '1'})
 /** Sets the server's clock. It may only go forward. */
 const setClock = async date => {
   writeFileSync(clock, String((date - Date.now()) / 1000))
   await sleep(120)
 }
 
-const homeserver = await startHomeserver({rc_room_creation: {per_second: 1000, burst_count: 1000}})
-const browser = await chromium.launch()
+const homeserver = await startHomeserver()
+const browser = await chromium.launch({
+  // Nothing answers there, so the browser reaches only this computer, and nobody can sign in to a real server.
+  proxy: {server: 'http://127.0.0.1:9', bypass: 'localhost,127.0.0.1'},
+  handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false, // or a signal would end the browser and leave the rest
+})
 const VIEWS = {
   phone: {viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true, deviceScaleFactor: 2},
   computer: {viewport: {width: 1280, height: 800}},
@@ -51,15 +59,9 @@ const openPage = async (view, {user, recoveryKey, room}) => {
   const page = await context.newPage()
   page.on('pageerror', error => problems.push(`${view}: ${error.message}`))
   await page.goto(served.url)
-  await page.getByLabel('Server').fill(gate.url)
-  await page.getByRole('button', {name: 'Continue'}).click()
-  await page.getByLabel('Username').fill(user)
-  await page.getByLabel('Password').fill(fixture.PASSWORD)
-  await page.getByRole('button', {name: 'Sign in'}).click()
+  await fixture.fillSignIn(page, gate.url, user)
   await page.getByRole('link', {name: room}).first().waitFor({timeout: 40_000})
-  await page.getByRole('button', {name: 'Enter recovery key'}).click()
-  await page.getByLabel('Recovery key or passphrase').fill(recoveryKey)
-  await page.getByRole('button', {name: 'Unlock'}).click()
+  await unlockWith(page, recoveryKey)
   await page.getByText('Unlock your encrypted history').or(page.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached', timeout: 40_000})
   return {page, gate, served}
 }
@@ -85,7 +87,7 @@ world.shot = async (page, label, scheme = 'light') => {
 world.go = async (page, name) => {
   await page.evaluate(() => { location.hash = '#/' })
   await page.getByRole('link', {name}).first().click()
-  await page.waitForFunction(() => document.querySelector('.timeline') && !document.querySelector('.timeline').hasAttribute('data-opening'), null, {timeout: 15_000})
+  await page.locator('.timeline:not([data-opening])').waitFor({timeout: 15_000})
 }
 /** Opens the menu of a message: by a long press on the phone, with the pointer on the computer. */
 world.menu = async (page, text) => {
@@ -101,7 +103,12 @@ const stop = async () => {
   await homeserver.stop()
   process.exit(0)
 }
-let idle = setTimeout(stop, IDLE_MS)
+let idle
+const waitAgain = () => {
+  clearTimeout(idle)
+  idle = setTimeout(stop, IDLE_MS)
+}
+waitAgain()
 const port = await freePort()
 // It runs whatever it's sent, and any website open on this computer can send something to a port. So the
 // address has a secret, which only whoever started it has read.
@@ -111,21 +118,24 @@ createServer(async (request, response) => {
     request.resume()
     return response.writeHead(403).end()
   }
-  clearTimeout(idle)
-  const code = await bodyOf(request)
+  waitAgain()
+  const code = await bodyOf(request).catch(() => null)
+  if (code === null) return response.destroy()
   if (code.trim() === 'stop') { response.end('stopped\n'); return void stop() }
   const lines = []
   const names = ['log', ...Object.keys(world)]
   const values = [(...args) => lines.push(args.map(arg => (typeof arg === 'string' ? arg : inspect(arg, {depth: 4}))).join(' ')), ...Object.values(world)]
   try {
     const AsyncFunction = (async () => {}).constructor
-    const result = await Promise.race([new AsyncFunction(...names, code)(...values), sleep(90_000).then(() => { throw new Error('This step took over 90 seconds.') })])
+    const result = await Promise.race([new AsyncFunction(...names, code)(...values), sleep(90_000).then(() => { throw new Error('This step took over 90 seconds, and may still be going on.') })])
     if (result !== undefined) lines.push(typeof result === 'string' ? result : inspect(result, {depth: 5, maxArrayLength: 200}))
   } catch (error) {
     lines.push(`FAILED ${error.stack?.split('\n').slice(0, 6).join('\n')}`)
   }
-  if (problems.length) lines.push(`The page had errors: ${problems.splice(0).join(' | ')}`)
+  if (problems.length) lines.push(`Errors: ${problems.splice(0).join(' | ')}`)
   response.end(`${lines.join('\n')}\n`)
-  idle = setTimeout(stop, IDLE_MS)
+  waitAgain()
 }).listen(port, '127.0.0.1')
+// A step that forgot an `await` may fail after its answer. The next answer says so.
+process.on('unhandledRejection', error => problems.push(`in an earlier step: ${error?.message ?? error}`))
 say(`READY http://127.0.0.1:${port}${path} pictures in ${shots}`)

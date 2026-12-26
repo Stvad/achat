@@ -1,13 +1,13 @@
 # The stage
 
-The built app with a lived-in account, to look at and click through. Ada Winter is invented, and so are her friends and everything they write. Nothing here can reach a real server.
+The built app with a lived-in account, to look at and click through. Ada Winter is invented, and so are her friends and everything they write. The browser reaches only this computer, so nobody can sign in to a real server from here.
 
 ```sh
 pnpm build
 node scripts/stage.mjs my-look          # both sizes; --only phone starts sooner
 ```
 
-After about 25 seconds it prints an address and the folder for pictures (`STAGE_SHOTS` sets where that is). The address has a secret in it, because the stage runs whatever it's sent: use it as printed, and don't write it down anywhere public. Send it JavaScript as often as you like. The app stays as you left it:
+After half a minute or so it prints an address and the folder for pictures (`STAGE_SHOTS` sets where that is). The address has a secret in it, because the stage runs whatever it's sent: use it as printed, and don't write it down anywhere public. Send it JavaScript as often as you like. The app stays as you left it:
 
 ```sh
 curl -s "$ADDRESS" --data-binary @- <<'JS'
@@ -32,4 +32,6 @@ JS
 | `phoneGate`, `computerGate` | Between a page and the server, to slow it down (`scripts/browser/fixture.mjs`) |
 | `sleep(ms)`, `state`, `fixture` | `state` keeps what you put in it for the next step |
 
-The server's clock ran through ten days while the story was told, so days and times are real ones. Ada has read everything up to yesterday at 21:00.
+The server's clock ran through ten days while the story was told, so days and times are real ones. Ada has read everything up to yesterday at 21:00. Shortly after midnight nothing is from today yet.
+
+To compare with another version, `--at <its checkout>` shows the one built there.

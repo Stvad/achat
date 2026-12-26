@@ -120,6 +120,15 @@ export const startGate = async homeserver => {
   return gate
 }
 
+/** From the first screen, with a password. */
+export const fillSignIn = async (page, server, user) => {
+  await page.getByLabel('Server').fill(server)
+  await page.getByRole('button', {name: 'Continue'}).click()
+  await page.getByLabel('Username').fill(user)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', {name: 'Sign in'}).click()
+}
+
 export const post = (url, token, body = {}) => fetch(url, {method: 'POST', headers: token ? {Authorization: `Bearer ${token}`} : {}, body: JSON.stringify(body)})
 
 export const device = async (homeserver, user, {register = false} = {}) => {
@@ -255,11 +264,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     && !message.text().includes('/localhost/.well-known/') && problems.push(message.text()))
   page.on('console', message => ['error', 'warning'].includes(message.type()) && logged.push(message.text().trim().slice(0, 300)))
   const signIn = async () => {
-    await page.getByLabel('Server').fill(gate.url)
-    await page.getByRole('button', {name: 'Continue'}).click()
-    await page.getByLabel('Username').fill(me)
-    await page.getByLabel('Password').fill(PASSWORD)
-    await page.getByRole('button', {name: 'Sign in'}).click()
+    await fillSignIn(page, gate.url, me)
     await page.getByRole('link', {name: /Secret plans/}).waitFor()
     // What he sends before that isn't encrypted for this device, so it could never read it.
     const [aliceId, deviceId] = [alice.getUserId(), await deviceIdOf(homeserver, gate.token)]

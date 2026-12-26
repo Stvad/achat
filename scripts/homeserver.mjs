@@ -62,6 +62,7 @@ const settings = port => ({
   bcrypt_rounds: 4, // the usual 12 were most of the work of a sign-in
   rc_message: unlimited,
   rc_registration: unlimited,
+  rc_room_creation: unlimited,
   rc_joins: {local: unlimited},
   rc_invites: {per_room: unlimited, per_user: unlimited, per_issuer: unlimited},
   rc_login: {address: unlimited, account: unlimited, failed_attempts: unlimited},
