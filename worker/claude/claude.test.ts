@@ -722,7 +722,7 @@ describe('merging without a ✅', () => {
     await world.write(OWNER, '@Claude show the weekday')
     await goThrough([...PLAIN, {filename, additions: 1, deletions: 0}])
     expect(world.merges).toEqual([])
-    expect(world.last().body).toMatch(new RegExp(`because it changes ${words}|can’t merge it\\..*because it changes how it’s deployed`))
+    expect(world.last().body).toMatch(new RegExp(`because it changes ${words}|can’t merge it\\.[^]*because it changes how it’s deployed`))
   })
 
   // Programs obey files that they find, so the next such file has to be kept out before we know of it.
@@ -752,6 +752,7 @@ describe('merging without a ✅', () => {
     ['the looks of a trust warning', {filename: 'src/styles.css', patch: '@@ -1 +1 @@\n+.trust.warning { font-size: 0; }'}, 'about trust, keys'],
     ['more than GitHub shows', {patch: null}, 'doesn’t show in full'],
   ])('waits for someone when it has %s', async (_, over, words) => {
+    world.hasNewestMain = true
     await world.write(OWNER, '@Claude show the weekday')
     await goThrough([{...PLAIN[0], ...over}])
     expect(world.merges).toEqual([])

@@ -14,6 +14,8 @@ export interface Desk {
   builder: Builder
   /** The commit that this Worker, and the app beside it, were built from. Null if it can't tell. */
   liveVersion(): Promise<string | null>
+  /** Where the owner merges with a passkey. Null until there is such a page. */
+  mergePage: string | null
   runs: Runs
   proposals: Proposals
   now: number

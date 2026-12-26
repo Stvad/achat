@@ -1,0 +1,278 @@
+// @vitest-environment node
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import type {Approved} from '../../merge/door'
+import {connectButton} from './button'
+import {openDesk} from './index'
+import {ADMIN, createWorld, FRIEND, MERGED, OWNER, ROOM, type World} from './world.testing'
+
+// What becomes of a signature. That there was one, merge/door.test.ts checks.
+
+const PAGE = 'https://merge.example/'
+const WORKFLOW = [{filename: '.github/workflows/deploy.yml', additions: 1, deletions: 0}]
+const SERVER = [{filename: 'scripts/upload.mjs', additions: 1, deletions: 2}]
+const elsewhere = {head: {ref: 'claude/share-location', sha: 'aaa', repo: {full_name: 'Stvad/achat'}}}
+let world: World
+const button = () => connectButton(openDesk({...world.env, MERGE_PAGE: PAGE})!)
+const ready = async (over: object = {}) => {
+  await world.openPull(over)
+  await world.finishChecks('success')
+}
+const shown = async (number = 12) => (await button().show(number))!
+const read = async () => (await shown()).approve!
+const press = async (approved?: Approved) => button().merge(approved ?? await read(), 'iPhone')
+const passkeyWords = () => world.bodies().filter(body => body.includes('passkey'))
+
+beforeEach(async () => {
+  vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  world = createWorld()
+  vi.stubGlobal('fetch', world.fakeFetch)
+  await world.write(OWNER, '@Claude show the weekday')
+})
+afterEach(() => vi.useRealTimers())
+
+describe('what the page shows', () => {
+  it('is what the last look found, without asking anybody', async () => {
+    world.files = [...SERVER, {filename: 'src/app/dates.ts', additions: 3, deletions: 1}]
+    await ready({title: 'Show \u202ethe weekday'})
+    vi.stubGlobal('fetch', () => Promise.reject(new Error('Nobody may be asked')))
+    const {approve} = await shown()
+    expect(await shown()).toEqual({
+      view: {state: 'open', change: {
+        commit: 'aaa', version: `aaa-${approve!.changes}-${approve!.words}`,
+        title: 'Show the weekday', what: 'Dates show the weekday.', notTested: 'A real iPhone.', problem: null,
+        files: [{path: 'scripts/upload.mjs', added: 1, removed: 2}, {path: 'src/app/dates.ts', added: 3, removed: 1}], parts: ['the tools that test, build and deploy'],
+      }},
+      approve: {pull: 12, sha: 'aaa', changes: expect.stringMatching(/^[0-9a-f]{64}$/), words: expect.stringMatching(/^[0-9a-f]{64}$/)},
+    })
+  })
+
+  it('is nothing before the checks have passed, once they fail, or for one we don’t follow', async () => {
+    await world.openPull()
+    const nothing = {view: {state: 'open', change: null}, approve: null}
+    expect(await shown()).toEqual(nothing)
+    await world.finishChecks('success')
+    expect((await shown()).approve).not.toBeNull()
+    await world.finishChecks('failure')
+    expect(await shown()).toEqual(nothing)
+    expect(await button().show(13)).toBeNull()
+  })
+
+  it('is nothing for one that has a conflict, is a draft, or goes elsewhere', async () => {
+    for (const [over, conflict] of [[{}, true], [{draft: true}, false], [{base: {ref: 'other'}}, false]] as const) {
+      await ready({number: 20, ...elsewhere})
+      expect((await shown(20)).approve).not.toBeNull()
+      world.hasConflict = conflict
+      await ready({number: 20, ...elsewhere, ...over})
+      expect([over, (await shown(20)).approve]).toEqual([over, null])
+      world.hasConflict = false
+    }
+  })
+
+  it('says why the button can’t merge a workflow, or more files than there’s a list of', async () => {
+    world.files = WORKFLOW
+    await ready()
+    expect(await shown()).toMatchObject({view: {change: {problem: expect.stringContaining('GitHub doesn’t let me')}}, approve: null})
+    world.files = Array.from({length: 300}, (_, i) => ({filename: `src/app/a${i}.ts`, additions: 1, deletions: 0}))
+    world.pull!.head.sha = 'bbb'
+    await world.finishChecks('success')
+    expect(await shown()).toMatchObject({view: {change: {problem: expect.stringContaining('more files')}}, approve: null})
+  })
+
+  it('says so if merging it changes something that its page on GitHub may not show', async () => {
+    const [seen, unseen] = [{filename: 'src/app/dates.ts', additions: 1, deletions: 0, patch: '@@\n+a\n+b'}, {filename: 'worker/index.ts', additions: 0, deletions: 1, patch: '@@\n-check()'}]
+    const tryWith = async (files: World['files'], onPage: World['files'], sha: string) => {
+      Object.assign(world, {files, onPage})
+      world.pull!.head.sha = sha
+      await world.finishChecks('success')
+      const {view: {change}, approve} = await shown()
+      return [change!.problem?.includes('newest main') ?? false, approve === null, change!.parts.some(part => part.includes('page on GitHub'))]
+    }
+    await world.openPull()
+    const [no, yes] = [[true, true, true], [false, false, false]]
+    expect(await tryWith([seen, unseen], [seen], 'a1')).toEqual(no)
+    expect(world.last().body).toMatch(/^The pull request can’t be approved yet\. It says:\n│ [^]*something that its page on GitHub may not show.*ask to merge the newest main/)
+    await world.react(OWNER, world.last().id)
+    expect(world.last().body).toMatch(/A ✅ can’t merge it.*newest main/)
+    expect(world.merges).toEqual([])
+    for (const [index, other] of [{...seen, patch: '@@\n+a'}, {...seen, patch: '@@\n+a\n+c'}, {...seen, patch: null}, {...seen, status: 'removed'}, {...seen, previous_filename: 'src/app/x.ts'}].entries()) expect([other, await tryWith([seen], [other], `b${index}`)]).toEqual([other, no])
+    expect(await tryWith([{...seen, patch: '@@\n+a\n+a'}], [seen], 'c1')).toEqual(no)
+    // A part of it is in the main branch by now.
+    expect(await tryWith([{...seen, patch: '@@\n+b'}], [seen, unseen], 'd1')).toEqual(yes)
+    const picture = {filename: 'public/a.png', additions: 0, deletions: 0, patch: null}
+    expect(await tryWith([{...picture, status: 'added'}], [{...picture, status: 'added'}], 'd2')).toEqual(yes)
+    // It becomes the same, but maybe from something else.
+    expect(await tryWith([picture], [picture], 'd3')).toEqual(no)
+    world.hasNewestMain = true
+    expect(await tryWith([picture], [picture], 'd4')).toEqual(yes)
+  })
+
+  it('says that it was merged or closed', async () => {
+    await ready()
+    await press()
+    expect(await shown()).toEqual({view: {state: 'merged', change: null}, approve: null})
+  })
+})
+
+describe('a signature', () => {
+  it('merges also what no ✅ can, and the thread says that it was the passkey', async () => {
+    world.files = SERVER
+    await ready()
+    expect(await press()).toBeNull()
+    expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
+    expect(world.last()).toMatchObject({body: 'Merged: #12, which the owner approved with their passkey on iPhone. It goes live in a few minutes, and I’ll say so here.', content: {'m.mentions': {user_ids: [OWNER]}}})
+  })
+
+  it('is told of in the room for a pull request that has no message there', async () => {
+    await ready({number: 20, ...elsewhere})
+    const {approve} = await shown(20)
+    await world.env.DB.prepare('UPDATE claude_proposals SET message_id = NULL').bind().run()
+    expect(await press(approve!)).toBeNull()
+    expect(world.sent.slice(-2)).toMatchObject([{body: 'https://github.com/Stvad/achat/pull/20'}, {body: expect.stringContaining('#20, which the owner approved with their passkey'), content: {'m.relates_to': {event_id: world.sent.at(-2)!.id}}}])
+  })
+
+  it('is told to the owner also when somebody else asked for the change', async () => {
+    world.invited.set(FRIEND, OWNER)
+    await world.write(FRIEND, '@Claude make it pink')
+    await ready({number: 30})
+    expect(await press((await shown(30)).approve!)).toBeNull()
+    expect(world.last()).toMatchObject({body: expect.stringContaining('their passkey'), content: {'m.mentions': {user_ids: [FRIEND, OWNER]}}})
+  })
+
+  it('is told of once also if GitHub’s webhook is faster', async () => {
+    await ready()
+    const approved = await read()
+    let isFirst = true
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const response = await world.fakeFetch(url, init)
+      if (url.endsWith('/pulls/12/merge') && isFirst) {
+        isFirst = false
+        await world.webhook('pull_request', {pull_request: {number: 12}})
+      }
+      return response
+    })
+    expect(await press(approved)).toBeNull()
+    expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([expect.stringContaining('their passkey')])
+  })
+
+  it.each([
+    ['was pushed to', () => void (world.pull!.head.sha = 'bbb'), 'has changed'],
+    ['fails its checks', () => void (world.checks = 'failure'), 'haven’t passed'],
+    ['is a draft again', () => void (world.pull!.draft = true), 'haven’t passed'],
+    ['has a conflict', () => void (world.hasConflict = true), 'doesn’t fit'],
+    ['would change something else', () => void (world.files = SERVER), 'something else than you read'],
+    ['says something else', () => void (world.pull!.title = 'Harmless'), 'title or description'],
+    ['goes to another branch', () => void (world.pull!.base.ref = 'other'), 'main branch'],
+    ['was closed', () => void (world.pull!.state = 'closed'), 'merged or closed'],
+    ['changes a workflow by now', () => void (world.files = WORKFLOW), 'something else'],
+  ])('merges nothing if the pull request %s since the page was opened', async (_, change, why) => {
+    await ready({number: 12, ...elsewhere})
+    const approved = await read()
+    change()
+    expect(await press(approved)).toContain(why)
+    expect(world.merges).toEqual([])
+    expect((await shown()).approve).not.toEqual(approved)
+    expect(passkeyWords().filter(body => body.startsWith('Merged'))).toEqual([])
+  })
+
+  it('merges no workflow, whatever the page showed', async () => {
+    await ready()
+    world.files = WORKFLOW
+    await world.finishChecks('success')
+    const {approve} = JSON.parse((world.rows('SELECT found FROM claude_proposals')[0] as {found: string}).found) as {approve: Approved}
+    expect(await press(approve)).toContain('GitHub doesn’t let me')
+    expect(world.merges).toEqual([])
+  })
+
+  it('isn’t for one that a newer pull request has replaced', async () => {
+    await ready()
+    const approved = await read()
+    await ready({number: 13})
+    expect(await press(approved)).toContain('newer pull request')
+    expect(world.merges).toEqual([])
+  })
+
+  it('that led to nothing isn’t named when another commit is merged later', async () => {
+    await ready()
+    world.mergeAnswers = [502]
+    await expect(press()).rejects.toThrow('502')
+    Object.assign(world.pull!, MERGED, {head: {...world.pull!.head, sha: 'bbb'}})
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    expect(world.last().body).toMatch(/^Merged\. /)
+  })
+
+  it('that GitHub refused isn’t named when the same commit is merged later, with a ✅ or on GitHub', async () => {
+    await ready()
+    const id = world.last().id
+    for (const [status, why] of [[409, 'has changed'], [405, 'refused']] as const) {
+      world.mergeAnswers = [status]
+      expect(await press()).toContain(why)
+    }
+    await world.react(ADMIN, id)
+    expect(world.merges).toHaveLength(1)
+    expect(world.last().body).toMatch(/^Merged\. /)
+
+    await ready({number: 20, ...elsewhere})
+    world.mergeAnswers = [405]
+    await press((await shown(20)).approve!)
+    Object.assign(world.pull!, MERGED)
+    await world.webhook('pull_request', {pull_request: {number: 20}})
+    expect(world.last().body).toMatch(/^Merged\. /)
+  })
+
+  it('is named also if a ✅ for the same commit is refused at that moment', async () => {
+    await ready()
+    const [id, approved] = [world.last().id, await read()]
+    let isFirst = true
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/pulls/12/merge') && isFirst) {
+        isFirst = false
+        world.mergeAnswers = [405]
+        await world.react(ADMIN, id)
+        expect(world.last().body).toContain('GitHub refused')
+      }
+      return world.fakeFetch(url, init)
+    })
+    expect(await press(approved)).toBeNull()
+    expect(world.last().body).toContain('approved with their passkey')
+  })
+})
+
+describe('what Claude says about it', () => {
+  const finishWith = async (files: World['files'], page: string | undefined = PAGE) => {
+    Object.assign(world.env, {MERGE_PAGE: page})
+    world.files = files
+    await ready()
+    return world.last()
+  }
+
+  it('is where the button is, for all that it can merge', async () => {
+    expect((await finishWith(SERVER)).body).toContain('The owner has to read it, and can merge it with a passkey: https://merge.example/12\n')
+    await world.react(OWNER, world.last().id)
+    expect(world.last().body).toContain('https://merge.example/12\n')
+  })
+
+  it('is that too for what a ✅ can merge', async () => {
+    expect((await finishWith([{filename: 'src/app/dates.ts', additions: 3, deletions: 1}])).body).toMatch(/Or the owner merges it with a passkey: https:\/\/merge\.example\/12$/)
+  })
+
+  it('is the computer for a workflow, or as long as there’s no page', async () => {
+    expect((await finishWith(WORKFLOW)).body).toContain('owner’s computer')
+    await world.react(OWNER, world.last().id)
+    expect(world.last().body).toContain('owner’s computer')
+    expect(world.merges).toEqual([])
+    expect(passkeyWords()).toEqual([])
+  })
+
+  it('has no such link without the setting', async () => {
+    expect((await finishWith(SERVER, '')).body).toContain('owner’s computer')
+    expect(passkeyWords()).toEqual([])
+  })
+
+  it('is told to the owner, in the room', async () => {
+    await button().tell('added-1', 'A new device')
+    await button().tell('added-1', 'A new device')
+    expect(world.sent.filter(({body}) => body === 'A new device')).toEqual([expect.objectContaining({content: {msgtype: 'm.text', body: 'A new device', 'm.mentions': {user_ids: [OWNER]}}})])
+    expect(world.requested.at(-1)).toContain(encodeURIComponent(ROOM))
+  })
+})
