@@ -95,6 +95,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
     body: JSON.stringify({msgtype: 'm.image', body: 'forged.jpg', url, info: {w: 1600, h: 1200, mimetype: 'image/jpeg'}})})
   await until('a picture in the clear', async () => (await pictures.count()) === 4)
   await page.keyboard.press('ArrowRight')
+  await viewer.getByText(/^bob/).waitFor()
   await page.keyboard.press('ArrowRight')
   await viewer.getByText('Not encrypted').waitFor()
   await page.goBack()
