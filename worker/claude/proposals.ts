@@ -27,6 +27,8 @@ export const connectProposals = (db: Database) => {
   const all = async <Row>(sql: string, ...values: (string | number)[]) => (await db.prepare(sql).bind(...values).all<Row>()).results
   return {
     byNumber: (number: number) => first('SELECT * FROM claude_proposals WHERE number = ?', number),
+    /** The one without a request that a message in the room is about. */
+    byMessage: (id: string) => first('SELECT * FROM claude_proposals WHERE message_id = ?', id),
     /** Or the one that's there already. */
     begin: async ({number, run_id: run, look_because: because}: Pick<Proposal, 'number' | 'run_id' | 'look_because'>): Promise<Proposal> => (await first(
       "INSERT INTO claude_proposals (number, run_id, state, look_because) VALUES (?, ?, 'open', ?) ON CONFLICT (number) DO UPDATE SET number = number RETURNING *", number, run, because))!,

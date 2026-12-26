@@ -362,7 +362,7 @@ describe('reporting', () => {
     expect(world.last().body).toContain('/pull/14')
     await world.react(OWNER, world.sent[2].id)
     expect(world.merges).toEqual([])
-    expect(world.last().body).toContain('newer pull request')
+    expect(world.last().body).toContain('latest message in this thread')
     await world.react(OWNER, world.sent[5].id)
     expect(world.merges).toEqual([{sha: 'aaa', number: '14'}])
   })
@@ -472,7 +472,7 @@ describe('approving', () => {
     await world.react(OWNER, world.sent[0].id)
     await world.react(OWNER, world.sent[1].id)
     expect(world.merges).toEqual([])
-    expect(world.sent).toHaveLength(3)
+    expect(world.bodies().slice(3)).toEqual(Array(2).fill(expect.stringContaining('begins with “Ready')))
   })
 
   it('doesn’t merge what was pushed after the message, and asks again with a new result', async () => {
