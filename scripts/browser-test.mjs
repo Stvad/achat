@@ -55,8 +55,8 @@ const withHomeserver = async use => {
 }
 
 // A browser for each scenario: when WebKit's storage fails, it fails for every page of that browser.
-// WebKit gets a profile on disk, as the installed app has. Without one it's a private window, whose
-// storage crashes now and then while databases are deleted.
+// WebKit gets a profile on disk, as the installed app has. Without one it's a private window, which has
+// no file storage, so that nobody would see whether the search index gets erased.
 const contexts = new Set()
 const openBrowser = (browserName, profile) => async options => {
   const context = browserName === 'webkit' ? await playwright.webkit.launchPersistentContext(profile, options)
