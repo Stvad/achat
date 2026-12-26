@@ -62,7 +62,8 @@ export const Composer = ({roomId}: {roomId: string}) => {
       <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown}
         onChange={e => { composers.setText(roomId, e.target.value); setCursor(e.target.selectionStart) }} onSelect={e => setCursor(e.currentTarget.selectionStart)}
         placeholder={placeholder} aria-label={placeholder} enterKeyHint={touch.matches ? 'enter' : 'send'} />
-      <button className="primary" onClick={send} disabled={!text.trim()}>Send</button>
+      {/* Without this it would take the focus from the text box, and a phone would close its keyboard. */}
+      <button className="primary" onMouseDown={event => event.preventDefault()} onClick={send} disabled={!text.trim()}>Send</button>
     </footer>
   )
 }
