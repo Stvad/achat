@@ -1,7 +1,7 @@
 import {useEffect, useRef} from 'react'
-import {useChat, useChatData} from '@/app/context'
+import {useChat, useChatData, useWholeChat} from '@/app/context'
 import {RoomPicker} from '@/app/RoomPicker'
-import {panelHref, roomHref} from '@/app/route'
+import {goInstead, panelHref, roomHref} from '@/app/route'
 import type {Message} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
 import {stagingOf} from './staging'
@@ -24,12 +24,14 @@ const typeOf = ({kind, attachment}: Message, {type}: Blob): string => {
 }
 
 export const FORWARD = 'forward'
-export const openForward = ({roomId, eventId}: Message) => { location.hash = panelHref(roomId, FORWARD, eventId!) }
+export const openForward = ({roomId, eventId, threadId}: Message) => { location.hash = panelHref(roomId, FORWARD, eventId!, threadId) }
 
 /** Picking a conversation only puts the file there, ready to send. The words under it stay behind:
  *  they're the sender's, and would go out as this person's own. */
 export const Forward = ({roomId, argument}: {roomId: string; argument: string | null}) => {
   const chat = useChat()
+  // In a thread, the other one would put the file into that thread.
+  const wholeChat = useWholeChat()
   const message = useChatData(c => c.messages(roomId).find(({eventId}) => argument !== null && eventId === argument), [roomId, argument])
   const {busy, error, attempt} = useAttempt()
   const forwardable = !!message && canForward(message)
@@ -43,9 +45,9 @@ export const Forward = ({roomId, argument}: {roomId: string; argument: string | 
   const pick = (target: string) => void attempt(async () => {
     const blob = await chat.media(message)
     if (!wanted.current) return
-    void stagingOf(chat).add(target, [new File([blob], message.attachment!.filename, {type: typeOf(message, blob)})])
+    void stagingOf(wholeChat).add(target, [new File([blob], message.attachment!.filename, {type: typeOf(message, blob)})])
     // In place of this panel, so that going back leads to where the file came from.
-    location.replace(roomHref(target))
+    goInstead(roomHref(target))
   })
   if (busy) return <p className="quiet pad" role="status">Loading {message.attachment!.filename}…</p>
   return (

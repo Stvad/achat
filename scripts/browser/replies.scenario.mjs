@@ -1,6 +1,6 @@
 // Answering a message, and going from the answer to the original.
 import assert from 'node:assert/strict'
-import {menuOf, onScreen, openRoom, plainText, until} from './fixture.mjs'
+import {menuOf, onScreen, openRoom, plainText, sendInThread, until} from './fixture.mjs'
 
 const swipe = async (page, context, browserName, bubble) => {
   const {x, y, width, height} = await bubble.boundingBox()
@@ -24,8 +24,7 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   const {room_id: longRoom} = await alice.createRoom({name: 'Long read', invite: [bob.getUserId()]})
   await bob.joinRoom(longRoom)
   const {event_id: originalId} = await (await plainText(bob, longRoom, 'the original question')).json()
-  await bob.sendEvent(longRoom, 'm.room.message', {msgtype: 'm.text', body: 'said early in the thread',
-    'm.relates_to': {rel_type: 'm.thread', event_id: originalId, is_falling_back: true, 'm.in_reply_to': {event_id: originalId}}})
+  await sendInThread(bob, longRoom, originalId, 'said early in the thread')
   for (let sent = 0; sent < 120; sent += 10)
     await Promise.all(Array.from({length: 10}, (_, i) => plainText(bob, longRoom, `filler ${sent + i}`)))
   const {event_id: regrettedId} = await (await plainText(bob, longRoom, 'something regretted')).json()
@@ -45,7 +44,7 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   const {event_id: questionId} = await bob.sendTextMessage(roomId, 'are you coming tonight?')
   await row('are you coming tonight?').waitFor()
   await box.fill('half a')
-  await (await menuOf(page, 'are you coming tonight?')).getByRole('button', {name: 'Reply'}).click()
+  await (await menuOf(page, 'are you coming tonight?')).getByRole('button', {name: 'Reply', exact: true}).click()
   await page.getByText(/^Replying to bob/).waitFor()
   await until('the text box to be ready for typing', () => box.evaluate(element => element === document.activeElement))
   assert.equal(await box.inputValue(), 'half a', 'what was typed must stay')
@@ -78,20 +77,6 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await page.getByRole('button', {name: 'Cancel'}).click()
   step('swiping a message answers it')
 
-  const {event_id: rootId} = await bob.sendTextMessage(roomId, 'which film?')
-  await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: 'the long one',
-    'm.relates_to': {rel_type: 'm.thread', event_id: rootId, is_falling_back: true, 'm.in_reply_to': {event_id: rootId}}})
-  await row('the long one').locator('.quote', {hasText: 'In a thread'}).getByText('which film?').waitFor()
-  assert.equal(await row('which film?').locator('.quote').count(), 0, 'what the thread is about answers nothing itself')
-  await (await menuOf(page, 'the long one')).getByRole('button', {name: 'Reply'}).click()
-  await box.fill('too long')
-  await send.click()
-  const inThread = await until('the answer in the thread', () => bob.getRoom(roomId).findEventById(rootId)?.getThread()?.events.find(e => e.getContent().body === 'too long')
-    ?? bob.getRoom(roomId).getLiveTimeline().getEvents().find(e => e.getContent().body === 'too long'))
-  assert.deepEqual([inThread.getWireContent()['m.relates_to'].rel_type, inThread.getWireContent()['m.relates_to'].event_id], ['m.thread', rootId])
-  await shot('thread')
-  step('a message in a thread says what it’s about, and answering it stays there')
-
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await openRoom(page, /Long read/)
   const quote = row('a late answer').locator('.quote', {hasText: 'the original question'})
@@ -101,7 +86,8 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   letHistoryThrough()
   await row('the original question').waitFor()
   await onScreen(row('the original question'))
-  assert.equal(await row('said early in the thread').count(), 1, 'messages in threads must not be missing around it')
+  await row('the original question').getByRole('link', {name: /1 reply/}).waitFor()
+  assert.equal(await row('said early in the thread').count(), 0, 'that belongs in the thread')
   await shot('original')
   step('tapping a quote goes to the original, also when it wasn’t loaded')
 
@@ -116,7 +102,7 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await until('the newest message', () => row('a late answer').isVisible())
   await until('the button to go', async () => (await page.getByRole('button', {name: 'Go to the newest message'}).count()) === 0)
   await box.fill('')
-  await (await menuOf(page, 'a late answer')).getByRole('button', {name: 'Reply'}).click()
+  await (await menuOf(page, 'a late answer')).getByRole('button', {name: 'Reply', exact: true}).click()
   await page.getByRole('button', {name: 'Record a voice message'}).waitFor()
   await page.getByLabel('Attach a file').setInputFiles('public/icon-192.png')
   await page.getByRole('dialog', {name: 'Send files'}).getByRole('button', {name: 'Send'}).click()
@@ -148,16 +134,4 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await send.click()
   await until('what was sent to be on screen', () => row('sent from way back').isVisible())
   step('a button, or sending something, goes back to the newest')
-
-  await quote.click()
-  await (await menuOf(page, 'said early in the thread')).getByRole('button', {name: 'Reply'}).click()
-  await box.fill('better late')
-  await send.click()
-  const late = await until('the late answer', () => [...bob.getRoom(longRoom).getLiveTimeline().getEvents(), ...bob.getRoom(longRoom).getThreads().flatMap(thread => thread.events)]
-    .find(e => e.getContent().body === 'better late'))
-  assert.equal(late.getContent()['m.relates_to'].event_id, originalId)
-  assert.equal(late.getContent()['m.relates_to'].rel_type, 'm.thread')
-  assert.deepEqual(late.getContent()['m.mentions'], {user_ids: [bob.getUserId()]})
-  await row('better late').waitFor()
-  step('answering something old in a thread stays there and notifies its sender')
 }

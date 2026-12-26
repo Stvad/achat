@@ -5,9 +5,13 @@ import {useMemo, useSyncExternalStore} from 'react'
 export const roomListHref = '#/'
 const PREFIX = '#/room/'
 export const roomHref = (roomId: string) => PREFIX + encodeURIComponent(roomId)
-/** Opens a panel (`panelsFacet`) over a room. `argument` is up to the panel, such as a message's `eventId`. */
-export const panelHref = (roomId: string, panel: string, argument?: string) =>
-  [roomHref(roomId), panel, ...(argument === undefined ? [] : [argument])].map((part, i) => (i ? encodeURIComponent(part) : part)).join('/')
+/** Opens a thread over or beside its room. `threadId` is null for the room itself, as in `Message`. */
+const THREAD = 'thread'
+export const threadHref = (roomId: string, threadId: string | null) =>
+  roomHref(roomId) + (threadId === null ? '' : `/${THREAD}/${encodeURIComponent(threadId)}`)
+/** Opens a panel (`panelsFacet`) over a room, or over a thread in it. `argument` is up to the panel, such as a message's `eventId`. */
+export const panelHref = (roomId: string, panel: string, argument?: string, threadId: string | null = null) =>
+  [threadHref(roomId, threadId), ...[panel, ...(argument === undefined ? [] : [argument])].map(encodeURIComponent)].join('/')
 
 const SCREEN = '#/screen/'
 /** Opens a screen (`screensFacet`) over the room list. */
@@ -26,15 +30,22 @@ export const settingsHref = screenHref(SETTINGS)
 const MESSAGE = 'message'
 export const messageHref = (roomId: string, eventId: string) => panelHref(roomId, MESSAGE, eventId)
 export const messageIn = ({panel, argument}: Pick<Route, 'panel' | 'argument'>) => (panel === MESSAGE ? argument : null)
+/** Opens the room or thread that a new message arrived in, where reading goes on, not at that message. Like the
+ *  one above, it leads on to there. */
+const ARRIVED = 'arrived'
+export const arrivedHref = (roomId: string, eventId: string) => panelHref(roomId, ARRIVED, eventId)
+export const arrivedIn = ({panel, argument}: Pick<Route, 'panel' | 'argument'>) => (panel === ARRIVED ? argument : null)
 
 export interface Route {
   /** Set only when there's no room. */
   screen: string | null
   roomId: string | null
+  /** Shown over the room or beside it, and under the panel. */
+  threadId: string | null
   panel: string | null
   argument: string | null
 }
-const ROOM_LIST: Route = {screen: null, roomId: null, panel: null, argument: null}
+const ROOM_LIST: Route = {screen: null, roomId: null, threadId: null, panel: null, argument: null}
 
 export const readRoute = (hash: string): Route => {
   const prefix = [PREFIX, SCREEN].find(start => hash.startsWith(start))
@@ -43,10 +54,33 @@ export const readRoute = (hash: string): Route => {
     const parts = hash.slice(prefix.length).split('/').map(decodeURIComponent)
     if (!parts[0]) return ROOM_LIST
     if (prefix === SCREEN) return {...ROOM_LIST, screen: parts[0], argument: parts[1] || null}
-    return {...ROOM_LIST, roomId: parts[0], panel: parts[1] || null, argument: parts[2] || null}
+    const [roomId, ...over] = parts
+    const threadId = over[0] === THREAD && over[1] ? over[1] : null
+    const [panel, argument] = threadId === null ? over : over.slice(2)
+    return {...ROOM_LIST, roomId, threadId, panel: panel || null, argument: argument || null}
   } catch {
     return ROOM_LIST
   }
+}
+
+interface Place {
+  /** The address that going back leads to, if this one was opened from another. */
+  before?: string
+}
+let current = location.hash
+if (history.state === null) history.replaceState({} satisfies Place, '')
+/** Each entry in the browser's history remembers this, because nothing else says where going back leads. */
+const noteWhereFrom = () => {
+  if (history.state === null) history.replaceState({before: current} satisfies Place, '')
+  current = location.hash
+}
+addEventListener('hashchange', noteWhereFrom)
+/** Where the browser's back button leads from here. */
+export const routeBefore = (): Route => readRoute((history.state as Place | null)?.before ?? '')
+/** Goes somewhere in place of where someone is now, so going back leads to what was before that. */
+export const goInstead = (href: string) => {
+  history.replaceState(history.state, '', href)
+  dispatchEvent(new HashChangeEvent('hashchange'))
 }
 
 const subscribe = (listener: () => void) => {
@@ -55,9 +89,10 @@ const subscribe = (listener: () => void) => {
 }
 /** Tapping a notification while the app is open (public/sw.js). */
 export const followNotificationTaps = () =>
-  navigator.serviceWorker?.addEventListener('message', ({data}: MessageEvent<{openRoom?: unknown; atMessage?: unknown} | null>) => {
+  navigator.serviceWorker?.addEventListener('message', ({data}: MessageEvent<{openRoom?: unknown; atMessage?: unknown; arrived?: unknown} | null>) => {
     if (typeof data?.openRoom !== 'string') return
-    location.hash = typeof data.atMessage === 'string' ? messageHref(data.openRoom, data.atMessage) : roomHref(data.openRoom)
+    const {openRoom: roomId, atMessage, arrived} = data
+    location.hash = typeof atMessage === 'string' ? messageHref(roomId, atMessage) : typeof arrived === 'string' ? arrivedHref(roomId, arrived) : roomHref(roomId)
   })
 
 /** Links to rooms and people open here instead of on matrix.to, wherever they are shown. */

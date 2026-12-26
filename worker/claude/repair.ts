@@ -1,0 +1,61 @@
+// When a request's pull request can't go in as it is, its session deals with that, not the person who
+// asked. If the session has ended, another one goes on with the request.
+import {goOn} from './asking'
+import {mention, type Desk} from './desk'
+import type {Pull} from './github'
+import type {Proposal} from './proposals'
+import type {Run} from './runs'
+import {isListening} from './talk'
+
+const HOUR = 60 * 60 * 1000
+const TRIES = 3
+/** Time for a session to push something, before it's told of the next change to main. */
+const AT_IT = 2 * HOUR
+const PATIENCE = 3 * HOUR
+
+export type Problem = 'failed' | 'conflict'
+
+const PUSH = 'run `pnpm quick` with the browser scenarios that it concerns, push, and wait for GitHub’s checks as your instructions say'
+const instructions = (problem: Problem, checks: string): string => problem === 'conflict'
+  ? `Your pull request no longer fits with other changes made since. Merge the newest origin/main into your branch, keep what the request asked for and what the others changed, then ${PUSH}. Don’t start over.`
+  : `The checks of your pull request failed on GitHub, in this repository’s own run: ${checks} Read what failed there, with \`gh api repos/Stvad/achat/actions/runs/<its number>/jobs\` and the logs of the job. Fix it, then ${PUSH}. If your change can’t be the cause, merge the newest origin/main and push that, or an empty commit if there’s nothing new, so that they run again, and say in the description what failed. Never make a test weaker for it.`
+
+/** Has a session deal with it, unless one is at it already. Returns why somebody has to look instead, or
+ *  null if nobody has to. */
+export const repair = async (desk: Desk, {id}: Run, {fresh_at: freshAt}: Proposal, {number, sha}: Pull, problem: Problem, checks: string): Promise<string | null> => {
+  const {github, builder, settings, runs, proposals, now} = desk
+  const run = (await runs.byId(id))! // as it is now: somebody may have said “stop” a moment ago
+  if (run.stop_at !== null) return 'Its session was told to stop, so nobody is looking into it. To go on, write “@Claude …” here.'
+  const role = settings.people.get(run.asker)
+  if (!role || !builder.worksFor(role)) return 'I can’t have that looked into for whoever asked. An admin can take it over.'
+
+  const isThere = isListening(run, now)
+  const made = (await proposals.repairs(number)).filter(({at}) => at >= (freshAt ?? 0))
+  const [tries, refusals] = [made.filter(one => one.problem === null), made.filter(one => one.problem !== null)]
+  const latest = tries.findLast(one => !one.was_lost)
+  if (isThere && latest?.sha === sha && now - latest.at < AT_IT) return null
+  // The same conflict comes back only when main has moved, and failed checks only with a new commit.
+  const key = problem === 'conflict' ? `${sha} ${await github.mainCommit()}` : sha
+  const same = tries.findLast(one => !one.was_lost && one.key === key)
+  if (same && now - same.at < PATIENCE) return null
+  const hint = `${run.session_url ? `The last session may say why: ${run.session_url} ` : ''}Write “@Claude …” here with what to do, or close the pull request.`
+  if (same || tries.length >= TRIES) return `I had it looked into ${tries.length === 1 ? 'once' : `${tries.length} times`}, without success. ${hint}`
+  const refusal = refusals.at(-1)
+  if (refusals.length >= TRIES) return `I couldn’t start a session for it: ${refusal!.problem}`
+  if (refusal && now - refusal.at < HOUR) return null
+
+  const claimed = await proposals.claimRepair({number, sha, key, at: now, is_start: isThere ? 0 : 1}, settings.dailyLimit)
+  if (!claimed) return null // another look was faster, or that's all for today
+  const [text, remark] = [instructions(problem, checks), problem === 'conflict' ? 'Main has changed, so I’m having this brought up to date.' : 'The checks failed, so I’m having that looked into.']
+  if (isThere) {
+    const isTold = await runs.addFollowUp(run, {event_id: `repair-${claimed}`, sender: settings.claude, text, refers_to: '[]', written_at: now, from_achat: 1})
+    // If not, it has just ended or was told to stop, and the next look sees which.
+    if (!isTold) await proposals.repairLost(claimed)
+    else await mention(desk, run, `repair-${claimed}`, remark)
+    return null
+  }
+  const outcome = await goOn(desk, run, number, text)
+  if (outcome.problem !== undefined) await proposals.repairRefused(claimed, outcome.problem)
+  else await mention(desk, run, `repair-${claimed}`, `${remark}${outcome.sessionUrl ? ` You can watch here: ${outcome.sessionUrl}` : ''}`)
+  return null
+}

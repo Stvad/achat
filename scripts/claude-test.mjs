@@ -50,6 +50,7 @@ const startGitHub = async () => {
     }
     if (request.headers.authorization !== 'Bearer installation-token') github.odd.push(`${path} without the token`)
     if (path.startsWith('compare/merge-commit...')) return [200, {status: 'ahead'}]
+    if (path.startsWith('pulls?')) return [200, []]
     if (path === 'commits/main') return [200, {sha: 'main-commit'}]
     if (path === 'git/refs') return [201, {}]
     if (path.startsWith('git/refs/heads/claude-preview/')) return [204]
@@ -153,14 +154,18 @@ const run = async () => {
   const inThread = {'m.relates_to': {rel_type: 'm.thread', event_id: asked, is_falling_back: true, 'm.in_reply_to': {event_id: asked}}}
   await inSession([], {hook_event_name: 'UserPromptSubmit', prompt: `<routine-fire-payload>\n${JSON.stringify(brief, null, 2)}\n</routine-fire-payload>`})
   await inSession(['step', 'Reading how dates are shown'])
-  const {event_id: first} = await hears('https://claude.ai/code/session_1', asked)
-  await until('the step to show', async () => (await lookUp(first)).unsigned['m.relations']?.['m.replace']?.content['m.new_content'].body.endsWith('▸ Reading how dates are shown'))
+  const {event_id: quiet} = await hears('The session says: Reading how dates are shown', asked)
   const addition = await write(owner, 'in bold, please', inThread)
   await until('the session to get it', async () => (await inSession([], {hook_event_name: 'PostToolUse'})).includes('in bold, please'))
   await until('a 👀 on it', async () => (await matrix(owner, 'GET', `${inRoom}/messages?dir=b&limit=100`)).chunk
     .some(({sender, type, content}) => sender === claude && type === 'm.reaction' && content['m.relates_to'].event_id === addition && content['m.relates_to'].key === '👀'))
   const waiting = inSession([], {hook_event_name: 'Stop', last_assistant_message: 'Short or long names?', background_tasks: []})
-  await hears('Short or long names?', asked)
+  const {event_id: question} = await hears('Short or long names?', asked)
+  const notified = await until('the question to notify who asked', async () => {
+    const events = (await matrix(owner, 'GET', 'notifications?limit=100')).notifications.map(({event}) => event.event_id)
+    return events.includes(question) && events
+  })
+  assert.ok(!notified.includes(quiet), 'a step must notify nobody')
   await write(owner, 'short', inThread)
   assert.match(await waiting, /"decision":"block".*short/)
   assert.equal(fires.length, 1)
@@ -180,6 +185,11 @@ const run = async () => {
   }
   await webhook('pull_request', {pull_request: {number: 7}})
   await hears('when its checks are done', asked)
+  github.pull.mergeable = false
+  await webhook('pull_request', {pull_request: {number: 7}})
+  await until('the session to hear of the conflict', async () => /from\\?":\\?"achat[^]*newest origin\/main/.test(await inSession([], {hook_event_name: 'PostToolUse'})))
+  github.pull.mergeable = true
+  step('a conflict goes to the session, marked as not from a person')
   github.checks = 'completed'
   await webhook('workflow_run', {workflow_run: {pull_requests: [{number: 7}]}})
   const result = await hears('Dates show the weekday.', asked)

@@ -132,7 +132,7 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
     },
     version: () => (known ? {id: known.id, revision: known.revision} : null),
     prepare: () => save(now => (now ? null : [])),
-    canRemind: message => message.status === 'sent' && message.eventId !== null,
+    canRemind: message => message.status === 'sent' && message.eventId !== null && message.kind !== 'deleted',
     set: (message, at) => {
       const {roomId, senderName, trustIssue} = message
       const eventId = eventIdOf(message)
