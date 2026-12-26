@@ -98,6 +98,19 @@ it('goes on showing where a thread is after the message it’s about was deleted
   expect([only.replies.canReply(start), only.reactions.canReact(start), only.changes.canDelete(start)]).toEqual([false, false, false])
 })
 
+it('shows that the message a thread is about was deleted when the engine told only the room', async () => {
+  const quoting = item('1', {event_id: '$one', timestamp: 2, ...inThread, in_reply_to: {event_id: ROOT}})
+  const {chat, only, emit} = await setUp({room: [root, quoting], thread: [root, quoting]})
+  expect(only.messages(ROOM)[0]).toMatchObject({kind: 'm.text', body: '0'})
+  const [{id}] = only.messages(ROOM)
+  emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'set', index: 0, value: item('0', {...root, content: {kind: 'redacted'}})}]})
+  expect(chat.messages(ROOM)[0].kind).toBe('deleted')
+  const [start, reply] = only.messages(ROOM)
+  expect(start).toMatchObject({id, eventId: ROOT, kind: 'deleted', body: ''})
+  expect(start.content).toMatchObject({kind: 'redacted'})
+  expect(reply.replyTo).toMatchObject({state: 'gone', text: ''})
+})
+
 it('says in the room that something written in a thread didn’t send', async () => {
   const echo = (id: string, send_state: object) => item(id, {event_id: null, ...inThread, ...mine, send_state})
   const {chat} = await setUp({room: [root, echo('1', waiting), echo('2', refused)], thread: [root]})

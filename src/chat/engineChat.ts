@@ -164,9 +164,17 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     })
     return threads
   }
+  const asDeleted = remembered((item: TimelineItemView): TimelineItemView => ({...item, reactions: [],
+    content: {kind: 'redacted', reason: null, redacted_by: null, redaction_id: null, pruned: false}}))
+  /** When the message a thread is about is deleted, the engine tells the room, but often not the thread. */
+  const withDeletedStart = (roomId: string, threadId: string | null, items: readonly TimelineItemView[]) => {
+    const isStart = ({event_id}: TimelineItemView) => event_id === threadId
+    const isDeleted = threadId !== null && open.get(roomId)?.items.find(isStart)?.content.kind === 'redacted'
+    return isDeleted ? items.map(item => (isStart(item) ? asDeleted(item) : item)) : items
+  }
   const messagesIn = (roomId: string, threadId: string | null): readonly Message[] => {
     const place = placeOf(roomId, threadId)
-    const {items} = openIn(roomId, threadId)
+    const items = withDeletedStart(roomId, threadId, openIn(roomId, threadId).items)
     const encrypted = isEncrypted(roomId)
     const before = shown.get(place)
     if (before?.encrypted === encrypted) return before.messages
