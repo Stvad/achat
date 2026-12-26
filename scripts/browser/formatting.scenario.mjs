@@ -79,6 +79,7 @@ export const run = async ({page, app, answers, bob, roomId, signIn, unlock, step
 
   const said = Array.from({length: 24}, (_, i) => `n${i} ${'and more '.repeat(i)}`.trim())
   for (const body of said) await bob.sendMessage(roomId, {msgtype: 'm.text', body})
+  for (const sign of ['\u202B', '\u2067', '\u202E']) await bob.sendMessage(roomId, {msgtype: 'm.text', body: `${sign}never ended, so it may not move the time`})
   await bob.sendMessage(roomId, {msgtype: 'm.text', body: `${'and more '.repeat(5)}https://example.org/map`})
   await page.getByRole('main').getByRole('link', {name: 'https://example.org/map'}).waitFor()
   const looks = await page.evaluate(() => [...document.querySelectorAll('.bubble:has(> .text)')].map(bubble => {

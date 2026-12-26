@@ -122,6 +122,10 @@ const wordsAround = (text: string, start: number, end: number) => {
 }
 
 const LINE = new Set(['blockquote', 'br', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'li', 'ol', 'p', 'pre', 'table', 'td', 'th', 'tr', 'ul'])
+const BLOCK = new RegExp(`</?(${[...LINE].filter(tag => tag !== 'br').join('|')})\\b`, 'i')
+/** Whether all of it is words in lines, without paragraphs, lists or the like. */
+export const isOnlyWords = (html: string) => !BLOCK.test(html)
+
 /** Stands for code or a link beside words. It's no letter, so nothing before it counts as the start of a line. */
 const SOMETHING = '\uFFFC'
 

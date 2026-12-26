@@ -1,6 +1,6 @@
 import {renderToStaticMarkup} from 'react-dom/server'
 import {expect, it, vi} from 'vitest'
-import {Formatted, mentionedUser, mentionsOf} from './Formatted'
+import {Formatted, isOnlyWords, mentionedUser, mentionsOf} from './Formatted'
 
 vi.mock('@/app/context', () => ({useChat: () => ({people: {me: '@me:x.org'}})}))
 const shown = (html: string) => renderToStaticMarkup(<Formatted html={html} />)
@@ -30,6 +30,11 @@ it.each([
   ['<mx-reply>what it answers</mx-reply>answer', 'answer'],
   ['<unknown>words</unknown>', 'words'],
 ])('makes %j harmless', (html, result) => expect(shown(html)).toBe(result))
+
+it('knows whether it ends with words in a line, as the browser reads it', () => {
+  for (const html of ['plain', '<b>a</b> &lt;p&gt; <br>b', '<a href="https://x.org">x</a>', '<mx-reply>q</mx-reply><unknown>a</unknown>']) expect(isOnlyWords(html), html).toBe(true)
+  for (const html of ['<p>a</p>', 'a</p>', '<UL><li>a</UL>', 'a<hr/>', '<b>a<div\n>b</b>', '<table><tr><td>a']) expect(isOnlyWords(html), html).toBe(false)
+})
 
 it('survives nesting without end', () => {
   const deep = shown(`${'<div>'.repeat(300)}deep`)
