@@ -25,12 +25,15 @@ export const run = async ({browserName, context, page, app, gate, alice, bob, ro
 
   const plus = page.getByRole('button', {name: 'Photos, files and more'})
   const menu = page.getByRole('dialog', {name: 'Send', exact: true})
+  const closeMenu = async () => {
+    await page.keyboard.press('Escape')
+    await page.locator('.plus-menu').waitFor({state: 'detached'}) // later than it's out of sight, and until then the plus does nothing
+  }
   await plus.click()
   await menu.getByRole('button', {name: 'Photos and videos'}).waitFor()
   await shot('plus')
   await page.setViewportSize({width: 1280, height: 800})
-  await page.keyboard.press('Escape')
-  await menu.waitFor({state: 'detached'})
+  await closeMenu()
   await plus.click()
   const [above, below] = await Promise.all([menu.boundingBox(), plus.boundingBox()])
   assert.ok(above.y + above.height <= below.y && Math.abs(above.x - below.x) < 3, 'on a computer the menu opens at the plus')
@@ -38,7 +41,7 @@ export const run = async ({browserName, context, page, app, gate, alice, bob, ro
   await page.emulateMedia({colorScheme: 'dark'})
   await shot('plus-wide-dark')
   await page.emulateMedia({colorScheme: null})
-  await page.keyboard.press('Escape')
+  await closeMenu()
   await page.setViewportSize({width: 390, height: 844})
   await plus.press('Enter')
   await menu.getByRole('button', {name: 'Your location'}).press('Enter')
