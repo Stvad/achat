@@ -1,12 +1,12 @@
 # 10. Locations
 
-2026-12-26. **Built.** Chosen by the owner: a pin, sent from inside a chat, that opens in Google Maps.
+2026-12-26. **Built.** Chosen by the owner: a location, sent from inside a chat, that opens in Google Maps.
 
 Not to be confused with where a photo was taken ([decision 6](0006-voice-and-media.md#where-a-photo-was-taken)).
 
 ## What it does
 
-- The pin beside the text box finds where you are, says how exact that is, and sends it. The button goes away once there's text in the box.
+- “Your location”, under the plus beside the text box, finds where you are, says how exact that is, and sends it.
 - A location is a card that opens Google Maps: the app on a phone that has it, otherwise the website.
 - A live location from Element moves along while you look at it, and says until when it goes on.
 

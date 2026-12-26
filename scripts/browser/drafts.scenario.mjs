@@ -1,7 +1,7 @@
 // What someone wrote, picked or recorded is still there after achat closed, in each way that can happen.
 // Whatever else can hold something unsent belongs here too.
 import assert from 'node:assert/strict'
-import {eventsIn, menuOf, openRoom, openSettings, PASSWORD, post, until} from './fixture.mjs'
+import {chooseFiles, eventsIn, menuOf, openRoom, openSettings, PASSWORD, post, until} from './fixture.mjs'
 export {prepare} from './voice-recording.scenario.mjs'
 
 export const run = async ({page: first, context, app, homeserver, gate, me, bob, roomId, signIn, unlock, step, shot}) => {
@@ -57,7 +57,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   step('after achat was ended, a change to a message is still there, and so is the draft beside it')
 
   const files = ['a.txt', 'b.txt'].map(name => ({name, mimeType: 'text/plain', buffer: Buffer.from(`this is ${name}`)}))
-  await page.getByLabel('Attach a file').setInputFiles(files)
+  await chooseFiles(page, files)
   await staging().getByLabel('Caption').fill('the list')
   page.once('dialog', dialog => void dialog.dismiss())
   await staging().press('Escape')
@@ -114,7 +114,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await page.getByRole('region', {name: 'Threads', exact: true}).getByRole('link', {name: /I can bring/}).click()
   await until('the draft in the thread', async () => await inThread().inputValue() === 'I can bring')
   await inThread().fill('I can bring plates')
-  await page.getByLabel('Attach a file').setInputFiles(files[0])
+  await chooseFiles(page, files[0])
   await until('the file to be kept', () => page.evaluate(() => new Promise(resolve => {
     indexedDB.open('achat-drafts').onsuccess = ({target: {result: database}}) => {
       database.transaction('pieces').objectStore('pieces').count().onsuccess = ({target}) => { database.close(); resolve(target.result === 1) }

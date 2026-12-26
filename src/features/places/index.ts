@@ -1,5 +1,6 @@
-import {composerActionsFacet, messageActionsFacet, messageRenderersFacet} from '@/app/extensionPoints'
+import {messageActionsFacet, messageRenderersFacet, plusMenuFacet} from '@/app/extensionPoints'
 import {coordinates} from './maps'
+import {PinIcon} from './PinIcon'
 import {PlaceMessage} from './PlaceMessage'
 import './places.css'
 import {SharePlace} from './SharePlace'
@@ -10,5 +11,5 @@ export const placesFeature = [
     id: 'copy-place', label: 'Copy coordinates', applies: (message, chat) => !!chat.places.of(message)?.place,
     run: (message, {chat}) => navigator.clipboard.writeText(coordinates(chat.places.of(message)!.place!)),
   }),
-  composerActionsFacet.of({id: 'share-place', Component: SharePlace}),
+  plusMenuFacet.of({id: 'share-place', label: 'Your location', Icon: PinIcon, Component: SharePlace}),
 ]

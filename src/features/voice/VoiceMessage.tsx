@@ -20,7 +20,7 @@ const useAround = (message: Message) => {
   const wanted = near && message.status === 'sent' && message.attachment!.voice
   useEffect(() => {
     const row = ref.current!
-    const seen = new IntersectionObserver(([entry]) => player.setVisible(id, entry.isIntersecting, row), {root: row.closest('.timeline')})
+    const seen = new IntersectionObserver(entries => player.setVisible(id, entries.at(-1)!.isIntersecting, row), {root: row.closest('.timeline')})
     seen.observe(row)
     return () => {
       seen.disconnect()
