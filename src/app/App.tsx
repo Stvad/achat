@@ -1,7 +1,7 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {forgetDrafts, hasDrafts} from '@/chat/drafts'
 import {createEngineChat} from '@/chat/engineChat'
-import {finishErasing, isErasing, losesKeys, othersHere, signOut, wipe} from '@/engine/device'
+import {finishErasing, isErasing, losesKeys, otherLogins, signOut, wipe} from '@/engine/device'
 import {startEngine, type Engine} from '@/engine/engine'
 import type {SessionInfo} from '@/engine/generated/protocol'
 import {completeOAuth, type OAuthCallback} from '@/engine/oauth'
@@ -40,10 +40,49 @@ const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
 
 /** For a question whether to erase this device, which has only one place for everybody's keys. */
-const alsoOthers = (others: readonly string[] | null): string => {
-  if (others === null) return ' If someone else was signed in here before, their messages and keys are deleted too.'
-  if (!others.length) return ''
-  return ` ${others.join(' and ')} ${others.length > 1 ? 'were' : 'was'} signed in here before, and their messages and keys are deleted too. A recovery key brings those messages back, except any whose keys are only on this device.`
+const alsoOthers = async (engine: Engine, own: SessionInfo): Promise<string> => {
+  const all = await otherLogins(engine, own)
+  if (!all) return ' If someone else was signed in here before, their messages and keys are deleted too.'
+  const others = all.filter(id => id !== own.user_id)
+  return [
+    all.includes(own.user_id) && ' So are those of an earlier login of yours on this device.',
+    others.length && ` ${others.join(' and ')} ${others.length > 1 ? 'were' : 'was'} signed in here before, and their messages and keys are deleted too. A recovery key brings those messages back, except any whose keys are only on this device.`,
+  ].filter(Boolean).join('')
+}
+
+/** Asks what takes a moment to put together: once, however often it's pressed, and not any more if what asked is gone. */
+const useQuestion = () => {
+  const [isThere, isAsking] = [useRef(true), useRef(false)]
+  useEffect(() => {
+    isThere.current = true
+    return () => { isThere.current = false }
+  }, [isThere])
+  return async (question: () => Promise<string>): Promise<boolean> => {
+    if (isAsking.current) return false
+    isAsking.current = true
+    const asked = stayOpen()
+    try {
+      const text = await question()
+      return isThere.current && confirm(text)
+    } finally {
+      isAsking.current = false
+      asked()
+    }
+  }
+}
+
+const Rejected = ({engine, account, onSignIn, onErase}: {engine: Engine; account: SessionInfo; onSignIn: () => void; onErase: () => void}) => {
+  const ask = useQuestion()
+  const askToErase = () => ask(async () =>
+    `Delete the messages and keys on this device? Keys that aren’t in your backup are lost for good, and so is what you haven’t sent.${await alsoOthers(engine, account)}`)
+  return (
+    <main className="gate">
+      <p>The server says this device was signed out. Your messages and keys are still here.</p>
+      <button className="primary" onClick={onSignIn}>Sign in again</button>
+      <small className="quiet">As {account.user_id}, to keep them.</small>
+      <button className="chip" onClick={() => void askToErase().then(yes => yes && onErase())}>Erase them instead</button>
+    </main>
+  )
 }
 
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
@@ -61,15 +100,14 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
       chat.dispose()
     }
   }, [runtime, chat])
-  const askToSignOut = async () => {
-    const asked = stayOpen()
-    const [keys, others, unsent] = await Promise.all([losesKeys(engine, session.user_id), othersHere(engine, session.account_id), hasDrafts()])
-    const warnings = [alsoOthers(others), keys && ' Some keys may exist only here. Without them you can never read those messages again.', unsent && ' What you started writing and haven’t sent is deleted too.']
-    if (confirm(`Sign out and delete this device’s messages and keys?${warnings.filter(Boolean).join('')}`)) onSignOut()
-    asked()
-  }
+  const ask = useQuestion()
+  const askToSignOut = () => ask(async () => {
+    const [keys, others, unsent] = await Promise.all([losesKeys(engine, session.user_id), alsoOthers(engine, session), hasDrafts()])
+    const warnings = [others, keys && ' Some keys may exist only here. Without them you can never read those messages again.', unsent && ' What you started writing and haven’t sent is deleted too.']
+    return `Sign out and delete this device’s messages and keys?${warnings.filter(Boolean).join('')}`
+  })
   /** The shell's own screens have the place of a conversation. The others go over the room list. */
-  const own = screen === SETTINGS ? <Settings me={me} onSignOut={() => void askToSignOut()} /> : screen === RECOVERY ? <RecoveryScreen me={me} /> : null
+  const own = screen === SETTINGS ? <Settings me={me} onSignOut={() => void askToSignOut().then(yes => yes && onSignOut())} /> : screen === RECOVERY ? <RecoveryScreen me={me} /> : null
   return (
     <AppProvider chat={chat} runtime={runtime} extensions={extensions}>
       <div className="shell" data-view={selected || own ? 'main' : 'list'}>
@@ -150,7 +188,7 @@ const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
     return {kind: 'running', engine, session}
   }
   // After a forced sign-out the engine keeps the account's messages and keys.
-  const ended = (await engine.rpc.session.listAccounts()).find(account => account.needs_reauth)
+  const ended = (await engine.rpc.session.listAccounts()).findLast(account => account.needs_reauth)
   if (!ended || error || signIn) return {kind: 'signed-out', engine, error}
   // Our own server doesn't know about it, and would go on. Signing in again brings them back.
   void forgetReminderPushes().catch(e => console.warn('Reminders may still arrive', e))
@@ -280,21 +318,9 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       }
       return <SignIn initialError={phase.error} onPassword={signIn} />
     }
-    case 'rejected': {
-      const {engine, account} = phase
-      const askToErase = async () => {
-        const others = alsoOthers(await othersHere(engine, account.account_id))
-        if (confirm(`Delete the messages and keys on this device? Keys that aren’t in your backup are lost for good, and so is what you haven’t sent.${others}`)) void startOver(wipe, engine)
-      }
-      return (
-        <main className="gate">
-          <p>The server says this device was signed out. Your messages and keys are still here.</p>
-          <button className="primary" onClick={() => (hasRunExtensions() ? signInOnNewPage() : setPhase({kind: 'signed-out', engine}))}>Sign in again</button>
-          <small className="quiet">As {account.user_id}, to keep them.</small>
-          <button className="chip" onClick={() => void askToErase()}>Erase them instead</button>
-        </main>
-      )
-    }
+    case 'rejected':
+      return <Rejected engine={phase.engine} account={phase.account} onErase={() => void startOver(wipe, phase.engine)}
+        onSignIn={() => (hasRunExtensions() ? signInOnNewPage() : setPhase({kind: 'signed-out', engine: phase.engine}))} />
     case 'running':
       return <Shell engine={phase.engine} session={phase.session} onSignOut={() => void startOver(signOut, phase.engine)} />
   }

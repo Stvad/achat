@@ -1,7 +1,8 @@
 import {deleteDatabases} from './databases'
 import type {Engine} from './engine'
+import type {SessionInfo} from './generated/protocol'
 import {forgetPendingOAuth} from './oauth'
-import {eraseOldVersion} from './oldVersion'
+import {eraseOldVersion, ownersOfOldVersion} from './oldVersion'
 import {deleteSearchIndex} from './searchIndex'
 import {forgetUnsavedKey, isKeyUnsaved} from './unsavedKey'
 
@@ -33,7 +34,7 @@ const noteErasing = (): string | null => {
     try {
       save()
     } catch {
-      // It's full. The texts go now anyway, and nothing else can be that long. The rest is needed to end things on servers.
+      // It's full. The texts go now anyway, and The rest is needed to end things on servers.
       Object.keys(localStorage).filter(key => key.startsWith(DRAFTS)).forEach(key => localStorage.removeItem(key))
       save()
     }
@@ -87,11 +88,12 @@ export const finishErasing = async (alsoForget: AlsoForget, isMine: IsMine): Pro
   if (note !== null) await erase(alsoForget, note, isMine)
 }
 
-/** Who else was signed in on this device and still has messages and keys here. Erasing takes those too.
- *  Null if the engine can't tell. */
-export const othersHere = async ({rpc}: Engine, accountId: string): Promise<string[] | null> => {
+/** Whose messages and keys from other logins are on this device, the same person's included. Erasing takes
+ *  those too. Null if that can't be found out. */
+export const otherLogins = async ({rpc}: Engine, own: SessionInfo): Promise<string[] | null> => {
   try {
-    return (await inTime(rpc.session.listAccounts())).filter(account => account.account_id !== accountId).map(({user_id}) => user_id)
+    const [accounts, old] = await inTime(Promise.all([rpc.session.listAccounts(), ownersOfOldVersion()]))
+    return [...new Set([...accounts.filter(({account_id}) => account_id !== own.account_id).map(({user_id}) => user_id), ...old])]
   } catch {
     return null
   }
@@ -100,7 +102,7 @@ export const othersHere = async ({rpc}: Engine, accountId: string): Promise<stri
 /** Whether signing out may delete the only copy of some keys. */
 export const losesKeys = async ({rpc}: Engine, userId: string): Promise<boolean> => {
   try {
-    const {encryption, backup_uploaded: uploaded, has_encrypted_rooms: encrypted} = await rpc.encryption.signOutSafety()
+    const {encryption, backup_uploaded: uploaded, has_encrypted_rooms: encrypted} = await inTime(rpc.encryption.signOutSafety())
     return encrypted && !(uploaded && encryption.recovery === 'enabled' && !isKeyUnsaved(userId))
   } catch {
     return true
