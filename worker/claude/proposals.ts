@@ -27,6 +27,10 @@ export interface Proposal {
   seen_sha: string | null
   seen_at: number | null
   is_draft: number
+  /** What the last look found that could be merged: `Found` as JSON. */
+  found: string | null
+  /** The device whose signature merges it. */
+  signed_by: string | null
 }
 /** One time that a session was told what's wrong with a pull request. */
 export interface Repair {

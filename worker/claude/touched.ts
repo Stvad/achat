@@ -10,6 +10,7 @@ const CHECKS = /^(scripts\/((check|crowd|fuzz|homeserver)(\.test)?|browser-test|
 // The first that matches a file names it. The words finish "it changes …".
 const AREAS: [RegExp, string][] = [
   [/^\.github\//, 'how checks and deploys run'],
+  [/^merge\//, 'merging with a passkey'],
   [CHECKS, 'the checks themselves, so that they passed says less'],
   [/^(src\/)?engine\//, 'the engine, which holds keys and messages'],
   [/^worker\//, 'the server part, which also decides who may approve'],
@@ -50,9 +51,9 @@ export const sensitiveParts = ({files}: Changes): string[] => {
   return [...AREAS.map(([, words]) => words), WEAKER_TEST, DELICATE_LINE, TOO_LONG, UNKNOWN].filter(words => found.has(words))
 }
 
-// Not the tests: new features add theirs. Wrangler's settings are here because they can name a program
-// to run, next to the key that deploys.
-const NEEDS_READING = /^(\.github\/|wrangler\.jsonc$|scripts\/[^/]+$|eslint-rules\/|package\.json$|pnpm-[^/]*\.yaml$|\.npmrc$|\.pnpmfile|tsconfig[^/]*$|[^/]*\.config\.[a-z]+$)/
+/** What no ✅ merges, whoever's it is. Not the tests: new features add theirs. Wrangler's settings are here
+ *  because they can name a program to run, next to the key that deploys. */
+const NEEDS_READING = /^(\.github\/|merge\/|wrangler\.jsonc$|scripts\/[^/]+$|eslint-rules\/|package\.json$|pnpm-[^/]*\.yaml$|\.npmrc$|\.pnpmfile|tsconfig[^/]*$|[^/]*\.config\.[a-z]+$)/
 /** Programs obey such files just because they're there. A `.env`, for one, can redirect a deploy. */
 const HIDDEN = /(^|\/)\./
 const approverOfFile = (file: ChangedFile) =>
@@ -65,6 +66,11 @@ export const approverOf = ({files, complete}: Changes): 'admin' | 'owner' | null
   const approvers = files.map(approverOfFile)
   return !complete || approvers.includes(null) ? null : approvers.includes('owner') ? 'owner' : 'admin'
 }
+
+/** Why the owner can't merge it with a passkey either. Null if they can. */
+export const whyNoButton = ({files, complete}: Changes): string | null =>
+  !complete ? 'It changes more files than GitHub lists, so nobody can see here what it does.'
+    : files.some(({path}) => path.startsWith('.github/')) ? 'It changes how checks and deploys run, and GitHub doesn’t let me merge that.' : null
 
 export const mayMerge = (role: Role | undefined, changes: Changes): boolean => {
   const approver = approverOf(changes)

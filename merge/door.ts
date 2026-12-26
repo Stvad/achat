@@ -99,7 +99,7 @@ const connect = ({page, db, main, now}: Door) => {
       case 'devices': return {status: 200, body: await devices(device.id)}
       case 'invite': {
         const code = toBase64Url(crypto.getRandomValues(new Uint8Array(32)))
-        await store.invite(await hashOf(code), now + INVITED)
+        await store.invite(await hashOf(code), now + INVITED, device.id)
         return {status: 200, body: {link: `${page}add#${code}`}}
       }
       case 'remove': {

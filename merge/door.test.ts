@@ -133,10 +133,11 @@ describe('devices', () => {
     const [device, code] = [await createDevice(PLACE), await invite()]
     expect((await call('open', {code: 'wrong'})).status).toBe(403)
     const challenge = await challengeFor({code})
-    for (const wrong of ['wrong', undefined, await hashOf(code), {}]) expect((await call('add', {code: wrong, answer: await device.create(await challengeFor({code}))})).status).toBe(403)
+    for (const wrong of ['wrong', '', await hashOf(code)]) expect((await call('add', {code: wrong, answer: await device.create(await challengeFor({code}))})).status).toBe(403)
     expect((await call('add', {code, answer: await device.create(await challengeFor({pull: 7}))})).status).toBe(403)
     expect((await call('add', {code, answer: await device.create(challenge, {origin: 'https://achat.example'})})).status).toBe(400)
     expect((await call('add', {code, answer: null})).status).toBe(400)
+    expect((await call('add', {answer: await device.create(challenge)})).status).toBe(400)
     now += INVITED
     expect((await call('open', {code})).status).toBe(403)
     expect((await call('add', {code, answer: await device.create(challenge)})).status).toBe(403)
@@ -176,6 +177,26 @@ describe('devices', () => {
     expect(main.tell.mock.calls).toEqual([[expect.stringMatching(/^removed-/), 'One of your devices can no longer merge: iPhone. Mac removed it.']])
     expect((await call('act', waiting)).status).toBe(403)
     expect(main.merge).not.toHaveBeenCalled()
+  })
+
+  it('that are removed can’t come back by a link they made before, or at that moment', async () => {
+    const [phone, mac] = [await join(), await join('Macintosh')]
+    const {body} = await sign(phone, await challengeFor({devices: true}))
+    const {link} = (await sign(phone, body!.invite)).body as {link: string}
+    const answer = await phone.sign(await challengeFor({devices: true}).then(async challenge => fromBase64Url(((await sign(phone, challenge)).body as {invite: string}).invite)!))
+    const {devices} = (await sign(mac, await challengeFor({devices: true}))).body as {devices: {name: string; remove: string}[]}
+    // Removed right after its signature was checked.
+    const {prepare} = database.db
+    database.db.prepare = sql => {
+      if (sql.startsWith('INSERT INTO merge_invitations')) void prepare('DELETE FROM merge_passkeys WHERE id = ?').bind(phone.id).run()
+      return prepare(sql)
+    }
+    const late = (await call('act', answer)).body as {link: string}
+    database.db.prepare = prepare
+    expect((await call('open', {code: late.link.split('#')[1]})).status).toBe(403)
+    expect((await call('open', {code: link.split('#')[1]})).status).toBe(200)
+    await sign(mac, devices.find(({name}) => name === 'iPhone')!.remove)
+    expect((await call('open', {code: link.split('#')[1]})).status).toBe(403)
   })
 
   it('can remove themselves, and then see nothing more', async () => {

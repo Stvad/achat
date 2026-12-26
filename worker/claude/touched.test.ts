@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {readdirSync, readFileSync} from 'node:fs'
 import {expect, it} from 'vitest'
-import {approverOf} from './touched'
+import {approverOf, mayMerge, whyNoButton} from './touched'
 
 const change = (path: string) => ({files: [{path, removed: 0, isNew: false, lines: []}], complete: true}) as unknown as Parameters<typeof approverOf>[0]
 const scripts = readdirSync('scripts').filter(name => /\.(mjs|sh)$/.test(name))
@@ -26,4 +26,21 @@ it('lets it merge these scripts, and no others', () => {
     'check.mjs', 'check.test.mjs', 'browser-test.mjs', 'claude-test.mjs', 'crowd.mjs', 'fuzz.mjs', 'homeserver.mjs', 'local-worker.mjs', 'mutate.mjs', 'push-test.mjs', 'quick.mjs', 'tasks.mjs', 'styles.test.mjs', 'service-worker.test.mjs',
     'crowd.test.mjs', 'fuzz.test.mjs', 'homeserver.test.mjs',
   ].sort())
+})
+
+// Once our GitHub app may change workflows, nothing but this keeps a ✅ from it. The room isn't encrypted,
+// so its homeserver could forge one.
+it('lets no ✅ merge how checks and deploys run, nor what decides about passkeys', () => {
+  for (const path of ['.github/workflows/check.yml', '.github/workflows/new.yml', '.github/CODEOWNERS', '.github/actions/a/action.yml', 'merge/door.ts', 'merge/page/page.js', 'merge/new.test.ts', 'merge/a/tsconfig.json']) {
+    const changes = change(path)
+    const among = {...changes, files: [...change('src/app/dates.ts').files, ...changes.files]}
+    expect([path, mayMerge('owner', changes), mayMerge('owner', among), mayMerge('admin', changes)]).toEqual([path, false, false, false])
+  }
+  expect(mayMerge('owner', change('src/app/dates.ts'))).toBe(true)
+})
+
+it('lets the owner’s passkey merge the rest, but not a workflow yet', () => {
+  expect(whyNoButton(change('.github/workflows/check.yml'))).toContain('GitHub')
+  for (const path of ['merge/door.ts', 'worker/claude/touched.ts', 'scripts/upload.mjs', 'package.json', 'wrangler.jsonc', 'new/thing']) expect(whyNoButton(change(path))).toBeNull()
+  expect(whyNoButton({...change('src/app/dates.ts'), complete: false})).toContain('more files')
 })

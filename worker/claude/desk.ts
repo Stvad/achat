@@ -13,15 +13,19 @@ export interface Desk {
   builder: Builder
   /** The commit that this Worker, and the app beside it, were built from. Null if it can't tell. */
   liveVersion(): Promise<string | null>
+  /** Where the owner merges with a passkey. Null until there is such a page. */
+  mergePage: string | null
   runs: Runs
   proposals: Proposals
   now: number
 }
 
-/** Marks every line as somebody else's words. The session wrote them, and may have been talked into anything. */
-export const quote = (text: string): string => text
+/** Without what could make it look like something else than it is. */
+export const plain = (text: string): string => text
   .replace(/[\u2028\u2029]/g, '\n').replace(/[^\P{Cc}\n]|[\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '')
-  .replace(/\n\s*\n/g, '\n\n').trim().replace(/^/gm, '│ ')
+  .replace(/\n\s*\n/g, '\n\n').trim()
+/** Marks every line as somebody else's words. The session wrote them, and may have been talked into anything. */
+export const quote = (text: string): string => plain(text).replace(/^/gm, '│ ')
 
 export const inThread = (thread: string) => ({
   'm.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}},
