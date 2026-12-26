@@ -7,6 +7,8 @@
 .reminded { flex: 1 1 12rem; min-width: 0; color: inherit; font-size: .9rem; text-decoration: none; }
 .reminded b { display: block; overflow: hidden; color: var(--accent); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .reminded span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+/* Says what kind of banner it is. */
+.reminder-due b::before { content: '⏰ '; }
 .reminder-due { border-bottom: 1px solid var(--line); }
 .reminder-due .error, .reminders .error { flex: 1 1 100%; }
 .all-reminders { flex: 1 1 100%; font-size: .85rem; }

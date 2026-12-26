@@ -29,6 +29,7 @@ export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, un
   await unlock()
   await openRoom(page, /Secret plans/)
   await askToBeReminded()
+  await panel.waitFor()
   await shot('choices')
   await panel.getByRole('button', {name: /In an hour/}).click()
   await page.locator('.message', {hasText: 'can you bring the tickets?'}).getByRole('link', {name: /⏰/}).waitFor()
