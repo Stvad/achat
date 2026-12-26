@@ -327,9 +327,13 @@ const run = async () => {
   const reached = await tab.evaluate(async page => {
     const opened = open(`${page}10`)
     for (;;) {
-      // Closed is what a window looks like that's out of reach.
+      // Out of reach, it looks closed, and for a moment before that it can't be read.
       if (opened.closed) return 'out of reach'
-      if (opened.document.readyState === 'complete' && opened.location.href !== 'about:blank') return opened.document.title
+      try {
+        if (opened.document.readyState === 'complete' && opened.location.href !== 'about:blank') return opened.document.title
+      } catch {
+        return 'out of reach'
+      }
       await new Promise(resolve => setTimeout(resolve, 20))
     }
   }, page)
