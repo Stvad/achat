@@ -4,7 +4,7 @@ The built app with a lived-in account, to look at and click through. Ada Winter 
 
 ```sh
 pnpm build
-node scripts/stage.mjs my-look          # both sizes; --only phone starts sooner
+node scripts/browser/stage.mjs my-look          # both sizes; --only phone starts sooner
 ```
 
 After half a minute or so it prints an address and the folder for pictures (`STAGE_SHOTS` sets where that is). The address has a secret in it, because the stage runs whatever it's sent: use it as printed, and don't write it down anywhere public. Send it JavaScript as often as you like. The app stays as you left it:
@@ -27,7 +27,7 @@ JS
 | `shot(page, 'label', 'light' or 'dark')` | Saves a picture and gives its path |
 | `log(…)`, `return …` | What you get back |
 | `ada`, `mika`, `jonas`, `priya`, `theo` | matrix-js-sdk clients. `ada` is one more device of hers |
-| `rooms`, `events` | Ids: `rooms.mika`, `rooms.lake`, `events.shed` (`scripts/stage/story.mjs`) |
+| `rooms`, `events` | Ids: `rooms.mika`, `rooms.lake`, `events.shed` (`scripts/browser/stage/story.mjs`) |
 | `send('mika', 'mika', 'words', {thread, reply, as})` | A friend writes, by the names above. Also `react`, `edit`, `remove`, `photo` |
 | `phoneGate`, `computerGate` | Between a page and the server, to slow it down (`scripts/browser/fixture.mjs`) |
 | `sleep(ms)`, `state`, `fixture` | `state` keeps what you put in it for the next step |

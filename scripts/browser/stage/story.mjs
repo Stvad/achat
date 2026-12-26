@@ -1,5 +1,5 @@
 // Ten days in the life of an invented person, Ada, who uses the app, and four invented friends.
-import {device, encryption, sendVoice, setUpRecovery, until, plainText} from '../browser/fixture.mjs'
+import {device, encryption, sendVoice, setUpRecovery, until, plainText} from '../fixture.mjs'
 
 const PEOPLE = {ada: ['Ada Winter', '#8a5a44'], mika: ['Mika Oduya', '#2f6f8f'], jonas: ['Jonas Feld', '#8f6a2f'], priya: ['Priya Nair', '#7a3f7f'], theo: ['Theo Marsh', '#3f7f52']}
 /** Quiet rooms that make the list as long as people's are. */

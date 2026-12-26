@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The built app with a lived-in account, for looking at it: an invented person, her friends, and ten days of
 // what they wrote. It stays open and runs the JavaScript it's sent, so whoever looks can act on what they see.
-//   node scripts/stage.mjs <name> [--only phone|computer] [--at <another checkout with its own build>]
-// It prints its address once it's ready. Then, as often as wanted (see `scripts/stage/README.md`):
+//   node scripts/browser/stage.mjs <name> [--only phone|computer] [--at <another checkout with its own build>]
+// It prints its address once it's ready. Then, as often as wanted (see `scripts/browser/stage/README.md`):
 //   curl -s --data-binary @step.js <address>
 import {randomBytes} from 'node:crypto'
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
@@ -14,9 +14,9 @@ import {fileURLToPath} from 'node:url'
 import {parseArgs, inspect} from 'node:util'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {chromium} from 'playwright'
-import * as fixture from './browser/fixture.mjs'
-import {unlockWith} from './browser/newcomer.mjs'
-import {freePort, startHomeserver} from './homeserver.mjs'
+import * as fixture from './fixture.mjs'
+import {unlockWith} from './newcomer.mjs'
+import {freePort, startHomeserver} from '../homeserver.mjs'
 import {tellStory} from './stage/story.mjs'
 
 const {values: {only, at}, positionals: [name = 'stage']} = parseArgs({allowPositionals: true, options: {only: {type: 'string'}, at: {type: 'string'}}})
