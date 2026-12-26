@@ -1,9 +1,10 @@
 // App shell cache. Hand-written so it stays easy to reason about: updates must reach
 // phones on the next launch, and the app must still open with no network.
 //
-// Page loads try the network first, so a deploy shows up at once. /assets/* names contain
-// a content hash, so those are safe to serve from cache forever. Matrix traffic is on other
-// origins and is never touched here.
+// Page loads try the network first, so a deploy shows up at once. Without one, the last version opens
+// that has started here, because only of that one all parts are known to be kept. /assets/* names
+// contain a content hash, so those are safe to serve from cache. Matrix traffic is on other origins
+// and is never touched here.
 importScripts('/sw/decrypt.js', '/sw/words.js')
 
 const CACHE = 'achat-shell-v1'
@@ -25,11 +26,14 @@ const keptPage = async cache => {
   return kept ? new Response(kept.body, {headers: {...HEADERS, ...(policy && {'Content-Security-Policy': policy})}}) : null
 }
 
+/** The newest page, before the app has started from it. */
+const NEXT = '/next'
+
 const page = async request => {
   const cache = await caches.open(CACHE)
   const cached = await keptPage(cache)
   const fresh = fetch(request).then(response => {
-    if (response.ok) void cache.put('/', response.clone())
+    if (response.ok) void cache.put(NEXT, response.clone())
     return response
   })
   if (!cached) return fresh
@@ -48,9 +52,48 @@ const asset = async request => {
   // For a file that a deploy took away, the server answers with the app's page. Keeping that, here or
   // in the browser's own cache, would break the file for good if another deploy brings it back.
   const response = await fetch(request, {cache: 'no-cache'})
-  if (response.headers.get('content-type')?.startsWith('text/html')) void tellMissing()
+  if (isPage(response)) void tellMissing()
   else if (response.ok) void cache.put(request, response.clone())
   return response
+}
+
+const isPage = response => response.headers.get('content-type')?.startsWith('text/html')
+
+/** Keeps every part that `text` names, and that those name in turn. Gives their addresses. */
+const keepParts = async (cache, text, naming, paths = new Set()) => {
+  for (const [, name] of text.matchAll(naming)) {
+    const path = `/assets/${name}`
+    if (paths.has(path)) continue
+    paths.add(path)
+    let part = await cache.match(path)
+    if (!part) {
+      part = await fetch(path, {cache: 'no-cache'})
+      if (part.ok && !isPage(part)) await cache.put(path, part.clone())
+      // A deploy took it away, or it's only a name inside some package.
+      else if (naming === TO_START) throw new Error(`${path} isn’t there`)
+      else continue
+    }
+    if (name.endsWith('.js')) await keepParts(cache, await part.text(), naming, paths)
+  }
+  return paths
+}
+/** As Vite names what starting takes: workers, the engine, styles. */
+const TO_START = /\bassets\/([\w.-]+\.(?:js|css|wasm))/g
+/** Also what's loaded only when somebody needs it, such as the emoji. */
+const ALL = /(?:\bassets|\.)\/([\w.-]+\.(?:js|css|wasm))/g
+
+/** The app has started, so its version is the one to open without a connection from now on. That comes
+ *  first, and without a request where possible: an older version mustn't open what a newer engine wrote. */
+const keepVersion = async () => {
+  const cache = await caches.open(CACHE)
+  const next = await cache.match(NEXT) ?? await fetch('/', {cache: 'no-cache'})
+  if (!next.ok) return
+  const text = await next.clone().text()
+  await keepParts(cache, text, TO_START)
+  await cache.put('/', next)
+  const needed = await keepParts(cache, text, ALL)
+  const isOld = ({url}) => new URL(url).pathname.startsWith('/assets/') && !needed.has(new URL(url).pathname)
+  await Promise.all((await cache.keys()).filter(isOld).map(request => cache.delete(request)))
 }
 
 // What another app shares with achat (`share_target` in the manifest). It stays on the device: it
@@ -249,6 +292,7 @@ self.addEventListener('push', event => event.waitUntil(handlePush(event.data, Da
 
 self.addEventListener('message', event => {
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
+  if (event.data === 'app-started') event.waitUntil(keepVersion().catch(error => console.warn('This version isn’t kept for the time without a connection', error)))
 })
 
 const openApp = async ({roomId, eventId, threadId, arrived} = {}) => {

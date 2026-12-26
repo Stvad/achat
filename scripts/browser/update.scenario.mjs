@@ -1,4 +1,4 @@
-// An achat that stays open while a deploy takes away a part of it that it hasn't loaded yet.
+// An achat that stays open while a deploy takes away a part of it that it hasn't got yet.
 import assert from 'node:assert/strict'
 import {readdirSync, readFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -28,6 +28,7 @@ export const prepare = context => context.addInitScript(() => Object.definePrope
 export const run = async ({page, browserName, app, answers, problems, bob, roomId, signIn, unlock, step, shot}) => {
   const worker = only('worker for transcribing', name => name.startsWith('worker-entry-'))
   answers.set(only('package for transcribing', name => name.endsWith('.js') && /\bas createTranscriber\b/.test(readFileSync(join('dist/assets', name), 'utf8'))), packageWith(worker))
+  answers.set(worker, null) // before the service worker can keep it
   await page.goto(app)
   await signIn()
   await unlock()
@@ -39,7 +40,6 @@ export const run = async ({page, browserName, app, answers, problems, bob, roomI
 
   const own = await page.evaluate(() => document.querySelector('script[type=module][src]').getAttribute('src'))
   answers.set('/', readFileSync('dist/index.html', 'utf8').replace(own, '/assets/index-newer.js'))
-  answers.set(worker, null)
   await transcribe.click()
   await page.getByRole('alert').getByText('The worker couldn’t start.').waitFor()
   // WebKit reads the page it gets as if it were the script.

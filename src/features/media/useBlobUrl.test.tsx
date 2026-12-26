@@ -3,6 +3,27 @@ import {createRoot} from 'react-dom/client'
 import {expect, it, vi} from 'vitest'
 import {useBlobUrl} from './useBlobUrl'
 
+it('tries what failed again once there’s a connection, and only that', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const load = vi.fn(async (): Promise<Blob> => { throw new Error('offline') })
+  let seen: ReturnType<typeof useBlobUrl> = {}
+  const Probe = () => {
+    seen = useBlobUrl('photo', load)
+    return null
+  }
+  const root = createRoot(document.createElement('div'))
+  await act(async () => root.render(<Probe />))
+  expect(seen.error).toBe('offline')
+  load.mockClear().mockImplementation(async () => new Blob(['x']))
+  const online = () => act(async () => void dispatchEvent(new Event('online')))
+  await online()
+  expect(seen.url).toMatch(/^blob:/)
+  await online()
+  expect(load).toHaveBeenCalledTimes(1)
+  await act(async () => root.unmount())
+  vi.unstubAllGlobals()
+})
+
 it('tries a file that failed again once something about it changed', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const load = vi.fn(async (): Promise<Blob> => { throw new Error('not there') })

@@ -55,6 +55,8 @@ export const Picture = ({message}: {message: Message}) => {
   const {threads} = useChat()
   const preview = usePreview(message)
   const [broken, setBroken] = useState(false)
+  // It comes by itself once there's a connection.
+  if (preview.failed && !navigator.onLine) return <p className="quiet">This picture isn’t on this device yet, and there’s no connection.</p>
   if (broken || preview.failed) return <><p className="quiet">This picture can’t be shown here.</p><SaveFile message={message} /></>
   const sticker = message.kind === 'm.sticker'
   const frame = <Frame message={message} preview={preview} size={frameOf(message.attachment!, sticker)} onError={() => setBroken(true)} />
