@@ -6,7 +6,6 @@ import {hasRoomBeside} from './beside'
 import {createComposers, type Composers, type Draft} from './composers'
 import type {Extensions} from './extensions/running'
 import {createJumps, type Jumps} from './jumps'
-import {createRoomFacets} from './roomFacets'
 import {goInstead, threadHref} from './route'
 import {stayOpen} from './stayOpen'
 
@@ -15,7 +14,6 @@ interface App {
   /** The same as `chat`, except in a thread, where that has only the thread. */
   wholeChat: ChatApi
   runtime: FacetRuntime
-  roomFacets: ReturnType<typeof createRoomFacets>
   extensions: Extensions | null
   composers: Composers
   jumps: Jumps
@@ -33,7 +31,7 @@ const viewIn = (whole: ChatApi, roomId: string, threadId: string | null) =>
   threadId === null ? viewOf(whole) : viewOf(whole.threads.in(roomId, threadId), () => viewOf(whole).composers.in(threadId))
 
 export const AppProvider = ({chat, runtime, extensions = null, children}: {chat: ChatApi; runtime: FacetRuntime; extensions?: Extensions | null; children: ReactNode}) => {
-  const value = useMemo(() => ({...viewOf(chat), wholeChat: chat, runtime, extensions, roomFacets: createRoomFacets(runtime)}), [chat, runtime, extensions])
+  const value = useMemo(() => ({...viewOf(chat), wholeChat: chat, runtime, extensions}), [chat, runtime, extensions])
   return <Context value={value}>{children}</Context>
 }
 
@@ -115,10 +113,13 @@ export const useAnswering = (roomId: string): {replyTo: Message | undefined; ans
 }
 export const useFacet = <Input, Output>(facet: Facet<Input, Output>): Output => useApp().runtime.read(facet)
 
+const nothing = () => () => {}
 /** With what the room's own extensions contribute. For what a room may change. */
 export const useRoomFacet = <Input, Output>(facet: Facet<Input, Output>, roomId: string): Output => {
-  const {roomFacets} = useApp()
-  return useSyncExternalStore(useCallback(listener => roomFacets.subscribe(facet.id, listener), [roomFacets, facet]), () => roomFacets.read(facet, roomId))
+  const {runtime, extensions} = useApp()
+  const version = useSyncExternalStore(extensions?.subscribe ?? nothing, () => extensions?.version())
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => runtime.read(facet, roomId), [runtime, facet, roomId, version])
 }
 /** Which extensions of rooms are on, and turning them on and off. Draws again when that changes. */
 export const useExtensions = (): Extensions => {

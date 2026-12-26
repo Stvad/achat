@@ -9,14 +9,14 @@ import {createWatch, takeStuck} from './watch'
 const OFFERED = {textLinksFacet}
 type Extension = (points: typeof OFFERED) => AppExtension
 
-/** For one piece of text. Anything sensible takes far less than one. */
+/** For one line of a message. Anything sensible takes far less. */
 const SLOWEST_MS = 200
+/** Once can be the computer's fault. */
+const SLOW_TIMES = 2
 
 export type ExtensionState =
-  /** `new` and `changed` wait for the person's decision. */
-  | {kind: 'new' | 'changed' | 'off' | 'stuck' | 'starting' | 'on' | 'slow'}
-  /** It would be on, but achat was started without extensions. */
-  | {kind: 'safe'}
+  /** `new` and `changed` wait for the person's decision. With `safe` it would be on, but achat was started without extensions. */
+  | {kind: 'new' | 'changed' | 'off' | 'stuck' | 'safe' | 'starting' | 'on' | 'slow'}
   | {kind: 'failed'; why: string}
 
 interface Run {
@@ -25,12 +25,13 @@ interface Run {
   state: ExtensionState
 }
 
-let ranHere = false
-/** Whether this page has run any. Their code stays in it even when they're off, so nobody may sign in here any more. */
-export const hasRunExtensions = () => ranHere
+/** Those whose code this page has run. It stays in the page even when they're off. */
+const ran = new Set<string>()
+/** Nobody may sign in on a page where this is true. */
+export const hasRunExtensions = () => ran.size > 0
 
 /** Adding this to achat's address starts it without any extension. */
-export const isSafeStart = () => new URLSearchParams(location.search).has('safe')
+const isSafeStart = () => new URLSearchParams(location.search).has('safe')
 
 /**
  * Runs the extensions of rooms, which nobody at achat has seen. What runs is the copy this person approved
@@ -60,23 +61,22 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
     runtime.setRuntimeContributions(textLinksFacet, key, links, {workspaceId: roomId})
 
   /** Its answers, or none where it throws. One that takes too long isn't asked again. */
-  const guarded = (links: TextLinks, tooSlow: () => void): TextLinks => {
-    let given = true
+  const guarded = (key: string, links: TextLinks, tooSlow: () => void): TextLinks => {
+    let slow = 0
     return {
       id: links.id,
       find: text => {
-        if (!given) return []
+        if (slow >= SLOW_TIMES) return []
         const started = performance.now()
         try {
+          watch.begin(key)
           return Array.from(links.find(text), ({start, end, href}) => ({start, end, href}))
         } catch (error) {
           console.warn('An extension couldn’t read a message', error)
           return []
         } finally {
-          if (performance.now() - started > SLOWEST_MS) {
-            given = false
-            tooSlow()
-          }
+          watch.end(key)
+          if (performance.now() - started > SLOWEST_MS && ++slow === SLOW_TIMES) tooSlow()
         }
       },
     }
@@ -91,13 +91,13 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
     }
     try {
       watch.begin(key)
-      ranHere = true
+      ran.add(key)
       const extension = (await load(run.address)).default
       if (!isWanted()) return
+      watch.begin(key) // again, in case achat was put away meanwhile
       const links = resolveAppRuntimeSync(extension(OFFERED), {overrides: new Map()}).read(textLinksFacet)
       if (!links.length) throw new Error('It adds nothing that achat knows.')
-      watch.begin(key) // again, because loading can take a while
-      contribute(key, run.roomId, links.map(each => guarded(each, () => queueMicrotask(() => { // React may be drawing
+      contribute(key, run.roomId, links.map(each => guarded(key, each, () => queueMicrotask(() => { // React may be drawing
         if (isWanted()) contribute(key, run.roomId, [])
         become({kind: 'slow'})
       }))))
@@ -105,34 +105,29 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
     } catch (error) {
       console.warn('An extension couldn’t be started', error)
       become({kind: 'failed', why: String(error)})
+    } finally {
+      watch.end(key)
     }
   }
 
-  const follow = (roomId: string, carried: readonly RoomExtension[]) => {
-    const wanted = new Map(safe ? [] : carried.flatMap(({id, eventId}) => {
+  const carriedBy = new Map<string, readonly RoomExtension[]>()
+  /** Starts and stops what has to be, after the room or the person decided something. */
+  const follow = (roomId: string) => {
+    const wanted = new Map(safe ? [] : (carriedBy.get(roomId) ?? []).flatMap(({id, eventId}) => {
       const decision = approvals.read(roomId, id)
       return decision?.address && decision.eventId === eventId ? [[approvals.keyOf(roomId, id), decision.address] as const] : []
     }))
-    let any = false
     for (const [key, run] of runs) {
       if (run.roomId !== roomId || wanted.get(key) === run.address) continue
       runs.delete(key)
       contribute(key, roomId, [])
-      any = true
     }
     for (const [key, address] of wanted) {
       if (runs.has(key)) continue
       const run: Run = {roomId, address, state: {kind: 'starting'}}
       runs.set(key, run)
-      any = true
       void start(key, run)
     }
-    if (any) changed()
-  }
-  const carriedBy = new Map<string, readonly RoomExtension[]>()
-  const decide = async (roomId: string, deciding: Promise<void>) => {
-    await deciding
-    follow(roomId, carriedBy.get(roomId) ?? [])
     changed()
   }
 
@@ -146,7 +141,7 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
     /** Call when a room opens, and whenever what it carries changes. */
     follow: (roomId: string, carried: readonly RoomExtension[]) => {
       carriedBy.set(roomId, carried)
-      follow(roomId, carried)
+      follow(roomId)
     },
     state: (roomId: string, {id, eventId}: RoomExtension): ExtensionState => {
       const decision = approvals.read(roomId, id)
@@ -155,15 +150,27 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
       if (!decision.address) return {kind: decision.stuck ? 'stuck' : 'off'}
       return safe ? {kind: 'safe'} : runs.get(approvals.keyOf(roomId, id))?.state ?? {kind: 'starting'}
     },
+    /** Whether code of it, of any version, is still in this page. What it started can go on until achat is opened again. */
+    hasRun: (roomId: string, {id}: RoomExtension) => ran.has(approvals.keyOf(roomId, id)),
     /** `source` is what the person was shown. */
-    turnOn: (roomId: string, extension: RoomExtension, source: string) => decide(roomId, approvals.approve(roomId, extension, source)),
-    turnOff: (roomId: string, extension: RoomExtension) => decide(roomId, approvals.decline(roomId, extension)),
+    turnOn: async (roomId: string, extension: RoomExtension, source: string): Promise<void> => {
+      await approvals.approve(roomId, extension, source)
+      follow(roomId)
+    },
+    turnOff: (roomId: string, extension: RoomExtension) => {
+      approvals.decline(roomId, extension)
+      follow(roomId)
+    },
     /** The code that this person approved, for as long as it's on. */
     approved: async (roomId: string, {id, eventId}: RoomExtension): Promise<string | null> => {
       const decision = approvals.read(roomId, id)
       return decision?.address && decision.eventId === eventId ? approvals.copy(decision.address) : null
     },
-    dispose: watch.end,
+    isSwapped: approvals.isSwapped,
+    dispose: () => {
+      runs.clear() // so that nothing starts any more
+      watch.dispose()
+    },
   }
 }
 export type Extensions = ReturnType<typeof createExtensions>

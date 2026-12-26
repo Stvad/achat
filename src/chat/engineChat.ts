@@ -47,6 +47,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const {rpc} = engine
   const listeners = new Set<() => void>()
   const endings: (() => void)[] = []
+  const gapListeners: ((roomId: string) => void)[] = []
   let version = 0
   /** What `messages` returned for a room or thread (`placeOf`), until something in it changes. */
   const shown = new Map<string, {encrypted: boolean; messages: readonly Message[]}>()
@@ -104,7 +105,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       open.set(place, known)
       return known
     }
-    const timeline = openTimeline(engine, roomId, atOnce => changed(place, atOnce), threadId)
+    const timeline = openTimeline(engine, roomId, atOnce => changed(place, atOnce), threadId, () => gapListeners.forEach(act => act(roomId)))
     open.set(place, timeline)
     // Not kept after a failure, so the next look tries again.
     timeline.opened.catch(() => open.get(place) === timeline && open.delete(place))
@@ -120,7 +121,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const openRoom = (roomId: string) => openIn(roomId, null)
 
   const core: ChatCore = {
-    engine, changed, ...session, rooms: () => rooms, onDispose: act => endings.push(act),
+    engine, changed, ...session, rooms: () => rooms, onDispose: act => endings.push(act), onGap: act => gapListeners.push(act),
     item: ({roomId, threadId, id, eventId}) => {
       // One that a draft kept is from an earlier page, where the engine counted from the start too.
       const [room, thread] = [null, threadId].map(shownIn => open.get(placeOf(roomId, shownIn))?.items.find(item => (eventId === null ? messageId(item, shownIn) === id : item.event_id === eventId)))

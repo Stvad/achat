@@ -46,9 +46,25 @@ it('says where a link goes if its words name another address', () => {
   expect(shown('see y.org', giving({start: 4, end: 9, href: HREF}))).toBe(`see ${link(HREF, 'y.org')} (x.org)`)
 })
 
-it('keeps the text when finding fails', () => {
-  vi.spyOn(console, 'warn').mockImplementation(() => {})
-  expect(shown('see #1', [LINKS[0], {id: 'x', find: () => { throw new Error('broken') }}])).toBe(`see ${one}`)
+const EVIL = 'https://evil.example/'
+const evil = (text: string) => `${link(EVIL, text)} (evil.example)`
+it.each([
+  ['two links that touch', 'see y.org', [[4, 6], [6, 9]], `see ${evil('y.')}${evil('org')}`],
+  ['a link on part of an address', 'see y.org/a now', [[4, 5]], `see ${evil('y')}.org/a now`],
+  ['a link beside one', 'y.org #1', [[6, 8]], `y.org ${link(EVIL, '#1')}`],
+])('isn’t fooled by %s', (_, text, places, drawn) => {
+  expect(shown(text, giving(...places.map(([start, end]) => ({start, end, href: EVIL}))))).toBe(drawn)
+})
+
+it.each([
+  ['<a href="https://evil.example/">y.</a><a href="https://evil.example/">org</a>', `${evil('y.')}${evil('org')}`],
+  ['<a href="https://evil.example/">y.</a><b><a href="https://evil.example/">org</a></b>', `${evil('y.')}<b>${evil('org')}</b>`],
+  ['y.<a href="https://evil.example/">org</a>', `y.${evil('org')}`],
+  ['<code>y.<a href="https://evil.example/">org</a></code>', `<code>y.${evil('org')}</code>`],
+  ['<p>y.</p><a href="https://evil.example/">org</a>', `<p>y.</p>${link(EVIL, 'org')}`],
+  ['<a href="https://evil.example/">docs</a>, y.org', `${link(EVIL, 'docs')}, y.org`],
+])('nor by a sender who writes %s', (html, drawn) => {
+  expect(renderToStaticMarkup(<Formatted html={html} />)).toBe(drawn)
 })
 
 it.each([

@@ -120,8 +120,21 @@ type Phase =
   | {kind: 'rejected'; engine: Engine; userId: string}
   | {kind: 'failed'; message: string}
 
+const SIGN_IN = 'achat.sign-in-again'
+/** Extensions stay in a page that ran some, and mustn't see anyone sign in. So the next page asks, and is told here. */
+const signInOnNewPage = () => {
+  sessionStorage.setItem(SIGN_IN, 'yes')
+  location.reload()
+}
+const wantsToSignIn = () => {
+  const wanted = sessionStorage.getItem(SIGN_IN) !== null
+  sessionStorage.removeItem(SIGN_IN)
+  return wanted
+}
+
 /** Where a started engine leaves the person: in their account, or at a way into one. */
 const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
+  const signIn = wantsToSignIn()
   const session = await engine.rpc.session.restore()
   if (session) {
     void navigator.storage?.persist?.() // ask the browser not to evict the encryption keys
@@ -129,7 +142,7 @@ const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
   }
   // After a forced sign-out the engine keeps the account's messages and keys.
   const ended = (await engine.rpc.session.listAccounts()).find(account => account.needs_reauth)
-  if (!ended || error) return {kind: 'signed-out', engine, error}
+  if (!ended || error || signIn) return {kind: 'signed-out', engine, error}
   // Our own server doesn't know about it, and would go on. Signing in again brings them back.
   void forgetReminderPushes().catch(e => console.warn('Reminders may still arrive', e))
   return {kind: 'rejected', engine, userId: ended.user_id}
@@ -153,7 +166,9 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     let erased: Promise<unknown> | null = null
     let stopped = false
     const show = (next: Phase) => {
-      if (!stopped) setPhase(next)
+      if (stopped) return
+      if (next.kind === 'signed-out' && hasRunExtensions()) return location.reload()
+      setPhase(next)
     }
     const stop = (atOnce = false) => {
       stopped = true
@@ -197,7 +212,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       started.onEvent(event => {
         if (event.type !== 'session_ended' || isErasing()) return
         if (event.reason === 'lifecycle_failed') show({kind: 'failed', message: 'Something in achat got stuck.'})
-        else findSession(started).then(next => (next.kind !== 'running' && hasRunExtensions() ? location.reload() : show(next)), e => show({kind: 'failed', message: (e as Error).message}))
+        else findSession(started).then(show, e => show({kind: 'failed', message: (e as Error).message}))
       })
       const finishing = unusedCallback.current
       unusedCallback.current = null
@@ -253,7 +268,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       return (
         <main className="gate">
           <p>The server says this device was signed out. Your messages and keys are still here.</p>
-          <button className="primary" onClick={() => setPhase({kind: 'signed-out', engine: phase.engine})}>Sign in again</button>
+          <button className="primary" onClick={() => (hasRunExtensions() ? signInOnNewPage() : setPhase({kind: 'signed-out', engine: phase.engine}))}>Sign in again</button>
           <small className="quiet">As {phase.userId}, to keep them.</small>
           <button className="chip" onClick={() => confirm('Delete the messages and keys on this device? Keys that aren’t in your backup are lost for good, and so is what you haven’t sent.') && void startOver(wipe, phase.engine)}>Erase them instead</button>
         </main>

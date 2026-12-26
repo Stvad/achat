@@ -16,8 +16,9 @@ export const run = async ({browserName, context, openAgain, page, app, alice, bo
   await openRoom(page, /Workshop/)
   await page.getByRole('link', {name: 'This conversation has an extension'}).click()
   await page.getByRole('button', {name: 'Turn on'}).click({noWaitAfter: true})
-  const answers = () => Promise.race([page.evaluate(() => true), new Promise(resolve => setTimeout(resolve, 1000))])
-  await until('achat to hang', async () => !(await answers()))
+  // A busy computer can take a second to answer, but not five.
+  const answers = () => Promise.race([page.evaluate(() => true).catch(() => false), new Promise(resolve => setTimeout(resolve, 5000))])
+  await until('achat to hang', async () => !(await answers()), 30_000)
   step('it hangs')
 
   // WebKit opens no other page beside one that hangs, so there it's closed and opened again. In Chromium it stays.

@@ -6,7 +6,7 @@ import {forgetExtensions} from './approvals'
 import {createExtensions} from './running'
 
 const [ROOM, OTHER, ME] = ['!a:x', '!b:x', '@ann:x']
-const NOTE = 'achat.extensions-starting'
+const NOTE = 'achat.extensions-running'
 const one = (eventId = '$1', id = 'links') => ({id, eventId, addedBy: '@bob:x'})
 const settle = () => new Promise(resolve => setTimeout(resolve))
 
@@ -200,13 +200,17 @@ it('turns one off that is too slow, until the next start', async () => {
   programs = {slow: linking(() => { clock += 201; return [] }), quick: linking(() => { clock += 199; return [] })}
   const quick = await running('quick')
   quick.links()
+  quick.links()
   await settle()
   expect(quick.state()).toBe('on')
   const slow = await running('slow')
   const [{find}] = slow.runtime.read(textLinksFacet, ROOM)
   find('text')
+  await settle()
+  expect(slow.state(), 'once can be the computer’s fault').toBe('on')
   find('text')
-  expect(clock, 'not asked a second time').toBe(199 + 201)
+  find('text')
+  expect(clock, 'not asked a third time').toBe(2 * 199 + 2 * 201)
   await settle()
   expect(slow.state()).toBe('slow')
   expect(slow.runtime.read(textLinksFacet, ROOM)).toEqual([])
@@ -216,27 +220,43 @@ it('turns one off that is too slow, until the next start', async () => {
   expect(next.state()).toBe('on')
 })
 
-it('leaves off what achat got stuck with at the last start, and only that', async () => {
-  await running()
+/** What a page leaves behind that never gets past this point. */
+const hangs = () => {
+  const note = localStorage.getItem(NOTE)!
+  return () => localStorage.setItem(NOTE, note)
+}
+
+it('leaves off what achat got stuck in at the last start, however late, and only that', async () => {
+  let stuck = () => {}
+  programs = {good: linking(), bad: linking(text => { if (text === 'text') stuck = hangs(); return [] })}
+  const both = [one(), one('$2', 'a\nb')]
   const page = start()
-  page.extensions.follow(ROOM, [one()]) // and hangs: nothing after this happens
-  expect(localStorage.getItem(NOTE)).toContain(ROOM)
+  page.extensions.follow(ROOM, both)
+  await page.extensions.turnOn(ROOM, both[0], 'good')
+  await page.extensions.turnOn(ROOM, both[1], 'bad')
+  await settle()
+  page.links() // and here it hangs: nothing after this happens
+  stuck()
   load.mockClear()
   const next = start({hung: true})
-  next.extensions.follow(ROOM, [one()])
+  next.extensions.follow(ROOM, both)
   await settle()
-  expect(next.state()).toBe('stuck')
-  expect(load).not.toHaveBeenCalled()
-  await next.extensions.turnOn(ROOM, one(), 'good')
+  expect([next.state(both[0]), next.state(both[1])]).toEqual(['on', 'stuck'])
+  expect(load).toHaveBeenCalledOnce()
+  await next.extensions.turnOn(ROOM, both[1], 'good')
   await settle()
-  expect(next.state()).toBe('on')
+  expect(next.state(both[1])).toBe('on')
 })
 
-it('writes the note before the code runs, and not at all means not running', async () => {
-  let noted: string | null = null
-  programs = {noting: (points: never) => { noted = localStorage.getItem(NOTE); return linking()(points) }}
-  await running('noting')
-  expect(noted).toContain('links')
+it('writes the note before any of its code runs, and not at all means not running', async () => {
+  const noted: (string | null)[] = []
+  const look = () => noted.push(localStorage.getItem(NOTE))
+  programs = {noting: (points: never) => { look(); return linking(() => { look(); return [] })(points) }}
+  load.mockImplementationOnce(async () => { look(); return {default: programs.noting as never} })
+  const {links} = await running('noting')
+  links()
+  expect(noted).toEqual(Array(3).fill(expect.stringContaining('links')))
+  expect(localStorage.getItem(NOTE), 'it came back').toBeNull()
   const page = start()
   refuse(key => key === NOTE)
   load.mockClear()
@@ -246,15 +266,34 @@ it('writes the note before the code runs, and not at all means not running', asy
   expect(page.state()).toBe('failed')
 })
 
-it('takes the note away once achat has gone on for a while, was put away, or ended', async () => {
+it('leaves no note when achat is put away or ends while one loads, nor starts it then', async () => {
   await running()
-  vi.useFakeTimers()
-  const noted = () => localStorage.getItem(NOTE) !== null
-  for (const fine of [() => vi.advanceTimersByTime(5000), () => dispatchEvent(new Event('pagehide')), () => pages.at(-1)!.dispose()]) {
+  for (const ends of [() => void dispatchEvent(new Event('pagehide')), () => pages.at(-1)!.dispose()]) {
     const page = start()
     page.extensions.follow(ROOM, [one()])
-    expect(noted()).toBe(true)
-    fine()
-    expect(noted()).toBe(false)
+    expect(localStorage.getItem(NOTE)).not.toBeNull()
+    ends()
+    expect(localStorage.getItem(NOTE)).toBeNull()
+    await settle()
+    expect(localStorage.getItem(NOTE)).toBeNull()
   }
+})
+
+it('stops one that’s turned off even if its code can’t be deleted', async () => {
+  const {extensions, links} = await running()
+  vi.stubGlobal('caches', {open: async () => { throw new Error('broken') }})
+  extensions.turnOff(ROOM, one())
+  expect(links()).toBe(0)
+  await settle()
+})
+
+it('knows when the server has other code for the same message, also after it was turned off', async () => {
+  const {extensions} = await running()
+  const swapped = (source: string, extension = one()) => extensions.isSwapped(ROOM, extension, source)
+  expect([await swapped('good'), await swapped('better')]).toEqual([false, true])
+  extensions.turnOff(ROOM, one())
+  expect([await swapped('good'), await swapped('better')]).toEqual([false, true])
+  expect(await swapped('better', one('$2')), 'which is a new version').toBe(false)
+  extensions.turnOff(ROOM, one('$2'))
+  expect(await swapped('better', one('$2')), 'never turned on').toBe(false)
 })

@@ -1,19 +1,21 @@
 import fc from 'fast-check'
 import {expect, it} from 'vitest'
-import {readClaims, seen} from './code'
+import {countLines, readClaims, seen} from './code'
 
 it.each([
   ['a\u202eb', ['a', {unseen: 'U+202E'}, 'b']], ['\u200bx', [{unseen: 'U+200B'}, 'x']], ['a\u00a0b', ['a', {unseen: 'U+00A0'}, 'b']],
-  ['x\r\n\ty z', ['x', {unseen: 'U+000D'}, '\n\ty z']], ['\u3164', [{unseen: 'U+3164'}]], ['e\u0301', ['e', {unseen: 'U+0301'}]], ['\u{e0041}', [{unseen: 'U+E0041'}]],
+  ['x\r\n\ty z', ['x\r\n\ty z']], ['// x\u2028y()', ['// x', {unseen: 'U+2028'}, '\n', 'y()']], ['x\ry', ['x', {unseen: 'U+000D'}, '\n', 'y']], ['\u3164', [{unseen: 'U+3164'}]], ['e\u0301', ['e', {unseen: 'U+0301'}]], ['\u{e0041}', [{unseen: 'U+E0041'}]],
   ['\ud800', [{unseen: 'U+D800'}]], ['plain é “text” 你好', ['plain é “text” 你好']], ['', []],
 ])('shows what’s hidden in %j', (text, parts) => expect(seen(text)).toEqual(parts))
 
 it('leaves nothing out', () => {
   fc.assert(fc.property(fc.string({unit: 'binary'}), text => {
     const back = seen(text).map(part => (typeof part === 'string' ? part : String.fromCodePoint(parseInt(part.unseen.slice(2), 16)))).join('')
-    expect(back).toBe(text)
+    expect(back.replace(/([\r\u2028\u2029])\n/g, '$1')).toBe(text.replace(/\r\n/g, '\r'))
   }))
 })
+
+it('counts every line that the code has', () => expect(countLines('a\r\nb\nc\rd\u2028e\u2029f')).toBe(6))
 
 it('reads the name and description from the first comment only', () => {
   const claims = {name: 'Issue links', description: 'Makes links.'}

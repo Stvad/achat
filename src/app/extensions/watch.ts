@@ -1,42 +1,52 @@
 /**
- * Finds out at the next start that achat got stuck while extensions were new to it. Nothing can stop a
- * loop that never ends in the page itself. So a note names them until achat has gone on for a while, or
- * was put away, which a page that hangs can't notice.
+ * Finds out at the next start which extension achat got stuck in. Nothing can end a loop in the page itself,
+ * so a note names whichever has the word: written before its code runs, taken away when it comes back.
  */
-const NOTE = 'achat.extensions-starting'
-const FINE_AFTER_MS = 5000
+const NOTE = 'achat.extensions-running'
 
-/** What the last page was stuck with, if it was. Only once: the note is gone afterwards. */
+/** What the last page was stuck in, if it was. Only once: the note is gone afterwards. */
 export const takeStuck = (): string[] => {
   const note = localStorage.getItem(NOTE)
   localStorage.removeItem(NOTE)
-  return note?.split('\n') ?? []
+  try {
+    const keys = JSON.parse(note ?? '[]') as unknown
+    return Array.isArray(keys) ? keys.filter(key => typeof key === 'string') : []
+  } catch {
+    return []
+  }
 }
 
+export const forgetNote = () => localStorage.removeItem(NOTE)
+
 export const createWatch = () => {
-  const starting = new Set<string>()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const fine = () => {
-    clearTimeout(timer)
-    if (!starting.size) return
-    starting.clear()
-    localStorage.removeItem(NOTE)
+  const running = new Set<string>()
+  const write = () => (running.size ? localStorage.setItem(NOTE, JSON.stringify([...running])) : forgetNote())
+  const forget = () => {
+    running.clear()
+    write()
   }
-  const onHidden = () => { if (document.visibilityState === 'hidden') fine() }
+  // Loading takes a while, and a phone can end achat meanwhile. A page that hangs doesn't hear of this.
+  const onHidden = () => { if (document.visibilityState === 'hidden') forget() }
   document.addEventListener('visibilitychange', onHidden)
-  addEventListener('pagehide', fine)
+  addEventListener('pagehide', forget)
   return {
-    /** Call before its code runs. Throws if the note can't be written: then it mustn't run. */
+    /** Throws if the note can't be written: then its code mustn't run. */
     begin: (key: string) => {
-      starting.add(key)
-      localStorage.setItem(NOTE, [...starting].join('\n'))
-      clearTimeout(timer)
-      timer = setTimeout(fine, FINE_AFTER_MS)
+      running.add(key)
+      write()
     },
-    end: () => {
-      fine()
+    end: (key: string) => {
+      running.delete(key)
+      try {
+        write()
+      } catch {
+        forgetNote() // with what's still loading, which then isn't watched
+      }
+    },
+    dispose: () => {
+      forget()
       document.removeEventListener('visibilitychange', onHidden)
-      removeEventListener('pagehide', fine)
+      removeEventListener('pagehide', forget)
     },
   }
 }

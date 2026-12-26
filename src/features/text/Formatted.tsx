@@ -15,13 +15,17 @@ const NONE: FindLinks = () => []
 
 /** The part of a link that is in one piece of text. Formatting can cut a link into several. */
 interface Part extends Found {
+  /** What the reader takes for its words. */
   words: string
   isLast: boolean
 }
 
 interface Look {
   me: string
-  links: ReadonlyMap<Node, readonly Part[]>
+  /** In each piece of text. */
+  parts: ReadonlyMap<Node, readonly Part[]>
+  /** What the reader takes for the words of each link that the sender made. */
+  words: ReadonlyMap<Node, string>
 }
 
 // Senders write this HTML. It's read as data and rebuilt from the elements below, never inserted:
@@ -91,52 +95,82 @@ const misleads = (words: string, {protocol, hostname}: URL) => {
   return REORDERING.test(words) || addresses.some(address => !leadsTo(address, hostname))
 }
 
-/** `words` are what the reader sees of it. If they name another address, it says where it really goes. */
+/** `words` are what the reader takes for its words. If they name another address, it says where it really goes. */
 const Link = ({url, words, isLast = true, children}: {url: URL; words: string; isLast?: boolean; children: ReactNode}) =>
   <><a href={url.href} title={url.href} target="_blank" rel="noreferrer noopener">{children}</a>{isLast && misleads(words, url) && ` (${url.hostname})`}</>
+
+/** No name of a computer is longer. A sender can write a word as long as a message. */
+const FAR = 255
+/** With everything up to the next spaces, because an address can be put together from links that touch, and words between them. */
+const wordsAround = (text: string, start: number, end: number) => {
+  let [from, to] = [start, end]
+  while (from > 0 && from > start - FAR && !/\s/.test(text[from - 1])) from--
+  while (to < text.length && to < end + FAR && !/\s/.test(text[to])) to++
+  return text.slice(from, to)
+}
 
 const LINE = new Set(['blockquote', 'br', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'li', 'ol', 'p', 'pre', 'table', 'td', 'th', 'tr', 'ul'])
 /** Stands for code or a link beside words. It's no letter, so nothing before it counts as the start of a line. */
 const SOMETHING = '\uFFFC'
 
-/** The texts that a reader sees as one, whatever formatting is in them, each with the nodes it comes from. */
+interface Line {
+  /** As the reader sees it, whatever formatting is in it. */
+  seen: string
+  /** The same with `SOMETHING` for each code and link, for finding more links. */
+  open: string
+  /** Where each piece of text begins in `open` and in `seen`. */
+  nodes: {node: Node; at: number; seenAt: number}[]
+  links: {node: Node; start: number; end: number}[]
+}
+
 const linesOf = (body: Node) => {
-  const lines: {text: string; nodes: {node: Node; start: number}[]}[] = [{text: '', nodes: []}]
-  const add = (node: Node, depth: number) => {
+  const lines: Line[] = []
+  const begin = () => lines.push({seen: '', open: '', nodes: [], links: []})
+  /** `closed` inside code and links. */
+  const add = (node: Node, depth: number, closed: boolean) => {
     const line = lines.at(-1)!
-    if (node.nodeType === Node.TEXT_NODE) {
-      line.nodes.push({node, start: line.text.length})
-      line.text += node.textContent ?? ''
+    if (node.nodeType === Node.TEXT_NODE || depth > DEEPEST) {
+      if (node.nodeType !== Node.TEXT_NODE && !closed) line.open += SOMETHING
+      else if (!closed) {
+        line.nodes.push({node, at: line.open.length, seenAt: line.seen.length})
+        line.open += node.textContent
+      }
+      line.seen += node.textContent
+      return
     }
     if (!(node instanceof Element)) return
-    const inside = () => node.childNodes.forEach(child => add(child, depth + 1))
-    if (['a', 'code'].includes(node.localName) || depth > DEEPEST) line.text += SOMETHING
-    else if (!LINE.has(node.localName)) inside()
-    else {
-      lines.push({text: '', nodes: []})
-      if (node.localName !== 'pre') inside()
-      lines.push({text: '', nodes: []})
-    }
+    const isLink = node.localName === 'a'
+    const closes = isLink || node.localName === 'code' || node.localName === 'pre'
+    const isLine = LINE.has(node.localName)
+    if (isLine) begin()
+    const inside = lines.at(-1)!
+    const start = inside.seen.length
+    if (closes && !closed) inside.open += SOMETHING
+    node.childNodes.forEach(child => add(child, depth + 1, closed || closes))
+    if (isLink) inside.links.push({node, start, end: inside.seen.length})
+    if (isLine) begin()
   }
-  body.childNodes.forEach(node => add(node, 1))
+  begin()
+  body.childNodes.forEach(node => add(node, 1, false))
   return lines
 }
 
-const linksIn = (body: Node, find: FindLinks): Look['links'] => {
-  const parts = new Map<Node, Part[]>()
-  for (const {text, nodes} of linesOf(body)) {
+const lookAt = (body: Node, find: FindLinks): Pick<Look, 'parts' | 'words'> => {
+  const [parts, words] = [new Map<Node, Part[]>(), new Map<Node, string>()]
+  for (const {seen, open, nodes, links} of linesOf(body)) {
+    for (const {node, start, end} of links) words.set(node, wordsAround(seen, start, end))
     if (!nodes.length) continue
-    // A link over code or another link would have words here that aren't the ones the reader sees.
-    const found = find(text).filter(({start, end}) => !text.slice(start, end).includes(SOMETHING))
-    for (const {node, start} of nodes) {
-      const end = start + (node.textContent ?? '').length
-      parts.set(node, found.filter(link => link.start < end && link.end > start).map(link => ({
-        url: link.url, words: text.slice(link.start, link.end), isLast: link.end <= end,
-        start: Math.max(link.start, start) - start, end: Math.min(link.end, end) - start,
+    // What a link over code or another link says couldn't be told.
+    const found = find(open).filter(({start, end}) => !open.slice(start, end).includes(SOMETHING))
+    for (const {node, at, seenAt} of nodes) {
+      const until = at + node.textContent!.length
+      parts.set(node, found.filter(link => link.start < until && link.end > at).map(link => ({
+        url: link.url, words: wordsAround(seen, link.start - at + seenAt, link.end - at + seenAt), isLast: link.end <= until,
+        start: Math.max(link.start, at) - at, end: Math.min(link.end, until) - at,
       })))
     }
   }
-  return parts
+  return {parts, words}
 }
 
 const drawText = (text: string, parts: readonly Part[]): ReactNode => {
@@ -148,7 +182,7 @@ const drawText = (text: string, parts: readonly Part[]): ReactNode => {
 const drawAll = (parent: Node, look: Look, depth: number): ReactNode[] => [...parent.childNodes].map((node, i) => <Fragment key={i}>{draw(node, look, depth + 1)}</Fragment>)
 
 const draw = (node: Node, look: Look, depth: number): ReactNode => {
-  if (node.nodeType === Node.TEXT_NODE) return drawText(node.textContent ?? '', look.links.get(node) ?? [])
+  if (node.nodeType === Node.TEXT_NODE) return drawText(node.textContent ?? '', look.parts.get(node) ?? [])
   if (depth > DEEPEST) return node.textContent
   if (!(node instanceof Element)) return null
   const tag = node.localName
@@ -169,7 +203,7 @@ const draw = (node: Node, look: Look, depth: number): ReactNode => {
       if (user) return <span className={user === look.me ? 'mention me' : 'mention'} title={user}>{node.textContent || user}</span>
       const url = safeLink(href)
       if (!url) return children()
-      return <Link url={url} words={node.textContent}>{children()}</Link>
+      return <Link url={url} words={look.words.get(node) ?? node.textContent}>{children()}</Link>
     }
     default: return children()
   }
@@ -180,13 +214,13 @@ export const Formatted = ({html, find = NONE}: {html: string; find?: FindLinks})
   const {people: {me}} = useChat()
   return useMemo(() => {
     const body = parse(html)
-    return drawAll(body, {me, links: linksIn(body, find)}, 0)
+    return drawAll(body, {me, ...lookAt(body, find)}, 0)
   }, [html, me, find])
 }
 
 /** The same for text without any. */
 export const Plain = ({text, find}: {text: string; find: FindLinks}) =>
-  useMemo(() => drawText(text, find(text).map(link => ({...link, words: text.slice(link.start, link.end), isLast: true}))), [text, find])
+  useMemo(() => drawText(text, find(text).map(link => ({...link, words: wordsAround(text, link.start, link.end), isLast: true}))), [text, find])
 
 /** Who a message's text mentions, by the words that stand for them, so editing it can keep that. */
 export const mentionsOf = (html: string): Mention[] =>

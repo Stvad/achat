@@ -15,7 +15,11 @@ const openBobs = async ({context, app, gate, bob}) => {
   await page.getByLabel('Username').fill(bob.getUserId().slice(1).split(':')[0])
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', {name: 'Sign in'}).click()
-  await openRoom(page, /Workshop/)
+  // A click right after signing in can get lost (issue 124).
+  await until('the room to open', async () => {
+    await openRoom(page, /Workshop/)
+    return page.getByRole('main').getByRole('heading', {name: 'Workshop'}).waitFor({timeout: 1000}).then(() => true, () => false)
+  }, 30_000)
   return page
 }
 

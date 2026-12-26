@@ -46,7 +46,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
   const about = useFacet(panelsFacet).findLast(({aboutRoom}) => aboutRoom)
   const room = useChatData(c => c.room(roomId), [roomId])
   const extensions = useExtensions()
-  useEffect(() => chat.roomExtensions.refresh(roomId), [chat, roomId])
+  useEffect(() => chat.roomExtensions.open(roomId), [chat, roomId])
   const carried = useChatData(c => c.roomExtensions.list(roomId), [roomId])
   useEffect(() => extensions.follow(roomId, carried), [extensions, roomId, carried])
   const jump = useJump()

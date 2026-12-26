@@ -4,75 +4,107 @@ import {panelsFacet, roomBannersFacet} from '@/app/extensionPoints'
 import {panelHref} from '@/app/route'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
-import {readClaims, seen} from './code'
+import {countLines, readClaims, seen} from './code'
 import './extensions.css'
 
 const PANEL = 'extensions'
 const useCarried = (roomId: string) => useChatData(chat => chat.roomExtensions.list(roomId), [roomId])
 
+/** Something written by whoever wrote the extension. Never in achat's own words, which it could imitate. */
+const Theirs = ({text}: {text: string}) => seen(text).map((part, i) => (typeof part === 'string' ? part : <mark key={i}>{part.unseen}</mark>))
+const MOST_OF_ERROR = 300
+
 const Code = ({source}: {source: string}) => (
   <figure>
-    <figcaption>All of its code, {source.split('\n').length} lines</figcaption>
-    <pre>{seen(source).map((part, i) => (typeof part === 'string' ? part : <mark key={i}>{part.unseen}</mark>))}</pre>
+    <figcaption>All of its code, {countLines(source)} lines</figcaption>
+    <pre><Theirs text={source} /></pre>
   </figure>
 )
 
-const useStateWords = (roomId: string, extension: RoomExtension): string => {
-  const state = useExtensions().state(roomId, extension)
-  switch (state.kind) {
-    case 'new': return 'Off, until you turn it on.'
-    case 'changed': return 'This is a new version. It’s off until you turn it on.'
-    case 'off': return 'Off.'
-    case 'stuck': return 'Off, because achat got stuck while it was running.'
-    case 'safe': return 'Off for now, because achat was started without extensions.'
-    case 'slow': return 'Off until achat starts again, because it took too long over a message.'
-    case 'failed': return `On, but it couldn’t be started: ${state.why}`
-    case 'starting': return 'Starting…'
-    case 'on': return 'On.'
-  }
+const WORDS = {
+  new: 'Off, until you turn it on.',
+  changed: 'This is a new version. It’s off until you turn it on.',
+  off: 'Off.',
+  stuck: 'Off, because achat got stuck while it was running.',
+  safe: 'Off for now, because achat was started without extensions.',
+  slow: 'Off until achat starts again, because it took too long over messages.',
+  failed: 'On, but it couldn’t be started.',
+  starting: 'Starting…',
+  on: 'On.',
+}
+const OFF = ['new', 'changed', 'off', 'stuck']
+
+/** What the person is looking at. It stays that, whatever happens to the room meanwhile, until they ask for the newer one. */
+interface Shown {
+  extension: RoomExtension
+  code: ExtensionCode
+  approved: string | null
+  swapped: boolean
 }
 
-/** The code can come from anyone who may change the room, so all it says about itself is shown as a claim. */
 const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; extension: RoomExtension; mayChange: boolean; onReplace: () => void}) => {
   const chat = useChat()
   const encrypted = useChatData(c => c.room(roomId)?.encrypted, [roomId])
   const extensions = useExtensions()
-  const state = useStateWords(roomId, extension)
-  const {kind} = extensions.state(roomId, extension)
-  const isOn = !['new', 'changed', 'off', 'stuck'].includes(kind)
-  const [loaded, setLoaded] = useState<ExtensionCode | null>(null)
-  const [approved, setApproved] = useState<string | null>(null)
+  const [shown, setShown] = useState<Shown | null>(null)
   const [problem, setProblem] = useState('')
   const {busy, error, attempt} = useAttempt()
-  useEffect(() => {
-    chat.roomExtensions.load(roomId, extension).then(setLoaded, (e: Error) => setProblem(e.message))
-  }, [chat, roomId, extension])
-  useEffect(() => {
-    extensions.approved(roomId, extension).then(setApproved, e => console.warn('The approved code couldn’t be read', e))
-  }, [extensions, roomId, extension, isOn])
-  const source = (isOn ? approved : null) ?? loaded?.source
+  const load = async () => {
+    setProblem('')
+    try {
+      const code = await chat.roomExtensions.load(roomId, extension)
+      setShown({extension, code, approved: await extensions.approved(roomId, extension), swapped: await extensions.isSwapped(roomId, extension, code.source)})
+    } catch (e) {
+      setProblem((e as Error).message)
+    }
+  }
+  // Only the first time.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => void load(), [])
+  const hasNewer = shown !== null && shown.extension.eventId !== extension.eventId
+  const state = extensions.state(roomId, hasNewer ? shown.extension : extension)
+  const isOn = !hasNewer && !OFF.includes(state.kind)
+  const source = shown && (isOn && shown.approved !== null ? shown.approved : shown.code.source)
   const {name, description} = readClaims(source ?? '')
+  const turnOn = () => attempt(async () => {
+    await extensions.turnOn(roomId, extension, source!)
+    setShown(now => now && {...now, approved: source, swapped: false})
+  })
+  const turnOff = () => attempt(async () => {
+    extensions.turnOff(roomId, extension)
+    // The copy is gone, so this is what turning it on again would be about.
+    if (shown) setShown({...shown, approved: null, swapped: await extensions.isSwapped(roomId, extension, shown.code.source)})
+  })
   return (
     <section>
-      <h3>{name ? `“${name}”` : source ? 'An extension without a name' : 'An extension'}</h3>
-      {description && <p>Its author says: “{description}”</p>}
-      <p role="status">{state}</p>
-      {loaded && <p className="quiet">
-        {loaded.addedBy ? `Written by ${loaded.writtenBy}, and, as the server says, added by ${loaded.addedBy}.` : `Added by ${loaded.writtenBy}.`}
-        {!loaded.mayStillChange && ' By now, not everyone named here may add extensions to this conversation.'}
+      <h3>{name ? `“${name}”` : source === null ? 'An extension' : 'An extension without a name'}</h3>
+      {description && <figure className="claim"><figcaption>What its author says</figcaption><blockquote>{description}</blockquote></figure>}
+      {!hasNewer && <p role="status">{WORDS[state.kind]}</p>}
+      {state.kind === 'failed' && <figure className="claim"><figcaption>What went wrong</figcaption><blockquote><Theirs text={state.why.slice(0, MOST_OF_ERROR)} /></blockquote></figure>}
+      {!isOn && extensions.hasRun(roomId, extension) && <p>What it started can go on until achat is opened again. <button className="chip" onClick={() => location.reload()}>Open again now</button></p>}
+      {shown && <p className="quiet">
+        {shown.code.addedBy ? `Written by ${shown.code.writtenBy} and, as the server says, added by ${shown.code.addedBy}.` : `Added by ${shown.code.writtenBy}.`}
+        {!shown.code.mayStillChange && ' By now, not everyone named here may add extensions to this conversation.'}
         {encrypted === false && ' This conversation isn’t encrypted, so its server could have changed this, and the code.'}
       </p>}
-      {loaded?.trustIssue && <p className={loaded.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{loaded.trustIssue.text}. Someone else could have made this, the code included.</p>}
-      {problem && !source && <p className="error" role="alert">{problem}</p>}
-      {isOn && approved && loaded && approved !== loaded.source && <p className="error">The server has other code for this by now. What runs is what you approved, and that’s what is shown here.</p>}
-      {source ? <Code source={source} /> : !problem && <p className="quiet">Loading…</p>}
-      {source && !isOn && <p>If you turn it on, this code runs inside achat on this device. It could read and send everything that achat can: all your conversations, and the keys to them. So turn it on only if you trust whoever wrote it. It runs only as you see it here. A new version asks again.</p>}
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="answers">
-        {isOn || kind === 'new' || kind === 'changed'
-          ? <button className="secondary" disabled={busy} onClick={() => void attempt(() => extensions.turnOff(roomId, extension))}>{isOn ? 'Turn off' : 'Leave off'}</button> : <span />}
-        {!isOn && source && <button className="primary" disabled={busy} onClick={() => void attempt(() => extensions.turnOn(roomId, extension, source))}>Turn on</button>}
-      </div>
+      {shown?.code.trustIssue && <p className={shown.code.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{shown.code.trustIssue.text}. Someone else could have made this, the code included.</p>}
+      {shown?.swapped && <p className="error">{isOn ? 'The server has other code for this by now. What runs is what you turned on, and that’s what is shown here.'
+        : 'This isn’t the code that you turned on before, although nobody added a new version. The server may have changed it.'}</p>}
+      {problem && <p className="error" role="alert">{problem} <button className="chip" onClick={() => void load()}>Try again</button></p>}
+      {source === null ? !problem && <p className="quiet">Loading…</p> : <Code source={source} />}
+      {hasNewer ? (
+        <div className="newer" role="status">
+          <p>This changed while you were looking. What you see isn’t what the conversation has now.</p>
+          <button className="secondary" onClick={() => { setShown(null); void load() }}>Show the new version</button>
+        </div>
+      ) : <>
+        {source !== null && !isOn && <p>If you turn it on, this code runs inside achat on this device. It could read and send everything that achat can: all your conversations, and the keys to them. So turn it on only if you trust whoever wrote it. It runs only as you see it here. A new version asks again.</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="answers">
+          {isOn || state.kind === 'new' || state.kind === 'changed' ? <button className="secondary" disabled={busy} onClick={() => void turnOff()}>{isOn ? 'Turn off' : 'Leave off'}</button> : <span />}
+          {!isOn && source !== null && <button className="primary" disabled={busy} onClick={() => void turnOn()}>Turn on</button>}
+        </div>
+      </>}
       {mayChange && <div className="choices">
         <button className="chip" onClick={onReplace}>New version</button>
         <button className="chip" disabled={busy} onClick={() => confirm('Remove this extension from the conversation, for everyone?')
@@ -113,17 +145,21 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const {safe} = useExtensions()
   const carried = useCarried(roomId)
+  /** In the order they came here, so that a new one doesn't push another's buttons under a finger. */
+  const [order] = useState(() => new Set<string>())
+  carried.forEach(({id}) => order.add(id))
   const [mayChange, setMayChange] = useState(false)
   const [adding, setAdding] = useState<{replacing: RoomExtension | null} | null>(null)
   useEffect(() => {
     // Not knowing isn't a no. The server has the last word anyway.
-    chat.roomExtensions.mayChange(roomId).then(setMayChange, () => setMayChange(true))
+    chat.roomSettings.allowed(roomId).then(({change}) => setMayChange(change), () => setMayChange(true))
   }, [chat, roomId])
   if (adding) return <div className="extensions"><Add roomId={roomId} {...adding} onDone={() => setAdding(null)} /></div>
   return (
     <div className="extensions">
       <p>An extension is a small program that changes achat in one conversation, for those who turn it on.{!carried.length && ' This one has none.'}</p>
-      {carried.map(extension => <Carried key={`${extension.id} ${extension.eventId}`} roomId={roomId} extension={extension} mayChange={mayChange} onReplace={() => setAdding({replacing: extension})} />)}
+      {[...order].flatMap(id => carried.find(extension => extension.id === id) ?? []).map(extension =>
+        <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange} onReplace={() => setAdding({replacing: extension})} />)}
       {mayChange && <button className="secondary" onClick={() => setAdding({replacing: null})}>Add an extension</button>}
       <p className="quiet">{safe ? <>achat was started without extensions. <a href="/">Start it with them</a></>
         : <>If achat doesn’t work any more: <a href="/?safe">start it without any extensions</a></>}</p>

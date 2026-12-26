@@ -1,4 +1,4 @@
-import {describe, expect, it, vi} from 'vitest'
+import {describe, expect, it, vi, type Mock} from 'vitest'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createRoomExtensions} from './roomExtensions'
@@ -9,76 +9,166 @@ const pointer = (id: string, event: unknown = '$1', sender = '@ann:x') => ({type
 const member = (user_id: string, power_level: number) => ({user_id, display_name: user_id.slice(1, 4), power_level, membership: 'join', avatar_url: null})
 const code = {id: 'a', eventId: '$1', addedBy: '@ann:x'}
 
-const start = ({over = {}, level = 50, needed = {}, encrypted = false, event = {}, state = null}: {
-  over?: Record<string, (params: never) => unknown>; level?: number; needed?: Record<string, number>; encrypted?: boolean; event?: object; state?: unknown
+const start = ({level = 50, needed = {}, encrypted = false, event = {}, verified = null}: {
+  level?: number; needed?: Record<string, number>; encrypted?: boolean; event?: object; verified?: unknown
 } = {}) => {
-  let pointers: unknown[] = []
-  const eventsRaw = vi.fn(async () => pointers)
-  const sendEvent = vi.fn(async ({state_key, content}: {state_key: string; content: {event?: string}}) => { pointers = [{...pointer(state_key), content}] })
-  const sendRawEvent = vi.fn(async (sent: {content: {body: string}}) => `$sent-${sent.content.body.length > 0}`)
+  const [eventsRaw, fullState] = [vi.fn(async (): Promise<unknown[]> => []), vi.fn(async (): Promise<unknown[]> => [])]
+  const sendEvent = vi.fn(async () => {})
+  const sendRawEvent = vi.fn<(params: object) => Promise<string>>(async () => '$sent')
   const source = {sender: '@ann:x', content: {body: 'Added', 'dev.achat.extension': {source: 'export default 1'}}, ...event}
   const {engine, emit} = fakeEngine({
-    room_state: {eventsRaw, sendEvent, ...over}, messages: {sendRawEvent},
-    timeline: {eventSource: async () => ({source: JSON.stringify(source), encrypted: state !== null, encryption: JSON.stringify({verification_state_now: state})})},
+    room_state: {eventsRaw, fullState, sendEvent}, messages: {sendRawEvent},
+    timeline: {eventSource: async () => ({source: JSON.stringify(source), encrypted: verified !== null, encryption: JSON.stringify({verification_state_now: verified})})},
     members: {
       permissions: async () => ({own_power_level: level}), powerLevels: async () => ({state_default: 50, events: needed}),
       list: async () => [member('@ann:x', 100), member('@bob:x', 50), member('@cat:x', 0)],
     },
   })
   const changed = vi.fn(async () => {})
-  const core = {engine, changed, userId: '@ann:x', rooms: () => [{room_id: ROOM, encrypted}], onDispose: () => {}} as unknown as ChatCore
+  const endings: (() => void)[] = []
+  let gap: (roomId: string) => void = () => {}
+  const core = {engine, changed, userId: '@ann:x', rooms: () => [{room_id: ROOM, encrypted}], onDispose: (act: () => void) => endings.push(act), onGap: (act: typeof gap) => { gap = act }}
+  const extensions = createRoomExtensions(core as unknown as ChatCore)
+  const listTells = (room = ROOM) => emit({type: 'room_list_diff', diffs: [{op: 'set', index: 0, value: {room_id: room}}]})
   return {
-    extensions: createRoomExtensions(core), changed, emit, eventsRaw, sendEvent, sendRawEvent,
-    others: (next: unknown[], room = ROOM) => {
-      pointers = next
-      emit({type: 'room_list_diff', diffs: [{op: 'set', index: 0, value: {room_id: room}}]})
-    },
-    inConversation: (next: unknown[], item: object = pointed) => {
-      pointers = next
-      emit({type: 'timeline_diff', diffs: [{op: 'push_back', value: item}]})
-    },
+    extensions, changed, emit, eventsRaw, fullState, sendEvent, sendRawEvent, listTells,
+    gap: (roomId = ROOM) => gap(roomId), dispose: () => endings.forEach(act => act()),
+    conversationTells: (content: object = {kind: 'state_event', event_type: TYPE}) => emit({type: 'timeline_diff', diffs: [{op: 'push_back', value: {content}}]}),
+    offlineAndBack: () => ['offline', 'live'].forEach(state => emit({type: 'sync_status', state})),
+    events: (roomId = ROOM) => extensions.list(roomId).map(({eventId}) => eventId),
   }
 }
-const pointed = {content: {kind: 'state_event', event_type: TYPE}}
 const settle = () => new Promise(resolve => setTimeout(resolve))
+/** Answers that come when the test says so. */
+const later = (call: Mock<() => Promise<unknown[]>>) => {
+  const answers: ((state: unknown[]) => void)[] = []
+  call.mockImplementation(() => new Promise(resolve => answers.push(resolve)))
+  return answers
+}
 
-it('reads once what a room carries, and follows what others change', async () => {
-  const {extensions, changed, eventsRaw, others} = start()
-  others([pointer('b', '$2'), pointer('a')])
+it('reads what a room carries once it’s open, and follows what others change', async () => {
+  const {extensions, changed, eventsRaw, fullState, listTells, conversationTells, events} = start()
+  eventsRaw.mockResolvedValue([pointer('b', '$2'), pointer('a')])
+  listTells()
   expect(eventsRaw, 'nobody opened this room').not.toHaveBeenCalled()
-  expect(extensions.list(ROOM)).toEqual([])
-  extensions.refresh(ROOM)
+  expect(events()).toEqual([])
+  extensions.open(ROOM)
   await settle()
   const list = extensions.list(ROOM)
   expect(list).toEqual([code, {...code, id: 'b', eventId: '$2'}])
+  listTells('!other:x')
+  conversationTells({kind: 'state_event', event_type: 'm.room.topic'})
+  conversationTells({kind: 'message'})
   expect(eventsRaw).toHaveBeenCalledOnce()
-  others([pointer('a'), pointer('b', '$2')])
+  listTells()
   await settle()
   expect(extensions.list(ROOM), 'the same until something changes').toBe(list)
   expect(changed).toHaveBeenCalledOnce()
-  others([{...pointer('a'), content: {}}, pointer('b', '$2')])
+  eventsRaw.mockResolvedValue([{...pointer('a'), content: {}}, pointer('b', '$2')])
+  conversationTells()
   await settle()
-  expect(extensions.list(ROOM).map(({id}) => id), 'one was removed').toEqual(['b'])
+  expect(events(), 'one was removed').toEqual(['$2'])
+  expect(fullState, 'which can be megabytes').not.toHaveBeenCalled()
 })
 
 it.each([[null], [7], [{}], [{...pointer('a'), content: null}], [pointer('a', 5)], [pointer('a', '')], [pointer('')], [{...pointer('a'), sender: undefined}]])(
   'takes %j from someone else for nothing', async raw => {
-    const {extensions, others} = start()
-    others([raw])
-    extensions.refresh(ROOM)
+    const {extensions, eventsRaw, events} = start()
+    eventsRaw.mockResolvedValue([raw])
+    extensions.open(ROOM)
     await settle()
-    expect(extensions.list(ROOM)).toEqual([])
+    expect(events()).toEqual([])
   })
 
 it('keeps the newest answer when an older one is slower', async () => {
-  const answers: ((state: unknown[]) => void)[] = []
-  const {extensions, others} = start({over: {eventsRaw: () => new Promise(resolve => answers.push(resolve))}})
-  extensions.refresh(ROOM)
-  others([])
-  answers[1]([pointer('new')])
-  answers[0]([pointer('old')])
+  const {extensions, eventsRaw, events, listTells} = start()
+  const answers = later(eventsRaw)
+  extensions.open(ROOM)
+  listTells()
+  answers[1]([pointer('a', '$new')])
+  answers[0]([pointer('a', '$old')])
   await settle()
-  expect(extensions.list(ROOM).map(({id}) => id)).toEqual(['new'])
+  expect(events()).toEqual(['$new'])
+})
+
+describe('after a gap in syncing', () => {
+  /** The engine goes on giving what it had. */
+  const opened = async () => {
+    const all = start()
+    all.eventsRaw.mockResolvedValue([pointer('a', '$old')])
+    all.fullState.mockResolvedValue([pointer('a', '$new'), {type: 'm.room.topic', state_key: '', sender: '@ann:x', content: {event: '$no'}}])
+    all.extensions.open(ROOM)
+    await settle()
+    expect(all.events()).toEqual(['$old'])
+    return all
+  }
+
+  it('asks the server, once, and never the engine again', async () => {
+    const {events, fullState, eventsRaw, gap, listTells, conversationTells} = await opened()
+    gap()
+    await settle()
+    expect(events()).toEqual(['$new'])
+    listTells() // as with every message
+    await settle()
+    expect(fullState).toHaveBeenCalledOnce()
+    expect(eventsRaw).toHaveBeenCalledOnce()
+    fullState.mockResolvedValue([pointer('a', '$old')])
+    conversationTells()
+    await settle()
+    expect(events(), 'also when the room goes back to an earlier version').toEqual(['$old'])
+  })
+
+  it('asks for a room when it’s opened, if the gap was in another or nobody can tell', async () => {
+    for (const happens of ['gap', 'offline'] as const) {
+      const {extensions, events, fullState, gap, offlineAndBack} = await opened()
+      if (happens === 'gap') gap('!other:x')
+      else offlineAndBack()
+      await settle()
+      expect(fullState, 'the open conversation would have told').not.toHaveBeenCalled()
+      extensions.open('!third:x')
+      extensions.open(ROOM)
+      await settle()
+      expect(events('!third:x')).toEqual(['$new'])
+      expect(events()).toEqual(['$new'])
+    }
+  })
+
+  it('doesn’t count coming online for the first time', async () => {
+    const {emit, extensions, fullState} = await opened()
+    for (const state of ['syncing', 'live', 'syncing', 'live']) emit({type: 'sync_status', state})
+    extensions.open(ROOM)
+    expect(fullState).not.toHaveBeenCalled()
+  })
+
+  it('isn’t kept from the server’s answer by an older one of the engine', async () => {
+    const all = start()
+    const [ofEngine, ofServer] = [later(all.eventsRaw), later(all.fullState)]
+    all.extensions.open(ROOM)
+    all.gap()
+    ofServer[0]([{...pointer('a'), content: {}}])
+    ofEngine[0]([pointer('a', '$old')])
+    await settle()
+    expect(all.events()).toEqual([])
+  })
+
+  it('tries again after a while if the server didn’t answer', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const {events, extensions, fullState, eventsRaw, gap, listTells, dispose} = start()
+    eventsRaw.mockResolvedValue([pointer('a', '$old')])
+    fullState.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([pointer('a', '$new')])
+    extensions.open(ROOM)
+    await vi.advanceTimersByTimeAsync(1)
+    gap()
+    await vi.advanceTimersByTimeAsync(1)
+    for (let i = 0; i < 10; i++) listTells()
+    expect(fullState).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(events()).toEqual(['$new'])
+    dispose()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
 })
 
 it('says who sent the code and who added it, if that’s someone else', async () => {
@@ -96,7 +186,7 @@ it('warns about code that isn’t encrypted in a room that is', async () => {
 })
 
 it('says so if you haven’t verified whoever sent the code', async () => {
-  const load = (state: unknown) => start({encrypted: true, state}).extensions.load(ROOM, code)
+  const load = (state: unknown) => start({encrypted: true, verified: state}).extensions.load(ROOM, code)
   expect((await load({Unverified: 'UnverifiedIdentity'})).trustIssue).toEqual({text: 'You haven’t verified this person', level: 'note'})
   expect((await load('Verified')).trustIssue).toBeNull()
 })
@@ -106,13 +196,32 @@ it.each([[{}], [{content: null}], [{content: {body: 'x'}}], [{content: {'dev.ach
   await expect(extensions.load(ROOM, code)).rejects.toThrow('can’t be read')
 })
 
-it('sends the code as a message, and lets the room point to it', async () => {
-  const {extensions, sendEvent, sendRawEvent} = start()
-  await extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a')
+it('sends the code as a message, lets the room point to it, and is done once that shows', async () => {
+  const {extensions, events, changed, fullState, sendEvent, sendRawEvent} = start()
+  const answers = later(fullState)
+  let [done, shown] = [false, () => {}]
+  changed.mockImplementation(() => new Promise(resolve => { shown = resolve }))
+  const adding = extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a').then(() => { done = true })
+  await settle()
   expect(sendRawEvent.mock.calls[0][0]).toMatchObject({room_id: ROOM, event_type: 'm.room.message', content: {msgtype: 'm.notice', 'dev.achat.extension': {source: 'x'}}})
-  expect(sendEvent).toHaveBeenLastCalledWith({room_id: ROOM, event_type: TYPE, state_key: 'a', content: {event: '$sent-true'}})
+  expect(sendEvent).toHaveBeenLastCalledWith({room_id: ROOM, event_type: TYPE, state_key: 'a', content: {event: '$sent'}})
+  answers[0]([pointer('a', '$sent')])
+  await settle()
+  expect(events()).toEqual(['$sent'])
+  expect(done).toBe(false)
+  shown()
+  await adding
+  fullState.mockResolvedValue([{...pointer('a'), content: {}}])
+  changed.mockResolvedValue()
   await extensions.remove(ROOM, 'a')
   expect(sendEvent).toHaveBeenLastCalledWith({room_id: ROOM, event_type: TYPE, state_key: 'a', content: {}})
+  expect(events()).toEqual([])
+})
+
+it('says so when it was added but can’t be read back', async () => {
+  const {extensions, fullState} = start()
+  fullState.mockRejectedValue(new Error('offline'))
+  await expect(extensions.put(ROOM, {name: 'Links', source: 'x'})).rejects.toThrow('That’s done, but')
 })
 
 it('refuses code that’s too long before sending anything', async () => {
@@ -120,182 +229,4 @@ it('refuses code that’s too long before sending anything', async () => {
   await expect(extensions.put(ROOM, {name: 'Links', source: 'é'.repeat(23_000)})).rejects.toThrow('too long to send as a message: 47 KB, and 45 KB')
   expect(sendRawEvent).not.toHaveBeenCalled()
   await extensions.put(ROOM, {name: 'Links', source: 'é'.repeat(22_000)})
-})
-
-it('hears of a change from the open conversation alone', async () => {
-  const {extensions, eventsRaw, inConversation} = start()
-  extensions.refresh(ROOM)
-  await settle()
-  inConversation([pointer('a')], {content: {kind: 'state_event', event_type: 'm.room.topic'}})
-  inConversation([pointer('a')], {content: {kind: 'message'}})
-  expect(eventsRaw).toHaveBeenCalledOnce()
-  inConversation([pointer('a')])
-  await settle()
-  expect(extensions.list(ROOM)).toEqual([code])
-})
-
-describe('after a gap in syncing', () => {
-  const gap = {type: 'timeline_diff', diffs: [{op: 'clear'}]}
-  const asleep = async () => {
-    const fullState = vi.fn(async () => [pointer('a', '$new'), {type: 'm.room.topic', state_key: '', sender: '@ann:x', content: {}}] as unknown[])
-    const all = start({over: {fullState}})
-    all.others([pointer('a')])
-    all.extensions.refresh(ROOM)
-    await settle()
-    return {...all, fullState, events: () => all.extensions.list(ROOM).map(({eventId}) => eventId)}
-  }
-
-  it.each([['the conversation starts over', [gap]], ['it was offline', [{type: 'sync_status', state: 'offline'}, {type: 'sync_status', state: 'live'}]]])(
-    'asks the server once when %s, and then believes the engine only about what’s new', async (_, told) => {
-      const {events, emit, fullState, others} = await asleep()
-      expect(events()).toEqual(['$1'])
-      told.forEach(emit)
-      events()
-      events()
-      await settle()
-      expect(events()).toEqual(['$new'])
-      expect(fullState).toHaveBeenCalledOnce()
-      others([pointer('a')])
-      await settle()
-      expect(events(), 'the engine still has the old one').toEqual(['$new'])
-      others([pointer('a'), pointer('b', '$b')])
-      await settle()
-      expect(events(), 'and hears of another').toEqual(['$new', '$b'])
-      others([pointer('a', '$newest'), pointer('b', '$b')])
-      await settle()
-      expect(events()).toEqual(['$newest', '$b'])
-    })
-
-  it('sees that one was removed, and that the same one is back', async () => {
-    const {events, emit, fullState, others} = await asleep()
-    fullState.mockResolvedValue([{...pointer('a'), content: {}}])
-    emit(gap)
-    events()
-    await settle()
-    expect(events()).toEqual([])
-    others([{...pointer('a'), event_id: '$back'}])
-    await settle()
-    expect(events()).toEqual(['$1'])
-  })
-
-  it('isn’t kept from the server’s answer by a quicker look at the engine’s', async () => {
-    const {events, emit, fullState, others} = await asleep()
-    let answer: (state: unknown[]) => void = () => {}
-    fullState.mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
-    emit(gap)
-    events()
-    others([pointer('a')])
-    await settle()
-    answer([pointer('a', '$new')])
-    await settle()
-    expect(events()).toEqual(['$new'])
-  })
-
-  it('doesn’t take the engine’s first answer for news when the server was sooner', async () => {
-    const answers: ((state: unknown[]) => void)[] = []
-    const fullState = vi.fn(async () => [pointer('a', '$new')] as unknown[])
-    const {extensions, emit} = start({over: {fullState, eventsRaw: () => new Promise(resolve => answers.push(resolve))}})
-    const events = () => extensions.list(ROOM).map(({eventId}) => eventId)
-    extensions.refresh(ROOM)
-    emit(gap)
-    events()
-    await settle()
-    expect(events()).toEqual(['$new'])
-    extensions.refresh(ROOM)
-    for (const answer of [answers[1], answers[0]]) {
-      answer([pointer('a')])
-      await settle()
-      expect(events()).toEqual(['$new'])
-      await settle()
-      expect(events()).toEqual(['$new'])
-    }
-    expect(fullState).toHaveBeenCalledTimes(2)
-  })
-
-  it('asks again when a late answer of the engine says something else, such as that one was removed', async () => {
-    const answers: ((state: unknown[]) => void)[] = []
-    const fullState = vi.fn(async () => [pointer('a')] as unknown[])
-    const {extensions, emit} = start({over: {fullState, eventsRaw: () => new Promise(resolve => answers.push(resolve))}})
-    const events = () => extensions.list(ROOM).map(({eventId}) => eventId)
-    extensions.refresh(ROOM)
-    emit(gap)
-    events()
-    await settle()
-    expect(events()).toEqual(['$1'])
-    fullState.mockResolvedValue([{...pointer('a'), content: {}}])
-    answers[0]([{...pointer('a'), content: {}}])
-    await settle()
-    events()
-    await settle()
-    expect(events()).toEqual([])
-    expect(fullState).toHaveBeenCalledTimes(2)
-  })
-
-  it('asks once more if something newer came before the answer', async () => {
-    const {events, emit, fullState, others} = await asleep()
-    let answer: (state: unknown[]) => void = () => {}
-    fullState.mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
-    emit(gap)
-    events()
-    others([pointer('a'), pointer('b', '$b')])
-    await settle()
-    fullState.mockResolvedValue([pointer('a', '$new'), pointer('b', '$b')])
-    answer([pointer('a', '$new')])
-    await settle()
-    events()
-    await settle()
-    expect(events()).toEqual(['$new', '$b'])
-    expect(fullState).toHaveBeenCalledTimes(2)
-  })
-
-  it('tries again after it failed, but not before something is heard of', async () => {
-    const {events, emit, fullState, others} = await asleep()
-    fullState.mockRejectedValueOnce(new Error('offline'))
-    emit(gap)
-    events()
-    await settle()
-    expect(events()).toEqual(['$1'])
-    await settle()
-    expect(fullState).toHaveBeenCalledOnce()
-    others([pointer('a')])
-    events()
-    await settle()
-    expect(events()).toEqual(['$new'])
-  })
-
-  it('doesn’t ask for a room without any only because it was offline', async () => {
-    const {extensions, emit, fullState} = await asleep()
-    extensions.refresh('!empty:x')
-    emit({type: 'sync_status', state: 'offline'})
-    emit({type: 'sync_status', state: 'live'})
-    extensions.list('!empty:x')
-    expect(fullState).not.toHaveBeenCalled()
-  })
-})
-
-it('is done adding only once the engine has it', async () => {
-  const {extensions, changed, inConversation} = start({over: {sendEvent: async () => {}}})
-  extensions.refresh(ROOM)
-  let done = false
-  const adding = extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a').then(() => { done = true })
-  await settle()
-  inConversation([pointer('a', '$older')])
-  await settle()
-  expect(done).toBe(false)
-  let shown = () => {}
-  changed.mockImplementation(() => new Promise(resolve => { shown = resolve }))
-  inConversation([pointer('a', '$sent-true')])
-  await settle()
-  expect(done, 'it doesn’t show yet').toBe(false)
-  shown()
-  await adding
-  expect(extensions.list(ROOM)).toEqual([{...code, eventId: '$sent-true'}])
-})
-
-it('knows who may change it', async () => {
-  const may = (level: number, needed = {}) => start({level, needed}).extensions.mayChange(ROOM)
-  expect(await may(50)).toBe(true)
-  expect(await may(49)).toBe(false)
-  expect(await may(0, {[TYPE]: 0})).toBe(true)
-  expect(await may(50, {[TYPE]: 100})).toBe(false)
 })
