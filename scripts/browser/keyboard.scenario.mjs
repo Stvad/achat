@@ -15,6 +15,17 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   const anchor = await roomNamed('Anchor') // the last one is the first in the list
 
   const page = await (await context.browser().newContext({viewport: {width: 1280, height: 800}})).newPage()
+  page.on('console', message => { if (message.text().startsWith('ORDER')) console.log(message.text()) })
+  await page.addInitScript(() => {
+    let last = ''
+    const look = () => {
+      const now = [...document.querySelectorAll('nav .rooms > li')].map(li => `${li.querySelector('.room-name')?.textContent}@${li.querySelector('time')?.textContent}:${li.querySelector('.preview')?.textContent}`).join(' | ')
+      if (now !== last) console.log(`ORDER ${Math.round(performance.now())} ${location.hash.slice(0, 12)} ${last = now}`)
+      requestAnimationFrame(look)
+    }
+    look()
+    addEventListener('keydown', event => console.log(`ORDER ${Math.round(performance.now())} key ${event.key}`), true)
+  })
   await page.goto(app)
   await page.getByLabel('Server').fill(gate.url)
   await page.getByRole('button', {name: 'Continue'}).click()
