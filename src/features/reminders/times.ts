@@ -1,3 +1,5 @@
+import {nearDay} from '@/app/dates'
+
 export interface TimeChoice {
   label: string
   at: number
@@ -38,10 +40,9 @@ export const toField = (at: number): string => {
 
 export const formatDue = (at: number, now: number): string => {
   const due = new Date(at)
-  const isOn = (days: number) => due.toDateString() === new Date(onDay(new Date(now), days, 12)).toDateString()
   const isThisYear = due.getFullYear() === new Date(now).getFullYear()
-  const date = isOn(0) ? 'Today' : isOn(1) ? 'Tomorrow' : isOn(-1) ? 'Yesterday'
-    : due.toLocaleDateString([], isThisYear ? {weekday: 'short', month: 'short', day: 'numeric'} : {year: 'numeric', month: 'short', day: 'numeric'})
+  const date = nearDay(at, now)
+    ?? due.toLocaleDateString([], isThisYear ? {weekday: 'short', month: 'short', day: 'numeric'} : {year: 'numeric', month: 'short', day: 'numeric'})
   // Not a formatter that is made once: it would stay in the time zone where achat was opened.
   return `${date}, ${due.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})}`
 }
