@@ -256,7 +256,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     shot: async (label, of = page) => shots && of.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),
     step: text => console.log(`[${browserName}] ${scenario}: ${text}`),
     /** What the pages show and logged, for a failure. */
-    describe: async () => `${(await Promise.all(browser.contexts().flatMap(each => each.pages()).map(each => each.locator('body').innerText().catch(() => '')))).join('\n---\n')}\n${[...problems, ...logged.slice(-20)].join('\n')}`,
+    describe: async () => `${(await Promise.all(context.browser().contexts().flatMap(each => each.pages()).map(each => each.locator('body').innerText().catch(() => '')))).join('\n---\n')}\n${[...problems, ...logged.slice(-20)].join('\n')}`,
     finish: async () => {
       bob.stopClient()
       alice.stopClient()
