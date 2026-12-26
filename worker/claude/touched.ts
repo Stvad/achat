@@ -1,10 +1,16 @@
 // What a change touches, by its files, and whether that needs somebody's eyes. This keeps mistakes
 // out, not attackers: code in any part of the app can read what the app can.
 import type {ChangedFile, Changes} from './github'
+import {mayApprove, type Role} from './settings'
+
+/** What decides whether checks pass, and nothing else. In `scripts/` by name, so that a new one isn't among
+ *  them: it may run beside the key that deploys. */
+const CHECKS = /^(scripts\/((check|crowd|fuzz|homeserver)(\.test)?|browser-test|claude-test|local-worker|mutate|push-test|quick|tasks|service-worker\.test|styles\.test|browser\/[\w-]+)\.mjs|eslint-rules\/[\w-]+\.js|eslint\.config\.js|tsconfig\.json|vitest\.config\.ts)$/
 
 // The first that matches a file names it. The words finish "it changes …".
 const AREAS: [RegExp, string][] = [
   [/^\.github\//, 'how checks and deploys run'],
+  [CHECKS, 'the checks themselves, so that they passed says less'],
   [/^(src\/)?engine\//, 'the engine, which holds keys and messages'],
   [/^worker\//, 'the server part, which also decides who may approve'],
   [/^(public\/_headers|wrangler\.jsonc|index\.html)$/, 'the security settings'],
@@ -16,7 +22,7 @@ const AREAS: [RegExp, string][] = [
   [/^public\/.*\.js$|^src\/app\/updates\./, 'the service worker or updates, which can change every page'],
   // In any folder, because Claude reads them there too. And what people paste into a terminal.
   [/(^|\/)((AGENTS|CLAUDE)(\.local)?\.md$|\.claude\/)|^(docs\/(?!roadmap\.md$)|README\.md$)/i, 'the documents that Claude and people work by'],
-  [/^(scripts\/[^/]+|scripts\/browser\/fixture\.mjs|eslint-rules\/.*|tsconfig[^/]*|[^/]*\.config\.[a-z]+|.*\.testing\.tsx?)$/, 'the tools that check, build and deploy'],
+  [/^(scripts\/[^/]+|eslint-rules\/.*|tsconfig[^/]*|[^/]*\.config\.[a-z]+|.*\.testing\.tsx?)$/, 'the tools that test, build and deploy'],
 ]
 const TEST = /\.test\.(tsx?|mjs)$|^scripts\/browser\/.*\.scenario\.mjs$/
 const PLAIN = /^(src\/(app|chat|features)\/.*\.(tsx?|css)$|src\/styles\.css$|scripts\/browser\/.*\.(scenario\.mjs|webm|ogg|png)$|docs\/roadmap\.md$)/
@@ -46,10 +52,21 @@ export const sensitiveParts = ({files}: Changes): string[] => {
 
 // Not the tests: new features add theirs. Wrangler's settings are here because they can name a program
 // to run, next to the key that deploys.
-const DECIDES_CHECKS = /^(\.github\/|wrangler\.jsonc$|scripts\/[^/]+$|eslint-rules\/|package\.json$|pnpm-[^/]*\.yaml$|\.npmrc$|\.pnpmfile|tsconfig[^/]*$|[^/]*\.config\.[a-z]+$)/
+const NEEDS_READING = /^(\.github\/|wrangler\.jsonc$|scripts\/[^/]+$|eslint-rules\/|package\.json$|pnpm-[^/]*\.yaml$|\.npmrc$|\.pnpmfile|tsconfig[^/]*$|[^/]*\.config\.[a-z]+$)/
 /** Programs obey such files just because they're there. A `.env`, for one, can redirect a deploy. */
 const HIDDEN = /(^|\/)\./
-/** A change to the checks can make them pass, so "checks passed" says nothing about it. And what we
- *  know nothing about could be the next file that some program obeys. */
-export const canMergeFromChat = ({files, complete}: Changes): boolean =>
-  complete && !files.some(file => DECIDES_CHECKS.test(file.path) || HIDDEN.test(file.path) || areasOf(file).includes(UNKNOWN))
+const approverOfFile = (file: ChangedFile) =>
+  CHECKS.test(file.path) ? 'owner' : NEEDS_READING.test(file.path) || HIDDEN.test(file.path) || areasOf(file).includes(UNKNOWN) ? null : 'admin'
+
+/** Whose ✅ is enough. A change to the checks can make them pass, so for that only the owner's. Nobody's
+ *  for what runs beside a key, nor for what we know nothing about: it could be the next file that some
+ *  program obeys. */
+export const approverOf = ({files, complete}: Changes): 'admin' | 'owner' | null => {
+  const approvers = files.map(approverOfFile)
+  return !complete || approvers.includes(null) ? null : approvers.includes('owner') ? 'owner' : 'admin'
+}
+
+export const mayMerge = (role: Role | undefined, changes: Changes): boolean => {
+  const approver = approverOf(changes)
+  return approver === 'admin' ? mayApprove(role) : approver === 'owner' && role === 'owner'
+}
