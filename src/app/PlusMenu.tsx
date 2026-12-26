@@ -10,33 +10,43 @@ export const PlusMenu = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const items = useFacet(plusMenuFacet)
   const button = useRef<HTMLButtonElement>(null)
-  /** The menu, or the id of what was chosen in it. */
-  const [open, setOpen] = useState<{menu: DOMRect} | {id: string} | null>(null)
-  const chosen = open && 'id' in open ? items.find(({id}) => id === open.id) : undefined
+  const inputs = useRef(new Map<string, HTMLInputElement>())
+  const [menu, setMenu] = useState<DOMRect | null>(null)
+  const [openId, setOpenId] = useState<string | null>(null)
+  const opened = items.find(({id}) => id === openId)
   if (!items.length) return null
   return (
     <>
       <button className="icon-button" ref={button} aria-label="Photos, files and more" title="Photos, files and more" aria-haspopup="dialog"
-        onClick={() => setOpen({menu: button.current!.getBoundingClientRect()})}>+</button>
-      {open && 'menu' in open && (
-        <Sheet label="Send" above={open.menu} onClose={() => setOpen(null)}>{close => (
+        onClick={() => setMenu(button.current!.getBoundingClientRect())}>+</button>
+      {/* Not in the menu: a phone can take a while to hand over a video, and by then the menu is gone. */}
+      {items.map(item => 'accept' in item && (
+        <input key={item.id} type="file" multiple hidden accept={item.accept || undefined} ref={input => {
+          if (input) inputs.current.set(item.id, input)
+          else inputs.current.delete(item.id)
+        }} onChange={({target}) => {
+          const files = [...target.files ?? []]
+          target.value = '' // or choosing the same one again would do nothing
+          if (files.length) item.onFiles(files, roomId, chat)
+        }} />
+      ))}
+      {menu && (
+        <Sheet label="Send" above={menu} onClose={() => setMenu(null)}>{close => (
           <ul className="plus-menu">
-            {items.map(item => (
-              <li key={item.id}>
-                {'accept' in item ? (
-                  <label className="plus-item"><item.Icon />{item.label}
-                    <input type="file" multiple accept={item.accept || undefined} onChange={({target: {files}}) => {
-                      close() // first, because what comes next may open something itself
-                      if (files?.length) item.onFiles([...files], roomId, chat)
-                    }} />
-                  </label>
-                ) : <button className="plus-item" onClick={() => setOpen({id: item.id})}><item.Icon />{item.label}</button>}
+            {items.map(({id, label, Icon}) => (
+              <li key={id}>
+                <button className="plus-item" onClick={() => {
+                  close() // first, so that the plus gets the focus back when whatever comes next is done
+                  const input = inputs.current.get(id)
+                  if (input) input.click() // from the tap itself, or a phone wouldn't open its picker
+                  else setOpenId(id)
+                }}><Icon />{label}</button>
               </li>
             ))}
           </ul>
         )}</Sheet>
       )}
-      {chosen && 'Component' in chosen && <Boundary key={chosen.id} fallback={null}><chosen.Component roomId={roomId} onClose={() => setOpen(null)} /></Boundary>}
+      {opened && 'Component' in opened && <Boundary key={opened.id} fallback={null}><opened.Component roomId={roomId} onClose={() => setOpenId(null)} /></Boundary>}
     </>
   )
 }

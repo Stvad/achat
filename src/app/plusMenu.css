@@ -1,5 +1,4 @@
-.plus-menu .plus-item { position: relative; display: flex; align-items: center; gap: .9rem; width: 100%; min-height: 52px; padding: 0 1.25rem; color: var(--ink); font-size: 1rem; cursor: pointer; }
+.plus-menu .plus-item { display: flex; align-items: center; gap: .9rem; width: 100%; min-height: 52px; padding: 0 1.25rem; color: var(--ink); font-size: 1rem; cursor: pointer; }
 .plus-item svg { flex: none; width: 24px; height: 24px; fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.plus-item input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.plus-item:is(:focus-visible, :has(:focus-visible)) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.plus-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (hover: hover) { .plus-item:hover { background: var(--mine); } }

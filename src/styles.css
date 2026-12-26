@@ -16,7 +16,7 @@ html, body, #root { height: 100%; overscroll-behavior: none; }
 body { background: var(--bg); color: var(--ink); }
 /* 16px stops iOS from zooming in when a field gets focus. */
 button, input, textarea { font: inherit; color: inherit; }
-button, label.icon-button { cursor: pointer; }
+button { cursor: pointer; }
 a { color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 ol, ul { list-style: none; padding: 0; }
@@ -32,14 +32,11 @@ input:not([type=file]), textarea { width: 100%; padding: .6rem .75rem; border: 1
 a.chip { text-decoration: none; }
 .chip.mine { border-color: var(--accent); }
 .icon-button { display: grid; border: 0; background: none; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 10px; font-size: 1.5rem; color: var(--accent); text-decoration: none; }
-/* Safari's own button for choosing files is wider than this, and would take presses meant for what's beside it. */
-.icon-button input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.icon-button:focus-within { outline: 2px solid var(--accent); }
 
 .gate { min-height: 100%; display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 1.5rem; }
 .gate form { display: grid; gap: 1rem; width: min(22rem, calc(100vw - 3rem)); }
 .gate h1 { font-size: 1.8rem; }
-label:not(.icon-button) { display: grid; gap: .3rem; font-size: .9rem; color: var(--quiet); }
+label { display: grid; gap: .3rem; font-size: .9rem; color: var(--quiet); }
 label input { color: var(--ink); font-size: 1rem; }
 
 .shell { display: grid; grid-template-columns: minmax(16rem, 22rem) 1fr; height: 100dvh; padding-top: env(safe-area-inset-top); }

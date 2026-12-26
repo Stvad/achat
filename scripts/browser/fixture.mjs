@@ -274,7 +274,11 @@ const openPlus = where => where.getByRole('button', {name: 'Photos, files and mo
 /** `where` is the page, or the thread beside its room. */
 export const chooseFiles = async (where, files, kind = 'File') => {
   await openPlus(where)
-  await where.getByLabel(kind, {exact: true}).setInputFiles(files)
+  const page = where.page?.() ?? where
+  const menu = page.getByRole('dialog', {name: 'Send', exact: true})
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menu.getByRole('button', {name: kind, exact: true}).click()])
+  await menu.waitFor({state: 'detached'}) // as on a phone, which can take a while to hand over a file
+  await chooser.setFiles(files)
 }
 export const chooseLocation = async where => {
   await openPlus(where)
