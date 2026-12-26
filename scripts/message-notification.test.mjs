@@ -16,8 +16,8 @@ afterEach(() => {
 })
 
 /** The real files, on a device that keeps the notifications it shows. */
-const device = ({show = 'message', rooms = ROOMS, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}} = {}) => {
-  const kept = {'/rooms': rooms, ...(show && {'/show': {show}})}
+const device = ({show = 'message', rooms = ROOMS, pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}} = {}) => {
+  const kept = {'/rooms': rooms, ...(show && {'/show': {show}}), ...Object.fromEntries(Object.entries(pictures).map(([id, icon]) => [`/picture/${encodeURIComponent(id)}`, {icon}]))}
   const caches = {open: async () => ({match: async path => kept[path] && Response.json(kept[path])})}
   const shown = new Map()
   const history = []
@@ -26,9 +26,9 @@ const device = ({show = 'message', rooms = ROOMS, windows = [], decryptMessage =
   const self = {
     addEventListener: (type, listener) => (listeners[type] = listener), navigator: {setAppBadge}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
     registration: {
-      showNotification: async (title, {body, tag, data, silent}) => {
+      showNotification: async (title, {body, icon, tag, data, silent}) => {
         await before(tag)
-        history.push({title, body, silent})
+        history.push({title, body, icon, silent})
         const one = {tag, title, body, data, close: () => shown.get(tag) === one && shown.delete(tag)}
         shown.set(tag, one)
         await after()
@@ -241,6 +241,20 @@ it('isn’t kept busy by a message made for that', async () => {
     await push(markdown(' '.repeat(150) + '-'.repeat(150) + body))
   expect(performance.now() - began).toBeLessThan(1000)
   expect(now(GROUP)).toBeDefined()
+})
+
+it('shows the picture the app left for the room, unless nothing may be said', async () => {
+  const picture = 'data:image/webp;base64,AAAA'
+  const pictures = {[GROUP]: picture, [CHAT]: 'https://elsewhere.example/x.png'}
+  for (const [show, icon] of [['message', picture], ['name', picture], ['nothing', '/icon-192.png'], [null, '/icon-192.png']]) {
+    const {push, history} = device({show, pictures})
+    await push(text('Hi'))
+    expect(history[0].icon, show).toBe(icon)
+  }
+  const {push, history} = device({pictures})
+  await push({roomId: CHAT, ...encrypted()})
+  await push({roomId: SECRET, ...encrypted()})
+  expect(history.map(({icon}) => icon), 'one that isn’t the app’s, and none').toEqual(['/icon-192.png', '/icon-192.png'])
 })
 
 it('says who invited you, in an encrypted room too', async () => {

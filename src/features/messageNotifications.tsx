@@ -4,25 +4,39 @@ import {backgroundFacet, noticesFacet, settingsFacet} from '@/app/extensionPoint
 import {SettingsSection} from '@/app/SettingsSection'
 import type {ChatApi, RoomSummary} from '@/chat/api'
 import {
-  clearReadNotifications, declineMessagePush, keepMessagePushWorking, messagePushState, rememberRooms, showInNotifications, shownInNotifications, showUnreadCount,
+  clearReadNotifications, declineMessagePush, keepMessagePushWorking, messagePushState, openKept, rememberRooms, showInNotifications, shownInNotifications, showUnreadCount,
   subscribeToState, turnOffMessagePush, turnOnMessagePush, unreadPlaces, type Shown,
 } from './messagePush'
+import {keepPictures, picturesNeeded} from './notificationPictures'
 import {useAttempt} from './useAttempt'
 import './messageNotifications.css'
 
-/** Names the rooms for the service worker, and takes down notifications for what has been read. */
+/** Names the rooms for the service worker and leaves their pictures, and takes down notifications for what has been read. */
 const followRooms = (chat: ChatApi): (() => void) => {
   let done: readonly RoomSummary[] | null = null
   let unread: ReadonlySet<string> = new Set()
   let wasLive = false
+  let pictured = ''
+  let drawing = Promise.resolve()
+  const followPictures = (rooms: readonly RoomSummary[]) => {
+    const needed = picturesNeeded(rooms)
+    if (needed === pictured) return
+    pictured = needed
+    const opened = openKept()
+    drawing = drawing.then(async () => {
+      if (pictured !== needed) return // there's more to do by now
+      if (!await keepPictures(await opened, rooms, chat.pictures.url)) pictured = ''
+    }).catch(e => console.warn('Pictures not saved for notifications', e))
+  }
   const follow = () => {
     // A list that is still loading, or without what's new in threads, would clear every name and notification.
     const isLive = chat.live()
-    if (messagePushState().kind !== 'on') done = null
+    if (messagePushState().kind !== 'on') [done, pictured] = [null, '']
     if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || (chat.rooms() === done && isLive === wasLive)) return
     done = chat.rooms()
     wasLive = isLive
     rememberRooms(done).catch(e => console.warn('Rooms not saved for notifications', e))
+    followPictures(done)
     const rooms = done.map(room => ({...room, threads: chat.threads.news(room.id).flatMap(({threadId, notifying}) => (notifying > 0 ? [threadId] : []))}))
     const before = unread
     unread = unreadPlaces(rooms)

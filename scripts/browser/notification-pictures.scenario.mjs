@@ -1,0 +1,57 @@
+// The pictures that achat leaves on the device for notifications, which can't get any themselves.
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {pretendPush, signOut, until} from './fixture.mjs'
+
+export const prepare = async (context, about) => {
+  await pretendPush(context, about)
+  await context.addInitScript(() => {
+    if (!localStorage.getItem('test.begun')) localStorage.setItem('achat.notifications', '{"wanted":true}')
+    localStorage.setItem('test.begun', 'yes')
+  })
+}
+
+export const run = async ({page, app, browserName, alice, bob, signIn, unlock, step, shot}) => {
+  if (browserName !== 'chromium') return step('only where notifications can be pretended')
+  const {content_uri: url} = await alice.uploadContent(new Blob([readFileSync('public/icon-512.png')]), {type: 'image/png'})
+  const {room_id: group} = await alice.createRoom({name: 'Holiday plans', invite: [bob.getUserId()]})
+  await alice.sendStateEvent(group, 'm.room.avatar', {url}, '')
+  const {room_id: plain} = await alice.createRoom({name: 'Book club', invite: [bob.getUserId()]})
+  await page.goto(app)
+  await signIn()
+  await unlock()
+
+  const iconOf = roomId => page.evaluate(async id => (await (await (await caches.open('achat-room-names-v1')).match(`/picture/${encodeURIComponent(id)}`))?.json())?.icon, roomId)
+  const icons = await until('both pictures', async () => {
+    const both = await Promise.all([group, plain].map(iconOf))
+    return both.every(Boolean) && both
+  })
+  /** What's drawn there, as red, green, blue and how solid. */
+  const pixels = icon => page.evaluate(async source => {
+    const image = new Image()
+    image.src = source
+    await image.decode()
+    const canvas = Object.assign(document.createElement('canvas'), {width: image.width, height: image.height})
+    const context = canvas.getContext('2d')
+    context.drawImage(image, 0, 0)
+    return {size: [image.width, image.height], corner: [...context.getImageData(1, 1, 1, 1).data], edge: [...context.getImageData(96, 4, 1, 1).data], length: source.length}
+  }, icon)
+  for (const icon of icons) {
+    const {size, corner, edge, length} = await pixels(icon)
+    assert.deepEqual([size, corner[3], edge[3]], [[192, 192], 0, 255], 'square, with round corners')
+    assert.ok(length < 40_000, `${length} characters`)
+  }
+  assert.notEqual(icons[0], icons[1])
+  await page.evaluate(sources => {
+    const shelf = Object.assign(document.createElement('p'), {id: 'shelf'})
+    shelf.append(...sources.map(src => Object.assign(new Image(), {src})))
+    document.body.prepend(shelf)
+  }, icons)
+  await shot('pictures')
+  await page.evaluate(() => document.getElementById('shelf').remove())
+  step('a room’s picture, or its letters, are there for the service worker')
+
+  await signOut(page)
+  assert.equal(await page.evaluate(() => caches.has('achat-room-names-v1')), false)
+  step('and gone after signing out')
+}

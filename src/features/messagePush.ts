@@ -166,9 +166,12 @@ export interface KnownRoom {
   encrypted: boolean | null
 }
 
+/** Where that's kept. Opened before anything takes time: if signing out deletes it meanwhile, nothing written
+ *  to this one comes back. */
+export const openKept = (): Promise<Cache> => caches.open(KEPT)
+
 export const rememberRooms = async (rooms: readonly KnownRoom[]): Promise<void> => {
-  // Opened once: if signing out deletes it meanwhile, nothing of this comes back.
-  const cache = await caches.open(KEPT)
+  const cache = await openKept()
   await rememberShown(cache)
   await cache.put('/rooms', Response.json(Object.fromEntries(rooms.map(({id, name, personId, encrypted}) => [id, {name, person: personId, encrypted}]))))
 }
