@@ -91,7 +91,7 @@ describe('what the page shows', () => {
     await world.openPull()
     const [no, yes] = [[true, true, true], [false, false, false]]
     expect(await tryWith([seen, unseen], [seen], 'a1')).toEqual(no)
-    expect(world.last().body).toMatch(/something that its page on GitHub may not show.*ask to merge the newest main/)
+    expect(world.last().body).toMatch(/^The pull request can’t be approved yet\. It says:\n│ [^]*something that its page on GitHub may not show.*ask to merge the newest main/)
     await world.react(OWNER, world.last().id)
     expect(world.last().body).toMatch(/A ✅ can’t merge it.*newest main/)
     expect(world.merges).toEqual([])
@@ -247,13 +247,13 @@ describe('what Claude says about it', () => {
   }
 
   it('is where the button is, for all that it can merge', async () => {
-    expect((await finishWith(SERVER)).body).toContain('The owner has to read it, and can merge it with a passkey: https://merge.example/12\n')
+    expect((await finishWith(SERVER)).body).toMatch(/The owner has to read it, and can merge it with a passkey: https:\/\/merge\.example\/12$/)
     await world.react(OWNER, world.last().id)
     expect(world.last().body).toContain('https://merge.example/12\n')
   })
 
   it('is that too for what a ✅ can merge', async () => {
-    expect((await finishWith([{filename: 'src/app/dates.ts', additions: 3, deletions: 1}])).body).toContain('Or the owner merges it with a passkey: https://merge.example/12\n')
+    expect((await finishWith([{filename: 'src/app/dates.ts', additions: 3, deletions: 1}])).body).toMatch(/Or the owner merges it with a passkey: https:\/\/merge\.example\/12$/)
   })
 
   it('is the computer for a workflow, or as long as there’s no page', async () => {
