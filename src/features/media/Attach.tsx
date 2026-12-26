@@ -37,9 +37,10 @@ export const Attach = ({roomId}: {roomId: string}) => {
   }, [])
   const open = staged.length > 0
   useEffect(() => {
-    if (open) dialog.current?.showModal()
-    else dialog.current?.close()
-  }, [open])
+    if (!open) dialog.current?.close()
+    // Escape pressed twice closes it whatever the app says, so after sending, what's left has to show again.
+    else if (!dialog.current?.open) dialog.current?.showModal()
+  }, [open, sending])
 
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
@@ -114,7 +115,11 @@ export const Attach = ({roomId}: {roomId: string}) => {
         }} />
       </label>
       {dropping && <div className="drop-here" aria-hidden>Drop to send</div>}
-      <dialog className="sheet staging" ref={dialog} aria-label="Send files" onCancel={event => sending && event.preventDefault()} onClose={() => open && reset()}>
+      <dialog className="sheet staging" ref={dialog} aria-label="Send files" onCancel={event => {
+        // Closing follows from having no files. The dialog's own `close` event comes late, when others may have been chosen.
+        event.preventDefault()
+        if (!sending) reset()
+      }}>
         <ul>
           {staged.map(item => (
             <li key={item.id}>

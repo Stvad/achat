@@ -56,8 +56,8 @@
 /* After the text box, where the send button is: there's either something to send or something to say. */
 .microphone { order: 1; touch-action: none; transition: scale .15s; }
 .microphone[data-held=true] { scale: 1.5; background: var(--accent); color: var(--on-accent); z-index: 1; }
-.composer:has(.microphone):has(textarea:placeholder-shown):not(:has(.mode)) > .primary,
-.composer:has(textarea:not(:placeholder-shown)) > .microphone,
-.composer:has(.mode) > .microphone,
-.composer:has(.recorder) > :not(.recorder, .microphone, .recorder-error) { display: none; }
+.composer:has(> .microphone):has(> textarea:placeholder-shown):not(:has(> .mode)) > .primary,
+.composer:has(> textarea:not(:placeholder-shown)) > .microphone,
+.composer:has(> .mode) > .microphone,
+.composer:has(> .recorder) > :not(.recorder, .microphone, .recorder-error, dialog) { display: none; }
 @media (prefers-reduced-motion: reduce) { .recorder-dot, .play { animation: none !important; } }

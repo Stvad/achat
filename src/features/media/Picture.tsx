@@ -27,15 +27,23 @@ const Blur = ({message}: {message: Message}) => {
   return blurhash ? <canvas ref={canvas} aria-hidden /> : null
 }
 
-/** A picture in the space its size asks for, with its blur until it's there. */
-const Frame = ({message, sticker = false, children, onError}: {message: Message; sticker?: boolean; children?: ReactNode; onError?(): void}) => {
+const usePreview = (message: Message) => {
   const chat = useChat()
   const [ref, near] = useNearView<HTMLSpanElement>()
-  const {url, error} = useBlobUrl(near ? message.id : null, () => chat.attachments.preview(message))
+  const {url, error} = useBlobUrl(near ? message.id : null, () => chat.attachments.preview(message), `${message.status} ${message.content.source}`)
+  // Until it's sent, a failure may pass.
+  return {ref, url, failed: error !== undefined && message.status === 'sent'}
+}
+
+/** A picture in the space its size asks for, with its blur until it's there. */
+const Frame = ({message, preview: {ref, url}, sticker = false, children, onError}: {
+  message: Message
+  preview: ReturnType<typeof usePreview>
+  sticker?: boolean
+  children?: ReactNode
+  onError?(): void
+}) => {
   const size = frameOf(message.attachment!, sticker)
-  useEffect(() => {
-    if (error) onError?.()
-  }, [error, onError])
   return (
     <span ref={ref} className={size ? 'frame sized' : 'frame'} style={size ? {width: size.width, aspectRatio: `${size.width} / ${size.height}`} : undefined}>
       <Blur message={message} />
@@ -46,13 +54,14 @@ const Frame = ({message, sticker = false, children, onError}: {message: Message;
 }
 
 export const Picture = ({message}: {message: Message}) => {
+  const preview = usePreview(message)
   const [broken, setBroken] = useState(false)
-  if (broken) return <><p className="quiet">This picture can’t be shown here.</p><SaveFile message={message} label={`Save ${message.body}`} /><Caption message={message} /></>
-  if (message.kind === 'm.sticker') return <Frame message={message} sticker onError={() => setBroken(true)} />
+  if (broken || preview.failed) return <><p className="quiet">This picture can’t be shown here.</p><SaveFile message={message} label={`Save ${message.body}`} /><Caption message={message} /></>
+  if (message.kind === 'm.sticker') return <Frame message={message} preview={preview} sticker onError={() => setBroken(true)} />
   return (
     <>
       <button className="picture" aria-label={`Open ${message.body}`} onClick={() => { location.hash = panelHref(message.roomId, 'photo', message.id) }}>
-        <Frame message={message} onError={() => setBroken(true)} />
+        <Frame message={message} preview={preview} onError={() => setBroken(true)} />
       </button>
       <Caption message={message} />
     </>
@@ -62,6 +71,7 @@ export const Picture = ({message}: {message: Message}) => {
 export const Video = ({message}: {message: Message}) => {
   const chat = useChat()
   const player = usePlayer()
+  const preview = usePreview(message)
   const [wanted, setWanted] = useState(false)
   const [broken, setBroken] = useState(false)
   const {url, error} = useBlobUrl(wanted ? message.id : null, () => chat.media(message))
@@ -76,7 +86,7 @@ export const Video = ({message}: {message: Message}) => {
         ? <video className="frame sized" src={url} style={{width: size.width, aspectRatio: `${size.width} / ${size.height}`}} controls autoPlay playsInline onPlay={player.pause} onError={() => setBroken(true)} />
         : (
           <button className="picture" aria-label={`Play ${message.body}`} disabled={wanted} onClick={() => setWanted(true)}>
-            <Frame message={{...message, attachment: {...message.attachment!, ...size}}}>
+            <Frame message={{...message, attachment: {...message.attachment!, ...size}}} preview={preview}>
               <span className="video-play" data-busy={wanted}><svg viewBox="0 0 24 24" aria-hidden><path d="M8 4.8v14.4L19.5 12z" /></svg></span>
               {durationMs && <span className="video-length">{formatDuration(durationMs / 1000)}</span>}
             </Frame>
