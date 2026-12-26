@@ -87,9 +87,9 @@ describe('mentions', () => {
     expect(toOutgoing({body: '[her page](https://x.org/@Ann)', mentions: [ann]}).formatted).toBe('<a href="https://x.org/@Ann">her page</a>')
   })
   it('means everyone by @room, except in code, addresses and what someone else said', () => {
-    for (const body of ['@room', 'hey @room: dinner', '(@room)', '**@room**', '> said\n@room yes', '@room.', 'x\n@room'])
+    for (const body of ['@room', 'hey @room: dinner', '(@room)', '**@room**', '_@room_', 'well...@room', '> said\n@room yes', '@room.', 'x\n@room'])
       expect(toOutgoing({body}).mentions_room, body).toBe(true)
-    for (const body of ['room', '@rooms', '@room:x.org', '@room.com', 'me@room', '@@room', '@Room', '`@room`', '```\n@room\n```', 'https://x.org/ @roomy', 'https://x.org/@room', '[@room](https://x.org)', '> @room dinner', '> a\n  > @room'])
+    for (const body of ['room', '@rooms', '@room:x.org', '@room.com', 'me@room', '@@room', 'x.org/@room', '@room/x', '@room-x', '@room_x', '@Room', '`@room`', '```\n@room\n```', 'https://x.org/ @roomy', 'https://x.org/@room', '[@room](https://x.org)', '> @room dinner', '> a\n  > @room'])
       expect(toOutgoing({body}).mentions_room, body).toBe(false)
     expect(toOutgoing({body: '@room'}).formatted, 'other apps look for the word').toBeNull()
     expect(toOutgoing({body: '@room @Ann', mentions: [{userId: '@ann:x.org', text: '@room'}]}).mentions_room, 'someone with that name').toBe(false)

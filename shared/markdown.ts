@@ -21,13 +21,12 @@ const marked = (text: string): string =>
 /** Takes finished pieces out of the text so nothing else is done to them, and puts them back in the end. */
 const FIRST = 0xE100
 const PLACES = 0xF7FF - FIRST + 1
-const SHELVED = /[\uE000\uE001]([\uE100-\uF7FF])/g
 const createShelf = () => {
   const pieces: string[] = []
   // From Unicode's private area, which `toOutgoing` removes from what people write.
   const put = (kind: string) => (html: string) => `${kind}${String.fromCharCode(FIRST + (pieces.push(html) - 1) % PLACES)}`
   // One piece can contain another, such as code in the words of a link.
-  const restore = (text: string): string => text.replace(SHELVED, (_, at: string) => restore(pieces[at.charCodeAt(0) - FIRST]))
+  const restore = (text: string): string => text.replace(/[\uE000\uE001]([\uE100-\uF7FF])/g, (_, at: string) => restore(pieces[at.charCodeAt(0) - FIRST]))
   return {
     put: put('\uE000'),
     /** For one that takes up lines of its own. */
@@ -184,12 +183,9 @@ const blocks = (lines: readonly string[], depth = 0, from = 0): string => {
 }
 
 /** The word for everyone in a room, in every app. Not the start of an address or of a longer word. */
-export const EVERYONE = '@room'
-const EVERYONE_WORD = /(?<![\p{L}\p{N}_@/.-])@room(?![:./-]?[\p{L}\p{N}_])/gu
-/** Where it starts, in text without code. */
-export const everyoneIn = (text: string): number[] => [...text.matchAll(EVERYONE_WORD)].map(({index}) => index)
-/** Who quotes somebody doesn't call everyone again. A piece on the shelf is part of the word it touches. */
-const callsEveryone = (text: string) => text.replace(SHELVED, 'x').split('\n').some(line => !/^\s*>/.test(line) && everyoneIn(line).length > 0)
+const EVERYONE = /(?<![\p{L}\p{N}@/])@room(?![:./_-]?[\p{L}\p{N}])/u
+/** Who quotes somebody doesn't call everyone again. */
+const callsEveryone = (text: string) => text.split('\n').some(line => !/^\s*>/.test(line) && EVERYONE.test(line))
 
 /** Everything typed is escaped, so any other tag means that something was formatted. */
 const FORMATTED = /<(?!\/?p>|br>)/

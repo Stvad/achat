@@ -5,7 +5,6 @@ import type {Places} from './places'
 export type {Attachment, OutgoingAttachment} from './attachments'
 export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
-export {EVERYONE, everyoneIn} from '../../shared/markdown'
 
 /**
  * The chat domain: what every part of achat above the Matrix layer talks to.
@@ -103,7 +102,7 @@ export interface Reminder {
 
 /** What someone wrote, on its way out. */
 export interface OutgoingText {
-  /** May contain basic Markdown. */
+  /** May contain basic Markdown. `@room` in it tells everyone, if this person may do that. */
   body: string
   /** Those whose words are no longer in `body` are left out. */
   mentions?: readonly Mention[]

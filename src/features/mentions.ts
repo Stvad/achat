@@ -1,5 +1,5 @@
 import {composerSuggestersFacet, type ComposerSuggestion} from '@/app/extensionPoints'
-import {EVERYONE, type ChatApi, type Person} from '@/chat/api'
+import type {ChatApi, Person} from '@/chat/api'
 
 const MOST = 20
 
@@ -14,6 +14,7 @@ export const suggestPeople = (people: readonly Person[], query: string): Compose
   })
 }
 
+const EVERYONE = '@room'
 /** What other apps call it, for whoever is used to those. */
 const NAMES_FOR_EVERYONE = ['room', 'everyone', 'all', 'here', 'channel']
 

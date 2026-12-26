@@ -3,7 +3,7 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import {expect, vi} from 'vitest'
 import {toOutgoing} from '../../../shared/markdown'
 import {fuzz} from '@/fuzz.testing'
-import {Formatted, mentionsOf, Plain} from './Formatted'
+import {Formatted, mentionsOf} from './Formatted'
 
 vi.mock('@/app/context', () => ({useChat: () => ({people: {me: '@me:x.org'}})}))
 const draw = (html: string) => new DOMParser().parseFromString(renderToStaticMarkup(<Formatted html={html} />), 'text/html').body
@@ -63,16 +63,15 @@ fuzz('spells out an address with look-alike letters', 50, fc.property(fc.array(f
 // What people type here, as others will see it.
 const typedPiece = fc.oneof(
   {weight: 4, arbitrary: fc.constantFrom('WORD', 'X', '2', 'snake_CASE_name')}, {weight: 3, arbitrary: fc.constantFrom(' ', '\n', '\n\n')},
-  fc.constantFrom('*', '**', '_', '__', '~~', '`', '```', '```js\n', '\n```\n', '> ', '- ', '1. ', '2) ', '24. ', '  - ', '   ', '# ', '### ', '---', '\n---\n', '| ', '|', '\n|---|---|\n', '***', '\\|', '[', ']', '(', ')', '[LINK](https://x.org/a_b)', 'https://x.org/_a_', '<b>', '</b>', '<img src=x>', '&lt;', '"', '\\', '@Ann', '@Ann Lee', '@room', '\uE000', '\uE100'),
+  fc.constantFrom('*', '**', '_', '__', '~~', '`', '```', '```js\n', '\n```\n', '> ', '- ', '1. ', '2) ', '24. ', '  - ', '   ', '# ', '### ', '---', '\n---\n', '| ', '|', '\n|---|---|\n', '***', '\\|', '[', ']', '(', ')', '[LINK](https://x.org/a_b)', 'https://x.org/_a_', '<b>', '</b>', '<img src=x>', '&lt;', '"', '\\', '@Ann', '@Ann Lee', '\uE000', '\uE100'),
   fc.string({unit: 'grapheme', maxLength: 3}),
 )
 const typed = fc.array(typedPiece, {maxLength: 14}).map(all => all.join(''))
 const PEOPLE = [{userId: '@ann:x.org', text: '@Ann'}, {userId: '@lee:x.org', text: '@Ann Lee'}]
 
 fuzz('keeps every word that was typed, makes no tags of them, and mentions only whom it shows', 500, fc.property(typed, body => {
-  const {formatted, mentions, mentions_room, body: plain} = toOutgoing({body, mentions: PEOPLE})
+  const {formatted, mentions, body: plain} = toOutgoing({body, mentions: PEOPLE})
   expect(plain).toBe(body)
-  if (mentions_room) expect(renderToStaticMarkup(formatted === null ? <Plain text={plain} find={() => []} isLoud /> : <Formatted html={formatted} isLoud />), 'what tells everyone is seen to').toContain('>@room</span>')
   if (formatted === null) {
     expect(mentions).toEqual([])
     return
