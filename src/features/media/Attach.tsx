@@ -1,16 +1,7 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
 import {useAnswering, useChat, useComposers} from '@/app/context'
-import type {ChatApi} from '@/chat/api'
 import {formatSize} from '../format'
-import {createStaging, type Staged, type Staging} from './staging'
-
-/** One for each sign-in, so nothing of one account is left for the next. */
-const stagings = new WeakMap<ChatApi, Staging>()
-const useStaging = () => {
-  const chat = useChat()
-  if (!stagings.has(chat)) stagings.set(chat, createStaging(chat))
-  return stagings.get(chat)!
-}
+import {stagingOf, type Staged} from './staging'
 
 const Preview = ({staged: {file, url}}: {staged: Staged}) => {
   const [broken, setBroken] = useState(false)
@@ -46,7 +37,7 @@ const touch = matchMedia('(pointer: coarse)')
 
 /** Files chosen, pasted or dropped are shown first, with room for a caption. */
 export const Attach = ({roomId}: {roomId: string}) => {
-  const staging = useStaging()
+  const staging = stagingOf(useChat())
   const {items, caption, sending, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
   const [dropping, setDropping] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -75,7 +66,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       const files = filesIn(event.clipboardData)
       if (!files.length) return
       event.preventDefault()
-      staging.add(roomId, files)
+      void staging.add(roomId, files)
     }
     const onDragOver = (event: DragEvent) => {
       if (!holdsFiles(event)) return
@@ -87,7 +78,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       if (!holdsFiles(event)) return
       event.preventDefault()
       setDropping(false)
-      staging.add(roomId, filesIn(event.dataTransfer))
+      void staging.add(roomId, filesIn(event.dataTransfer))
     }
     document.addEventListener('paste', onPaste)
     document.addEventListener('dragover', onDragOver)
@@ -113,7 +104,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       <label className="icon-button" title="Send photos or files">
         +
         <input type="file" multiple aria-label="Attach a file" onChange={event => {
-          staging.add(roomId, [...(event.target.files ?? [])])
+          void staging.add(roomId, [...(event.target.files ?? [])])
           event.target.value = ''
         }} />
       </label>

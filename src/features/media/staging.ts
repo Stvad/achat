@@ -20,7 +20,8 @@ export interface Staging {
   subscribe(listener: () => void): () => void
   /** A caption without files is one whose files couldn't be kept. */
   of(roomId: string): Stage
-  add(roomId: string, files: readonly File[]): void
+  /** `caption` goes under what's written there already. Resolves once this device has kept what it can. */
+  add(roomId: string, files: readonly File[], caption?: string): Promise<void>
   remove(roomId: string, id: number): void
   setCaption(roomId: string, caption: string): void
   clear(roomId: string): void
@@ -40,6 +41,13 @@ type KeptAs = Pick<File, 'name' | 'type' | 'lastModified'> & {bytes: ArrayBuffer
 const toFile = (kept: unknown): File | null => {
   const {bytes, name, type, lastModified} = (kept ?? {}) as Partial<KeptAs>
   return bytes instanceof ArrayBuffer && typeof name === 'string' ? new File([bytes], name, {type, lastModified}) : null
+}
+
+/** One for each sign-in, so nothing of one account is left for the next. */
+const stagings = new WeakMap<ChatApi, Staging>()
+export const stagingOf = (chat: ChatApi): Staging => {
+  if (!stagings.has(chat)) stagings.set(chat, createStaging(chat))
+  return stagings.get(chat)!
 }
 
 /** Files about to be sent, kept outside the page, one set for each room, so going elsewhere in the app
@@ -102,10 +110,11 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       return () => listeners.delete(listener)
     },
     of,
-    add: (roomId, files) => {
+    add: async (roomId, files, caption = '') => {
       const added = files.map(file => ({id: drafts.files.newId(), file}))
       stage(roomId, added, 'last')
-      added.forEach(one => void keep(roomId, one).catch(error => console.warn('A file couldn’t be kept', error)))
+      if (caption) change(roomId, {caption: [of(roomId).caption, caption].filter(Boolean).join('\n')})
+      await Promise.all(added.map(one => keep(roomId, one).catch(error => console.warn('A file couldn’t be kept', error))))
     },
     remove: (roomId, id) => remove(roomId, [id]),
     setCaption: (roomId, caption) => change(roomId, {caption}),

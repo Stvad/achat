@@ -87,6 +87,20 @@ it('answers a message with the first file only, and says so once that one is in 
   expect(answered).toHaveBeenCalledTimes(1)
 })
 
+it('keeps a caption that came with files added while others go out', async () => {
+  let letGo = () => {}
+  const {staging, sent, names} = setUp(() => new Promise(resolve => (letGo = resolve)))
+  staging.add('!a', [file('one')], 'first')
+  const sending = staging.send('!a')
+  staging.add('!a', [file('two')], 'second')
+  expect(staging.of('!a').caption).toBe('first\nsecond')
+  letGo()
+  await sending
+  expect(sent).toEqual([['one', 'first']])
+  expect(names()).toEqual(['two'])
+  expect(staging.of('!a').caption).toBe('second')
+})
+
 /** achat was closed without a word, and opened again. */
 const reopened = async (device: ReturnType<typeof createDevice>) => {
   const again = setUp(undefined, device)

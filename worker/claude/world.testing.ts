@@ -32,6 +32,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     /** The same as they were sent. */
     rawBriefs: [] as string[],
     merges: [] as {sha: string; number: string}[],
+    reactions: [] as {target: string; key: string}[],
     /** One answer for each session to start; after that, all start. */
     starts: [] as (Response | Promise<Response> | 'no answer')[],
     /** The next so many messages are refused by the homeserver. */
@@ -77,6 +78,11 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const event = events.get(eventId)
       return event ? json({...event, event_id: eventId}) : json({errcode: 'M_NOT_FOUND'}, 404)
     }
+    if (method === 'PUT' && path.includes('/send/m.reaction/')) {
+      const {event_id: target, key} = (JSON.parse(String(init.body)) as {'m.relates_to': {event_id: string; key: string}})['m.relates_to']
+      world.reactions.push({target, key})
+      return json({event_id: '$reaction'})
+    }
     const [, txn] = /\/send\/m\.room\.message\/(.+)$/.exec(path) ?? []
     if (method === 'PUT' && txn) {
       if (world.refusesMessages > 0) {
@@ -84,7 +90,11 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
         return json({errcode: 'M_LIMIT_EXCEEDED'}, 429)
       }
       const content = JSON.parse(String(init.body)) as Content
-      const root = (content['m.relates_to'] as {event_id?: string} | undefined)?.event_id
+      const {rel_type: relation, event_id: root} = (content['m.relates_to'] ?? {}) as {rel_type?: string; event_id?: string}
+      if (relation === 'm.replace') {
+        events.get(root!)!.unsigned = {'m.relations': {'m.replace': {content}}}
+        return json({event_id: '$edit'})
+      }
       if (root && (events.get(root)?.content['m.relates_to'] as {rel_type?: string} | undefined)?.rel_type) return json({errcode: 'M_UNKNOWN', error: 'Cannot start threads from an event with a relation'}, 400)
       const known = byTxn.get(txn)
       // Synapse forgets them after a day.
@@ -180,6 +190,12 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     return response
   }
 
+  /** The session of the latest request calls. Our answer, or the status if it's an error. */
+  const session = async (report: object = {}): Promise<unknown> => {
+    const response = await post('/claude/session', JSON.stringify({key: world.briefs.at(-1)!.chat_key, seen: 0, state: 'listening', ...report}))
+    return response.ok ? response.json() : response.status
+  }
+
   let count = 0
   const push = async (id: string, room = ROOM, over: object = {}) => {
     const response = await post('/_matrix/push/v1/notify', JSON.stringify({notification: {event_id: id, room_id: room, devices: [{app_id: APP_ID, pushkey: 'achat'}]}}), {}, over)
@@ -227,7 +243,13 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       world.deploy = {conclusion}
       return webhook('workflow_run', {action: 'completed', workflow_run: {path: '.github/workflows/deploy.yml', pull_requests: []}})
     },
-    env, fakeFetch, push, put, write, react, webhook, openPull, finishChecks, runId,
+    /** What people see of a message, after any edits. */
+    shown: (id: string) => {
+      const {content, unsigned} = events.get(id)!
+      const edit = (unsigned as {'m.relations': {'m.replace': {content: {'m.new_content': Content}}}} | undefined)?.['m.relations']['m.replace'].content['m.new_content']
+      return String((edit ?? content).body)
+    },
+    env, fakeFetch, post, session, push, put, write, react, webhook, openPull, finishChecks, runId,
     checkUp: () => worker.scheduled({cron: '7 * * * *'}, env),
     last: () => world.sent.at(-1)!,
     bodies: () => world.sent.map(({body}) => body),

@@ -16,6 +16,7 @@ import {createNotifications} from './notifications'
 import {createOutbox} from './outbox'
 import {createPeople} from './people'
 import {createPictures} from './pictures'
+import {createPlaces} from './places'
 import {createReactions} from './reactions'
 import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
@@ -162,6 +163,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
     media: message => fetchFile(engine, message),
     attachments: createAttachments(core),
+    places: createPlaces(core),
     history: createHistory(openRoom),
     reading: reading.api,
     drafts: createDrafts(session.userId),

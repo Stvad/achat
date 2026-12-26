@@ -48,7 +48,7 @@ export interface Composers {
   /** Empties the text box, ends the mode, and lets `act` send what was there. If that fails or achat closes
    *  meanwhile, it comes back. Rejects when it failed. */
   send(roomId: string, act: (text: OutgoingText, mode: ComposerMode | null) => Promise<void>): Promise<void>
-  /** Puts back text that didn't send, with its mode. What was typed since stays too. */
+  /** Puts back text that didn't send, with its mode, or adds some from elsewhere. What was typed since stays too. */
   restore(roomId: string, text: OutgoingText, mode: ComposerMode | null): void
 }
 

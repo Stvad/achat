@@ -17,6 +17,7 @@ export interface Matrix {
   event(id: string): Promise<MatrixEvent | null>
   /** Repeating a `txn` within a day sends nothing new and returns the first message's id. */
   send(txn: string, content: Fields): Promise<string>
+  react(txn: string, id: string, key: string): Promise<void>
   upload(file: Uint8Array<ArrayBuffer>, type: string): Promise<string>
 }
 
@@ -32,6 +33,12 @@ export const connectMatrix = (homeserver: string, room: string, token: string): 
   const failure = (what: string, status: number, {errcode}: Fields) => new Error(`The homeserver wouldn’t ${what}: ${status} ${String(errcode)}`)
   const inRoom = `client/v3/rooms/${encodeURIComponent(room)}`
 
+  const put = async (type: string, txn: string, content: Fields) => {
+    const {response, answer} = await call('PUT', `${inRoom}/send/${type}/${encodeURIComponent(txn)}`, JSON.stringify(content))
+    if (!response.ok || typeof answer.event_id !== 'string') throw failure('take a message', response.status, answer)
+    return answer.event_id
+  }
+
   return {
     event: async id => {
       const {response, answer} = await call('GET', `${inRoom}/event/${encodeURIComponent(id)}`)
@@ -45,11 +52,8 @@ export const connectMatrix = (homeserver: string, room: string, token: string): 
       const {'m.new_content': edited} = fields(edit.content)
       return {id, sender, type, sentAt, content: edited ? {...fields(edited), 'm.relates_to': original['m.relates_to']} : original}
     },
-    send: async (txn, content) => {
-      const {response, answer} = await call('PUT', `${inRoom}/send/m.room.message/${encodeURIComponent(txn)}`, JSON.stringify(content))
-      if (!response.ok || typeof answer.event_id !== 'string') throw failure('take a message', response.status, answer)
-      return answer.event_id
-    },
+    send: (txn, content) => put('m.room.message', txn, content),
+    react: async (txn, id, key) => void await put('m.reaction', txn, {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key}}),
     upload: async (file, type) => {
       const {response, answer} = await call('POST', 'media/v3/upload', file, type)
       if (!response.ok || typeof answer.content_uri !== 'string') throw failure('take a picture', response.status, answer)

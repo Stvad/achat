@@ -2,7 +2,7 @@ import {composerModesFacet, messageActionsFacet, type MessageAction} from '@/app
 import type {Message} from '@/chat/api'
 import {mentionsOf} from './text/Formatted'
 
-const WRITTEN = ['m.text', 'm.notice', 'm.emote', 'm.location']
+const WRITTEN = ['m.text', 'm.notice', 'm.emote']
 const textOf = ({kind, body, caption}: Message) => caption ?? (WRITTEN.includes(kind) ? body : '')
 
 /** Puts what a message says in the text box, to change it. `id` is the `composerModesFacet` contribution that sends it. Asks first if that would lose something. */

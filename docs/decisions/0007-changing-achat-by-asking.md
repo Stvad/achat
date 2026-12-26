@@ -47,7 +47,7 @@ In Anthropic's cloud (decided 2026-12-26). There are two ways to start a session
 |---|---|---|
 | Paid by | The owner's subscription | API usage |
 | For whose requests | The owner's. Anthropic doesn't allow routing other people's requests through a personal plan | Anyone's |
-| While it runs | A link to watch; no way for a program to follow or steer it that we found | Progress as events, and follow-ups |
+| While it runs | No way for a program to follow or steer it, but its hooks can call us and bring back what's new (tried 2026-12-25) | Progress as events, and follow-ups |
 | State | Research preview, 30 starts an hour for each task | Beta |
 
 Start with the first, for the owner's requests. Move to the second before friends join. Both get the same thing, a clone of the repository and the request, and hand back the same thing, a pull request, so only the call that starts them differs.

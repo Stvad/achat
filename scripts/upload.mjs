@@ -3,8 +3,9 @@
 // because the key that deploys is on this machine.
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs'
-import {dirname, join} from 'node:path'
+import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {dirname, join, resolve} from 'node:path'
 
 const APP = 'https://achat.vlad-ccc.workers.dev'
 
@@ -50,15 +51,32 @@ const checkSettings = () => {
   if (unknown.length) throw new Error(`Not deploying: wrangler.jsonc has settings that scripts/upload.mjs doesn’t know (${unknown.join(', ')}).`)
 }
 
+const MIGRATIONS = 'worker/migrations'
+/** A new folder with only what Wrangler needs. It obeys files that it finds where it runs: a `.env`
+ *  can name another address to send the key to. */
+const setApart = () => {
+  const linked = readdirSync(MIGRATIONS, {withFileTypes: true}).filter(entry => !entry.isFile())
+  if (linked.length) throw new Error(`Not deploying: these migrations aren’t plain files: ${linked.map(({name}) => name).join(', ')}`)
+  const folder = mkdtempSync(join(tmpdir(), 'achat-upload-'))
+  for (const path of ['wrangler.jsonc', 'dist', 'out/index.js', MIGRATIONS]) cpSync(path, join(folder, path), {recursive: true})
+  return folder
+}
+
 export const upload = async (wrangler = 'node_modules/.bin/wrangler', app = APP) => {
   checkSettings()
   const downloads = JSON.parse(readFileSync('out/downloads.json', 'utf8'))
   // The live app usually has them already, from the last deploy.
   for (const download of downloads) cpSync(await obtain(download, [`${app}/${download.path}`, download.url]), join('dist', download.path))
-  // First, because the new version expects it. So a migration must not break the version before it.
-  execFileSync(wrangler, ['d1', 'migrations', 'apply', 'DB', '--remote', '--config', 'wrangler.jsonc'],
-    {stdio: 'inherit', env: {...process.env, CI: '1'}}) // or it asks, and goes on after a no as if it had been a yes
-  execFileSync(wrangler, ['deploy', 'out/index.js', '--no-bundle', '--config', 'wrangler.jsonc'], {stdio: 'inherit'})
+  const folder = setApart()
+  const run = (...args) => execFileSync(resolve(wrangler), [...args, '--config', 'wrangler.jsonc'],
+    {cwd: folder, stdio: 'inherit', env: {...process.env, CI: '1'}}) // or it asks, and goes on after a no as if it had been a yes
+  try {
+    // First, because the new version expects it. So a migration must not break the version before it.
+    run('d1', 'migrations', 'apply', 'DB', '--remote')
+    run('deploy', 'out/index.js', '--no-bundle')
+  } finally {
+    rmSync(folder, {recursive: true})
+  }
 
   const version = readFileSync('dist/version.txt', 'utf8').trim()
   const deadline = Date.now() + 60_000 // it takes a moment to reach everywhere

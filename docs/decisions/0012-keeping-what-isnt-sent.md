@@ -17,6 +17,8 @@ Everything in achat that lives in memory was looked through. This is what holds 
 | A voice recording, finished or not | Yes, every second | Opening the room, to listen to and send. The last second may be missing |
 | A new group's name and people, a room's name and topic | Yes | Opening the same screen |
 | Messages, files, changes and reactions the engine has | By the engine | They go out by themselves once achat is open. Refused ones stay, to try again |
+| Something shared from another app | Until it's in a chat, then like text and files | A notice above the room list |
+| Where you are, before sending it | No, on purpose: by then it may be wrong | It's looked up again |
 | A new picture for a room | No | Choosing it again |
 | Words in a search box, an address to join | No | Typing them again |
 | Password, recovery key | Never. They aren't written down anywhere | |

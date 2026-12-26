@@ -1,8 +1,10 @@
 import type {Attachment, Attachments} from './attachments'
 import type {Drafts} from './drafts'
+import type {Places} from './places'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
 export type {Drafts} from './drafts'
+export type {Place, SharedPlace} from './places'
 
 /**
  * The chat domain: what every part of achat above the Matrix layer talks to.
@@ -100,10 +102,10 @@ export interface Message {
   senderName: string
   mine: boolean
   sentAt: number
-  /** Matrix msgtype (`m.text`, `m.image`, `m.audio`…), `m.sticker`, `gallery`, `undecryptable`, or
+  /** Matrix msgtype (`m.text`, `m.image`, `m.audio`…), `m.sticker`, `live-location`, `gallery`, `undecryptable`, or
    *  `unsupported` for something achat can't show, with the engine's name for it as the body. */
   kind: string
-  /** The text, or a file's name. */
+  /** The text, a file's name, or what a place is called. */
   body: string
   /** What the sender wrote with a file. */
   caption: string | null
@@ -215,6 +217,8 @@ export interface ChatApi {
   media(message: Message): Promise<Blob>
   /** src/chat/attachments.ts */
   attachments: Attachments
+  /** Points on the map that people send (src/chat/places.ts). Not where photos were taken, which is `attachments.location`. */
+  places: Places
   /** `messages` returns what's loaded, up to the newest. This loads more (src/chat/history.ts). */
   history: {
     /** Whether there may be messages before the ones loaded. Can turn true again: after a gap in
