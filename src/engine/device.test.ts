@@ -2,8 +2,10 @@ import {afterEach, expect, it, vi} from 'vitest'
 import {finishErasing, isErasing, losesKeys, signOut, wipe} from './device'
 import type {Engine} from './engine'
 import {eraseOldVersion} from './oldVersion'
+import {deleteSearchIndex} from './searchIndex'
 
 vi.mock('./oldVersion', () => ({eraseOldVersion: vi.fn()}))
+vi.mock('./searchIndex', () => ({deleteSearchIndex: vi.fn()}))
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
@@ -35,6 +37,34 @@ it('deletes the engine’s data even when erasing the old version’s fails, and
   await expect(wipe(stopped, [])).rejects.toThrow('stuck')
   expect(deleted).toEqual(['achat-session', 'achat-account-a1'])
   expect(localStorage.getItem('achat.oauth-pending')).toBeNull()
+})
+
+it('says that it failed when the search index may be left, and goes on with it on the next start', async () => {
+  databasesNamed()
+  vi.mocked(deleteSearchIndex).mockRejectedValueOnce(new Error('still open'))
+  await expect(wipe(stopped, [])).rejects.toThrow('still open')
+  expect(isErasing()).toBe(true)
+  vi.mocked(deleteSearchIndex).mockClear()
+  await finishErasing([])
+  expect(deleteSearchIndex).toHaveBeenCalledOnce()
+  expect(isErasing()).toBe(false)
+})
+
+it('lets go of the search index once another tab has finished erasing', async () => {
+  databasesNamed()
+  let wanted: (() => boolean) | undefined
+  vi.mocked(deleteSearchIndex).mockImplementationOnce(async stillWanted => { wanted = stillWanted })
+  await wipe(stopped, [async () => expect(wanted!()).toBe(true)])
+  expect(wanted!()).toBe(false) // the note is gone now
+})
+
+it('doesn’t wait forever for the search index', async () => {
+  vi.useFakeTimers()
+  databasesNamed()
+  vi.mocked(deleteSearchIndex).mockImplementationOnce(() => new Promise(() => {}))
+  const wiped = expect(wipe(stopped, [])).rejects.toThrow('too long')
+  await vi.advanceTimersByTimeAsync(30_000)
+  await wiped
 })
 
 it('finishes on the next start what it couldn’t erase, and only then', async () => {

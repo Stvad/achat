@@ -67,6 +67,8 @@ export interface Panel {
   title: string
   /** Opens when the room's name in the header is tapped. The last one that says so wins. */
   aboutRoom?: boolean
+  /** The page about the room links to it, by its title. */
+  fromAbout?: boolean
   /** `onClose` goes back to the conversation, as the button at the top does. */
   Component: ComponentType<{roomId: string; argument: string | null; onClose: () => void}>
 }
@@ -115,6 +117,13 @@ export interface RoomFilter {
   matches(room: RoomSummary): boolean
 }
 export const roomFiltersFacet = listFacet<RoomFilters>('room-filters')
+
+/** More results under the rooms that match, while someone types in the search box above the list. */
+export interface SearchSection {
+  id: string
+  Component: ComponentType<{query: string}>
+}
+export const searchSectionsFacet = listFacet<SearchSection>('search-sections')
 
 /** A screen over the room list, with its own address (`screenHref`), so the back button closes it. */
 export interface Screen {

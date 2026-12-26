@@ -59,8 +59,8 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   step('a new direct chat is encrypted, and back leads to the list')
 
   await bob.leave(direct.roomId)
-  await page.goto(`${app}/#/room/${encodeURIComponent(direct.roomId)}/about`)
-  await page.getByText('1 in this room').waitFor() // achat has to know that he left
+  await page.goto(`${app}/#/room/${encodeURIComponent(direct.roomId)}`)
+  await page.getByRole('heading', {name: /^Empty Room/}).waitFor() // achat has to know that he left
   await page.goto(`${app}/#/screen/join/${encodeURIComponent(`https://matrix.to/#/${bobId}`)}`)
   await page.getByRole('button', {name: 'Send a message'}).click()
   await box.waitFor()

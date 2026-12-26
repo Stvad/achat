@@ -1,0 +1,144 @@
+// Finding messages, in all conversations and in one, encrypted ones included.
+import assert from 'node:assert/strict'
+import {encryption, keysInBackup, onScreen, openRoom, post, until} from './fixture.mjs'
+
+export const run = async ({page, app, refuseOnce, refusing, gate, browserName, alice, bob, roomId, signIn, unlock, step, shot}) => {
+  const {room_id: other} = await bob.createRoom({name: 'Lake house', invite: [alice.getUserId()], initial_state: [encryption]})
+  await alice.joinRoom(other)
+  await until('Bob to see Alice', () => bob.getRoom(other)?.getJoinedMemberCount() === 2)
+  await bob.sendTextMessage(other, 'The canoe needs a new paddle')
+  const {event_id: meeting} = await bob.sendTextMessage(other, 'We meet at noon')
+  await bob.sendMessage(other, {msgtype: 'm.text', body: '* We meet at the jetty', 'm.new_content': {msgtype: 'm.text', body: 'We meet at the jetty'},
+    'm.relates_to': {rel_type: 'm.replace', event_id: meeting}})
+  const {room_id: busy} = await bob.createRoom({name: 'Busy room', invite: [alice.getUserId()], initial_state: [encryption]})
+  await alice.joinRoom(busy)
+  await until('Bob to see Alice there', () => bob.getRoom(busy)?.getJoinedMemberCount() === 2)
+  for (let i = 1; i <= 40; i++) await bob.sendTextMessage(busy, `news ${i}`)
+  const {event_id: regretted} = await bob.sendTextMessage(busy, 'something regretted')
+  const {event_id: question} = await bob.sendTextMessage(roomId, 'who has a canoe?')
+  for (let i = 1; i <= 80; i++) await bob.sendTextMessage(roomId, `line ${i}`)
+  // Read, or the conversation would open at the first message instead of at the end.
+  const last = await until('Alice to have the last line', () => alice.getRoom(roomId).getLiveTimeline().getEvents().find(e => e.getContent().body === 'line 80'))
+  await alice.sendReadReceipt(last)
+  // The new device can read them only once Alice's first one has put all rooms' keys in the backup.
+  await keysInBackup(alice, 3)
+
+  refuseOnce('sable_search_worker_bg') // as a bad network does
+  await page.goto(app)
+  await signIn()
+  await unlock()
+  const search = page.getByLabel('Search', {exact: true})
+  const found = page.getByRole('region', {name: 'Messages'})
+  await search.fill('canoe')
+  await found.getByRole('link', {name: /Lake house.*paddle/s}).waitFor({timeout: 30_000})
+  await found.getByRole('link', {name: /Secret plans.*who has a canoe/s}).waitFor({timeout: 60_000})
+  assert.equal(await found.locator('mark').first().innerText(), 'canoe')
+  await shot('everywhere')
+  assert.equal(refusing(), false, 'the search worker must have failed to load at first')
+  step('finds encrypted messages in every conversation, older than what was loaded too, even if search didn’t load at first')
+
+  const message = text => page.locator('.message', {hasText: text})
+  const room = `#/room/${encodeURIComponent(roomId)}`
+  const oldResult = found.getByRole('link', {name: /who has a canoe/})
+  assert.equal(await oldResult.getAttribute('href'), `${room}/message/${encodeURIComponent(question)}`, 'the address may have ids in it, and no words')
+  await oldResult.click()
+  await onScreen(message('who has a canoe?'))
+  assert.equal(new URL(page.url()).hash, room)
+  await shot('opened')
+  await page.goBack()
+  await found.waitFor()
+  assert.equal(await search.inputValue(), 'canoe', 'back must lead to the results')
+  step('a result opens its conversation at the message, however old, and back leads to the results')
+
+  await search.fill('jetty')
+  await found.getByRole('link', {name: /We meet at the jetty/}).click()
+  await onScreen(message('We meet at the jetty'))
+  await page.goBack()
+  await search.fill('the jet')
+  await found.getByRole('link', {name: /We meet at the jetty/}).waitFor()
+  assert.equal(await found.getByRole('link').count(), 1, 'not everything with “the”')
+  await search.fill('zeppelin')
+  await found.getByText('No message with that.').waitFor()
+  await search.fill('')
+  step('so does one for a message that was edited since, found by several words and the start of the last')
+
+  await search.fill('regretted')
+  await found.getByRole('link', {name: /regretted/}).waitFor()
+  await bob.redactEvent(busy, regretted)
+  await until('the server to have deleted it', async () => !Object.keys((await alice.fetchRoomEvent(busy, regretted)).content).length)
+  await found.getByRole('link', {name: /regretted/}).click()
+  await page.getByText('Couldn’t find that message.').waitFor()
+  await page.locator('.unread-line').waitFor()
+  await page.getByText('Couldn’t find that message.').waitFor({state: 'detached'})
+  await page.goBack()
+  await search.fill('')
+  await page.getByRole('link', {name: /Busy room/}).locator('.badge').waitFor()
+  step('a result that was deleted since says so, and nothing nobody saw counts as read')
+
+  // Looking for one that never was takes over a second, so there is time to leave.
+  await page.evaluate(address => { location.hash = address }, `${room}/message/${encodeURIComponent('$none')}`)
+  await page.locator('.toast.waiting').waitFor()
+  await page.goBack()
+  await openRoom(page, /Secret plans/)
+  await onScreen(message('line 80'))
+  assert.equal(await page.locator('.toast').count(), 0, 'nothing may be looked for any more')
+  await page.goBack()
+  step('a conversation left before the message was found opens as usual the next time')
+
+  await openRoom(page, /Secret plans/)
+  await page.getByRole('heading', {name: 'Secret plans'}).getByRole('link').click()
+  await page.getByRole('link', {name: 'Search', exact: true}).click()
+  await page.getByLabel('Search in this conversation').fill('canoe')
+  await found.getByRole('link', {name: /who has a canoe/}).waitFor()
+  assert.equal(await found.getByRole('link').count(), 1, 'only this conversation')
+  await shot('one-room')
+  await found.getByRole('link', {name: /who has a canoe/}).click()
+  await page.getByLabel('Search in this conversation').waitFor({state: 'detached'})
+  await onScreen(message('who has a canoe?'))
+  await page.goBack()
+  await found.getByRole('link', {name: /who has a canoe/}).waitFor()
+  step('finds messages in one conversation, shows them in it, and back leads to the results')
+
+  // Counts files in the browser's file storage that have a message's words in them.
+  const filesWith = word => page.evaluate(async wanted => {
+    const root = await navigator.storage.getDirectory?.().catch(() => null)
+    const texts = []
+    const read = async folder => {
+      for await (const entry of folder.values()) {
+        if (entry.kind === 'directory') await read(entry)
+        else texts.push(await entry.getFile().then(file => file.text(), () => ''))
+      }
+    }
+    if (root) await read(root)
+    return texts.filter(text => text.includes(wanted)).length
+  }, word)
+  if (!(await filesWith('paddle'))) {
+    assert.equal(browserName, 'webkit', 'the index must be on disk, or signing out isn’t tested')
+    return step('this browser keeps no index on disk in a test, so there is none to delete')
+  }
+  // The engine deletes its own files when it signs out. When the server ended the login instead, only the app does.
+  assert.equal((await post(`${gate.url}/_matrix/client/v3/logout`, gate.token)).status, 200)
+  await page.getByText('this device was signed out').waitFor()
+  assert.ok(await filesWith('paddle'), 'nothing may be erased without asking')
+  // As a search worker does that is slow to end. Only a new page gets rid of it.
+  await page.evaluate(async () => {
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('.opfs-sahpool')
+    window.stillOpen = await (await folder.getFileHandle('held', {create: true})).createWritable()
+  })
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', {name: 'Erase them instead'}).click()
+  await page.getByLabel('Server').waitFor({timeout: 30_000})
+  assert.equal(await page.evaluate(() => 'stillOpen' in window), false, 'the index was not held open, so going on in a new page isn’t tested')
+  assert.equal(await filesWith('paddle'), 0, 'no message may be left in the index')
+  step('erasing this device erases the index, in a new page if something keeps it open')
+
+  await page.goto(`${app}/#/`)
+  await signIn()
+  await unlock()
+  await until('a new index', () => filesWith('paddle'), 30_000)
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', {name: 'Sign out'}).click()
+  await page.getByLabel('Server').waitFor()
+  assert.equal(await filesWith('paddle'), 0, 'no message may be left in the index')
+  step('so does signing out')
+}
