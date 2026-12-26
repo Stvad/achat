@@ -1,5 +1,6 @@
 import {afterEach, expect, it, vi} from 'vitest'
-import {finishErasing, isErasing, losesKeys, signOut, wipe} from './device'
+import * as device from './device'
+import {isErasing, losesKeys} from './device'
 import type {Engine} from './engine'
 import {eraseOldVersion} from './oldVersion'
 import {deleteSearchIndex} from './searchIndex'
@@ -30,6 +31,46 @@ const databasesNamed = (...names: string[]) => {
 const stopped = {stop: async () => {}} as Engine
 const signedIn = (session: object, stop = async () => {}) => ({stop, rpc: {session}}) as unknown as Engine
 const never = () => new Promise(() => {})
+type Forget = (() => Promise<void>)[]
+/** By default no other tab has taken over. */
+const alone = async () => true
+const wipe = (engine: Engine, forget: Forget, isMine = alone) => device.wipe(engine, forget, isMine)
+const signOut = (engine: Engine, forget: Forget, isMine = alone) => device.signOut(engine, forget, isMine)
+const finishErasing = (forget: Forget, isMine = alone) => device.finishErasing(forget, isMine)
+
+// In Safari the note is kept by the process that also has the databases, and goes when that ends.
+it.each(['ending the engine', 'deleting'])('doesn’t take a note that got lost while %s for the end of erasing', async when => {
+  const lose = async () => localStorage.removeItem('achat.erasing')
+  databasesNamed('achat-account-a1')
+  await expect(wipe({stop: when === 'deleting' ? async () => {} : lose} as Engine, when === 'deleting' ? [lose] : [])).rejects.toThrow('note')
+  expect(isErasing()).toBe(true)
+  const deleted = databasesNamed('achat-account-a1')
+  await finishErasing([])
+  expect(deleted).toEqual(['achat-account-a1'])
+  expect(isErasing()).toBe(false)
+})
+
+it('doesn’t wait forever for a list of databases that never comes, and goes on although the note got lost', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('indexedDB', {databases: never})
+  const wiped = expect(wipe(stopped, [async () => localStorage.removeItem('achat.erasing')])).rejects.toThrow('list')
+  await vi.advanceTimersByTimeAsync(30_000)
+  await wiped
+  expect(isErasing()).toBe(true)
+})
+
+it('leaves it at that when the tab before this one finished it at the same time', async () => {
+  databasesNamed()
+  localStorage.setItem('achat.erasing', '1')
+  await finishErasing([() => finishErasing([], async () => false)])
+  expect(isErasing()).toBe(false)
+})
+
+it('leaves it at that when another tab took over and finished', async () => {
+  databasesNamed()
+  await wipe(stopped, [async () => localStorage.removeItem('achat.erasing')], async () => false)
+  expect(isErasing()).toBe(false)
+})
 
 it('deletes the engine’s data even when erasing the old version’s fails, and says that it failed', async () => {
   const deleted = databasesNamed('achat-session', 'achat-account-a1')
@@ -113,7 +154,7 @@ it('leaves alone what came after another tab had finished erasing', async () => 
     await finishErasing([])
     deleted.length = 0
   }
-  await signOut(signedIn({logout, listAccounts: async () => []}), [])
+  await signOut(signedIn({logout, listAccounts: async () => []}), [], async () => false)
   expect(deleted).toEqual([])
 })
 
@@ -123,7 +164,7 @@ it('leaves another tab’s unfinished erasing to go on, so that nothing stays be
   await wipe(stopped, [async () => {
     await finishErasing([])
     void wipe({stop: never} as unknown as Engine, [])
-  }])
+  }], async () => false)
   expect(isErasing()).toBe(true)
 })
 

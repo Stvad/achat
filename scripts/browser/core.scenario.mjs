@@ -1,6 +1,6 @@
 // Signing in, reading, sending, history, notifications and signing out.
 import assert from 'node:assert/strict'
-import {encryption, openSettings, PASSWORD, plainText, post, signOut, until} from './fixture.mjs'
+import {chooseFiles, encryption, isBesideRooms, openSettings, PASSWORD, plainText, post, signOut, until} from './fixture.mjs'
 
 // Chromium alone, because the others offer no push here. No real push service is reachable from a test.
 export const prepare = async (context, {browserName}) => {
@@ -68,6 +68,17 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.emulateMedia({colorScheme: 'dark'})
   await shot('settings-dark')
   await page.emulateMedia({colorScheme: null})
+  await page.setViewportSize({width: 1280, height: 800})
+  await shot('settings-wide')
+  await isBesideRooms(page, 'Settings')
+  await page.getByRole('link', {name: /Secret plans/}).click()
+  await settings.waitFor({state: 'detached'})
+  await openSettings(page)
+  await page.getByRole('link', {name: 'Close settings'}).click()
+  await settings.waitFor({state: 'detached'})
+  for (let i = 0; i < 3; i++) await page.goBack()
+  await settings.waitFor()
+  await page.setViewportSize({width: 390, height: 844})
   await page.goBack()
   await settings.waitFor({state: 'detached'})
   step('Settings offers the source of this version, and going back closes it')
@@ -135,7 +146,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   assert.equal(await page.getByRole('listitem').getByText('Not encrypted').count(), 1, 'encrypted messages must not be flagged')
   step('a message the server could have forged is flagged')
 
-  await page.getByLabel('Attach a file').setInputFiles('public/icon-192.png')
+  await chooseFiles(page, 'public/icon-192.png')
   await page.getByRole('dialog', {name: 'Send files'}).getByRole('button', {name: 'Send', exact: true}).click()
   const image = page.getByRole('img', {name: 'icon-192.png'})
   await image.waitFor()
@@ -319,7 +330,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.getByRole('link', {name: /Secret plans/}).click()
   await bob.sendTextMessage(roomId, 'read before the forced sign-out')
   await page.getByRole('listitem').getByText('read before the forced sign-out').waitFor()
-  const accountStores = async () => (await databases()).filter(name => name.startsWith('achat-account'))
+  const accountStores = async () => (await databases()).filter(name => name.startsWith('achat-account')).sort()
   const forceSignOut = async () => {
     await page.getByRole('link', {name: 'Back to rooms'}).click()
     const stores = await accountStores()

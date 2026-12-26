@@ -62,6 +62,7 @@ export const openRecovery = async (page, says) => {
   const section = settings.getByRole('region', {name: 'Recovery'})
   if (says) await section.getByText(says).waitFor()
   await section.getByRole('link').click()
+  await settings.waitFor({state: 'detached'}) // it has a part of the same name
 }
 export const isUnlocked = async page => {
   const settings = await openSettings(page)
@@ -83,8 +84,6 @@ export const seesAsVerified = async (client, id, deviceId) => {
   const status = await client.getCrypto().getDeviceVerificationStatus(id, deviceId)
   return !!status?.signedByOwner
 }
-export const deviceIdOf = async (homeserver, token) =>
-  (await (await fetch(`${homeserver}/_matrix/client/v3/account/whoami`, {headers: {Authorization: `Bearer ${token}`}})).json()).device_id
 
 export const isUpload = ({method, path}) => method === 'POST' && /\/keys\/device_signing\/upload/.test(path)
 export const makeKey = page => page.getByRole('button', {name: 'Make my recovery key'}).click()

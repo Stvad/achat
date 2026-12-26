@@ -3,6 +3,7 @@ import {hasRoomBeside} from './beside'
 import {Contributions} from './Boundary'
 import {useChat, useComposers, useDraft, useFacet} from './context'
 import {composerActionsFacet, composerModesFacet} from './extensionPoints'
+import {PlusMenu} from './PlusMenu'
 import {useSuggestions} from './useSuggestions'
 
 const touch = matchMedia('(pointer: coarse)')
@@ -56,6 +57,7 @@ export const Composer = ({roomId}: {roomId: string}) => {
       {error && <p className="error" role="alert">{error}</p>}
       {suggestions.list}
       {mode && <p className="mode" data-replying={mode.replyTo ? true : undefined}><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
+      <PlusMenu roomId={roomId} />
       <Contributions items={actions} props={{roomId}} />
       <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown}
         onChange={e => { composers.setText(roomId, e.target.value); setCursor(e.target.selectionStart) }} onSelect={e => setCursor(e.currentTarget.selectionStart)}
