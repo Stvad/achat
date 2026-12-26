@@ -37,6 +37,7 @@ export const run = async ({page, app, gate, browserName, context, homeserver, al
     await frames()
     assert.ok(await below() < 2, `${how}: ${await below()} px of messages are below`)
   }
+  const countsAsRead = id => until('it all to count as read', async () => alice.getUserId() in ((await receiptsIn(alice, roomId))[id]?.['m.read'] ?? {}))
   const slowly = async open => {
     const release = hold(gate, 'downloadsHeld')
     await open()
@@ -71,11 +72,13 @@ export const run = async ({page, app, gate, browserName, context, homeserver, al
   step('from a notification')
 
   await back()
+  let latest
   await slowly(async () => {
     await openRoom(page, /Holiday/)
-    for (let i = 0; i < 5; i++) await plainText(bob, roomId, `meanwhile ${i}.`)
+    for (let i = 0; i < 5; i++) latest = (await (await plainText(bob, roomId, `meanwhile ${i}.`)).json()).event_id
   })
   await isAtTheEnd('with messages arriving', 'meanwhile 4.')
+  await countsAsRead(latest) // or the ones that come next would belong to what was missed before the room opened
   step('while messages arrive')
 
   // More than one sync brings, so the room starts over with its newest messages.
@@ -96,7 +99,7 @@ export const run = async ({page, app, gate, browserName, context, homeserver, al
   }
   const newer = page.getByRole('button', {name: 'Go to the newest message'})
   await setHeight(500)
-  assert.ok(await below() < 2)
+  assert.ok(await below() < 2, `with the keyboard open, ${await below()} px of messages are below`)
   await timeline.evaluate(element => { element.scrollTop -= 200 })
   await newer.waitFor()
   await setHeight(844)
@@ -123,10 +126,7 @@ export const run = async ({page, app, gate, browserName, context, homeserver, al
   await until('the end', async () => await below() < 2)
   step('a message doesn’t undo that somebody just scrolled up')
 
-  await until('it all to count as read', async () => {
-    const {'m.read': byPerson = {}} = (await receiptsIn(alice, roomId))[newest] ?? {}
-    return alice.getUserId() in byPerson
-  })
+  await countsAsRead(newest)
   const line = page.locator('.unread-line')
   const opensAtTheLine = async count => {
     await slowly(async () => {
@@ -136,8 +136,13 @@ export const run = async ({page, app, gate, browserName, context, homeserver, al
     })
     await everythingIsThere(count)
     await frames()
-    const [{y}, frame] = await Promise.all([line.boundingBox(), timeline.boundingBox()])
-    assert.ok(Math.abs(y - frame.y - 60) < 3, `the first unread message is ${y - frame.y} px from the top`)
+    // What was said just before can come a moment after the room has opened.
+    await until('the first unread message to be near the top', async () => {
+      const [{y}, frame] = await Promise.all([line.boundingBox(), timeline.boundingBox()])
+      return Math.abs(y - frame.y - 60) < 3
+    })
+    await frames()
+    assert.ok(Math.abs((await line.boundingBox()).y - (await timeline.boundingBox()).y - 60) < 3, 'it stays there')
   }
   await back()
   for (let i = 0; i < 30; i++) await plainText(bob, roomId, `new ${i}.`)

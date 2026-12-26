@@ -44,7 +44,7 @@ describe('what others are told', () => {
   const setUp = () => {
     const [setReadReceipts, setTyping] = [vi.fn(async () => null), vi.fn(async () => null)]
     const {engine} = fakeEngine({account: {setReadReceipts}, messages: {setTyping}, timeline: {}})
-    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => ({}) as never, () => undefined, {threadsSince: async () => 0, onThreadRead: () => {}}).inside(() => null)
+    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => ({}) as never, () => undefined, {threadsSince: async () => 0, onThreadRead: () => {}, missedIn: () => null}).inside(() => null)
     return {api, setReadReceipts, setTyping}
   }
 
