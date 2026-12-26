@@ -162,10 +162,7 @@ const code = location.hash.slice(1)
 // So that it's neither in the history nor in a screenshot.
 if (code) history.replaceState(null, '', location.pathname)
 document.querySelector('#devices').hidden = place === 'devices'
-document.querySelector('#back').addEventListener('click', event => {
-  if (history.length < 2) return // opened in a window of its own
-  event.preventDefault()
-  history.back()
-})
+// The conversation that led here (src/features/text/Formatted.tsx). None if it was opened from elsewhere.
+document.querySelector('#back').href = `/${/^#\/.*/.exec(sessionStorage.getItem('merge-from') ?? '')?.[0] ?? ''}`
 const open = /^\d+$/.test(place) ? () => showPull(Number(place)) : place === 'add' ? () => showAdd(code) : showDevices
 Promise.resolve().then(open).catch(error => say(error.message))
