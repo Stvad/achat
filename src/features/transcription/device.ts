@@ -3,18 +3,20 @@
 export interface DeviceState {
   /** Transcribe without a tap. */
   automatic: boolean
+  /** Someone chose whether it's automatic, or a crash did, so it isn't offered any more. */
+  asked: boolean
   /** The app ended while the model was in memory, probably because that ran out. */
   crashed: boolean
 }
 
 const KEY = 'achat.transcription'
 const LOADED_KEY = 'achat.transcription-loaded'
-const OFF: DeviceState = {automatic: false, crashed: false}
+const OFF: DeviceState = {automatic: false, asked: false, crashed: false}
 
 const read = (): DeviceState => {
   try {
-    const {automatic, crashed} = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>
-    return {automatic: automatic === true, crashed: crashed === true}
+    const {automatic, asked, crashed} = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>
+    return {automatic: automatic === true, asked: asked === true, crashed: crashed === true}
   } catch {
     return OFF
   }
@@ -23,14 +25,15 @@ const read = (): DeviceState => {
 const listeners = new Set<() => void>()
 let state: DeviceState | undefined
 let since = Infinity
-const adopt = (next: DeviceState) => {
-  since = !next.automatic ? Infinity : state?.automatic ? since : Date.now()
+const adopt = (next: DeviceState, from = Date.now()) => {
+  since = !next.automatic ? Infinity : state?.automatic ? since : from
   return (state = next)
 }
-const save = (next: DeviceState) => {
-  adopt(next)
+const notify = () => listeners.forEach(listener => listener())
+const save = (next: DeviceState, from?: number) => {
+  adopt(next, from)
   localStorage.setItem(KEY, JSON.stringify(next))
-  listeners.forEach(listener => listener())
+  notify()
   return next
 }
 
@@ -41,7 +44,7 @@ export const current = (): DeviceState => {
   if (!localStorage.getItem(LOADED_KEY)) return adopt(read())
   localStorage.removeItem(LOADED_KEY)
   // Otherwise the same message would end the app again as soon as it's back.
-  return save({automatic: false, crashed: true})
+  return save({automatic: false, asked: true, crashed: true})
 }
 /** Since when it has been on without a break, counting only while the app is open. */
 export const automaticSince = (): number => (current(), since)
@@ -49,7 +52,19 @@ export const subscribe = (listener: () => void): (() => void) => {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
-export const setAutomatic = (automatic: boolean): void => void save({automatic, crashed: false})
+/** Turning it on covers what was sent `from` then on. */
+export const setAutomatic = (automatic: boolean, from?: number): void => void save({automatic, asked: true, crashed: false}, from)
+
+const opened = Date.now()
+let newest: {eventId: string; sentAt: number} | null = null
+/** Tells of a voice message of your own, which may be the one to offer automatic under. */
+export const sawYours = ({eventId, sentAt}: {eventId: string; sentAt: number}): void => {
+  if (sentAt < (newest ? newest.sentAt + 1 : opened)) return
+  newest = {eventId, sentAt}
+  notify()
+}
+/** The message under which to offer automatic. Null once someone has answered. */
+export const offeredUnder = (): string | null => (!current().asked && newest?.eventId) || null
 
 let loaded = false
 const mark = () => {
@@ -66,6 +81,7 @@ export const setLoaded = (now: boolean): void => {
 
 export const forget = (): void => {
   loaded = false
+  newest = null
   mark()
   save(OFF)
 }

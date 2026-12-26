@@ -63,6 +63,13 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   step(`a received voice message becomes text${REAL ? `: ${text}` : ''}`)
 
   const {event_id: mine} = await sendVoice(alice, roomId, sound)
+  const offer = page.getByRole('region', {name: 'Automatic transcripts'})
+  await offer.waitFor()
+  await shot('offer')
+  await offer.getByRole('button', {name: 'No thanks'}).click()
+  await message(1).getByRole('button', {name: 'Add transcript'}).waitFor()
+  await shot('button')
+  step('the first voice message you send comes with an offer to do it automatically')
   await message(1).getByRole('button', {name: 'Add transcript'}).click()
   const content = await until('Bob to get the text', async () => {
     const now = await heardBy(bob, mine)
@@ -84,6 +91,8 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   step('and can be taken away again')
 
   await sendVoice(alice, roomId, sound) // stays without text, to see that automatic leaves it alone
+  await message(2).getByRole('button', {name: 'Add transcript'}).waitFor()
+  assert.equal(await offer.count(), 0, 'nobody is asked twice')
   await page.reload()
   await message(0).locator('p.transcript.text', {hasText: text}).waitFor()
   step('what was transcribed is still there after a restart')
@@ -123,6 +132,27 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await panel.getByRole('button', {name: 'Remove the download'}).click()
   await panel.getByText('This needs a download of 405 MB').waitFor()
   step('after a crash it stops doing that by itself, and the model can be removed')
+
+  await page.evaluate(() => {
+    localStorage.removeItem('achat.transcription')
+    localStorage.removeItem('achat.transcription-loaded')
+  })
+  // Runs after the one above, which would make this look like a crash again.
+  await page.addInitScript(() => localStorage.removeItem('achat.transcription-loaded'))
+  await page.reload()
+  await openRoom(page, /Secret plans/)
+  const {event_id: first} = await sendVoice(alice, roomId, sound)
+  await offer.getByText('This needs a download of 405 MB').waitFor()
+  await page.emulateMedia({colorScheme: 'dark'})
+  await shot('offer-with-download')
+  await offer.getByRole('button', {name: 'Add automatically'}).click()
+  await until('Bob to get its text', async () => {
+    const now = await heardBy(bob, first)
+    return now?.filename && now.body !== now.filename
+  })
+  assert.ok(await message(2).getByRole('button', {name: 'Add transcript'}).isVisible(), 'your older messages must not change by themselves')
+  step('accepting the offer adds text to that message, and leaves older ones alone')
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
 
   const databases = () => page.evaluate(async () => (await indexedDB.databases()).map(({name}) => name))
   assert.ok((await databases()).includes('achat-transcripts'))

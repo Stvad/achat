@@ -48,7 +48,12 @@ export const useDownload = () => {
   const [here, setHere] = useState(false)
   const look = () => void isDownloaded().then(setHere, () => {})
   return {
-    work, here, look, download: transcriber.download,
+    work, here, look,
+    /** Downloads the model if needed, then transcribes what was sent `from` then on. */
+    turnOn: async (from: number) => {
+      if (await transcriber.download()) device.setAutomatic(true, from)
+      look()
+    },
     remove: async () => {
       device.setAutomatic(false)
       transcriber.rest()
