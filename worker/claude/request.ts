@@ -7,9 +7,17 @@ const TYPED = /(?<![\w.+-])@claude(?!\w|[.-]\w)/i
 // Characters that nothing shows. Whole sentences can be written in some of them.
 const INVISIBLE = /[^\P{C}\n\t]|[\u{FE00}-\u{FE0E}\u{E0100}-\u{E01EF}\u{115F}\u{1160}\u{3164}\u{FFA0}]/gu
 
+/** The part of a message that apps show as text. For a picture or a file that's its caption: without
+ *  one, `body` is only the file's name, which many don't show. Nothing for kinds we don't know. */
+const shownBody = ({msgtype, body, filename}: Fields): string => {
+  if (typeof body !== 'string') return ''
+  if (['m.text', 'm.notice', 'm.emote'].includes(String(msgtype))) return body
+  return ['m.image', 'm.file', 'm.audio', 'm.video'].includes(String(msgtype)) && typeof filename === 'string' && filename !== body ? body : ''
+}
+
 /** The new words of a message, without the copy of an answered message that older clients put before them. */
-export const textOf = ({body, ...content}: Fields): string => {
-  const text = typeof body === 'string' ? body.replace(INVISIBLE, '') : ''
+export const textOf = (content: Fields): string => {
+  const text = shownBody(content).replace(INVISIBLE, '')
   return (isAnswer(content) ? text.replace(/^(> .*\n)+\n?/, '') : text).trim().slice(0, MAX_TEXT)
 }
 
@@ -33,7 +41,7 @@ const letters = (text: string) => text.normalize('NFKC').replace(/[^\p{L}\p{N}]/
 
 const TAG = /<(\/?)([a-z][a-z0-9]*)((?:\s+[a-z-]+="[^"<>]*")*)\s*\/?>/gi
 const PLAIN_TAGS = new Set('p br hr strong b em i u s del sup sub code pre ul ol li blockquote a h1 h2 h3 h4 h5 h6 span'.split(' '))
-const WEB_ADDRESS = /^https?:\/\/[^\s"<>]{1,500}$/
+const WEB_ADDRESS = /^https?:\/\/[^\s"<>()]{1,500}$/
 const isPlainAttribute = (tag: string, name: string, value: string) =>
   (tag === 'a' && name === 'href' && WEB_ADDRESS.test(value)) || (tag === 'code' && name === 'class' && /^language-[\w+-]{1,20}$/.test(value)) || (tag === 'ol' && name === 'start' && /^\d{1,6}$/.test(value))
 
@@ -71,9 +79,9 @@ export const showsItsText = (content: Fields): boolean => {
   return letters(text) === letters(own.shown)
 }
 
-/** What the session gets to read. An address behind a word loses all but its site: people don't see
- *  the rest, and whole sentences fit in there. */
-export const readable = (content: Fields): string => textOf(content).replace(/\]\((https?:\/\/[^\s/)]+)[^)\n]*\)/gi, ']($1/…)')
+/** What the session gets to read. Without the addresses behind words: people don't see them, whole
+ *  sentences fit in there, and the session isn't to follow them anyway. */
+export const readable = (content: Fields): string => textOf(content).replace(/\]\([^()\s]+\)/g, '](…)')
 
 export interface Request {
   text: string

@@ -14,7 +14,7 @@ const writeBrief = async (runs: Runs, run: Run, referred: MatrixEvent[]): Promis
   return JSON.stringify({
     request_id: run.id,
     request: run.request,
-    refers_to: referred.map(({content}) => readable(content)).filter(Boolean),
+    refers_to: referred.map(({type, content}) => (type === 'm.room.message' ? readable(content) : '')).filter(Boolean),
     earlier_requests_in_this_thread: earlier.map(({request, state, pull_number: pull}) => ({request, state, pull_request: pull})),
   }, null, 2).replaceAll('<', '\\u003c')
 }
