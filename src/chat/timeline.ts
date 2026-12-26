@@ -11,8 +11,6 @@ const FIRST_WAIT_MS = 500
 /** Someone is looking at “Loading…”. */
 const LONGEST_WAIT_MS = 10_000
 
-/** For what's on the device to stay hidden while the server is asked for what's missing. */
-const SOON_MS = 500
 /** The most a server gives at once. */
 const NEWEST_REPLIES = 100
 const MOST_ANSWERS = 20
@@ -38,7 +36,7 @@ export interface Timeline {
   caughtUp(): Promise<void>
   /** Resolves once nothing is missing any more, however long that takes, and says whether anything was. */
   whole(): Promise<boolean>
-  /** What's being loaded takes long, for example because the server refused. */
+  /** The page being loaded has to wait, because the server refused. */
   readonly isHeldUp: boolean
   /** Whether anything changes within this time. */
   changesWithin(ms: number): Promise<boolean>
@@ -56,8 +54,9 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   /** How many times the list has started over. */
   let starts = 0
   let isOpen = true
-  /** How many requests take long. */
-  let heldUp = 0
+  let isHeldUp = false
+  /** A long one. */
+  let refusal: {until: number; error: EngineError} | null = null
   const waiting = new Set<() => void>()
   let loading: Promise<void> | null = null
   let isBehind = threadId !== null
@@ -104,37 +103,30 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     const timer = setTimeout(() => end(false), ms)
     waiting.add(change)
   })
-  /** Asks again after the server refused because it was asked too much, which in a browser the engine doesn't do. */
-  const request = async <Answer>(ask: () => Promise<Answer>): Promise<Answer> => {
-    let isMine = false
-    const holdUp = () => {
-      if (isMine) return
-      isMine = true
-      heldUp++
-      void changed()
-    }
-    // Only a thread waits with everything it has saved. A room looks for its first unread message meanwhile.
-    const timer = threadId === null ? undefined : setTimeout(holdUp, SOON_MS)
-    try {
-      for (let repeats = 0; ; repeats++) {
-        try {
-          return await ask()
-        } catch (error) {
-          if (!(error instanceof EngineError) || error.code !== 'rate_limited' || repeats === MOST_REPEATS) throw error
-          const wait = error.retryAfterMs ?? FIRST_WAIT_MS * 2 ** repeats
-          if (wait > LONGEST_WAIT_MS) throw error
-          holdUp()
-          await new Promise(resolve => setTimeout(resolve, wait))
-          if (!isOpen) throw error
+  /** Asks again after the server refused because it was asked too much, which in a browser the engine doesn't do.
+   *  If that takes longer than anybody waits, nothing here asks until it's over. */
+  const request = async <Answer>(ask: () => Promise<Answer>, onRefused = () => {}): Promise<Answer> => {
+    if (refusal && Date.now() < refusal.until) throw refusal.error
+    for (let repeats = 0; ; repeats++) {
+      try {
+        return await ask()
+      } catch (error) {
+        if (!(error instanceof EngineError) || error.code !== 'rate_limited' || repeats === MOST_REPEATS) throw error
+        const wait = error.retryAfterMs ?? FIRST_WAIT_MS * 2 ** repeats
+        if (wait > LONGEST_WAIT_MS) {
+          refusal = {until: Date.now() + wait, error}
+          throw error
         }
-      }
-    } finally {
-      clearTimeout(timer)
-      if (isMine) {
-        heldUp--
-        void changed()
+        onRefused()
+        await new Promise(resolve => setTimeout(resolve, wait))
+        if (!isOpen) throw error
       }
     }
+  }
+  const setHeldUp = (now: boolean) => {
+    if (isHeldUp === now) return
+    isHeldUp = now
+    void changed()
   }
   const load = async (count: number) => {
     const subscription = await followed.started
@@ -142,7 +134,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     const {reached_end, added} = await request(() => {
       [before, start] = [diffs, starts]
       return timeline.paginate({subscription, direction: 'backward', count})
-    })
+    }, () => setHeldUp(true)).finally(() => setHeldUp(false))
     // The messages can come after the answer. Whoever asks for more by looking at what's shown would ask again.
     if (added && diffs === before) await changesWithin(PAGE_ARRIVES_MS)
     if (start === starts) reachedStart = reached_end // or it's about a list that's gone
@@ -175,33 +167,36 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       isBehind = false
       isWhole.resolve()
     }, () => {
-      nextTry = setTimeout(catchUp, Math.min(TRY_AGAIN_MS * 2 ** failures++, LONGEST_PAUSE_MS))
+      if (!isOpen) return
+      const pause = Math.min(TRY_AGAIN_MS * 2 ** failures++, LONGEST_PAUSE_MS)
+      nextTry = setTimeout(catchUp, Math.max(pause, (refusal?.until ?? 0) - Date.now()))
     }).then(() => {
       catchingUp = null
       if (onceMore) {
         onceMore = false
         catchUp()
       }
-      void changed()
+      if (isOpen) void changed()
     })
   }
+  const close = () => {
+    isOpen = false
+    clearTimeout(nextTry)
+    followed.stop()
+  }
+  followed.started.catch(close) // whoever looks again opens another
   catchUp()
 
   return {
-    items, changesWithin, loadOlder, catchUp, opened: followed.started,
+    items, changesWithin, loadOlder, catchUp, close, opened: followed.started,
     caughtUp: async () => { while (catchingUp) await catchingUp },
     whole: async () => {
       if (threadId === null) return false
       while (isBehind) await isWhole.promise
       return gotMissing
     },
-    close: () => {
-      isOpen = false
-      clearTimeout(nextTry)
-      followed.stop()
-    },
     get reachedStart() { return reachedStart },
     get isBehind() { return isBehind },
-    get isHeldUp() { return heldUp > 0 },
+    get isHeldUp() { return isHeldUp },
   }
 }

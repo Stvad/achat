@@ -8,6 +8,7 @@ const PAGE = 100
 /** Thousands of messages back. Further than anyone waits for, or than a phone can draw. */
 const MOST_PAGES = 50
 const LAST_ARRIVE_MS = 1000
+const LOOK_AGAIN_MS = 1000
 
 /**
  * Loads older messages until `found` says yes or there are none left. Says whether it was found.
@@ -18,10 +19,19 @@ const LAST_ARRIVE_MS = 1000
 export const loadBackTo = async (timeline: Timeline, found: () => boolean): Promise<boolean> => {
   await timeline.opened
   let hasWaited = false
-  for (let pages = 0; !found(); pages++) {
+  let pages = 0
+  /** Stays there after a failure, which then counts. */
+  let page: Promise<void> | null = null
+  while (!found()) {
     if (pages === MOST_PAGES) return false
-    if (!timeline.reachedStart) await timeline.loadOlder(PAGE)
-    else if (timeline.isBehind && !hasWaited) {
+    if (!timeline.reachedStart) {
+      page ??= timeline.loadOlder(PAGE).then(() => {
+        page = null
+        pages++
+      })
+      // Something else can bring it first, such as what a thread has stored, while the server takes its time.
+      await Promise.race([page, timeline.changesWithin(LOOK_AGAIN_MS)])
+    } else if (timeline.isBehind && !hasWaited) {
       hasWaited = true
       await timeline.caughtUp()
     }

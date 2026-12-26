@@ -68,7 +68,8 @@ export const run = async ({page, app, gate, context, alice, bob, roomId, signIn,
   await goTo(roomId, trip)
   await isOpen()
   await row('or the hills').waitFor()
-  await onScreen(row(missed.at(-1)))
+  await row(missed.at(-1)).waitFor()
+  await onScreen(line) // at the first of those that are here
   const before = await said()
   assert.deepEqual(before.slice(0, 3), ['where to?', 'the lake', 'or the hills'])
   assert.ok(before.length < missed.length, 'nothing was missing, so this tests nothing')

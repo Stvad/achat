@@ -342,6 +342,59 @@ describe('when a thread falls behind while it’s open', () => {
     expect(goTo).toHaveBeenCalledOnce()
   })
 
+  it('takes the line it had for no proof while it searches again: what was missing can be above that', async () => {
+    await draw()
+    await find('$old')
+    isOpen(true, '$old')
+    await act(async () => void dispatchEvent(new Event('pointerdown')))
+    above = -200 // in view
+    await fallBehind()
+    search = Promise.withResolvers()
+    await act(async () => {
+      isBehind = false
+      missed!.resolve(true)
+    })
+    await draw()
+    isOpen(false, '$old')
+    above = 500
+    atBottom.current = false
+    await find('$new')
+    isOpen(false, '$new')
+  })
+
+  it.each([['goes on to what came in above', -60, true], ['stays where a screen reader has gone', -200, false]])('%s, from the line it had', async (_, where, goes) => {
+    await draw()
+    await find('$old')
+    goTo.mockClear()
+    ;[atBottom.current, above] = [false, where]
+    await fallBehind()
+    await catchUp(true, '$new')
+    isOpen(true, '$new')
+    expect(goTo).toHaveBeenCalledTimes(goes ? 1 : 0)
+  })
+
+  it('leaves somebody alone who has been doing something since long before', async () => {
+    await draw()
+    await find('$old')
+    await act(async () => void dispatchEvent(new Event('wheel')))
+    goTo.mockClear()
+    above = 500
+    await fallBehind()
+    await catchUp(true, '$new')
+    isOpen(false, '$new')
+    expect(goTo).not.toHaveBeenCalled()
+  })
+
+  it('gives the same `clear` and `vouch` all along, or what follows from them would happen again', async () => {
+    await draw()
+    await find(null)
+    const {clear, vouch, doubt} = opening
+    await fallBehind()
+    expect([opening.clear, opening.vouch, opening.doubt]).toEqual([clear, vouch, doubt])
+    await catchUp(true, '$new')
+    expect([opening.clear, opening.vouch, opening.doubt]).toEqual([clear, vouch, doubt])
+  })
+
   it('goes on as before when nothing was missing', async () => {
     await draw()
     await find(null)

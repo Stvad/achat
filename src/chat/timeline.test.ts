@@ -268,16 +268,37 @@ describe('a thread', () => {
     expect(timeline.isBehind).toBe(false)
   })
 
-  it('doesn’t hide what’s saved for long', async () => {
+  it('leaves a server alone for as long as it says, also when that’s longer than anybody waits', async () => {
     vi.useFakeTimers()
-    const {timeline, changed} = open(() => new Promise(resolve => setTimeout(resolve, 3000, done)))
-    await vi.advanceTimersByTimeAsync(499)
-    expect(timeline.isHeldUp).toBe(false)
-    changed.mockClear()
+    const refuse = async () => { throw new EngineError('timeline.refresh_thread', JSON.stringify(refusal(60_000))) }
+    const {timeline, refreshThread, paginate} = open(refuse)
+    await timeline.caughtUp()
+    await expect(timeline.loadOlder()).rejects.toThrow('rate_limited')
+    expect(paginate, 'nothing else is asked for either').not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(refreshThread).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1)
-    expect(timeline.isHeldUp).toBe(true)
-    expect(changed).toHaveBeenCalledOnce()
-    await vi.advanceTimersByTimeAsync(2500)
+    expect(refreshThread).toHaveBeenCalledTimes(2)
+    expect(timeline.isBehind).toBe(false)
+    await timeline.loadOlder()
+  })
+
+  it('is over when it can’t be opened: it asks for nothing and tells nobody to look again', async () => {
+    vi.useFakeTimers()
+    const refreshThread = vi.fn()
+    const {engine, listeners} = fakeEngine({timeline: {subscribe: fail, refreshThread}})
+    const changed = vi.fn(async () => {})
+    const timeline = openTimeline(engine, '!r:x', changed, '$root')
+    await expect(timeline.opened).rejects.toThrow()
+    await vi.advanceTimersByTimeAsync(200_000)
+    expect([changed, refreshThread].flatMap(({mock}) => mock.calls)).toEqual([])
+    expect(listeners.size).toBe(0)
+  })
+
+  it('isn’t held up when the server is only slow', async () => {
+    vi.useFakeTimers()
+    const {timeline} = open(() => new Promise(resolve => setTimeout(resolve, 3000, done)))
+    await vi.advanceTimersByTimeAsync(2900)
     expect(timeline.isHeldUp).toBe(false)
   })
 })
