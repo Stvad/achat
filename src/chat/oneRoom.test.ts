@@ -1,6 +1,7 @@
+import {readFileSync} from 'node:fs'
 import {describe, expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from './api'
-import {onlyRoom, wholeOf} from './oneRoom'
+import {onlyByTap, onlyRoom, SEEN_BY_OTHERS, wholeOf} from './oneRoom'
 
 const [HERE, OTHER] = ['!a:x', '!b:x']
 const message = (roomId: string) => ({id: '1', roomId}) as Message
@@ -54,5 +55,44 @@ describe('a chat that has only one room', () => {
     expect(onlyRoom(everything as unknown as ChatApi, OTHER)).not.toBe(chat)
     expect(wholeOf(chat)).toBe(everything)
     expect(wholeOf(everything as unknown as ChatApi)).toBe(everything)
+  })
+})
+
+describe('a chat where others see something only if that’s allowed', () => {
+  const refuse = async () => { throw new Error('no') }
+  /** Every part of the chat, as src/chat/api.ts names them. */
+  const partsOf = () => {
+    const api = readFileSync('src/chat/api.ts', 'utf8')
+    const [, body] = /export interface ChatApi \{\n([^]*?)\n\}/.exec(api)!
+    return Object.fromEntries([...body.matchAll(/^ {2}(\w+): \{\n([^]*?)^ {2}\}/gm)].map(([, part, acts]) => [part, [...acts.matchAll(/^ {4}(\w+)\(.*Promise<(.*)>$/gm)].map(([, name]) => name)]))
+  }
+
+  it('knows for everything that takes a while whether others see it', () => {
+    /** Only this person's, or only asks. */
+    const quiet: Record<string, string[]> = {
+      history: ['loadOlder', 'loadBackTo'], reading: ['firstUnread', 'markRead', 'setTyping', 'share'], threads: ['of', 'list', 'markAllRead'], replies: ['load'], outbox: ['drop'], reactions: ['frequent'],
+      reminders: ['prepare', 'set', 'move', 'remove', 'dropUnreadable'], marks: ['unread', 'favourite', 'lowPriority', 'notify'], pictures: ['url'], people: ['inRoom', 'known', 'find', 'profile'], devices: ['list'],
+      verification: ['start', 'join', 'match', 'differ'], joining: ['invitation', 'look'], roomSettings: ['allowed', 'newcomersReadHistory'], roomExtensions: ['load'], ownExtensions: ['update', 'load', 'save', 'forget', 'dropUnreadable'],
+      search: ['messages'], notifications: ['register', 'unregister', 'isRegistered', 'registeredKeys'],
+    }
+    const seen: Record<string, readonly string[]> = SEEN_BY_OTHERS
+    const all = partsOf()
+    expect(Object.keys(all).length).toBeGreaterThan(15)
+    for (const [part, acts] of Object.entries(all)) expect([...quiet[part] ?? [], ...seen[part] ?? []].sort(), part).toEqual([...acts].sort())
+  })
+
+  it('refuses all of them, in threads too, and leaves the rest', async () => {
+    const act = vi.fn(async () => {})
+    const parts = Object.fromEntries(Object.entries(SEEN_BY_OTHERS).map(([part, acts]) => [part, Object.fromEntries([...acts, 'other'].map(name => [name, act]))]))
+    const inThread = {sendText: act, ...parts}
+    const chat = onlyByTap({sendText: act, ...parts, threads: {in: () => inThread}} as unknown as ChatApi, refuse) as unknown as Record<string, Record<string, () => Promise<void>>>
+    const words = {body: 'hi'}
+    for (const limited of [chat, (chat.threads.in as unknown as () => typeof chat)()]) {
+      await expect((limited.sendText as unknown as ChatApi['sendText'])(HERE, words)).rejects.toThrow('no')
+      for (const [part, acts] of Object.entries(SEEN_BY_OTHERS)) for (const name of acts) await expect(limited[part][name]()).rejects.toThrow('no')
+    }
+    expect(act).not.toHaveBeenCalled()
+    await chat.people.other()
+    expect(act).toHaveBeenCalledOnce()
   })
 })
