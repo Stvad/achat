@@ -43,7 +43,8 @@ const connectionOf = async (request: Request): Promise<string> => {
  * longer each time, and reports that it's in trouble.
  *
  * `hear` is told whether the server answers about rooms. True only once the engine asks again, because by then
- * it has worked through the answer.
+ * it has worked through the answer, and is ready to wait for news: the first answers have only the newest
+ * message of the newest rooms, and it asks for the rest at once.
  */
 export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => void, hear: (answered: boolean) => void = () => {}): typeof fetch => {
   const last = new Map<string, Asked>()
@@ -88,7 +89,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       report('failing')
     }
     if (before && before.answers > 0 && before.position !== position) getsOn(connection)
-    if (connection === ROOMS && before?.unheard) {
+    if (connection === ROOMS && before?.unheard && Number(searchParams.get('timeout')) > 0) {
       before.unheard = false // asking again after losing the network says nothing
       hear(true)
     }
@@ -99,6 +100,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     const heldOpen = setTimeout(getsOn, AT_ONCE_MS, connection)
     try {
       const response = await send(request)
+      if (connection === ROOMS) await response.clone().arrayBuffer() // it can still break off
       now.answers = response.ok ? now.answers + 1 : 0
       now.unheard = response.ok
       if (connection === ROOMS && !response.ok) hear(false)

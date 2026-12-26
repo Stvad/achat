@@ -65,9 +65,10 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       if (stale) return
       if (id === null) change({showing: true, searching: false, sure: true})
       else setOpening(now => ({...now, searching: false, unreadFrom: id, view: now.view === 'theirs' ? 'theirs' : 'ahead'}))
-    }, () => !stale && change({showing: true, searching: false}))
+    }, () => !stale && change({showing: true, searching: behind})) // it can work once there's a connection
     return () => { stale = true }
-  }, [chat, roomId, searching, change])
+    // Also again if it isn't done when the news has come: it began with what had been read before.
+  }, [chat, roomId, searching, behind, change])
   useEffect(() => {
     if (showing) return
     const timer = setTimeout(() => change({showing: true}), PATIENCE_MS)

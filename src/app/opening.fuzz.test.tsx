@@ -49,7 +49,7 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
   const show = () => act(async () => root.render(<Room drawn={drawn} />))
   const answer = (settle: () => void) => act(async () => { if (!answered) settle(); answered = true })
   /** As long as something is missing, "everything is read" is about what's stored. */
-  let storedIsRead = false
+  let [storedIsRead, failed] = [false, false]
   const nothingNew = () => {
     if (behind) storedIsRead = true
     else reason ||= !ended
@@ -62,20 +62,20 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
       if (now.act === 'wait') await act(() => vi.advanceTimersByTimeAsync(now.ms))
       else if (now.act === 'find') await answer(() => search.resolve('$new'))
       else if (now.act === 'nothingNew') await answer(nothingNew)
-      else if (now.act === 'fail') await answer(() => search.reject(new Error('too far back')))
+      else if (now.act === 'fail') await answer(() => {
+        search.reject(new Error('too far back'))
+        failed = behind
+      })
       else if (now.act === 'arrive' || now.act === 'arriveNothing') {
         if (!behind) continue
         behind = false
         if (now.act === 'arriveNothing') reason ||= storedIsRead && !ended
-        else {
-          reason = false
-          if (answered || ended) {
-            // It searches again.
-            search = Promise.withResolvers()
-            search.promise.catch(() => {})
-            answered = false
-          }
-          ended = false
+        else reason = ended = false
+        if (now.act === 'arrive' || (!ended && (!answered || failed))) {
+          // It searches again.
+          search = Promise.withResolvers()
+          search.promise.catch(() => {})
+          answered = false
         }
         await act(async () => missed!.resolve(now.act === 'arrive'))
       } else if (now.act === 'draw' || now.act === 'startOver') {

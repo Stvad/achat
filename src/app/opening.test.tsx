@@ -285,6 +285,21 @@ describe('when what was missed hasn’t arrived yet', () => {
     isOpen(false)
   })
 
+  it('searches again with the news when it wasn’t done', async () => {
+    await draw()
+    await arrive(true, '$new')
+    isOpen(true, '$new')
+    expect(firstUnread).toHaveBeenCalledTimes(2)
+  })
+
+  it('tries again when it failed before there was a connection, also if nothing was missed', async () => {
+    await draw()
+    await act(async () => search.reject(new Error('offline')))
+    isOpen(false)
+    await arrive(false, null)
+    isOpen(true)
+  })
+
   it('stays open and unsure without a connection', async () => {
     await draw()
     await act(async () => search.reject(new Error('offline')))

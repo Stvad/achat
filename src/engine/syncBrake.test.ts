@@ -247,17 +247,24 @@ it('tells whether the server answers about rooms, once the engine has worked thr
   let answer: () => Promise<Response> = async () => new Response('{}')
   const fetch = brakeSyncs(() => answer(), () => {}, answered => heard.push(answered))
   let position = 0
-  const sync = async (connection = 'room-list', signal?: AbortSignal) => {
-    const done = fetch(`https://x/sync?pos=${position++}`, {method: 'POST', body: JSON.stringify({conn_id: connection}), signal}).catch(() => {})
+  const sync = async (connection = 'room-list', signal?: AbortSignal, timeout = 30_000) => {
+    const done = fetch(`https://x/sync?pos=${position++}&timeout=${timeout}`, {method: 'POST', body: JSON.stringify({conn_id: connection}), signal}).catch(() => {})
     await vi.advanceTimersByTimeAsync(0)
     await done
   }
   await sync('encryption')
   await sync('encryption')
   await sync()
+  await sync('room-list', undefined, 0) // for all that's left
   expect(heard).toEqual([])
   await sync()
   expect(heard.splice(0)).toEqual([true])
+
+  answer = async () => new Response(new ReadableStream({pull: body => body.error(new TypeError('it broke off'))}))
+  await sync()
+  answer = async () => new Response('{}')
+  await sync()
+  expect(heard.splice(0), 'half an answer is none').toEqual([true, false])
 
   answer = async () => new Response('{}', {status: 502})
   await sync()
