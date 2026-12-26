@@ -5,14 +5,18 @@ import {readFileSync} from 'node:fs'
 import {chromium} from 'playwright'
 import {setTimeout as sleep} from 'node:timers/promises'
 
-export const SIZES = {
+const SIZES = {
   phone: {viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true},
   computer: {viewport: {width: 1280, height: 800}},
 }
 
-/** Whether an element can be seen, and the middle of what can be seen of it. Runs in the page. */
-const inSight = element => {
-  let {left, top, right, bottom} = element.getBoundingClientRect()
+/** Whether an element can be seen, or only the `words` directly in it, and the middle of what can be seen of
+ *  that. Runs in the page. */
+const inSight = (element, words) => {
+  const area = document.createRange()
+  const text = words && [...element.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim() && words.includes(node.textContent.trim().split(/\s/)[0]))
+  area.selectNode(text || element)
+  let {left, top, right, bottom} = text ? area.getBoundingClientRect() : element.getBoundingClientRect()
   const cut = box => {
     left = Math.max(left, box.left)
     top = Math.max(top, box.top)
@@ -25,7 +29,7 @@ const inSight = element => {
   if (right - left < 2 || bottom - top < 2) return null
   const [x, y] = [(left + right) / 2, (top + bottom) / 2]
   const there = document.elementFromPoint(x, y)
-  return there && (element.contains(there) || there.contains(element)) ? {x, y} : null
+  return there && (element.contains(there) || there.contains(element)) ? {x, y, isSecret: element.type === 'password'} : null
 }
 
 const QUIET = new Set(['generic', 'paragraph', 'none', 'presentation', 'strong', 'emphasis', 'time', 'text'])
@@ -33,7 +37,8 @@ const QUIET = new Set(['generic', 'paragraph', 'none', 'presentation', 'strong',
 const HOLDERS = new Set(['navigation', 'main', 'list', 'listitem', 'group', 'region', 'complementary', 'dialog', 'form', 'banner', 'contentinfo', 'article', 'figure', 'radiogroup', 'menu'])
 const STATES = ['checked', 'pressed', 'expanded', 'selected', 'disabled', 'active']
 
-const describe = ({role, name, text, placeholder, ...node}) => {
+const describe = ({role, name, text: written, placeholder, ...node}, isSecret) => {
+  const text = isSecret && written ? '•'.repeat(written.length) : written
   const states = STATES.filter(state => node[state]).map(state => (state === 'active' ? 'you are here' : node[state] === true ? state : `${state}: ${node[state]}`))
   return [QUIET.has(role) ? '' : role, name && `“${name}”`, text && (role === 'textbox' ? `says “${text}”` : text), !text && placeholder && `(empty: “${placeholder}”)`, states.length && `(${states.join(', ')})`]
     .filter(Boolean).join(' ')
@@ -43,19 +48,23 @@ const describe = ({role, name, text, placeholder, ...node}) => {
 const readAloud = async page => {
   const places = []
   const lines = []
-  const visit = async (node, depth) => {
-    if (typeof node === 'string') return void lines.push(`${'  '.repeat(depth)}${node}`)
+  const placeOf = (ref, words) => page.locator(`aria-ref=${ref}`).evaluate(inSight, words, {timeout: 1000}).catch(() => null)
+  const visit = async (node, depth, parent) => {
+    if (typeof node === 'string') {
+      if (!parent || await placeOf(parent, node)) lines.push(`${'  '.repeat(depth)}${node}`)
+      return
+    }
     const {children = [], ref} = node
-    const says = describe(node)
     const isLeaf = !children.length
     const from = lines.length
-    const place = ref && (says || isLeaf) ? await page.locator(`aria-ref=${ref}`).evaluate(inSight, undefined, {timeout: 1000}).catch(() => null) : null
+    const place = ref && (describe(node) || isLeaf) ? await placeOf(ref) : null
+    const says = describe(node, place?.isSecret)
     if (isLeaf && !place) return
     if (says) lines.push('')
     const inner = lines.length
     // What a button is called already has the words in it.
     const isNamed = node.name && ['button', 'link', 'checkbox', 'switch', 'radio', 'menuitem', 'option', 'img'].includes(node.role)
-    if (!isNamed) for (const child of children) await visit(child, says ? depth + 1 : depth)
+    if (!isNamed) for (const child of children) await visit(child, says ? depth + 1 : depth, ref ?? parent)
     if (!says) return
     if (!place && lines.length === inner) return void lines.splice(from)
     lines[from] = `${'  '.repeat(depth)}${place && (isLeaf || !HOLDERS.has(node.role)) ? `[${places.push(place)}] ` : ''}${says}`
@@ -64,12 +73,24 @@ const readAloud = async page => {
   return {places, text: lines.join('\n')}
 }
 
+/** What the person may hear of a step that didn't work. Anything else is about the machinery. */
+class Told extends Error {}
+
 /**
  * `photos` are the files in the phone's gallery. `frontPort` is where every name leads (world.mjs).
  * `sees` is 'picture' or 'words'.
  */
 export const openDevice = async ({kind, sees, app, frontPort, photos}) => {
-  const browser = await chromium.launch({args: [`--host-resolver-rules=MAP * 127.0.0.1:${frontPort}, EXCLUDE localhost`, '--ignore-certificate-errors', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio']})
+  const browser = await chromium.launch({args: [`--host-resolver-rules=MAP * 127.0.0.1:${frontPort}, EXCLUDE localhost`, '--ignore-certificate-errors', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'], handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false})
+  try {
+    return await openIn(browser, {kind, sees, app, photos})
+  } catch (error) {
+    await browser.close()
+    throw error
+  }
+}
+
+const openIn = async (browser, {kind, sees, app, photos}) => {
   const context = await browser.newContext({...SIZES[kind], locale: 'en-GB', ignoreHTTPSErrors: true, geolocation: {latitude: 52.52, longitude: 13.405}})
   await context.grantPermissions(['clipboard-read', 'clipboard-write', 'microphone', 'geolocation'], {origin: app})
   const problems = []
@@ -79,7 +100,11 @@ export const openDevice = async ({kind, sees, app, frontPort, photos}) => {
   let news = null
 
   // A headless browser asks nothing by itself, and no push service can be reached.
-  const asks = (text, answer) => { question = {text: `The browser asks: ${text}`, answer} }
+  let onQuestion = () => {}
+  const asks = (text, answer) => {
+    question = {text: `The browser asks: ${text}`, answer}
+    onQuestion()
+  }
   await context.exposeFunction('askThePerson', (about, id, password) => new Promise(resolve => {
     if (about === 'notifications') return asks('“achat wants to send you notifications.” Yes is “Allow”, no is “Block”.', resolve)
     asks(`“Save password?” For: ${id}. Yes is “Save”, no is “Never”.`, yes => {
@@ -117,7 +142,9 @@ export const openDevice = async ({kind, sees, app, frontPort, photos}) => {
   })
   page.on('download', async download => {
     const name = download.suggestedFilename()
-    kept.push(`In your downloads, ${name}:\n${/\.txt$/.test(name) ? readFileSync(await download.path(), 'utf8') : '(It opens fine.)'}`)
+    const path = await download.path().catch(() => null)
+    if (!path) return
+    kept.push(`In your downloads, ${name}:\n${/\.txt$/.test(name) ? readFileSync(path, 'utf8') : '(It opens fine.)'}`)
     news = `The browser says: “${name}” was downloaded.`
   })
   page.on('filechooser', opened => { chooser = opened })
@@ -130,10 +157,10 @@ export const openDevice = async ({kind, sees, app, frontPort, photos}) => {
   const at = ({number, x, y}) => {
     if (sees === 'words') {
       const place = places[number - 1]
-      if (!place) throw new Error('There’s nothing with that number now.')
+      if (!place) throw new Told('There’s nothing with that number now.')
       return place
     }
-    if (typeof x !== 'number' || typeof y !== 'number') throw new Error('Say where, as x and y.')
+    if (typeof x !== 'number' || typeof y !== 'number') throw new Told('Say where, as x and y.')
     return {x, y}
   }
   const {width, height} = SIZES[kind].viewport
@@ -205,13 +232,13 @@ export const openDevice = async ({kind, sees, app, frontPort, photos}) => {
     },
     choose_photos: async ({names}) => {
       const opened = chooser
-      if (!opened) throw new Error('Nothing asks you for photos now.')
+      if (!opened) throw new Told('Nothing asks you for photos now.')
       const files = names.map(name => {
         const file = photos.find(photo => photo.name === name)
-        if (!file) throw new Error(`There’s no photo called ${name}.`)
+        if (!file) throw new Told(`There’s no photo called ${name}.`)
         return file.path
       })
-      if (files.length > 1 && !opened.isMultiple()) throw new Error('Only one can be picked here.')
+      if (files.length > 1 && !opened.isMultiple()) throw new Told('Only one can be picked here.')
       chooser = null
       await opened.setFiles(files)
     },
@@ -236,20 +263,21 @@ export const openDevice = async ({kind, sees, app, frontPort, photos}) => {
 
   await page.goto(app)
   return {
-    page, context, look, problems, kind,
+    page, look, problems, kept, kind,
     /** Null if it worked, or what to tell the person. */
     act: async (what, details = {}) => {
       if (question && !['answer', 'wait'].includes(what)) return 'The question of the browser is still there, and has to be answered first.'
       try {
         // A tap that brings up a question of the browser ends only with the answer.
         const done = does[what](details)
-        const asked = (async () => { while (!question) await sleep(50) })()
-        await Promise.race([done, asked])
+        await Promise.race([done, new Promise(resolve => { onQuestion = resolve })])
         done?.catch?.(() => {})
         await sleep(700)
         return null
       } catch (error) {
-        return error.message.split('\n')[0]
+        if (error instanceof Told) return error.message
+        problems.push(`${what}: ${error.message.split('\n')[0]}`)
+        return what === 'reopen' ? 'The browser says that it can’t open the page.' : null
       }
     },
     close: () => browser.close(),

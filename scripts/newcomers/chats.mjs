@@ -1,6 +1,6 @@
 // Who Sam knows, and what they've been writing. All made up.
 // A line is: when, who, what. When is days ago and a time, or how long ago for today. `>` starts what's
-// said in a thread about the message before it, and `*` marks what a goal needs, by a name.
+// said in a thread about the message before it. Sam has read all but the rooms that are `unread`.
 
 export const PEOPLE = {sam: 'Sam Rivers', ann: 'Ann Keller', bob: 'Bob Murray', kim: 'Kim Sato', leo: 'Leo Brandt', mia: 'Mia Flores'}
 
@@ -18,7 +18,7 @@ export const ROOMS = {
 9d 18:20 kim: New flat, new kitchen! Dinner at my place this time?
 9d 18:24 leo: Finally 🎉
 9d 18:31 ann: Yes! Where is it now?
-8d 09:12 kim: *address* It’s 27 Alder Lane, second floor. The bell still says Petrov.
+8d 09:12 kim: It’s 27 Alder Lane, second floor. The bell still says Petrov.
 8d 09:15 mia: Easy to find?
 8d 09:16 kim: Behind the old cinema, you can’t miss it
 ${SMALL_TALK.map((text, i) => `7d ${10 + Math.floor(i / 6)}:${10 + (i % 6) * 8} ${['mia', 'ann', 'leo', 'kim'][i % 4]}: ${text}`).join('\n')}
@@ -43,33 +43,33 @@ ${SMALL_TALK.toReversed().map((text, i) => `4d ${15 + Math.floor(i / 6)}:${10 + 
 58m mia: My cousin asks if he can bring his dog`,
   },
   hike: {
-    name: 'Weekend hike', with: ['ann', 'bob', 'leo'],
+    name: 'Weekend hike', with: ['ann', 'bob', 'leo'], unread: true,
     says: `
 3d 19:02 leo: The weather looks dry from Saturday noon
 3d 19:05 ann: I’d take the 9:40 train then
-3d 19:07 bob: *stove* We still need some way to cook up there
+3d 19:07 bob: We still need some way to cook up there
 > 2d 08:15 leo: I’ve got the gas, but no stove
 > 2d 08:20 ann: Mine broke last year
-> 3h bob: *question* Sam, do you still have that little camping stove? Could you bring it?
+> 3h bob: Sam, do you still have that little camping stove? Could you bring it?
 2d 12:30 ann: Packing list: rain jacket, two litres of water, something to share
 2d 12:41 leo: Something to share = cheese
 5h ann: Leaving from platform 6, by the way`,
   },
   bob: {
-    direct: true, with: ['bob'],
+    direct: true, with: ['bob'], unread: true,
     says: `
 6d 17:00 bob: How was the move?
 6d 17:12 sam: Exhausting, but done
 1d 13:20 bob: You around next week?
 1d 13:25 sam: Should be
-4h bob: *tickets* The concert tickets go on sale tomorrow at 10, don’t forget, they’re gone in minutes!`,
+4h bob: The concert tickets go on sale tomorrow at 10, don’t forget, they’re gone in minutes!`,
   },
   ann: {
     direct: true, with: ['ann'],
     says: `
 5d 10:00 ann: Did you get home alright?
 5d 10:30 sam: Yes, slept until noon
-2d 16:40 ann: [photo] *photo* 
+2d 16:40 ann: [photo] 
 2d 16:41 ann: Look who followed me home
 2d 16:55 sam: Oh no, you’re going to keep him
 70m ann: You took so many pictures on Sunday, send me some?`,

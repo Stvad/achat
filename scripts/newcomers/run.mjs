@@ -3,6 +3,8 @@
 //   pnpm newcomers [goal]... [--people 2] [--first 0] [--at-once 3] [--out <folder>] [--model haiku] [--minutes 20]
 // It needs the built app and Claude Code (`claude`), signed in. Without goals it takes all of goals.mjs.
 // With the folder of a round that was stopped it does the rest.
+// Each goal gets `--people` people from number `--first` on: others are used to other apps, are in more of a
+// hurry, or have a computer. No more than `--at-once` at the same time, and fewer while this computer is busy.
 // Read report.md in the folder, and look at the pictures: a small model also stumbles for reasons of its own.
 // By hand, for a goal: `pnpm newcomers <goal> --by-hand` prints how.
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs'
@@ -10,6 +12,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {parseArgs} from 'node:util'
 import {PASSWORD, until} from '../browser/fixture.mjs'
+import {runCrowd} from '../crowd.mjs'
 import {openDevice} from './device.mjs'
 import {GOALS} from './goals.mjs'
 import {letLoose, personFor} from './person.mjs'
@@ -30,13 +33,12 @@ const print = console.log
 // The Matrix SDK also logs through a global logger that ignores the one it's given.
 for (const method of ['log', 'debug', 'info', 'warn', 'trace']) console[method] = () => {}
 
-// A friend's app that is stopped while it sends something says so where nobody can catch it.
-process.on('unhandledRejection', error => {
-  if (!/was stopped/.test(error?.message)) throw error
-})
+// Such as a friend's app that is stopped while it sends something. The other lives go on.
+process.on('unhandledRejection', error => print(`(Nobody waited for this: ${error?.message})`))
+// Everything started from here ends with this process.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => process.exit(1))
 
 const STEPS = 60
-const FACES = {phone: 'Phone', computer: 'Computer'}
 
 const signIn = async ({page}, {recoveryKey}) => {
   await page.getByRole('button', {name: 'Continue'}).click()
@@ -53,7 +55,7 @@ const signIn = async ({page}, {recoveryKey}) => {
 
 const live = async ({name, n, photos}) => {
   const goal = GOALS[name]
-  const person = personFor(n, goal)
+  const person = personFor(n, Object.keys(GOALS).indexOf(name), goal)
   const dir = join(out, `${name}-${n}`)
   mkdirSync(dir, {recursive: true})
   const world = await buildWorld({photo: readFileSync(photos.find(({name}) => name === 'cat.jpg').path), newHere: goal.newHere, only: goal.only})
@@ -72,8 +74,7 @@ const live = async ({name, n, photos}) => {
     }
     // The first device is the one that has been in use, and what's new to the person comes last.
     let current = devices[person.kinds.at(-1)]
-    // `phone` is wherever Sam is signed in from the start, also if that's a computer.
-    Object.assign(world, {phone: devices[person.kinds[0]], computer: current, startedAt: Date.now()})
+    Object.assign(world, {firstDevice: devices[person.kinds[0]], newDevice: current, startedAt: Date.now()})
     await goal.begin?.(world)
     world.comeAlive()
     const goalText = goal.says(world)
@@ -101,12 +102,13 @@ const live = async ({name, n, photos}) => {
     }
 
     if (values['by-hand']) return await byHand({take, person, goalText})
-    const {cost, result, failed} = await letLoose({person: {...person, goal: goalText}, take, dir, model: values.model, minutes: Number(values.minutes)})
+    const {cost, result, failed} = await letLoose({person: {...person, goal: goalText}, take, model: values.model, minutes: Number(values.minutes)})
     world.said = said ?? {answer: ''}
-    const worked = await until('it to have arrived', async () => {
-      const found = await Promise.resolve(goal.worked(world)).catch(error => error.message)
-      return found === true
-    }, 5000).then(() => true, async () => Promise.resolve(goal.worked(world)).catch(error => error.message))
+    let worked
+    await until('it to have arrived', async () => {
+      worked = await Promise.resolve(goal.worked(world)).catch(error => error.message)
+      return worked === true
+    }, 5000).catch(() => {}) // then `worked` says what's there instead
     const problems = Object.values(devices).flatMap(device => device.problems)
     const life = {name, n, person, goalText, steps, said, worked, cost, problems, ...(failed || !said) && {ended: result}}
     writeFileSync(join(dir, 'life.json'), JSON.stringify(life, null, 1))
@@ -138,7 +140,7 @@ const isTrouble = text => text && !/^[“"]?(nothing|none|no surprise|n\/a)\b.{0
 const reportOf = ({name, n, person, goalText, steps, said, worked, problems, ended}) => `
 ## ${name}-${n}: ${worked === true ? 'it worked' : 'it didn’t work'}${said ? `, says “${said.managed}”, ease ${said.ease}` : ', never finished'}
 
-${person.kinds.map(kind => FACES[kind]).join(' and ')}, by ${person.sees}, ${person.way}, used to ${person.past}. ${quoted(goalText)}
+On the ${person.kinds.join(' and the ')}, by ${person.sees}, ${person.way}, used to ${person.past}. ${quoted(goalText)}
 ${worked === true ? '' : `\n**From outside:** ${quoted(worked)}\n`}${ended ? `\n**Ended:** ${quoted(ended)}\n` : ''}
 ${said ? `- Answer: ${quoted(said.answer)}\n- Hardest: ${quoted(said.hardest)}\n${[said.unclear ?? []].flat().map(each => `- Unclear: ${quoted(each)}`).join('\n')}` : ''}
 ${problems.length ? `- The browser logged: ${[...new Set(problems)].slice(0, 8).map(quoted).join(' | ')}\n` : ''}
@@ -157,13 +159,11 @@ const lifeOf = ({name, n}) => join(out, `${name}-${n}`, 'life.json')
 // Whoever was done in this folder already doesn't have to do it again, after a round that was stopped.
 const waiting = wanted.filter(who => !existsSync(lifeOf(who)))
 const lives = wanted.filter(who => existsSync(lifeOf(who))).map(who => JSON.parse(readFileSync(lifeOf(who), 'utf8')))
-await Promise.all(Array.from({length: Number(values['at-once'])}, async () => {
-  for (let next = waiting.shift(); next; next = waiting.shift()) {
-    const life = await live(next).catch(error => print(`${next.name}-${next.n} couldn’t start: ${error.stack}`))
-    if (life) lives.push(life)
-    const inOrder = lives.toSorted((a, b) => names.indexOf(a.name) - names.indexOf(b.name) || a.n - b.n)
-    writeFileSync(join(out, 'report.md'), `# Newcomers, ${new Date().toISOString().slice(0, 16)}\n\n| Goal | Worked | Thinks | Ease | Steps |\n|---|---|---|---|---|\n${inOrder.map(({name, n, worked, said, steps}) => `| ${name}-${n} | ${worked === true ? 'yes' : '**no**'} | ${said?.managed ?? '?'} | ${said?.ease ?? '?'} | ${steps.length} |`).join('\n')}\n${inOrder.map(reportOf).join('\n')}`)
-  }
-}))
+await runCrowd(waiting.map(who => async () => {
+  const life = await live(who).catch(error => print(`${who.name}-${who.n} couldn’t start: ${error.stack}`))
+  if (life) lives.push(life)
+  const inOrder = lives.toSorted((a, b) => names.indexOf(a.name) - names.indexOf(b.name) || a.n - b.n)
+  writeFileSync(join(out, 'report.md'), `# Newcomers, ${new Date().toISOString().slice(0, 16)}\n\n| Goal | Worked | Thinks | Ease | Steps |\n|---|---|---|---|---|\n${inOrder.map(({name, n, worked, said, steps}) => `| ${name}-${n} | ${worked === true ? 'yes' : '**no**'} | ${said?.managed ?? '?'} | ${said?.ease ?? '?'} | ${steps.length} |`).join('\n')}\n${inOrder.map(reportOf).join('\n')}`)
+}), {least: 1, most: Number(values['at-once'])})
 print(`${lives.filter(({worked}) => worked === true).length} of ${lives.length} got what they wanted. ${join(out, 'report.md')}`)
 process.exit(0)

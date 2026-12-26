@@ -8,14 +8,14 @@ Whoever builds achat knows what the shield means and where threads are. `pnpm ne
 pnpm build && pnpm newcomers
 ```
 
-That's every goal twice and takes about half an hour on this Mac, with three at a time. Names of goals run only those, and `--people`, `--first`, `--at-once` and `--out` are explained in `scripts/newcomers/run.mjs`. It needs Claude Code signed in, and uses its account. It isn't part of any check: what comes out is for reading, not for passing.
+That's every goal twice and takes about half an hour, with up to three at a time. Names of goals run only those. The other options are at the top of `scripts/newcomers/run.mjs`. For people who weren't there last time, use another `--first`. It needs Claude Code signed in, and uses its account. It isn't part of any check: what comes out is for reading, not for passing.
 
 ## What they get
 
 - **Their own world.** Each has a Matrix server on this computer, with friends and two weeks of made-up chats (`chats.mjs`), and a browser with the built app. The app believes it talks to matrix.org, but in that browser every name leads to this computer, so nothing gets out.
 - **Only what people have.** One in two gets pictures of the screen and says where to tap. The others get what a screen reader would say about what's in sight. They have no files, no other tools, and can't see whether a tap did anything except by looking.
 - **A character.** Careful, in a hurry (some taps come twice), or easily distracted (goes away in the middle and comes back). Each is used to another app.
-- **Somebody who checks from outside.** Each goal looks at the server or at a friend's app for whether it happened, since they also say "done" when it isn't.
+- **Somebody who checks.** They also say "done" when it isn't. So each goal looks at the server, a friend's app or the page for whether it happened. Where the goal was to find something out, it compares their answer.
 
 ## Reading the report
 

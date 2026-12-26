@@ -2,8 +2,9 @@
 // as `claude -p` without any tool of its own, in an empty folder, and reaches the device over MCP.
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {mkdirSync} from 'node:fs'
+import {mkdtempSync, rmSync} from 'node:fs'
 import {createServer} from 'node:http'
+import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {text} from 'node:stream/consumers'
 
@@ -16,7 +17,7 @@ const SAYING = {
   expect: string('What you’re about to do, why, and what you expect to see after it.'),
 }
 
-const toolsFor = ({sees, kinds, extra}) => {
+const toolsFor = ({sees, kinds}) => {
   const place = sees === 'words' ? {number: number('The number in brackets of what you mean, from what you last heard.')}
     : {x: number('How far from the left edge of the picture, in its pixels.'), y: number('How far from its top edge.')}
   const isPhone = kinds.includes('phone')
@@ -36,7 +37,7 @@ const toolsFor = ({sees, kinds, extra}) => {
     answer: ['Answer a question that the browser or the phone itself asks.', {yes: {type: 'boolean'}}],
     choose_photos: ['Pick from your photos, once your device shows them.', {names: {type: 'array', items: {type: 'string'}}}],
     see_what_you_kept: ['Look at what you’ve kept outside of the app: your downloads and your password manager.', {}],
-    ...extra.includes('airplane_mode') && {airplane_mode: ['Switch your phone’s airplane mode on or off, in the phone’s own quick settings.', {on: {type: 'boolean'}}]},
+    ...isPhone && {airplane_mode: ['Switch your phone’s airplane mode on or off, in the phone’s own quick settings.', {on: {type: 'boolean'}}]},
     ...kinds.length > 1 && {pick_up: ['Turn to your other device. Everything you do is on the one you turned to last.', {device: oneOf(kinds)}]},
   }
   return [
@@ -95,18 +96,21 @@ const serve = async (tools, take) => {
 }
 
 /** Lets a person loose. `take` gets every step. Ends when they put the device down, or after `minutes`. */
-export const letLoose = async ({person, take, dir, model, minutes}) => {
+export const letLoose = async ({person, take, model, minutes}) => {
   const server = await serve(toolsFor(person), take)
-  const nowhere = join(dir, 'nowhere')
-  mkdirSync(nowhere, {recursive: true})
+  const nowhere = mkdtempSync(join(tmpdir(), 'phone-')) // the model may see what it's called
   const child = spawn('claude', ['-p', '--model', model, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence',
     '--mcp-config', JSON.stringify({mcpServers: {device: {type: 'http', url: server.url}}}), '--allowedTools', 'mcp__device', '--output-format', 'json', '--system-prompt', briefing(person)],
   {cwd: nowhere, stdio: ['pipe', 'pipe', 'pipe'], env: {...process.env, MAX_MCP_OUTPUT_TOKENS: '50000'}})
+  const kill = () => child.kill()
+  process.once('exit', kill)
   child.stdin.end('Your screen is in front of you. Begin by looking at it.')
-  const timer = setTimeout(() => child.kill(), minutes * 60_000)
+  const timer = setTimeout(kill, minutes * 60_000)
   const [out, err] = await Promise.all([text(child.stdout), text(child.stderr)])
   clearTimeout(timer)
+  process.off('exit', kill)
   server.stop()
+  rmSync(nowhere, {recursive: true, force: true})
   try {
     const {total_cost_usd: cost, result, is_error: failed} = JSON.parse(out)
     return {cost, result, failed}
@@ -115,11 +119,11 @@ export const letLoose = async ({person, take, dir, model, minutes}) => {
   }
 }
 
-/** The nth person of a goal. Two in a row differ in everything, so that they don't stumble for the same reason. */
-export const personFor = (n, {devices, tools = []}) => ({
+/** The nth person for a goal: by pictures and words in turn, and every third on a computer. `goalNumber` keeps
+ *  all goals from getting the same few people. */
+export const personFor = (n, goalNumber, {devices}) => ({
   sees: n % 2 ? 'words' : 'picture',
-  kinds: devices ?? [n % 4 === 2 ? 'computer' : 'phone'],
-  way: Object.keys(WAYS)[n % 3],
-  past: PASTS[n % PASTS.length],
-  extra: tools,
+  kinds: devices ?? [(n + goalNumber) % 3 === 2 ? 'computer' : 'phone'],
+  way: Object.keys(WAYS)[(n + goalNumber) % 3],
+  past: PASTS[(n + goalNumber) % PASTS.length],
 })

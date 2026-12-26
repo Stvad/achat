@@ -6,7 +6,7 @@ import {connect} from 'node:net'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createServer} from 'node:tls'
-import {device, encryption, keysInBackup, sendInThread, serveApp, setUpRecovery, startGate, until} from '../browser/fixture.mjs'
+import {device, encryption, keysInBackup, sendInThread, serveApp, setUpRecovery, until} from '../browser/fixture.mjs'
 import {freePort, startHomeserver} from '../homeserver.mjs'
 import {PEOPLE, ROOMS} from './chats.mjs'
 
@@ -27,8 +27,8 @@ const when = said => {
 }
 
 const linesOf = says => says.trim().split('\n').map(line => {
-  const [, reply, at, who, , photo, , mark, text] = /^(> )?(\d+(?:[mh]|d \d+:\d+)) (\w+):( (\[photo\]))?( \*(\w+)\*)? ?(.*)$/.exec(line)
-  return {inThread: !!reply, at: when(at), who, photo: !!photo, mark, text}
+  const [, reply, at, who, photo, text] = /^(> )?(\d+(?:[mh]|d \d+:\d+)) (\w+): (\[photo\])?(.*)$/.exec(line)
+  return {inThread: !!reply, at: when(at), who, photo: !!photo, text}
 })
 
 /** Lets clients write at `clock.now`, which is the present if it's null. */
@@ -56,20 +56,33 @@ const secureFront = async (dir, target) => {
 
 /** `photo` is a picture that Ann has sent. `newHere` means that Sam has neither a recovery key nor another
  *  device. `only` has the rooms there are, if it isn't all of them. */
-export const buildWorld = async ({photo, newHere = false, only = Object.keys(ROOMS)}) => {
+export const buildWorld = async options => {
+  const stops = []
+  const stop = () => stops.splice(0).forEach(each => each())
+  try {
+    return {...await build(options, stops), stop}
+  } catch (error) {
+    stop()
+    throw error
+  }
+}
+
+const build = async ({photo, newHere = false, only = Object.keys(ROOMS)}, stops) => {
   const own = mkdtempSync(join(tmpdir(), 'achat-newcomer-'))
   const registration = join(own, 'clock.yaml')
   writeFileSync(registration, JSON.stringify(CLOCK))
   const homeserver = await startHomeserver({server_name: SERVER, app_service_config_files: [registration]})
+  stops.push(homeserver.stop)
   const clock = {now: null, who: null}
   const names = Object.keys(PEOPLE)
   const clients = Object.fromEntries(await Promise.all(names.map(async name =>
     [name, await device(homeserver.url, name, {register: true, named: name === 'sam' ? 'Element on the old laptop' : 'Element', fetchFn: datedFetch(clock)})])))
+  stops.push(() => names.forEach(name => clients[name].stopClient()))
   await Promise.all(names.map(name => clients[name].setDisplayName(PEOPLE[name])))
   const keys = Object.fromEntries(await Promise.all(names.filter(name => name !== 'sam' || !newHere).map(async name => [name, await setUpRecovery(clients[name], name)])))
 
   const {sam} = clients
-  const [rooms, marked, direct] = [{}, {}, {}]
+  const [rooms, direct] = [{}, {}]
   for (const key of only) {
     const {name, with: others, direct: isDirect = false, encrypted = true} = ROOMS[key]
     const {room_id: roomId} = await sam.createRoom({name, is_direct: isDirect, preset: isDirect ? 'trusted_private_chat' : 'private_chat',
@@ -86,7 +99,7 @@ export const buildWorld = async ({photo, newHere = false, only = Object.keys(ROO
     const lines = linesOf(ROOMS[key].says).filter(({who}) => !newHere || who !== 'sam')
     const roomId = rooms[key]
     let [root, last] = [null, null]
-    for (const {inThread, at, who, photo: isPhoto, mark, text} of lines) {
+    for (const {inThread, at, who, photo: isPhoto, text} of lines) {
       const client = clients[who]
       Object.assign(clock, {now: at, who: client.getUserId()})
       const send = async () => {
@@ -97,13 +110,12 @@ export const buildWorld = async ({photo, newHere = false, only = Object.keys(ROO
       }
       const {event_id: id} = await send()
       if (!inThread) root = id
-      if (mark) marked[mark] = id
       last = id
     }
     clock.now = null
     // Sam's other device has read everything, or achat would open each chat somewhere in the past.
     const read = await until(`Sam to have all of ${key}`, () => sam.getRoom(roomId).findEventById(last))
-    if (!lines.some(({mark}) => ['question', 'tickets'].includes(mark))) await sam.sendReadReceipt(read)
+    if (!ROOMS[key].unread) await sam.sendReadReceipt(read)
   }
   /** Everything they've written. A new device can read it only if it's there already, or there's a backup. */
   const tell = async () => {
@@ -113,18 +125,22 @@ export const buildWorld = async ({photo, newHere = false, only = Object.keys(ROO
     await keysInBackup(sam, only.filter(key => ROOMS[key].encrypted !== false).flatMap(key => [...new Set(linesOf(ROOMS[key].says).map(({who}) => who))]).length)
   }
 
-  const gate = await startGate(homeserver.url)
-  const front = await secureFront(own, Number(new URL(gate.url).port))
+  const front = await secureFront(own, Number(new URL(homeserver.url).port))
+  stops.push(front.stop)
+  rmSync(own, {recursive: true, force: true}) // read by now, and nobody else needs a key
   const app = await serveApp(`https://${SERVER}`)
   const timers = []
+  stops.push(app.stop, () => timers.forEach(clearInterval))
   return {
-    clients, rooms, marked, tell,
+    clients, rooms, tell,
     /** What the server has for Sam, whatever became of their devices. */
     askAsSam: async path => {
-      const response = await fetch(`${homeserver.url}/_matrix/client/v3/${path}?user_id=${encodeURIComponent(sam.getUserId())}`, {headers: {authorization: `Bearer ${CLOCK.as_token}`}})
+      const url = new URL(`${homeserver.url}/_matrix/client/v3/${path}`)
+      url.searchParams.set('user_id', sam.getUserId())
+      const response = await fetch(url, {headers: {authorization: `Bearer ${CLOCK.as_token}`}})
       return response.ok ? response.json() : null
     },
-    recoveryKey: keys.sam, gate, app: app.url, frontPort: front.port,
+    recoveryKey: keys.sam, app: app.url, frontPort: front.port,
     /** A friend answers what Sam writes to them alone, and the football group never stops. */
     comeAlive: () => {
       const cheers = ['GOAL', 'No way', 'Did you see that??', 'Ref!!', 'Two more for Sunday, anyone?', 'I’m calling it, we win this', '😂']
@@ -141,15 +157,6 @@ export const buildWorld = async ({photo, newHere = false, only = Object.keys(ROO
           timers.push(setTimeout(() => void clients[name].sendTextMessage(rooms[name], '👍').catch(() => {}), 6000))
         })
       }
-    },
-    stop: () => {
-      timers.forEach(clearInterval)
-      Object.values(clients).forEach(client => client.stopClient())
-      app.stop()
-      gate.stop()
-      front.stop()
-      homeserver.stop()
-      rmSync(own, {recursive: true, force: true})
     },
   }
 }
