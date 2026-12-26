@@ -10,28 +10,39 @@ const AREAS: [RegExp, string][] = [
   [/^(public\/_headers|wrangler\.jsonc|index\.html)$/, 'the security settings'],
   [/^(package\.json|pnpm-.*\.yaml|\.npmrc|\.pnpmfile.*)$/, 'which code by others achat runs'],
   [/^src\/(main\.tsx|app\/(App|SignIn|RecoveryBanner|OldVersionBanner)\.|chat\/(core|engineChat)\.)/, 'signing in, recovery, or how achat starts'],
-  [/^src\/(app\/TrustNote|chat\/(trust|lookalike|joining))\./, 'the trust warnings, or who gets keys'],
+  [/^src\/(app\/TrustNote|chat\/(trust|lookalike|joining|replies)|features\/(replies|startChat))\./, 'the trust warnings, or who gets keys'],
   [/^public\/.*\.js$|^src\/app\/updates\./, 'the service worker or updates, which can change every page'],
-  [/^(AGENTS|CLAUDE)\.md$|^\.claude\//, 'the instructions Claude works by'],
+  // In any folder, because Claude reads them there too. And what people paste into a terminal.
+  [/(^|\/)((AGENTS|CLAUDE)(\.local)?\.md$|\.claude\/)|^(docs\/(?!roadmap\.md$)|README\.md$)/i, 'the documents that Claude and people work by'],
   [/^(scripts\/[^/]+|scripts\/browser\/fixture\.mjs|eslint-rules\/.*|tsconfig[^/]*|[^/]*\.config\.[a-z]+|.*\.testing\.tsx?)$/, 'the tools that check, build and deploy'],
 ]
 const TEST = /\.test\.(tsx?|mjs)$|^scripts\/browser\/.*\.scenario\.mjs$/
-const PLAIN = /^(src\/(app|chat|features)\/|src\/styles\.css$|scripts\/browser\/|docs\/|public\/icon|README\.md$)/
+const PLAIN = /^(src\/(app|chat|features)\/.*\.(tsx?|css)$|src\/styles\.css$|scripts\/browser\/.*\.(scenario\.mjs|webm|ogg|png)$|docs\/roadmap\.md$)/
+/** What a line has to do with when it isn't only about looks, wherever it is. */
+const DELICATE = /trust|crypt|recover|sign.?out|erase|verif|indexedDB|(local|session)Storage|cookie|fetch\(|XMLHttp|WebSocket|importScripts|import\(|eval\(|innerHTML|new Function/i
 
-const areaOf = ({path, removed, isNew}: ChangedFile): string | null => {
+const WEAKER_TEST = 'a test that was there, which may check less now'
+const DELICATE_LINE = 'a line about trust, keys, stored data or other addresses'
+const TOO_LONG = 'a file that GitHub doesn’t show in full'
+const UNKNOWN = 'a part I have no rule for'
+
+const areasOf = ({path, removed, isNew, lines}: ChangedFile): string[] => {
   const [, words] = AREAS.find(([pattern]) => pattern.test(path)) ?? []
-  if (words) return words
-  if (TEST.test(path) && !isNew && removed > 0) return 'a test that was there, which may check less now'
-  return PLAIN.test(path) ? null : 'a part I have no rule for'
+  if (words) return [words]
+  if (!PLAIN.test(path)) return [UNKNOWN]
+  if (TEST.test(path)) return !isNew && removed > 0 ? [WEAKER_TEST] : []
+  if (!/\.tsx?$/.test(path)) return []
+  return lines === null ? [TOO_LONG] : lines.some(line => DELICATE.test(line)) ? [DELICATE_LINE] : []
 }
 
 /** Why somebody should look: the sensitive parts it changes. Empty for a plain change. */
 export const sensitiveParts = ({files}: Changes): string[] => {
-  const found = new Set(files.map(areaOf))
-  return [...AREAS.map(([, words]) => words), 'a test that was there, which may check less now', 'a part I have no rule for'].filter(words => found.has(words))
+  const found = new Set(files.flatMap(areasOf))
+  return [...AREAS.map(([, words]) => words), WEAKER_TEST, DELICATE_LINE, TOO_LONG, UNKNOWN].filter(words => found.has(words))
 }
 
-// Not the tests: new features add theirs.
-const DECIDES_CHECKS = /^(\.github\/|scripts\/[^/]+$|eslint-rules\/|package\.json$|pnpm-[^/]*\.yaml$|\.npmrc$|\.pnpmfile|tsconfig[^/]*$|[^/]*\.config\.[a-z]+$)/
+// Not the tests: new features add theirs. Wrangler's settings are here because they can name a program
+// to run, next to the key that deploys.
+const DECIDES_CHECKS = /^(\.github\/|wrangler\.jsonc$|scripts\/[^/]+$|eslint-rules\/|package\.json$|pnpm-[^/]*\.yaml$|\.npmrc$|\.pnpmfile|tsconfig[^/]*$|[^/]*\.config\.[a-z]+$)/
 /** A change to the checks can make them pass, so "checks passed" says nothing about it. */
 export const canMergeFromChat = ({files, complete}: Changes): boolean => complete && !files.some(({path}) => DECIDES_CHECKS.test(path))

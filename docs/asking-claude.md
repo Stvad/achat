@@ -6,7 +6,7 @@ In one group chat, the owner writes `@Claude …`. Claude answers in a thread wi
 
 ## Setting it up
 
-About half an hour, at the Mac, after this is merged and live. Parts 1 and 2 don't depend on each other.
+About half an hour, at the Mac, after this is merged and live. Part 2 works without part 1, but then somebody has to deploy by hand.
 
 ### 1. What's merged goes live by itself
 
@@ -68,7 +68,7 @@ It asks for the room, the task and who may do what. Then it opens GitHub twice: 
 
 **Try it.** Write `@Claude` and something small. The first run also shows what couldn't be tested here: whether the cloud session can do all that the prompt asks, and whether GitHub lets the app merge.
 
-To turn it off, pause the scheduled task. To change who may ask or approve, run `pnpm claude:setup` again, or set the Worker's secret `CLAUDE_SETTINGS`.
+To turn it off, pause the scheduled task. To change who may ask or approve: `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered.
 
 ## How it works
 
@@ -77,7 +77,7 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 1. **Hearing.** Claude's Matrix account is in one unencrypted room. Two push rules of its own make its homeserver call our Worker for a message with `@Claude` in it, and for reactions, which are never pushed otherwise. Nothing has to run all the time.
 2. **Checking.** The call only says where to look. The Worker gets the message itself from the homeserver. Then it checks who wrote it and when, the daily limit, and that it hasn't been dealt with.
 3. **Working.** It starts the scheduled task, whose saved prompt is `worker/claude/task-prompt.md`. How work is started is behind `Builder` (`builder.ts`).
-4. **Reporting.** The session puts the request's id in its branch name. GitHub calls the Worker about pull requests, checks and deploys, and the Worker looks up what's true. Its own findings come first in the message; lines that begin with │ are quoted from the pull request.
+4. **Reporting.** The session puts the request's id in its branch name. GitHub calls the Worker about pull requests, checks and deploys, and the Worker looks up what's true. Its own findings come first in the message; lines that begin with │ are quoted from the pull request, which anyone on the internet can read.
 5. **Merging.** A result carries the commit it describes, and what that was compared with. Only that is merged, by itself or on a ✅, and only if its checks still pass.
 6. **Going live.** Claude says so when the version that is running contains the change.
 
@@ -85,13 +85,14 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 |---|---|
 | A push comes twice | One session, one answer |
 | Our Worker is away | The homeserver tries again for 24 hours, in order (tried for some seconds, the 24 hours are from Synapse's source) |
+| A message looks different in some apps, or hides a part | Claude refuses it, because it could read something nobody sees |
 | Something we need fails | It's tried again for five minutes. Then Claude says it couldn't, so that later messages don't wait |
 | Anthropic gives no clear answer | It's not tried again, because that could start two sessions. Claude says it doesn't know |
 | GitHub's call never comes | An hourly check looks |
 | Nothing comes of it for 3 hours | Claude says so, with the link: the session may have a question |
-| Something is pushed after the result | It isn't merged, and a new result comes |
+| Something is pushed after the result, or merging would do something else than it says | It isn't merged, and a new result comes |
 | The pull request was pointed at another branch before | Its earlier checks don't count. It needs a new push |
-| Putting it live fails | The version from before stays. Claude says so, with the link. GitHub → Actions → Deploy → Run workflow tries again |
+| Putting it live fails, or nothing puts it live for 3 hours | Claude says so, with the link. GitHub → Actions → Deploy → Run workflow tries again |
 
 Not there yet: pictures in a request (Claude says so), steering a running session from the chat, undoing by asking, requests by friends.
 

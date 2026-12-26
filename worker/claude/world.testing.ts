@@ -5,7 +5,7 @@ import worker from '../index'
 import {APP_ID, BASE_BRANCH, REPOSITORY} from './settings'
 
 const APP_KEY = generateKeyPairSync('rsa', {modulusLength: 2048, publicKeyEncoding: {type: 'spki', format: 'pem'}, privateKeyEncoding: {type: 'pkcs8', format: 'pem'}})
-interface File {filename: string; previous_filename?: string; status?: string; additions: number; deletions: number}
+interface File {filename: string; previous_filename?: string; status?: string; additions: number; deletions: number; patch?: string | null}
 
 export const [ROOM, CLAUDE, OWNER, ADMIN, FRIEND, STRANGER] = ['!room:x', '@claude:x', '@owner:x', '@admin:x', '@friend:x', '@stranger:x']
 const SECRET = 'webhook-secret'
@@ -39,10 +39,11 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
     /** Of other pull requests with the same commit. */
     otherRuns: [] as object[],
     files: [{filename: 'src/app/dates.ts', additions: 3, deletions: 1}] as File[],
-    /** What the main branch and the pull request have in common. */
-    base: 'base-1',
     screenshots: {} as Record<string, Uint8Array<ArrayBuffer>>,
     mergeStatus: 200,
+    titles: [] as string[],
+    /** Answers before `mergeStatus` applies, such as for something else merged in the same moment. */
+    mergeAnswers: [] as number[],
     /** Somebody else merged it a moment before, so GitHub refuses. */
     mergedBefore: false,
     /** Newer pull requests of strangers, from the same branch. */
@@ -52,11 +53,16 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
     /** What's live: a commit, and all those it contains. */
     live: '' as string,
     contained: [] as string[],
-    deploy: null as null | 'failure' | 'success' | 'cancelled',
+    /** The latest run of the deploy workflow. `contains`: whether it has the merged change. */
+    deploy: null as null | {status?: string; conclusion: string | null; contains?: boolean},
+    /** How often GitHub still shows the merge it prepared before the main branch moved. */
+    staleMerges: 0,
     /** Set it to have GitHub answer everything with this error. */
     githubError: null as number | null,
     /** When the pull request was last given another base. */
     retargetedAt: null as string | null,
+    /** Events before that one. GitHub sends the first hundred. */
+    otherEvents: 0,
     checksStartedAt: null as string | null,
   }
 
@@ -91,23 +97,37 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
   const github = (method: string, path: string, init: RequestInit) => {
     const {pull} = world
     if (world.githubError) return json({}, world.githubError)
-    if (/^issues\/\d+\/events\?/.test(path)) return json(world.retargetedAt ? [{event: 'base_ref_changed', created_at: world.retargetedAt}] : [])
+    if (/^issues\/\d+\/events\?/.test(path)) return json([...Array.from({length: world.otherEvents}, () => ({event: 'labeled', created_at: '2026-12-25T00:00:00Z'})), ...world.retargetedAt ? [{event: 'base_ref_changed', created_at: world.retargetedAt}] : []].slice(0, 100))
     if (path.startsWith('pulls?')) return json(pull && path.includes(`&head=Stvad:${pull.head.ref}&`) ? [...world.strangers, pull] : [])
-    if (path.startsWith('actions/workflows/deploy.yml/runs?'))
-      return json({workflow_runs: world.deploy && path.includes('head_sha=merge-commit&') ? [{conclusion: world.deploy, html_url: 'https://github.com/deploy/1'}] : []})
-    if (path.startsWith('compare/merge-commit...')) return json({status: world.contained.includes('merge-commit') ? 'ahead' : 'diverged'})
+    if (path.startsWith('actions/workflows/deploy.yml/runs?')) {
+      const {contains = true, ...run} = world.deploy ?? {}
+      return json({workflow_runs: world.deploy ? [{status: 'completed', ...run, head_sha: contains ? 'deployed' : 'before', html_url: 'https://github.com/deploy/1'}] : []})
+    }
+    if (path === 'compare/merge-commit...deployed') return json({status: 'ahead'})
+    if (path === 'compare/merge-commit...before') return json({status: 'behind'})
+    // It doesn't know every commit that somebody deployed by hand.
+    if (path.startsWith('compare/merge-commit...')) return world.contained.includes('merge-commit') ? json({status: 'ahead'}) : json({}, 404)
     if (path.startsWith('actions/workflows/check.yml/runs?')) {
       if (!path.includes(`head_sha=${pull!.head.sha}&`)) return json({workflow_runs: []})
       const run = world.checks === 'running' ? {status: 'in_progress', conclusion: null} : {status: 'completed', conclusion: world.checks}
       return json({workflow_runs: [...world.otherRuns, {...run, head_repository: {full_name: REPOSITORY}, created_at: world.checksStartedAt ?? pull!.created_at, pull_requests: [{number: pull!.number, base: {ref: BASE_BRANCH}}]}]})
     }
-    if (path.startsWith(`compare/${BASE_BRANCH}...`)) return json({files: world.files, merge_base_commit: {sha: world.base}})
+    if (path === 'commits/prepared') return json({parents: [{sha: 'main'}, {sha: pull!.head.sha}]})
+    if (path === `compare/${BASE_BRANCH}...prepared`) {
+      const isStale = world.staleMerges > 0
+      if (isStale) world.staleMerges--
+      return json({behind_by: isStale ? 1 : 0, files: (isStale ? [{filename: 'worker/index.ts', additions: 1, deletions: 0}] as File[] : world.files).map(file => ({status: 'modified', patch: `@@ -1 +1 @@\n+${file.filename}`, sha: 'blob', ...file}))})
+    }
     if (path.startsWith('contents/?')) return json(Object.entries(world.screenshots).map(([name, file]) => ({name, type: 'file', size: file.length})))
     if (path.startsWith('contents/')) return new Response(world.screenshots[path.slice('contents/'.length).split('?')[0]])
     const [, number, action] = /^pulls\/(\d+)(\/merge)?$/.exec(path) ?? []
     if (method === 'PUT' && action) {
-      const {sha} = JSON.parse(String(init.body)) as {sha: string}
+      const {sha, merge_method: method_, commit_title: title} = JSON.parse(String(init.body)) as {sha: string; merge_method: string; commit_title: string}
+      if (method_ !== 'squash') throw new Error('A session’s own commits must not get into the main branch')
+      world.titles.push(title)
       if (world.mergedBefore) Object.assign(pull!, MERGED)
+      const answer = world.mergeAnswers.shift()
+      if (answer) return json({}, answer)
       if (world.mergeStatus !== 200) return json({}, world.mergeStatus)
       world.merges.push({sha, number})
       Object.assign(pull!, MERGED)
@@ -184,7 +204,7 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
   /** The session opens a pull request, and GitHub tells us. */
   const openPull = async (over: object = {}) => {
     world.pull = {
-      number: 12, user: {login: 'Stvad'}, created_at: new Date().toISOString(), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: null,
+      number: 12, user: {login: 'Stvad'}, created_at: new Date().toISOString(), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: null, merge_commit_sha: 'prepared',
       body: '## What changed\nDates show the weekday.\n\n## Not tested\nA real iPhone.\n',
       head: {ref: `claude/ask-${runId()}`, sha: 'aaa', repo: {full_name: REPOSITORY}}, base: {ref: BASE_BRANCH}, ...over,
     }
@@ -197,8 +217,8 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
 
   return Object.assign(world, {
     /** GitHub says that the deploy of the merged change is over. */
-    finishDeploy: (conclusion: 'success' | 'failure') => {
-      world.deploy = conclusion
+    finishDeploy: (conclusion: string) => {
+      world.deploy = {conclusion}
       return webhook('workflow_run', {action: 'completed', workflow_run: {path: '.github/workflows/deploy.yml', pull_requests: []}})
     },
     env, fakeFetch, push, put, write, react, webhook, openPull, finishChecks, runId,

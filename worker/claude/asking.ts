@@ -1,8 +1,8 @@
 // From a message to a running session.
-import {say, tellAsker, type Desk} from './desk'
+import {say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
-import {textOf, type Request} from './request'
-import type {Run, Runs} from './runs'
+import {showsItsText, textOf, type Request} from './request'
+import {OTHERS_WORDS, type Run, type Runs} from './runs'
 
 const MINUTE = 60 * 1000
 
@@ -55,9 +55,14 @@ export const ask = async (desk: Desk, event: MatrixEvent, request: Request): Pro
   if (known) return void await answer(desk, known)
   // Before claiming, because a failure after that can't be tried again: a session may have started.
   const referred = (await Promise.all(request.refersTo.map(id => matrix.event(id)))).filter(other => other !== null)
+  if (![event, ...referred].every(({content}) => showsItsText(content)))
+    return refuse('Not every app shows the same text for this message, or for one it refers to, so I might read something you don’t see. Please ask again as plain text, without formatting, and not as an answer to that message.')
   const earlier = await runs.inThread(request.thread)
-  const quotesOthers = referred.some(({sender}) => sender !== event.sender && sender !== settings.claude) || earlier.some(({asker}) => asker !== event.sender)
-  const claimed = await runs.claim({event_id: event.id, thread_id: request.thread, asker: event.sender, request: request.text, look_because: quotesOthers ? 'the request brings in somebody else’s words' : null}, settings.dailyLimit, now)
+  // Claude's own messages quote pull requests, so what came into the thread they're in counts as well.
+  const quoted = await Promise.all(referred.filter(({sender}) => sender === settings.claude).map(message => runs.inThread(threadOf(message))))
+  const quotesOthers = referred.some(({sender}) => sender !== event.sender && sender !== settings.claude)
+    || [...earlier, ...quoted.flat()].some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS)
+  const claimed = await runs.claim({event_id: event.id, thread_id: request.thread, asker: event.sender, request: request.text, look_because: quotesOthers ? OTHERS_WORDS : null}, settings.dailyLimit, now)
   if (!claimed) {
     if (await runs.byEvent(event.id)) return // the same message, a moment ago
     return refuse(`That’s all for today: I take ${settings.dailyLimit} requests a day from each person. Please ask again tomorrow.`)

@@ -4,21 +4,46 @@ import {fields, type Fields, type MatrixEvent} from './matrix'
 const MAX_TEXT = 8000
 const TYPED = /(?<![\w.+-])@claude(?!\w|[.-]\w)/i
 
+// Characters that nothing shows. Whole sentences can be written in some of them.
+const INVISIBLE = /[^\P{C}\n\t]|[\u{FE00}-\u{FE0E}\u{E0100}-\u{E01EF}\u{115F}\u{1160}\u{3164}\u{FFA0}]/gu
+
 /** The new words of a message, without the copy of an answered message that older clients put before them. */
 export const textOf = ({body, ...content}: Fields): string => {
-  const text = typeof body === 'string' ? body : ''
+  const text = typeof body === 'string' ? body.replace(INVISIBLE, '') : ''
   const isReply = 'm.in_reply_to' in fields(content['m.relates_to'])
   return (isReply ? text.replace(/^(> .*\n)+\n?/, '') : text).trim().slice(0, MAX_TEXT)
 }
 
+const ownHtml = (html: unknown): string => (typeof html === 'string' ? html.replace(/<mx-reply>[^]*?(<\/mx-reply>|$)/gi, '') : '') // without the answered message
+
 const linksTo = (html: unknown, userId: string) => {
-  const own = typeof html === 'string' ? html.replace(/<mx-reply>[^]*?(<\/mx-reply>|$)/gi, '') : '' // without the answered message
+  const own = ownHtml(html)
   return [userId, encodeURIComponent(userId)].some(id => own.includes(`https://matrix.to/#/${id}"`))
 }
 
 /** Whether the message is addressed to Claude by hand. `m.mentions` alone isn't enough: clients also put
  *  the person there whose message is being answered, so "thanks!" would start a session. */
 const addresses = (content: Fields, claude: string) => TYPED.test(textOf(content)) || linksTo(content.formatted_body, claude)
+
+const ENTITIES: Record<string, string> = {lt: '<', gt: '>', amp: '&', quot: '"', apos: "'", nbsp: ' '}
+const decode = (html: string) => html.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|(\w+));/gi, (all, decimal, hex, name) => {
+  const code = decimal ? Number(decimal) : hex ? parseInt(hex, 16) : null
+  return code === null ? ENTITIES[name] ?? all : code <= 0x10FFFF ? String.fromCodePoint(code) : all
+})
+const letters = (text: string) => text.normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, '')
+
+/** Whether every app shows the text that we pass on. A message can carry a second, formatted version,
+ *  which most apps show instead, and that one can say something else or hide a part. Only marks for
+ *  formatting may differ. */
+export const showsItsText = (content: Fields): boolean => {
+  const html = ownHtml(content.formatted_body)
+  if (!html) return true
+  if (/<[^>]*\s(data-mx-|style|color|bgcolor|hidden)|<(details|img|font|script|style|template|!--)/i.test(html)) return false
+  const links = [...html.matchAll(/<a\s[^>]*href="([^"]*)"/gi)].map(([, address]) => decode(address))
+  const text = links.reduce((rest, address) => rest.replace(`](${address})`, ']'), textOf(content))
+    .replace(/^\s*\d+[.)]\s/gm, '').replace(/^\s*```\w+$/gm, '')
+  return letters(text) === letters(decode(html.replace(/<[^>]*>/g, '')))
+}
 
 export interface Request {
   text: string

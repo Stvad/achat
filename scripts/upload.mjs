@@ -43,11 +43,14 @@ export const findMissing = async (app, version, downloads) => {
 }
 
 export const upload = async (wrangler = 'node_modules/.bin/wrangler', app = APP) => {
+  // Wrangler would run it, beside the key.
+  if (/"build"\s*:/.test(readFileSync('wrangler.jsonc', 'utf8'))) throw new Error('wrangler.jsonc names a program to run when building. Not deploying with that.')
   const downloads = JSON.parse(readFileSync('out/downloads.json', 'utf8'))
   // The live app usually has them already, from the last deploy.
   for (const download of downloads) cpSync(await obtain(download, [`${app}/${download.path}`, download.url]), join('dist', download.path))
   // First, because the new version expects it. So a migration must not break the version before it.
-  execFileSync(wrangler, ['d1', 'migrations', 'apply', 'DB', '--remote', '--config', 'wrangler.jsonc'], {stdio: 'inherit'})
+  execFileSync(wrangler, ['d1', 'migrations', 'apply', 'DB', '--remote', '--config', 'wrangler.jsonc'],
+    {stdio: 'inherit', env: {...process.env, CI: '1'}}) // or it asks, and goes on after a no as if it had been a yes
   execFileSync(wrangler, ['deploy', 'out/index.js', '--no-bundle', '--config', 'wrangler.jsonc'], {stdio: 'inherit'})
 
   const version = readFileSync('dist/version.txt', 'utf8').trim()

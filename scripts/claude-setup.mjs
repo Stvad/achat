@@ -2,12 +2,13 @@
 // Connects Claude's Matrix account to the Worker: `pnpm claude:setup`. docs/asking-claude.md says
 // what it needs. It asks for everything here and hands it to Cloudflare.
 import {execFileSync} from 'node:child_process'
-import {writeFileSync} from 'node:fs'
+import {existsSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {APP_ID, parseSettings} from '../worker/claude/settings.ts'
 import {installApp, registerApp} from './github-app.mjs'
 import {openPrompts, readIds} from './prompts.mjs'
 
 const FILE = '.claude-secrets.json'
+const HOMESERVER = 'https://matrix-client.matrix.org'
 
 export const client = (homeserver, token) => async (method, path, body) => {
   const response = await fetch(`${homeserver}/_matrix/client/v3/${path}`, {
@@ -49,42 +50,61 @@ export const connect = async ({homeserver, token, claude, room, app}) => {
   return roomId
 }
 
-const main = async () => {
-  const {ask, askSecret, close} = openPrompts()
-  const app = await ask('Address of achat', 'https://achat.vlad-ccc.workers.dev')
-  const homeserver = await ask('Homeserver', 'https://matrix-client.matrix.org')
-  const {token, claude} = await signIn(homeserver, await ask('Claude’s Matrix username'), await askSecret('Claude’s password'))
-  const room = await connect({homeserver, token, claude, app, room: await ask('Room id, which starts with !')})
-  console.log('Claude is in the room, and the homeserver knows where to push.')
+const giveToCloudflare = secrets => execFileSync('node_modules/.bin/wrangler', ['secret', 'bulk'], {input: JSON.stringify(secrets), stdio: ['pipe', 'inherit', 'inherit']})
+
+const askPeople = async ({ask}, connection) => {
   const owner = await ask('Your own Matrix id')
   const admins = readIds(await ask('Other people who may approve, if any'))
   const friends = readIds(await ask('Friends who may ask later, if any'))
-  const settings = JSON.stringify({homeserver, room, claude, owner, admins, friends, dailyLimit: Number(await ask('Requests a day for each person', '10'))})
+  const settings = JSON.stringify({...connection, owner, admins, friends, dailyLimit: Number(await ask('Requests a day for each person', '10'))})
   parseSettings(settings) // to hear about a mistake now, not from a silent Worker
+  return settings
+}
+
+/** `pnpm claude:setup --people` changes only who may ask and approve. */
+const changePeople = async prompts => {
+  const connection = {homeserver: await prompts.ask('Homeserver', HOMESERVER), room: await prompts.ask('Room id, which starts with !'), claude: await prompts.ask('Claude’s Matrix id')}
+  const settings = await askPeople(prompts, connection)
+  prompts.close()
+  giveToCloudflare({CLAUDE_SETTINGS: settings})
+}
+
+const main = async () => {
+  const prompts = openPrompts()
+  const {ask, askSecret, close} = prompts
+  if (process.argv.includes('--people')) return changePeople(prompts)
+
+  const app = await ask('Address of achat', 'https://achat.vlad-ccc.workers.dev')
+  const homeserver = await ask('Homeserver', HOMESERVER)
+  const {token, claude} = await signIn(homeserver, await ask('Claude’s Matrix username'), await askSecret('Claude’s password'))
+  const room = await connect({homeserver, token, claude, app, room: await ask('Room id, which starts with !')})
+  console.log('Claude is in the room, and the homeserver knows where to push.')
+  const settings = await askPeople(prompts, {homeserver, room, claude})
   const [taskUrl, taskToken] = [await ask('The scheduled task’s Fire URL'), await askSecret('The scheduled task’s token')]
+
   const show = page => {
     console.log(`Opening ${page}`)
     execFileSync('open', [page])
   }
-  await ask('Next, GitHub asks you to register an app. Press Return')
-  const {webhookSecret, slug, ...app_} = await registerApp({app, open: show})
-  await ask('Now let it into one repository: choose “Only select repositories”, then achat. Press Return')
-  const installation = await installApp({...app_, slug, open: show})
-  close()
-  const secrets = JSON.stringify({
-    CLAUDE_SETTINGS: settings, CLAUDE_MATRIX_TOKEN: token, CLAUDE_TASK_URL: taskUrl, CLAUDE_TASK_TOKEN: taskToken,
-    GITHUB_APP: JSON.stringify({...app_, installation}), GITHUB_WEBHOOK_SECRET: webhookSecret,
-  })
-  try {
-    execFileSync('node_modules/.bin/wrangler', ['secret', 'bulk'], {input: secrets, stdio: ['pipe', 'inherit', 'inherit']})
-  } catch {
-    writeFileSync(FILE, secrets, {mode: 0o600})
-    throw new Error(`Cloudflare didn’t take it. It’s all in ${FILE}, which git ignores. Try \`pnpm exec wrangler secret bulk ${FILE}\`, then delete the file.`)
+  // Kept in the file until Cloudflare has everything: GitHub shows the app's key only once.
+  if (!existsSync(FILE)) {
+    await ask('Next, GitHub asks you to register an app. Press Return')
+    writeFileSync(FILE, JSON.stringify(await registerApp({app, open: show})), {mode: 0o600})
   }
+  const {webhookSecret, slug, ...registered} = JSON.parse(readFileSync(FILE, 'utf8'))
+  await ask('Now let the app into one repository: choose “Only select repositories”, then achat. Press Return')
+  const installation = await installApp({...registered, slug, open: show})
+  close()
+  giveToCloudflare({
+    CLAUDE_SETTINGS: settings, CLAUDE_MATRIX_TOKEN: token, CLAUDE_TASK_URL: taskUrl, CLAUDE_TASK_TOKEN: taskToken,
+    GITHUB_APP: JSON.stringify({...registered, installation}), GITHUB_WEBHOOK_SECRET: webhookSecret,
+  })
+  rmSync(FILE)
   console.log(`\nDone. One thing is left: let the app “${slug}” past the rule for the main branch.\nhttps://github.com/Stvad/achat/settings/rules`)
 }
 
 if (import.meta.main) await main().catch(error => {
   console.error(error.message)
+  if (existsSync(FILE)) console.error(`Run it again to go on with the app that GitHub has registered. Its key is kept in ${FILE}, which git ignores.`)
   process.exit(1)
 })

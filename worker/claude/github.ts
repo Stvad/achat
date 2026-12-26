@@ -23,11 +23,13 @@ export interface ChangedFile {
   added: number
   removed: number
   isNew: boolean
+  /** The lines it adds and removes. Null if GitHub doesn't show them: a picture, or too much. */
+  lines: string[] | null
 }
 export interface Changes {
   count: number
-  /** The commit they were compared with: the newest that both sides have. */
-  base: string
+  /** Stands for all of it, whatever else happens on the main branch. */
+  fingerprint: string
   /** A renamed file is in here twice: gone from its old place, and new in the other. */
   files: ChangedFile[]
   /** GitHub lists at most 300 files, so a change can touch more than `files` says. */
@@ -40,12 +42,13 @@ export interface GitHub {
   /** The newest from a branch, open or not. */
   latestPull(branch: string): Promise<number | null>
   checks(pull: Pull): Promise<Checks>
-  changes(sha: string): Promise<Changes>
-  merge(number: number, sha: string): Promise<Merge>
+  /** What merging would change on the main branch as it is now. Null while GitHub is working that out. */
+  changes(pull: Pull): Promise<Changes | null>
+  merge(pull: Pull): Promise<Merge>
   /** Whether `sha` has everything that `earlier` had. */
   contains(sha: string, earlier: string): Promise<boolean>
-  /** Where to read why a commit of the main branch couldn't be put live, or null if that isn't so. */
-  failedDeploy(sha: string): Promise<string | null>
+  /** The latest deploy, if it's over and didn't work. */
+  failedDeploy(): Promise<{sha: string; url: string} | null>
   screenshots(branch: string): Promise<{name: string; file: Uint8Array<ArrayBuffer>}[]>
 }
 
@@ -59,6 +62,8 @@ const [OWNER] = REPOSITORY.split('/')
 
 const list = (value: unknown): Fields[] => (Array.isArray(value) ? value.map(fields) : [])
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
+
+const linesOf = ({patch}: Fields) => (typeof patch === 'string' ? patch.split('\n').filter(line => /^[+-]/.test(line)) : null)
 
 const toPull = (pull: Fields): Pull => {
   const [head, base] = [fields(pull.head), fields(pull.base)]
@@ -90,6 +95,8 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
   }
   const read = async (path: string): Promise<unknown> => await find(path) ?? Promise.reject(failure(path, 404))
 
+  let failedDeploy: ReturnType<GitHub['failedDeploy']> | undefined // the same for every request
+
   return {
     pull: async number => {
       const found = await find(`pulls/${number}`)
@@ -108,6 +115,8 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
         read(`issues/${number}/events?per_page=100`).then(list),
       ])
       const since = events.filter(({event}) => event === 'base_ref_changed').map(event => text(event.created_at)).reduce((a, b) => (a > b ? a : b), createdAt)
+      // They come oldest first, so with a full page the latest change of base may be missing.
+      if (events.length >= 100) return 'running'
       const latest = list(runs).find(run => {
         const pulls = list(run.pull_requests)
         return text(run.created_at) >= since && fields(run.head_repository).full_name === REPOSITORY && pulls.some(pull => pull.number === number) && pulls.every(pull => fields(pull.base).ref === BASE_BRANCH)
@@ -115,34 +124,44 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
       if (latest?.status !== 'completed') return 'running'
       return latest.conclusion === 'success' ? 'passed' : 'failed'
     },
-    changes: async sha => {
-      const comparison = fields(await read(`compare/${BASE_BRANCH}...${sha}`))
+    // From the merge that GitHub has prepared, not by comparing branches: branches can have a history
+    // that makes such a comparison leave out part of what a merge brings.
+    changes: async ({sha, mergeCommit}) => {
+      if (!mergeCommit) return null
+      const [prepared, comparison] = await Promise.all([find(`commits/${mergeCommit}`), find(`compare/${BASE_BRANCH}...${mergeCommit}`)]).then(answers => answers.map(fields))
+      const isCurrent = list(prepared.parents)[1]?.sha === sha && comparison.behind_by === 0
+      if (!isCurrent) return null
       const files = list(comparison.files)
       return {
+        fingerprint: await digest(files.map(file => [file.filename, file.previous_filename, file.status, linesOf(file) ?? file.sha])),
         count: files.length,
-        base: text(fields(comparison.merge_base_commit).sha),
         files: files.flatMap(file => {
           const [added, removed, before] = [Number(file.additions), Number(file.deletions), text(file.previous_filename)]
-          const change = {path: text(file.filename), added, removed, isNew: file.status === 'added' || before !== ''}
-          return before ? [{path: before, added: 0, removed: 1, isNew: false}, change] : [change]
+          const change = {path: text(file.filename), added, removed, isNew: file.status === 'added' || before !== '', lines: linesOf(file)}
+          return before ? [{path: before, added: 0, removed: 1, isNew: false, lines: []}, change] : [change]
         }),
         complete: files.length < LISTED_FILES,
       }
     },
-    merge: async (number, sha) => {
-      // `sha` makes GitHub refuse if anything was pushed since.
-      const response = await call(`pulls/${number}/merge`, {method: 'PUT', body: JSON.stringify({sha, merge_method: 'merge'})})
+    merge: async ({number, title, sha}) => {
+      const response = await call(`pulls/${number}/merge`, {
+        // `sha` makes GitHub refuse if anything was pushed since. As one commit, so that no session's own
+        // commits become part of the main branch: they could mislead a later comparison. And in our
+        // words, because GitHub obeys some in there, such as [skip ci].
+        method: 'PUT', body: JSON.stringify({sha, merge_method: 'squash', commit_title: `${title.replaceAll('[', '(')} (#${number})`, commit_message: 'Asked for in the group chat.'}),
+      })
       if (response.ok) return 'merged'
       if (response.status === 409) return 'changed'
       if ([403, 405, 422].includes(response.status)) return 'refused'
       throw failure('merge', response.status)
     },
-    contains: async (sha, earlier) => ['ahead', 'identical'].includes(text(fields(await read(`compare/${earlier}...${sha}`)).status)),
-    failedDeploy: async sha => {
-      const {workflow_runs: runs} = fields(await read(`actions/workflows/${DEPLOY}/runs?branch=${BASE_BRANCH}&head_sha=${sha}&per_page=1`))
+    contains: async (sha, earlier) => ['ahead', 'identical'].includes(text(fields(await find(`compare/${earlier}...${sha}`)).status)),
+    failedDeploy: () => (failedDeploy ??= (async () => {
+      const {workflow_runs: runs} = fields(await read(`actions/workflows/${DEPLOY}/runs?branch=${BASE_BRANCH}&per_page=1`))
       const [latest] = list(runs)
-      return latest?.conclusion === 'failure' ? text(latest.html_url) : null
-    },
+      const isOver = latest?.status === 'completed' && !['success', 'skipped'].includes(text(latest.conclusion))
+      return isOver ? {sha: text(latest.head_sha), url: text(latest.html_url)} : null
+    })()),
     screenshots: async branch => {
       const names = list(await find(`contents/?ref=${encodeURIComponent(branch)}`))
         .filter(file => file.type === 'file' && /^[\w.-]+\.png$/.test(text(file.name)) && Number(file.size) <= MAX_SCREENSHOT)
@@ -155,6 +174,9 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
     },
   }
 }
+
+const digest = async (value: unknown): Promise<string> =>
+  Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value)))), byte => byte.toString(16).padStart(2, '0')).join('')
 
 /** Whether GitHub sent `body`: only it and we know the secret that `signature` (X-Hub-Signature-256) was made with. */
 export const isSigned = async (body: Uint8Array<ArrayBuffer>, signature: string | null, secret: string): Promise<boolean> => {

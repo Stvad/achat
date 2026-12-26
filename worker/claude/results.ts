@@ -1,7 +1,7 @@
 // From a pull request to a message somebody can approve, and from the approval to the merge.
 // Every step looks up what's true on GitHub and says what hasn't been said yet, so a webhook that
 // comes twice does no harm, and one that never comes is made up for by the hourly check.
-import {inThread, say, tellAsker, threadOf, type Desk} from './desk'
+import {everyone, inThread, say, tellAsker, threadOf, type Desk} from './desk'
 import type {Changes, Checks, Pull} from './github'
 import {fields, type MatrixEvent} from './matrix'
 import type {Run} from './runs'
@@ -14,14 +14,13 @@ const MAX_SECTION = 1200
 
 /** `look`: the checks passed, but that says too little for a ✅ in the chat to be enough. */
 type Outcome = 'passed' | 'look' | 'failed' | 'conflict'
-/** Goes along in a result, so that a ✅ on it covers one commit and nothing pushed later. The base is
- *  part of that: whoever can push can move the main branch, and the same commit then changes something
- *  else than the message says. */
+/** Goes along in a result, so that a ✅ on it covers one commit, and only as long as merging it does
+ *  what the message says. */
 interface Result {
   run: string
   pull: number
   sha: string
-  base: string
+  changes: string
   outcome: Outcome
 }
 export const RESULT = 'dev.achat.result'
@@ -30,11 +29,11 @@ const branchOf = (run: Run) => `claude/ask-${run.id}`
 const requestOf = ({branch}: Pull) => /^claude\/ask-([0-9a-f]{12})$/.exec(branch)?.[1]
 
 /** Why a change that passed its checks waits for a ✅. If there's nothing here, it merges by itself. */
-const reasonsToWait = ({settings}: Desk, run: Run, changes: Changes): string[] => {
+const reasonsToWait = async ({settings, runs, now}: Desk, run: Run, changes: Changes): Promise<string[]> => {
   const parts = sensitiveParts(changes)
   return [
     ...(settings.people.get(run.asker) === 'owner' ? [] : ['somebody else than the owner asked for it']),
-    ...(run.look_because ? [run.look_because] : []),
+    ...(run.look_because ? [run.look_because] : await runs.othersWordsAbout(run, now) ? ['another request with somebody else’s words is about, and its session can reach this one’s branch'] : []),
     ...(parts.length ? [`it changes ${parts.join('; ')}`] : []),
   ]
 }
@@ -95,17 +94,17 @@ const outcomeOf = ({conflicts, draft}: Pull, checks: Checks): Exclude<Outcome, '
   conflicts ? 'conflict' : draft || checks === 'running' ? null : checks
 
 const finish = async (desk: Desk, run: Run, pull: Pull): Promise<void> => {
-  const state = pull.state === 'merged' ? 'merged' : 'closed'
+  const state = pull.state === 'merged' && pull.isOurs ? 'merged' : 'closed' // not if it was merged into some other branch
   if (run.state === state) return
   await tellAsker(desk, run, `${pull.number}-${state}`, state === 'merged'
     ? 'Merged. Next, all checks run once more and it goes live, which takes about a quarter of an hour. I’ll say so here.'
     : 'The pull request was closed without merging, so this won’t go in.')
-  await desk.runs.update(run, state === 'merged' ? {state, merged_sha: pull.mergeCommit, live_at: null, deploy_failed_at: null} : {state})
+  await desk.runs.update(run, state === 'merged' ? {state, merged_sha: pull.mergeCommit, merged_at: desk.now, live_at: null, deploy_failed_at: null} : {state})
 }
 
 /** Merges it, or returns what kept it from that. `run` and `pull` are as they were just looked up. */
 const merge = async (desk: Desk, run: Run, pull: Pull): Promise<'changed' | 'refused' | null> => {
-  const outcome = await desk.github.merge(pull.number, pull.sha)
+  const outcome = await desk.github.merge(pull)
   // Asked again, because GitHub also refuses what somebody else, or we a moment ago, have merged.
   const after = await desk.github.pull(pull.number)
   if (after?.state === 'merged') await finish(desk, run, after)
@@ -136,10 +135,20 @@ const announce = async (desk: Desk, run: Run, {number, draft}: Pull): Promise<vo
   }
 }
 
+/** GitHub needs a moment to prepare the merge, again each time that the main branch moves. */
+const settled = async ({github}: Desk, pull: Pull): Promise<Changes> => {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, 1000))
+    const changes = await github.changes(attempt ? await github.pull(pull.number) ?? pull : pull)
+    if (changes) return changes
+  }
+  throw new Error('GitHub hasn’t prepared the merge yet')
+}
+
 /** Does what's next about a pull request, if it came from a request: says that it's there, what it
  *  changes, and merges what needs nobody's ✅. Safe to repeat. */
-export const lookAt = async (desk: Desk, number: number): Promise<void> => {
-  const {github, runs, settings} = desk
+export const lookAt = async (desk: Desk, number: number, isLastTry = false): Promise<void> => {
+  const {github, runs} = desk
   const pull = await github.pull(number)
   if (!pull) return
   let run = await findRun(desk, pull)
@@ -151,18 +160,21 @@ export const lookAt = async (desk: Desk, number: number): Promise<void> => {
   const {sha} = pull
   const state = outcomeOf(pull, await github.checks(pull))
   if (!state) return announce(desk, run, pull)
-  const changes = await github.changes(sha)
+  const changes = await settled(desk, pull)
   const outcome = state === 'passed' && !canMergeFromChat(changes) ? 'look' : state
-  const reported = `${sha}-${changes.base}-${outcome}`
+  const reported = `${sha}-${changes.fingerprint}-${outcome}`
   if (run.reported === reported) return
-  const reasons = reasonsToWait(desk, run, changes)
+  const reasons = await reasonsToWait(desk, run, changes)
   const waits = outcome === 'passed' && reasons.length > 0
   await showScreenshots(desk, run, sha).catch(error => console.error('Couldn’t show the screenshots', error))
-  const admins = [...settings.people].filter(([, role]) => mayApprove(role)).map(([id]) => id)
-  const result: Result = {run: run.id, pull: number, sha, base: changes.base, outcome}
+  const admins = everyone(desk, mayApprove)
+  const result: Result = {run: run.id, pull: number, sha, changes: changes.fingerprint, outcome}
   await tellAsker(desk, run, `${number}-${reported}`, describe(pull, run, changes, outcome, reasons), waits ? admins : [], {[RESULT]: result})
-  if (outcome === 'passed' && !waits && pull.isOurs && await merge(desk, run, pull))
+  if (outcome === 'passed' && !waits && pull.isOurs && await merge(desk, run, pull)) {
+    // Usually because something else was merged at the same moment, so everything has to be looked at anew.
+    if (!isLastTry) return lookAt(desk, number, true)
     await tellAsker(desk, run, `${number}-${reported}-refused`, 'GitHub didn’t let me merge it. An admin can put a ✅ on the message above to have me try again.', admins)
+  }
   // Last, so that being cut off before the merge doesn't leave it lying there.
   await runs.update(run, {reported})
 }
@@ -186,7 +198,7 @@ export const approve = async (desk: Desk, reaction: MatrixEvent, target: string)
   if (pull.sha !== result.sha) return reply(changed)
   if (!pull.isOurs) return reply('The pull request no longer goes where it should, so I didn’t merge it. Please look at it on GitHub.')
   if (outcomeOf(pull, await github.checks(pull)) !== 'passed') return reply('I can’t merge it: its checks haven’t passed, or it doesn’t fit with other changes made since.')
-  if ((await github.changes(pull.sha)).base !== result.base) {
+  if ((await settled(desk, pull)).fingerprint !== result.changes) {
     await reply('The main branch has changed in a way that makes this change something else than that message says, so I didn’t merge it. Please look at the new result.')
     return lookAt(desk, pull.number)
   }
@@ -194,21 +206,23 @@ export const approve = async (desk: Desk, reaction: MatrixEvent, target: string)
   if (kept) return reply(kept === 'changed' ? changed : 'GitHub refused to merge it. Either the pull request says why, or my app isn’t allowed into the main branch.')
 }
 
-/** Says when a merged change is live, or that it couldn't be put live. */
+/** Says when a merged change is live, or once that it isn't though it should be. */
 export const seeIfLive = async (desk: Desk, {id}: Run): Promise<void> => {
-  const {github, runs} = desk
+  const {github, runs, now} = desk
   const run = await runs.byId(id)
-  if (run?.state !== 'merged' || !run.merged_sha) return
-  const live = await desk.liveVersion()
+  if (run?.state !== 'merged' || !run.merged_sha || run.merged_at === null) return
+  const [live, failed] = [await desk.liveVersion(), await github.failedDeploy()]
+  const failure = failed && await github.contains(failed.sha, run.merged_sha) ? failed.url : null
   if (live && await github.contains(live, run.merged_sha)) {
-    await tellAsker(desk, run, `${run.merged_sha}-live`, 'It’s live. Your app takes it the next time you open it.')
-    return void await runs.update(run, {live_at: desk.now})
+    await tellAsker(desk, run, `${run.merged_sha}-live`, `It’s live. Your app takes it the next time you open it.${failure ? `\nBut the last deploy reported a problem: ${failure}` : ''}`)
+    return void await runs.update(run, {live_at: now})
   }
-  const failure = run.deploy_failed_at === null ? await github.failedDeploy(run.merged_sha) : null
-  if (!failure) return
-  const owners = [...desk.settings.people].filter(([, role]) => role === 'owner').map(([person]) => person)
-  await tellAsker(desk, run, `${run.merged_sha}-failed`, `It’s merged, but it couldn’t be put live. The version from before stays. The owner can see why, and try again with “Run workflow”: ${failure}`, owners)
-  await runs.update(run, {deploy_failed_at: desk.now})
+  if (run.deploy_failed_at !== null || (!failure && now - run.merged_at < PATIENCE)) return
+  await tellAsker(desk, run, `${run.merged_sha}-failed`, failure
+    ? `It’s merged, but putting it live didn’t work. The owner can see why, and try again with “Run workflow”: ${failure}`
+    : 'It’s merged, but not live after three hours. Maybe putting changes live by itself is turned off. The owner can look here: '
+      + `https://github.com/${REPOSITORY}/actions/workflows/deploy.yml`, everyone(desk, role => role === 'owner'))
+  await runs.update(run, {deploy_failed_at: now})
 }
 
 /** The hourly check: makes up for webhooks that never came, and says when a session came to nothing. */

@@ -14,11 +14,11 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  check:
     if: vars.DEPLOY == 'on' && github.ref == 'refs/heads/main' && github.run_attempt == 1
     # A newer change contains this one, so there's no need to finish.
     concurrency:
-      group: deploy-build
+      group: deploy-check
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -32,11 +32,31 @@ jobs:
           node-version: 26
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - run: pnpm install --frozen-lockfile
+      - run: pnpm engine:fetch
+        env:
+          GH_TOKEN: ${{ github.token }} # reads this public repository, nothing else
       - run: pnpm exec playwright install --with-deps chromium webkit
+      - run: pnpm check
+
+  # On a machine of its own, because tests can do anything where they run, and nobody may have read them.
+  build:
+    needs: check
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+      - run: pnpm install --frozen-lockfile
       # Everything a release needs is in there. A step added here would be missing when deploying by hand.
       - run: pnpm release
         env:
-          GH_TOKEN: ${{ github.token }} # reads this public repository, nothing else
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release
@@ -51,7 +71,7 @@ jobs:
     needs: build
     if: github.run_attempt == 1
     environment: production
-    # Never two at once, and never cut off half way.
+    # Not two at once.
     concurrency:
       group: deploy-upload
     runs-on: ubuntu-latest
@@ -61,7 +81,10 @@ jobs:
         with:
           persist-credentials: false
       - id: newest
-        run: '[ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA" ] && echo yes=true >> "$GITHUB_OUTPUT" || echo "There is something newer, which has its own run."'
+        run: |
+          newest=$(git ls-remote origin refs/heads/main | cut -f1)
+          [ -n "$newest" ]
+          if [ "$newest" = "$GITHUB_SHA" ]; then echo yes=true >> "$GITHUB_OUTPUT"; else echo "There is something newer, which has its own run."; fi
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -71,11 +94,13 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release
+          path: release # and not over the files here, which run beside the key
       # The first line, because GitHub obeys commands in a log wherever they are in a line, and Wrangler
       # prints the names of files.
       - if: steps.newest.outputs.yes == 'true'
         run: |
           echo "::stop-commands::$(openssl rand -hex 32)"
+          mv release/dist release/out .
           node scripts/upload.mjs
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

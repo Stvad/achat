@@ -41,9 +41,9 @@ export const registerApp = async ({app, open, web = 'https://github.com', api = 
 export const installApp = async ({id, key, slug, open, web = 'https://github.com', api = 'https://api.github.com'}) => {
   await open(`${web}/apps/${slug}/installations/new`)
   for (;;) {
-    const response = await fetch(`${api}/repos/${REPOSITORY}/installation`, {headers: {...headers, Authorization: `Bearer ${await signApp({id, key}, Date.now())}`}})
-    if (response.ok) return (await response.json()).id
-    if (response.status !== 404) throw new Error(`GitHub answered ${response.status} to the app`)
+    const response = await fetch(`${api}/repos/${REPOSITORY}/installation`, {headers: {...headers, Authorization: `Bearer ${await signApp({id, key}, Date.now())}`}}).catch(() => null)
+    if (response?.ok) return (await response.json()).id
+    if (response?.status === 401) throw new Error('GitHub doesn’t know the app')
     await new Promise(resolve => setTimeout(resolve, 2000))
   }
 }

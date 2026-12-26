@@ -46,10 +46,12 @@ const startGitHub = async () => {
     }
     if (request.headers.authorization !== 'Bearer installation-token') github.odd.push(`${path} without the token`)
     if (path.startsWith('compare/merge-commit...')) return [200, {status: 'ahead'}]
+    if (path === 'commits/prepared') return [200, {parents: [{sha: 'main'}, {sha: github.pull.head.sha}]}]
+    if (path.startsWith('actions/workflows/deploy.yml/runs?')) return [200, {workflow_runs: [{status: 'completed', conclusion: 'success'}]}]
     if (path === `pulls/${github.number}`) return [200, {...github.pull, number: github.number}]
     if (path.startsWith('actions/workflows/check.yml/runs?')) return [200, {workflow_runs: [{status: github.checks, conclusion: 'success', created_at: ago(1), head_repository: {full_name: 'Stvad/achat'}, pull_requests: [{number: github.number, base: {ref: 'main'}}]}]}]
     if (path.startsWith(`issues/${github.number}/events?`)) return [200, []]
-    if (path.startsWith('compare/main...')) return [200, {files: [{filename: github.touches, status: 'modified', additions: 3, deletions: 1}], merge_base_commit: {sha: 'base'}}]
+    if (path === 'compare/main...prepared') return [200, {files: [{filename: github.touches, status: 'modified', additions: 3, deletions: 1, patch: '+ weekday'}], behind_by: 0}]
     if (path.startsWith('contents/?ref=')) return [200, [{name: 'after.png', type: 'file', size: PNG.length}]]
     if (path.startsWith('contents/after.png?ref=')) return [200, PNG]
     if (path === `pulls/${github.number}/merge` && request.method === 'PUT') {
@@ -111,8 +113,8 @@ const run = async () => {
 
   // Before the Worker is there, so the homeserver has to keep it and try again.
   await write(owner, 'nobody is addressed here')
-  const idea = await write(friend, 'before the edit')
-  await send(friend, {msgtype: 'm.text', body: '* weekdays!', 'm.new_content': {msgtype: 'm.text', body: 'weekdays!'}, 'm.relates_to': {rel_type: 'm.replace', event_id: idea}})
+  const idea = await write(owner, 'before the edit')
+  await send(owner, {msgtype: 'm.text', body: '* weekdays!', 'm.new_content': {msgtype: 'm.text', body: 'weekdays!'}, 'm.relates_to': {rel_type: 'm.replace', event_id: idea}})
   const asked = await write(owner, '@Claude show them', {'m.relates_to': {'m.in_reply_to': {event_id: idea}}})
   const worker = await startWorker(port, {
     VAPID_PRIVATE_KEY: JSON.stringify(vapid), CLAUDE_MATRIX_TOKEN: token, CLAUDE_TASK_URL: `${task}/fire`, CLAUDE_TASK_TOKEN: 'task-token',
@@ -138,7 +140,7 @@ const run = async () => {
     assert.equal(response.status, 202)
   }
   github.pull = {
-    number: 7, user: {login: 'Stvad'}, created_at: ago(2), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: true,
+    number: 7, user: {login: 'Stvad'}, created_at: ago(2), title: 'Show the weekday', state: 'open', draft: false, merged_at: null, mergeable: true, merge_commit_sha: 'prepared',
     body: '## What changed\nDates show the weekday.\n\n## Not tested\nA real iPhone.\n',
     head: {ref: `claude/ask-${brief.request_id}`, sha: 'aaa', repo: {full_name: 'Stvad/achat'}}, base: {ref: 'main'},
   }
@@ -160,7 +162,7 @@ const run = async () => {
   assert.deepEqual(github.merges, [])
   await approve(owner)
   await hears('Merged. Next, all checks run once more', asked)
-  assert.deepEqual(github.merges, [{sha: 'aaa', merge_method: 'merge'}])
+  assert.deepEqual(github.merges, [{sha: 'aaa', merge_method: 'squash', commit_title: 'Show the weekday (#7)', commit_message: 'Asked for in the group chat.'}])
   step('only the owner’s ✅ merges it, and only that commit')
 
   // This Worker serves dist/, version.txt included, so it can tell what it was built from.
@@ -171,7 +173,7 @@ const run = async () => {
   const plain = await write(owner, '@Claude in bold')
   await until('the second session', () => fires.length === 2)
   github.touches = 'src/features/text/dates.ts'
-  Object.assign(github.pull, {state: 'open', merged_at: null, created_at: ago(2), head: {...github.pull.head, ref: `claude/ask-${fires[1].brief.request_id}`, sha: 'bbb'}})
+  Object.assign(github.pull, {state: 'open', merged_at: null, merge_commit_sha: 'prepared', created_at: ago(2), head: {...github.pull.head, ref: `claude/ask-${fires[1].brief.request_id}`, sha: 'bbb'}})
   github.number = 8
   await webhook('pull_request', {pull_request: {number: 8}})
   await hears('It merges by itself', plain)

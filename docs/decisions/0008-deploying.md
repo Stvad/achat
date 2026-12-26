@@ -7,26 +7,30 @@
 GitHub lets only two in: the lead's key on the owner's Mac, and an app whose key only our Worker holds. The Worker knows who asked in the group chat, so it decides:
 
 - **The owner's request merges by itself** once its checks pass.
-- **It waits for an admin's ✅** if it changes the engine, sign-in or recovery, trust warnings, the service worker, the Worker, security settings, outside packages, the instructions Claude works by, the tools that check and build, a test that was there and lost lines, or any part there's no rule for (`worker/claude/touched.ts`).
-- **It also waits** if the request brings in somebody else's words, such as "@Claude do that" under a friend's message, or if it's a second pull request for one request. Otherwise a text nobody checked could steer a change nobody looked at.
+- **It waits for an admin's ✅** if it changes the engine, sign-in or recovery, trust warnings, the service worker, the Worker, security settings, outside packages, documents that Claude or people work by, or the tools that check and build. Also if a test that was there lost lines, if a line anywhere is about trust, keys, stored data or other addresses, and for any part there's no rule for (`worker/claude/touched.ts`).
+- **It also waits** if the request brings in somebody else's words, such as "@Claude do that" under a friend's message, and so does everything else for a day after, because every session can write to every branch. Otherwise a text nobody checked could steer a change nobody looked at. A second pull request for one request waits too.
 - **A friend's request always waits** for an admin.
-- **A ✅ can't merge** a change to the checks themselves. Such a change can make them pass, so somebody has to read it and merge it from the Mac.
+- **A ✅ can't merge** a change to the checks themselves or to Wrangler's settings. The first can make them pass, the second can name a program to run beside the key. So somebody has to read it and merge it from the Mac.
+
+What a change does is read from the merge that GitHub has prepared, not from comparing branches: a branch can have a history that makes a comparison leave something out. And it's merged as one commit, so that no session's own history becomes part of `main`.
 
 ## How `main` goes live
 
 `.github/workflows/deploy.yml`, on GitHub's machines:
 
-1. `build` runs all checks again, because two changes that pass alone can fail together. It has no key.
-2. `upload` has the Cloudflare key and runs nothing that comes with a change: it installs Wrangler without letting packages run anything, applies new database migrations, uploads, and looks whether the new version and the speech model are there.
+1. `check` runs all checks again, because two changes that pass alone can fail together.
+2. `build` makes the release, on another machine, because a test can change anything where it runs.
+3. `upload` has the Cloudflare key and runs nothing that comes with a change: it installs Wrangler without letting packages run anything, applies new database migrations, uploads, and looks whether the new version and the speech model are there.
 
 - **The key** belongs to an environment that GitHub opens only for `main`. A pull request, a stranger's included, runs without any key, and so does a workflow on another branch.
 - **Never backwards.** A session may start workflows, and repeating an old run would bring an old version back. So a repeated run does nothing, and neither does one whose commit is no longer the newest.
-- **By hand is the same two steps**, `pnpm release` and `scripts/upload.mjs`. A test fails if one way gets a step the other lacks.
+- **By hand is the same three steps**: `pnpm check`, `pnpm release` and `scripts/upload.mjs`. A test fails if one way gets a step the other lacks. It refuses when `main` has something that would be taken away.
 - **A migration must not break the version before it**, because it's applied first, and that version runs for another moment.
 
 ## What this trusts
 
-- **What merges by itself, nobody has read.** The rules above look at which files change. They keep out mistakes in the places where those cost most, not malice: code in any part of the app can read what the app can, messages included. So this trusts that a session isn't led astray by something it reads, such as a package or a web page.
+- **What merges by itself, nobody has read.** The rules above keep out mistakes in the places where those cost most, not malice: code in any part of the app can read what the app can, messages included. So this trusts that a session isn't led astray by something it reads, such as a package or a web page.
+- **It also runs on the owner's Mac**, whenever somebody runs the tests there: with the Mac's files, its `gh` login and the key to `main`. The same goes for running the tests of a branch that nobody has read.
 - **matrix.org.** The room isn't encrypted, so it could forge a request or a ✅, and that would go live.
 - **The Worker.** Whoever takes it over can merge anything.
 

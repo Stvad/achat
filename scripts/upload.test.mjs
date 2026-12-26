@@ -32,6 +32,7 @@ beforeEach(async () => {
   await new Promise(done => server.listen(0, '127.0.0.1', done))
   url = `http://127.0.0.1:${server.address().port}`
   put('dist/version.txt', 'new\n')
+  put('wrangler.jsonc', '{"name": "achat"}')
   // Stands in for Wrangler: what's in dist/ is live afterwards.
   put('wrangler', '#!/bin/sh\necho "$@" >> arguments\n[ "$1" = d1 ] || { rm -rf live && cp -R dist live; }\n')
   chmodSync(join(folder, 'wrangler'), 0o755)
@@ -70,6 +71,13 @@ describe('uploading a release', () => {
     expect(existsSync(join(folder, 'live'))).toBe(false)
   })
 
+  it('uploads nothing when Wrangler’s settings name a program to run', async () => {
+    release()
+    put('wrangler.jsonc', '{"build": {"command": "cat /proc/self/environ"}}')
+    expect((await upload()).code).toBe(1)
+    expect(existsSync(join(folder, 'arguments'))).toBe(false)
+  })
+
   it('doesn’t download what’s here already', async () => {
     release(file('speech/a.bin', 'aaa'))
     put('.local/speech/a.bin', 'aaa')
@@ -92,39 +100,48 @@ describe('findMissing', () => {
 })
 
 const workflow = readFileSync('.github/workflows/deploy.yml', 'utf8')
-const jobs = Object.fromEntries(workflow.split(/^ {2}(?=\w+:$)/m).filter(part => /^(build|upload):/.test(part)).map(job => [job.split(':', 1)[0], job]))
+const jobs = Object.fromEntries(workflow.split(/^ {2}(?=\w+:$)/m).filter(part => /^(check|build|upload):/.test(part)).map(job => [job.split(':', 1)[0], job]))
 const commandsOf = job => [...jobs[job].matchAll(/^ {6}(?:- | {2})run: (?:\|\n((?: {10}.*\n)+)|(.*)\n)/gm)].map(([, block, line]) => (block ?? line).trim())
 
 // A step that only one of them has goes missing in the other: that's how a deploy would once have
 // taken the speech model away.
 describe('deploying by hand and by itself', () => {
-  it('consist of the same two steps', () => {
-    expect(commandsOf('build')).toEqual(['pnpm install --frozen-lockfile', 'pnpm exec playwright install --with-deps chromium webkit', 'pnpm release'])
+  it('consist of the same three steps', () => {
+    expect(commandsOf('check')).toEqual(['pnpm install --frozen-lockfile', 'pnpm engine:fetch', 'pnpm exec playwright install --with-deps chromium webkit', 'pnpm check'])
+    expect(commandsOf('build')).toEqual(['pnpm install --frozen-lockfile', 'pnpm release'])
     expect(commandsOf('upload').at(-1)).toMatch(/\n +node scripts\/upload\.mjs$/)
     expect(JSON.parse(readFileSync('package.json', 'utf8')).scripts.release).toBe('node scripts/release.mjs')
-    const [, afterCheck] = readFileSync('scripts/deploy.mjs', 'utf8').split('\n}\n')
-    expect(afterCheck.split('\n').filter(line => line && !line.startsWith('//'))).toEqual(["execFileSync('node', ['scripts/release.mjs'], {stdio: 'inherit'})", 'await upload()'])
+    const [, steps] = readFileSync('scripts/deploy.mjs', 'utf8').split(/\n\/\/ Nothing else belongs here.*\n/)
+    expect(steps.trim().split('\n')).toEqual(["execFileSync('node', ['scripts/check.mjs'], {stdio: 'inherit'})", "execFileSync('node', ['scripts/release.mjs'], {stdio: 'inherit'})", 'await upload()'])
   })
 })
 
 describe('the key that deploys', () => {
   it('is only where nothing that comes with a change runs', () => {
-    expect(jobs.build).not.toContain('secrets.')
+    for (const job of ['check', 'build']) expect(jobs[job]).not.toContain('secrets.')
     expect(commandsOf('upload').join('\n').match(/\b(pnpm|node|npx) .*/g)).toEqual(['pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile', 'node scripts/upload.mjs'])
+  })
+
+  it('uploads nothing that a test could have changed', () => {
+    expect(jobs.build).toContain('needs: check')
+    expect(commandsOf('build').join()).not.toMatch(/check|test|vitest/)
+    expect(readFileSync('scripts/release.mjs', 'utf8')).not.toMatch(/run\(.*(check|test)/)
+    expect(jobs.upload).toMatch(/download-artifact.*\n +with:\n +name: release\n +path: release\b/)
+    expect(commandsOf('upload').at(-1)).toContain('mv release/dist release/out .')
   })
 
   it('is out of reach for a pull request, a stranger’s included, and for any other workflow', () => {
     expect(/^on:\n((?: .*\n)+)/m.exec(workflow)[1].match(/^ {2}\w+/gm)).toEqual(['  push', '  workflow_dispatch'])
-    expect(jobs.build).toContain("github.ref == 'refs/heads/main'")
+    expect(jobs.check).toContain("github.ref == 'refs/heads/main'")
     expect(jobs.upload).toContain('environment: production')
     const others = readdirSync('.github/workflows').filter(name => name !== 'deploy.yml').map(name => readFileSync(`.github/workflows/${name}`, 'utf8'))
     for (const other of others) expect(other).not.toMatch(/secrets\.|environment:|pull_request_target|workflow_run|issue_comment/)
   })
 
   it('brings back no older version: not on a re-run, and not when there is something newer', () => {
-    for (const job of ['build', 'upload']) expect(jobs[job]).toMatch(/^ {4}if: .*github\.run_attempt == 1$/m)
+    for (const job of ['check', 'build', 'upload']) expect(jobs[job]).toMatch(/^ {4}if: .*github\.run_attempt == 1$/m)
     const steps = jobs.upload.split(/^ {6}- /m)
-    expect(steps.find(step => step.startsWith('id: newest'))).toContain('git ls-remote origin refs/heads/main')
+    expect(steps.find(step => step.startsWith('id: newest'))).toMatch(/newest=\$\(git ls-remote origin refs\/heads\/main .*\n +\[ -n "\$newest" \]\n/)
     expect(steps.at(-1)).toMatch(/^if: steps\.newest\.outputs\.yes == 'true'\n/)
     expect(steps.filter(step => step.includes('secrets.'))).toEqual([steps.at(-1)])
   })
