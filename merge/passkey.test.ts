@@ -85,8 +85,8 @@ describe('a signature', () => {
       Uint8Array.of(0x31, ...signature.slice(1)), Uint8Array.of(0x30, signature[1] + 1, ...signature.slice(2)), Uint8Array.of(0x30, signature[1], 3, ...signature.slice(3)),
       Uint8Array.of(0x30, signature[1] + 1, ...signature.slice(2), 0), Uint8Array.of(0x30, 38, 2, 33, ...Array<number>(33).fill(1), 2, 1, 1)])
       expect(await readSigned(PLACE, passkey, {...answer, signature: toBase64Url(wrong)})).toBeNull()
-    // A letter more or less than needed, or another last one for the same bytes.
-    for (const wrong of [`${answer.signature}=`, `${answer.signature}A`.slice(0, 1) + '+', `${toBase64Url(Uint8Array.of(1))[0]}R`]) expect(fromBase64Url(wrong)).toBeNull()
+    expect(fromBase64Url('YQ')).toEqual(toBytes('a'))
+    for (const wrong of ['YQ==', 'YR', 'Y', 'Y+']) expect(fromBase64Url(wrong)).toBeNull()
   })
 
   it.each([{}, {clientData: 5}, {clientData: 'bnVsbA'}, {clientData: 'e30'}, {clientData: '*'}, {authenticatorData: ''}, {authenticatorData: 'AAAA'}, {signature: null}])('that is something else counts for nothing: %j', async over => {
