@@ -14,7 +14,7 @@ const isForControl = ({target, currentTarget}: {target: EventTarget; currentTarg
  *  send no `contextmenu` for a long press, hence the timer. With null, the browser's own menu
  *  opens as usual. */
 export const useHold = (onHold: (() => void) | null) => {
-  const press = useRef<{timer: ReturnType<typeof setTimeout>; x: number; y: number} | null>(null)
+  const press = useRef<{pointerId: number; timer: ReturnType<typeof setTimeout>; x: number; y: number} | null>(null)
   const held = useRef(false)
   const cancel = () => {
     clearTimeout(press.current?.timer)
@@ -31,10 +31,11 @@ export const useHold = (onHold: (() => void) | null) => {
       cancel()
       held.current = false
       if (event.pointerType === 'mouse' || isForControl(event)) return
-      press.current = {x: event.clientX, y: event.clientY, timer: setTimeout(hold, HOLD_MS)}
+      press.current = {pointerId: event.pointerId, x: event.clientX, y: event.clientY, timer: setTimeout(hold, HOLD_MS)}
     },
-    onPointerMove: ({clientX, clientY}: PointerEvent) => {
-      if (press.current && Math.hypot(clientX - press.current.x, clientY - press.current.y) > MOVED_PX) cancel()
+    onPointerMove: ({pointerId, clientX, clientY}: PointerEvent) => {
+      // A mouse seems to move when the page scrolls under it.
+      if (press.current?.pointerId === pointerId && Math.hypot(clientX - press.current.x, clientY - press.current.y) > MOVED_PX) cancel()
     },
     onPointerUp: cancel,
     onPointerCancel: cancel,
@@ -69,21 +70,21 @@ export const pull = (dragged: number): number => {
 /** Props for an element that does something when a finger swipes it to the right. Its style follows
  *  through `--swipe`, in pixels, and `data-swipe`, which is `ready` once letting go will do it. */
 export const useSwipe = (onSwipe: (() => void) | null) => {
-  const start = useRef<{x: number; y: number; swiping: boolean} | null>(null)
+  const start = useRef<{pointerId: number; x: number; y: number; swiping: boolean} | null>(null)
   const end = (element: HTMLElement) => {
     start.current = null
     element.style.removeProperty('--swipe')
     delete element.dataset.swipe
   }
   return {
-    onPointerDown: ({pointerType, clientX: x, clientY: y, target, currentTarget, isPrimary}: PointerEvent<HTMLElement>) => {
+    onPointerDown: ({pointerId, pointerType, clientX: x, clientY: y, target, currentTarget, isPrimary}: PointerEvent<HTMLElement>) => {
       end(currentTarget) // A second finger ends the swipe of the first.
       const mine = onSwipe && isPrimary && pointerType !== 'mouse' && x > SCREEN_EDGE_PX && !(target as Element).closest(OWN_GESTURES)
-      if (mine) start.current = {x, y, swiping: false}
+      if (mine) start.current = {pointerId, x, y, swiping: false}
     },
-    onPointerMove: ({clientX, clientY, currentTarget}: PointerEvent<HTMLElement>) => {
+    onPointerMove: ({pointerId, clientX, clientY, currentTarget}: PointerEvent<HTMLElement>) => {
       const from = start.current
-      if (!from) return
+      if (from?.pointerId !== pointerId) return
       const [right, down] = [clientX - from.x, Math.abs(clientY - from.y)]
       if (!from.swiping) {
         if (Math.hypot(right, down) <= MOVED_PX) return
