@@ -51,7 +51,9 @@ export const subscribeToShared = (listener: () => void): (() => void) => {
   return () => listeners.delete(listener)
 }
 
-export const forgetShared = async (): Promise<void> => {
+/** From now on it isn't offered any more. If achat closes before `isSafe`, it is again. */
+export const forgetShared = async (isSafe: Promise<void> = Promise.resolve()): Promise<void> => {
   setState(null)
+  await isSafe
   await caches.delete(CACHE)
 }

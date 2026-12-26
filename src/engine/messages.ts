@@ -17,4 +17,5 @@ export type EngineReply =
   | {events: CoreEvent[]}
   | {log: string}
   | {sync: SyncState}
+  | {roomsAnswered: boolean}
   | {crashed: string}

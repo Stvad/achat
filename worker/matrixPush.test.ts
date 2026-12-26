@@ -52,9 +52,9 @@ describe('the Matrix push gateway', () => {
   })
 
   it('passes on who wrote, where, and what', async () => {
-    const content = {msgtype: 'm.image', body: 'At the lake', filename: 'lake.jpg', url: 'mxc://x/y', info: {}, 'm.mentions': {}, 'm.relates_to': {'m.in_reply_to': {event_id: '$other'}}}
+    const content = {msgtype: 'm.image', body: 'At the lake', format: 'org.matrix.custom.html', formatted_body: '<b>At</b> the lake', filename: 'lake.jpg', url: 'mxc://x/y', info: {}, 'm.mentions': {}, 'm.relates_to': {'m.in_reply_to': {event_id: '$other'}}}
     expect(await passedOn({...from, type: 'm.room.message', content})).toEqual({...base, threadId, sender, room,
-      event: {type: 'm.room.message', content: {msgtype: 'm.image', body: 'At the lake', filename: 'lake.jpg', 'm.relates_to': {'m.in_reply_to': {}}}}})
+      event: {type: 'm.room.message', content: {msgtype: 'm.image', body: 'At the lake', format: 'org.matrix.custom.html', filename: 'lake.jpg', 'm.relates_to': {'m.in_reply_to': {}}}}})
   })
 
   it('passes on an encrypted message as it is, for the device to read', async () => {

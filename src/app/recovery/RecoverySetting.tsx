@@ -2,6 +2,7 @@ import {useState} from 'react'
 import type {Me} from '@/engine/recovery'
 import {recoveryHref} from '../route'
 import {SettingsSection} from '../SettingsSection'
+import {useStill} from '../still'
 import {UnlockForm} from './UnlockForm'
 import {useLacksReminderKey, useRecovery, type RecoveryState} from './useRecovery'
 
@@ -16,7 +17,7 @@ const SAYS: Record<RecoveryState, [text: string, action: string]> = {
 
 const ReminderKey = ({me}: {me: Me}) => {
   const [open, setOpen] = useState(false)
-  if (!useLacksReminderKey(me)) return null
+  if (!useStill(useLacksReminderKey(me))) return null
   if (open) return <UnlockForm me={me} className="recovery-form" />
   return (
     <>
@@ -28,7 +29,7 @@ const ReminderKey = ({me}: {me: Me}) => {
 
 /** Whether recovery is on, and the way to change that. */
 export const RecoverySetting = ({me}: {me: Me}) => {
-  const state = useRecovery(me)
+  const state = useStill(useRecovery(me))
   if (!state) return null
   const [text, action] = SAYS[state]
   return (
