@@ -277,6 +277,17 @@ describe('reporting', () => {
     expect(world.last().body).toContain('can’t read GitHub')
   })
 
+  it('finds a pull request that replaced a closed one, when GitHub’s call about it never came', async () => {
+    await world.openPull()
+    Object.assign(world.pull!, {state: 'closed'})
+    await world.webhook('pull_request', {pull_request: {number: 12}})
+    world.githubError = 500
+    await world.openPull({number: 14})
+    world.githubError = null
+    await world.checkUp()
+    expect(world.last().body).toContain('/pull/14')
+  })
+
   it('waits while it’s a draft', async () => {
     world.checks = 'success'
     await world.openPull({draft: true})
@@ -416,6 +427,16 @@ describe('approving', () => {
     expect(world.last().body).toContain('couldn’t handle your last ✅')
   })
 
+  it('doesn’t merge what has become another change because the main branch was moved', async () => {
+    world.base = 'base-2'
+    world.files = [{filename: 'src/engine/engine.ts', additions: 1, deletions: 0}]
+    await world.react(OWNER, result)
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain('Look closely: it changes the engine')
+    await world.react(OWNER, world.last().id)
+    expect(world.merges).toHaveLength(1)
+  })
+
   it('doesn’t merge into another branch than the one it was made for', async () => {
     world.pull!.base.ref = 'main'
     await world.react(OWNER, result)
@@ -428,9 +449,11 @@ describe('approving', () => {
     ['more files than GitHub lists', Array.from({length: 300}, (_, i) => ({filename: `src/${i}.ts`, additions: 1, deletions: 0}))],
   ])('leaves a change to %s to GitHub', async (_, files) => {
     world.files = files
-    await world.react(OWNER, result)
+    world.pull!.head.sha = 'bbb'
+    await world.finishChecks('success')
+    expect(world.last().body).toContain('look at it on GitHub')
+    await world.react(OWNER, world.last().id)
     expect(world.merges).toEqual([])
-    expect(world.last().body).toContain('on GitHub')
   })
 
   it.each([[409, 'changed since'], [405, 'refused']])('says so when GitHub answers %i', async (status, words) => {

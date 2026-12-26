@@ -32,9 +32,10 @@ export const connectRuns = (db: Database) => {
     byPull: (number: number) => db.prepare('SELECT * FROM claude_runs WHERE pull_number = ?').bind(number).first<Run>(),
     inThread: async (thread: string) =>
       (await db.prepare('SELECT * FROM claude_runs WHERE thread_id = ? ORDER BY created_at').bind(thread).all<Run>()).results,
-    /** Those that may still need something: an answer, a pull request, or a result. */
+    /** Those that may still need something: an answer, a pull request, or a result. A closed one can be
+     *  reopened or replaced. */
     open: async (now: number) => (await db.prepare(
-      "SELECT * FROM claude_runs WHERE answered_at IS NULL OR (state IN ('starting', 'working') AND (pull_number IS NOT NULL OR created_at > ?))",
+      "SELECT * FROM claude_runs WHERE answered_at IS NULL OR (state = 'working' AND pull_number IS NOT NULL) OR (state != 'merged' AND created_at > ?)",
     ).bind(now - 7 * DAY).all<Run>()).results,
 
     /** Null if that message already has a run, or its author has no requests left today. One statement,

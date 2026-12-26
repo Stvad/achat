@@ -11,12 +11,16 @@ const HOUR = 60 * 60 * 1000
 const PATIENCE = 3 * HOUR
 const MAX_SECTION = 1200
 
-type Outcome = 'passed' | 'failed' | 'conflict'
-/** Goes along in a result, so that a ✅ on it covers one commit and nothing pushed later. */
+/** `look`: the checks passed, but that says too little for a ✅ in the chat to be enough. */
+type Outcome = 'passed' | 'look' | 'failed' | 'conflict'
+/** Goes along in a result, so that a ✅ on it covers one commit and nothing pushed later. The base is
+ *  part of that: whoever can push can move the main branch, and the same commit then changes something
+ *  else than the message says. */
 interface Result {
   run: string
   pull: number
   sha: string
+  base: string
   outcome: Outcome
 }
 const RESULT = 'dev.achat.result'
@@ -70,7 +74,7 @@ const describe = (pull: Pull, run: Run, changes: Changes, outcome: Outcome): str
   return [
     outcome === 'failed' ? `This can’t go in: its checks failed. Open ${session} and ask for a fix.`
       : outcome === 'conflict' ? `This can’t go in: it doesn’t fit with other changes made since. Open ${session} and ask to bring it up to date.`
-      : canMergeFromChat(changes) ? 'Ready, and the checks passed. It waits for an admin, as every change does for now: put a ✅ on this message to merge it.'
+      : outcome === 'passed' ? 'Ready, and the checks passed. It waits for an admin, as every change does for now: put a ✅ on this message to merge it.'
       : 'The checks passed, but a ✅ here can’t merge it: it changes the checks themselves, or too many files to list. An admin has to look at it on GitHub.',
     `${size}${areas.length ? ` Look closely: it changes ${areas.join('; ')}.` : ''}\n${linkTo(pull.number)}`,
     `What the pull request says:\n${quote([
@@ -98,7 +102,7 @@ const showScreenshots = async ({github, matrix}: Desk, run: Run, sha: string): P
   }
 }
 
-const outcomeOf = ({conflicts, draft}: Pull, checks: Checks): Outcome | null =>
+const outcomeOf = ({conflicts, draft}: Pull, checks: Checks): Exclude<Outcome, 'look'> | null =>
   conflicts ? 'conflict' : draft || checks === 'running' ? null : checks
 
 const finish = async (desk: Desk, run: Run, state: 'merged' | 'closed'): Promise<void> => {
@@ -141,14 +145,15 @@ export const lookAt = async (desk: Desk, number: number): Promise<void> => {
   if (run.state !== 'working') run = await runs.update(run, {state: 'working'}) // reopened, or it started after all
 
   const {sha} = pull
-  const outcome = outcomeOf(pull, await github.checks(pull))
-  if (!outcome) return announce(desk, run, pull)
-  const reported = `${sha}-${outcome}`
-  if (run.reported === reported) return
+  const state = outcomeOf(pull, await github.checks(pull))
+  if (!state) return announce(desk, run, pull)
   const changes = await github.changes(sha)
+  const outcome = state === 'passed' && !canMergeFromChat(changes) ? 'look' : state
+  const reported = `${sha}-${changes.base}-${outcome}`
+  if (run.reported === reported) return
   await showScreenshots(desk, run, sha).catch(error => console.error('Couldn’t show the screenshots', error))
   const admins = [...settings.people].filter(([, role]) => mayApprove(role)).map(([id]) => id)
-  const result: Result = {run: run.id, pull: number, sha, outcome}
+  const result: Result = {run: run.id, pull: number, sha, base: changes.base, outcome}
   await tellAsker(desk, run, `${number}-${reported}`, describe(pull, run, changes, outcome), outcome === 'passed' ? admins : [], {[RESULT]: result})
   await runs.update(run, {reported})
 }
@@ -171,7 +176,10 @@ export const approve = async (desk: Desk, reaction: MatrixEvent, target: string)
   if (pull.sha !== result.sha) return reply(changed)
   if (!pull.isOurs) return reply('The pull request no longer goes where it should, so I didn’t merge it. Please look at it on GitHub.')
   if (outcomeOf(pull, await github.checks(pull)) !== 'passed') return reply('I can’t merge it: its checks haven’t passed, or it doesn’t fit with other changes made since.')
-  if (!canMergeFromChat(await github.changes(pull.sha))) return reply('I can’t merge this one from here. Please look at it on GitHub.')
+  if ((await github.changes(pull.sha)).base !== result.base) {
+    await reply('The main branch has changed in a way that makes this change something else than that message says, so I didn’t merge it. Please look at the new result.')
+    return lookAt(desk, pull.number)
+  }
 
   const merge = await github.merge(pull.number, pull.sha)
   if (merge === 'merged') return finish(desk, run, 'merged')

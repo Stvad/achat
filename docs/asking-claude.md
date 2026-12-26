@@ -67,7 +67,7 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 2. **Checking.** The call only says where to look. The Worker gets the message itself from the homeserver. Then it checks who wrote it and when, the daily limit, and that it hasn't been dealt with.
 3. **Working.** It starts the scheduled task, whose saved prompt is `worker/claude/task-prompt.md`. How work is started is behind `Builder` (`builder.ts`).
 4. **Reporting.** The session puts the request's id in its branch name. GitHub calls the Worker about pull requests and checks, and the Worker looks up what's true. Its own findings come first in the message; lines that begin with │ are quoted from the pull request.
-5. **Merging.** A result carries the commit it describes. A ✅ merges only that commit, and only if its checks still pass.
+5. **Merging.** A result carries the commit it describes, and what that was compared with. A ✅ merges only that, and only if its checks still pass.
 
 | If | Then |
 |---|---|
