@@ -70,7 +70,11 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
         const byId = new Map<number, Picked>()
         const device = watchFiles(real, slowly, {
           kept: id => { byId.get(id)!.isKept = true },
-          dropping: id => { byId.get(id)!.forgetting = 'asked' },
+          dropping: id => {
+            const picked = byId.get(id)!
+            expecting(() => expect(['sent', 'thrown away'], 'the device forgets nothing before that').toContain(picked.is))
+            picked.forgetting = 'asked'
+          },
           dropped: id => { byId.get(id)!.forgetting = 'done' },
         })
         const {later, answer, answerAll} = createAnswers()
@@ -108,6 +112,7 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
 
         const check = (isSettled = false) => {
           rethrow()
+          expect(unsafe, 'a file that was shared is on the device before its other copy goes').toEqual([])
           for (const place of PLACES) {
             const stage = stageAt(place)
             if (!stage) continue
@@ -183,7 +188,6 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
           }
           await turn()
           check()
-          expect(unsafe, 'a file that was shared is on the device before its other copy goes').toEqual([])
         }
         const unsafe: number[] = []
         const settle = async () => {

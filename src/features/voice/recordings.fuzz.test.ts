@@ -39,8 +39,8 @@ const read = (file: File, bytes: ArrayBuffer): {no: number; sound: number[]} => 
 }
 
 const step = fc.record({
-  act: fc.oneof({weight: 8, arbitrary: fc.constant('answer' as const)}, {weight: 3, arbitrary: fc.constant('piece' as const)}, {weight: 2, arbitrary: fc.constant('wait' as const)},
-    {weight: 7, arbitrary: fc.constantFrom('start', 'start', 'send', 'finish', 'discard', 'interrupt', 'close', 'look')}),
+  act: fc.oneof({weight: 10, arbitrary: fc.constant('answer' as const)}, {weight: 4, arbitrary: fc.constant('piece' as const)}, {weight: 2, arbitrary: fc.constant('wait' as const)},
+    {weight: 7, arbitrary: fc.constantFrom('start', 'start', 'send', 'send', 'finish', 'discard', 'interrupt', 'close', 'look')}),
   pick: fc.nat(11), ok: mostly,
 })
 /** What the buttons allow, and leaving a room. */
@@ -64,11 +64,12 @@ fuzz('sends a recording, throws it away when asked, or still has it, however oft
         // From here on the page before can't write any more.
         for (const one of all) {
           one.shown = false
-          // achat closed just when it was being sent or thrown away, so it may be there again.
-          if (one.is === 'asked' || one.forgetting === 'asked') {
+          // achat closed just when it was being forgotten, so it may be there again, or some of it.
+          if (one.forgetting === 'asked') {
             one.is = 'here'
             one.written.clear()
           }
+          if (one.is === 'asked') one.is = 'here' // it hadn't gone out
           if (one.is === 'here') one.forgetting = 'no'
           one.safe = new Set(one.written)
         }
@@ -77,7 +78,12 @@ fuzz('sends a recording, throws it away when asked, or still has it, however oft
         const byId = new Map<number, Recorded>()
         const device = watchFiles(createDrafts('@me:x'), slowly, {
           kept: (id, piece) => { byId.get(id)?.written.add(piece) },
-          dropping: id => { if (byId.has(id)) byId.get(id)!.forgetting = 'asked' },
+          dropping: id => {
+            const recorded = byId.get(id)
+            if (!recorded) return
+            expecting(() => expect(['sent', 'thrown away'], 'the device forgets nothing before that').toContain(recorded.is))
+            recorded.forgetting = 'asked'
+          },
           dropped: id => { if (byId.has(id)) byId.get(id)!.forgetting = 'done' },
         })
         const {drafts} = device
