@@ -75,8 +75,9 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
    *  Saved messages can wait behind such a request: the engine doesn't show what comes before a gap until it's filled. */
   const page = async (subscription: SubscriptionId, count: number) => {
     for (let repeats = 0; ; repeats++) {
+      const before = diffs
       try {
-        return await timeline.paginate({subscription, direction: 'backward', count})
+        return {...await timeline.paginate({subscription, direction: 'backward', count}), before}
       } catch (error) {
         if (!(error instanceof EngineError) || error.code !== 'rate_limited' || repeats === MOST_REPEATS) throw error
         const wait = error.retryAfterMs ?? FIRST_WAIT_MS * 2 ** repeats
@@ -90,8 +91,11 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   }
   const load = async (count: number) => {
     const subscription = await followed.started
-    const before = diffs
-    const {reached_end, added} = await page(subscription, count).finally(() => { isHeldUp = false })
+    const {reached_end, added, before} = await page(subscription, count).finally(() => {
+      if (!isHeldUp) return
+      isHeldUp = false
+      void changed()
+    })
     // The messages can come after the answer. Whoever asks for more by looking at what's shown would ask again.
     if (added && diffs === before) await changesWithin(PAGE_ARRIVES_MS)
     reachedStart = reached_end

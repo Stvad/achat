@@ -3,7 +3,8 @@ import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
 import {noteSearchIndex} from './searchIndex'
 import type {SyncState} from './syncBrake'
 
-/** How the engine words it for a page of messages. Can go once it says `rate_limited` there too (#186). */
+/** How the engine words it for a page of messages, without saying how long to wait. Can go once it reports
+ *  `rate_limited` there too (#186). */
 const ASKED_TOO_MUCH = '[429 / M_LIMIT_EXCEEDED]'
 
 /** The engine refused or failed. `code` is one of its documented reasons. */
@@ -21,7 +22,8 @@ export class EngineError extends Error {
     }
     const frames = detail.report?.frames.map(frame => frame.message).join(': ')
     super(`${method}: ${frames || detail.code || reason}`)
-    this.code = frames?.includes(ASKED_TOO_MUCH) ? 'rate_limited' : detail.code ?? 'failed'
+    const code = detail.code ?? 'failed'
+    this.code = code === 'failed' && frames?.includes(ASKED_TOO_MUCH) ? 'rate_limited' : code
     this.retryAfterMs = ('retry_after_ms' in detail && detail.retry_after_ms) || null
   }
 }

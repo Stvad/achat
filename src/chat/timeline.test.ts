@@ -67,14 +67,15 @@ it('stops listening and lets go of the subscription when closed', async () => {
 
 /** A timeline whose first requests for a page fail for these reasons, one after another. */
 const failing = (...reasons: object[]) => {
+  const changed = vi.fn(async () => {})
   vi.useFakeTimers()
   const paginate = vi.fn(async () => {
     const reason = reasons.shift()
     if (reason) throw new EngineError('timeline.paginate', JSON.stringify(reason))
     return {reached_end: true, added: false}
   })
-  const {engine} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: []}), unsubscribe: async () => null, paginate}})
-  return {paginate, timeline: openTimeline(engine, '!r:x', async () => {})}
+  const {engine, emit} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: []}), unsubscribe: async () => null, paginate}})
+  return {paginate, changed, emit, timeline: openTimeline(engine, '!r:x', changed)}
 }
 const refusal = (retry_after_ms: number | null) => ({code: 'rate_limited', retry_after_ms})
 
@@ -127,13 +128,28 @@ it('asks no more once it’s closed', async () => {
   expect(paginate).toHaveBeenCalledTimes(1)
 })
 
-it('says that a page is held up while the server refuses it', async () => {
-  const {timeline} = failing(refusal(700))
-  const loading = timeline.loadOlder()
+it('says that a page is held up while the server refuses it, and tells whoever listens', async () => {
+  const {timeline, changed} = failing(refusal(700), {code: 'unavailable'})
+  const failed = expect(timeline.loadOlder()).rejects.toThrow()
   expect(timeline.isHeldUp).toBe(false)
   await vi.advanceTimersByTimeAsync(1)
   expect(timeline.isHeldUp).toBe(true)
+  expect(changed).toHaveBeenCalledTimes(2) // opened, held up
   await vi.advanceTimersByTimeAsync(700)
-  await loading
+  await failed
   expect(timeline.isHeldUp).toBe(false)
+  expect(changed).toHaveBeenCalledTimes(3)
+})
+
+it('waits for the page to show, also when something else came while the server refused', async () => {
+  const {timeline, paginate, emit} = failing(refusal(700))
+  const loaded = vi.fn()
+  const loading = timeline.loadOlder().then(loaded)
+  await vi.advanceTimersByTimeAsync(1)
+  emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'push_back', value: item('new')}]})
+  paginate.mockResolvedValue({reached_end: false, added: true})
+  await vi.advanceTimersByTimeAsync(700)
+  expect(loaded).not.toHaveBeenCalled()
+  emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'push_front', value: item('old')}]})
+  await loading
 })

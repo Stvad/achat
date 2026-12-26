@@ -38,6 +38,7 @@ it('knows that the server refused because it was asked too much, however the eng
   // As the engine reports it for a page of messages.
   const frames = ['paginate', 'the server returned an error: [429 / M_LIMIT_EXCEEDED] Too many requests'].map(message => ({message, location: null, debug: null}))
   expect(failure({code: 'failed', log_id: 'e1', report: {frames, http: null, span_trace: null}})).toMatchObject({code: 'rate_limited', retryAfterMs: null})
+  expect(failure({code: 'denied', report: {frames}}).code).toBe('denied')
   expect(failure({code: 'failed', report: {frames: [frames[0]]}})).toMatchObject({code: 'failed', retryAfterMs: null})
   expect(new EngineError('media', 'the download failed')).toMatchObject({code: 'failed', retryAfterMs: null})
 })
