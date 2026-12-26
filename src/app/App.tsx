@@ -4,7 +4,7 @@ import {finishErasing, isErasing, losesKeys, signOut, wipe} from '@/engine/devic
 import {startEngine, type Engine} from '@/engine/engine'
 import type {SessionInfo} from '@/engine/generated/protocol'
 import {completeOAuth, type OAuthCallback} from '@/engine/oauth'
-import {claimTab, isTabFree} from '@/engine/soleTab'
+import {claimTab, isTabFree, type Claim} from '@/engine/soleTab'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
 import {forgetNotifications} from '@/features/messagePush'
@@ -106,30 +106,30 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   const unusedCallback = useRef(callback)
   /** Resolves once this tab's previous engine has let go of everything. */
   const previousEnded = useRef(Promise.resolve())
-
+  const claim = useRef<Claim | null>(null)
 
   useEffect(() => {
     let engine: Engine | null = null
-    let release: (() => void) | null = null
+    let mine: Claim | null = null
     let erased: Promise<unknown> | null = null
     let stopped = false
     const show = (next: Phase) => {
       if (!stopped) setPhase(next)
     }
-    const stop = () => {
+    const stop = (atOnce = false) => {
       stopped = true
       // Only once the engine has finished writing may another one start, here or in another tab.
-      return previousEnded.current = Promise.all([engine?.stop(), erased]).then(() => release?.())
+      return previousEnded.current = Promise.all([engine?.stop(atOnce), erased]).then(() => mine?.release())
     }
     const run = async () => {
       await previousEnded.current
       // After signing out this tab goes on, whoever else is waiting.
       if (!wanted && round === 0 && !(await isTabFree())) return show({kind: 'elsewhere'})
-      release = await claimTab(() => {
+      mine = claim.current = await claimTab(tooLate => {
         show({kind: 'taken-over'})
-        return stop()
+        return stop(tooLate)
       })
-      if (stopped) return release()
+      if (stopped) return mine.release()
       if (isErasing()) {
         show({kind: 'erasing'})
         const finished = finishErasing(outsideEngine).then(() => null, (e: Error) => e)
@@ -139,7 +139,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
           console.warn('Not everything was erased', failure)
           return show({kind: 'failed', message: ERASING_FAILED})
         }
-        if (stopped) return release()
+        if (stopped) return mine.release()
         show({kind: 'starting'})
       }
       const started = engine = startEngine()
@@ -159,10 +159,14 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     return () => void stop()
   }, [wanted, round])
 
-  const startOver = async (erased: Promise<void>) => {
-    setPhase({kind: 'erasing'})
+  const startOver = async (erase: typeof signOut, engine: Engine) => {
+    const isMine = () => claim.current?.isHeld()
     try {
-      await erased
+      // While the question was open, another tab may have taken over, and may have another login by now.
+      if (!(await isMine())) return
+      setPhase({kind: 'erasing'})
+      await erase(engine, outsideEngine)
+      if (!(await isMine())) return // and must not lose its place to this one
     } catch (e) {
       console.warn('Not everything was erased', e)
       if (isErasing()) return location.reload() // which finishes it
@@ -197,10 +201,10 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
           <p>The server says this device was signed out. Your messages and keys are still here.</p>
           <button className="primary" onClick={() => setPhase({kind: 'signed-out', engine: phase.engine})}>Sign in again</button>
           <small className="quiet">As {phase.userId}, to keep them.</small>
-          <button className="chip" onClick={() => confirm('Delete the messages and keys on this device? Keys that aren’t in your backup are lost for good.') && void startOver(wipe(phase.engine, outsideEngine))}>Erase them instead</button>
+          <button className="chip" onClick={() => confirm('Delete the messages and keys on this device? Keys that aren’t in your backup are lost for good.') && void startOver(wipe, phase.engine)}>Erase them instead</button>
         </main>
       )
     case 'running':
-      return <Shell engine={phase.engine} session={phase.session} onSignOut={() => void startOver(signOut(phase.engine, outsideEngine))} />
+      return <Shell engine={phase.engine} session={phase.session} onSignOut={() => void startOver(signOut, phase.engine)} />
   }
 }

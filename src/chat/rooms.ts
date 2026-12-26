@@ -1,6 +1,7 @@
 import type {LatestEventKind, LatestEventView, NotificationModeView, RoomListItemView} from '@/engine/generated/protocol'
 import type {ChatApi, NotifyMode, RoomSummary} from './api'
 import type {ChatCore} from './core'
+import {possibleTime} from './time'
 
 const NOTIFY: Record<NotificationModeView, NotifyMode> = {all: 'all', mentions: 'mentions', mute: 'none'}
 const ENGINE_MODE: Record<NotifyMode, NotificationModeView> = {all: 'all', mentions: 'mentions', none: 'mute'}
@@ -38,7 +39,7 @@ export const toRoom = (room: RoomListItemView): RoomSummary => ({
   notify: NOTIFY[room.notification.room ?? room.notification.default],
   favourite: room.tags.includes('favourite'),
   lowPriority: room.tags.includes('low_priority'),
-  lastActivity: room.latest_event?.timestamp ?? 0,
+  lastActivity: possibleTime(room.latest_event?.timestamp ?? 0),
   preview: room.latest_event ? toPreview(room.latest_event) : '',
 })
 

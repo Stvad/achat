@@ -1,6 +1,6 @@
 import type {Address} from './api'
 
-const PERSON = /^@[^\s:/]+:[^\s/]+$/
+const PERSON = /^@[^\s:]+:[^\s/]+$/
 const ALIAS = /^#[^\s:]+:[^\s/]+$/
 /** Newer rooms have ids without a server. */
 const ROOM_ID = /^![^\s/]+$/

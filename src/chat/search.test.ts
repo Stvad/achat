@@ -20,6 +20,13 @@ it('wants every word, and marks them all', async () => {
   expect(found[0]).toMatchObject({senderName: 'Bea', matched: ['the', 'old', 'Lake']})
 })
 
+it('can show the time of a message whose server claims it was sent after the end of time', async () => {
+  const {search, messages} = setUp(() => 1)
+  messages.mockResolvedValue({hits: [{event_id: '$a', room_id: '!r:x', sender: '@b:x', body: '', origin_server_ts: Number.MAX_SAFE_INTEGER, matched: ['Lake']}]})
+  const {found} = await search.messages('lake')
+  expect(new Date(found[0].sentAt).getTime()).not.toBeNaN()
+})
+
 it('takes what nearly matches when nothing does, and goes on with that', async () => {
   const {search, messages} = setUp(({order, offset}) => (order === 'recent' ? 0 : offset ? 5 : 30))
   const first = await search.messages('lak')

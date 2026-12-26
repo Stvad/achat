@@ -1,21 +1,155 @@
-import {afterEach, expect, it, vi} from 'vitest'
-import {claimTab} from './soleTab'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {claimTab as claim, replaceWorker, type Claim} from './soleTab'
 
-afterEach(() => vi.unstubAllGlobals())
+/** The browser's lock, as every tab sees it. `page` is whose turn it is to do something. */
+const setUp = () => {
+  let held: {page: string; refuse(error: Error): void} | null = null
+  const line: (() => void)[] = []
+  const stub = {page: 'a', free: () => held === null, steals: 0}
+  const take = (page: string, hold: () => Promise<void>, resolve: () => void, refuse: (error: Error) => void) => {
+    const mine = held = {page, refuse}
+    void hold().then(() => {
+      if (held !== mine) return
+      held = null
+      resolve()
+      line.shift()?.()
+    })
+  }
+  vi.stubGlobal('navigator', {locks: {
+    query: async () => ({held: held ? [{name: 'achat-client', clientId: held.page}] : []}),
+    request: (_name: string, {signal, steal}: {signal?: AbortSignal; steal?: boolean}, hold: () => Promise<void>) => new Promise<void>((resolve, refuse) => {
+      const {page} = stub
+      const act = () => take(page, hold, resolve, refuse)
+      if (steal) {
+        stub.steals++
+        held?.refuse(new DOMException('stolen', 'AbortError'))
+        act()
+      } else if (!held) act()
+      else {
+        line.push(act)
+        signal?.addEventListener('abort', () => {
+          line.splice(line.indexOf(act), 1)
+          refuse(new DOMException('gave up', 'AbortError'))
+        })
+      }
+    }),
+  }})
+  return stub
+}
+const claimed: Claim[] = []
+const claimTab: typeof claim = async onTakenOver => {
+  const mine = await claim(onTakenOver)
+  claimed.push(mine)
+  return mine
+}
+beforeEach(() => void vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']}))
+afterEach(() => {
+  claimed.splice(0).forEach(({release}) => release()) // or the next test's tabs would hear it
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+/** Lets time pass in steps, so that messages between tabs arrive in between. */
+const pass = async (ms: number) => {
+  for (let at = 0; at < ms; at += 500) {
+    await vi.advanceTimersByTimeAsync(500)
+    await new Promise(resolve => setImmediate(resolve))
+  }
+}
 
 it('gives the claim up only after the engine has ended', async () => {
-  let held = true
-  vi.stubGlobal('navigator', {locks: {request: async (_name: string, _options: object, hold: () => Promise<void>) => {
-    await hold()
-    held = false
-  }}})
+  const locks = setUp()
   const ended = Promise.withResolvers<void>()
   await claimTab(() => ended.promise)
-  const other = new BroadcastChannel('achat-client')
-  other.postMessage('hand over')
-  await new Promise(resolve => setTimeout(resolve, 30))
-  expect(held).toBe(true)
+  const next = claimTab(async () => {})
+  await pass(1000)
+  expect(locks.free()).toBe(false)
   ended.resolve()
-  await vi.waitFor(() => expect(held).toBe(false))
+  expect(await next).toBeDefined()
+})
+
+it('never takes the claim from a tab that is awake, however long its engine takes to end', async () => {
+  const locks = setUp()
+  const ended = Promise.withResolvers<void>()
+  const onTakenOver = vi.fn(() => ended.promise)
+  await claimTab(onTakenOver)
+  const next = claimTab(async () => {})
+  await pass(20_000)
+  expect(locks.steals).toBe(0)
+  ended.resolve()
+  await next
+  expect(onTakenOver).toHaveBeenCalledExactlyOnceWith(false)
+})
+
+it('asks again when the claim went to another tab that was waiting too', async () => {
+  const locks = setUp()
+  const claims = [await claimTab(async () => {})]
+  const taken: string[] = []
+  const waiting = ['b', 'c'].map(name => claimTab(async () => void taken.push(name)).then(claim => claims.push(claim)))
+  await pass(9000)
+  await Promise.all(waiting)
+  expect([taken, locks.steals]).toEqual([['b'], 0])
+})
+
+it('takes the claim from a frozen tab, which hears that it’s too late and knows it no longer has it', async () => {
+  const locks = setUp()
+  const onTakenOver = vi.fn(async () => {})
+  // Frozen: messages don't reach it.
+  const channels = vi.spyOn(BroadcastChannel.prototype, 'postMessage').mockImplementation(() => {})
+  const frozen = await claimTab(onTakenOver)
+  expect(await frozen.isHeld()).toBe(true)
+  locks.page = 'b'
+  const next = claimTab(async () => {})
+  await pass(6000)
+  expect(locks.steals).toBe(0)
+  await pass(2000)
+  expect(await (await next).isHeld()).toBe(true)
+  expect(onTakenOver).toHaveBeenCalledExactlyOnceWith(true)
+  expect(await frozen.isHeld()).toBe(false)
+  channels.mockRestore()
+
+  // Awake again, it doesn't answer for the tab that has the claim now.
+  const answers = vi.fn()
+  const other = new BroadcastChannel('achat-client')
+  other.onmessage = ({data}) => answers(data)
+  await pass(500)
+  answers.mockClear()
+  other.postMessage('hand over')
+  await pass(500)
+  expect(answers.mock.calls).toEqual([['alive']])
   other.close()
+})
+
+it('takes the claim from a tab that says it’s handing over, but never does', async () => {
+  const locks = setUp()
+  await claimTab(() => new Promise(() => {}))
+  const next = claimTab(async () => {})
+  await pass(30_000)
+  expect(locks.steals).toBe(0)
+  await pass(10_000)
+  expect(await next).toBeDefined()
+})
+
+it('doesn’t trust an old answer about who has the claim', async () => {
+  const locks = setUp()
+  const mine = await claimTab(async () => {})
+  const {query} = navigator.locks
+  // Asked while this tab had it, heard after it was frozen and another one took over.
+  navigator.locks.query = async () => {
+    const answer = await query()
+    navigator.locks.query = query
+    vi.setSystemTime(Date.now() + 10_000)
+    locks.page = 'b'
+    void navigator.locks.request('achat-client', {steal: true}, () => new Promise(() => {}))
+    return answer
+  }
+  expect(await mine.isHeld()).toBe(false)
+})
+
+it('ends the worker before it, even while that one’s page can do nothing', async () => {
+  setUp()
+  const replaced = vi.fn()
+  await replaceWorker(replaced)
+  expect(replaced).not.toHaveBeenCalled()
+  await replaceWorker(() => {})
+  await vi.waitFor(() => expect(replaced).toHaveBeenCalledOnce())
 })

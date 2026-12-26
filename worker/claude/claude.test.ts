@@ -49,6 +49,11 @@ describe('asking', () => {
     expect(world.bodies()).toEqual([expect.stringContaining(SESSION)])
   })
 
+  it('isn’t held up by a message made to confuse it', async () => {
+    const {status} = await world.write(OWNER, '@Claude hi', {msgtype: [{toString: 0}]})
+    expect([status, world.sent]).toEqual([200, []])
+  })
+
   it('owns up when it was cut off while starting', async () => {
     world.starts = [new Promise(() => {})]
     void world.push(world.put(OWNER, {msgtype: 'm.text', body: '@Claude show the weekday'}))

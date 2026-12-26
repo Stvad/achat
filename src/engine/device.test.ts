@@ -114,6 +114,16 @@ it('leaves alone what came after another tab had finished erasing', async () => 
   expect(deleted).toEqual([])
 })
 
+it('leaves another tab’s unfinished erasing to go on, so that nothing stays behind', async () => {
+  databasesNamed('achat-account-a1')
+  // This tab froze while erasing. Another one finished that, signed in, and is now erasing the new login.
+  await wipe(stopped, [async () => {
+    await finishErasing([])
+    void wipe({stop: never} as unknown as Engine, [])
+  }])
+  expect(isErasing()).toBe(true)
+})
+
 it('notes that it’s erasing before it ends the engine, and erases even if that can’t be saved', async () => {
   const deleted = databasesNamed('achat-account-a1')
   await wipe({stop: async () => expect(isErasing()).toBe(true)} as unknown as Engine, [])

@@ -176,3 +176,13 @@ describe('reading approvals', () => {
     expect(read(first, second, ...more)).toEqual([])
   })
 })
+
+it('isn’t stopped by a reaction made to confuse it', () => {
+  const about = {rel_type: 'm.annotation', event_id: '$a'}
+  const events = [
+    {type: 'm.reaction', sender: '@friend:x', event_id: '$c', content: {'m.relates_to': {...about, key: {toString: 0}}}},
+    {type: 'm.reaction', sender: '@admin:x', event_id: '$b', content: {'m.relates_to': {...about, key: '✅'}}},
+    {type: 'm.room.message', sender: '@claude:x', event_id: '$a', content: {msgtype: 'm.text', body: 'Ready'}},
+  ]
+  expect(readApprovals(events, {CLAUDE: '@claude:x', ADMINS: '@admin:x'})).toEqual([{msgtype: 'm.text', body: 'Ready'}])
+})

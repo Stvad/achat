@@ -159,9 +159,12 @@ export const createRecorder = (chat: Pick<ChatApi, 'attachments'>, capture: () =
     of,
     start: async roomId => {
       if (of(roomId).phase !== 'none') return
-      if (active) await finish(active.roomId)
+      // One microphone at a time: a room that still waits for it doesn't get it any more.
+      states.forEach((state, other) => state.phase === 'asking' && set(other, NONE))
       const asking: Recording = {phase: 'asking'}
       set(roomId, asking)
+      if (active) await finish(active.roomId)
+      if (of(roomId) !== asking) return
       try {
         const started = await capture()
         // Left or cancelled while the browser was asking.

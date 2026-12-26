@@ -1,0 +1,46 @@
+# Random tests
+
+> **Status:** current, last checked against the code 2026-12-25.
+
+Files named `*.fuzz.test.ts` check rules against made-up cases, with [fast-check](https://fast-check.dev). When a case breaks a rule, fast-check looks for the smallest one that does. They cover what's intricate and what reads other people's data, where nobody thinks of every example.
+
+| | Cases | Time |
+|---|---|---|
+| `pnpm test`, and so `pnpm check` | The same few each time, so it can't fail at random | A second or two in all |
+| `pnpm fuzz [files]` | New ones | 15 seconds a rule, or `FUZZ_TIME_MS`. Two files at a time |
+| Every night on GitHub (`fuzz-nightly.yml`) | New ones | About 7 minutes. Opens an issue when something fails |
+
+## When one fails
+
+The report names a seed and a path. This runs that one case, and stops there:
+
+```bash
+FUZZ_SEED=<seed> FUZZ_PATH="<path>" pnpm vitest run <file> -t "<name of the test>"
+```
+
+`-t` matters: a path fits only the rule it came from. Without `FUZZ_PATH` it runs the whole round again, which helps if the single case passes. Then something in the test isn't decided by the case, such as the clock or `Math.random`, and that's what to fix first.
+
+Find out which is wrong, the code or the rule. Never loosen a rule only to make it pass. A bug gets a fix and an ordinary test with a name, because the next change to the generator makes different cases of the same seed.
+
+## Adding one
+
+```ts
+fuzz('reads back every link it makes', 200, fc.property(fc.string(), id => {
+  expect(readRoute(roomHref(id)).roomId).toBe(id)
+}))
+```
+
+- `fuzz` is in `src/fuzz.testing.ts`. The number is how many cases the gate tries: enough to notice a mistake, and well under half a second.
+- Don't write `return expect(…)` in a rule: fast-check takes what comes back for the answer.
+- Say what must hold, not how the code does it. Best is a second way to get the answer: the opposite direction, a plain list beside the clever one, or a rule from a specification.
+- Break the code and see the rule fail (`pnpm mutate`, usage in `scripts/mutate.mjs`). Then check that the cases get to the interesting part at all. A simulation can pass because nothing ever happens in it: the one for tabs did, twice.
+- For things that happen at the same time, let the case choose the order in which it's answered (`createAnswers`). `recorder.fuzz.test.ts` is a small example.
+
+`src/app/browser.testing.ts` is a browser with several tabs, for `tabs.fuzz.test.tsx`. A tab can freeze, wake, close or crash between any two steps of the real app. It leaves out private mode, storage that is full, a page that is stuck while its worker goes on, and that other tabs see a change to `localStorage` a moment later.
+
+## Left out
+
+- Which commits the deploy job lets through (`decide` in `deploy/deploy.mjs`). Each case would need a real git repository, so it has ordinary tests. Who approved what is covered.
+- What the engine finds. How the matches are marked (`searchHighlight.ts`) is covered.
+- What only passes values on, and the interface, which the browser tests cover.
+- The engine. Its own project tests it.

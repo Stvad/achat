@@ -27,6 +27,8 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
     events,
     sent: [] as Sent[],
     briefs: [] as Record<string, unknown>[],
+    /** The same as they were sent. */
+    rawBriefs: [] as string[],
     merges: [] as {sha: string; number: string}[],
     /** One answer for each session to start; after that, all start. */
     starts: [] as (Response | Promise<Response> | 'no answer')[],
@@ -118,6 +120,7 @@ export const createWorld = ({dailyLimit = 3} = {}) => {
       const start = world.starts.shift()
       if (start === 'no answer') throw new TypeError('Failed to fetch')
       if (start) return start
+      world.rawBriefs.push(text)
       world.briefs.push(JSON.parse(text) as Record<string, unknown>)
       return json({type: 'routine_fire', claude_code_session_url: SESSION})
     }

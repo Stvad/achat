@@ -4,6 +4,7 @@ import {toAttachment} from './attachments'
 import {nameOf} from './names'
 import {reasonNotSent} from './outbox'
 import {toReactions} from './reactions'
+import {possibleTime} from './time'
 import {toTrustIssue} from './trust'
 
 /** Null for what isn't a message, such as someone joining, or is gone. */
@@ -48,7 +49,7 @@ export const toMessage = (item: TimelineItemView, roomId: string, me: string): O
     senderId: item.sender,
     senderName: nameOf(item.sender, item.sender_name, item.sender_name_ambiguous),
     mine: item.is_own,
-    sentAt: item.timestamp,
+    sentAt: possibleTime(item.timestamp),
     reactions: toReactions(item, me),
     inThread: isInThread(item),
     status: statusOf(item),

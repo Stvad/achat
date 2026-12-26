@@ -30,6 +30,10 @@ it('previews who wrote it in a group, and what it is when there are no words', (
   expect(latest({kind: 'image', body: 'the lake'})).toBe('Photo: the lake')
 })
 
+it('can show the time of a message that claims to be from after the end of time', () => {
+  expect(new Date(room({latest_event: {kind: 'text', body: '', timestamp: Number.MAX_SAFE_INTEGER}}).lastActivity).getTime()).not.toBeNaN()
+})
+
 it('can turn notifications on where the account has them off', async () => {
   const modes: unknown[] = []
   const inAccountWith = (usual: string) => createMarks({

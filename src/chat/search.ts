@@ -2,6 +2,7 @@ import type {SearchCoverageState, SearchCoverageView, SearchFilter, SearchOrder}
 import type {ChatApi, SearchPage, SearchReach} from './api'
 import type {ChatCore} from './core'
 import {tellApart} from './lookalike'
+import {possibleTime} from './time'
 
 const PAGE = 30
 const REACH: Record<SearchCoverageState, SearchReach> = {complete: 'everything', indexing: 'still-reading', partial: 'some-unreadable', stopped: 'full'}
@@ -44,7 +45,7 @@ export const createSearch = ({engine, changed, onDispose, rooms}: ChatCore): Cha
         return {
           found: hits.map(hit => ({
             id: hit.event_id, roomId: hit.room_id, roomName: roomNames.get(hit.room_id) ?? '', senderName: senders.get(hit.room_id)?.get(hit.sender) ?? hit.sender,
-            body: hit.body, sentAt: hit.origin_server_ts, matched: [...earlier, ...hit.matched],
+            body: hit.body, sentAt: possibleTime(hit.origin_server_ts), matched: [...earlier, ...hit.matched],
           })),
           more: hits.length === PAGE ? () => read(order, offset + PAGE) : null,
         }

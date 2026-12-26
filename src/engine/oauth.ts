@@ -39,9 +39,11 @@ const randomText = (bytes: number) => toBase64Url(crypto.getRandomValues(new Uin
 const newDeviceId = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), byte => String.fromCharCode(65 + (byte % 26))).join('')
 
 const readJson = async (response: Response, what: string): Promise<Record<string, unknown>> => {
-  const body = await response.json().catch(() => ({})) as Record<string, unknown>
+  const given: unknown = await response.json().catch(() => null)
+  const body = typeof given === 'object' && given !== null ? given as Record<string, unknown> : {}
   if (response.ok) return body
-  throw new Error(`${what}: ${body.error_description ?? body.error ?? response.status}`)
+  const reason = [body.error_description, body.error].find(text => typeof text === 'string' && text)
+  throw new Error(`${what}: ${reason ?? response.status}`)
 }
 
 /** Resolves to the page to send the person to. */
@@ -95,12 +97,14 @@ export const completeOAuth = async (callback: OAuthCallback): Promise<OAuthSessi
     }),
   }), 'Signing in failed')
   const {access_token: accessToken, refresh_token: refreshToken} = tokens
-  if (typeof accessToken !== 'string') throw new Error('Signing in failed: the server sent no token.')
+  if (typeof accessToken !== 'string' || !accessToken) throw new Error('Signing in failed: the server sent no token.')
   const who = await readJson(await fetch(`${homeserver}/_matrix/client/v3/account/whoami`, {
     headers: {Authorization: `Bearer ${accessToken}`},
   }), 'Signing in failed')
+  if (typeof who.user_id !== 'string' || !/^@[^:]+:./.test(who.user_id)) throw new Error('Signing in failed: the server didn’t say who you are.')
   return {
-    homeserver, redirect_uri: redirectUri(), client_id: clientId, user_id: String(who.user_id), device_id: String(who.device_id ?? deviceId),
-    access_token: accessToken, refresh_token: typeof refreshToken === 'string' ? refreshToken : null,
+    homeserver, redirect_uri: redirectUri(), client_id: clientId, user_id: who.user_id,
+    device_id: typeof who.device_id === 'string' && who.device_id ? who.device_id : deviceId,
+    access_token: accessToken, refresh_token: typeof refreshToken === 'string' && refreshToken ? refreshToken : null,
   }
 }

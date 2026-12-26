@@ -163,6 +163,12 @@ it('takes the start of EXIF away even when its part of the file claims to be emp
   expect(await text(await withoutLocation(photo(broken, 'image/jpeg')))).not.toContain('Exif\0\0MM')
 })
 
+it('leaves nothing that it would still find, even when taking out one place uncovers another', async () => {
+  const start = new TextDecoder('latin1').decode(jpeg).indexOf('Exif') + 6
+  const after = await withoutLocation(new File(['Exif\0\0II*\0', jpeg.slice(start)], 'photo', {type: 'image/jpeg'}))
+  expect(await hasLocation(after)).toBe(false)
+})
+
 it('finds the place in raw photos, and in HEIC from programs that leave out the usual mark', async () => {
   const start = new TextDecoder('latin1').decode(jpeg).indexOf('Exif') + 6
   const raw = new File([jpeg.slice(start)], 'raw.dng', {type: 'image/x-adobe-dng'})

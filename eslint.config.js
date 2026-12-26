@@ -57,7 +57,7 @@ export default tseslint.config(
   {
     // App.tsx is the composition root: the one place that sees every layer.
     files: ['src/app/**/*.{ts,tsx}'],
-    ignores: ['src/app/App.tsx', 'src/app/*.test.tsx'],
+    ignores: ['src/app/App.tsx', 'src/app/*.test.{ts,tsx}'],
     rules: only('^(@/features|@/engine/generated)', 'The app shell reaches the engine through @/chat/api and features through facets.'),
   },
 )
