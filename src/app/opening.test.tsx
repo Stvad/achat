@@ -216,6 +216,14 @@ describe('when what was missed hasn’t arrived yet', () => {
     expect(goTo).toHaveBeenCalledTimes(2)
   })
 
+  it('takes the line away when it turns out that all of it was read on another device', async () => {
+    await draw()
+    await find('$old')
+    isOpen(false, '$old')
+    await arrive(true, null)
+    isOpen(true)
+  })
+
   it('stays for somebody who has done something, and what they had seen by then says nothing about what came', async () => {
     await draw()
     await find(null)
