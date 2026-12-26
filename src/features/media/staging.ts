@@ -19,7 +19,8 @@ export interface Stage {
 export interface Staging {
   subscribe(listener: () => void): () => void
   of(roomId: string): Stage
-  add(roomId: string, files: readonly File[]): void
+  /** `caption` goes under what's written there already. */
+  add(roomId: string, files: readonly File[], caption?: string): void
   remove(roomId: string, id: number): void
   setCaption(roomId: string, caption: string): void
   clear(roomId: string): void
@@ -30,6 +31,13 @@ export interface Staging {
 }
 
 const EMPTY: Stage = {items: [], caption: '', sending: false, error: ''}
+
+/** One for each sign-in, so nothing of one account is left for the next. */
+const stagings = new WeakMap<ChatApi, Staging>()
+export const stagingOf = (chat: ChatApi): Staging => {
+  if (!stagings.has(chat)) stagings.set(chat, createStaging(chat))
+  return stagings.get(chat)!
+}
 
 /** Files about to be sent, kept outside the page, one set for each room, so going elsewhere in the app
  *  loses nothing. */
@@ -55,9 +63,9 @@ export const createStaging = (chat: Pick<ChatApi, 'attachments'>): Staging => {
       return () => listeners.delete(listener)
     },
     of,
-    add: (roomId, files) => {
+    add: (roomId, files, caption = '') => {
       const added = files.map(file => ({id: ++count, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, hasPlace: false}))
-      change(roomId, {items: [...of(roomId).items, ...added]})
+      change(roomId, {items: [...of(roomId).items, ...added], caption: [of(roomId).caption, caption].filter(Boolean).join('\n')})
       added.forEach(async ({id, file}) => {
         if (!await chat.attachments.location.has(file).catch(() => false)) return
         change(roomId, {items: of(roomId).items.map(item => (item.id === id ? {...item, hasPlace: true} : item))})
@@ -75,7 +83,7 @@ export const createStaging = (chat: Pick<ChatApi, 'attachments'>): Staging => {
           const last = i === items.length - 1
           await chat.attachments.send(roomId, {file, caption: last ? caption.trim() : undefined, replyTo: i === 0 ? replyTo : undefined})
           if (i === 0) answered?.()
-          if (last) change(roomId, {caption: ''})
+          if (last) change(roomId, {caption: of(roomId).caption.slice(caption.length).trim()}) // more may have been added
           remove(roomId, [id])
         }
       } catch (error) {

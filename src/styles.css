@@ -32,7 +32,8 @@ input:not([type=file]), textarea { width: 100%; padding: .6rem .75rem; border: 1
 a.chip { text-decoration: none; }
 .chip.mine { border-color: var(--accent); }
 .icon-button { display: grid; border: 0; background: none; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 10px; font-size: 1.5rem; color: var(--accent); text-decoration: none; }
-.icon-button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+/* Safari's own button for choosing files is wider than this, and would take presses meant for what's beside it. */
+.icon-button input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .icon-button:focus-within { outline: 2px solid var(--accent); }
 
 .gate { min-height: 100%; display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 1.5rem; }

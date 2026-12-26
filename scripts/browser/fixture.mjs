@@ -26,7 +26,9 @@ export const until = async (what, check, ms = 10_000) => {
 // `refuseOnce` takes part of a file's name, and fails the next request for it.
 export const serveApp = async homeserver => {
   let refused = null
-  const csp = /Content-Security-Policy: (.*)/.exec(readFileSync('public/_headers', 'utf8'))[1]
+  const headers = readFileSync('public/_headers', 'utf8')
+  const permissions = /Permissions-Policy: (.*)/.exec(headers)[1]
+  const csp = /Content-Security-Policy: (.*)/.exec(headers)[1]
     .replace('connect-src', `connect-src ${homeserver}`)
   const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
     '.png': 'image/png', '.webmanifest': 'application/manifest+json'}
@@ -40,7 +42,7 @@ export const serveApp = async homeserver => {
     }
     const wanted = join('dist', pathname)
     const file = pathname !== '/' && existsSync(wanted) && statSync(wanted).isFile() ? wanted : 'dist/index.html'
-    response.writeHead(200, {'content-type': types[extname(file)] ?? 'application/octet-stream', 'content-security-policy': csp})
+    response.writeHead(200, {'content-type': types[extname(file)] ?? 'application/octet-stream', 'content-security-policy': csp, 'permissions-policy': permissions})
     createReadStream(file).pipe(response)
   }).listen(port, '127.0.0.1')
   return {url: `http://localhost:${port}`, stop: () => server.close(), refuseOnce: name => { refused = name }, refusing: () => refused !== null}

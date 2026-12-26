@@ -1,16 +1,7 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
 import {useAnswering, useChat} from '@/app/context'
-import type {ChatApi} from '@/chat/api'
 import {formatSize} from '../format'
-import {createStaging, type Staged, type Staging} from './staging'
-
-/** One for each sign-in, so nothing of one account is left for the next. */
-const stagings = new WeakMap<ChatApi, Staging>()
-const useStaging = () => {
-  const chat = useChat()
-  if (!stagings.has(chat)) stagings.set(chat, createStaging(chat))
-  return stagings.get(chat)!
-}
+import {stagingOf, type Staged} from './staging'
 
 const Preview = ({staged: {file, url}}: {staged: Staged}) => {
   const [broken, setBroken] = useState(false)
@@ -46,7 +37,7 @@ const touch = matchMedia('(pointer: coarse)')
 
 /** Files chosen, pasted or dropped are shown first, with room for a caption. */
 export const Attach = ({roomId}: {roomId: string}) => {
-  const staging = useStaging()
+  const staging = stagingOf(useChat())
   const {items, caption, sending, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
   const [dropping, setDropping] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)

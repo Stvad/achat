@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `extensionPoints`, `gestures`, `route`, `save` and `Sheet` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `extensionPoints`, `gestures`, `route`, `save`, `Picture`, `RoomPicker`, `Sheet` and `ActionSheet` in `src/app` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -89,6 +89,18 @@ The engine reads each room's whole history in the background, for its search ind
 
 A browser gives an app one subscription, so everything that sends notifications shares it through `src/features/pushSubscription.ts`. When the push service reports a subscription dead, the gateway tells the homeserver to forget it, and the app notices at its next start and gets a new one.
 
+## Sharing into achat
+
+On Android, an installed achat is in the share sheet of other apps (`share_target` in `public/manifest.webmanifest`). It takes text, links and any files. Apple doesn't let web apps do this.
+
+1. The browser posts what was shared to `/share`. The service worker answers that itself and keeps it in the browser's cache storage, so our host doesn't see it. Only a browser that lost the service worker, for example with the site's data, would send it there, where nothing keeps it.
+2. achat opens at the screen `share`, which asks for the conversation. If that has to wait, for example for signing in, a notice above the room list leads back to it.
+3. Picking one puts the text in its text box, or the files in the dialog for sending files, where a photo's place is asked about as always. Then it's gone from the cache. Signing out deletes it too. What's shared while nobody is signed in waits for whoever signs in next.
+
+Picking doesn't send, for two reasons: the wrong conversation is one slip away, and any website can post to `/share`.
+
+A share opens achat anew, so a message that was half written is lost, as after any reload. Only the newest share waits.
+
 ## Searching messages
 
 The engine keeps an index of message text on the device, because no server can search encrypted messages.
@@ -116,6 +128,7 @@ The engine keeps an index of message text on the device, because no server can s
 - **Erasing goes on until it's done** (`src/engine/device.ts`). A database can't be deleted while something has it open, such as an engine that is slow to end. achat then reloads itself and erases the rest before it starts an engine. A note in `localStorage` says so, from the moment someone signs out until all of it is gone. Only the tab that has the engine writes one, and each is different. A tab erases only while its own note is there, because one that was frozen meanwhile could otherwise erase a new login, or take away the note of a later erasing.
 - **A forced sign-out erases nothing by itself.** The device may hold the only copy of some keys, so the person chooses. Signing in again as the same person keeps them. The engine does throw away the login itself, so even a server's mistake means signing in again. The cost: signing a lost phone out remotely doesn't wipe it.
 
+- **Locations** are links to Google Maps, never pictures of a map, so Google learns of one only when someone opens it ([decision 10](decisions/0010-locations.md)). Only achat's own page may ask the browser where the device is (`Permissions-Policy`), and it does so only while the sheet for sending a location is open.
 - **Formatted text** arrives as HTML that the sender wrote. `src/features/text/Formatted.tsx` reads it as data and rebuilds it from a list of known elements. A link whose words name another address says where it goes.
 - **A name that two people in a room share** is shown with the Matrix id, because anyone can take any name.
 
