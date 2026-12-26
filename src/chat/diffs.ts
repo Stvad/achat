@@ -18,3 +18,6 @@ export const applyDiffs = <T>(list: T[], diffs: readonly VectorDiff<T>[]): void 
     }
   }
 }
+
+/** Whether the list starts over, as after a gap in syncing. */
+export const startsOver = (diffs: readonly VectorDiff<unknown>[]) => diffs.some(({op}) => op === 'clear' || op === 'reset')

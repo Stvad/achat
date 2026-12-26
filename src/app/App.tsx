@@ -9,6 +9,7 @@ import {claimTab, isTabFree, type Claim} from '@/engine/soleTab'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
 import {forgetNotifications} from '@/features/messagePush'
+import {forgetDevicesQuiet} from '@/features/devices/quiet'
 import {forgetQuickReactions} from '@/features/reactions/quick'
 import {forgetReminderPushes} from '@/features/reminderPush'
 import {forgetShared} from '@/features/shareTarget/shared'
@@ -18,6 +19,8 @@ import {Boundary, Contributions} from './Boundary'
 import {AppProvider, useChatData} from './context'
 import {backgroundFacet, noticesFacet} from './extensionPoints'
 import {canStillDraw} from './drawing'
+import {forgetExtensions} from './extensions/approvals'
+import {createExtensions, hasRunExtensions} from './extensions/running'
 import {OldVersionBanner} from './OldVersionBanner'
 import {RecoveryBanner} from './RecoveryBanner'
 import {forgetPutOff} from './recovery/later'
@@ -28,6 +31,7 @@ import {goInstead, RECOVERY, roomListHref, SETTINGS, useRoute} from './route'
 import {ScreenView} from './ScreenView'
 import {Settings, SettingsLink} from './Settings'
 import {SignIn, type PasswordSignIn} from './SignIn'
+import {useStill} from './still'
 import {mayInterrupt, stayOpen} from './stayOpen'
 import {SyncNotice} from './SyncNotice'
 import {useUpdateReady} from './updates'
@@ -37,10 +41,12 @@ const Rooms = ({selected}: {selected: string | null}) =>
 
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
   const {screen, roomId: selected, threadId, panel, argument} = useRoute()
-  const updateReady = useUpdateReady()
+  const updateReady = useStill(useUpdateReady())
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
   const me = useMemo(() => ({engine, session}), [engine, session])
   const runtime = useMemo(() => resolveAppRuntimeSync(features, {overrides: new Map()}), [])
+  const extensions = useMemo(() => createExtensions({runtime, userId: session.user_id}), [runtime, session])
+  useEffect(() => extensions.dispose, [extensions])
   useEffect(() => {
     const endBackground = startBackground(runtime.read(backgroundFacet), chat)
     return () => {
@@ -58,7 +64,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   /** The shell's own screens have the place of a conversation. The others go over the room list. */
   const own = screen === SETTINGS ? <Settings me={me} onSignOut={() => void askToSignOut()} /> : screen === RECOVERY ? <RecoveryScreen me={me} /> : null
   return (
-    <AppProvider chat={chat} runtime={runtime}>
+    <AppProvider chat={chat} runtime={runtime} extensions={extensions}>
       <div className="shell" data-view={selected || own ? 'main' : 'list'}>
         <SyncNotice engine={engine} />
         <nav>
@@ -101,7 +107,7 @@ const Waiting = ({what}: {what: string}) => {
 }
 
 /** Forgets what features keep outside the engine's databases. */
-const outsideEngine = [forgetPutOff, forgetDrafts, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetTranscriptions]
+const outsideEngine = [forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetExtensions, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetTranscriptions]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 /** A page that can't draw asks before it's loaded again. By itself that could go on forever. */
 const sayErasingFailed = async (show: (phase: Phase) => void) => {
@@ -116,8 +122,21 @@ type Phase =
   | {kind: 'rejected'; engine: Engine; userId: string}
   | {kind: 'failed'; message: string}
 
+const SIGN_IN = 'achat.sign-in-again'
+/** Extensions stay in a page that ran some, and mustn't see anyone sign in. So the next page asks, and is told here. */
+const signInOnNewPage = () => {
+  sessionStorage.setItem(SIGN_IN, 'yes')
+  location.reload()
+}
+const wantsToSignIn = () => {
+  const wanted = sessionStorage.getItem(SIGN_IN) !== null
+  sessionStorage.removeItem(SIGN_IN)
+  return wanted
+}
+
 /** Where a started engine leaves the person: in their account, or at a way into one. */
 const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
+  const signIn = wantsToSignIn()
   const session = await engine.rpc.session.restore()
   if (session) {
     void navigator.storage?.persist?.() // ask the browser not to evict the encryption keys
@@ -125,7 +144,7 @@ const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
   }
   // After a forced sign-out the engine keeps the account's messages and keys.
   const ended = (await engine.rpc.session.listAccounts()).find(account => account.needs_reauth)
-  if (!ended || error) return {kind: 'signed-out', engine, error}
+  if (!ended || error || signIn) return {kind: 'signed-out', engine, error}
   // Our own server doesn't know about it, and would go on. Signing in again brings them back.
   void forgetReminderPushes().catch(e => console.warn('Reminders may still arrive', e))
   return {kind: 'rejected', engine, userId: ended.user_id}
@@ -149,7 +168,9 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     let erased: Promise<unknown> | null = null
     let stopped = false
     const show = (next: Phase) => {
-      if (!stopped) setPhase(next)
+      if (stopped) return
+      if (next.kind === 'signed-out' && hasRunExtensions()) return location.reload()
+      setPhase(next)
     }
     const stop = (atOnce = false) => {
       stopped = true
@@ -213,7 +234,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       setPhase({kind: 'erasing'})
       goInstead(roomListHref) // or the next one to sign in would start where this one was
       await erase(engine, outsideEngine, isMine)
-      if (!(await canStillDraw())) return location.reload()
+      if (hasRunExtensions() || !(await canStillDraw())) return location.reload()
       if (!(await isMine())) return // and must not lose its place to this one
     } catch (e) {
       console.warn('Not everything was erased', e)
@@ -249,7 +270,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       return (
         <main className="gate">
           <p>The server says this device was signed out. Your messages and keys are still here.</p>
-          <button className="primary" onClick={() => setPhase({kind: 'signed-out', engine: phase.engine})}>Sign in again</button>
+          <button className="primary" onClick={() => (hasRunExtensions() ? signInOnNewPage() : setPhase({kind: 'signed-out', engine: phase.engine}))}>Sign in again</button>
           <small className="quiet">As {phase.userId}, to keep them.</small>
           <button className="chip" onClick={() => confirm('Delete the messages and keys on this device? Keys that aren’t in your backup are lost for good, and so is what you haven’t sent.') && void startOver(wipe, phase.engine)}>Erase them instead</button>
         </main>

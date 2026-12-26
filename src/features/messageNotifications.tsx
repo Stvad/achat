@@ -4,10 +4,11 @@ import {backgroundFacet, noticesFacet, settingsFacet} from '@/app/extensionPoint
 import {SettingsSection} from '@/app/SettingsSection'
 import type {ChatApi, RoomSummary} from '@/chat/api'
 import {
-  clearReadNotifications, declineMessagePush, keepMessagePushWorking, messagePushState, rememberRoomNames, subscribeToState,
-  turnOffMessagePush, turnOnMessagePush,
+  clearReadNotifications, declineMessagePush, keepMessagePushWorking, messagePushState, rememberRooms, showInNotifications, shownInNotifications,
+  subscribeToState, turnOffMessagePush, turnOnMessagePush, type Shown,
 } from './messagePush'
 import {useAttempt} from './useAttempt'
+import './messageNotifications.css'
 
 /** Names the rooms for the service worker, and takes down notifications for what has been read. */
 const followRooms = (chat: ChatApi): (() => void) => {
@@ -16,7 +17,7 @@ const followRooms = (chat: ChatApi): (() => void) => {
     // A list that is still loading, or without what's new in threads, would clear every name and notification.
     if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || chat.rooms() === done) return
     done = chat.rooms()
-    rememberRoomNames(done).catch(e => console.warn('Room names not saved for notifications', e))
+    rememberRooms(done).catch(e => console.warn('Rooms not saved for notifications', e))
     clearReadNotifications(done).catch(e => console.warn('Old notifications not cleared', e))
   }
   follow()
@@ -32,6 +33,7 @@ const useMessagePush = () => {
     state, busy, error,
     turnOn: () => void attempt(() => turnOnMessagePush(notifications)),
     turnOff: () => void attempt(() => turnOffMessagePush(notifications)),
+    show: (what: Shown) => void attempt(() => showInNotifications(notifications, what)),
   }
 }
 
@@ -61,8 +63,23 @@ const Notice = () => {
   )
 }
 
+const CHOICES: Record<Shown, string> = {message: 'Name and message', name: 'Only who and where', nothing: 'Only that something came'}
+
+const WhatTheyShow = ({busy, choose}: {busy: boolean; choose: (what: Shown) => void}) => (
+  <fieldset className="notification-choices" disabled={busy}>
+    <legend>What they show</legend>
+    {Object.entries(CHOICES).map(([what, label]) => (
+      <label key={what}>
+        <input type="radio" name="shown-in-notifications" checked={shownInNotifications() === what} onChange={() => choose(what as Shown)} />
+        {label}
+      </label>
+    ))}
+    <p className="quiet">Anyone who sees this device’s screen may read them, also while it’s locked.</p>
+  </fieldset>
+)
+
 const Notifications = () => {
-  const {state: {kind}, busy, error, turnOn, turnOff} = useMessagePush()
+  const {state: {kind}, busy, error, turnOn, turnOff, show} = useMessagePush()
   if (kind === 'unsupported') return null
   return (
     <SettingsSection title="Notifications">
@@ -73,6 +90,7 @@ const Notifications = () => {
           {kind !== 'off' && <button className="secondary" onClick={turnOff}>Turn off</button>}
         </span>
       )}
+      {kind === 'on' && <WhatTheyShow busy={busy} choose={show} />}
       {error && <p className="error" role="alert">{error}</p>}
     </SettingsSection>
   )

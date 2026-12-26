@@ -36,6 +36,10 @@ fuzz('what achat says about notifications is true', 30, fc.asyncProperty(fc.arra
   }
   const registration = {pushManager, getNotifications: async () => []}
   vi.stubGlobal('localStorage', {getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)})
+  const page = Object.assign(new EventTarget(), {visibilityState: 'visible'})
+  vi.stubGlobal('document', page)
+  vi.stubGlobal('addEventListener', page.addEventListener.bind(page))
+  vi.stubGlobal('removeEventListener', page.removeEventListener.bind(page))
   vi.stubGlobal('window', {PushManager: class {}, Notification: class {}})
   vi.stubGlobal('matchMedia', () => ({matches: false}))
   vi.stubGlobal('caches', {delete: async () => true})

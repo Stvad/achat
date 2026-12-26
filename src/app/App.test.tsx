@@ -7,7 +7,7 @@ import {createDevice} from '@/chat/drafts.testing'
 // Settings, and what Settings shows.
 
 const chat = vi.hoisted(() => ({
-  listeners: new Set<() => void>(), count: 0, settled: true, rooms: [] as {id: string; name: string; unread: number}[],
+  listeners: new Set<() => void>(), count: 0, settled: true, rooms: [] as {id: string; name: string; unread: number; personId?: string}[],
 }))
 vi.mock('@/chat/engineChat', () => ({
   createEngineChat: () => ({
@@ -23,6 +23,7 @@ vi.mock('@/chat/engineChat', () => ({
   }),
 }))
 /** Says how syncing goes, as each engine that was started would. */
+const account = vi.hoisted(() => ({signedIn: true}))
 const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>}[])
 vi.mock('@/engine/engine', () => ({
   startEngine: () => {
@@ -30,11 +31,13 @@ vi.mock('@/engine/engine', () => ({
     engines.push(own)
     return {onCrash: () => {}, onEvent: () => {}, stop: () => { own.ended = true; return own.ending },
       onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
-      session: {restore: async () => ({user_id: '@me:x', device_id: 'D1'})},
+      session: {restore: async () => (account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null), listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}]},
       encryption: {status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true})},
     }}
   },
 }))
+const extensions = vi.hoisted(() => ({haveRun: false}))
+vi.mock('./extensions/running', async original => ({...await original<object>(), hasRunExtensions: () => extensions.haveRun}))
 vi.mock('@/engine/soleTab', () => ({isTabFree: async () => true, claimTab: async () => ({isHeld: async () => true, release: () => {}})}))
 vi.mock('./RoomList', () => ({RoomList: () => null}))
 vi.mock('./RecoveryBanner', () => ({RecoveryBanner: () => null}))
@@ -98,11 +101,11 @@ beforeEach(() => {
   registered.clear()
   chat.listeners.clear()
   chat.settled = true
-  chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 1}, {id: '!b:x', name: 'Work', unread: 0}]
+  chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 1}, {id: '!b:x', name: 'Work', personId: '@w:x', unread: 0}]
   ;[subscription, permission, needsTap, names, testReports, shown] = [null, 'granted', false, null, [], []]
   vi.stubGlobal('PushManager', class {})
   vi.stubGlobal('Notification', {get permission() { return permission }, requestPermission: async () => permission})
-  vi.stubGlobal('caches', {open: async () => ({put: async (_: string, response: Response) => { names = await response.text() }})})
+  vi.stubGlobal('caches', {open: async () => ({put: async (path: string, response: Response) => { if (path === '/rooms') names = await response.text() }})})
   vi.stubGlobal('fetch', async (path: string) => {
     if (path.startsWith('/push/test/')) testReports.push(path.slice('/push/test/'.length))
     return Response.json({publicKey: 'public', endsAt: Date.now() + 1e9})
@@ -213,15 +216,15 @@ describe('without Settings open', () => {
     expect(headings()).toEqual([])
   })
 
-  it('keeps the names of rooms for the service worker, and takes down notifications for what was read', async () => {
+  it('keeps what a notification needs to know about rooms for the service worker, and takes down notifications for what was read', async () => {
     const closed: string[] = []
     shown = ['!a:x', '!b:x'].map(tag => ({tag, close: () => closed.push(tag)}))
     wantNotifications()
     await open()
-    await vi.waitFor(() => expect(names).toBe('{"!a:x":"Dinner","!b:x":"Work"}'))
+    await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Dinner"},"!b:x":{"name":"Work","person":"@w:x"}}'))
     expect(closed).toEqual(['!b:x'])
     await changeRooms([{id: '!a:x', name: 'Supper', unread: 0}])
-    await vi.waitFor(() => expect(names).toBe('{"!a:x":"Supper"}'))
+    await vi.waitFor(() => expect(names).toBe('{"!a:x":{"name":"Supper"}}'))
     expect(closed).toContain('!a:x')
   })
 
@@ -376,5 +379,45 @@ describe('erasing this device in a browser whose storage process ends over it, s
     await start()
     await vi.waitFor(() => expect(page.querySelector('.shell')).not.toBeNull(), 3000)
     expect(reload).not.toHaveBeenCalled()
+  })
+})
+
+describe('signing in again after the server ended the login', () => {
+  const reload = vi.fn()
+  beforeEach(() => {
+    vi.spyOn(location, 'reload').mockImplementation(reload.mockReset())
+    account.signedIn = false
+  })
+  afterEach(() => {
+    account.signedIn = true
+    extensions.haveRun = false
+    sessionStorage.clear()
+  })
+  const start = async () => {
+    vi.resetModules()
+    const {App} = await import('./App')
+    await act(async () => root.render(<App key={Math.random()} callback={null} />))
+    await settle()
+  }
+  const asksForServer = () => page.textContent!.includes('Server')
+
+  it('happens on the same page', async () => {
+    await start()
+    await press('Sign in again')
+    expect(asksForServer()).toBe(true)
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('happens on a new page, once, if this one has run an extension', async () => {
+    await start()
+    extensions.haveRun = true
+    await press('Sign in again')
+    expect(reload).toHaveBeenCalledOnce()
+    expect(asksForServer()).toBe(false)
+    extensions.haveRun = false
+    await start()
+    expect(asksForServer()).toBe(true)
+    await start()
+    expect(page.textContent).toContain('Your messages and keys are still here')
   })
 })

@@ -111,7 +111,7 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
       asked = true
       if (!(await connected())) throw new Error('You’re offline. Try again when achat is connected.')
       const now = await read()
-      if (now === undefined) throw new Error('Enter your recovery key first. Reminders are saved encrypted with it, so that all your devices have them and the server can’t read them.')
+      if (now === undefined) throw new Error('Enter your recovery key first, in Settings under “Recovery”. Reminders are saved encrypted with it, so that all your devices have them and the server can’t read them.')
       const reminders = make(now)
       if (!reminders) return
       const {id, revision} = now ?? {id: crypto.randomUUID(), revision: 0}

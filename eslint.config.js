@@ -26,7 +26,7 @@ export default tseslint.config(
   },
   {files: ['eslint-rules/**'], rules: {'no-irregular-whitespace': ['error', {skipComments: true}]}},
   {files: ['**/*.{js,mjs}'], languageOptions: {globals: {...globals.node, ...globals.browser}}},
-  {files: ['public/sw.js'], languageOptions: {globals: globals.serviceworker}},
+  {files: ['public/sw.js', 'public/sw/*.js'], languageOptions: {globals: globals.serviceworker}},
 
   // The dependency arrow: engine → chat → app → features. See docs/architecture.md.
   {
@@ -43,12 +43,23 @@ export default tseslint.config(
     // These outlive the UI framework and the Matrix engine, either of which may be replaced.
     files: ['src/features/{pushTestDevice,pushSubscription,messagePush,reminderPush}.ts', 'worker/*.ts'],
     ignores: ['**/*.test.ts', '**/*.testing.ts'],
-    rules: only('^(?!\\./(answer|claude/index|database|deliveryTest|matrixPush|webpush|reminders|pushSubscription|messagePush)(\\.ts)?$)', 'Push code may use only the platform and other push code.'),
+    rules: only('^(?!\\.\\./merge/serve$|\\./(answer|claude/index|database|deliveryTest|matrixPush|webpush|reminders|pushSubscription|messagePush)(\\.ts)?$)', 'Push code may use only the platform and other push code.'),
   },
   {
     files: ['worker/claude/*.ts'],
     ignores: ['**/*.test.ts', '**/*.testing.ts'],
-    rules: only('^(?!\\./[a-z]+$|\\.\\./database$)', 'Claude’s part of the Worker may use only itself and the database.'),
+    rules: only('^(?!\\./[a-z]+$|\\.\\./database$|\\.\\./\\.\\./shared/[a-z]+$|\\.\\./\\.\\./merge/door$)', 'Claude’s part of the Worker may use only itself, the database, and what it shares with the app.'),
+  },
+  {
+    files: ['merge/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: only('^(?!\\./[a-z]+$|\\.\\./worker/database$)', 'A ✅ can merge changes to anything else, but not to what decides about merging with a passkey.'),
+  },
+  {
+    // Runs in the app and in the Worker, so it can't rely on anything that only one of them has.
+    files: ['shared/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: only('^(?!\\./[a-z]+$)', 'What the app and the Worker share may use only itself.'),
   },
   {
     files: ['src/chat/**/*.ts', 'src/engine/**/*.ts'],

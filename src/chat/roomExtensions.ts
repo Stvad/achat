@@ -1,0 +1,145 @@
+import type {CoreEvent, RoomListItemView, TimelineItemView, VectorDiff} from '@/engine/generated/protocol'
+import type {ChatApi, RoomExtension} from './api'
+import type {ChatCore} from './core'
+import {createPeople} from './people'
+import {trustIssueOfSource} from './trust'
+
+/** One state event for each extension, with its id as the key. State is never encrypted, so it only names a message. */
+const POINTER = 'dev.achat.room.extension'
+/** In the message that has the code. Other apps show the message's text, which says what it is. */
+const FIELD = 'dev.achat.extension'
+/** An event may have 64 KB, and encrypting makes it a third longer. */
+const MOST_BYTES = 45_000
+const TRY_AGAIN_MS = 30_000
+
+const NONE: readonly RoomExtension[] = []
+const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
+
+/** Matrix can't delete state, so one that was removed names no message. */
+const toExtensions = (state: readonly unknown[]): RoomExtension[] => state.flatMap(raw => {
+  const {type, state_key: id, sender, content} = (raw ?? {}) as Record<string, unknown>
+  const eventId = (content as {event?: unknown} | null | undefined)?.event
+  return type === POINTER && isText(id) && isText(sender) && isText(eventId) ? [{id, eventId, addedBy: sender}] : []
+}).sort((a, b) => (a.id < b.id ? -1 : 1))
+
+const inDiffs = <Item,>(diffs: readonly VectorDiff<Item>[]) => diffs.flatMap(diff => ('values' in diff ? diff.values : 'value' in diff ? [diff.value] : []) as Item[])
+const hasPointer = (diffs: readonly VectorDiff<TimelineItemView>[]) =>
+  inDiffs(diffs).some(({content}) => content.kind === 'state_event' && content.event_type === POINTER)
+
+interface Carried {
+  list: readonly RoomExtension[]
+  /** The engine keeps what it had before a gap in syncing. From then on only the server is asked about this room. */
+  behind: boolean
+  /** The number of gaps there had been when the list was last read. */
+  gapsSeen: number
+  /** Counts questions. Only the answer to the newest one counts. */
+  asked: number
+  newest: Promise<void>
+}
+
+export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] => {
+  const {engine, changed, rooms, onDispose} = core
+  const {room_state, members, messages, timeline} = engine.rpc
+  const people = createPeople(core)
+  const known = new Map<string, Carried>()
+  let onScreen: string | null = null
+  let gaps = 0
+  let trying: ReturnType<typeof setTimeout> | undefined
+  onDispose(() => clearTimeout(trying))
+
+  const carriedIn = (roomId: string) => {
+    const carried = known.get(roomId) ?? {list: NONE, behind: false, gapsSeen: 0, asked: 0, newest: Promise.resolve()}
+    known.set(roomId, carried)
+    return carried
+  }
+  /** Resolves once an answer shows that's at least as new. */
+  const read = (roomId: string): Promise<void> => {
+    const carried = carriedIn(roomId)
+    const [nth, gapsNow] = [++carried.asked, gaps]
+    const answer = async (): Promise<void> => {
+      const found = toExtensions(await (carried.behind ? room_state.fullState({room_id: roomId}) : room_state.eventsRaw({room_id: roomId, event_type: POINTER})))
+      if (nth !== carried.asked) return carried.newest
+      carried.gapsSeen = gapsNow
+      if (JSON.stringify(found) === JSON.stringify(carried.list)) return
+      carried.list = found
+      await changed()
+    }
+    return carried.newest = answer()
+  }
+  const refresh = (roomId: string) => void read(roomId).catch(error => {
+    console.warn('A room’s extensions couldn’t be read', error)
+    if (roomId !== onScreen) return // it's read when it opens
+    clearTimeout(trying)
+    trying = setTimeout(() => roomId === onScreen && refresh(roomId), TRY_AGAIN_MS)
+  })
+  const askServer = (roomId: string) => {
+    carriedIn(roomId).behind = true
+    return read(roomId)
+  }
+
+  /** The engine has no event for this kind of state. An open conversation shows it, and the list of rooms tells of most
+   *  other changes. That list also tells of every message, too often for asking the server. */
+  const toldOf = (event: CoreEvent): Iterable<string> => {
+    if (event.type === 'timeline_diff') return hasPointer(event.diffs) ? known.keys() : []
+    return event.type === 'room_list_diff' ? inDiffs<RoomListItemView>(event.diffs).map(({room_id}) => room_id).filter(id => !known.get(id)?.behind) : []
+  }
+  let wasGone = false
+  onDispose(engine.onEvent(event => {
+    if (event.type === 'sync_status') {
+      if (event.state === 'offline' || event.state === 'error') wasGone = true
+      else if (event.state === 'live' && wasGone) {
+        wasGone = false
+        gaps++ // perhaps, for rooms whose conversation isn't open to tell
+      }
+    }
+    for (const roomId of new Set(toldOf(event))) if (known.has(roomId)) refresh(roomId)
+  }))
+  core.onGap(roomId => {
+    gaps++
+    if (!known.has(roomId)) return
+    carriedIn(roomId).behind = true
+    if (roomId === onScreen) refresh(roomId)
+  })
+
+  const point = async (roomId: string, id: string, event: string | null) => {
+    await room_state.sendEvent({room_id: roomId, event_type: POINTER, state_key: id, content: event ? {event} : {}})
+    // The engine hears of it only later, and until then the old version would still be offered here.
+    await askServer(roomId).catch(() => { throw new Error('That’s done, but couldn’t be read back. Open this page again in a moment.') })
+  }
+
+  return {
+    list: roomId => known.get(roomId)?.list ?? NONE,
+    open: roomId => {
+      onScreen = roomId
+      const carried = carriedIn(roomId)
+      if (carried.gapsSeen !== gaps) carried.behind = true
+      refresh(roomId)
+    },
+    load: async (roomId, {eventId, addedBy}) => {
+      const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: true})
+      const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {source?: unknown} | undefined>}
+      const source = content?.[FIELD]?.source
+      if (!isText(sender) || !isText(source)) throw new Error('Its code can’t be read. It was deleted, or this device has no key to that message.')
+      const [there, {events, state_default}] = await Promise.all([people.inRoom(roomId), members.powerLevels({room_id: roomId})])
+      const find = (id: string) => there.find(person => person.id === id)
+      const nameOf = (id: string) => find(id)?.name ?? id
+      return {
+        source, writtenBy: nameOf(sender), addedBy: addedBy === sender ? null : nameOf(addedBy),
+        mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= (events[POINTER] ?? state_default)),
+        // Where nothing is encrypted, saying so about one message would mean nothing.
+        trustIssue: rooms().find(({room_id}) => room_id === roomId)?.encrypted === false ? null : trustIssueOfSource(found, {strict: true}),
+      }
+    },
+    put: async (roomId, {name, source}, id = crypto.randomUUID()) => {
+      const isNew = !known.get(roomId)?.list.some(extension => extension.id === id)
+      const content = {
+        msgtype: 'm.notice', [FIELD]: {source},
+        body: `${isNew ? 'Added' : 'Changed'} the extension “${name}” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves.`,
+      }
+      const length = new TextEncoder().encode(JSON.stringify(content)).length
+      if (length > MOST_BYTES) throw new Error(`This is too long to send as a message: ${Math.ceil(length / 1000)} KB, and ${MOST_BYTES / 1000} KB is the most.`)
+      await point(roomId, id, await messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content}))
+    },
+    remove: (roomId, id) => point(roomId, id, null),
+  }
+}

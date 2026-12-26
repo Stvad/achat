@@ -1,0 +1,126 @@
+import {useEffect, useRef, useState} from 'react'
+import {useChat, useChatData} from '@/app/context'
+import {formatWhen} from '@/app/dates'
+import {recoveryHref} from '@/app/route'
+import {SettingsSection} from '@/app/SettingsSection'
+import {Sheet} from '@/app/Sheet'
+import type {Device, DeviceList} from '@/chat/api'
+import {useAttempt} from '../useAttempt'
+import {Comparing} from './Comparing'
+import './devices.css'
+
+const AT_FIRST = 5
+
+/** Read again on coming back, for example from the server's page, and when `verified` changes. */
+const useDevices = (verified: boolean): DeviceList | 'failed' | null => {
+  const {devices} = useChat()
+  const [list, setList] = useState<DeviceList | 'failed' | null>(null)
+  useEffect(() => {
+    let latest = 0
+    const load = () => {
+      const mine = ++latest
+      devices.list().then(found => mine === latest && setList(found), error => {
+        console.warn('Your devices', error)
+        // Not the last list: what it offers may no longer be safe.
+        if (mine === latest) setList('failed')
+      })
+    }
+    const lookAgain = () => document.visibilityState === 'visible' && load()
+    load()
+    const stop = devices.watch(load)
+    document.addEventListener('visibilitychange', lookAgain)
+    return () => {
+      latest = -1
+      stop()
+      document.removeEventListener('visibilitychange', lookAgain)
+    }
+  }, [devices, verified])
+  return list
+}
+
+const PageLink = ({href, className, children}: {href: string; className?: string; children?: string}) =>
+  <a className={className} href={href} target="_blank" rel="noreferrer noopener">{children}{new URL(href).host}</a>
+
+const nameOf = ({name}: Device) => name || 'Unnamed device'
+
+const Row = ({device, onVerify}: {device: Device; onVerify: () => void}) => {
+  const {lastSeen, current, verified, canVerify, signOutPage} = device
+  const name = nameOf(device)
+  const [asked, setAsked] = useState(false)
+  return (
+    <li>
+      <div className="device">
+        <span className="device-about">
+          <b>{name}</b>
+          <small className="quiet">{current ? 'This device' : lastSeen ? `Last used ${formatWhen(lastSeen)}` : 'Not known when it was last used'}</small>
+          {verified === false && <small className="error">Not verified</small>}
+        </span>
+        <span className="choices">
+          {canVerify && <button className="chip" aria-label={`Verify ${name}`} onClick={onVerify}>Verify</button>}
+          {signOutPage && !asked && <button className="chip" aria-label={`Sign out ${name}`} onClick={() => setAsked(true)}>Sign out</button>}
+        </span>
+      </div>
+      {signOutPage && asked && (
+        <div className="device-sign-out">
+          <p>Messages that only it can read will be lost. If you have it with you, sign out there instead. You finish this on your server’s page.</p>
+          <span className="choices">
+            <button className="chip" onClick={() => setAsked(false)}>Cancel</button>
+            <PageLink className="chip" href={signOutPage}>Go on at </PageLink>
+          </span>
+        </div>
+      )}
+    </li>
+  )
+}
+
+/** Why no other device can be signed out from here, if that's so, and what to do about a lost one. */
+const WhyNot = ({hasKeys, page}: DeviceList) => {
+  if (hasKeys && page) return null
+  return (
+    <>
+      {hasKeys === false && <p className="quiet">You can’t sign out other devices from here yet, because one of them may hold the only copy of some keys. First <a href={recoveryHref}>get recovery working on this one</a>.</p>}
+      {hasKeys && <p className="quiet">Your server has no page for signing out other devices. Sign out on the device itself.</p>}
+      <p className="quiet">Is a phone lost or stolen? {page ? <>You can sign it out at once on <PageLink href={page} /></> : 'Another app, such as Element, can sign it out at once with your password'}. Messages that only that phone can read will be lost.</p>
+    </>
+  )
+}
+
+/** Compares emoji with one device, until the sheet is closed. */
+const Verify = ({device, onClose}: {device: Device; onClose: () => void}) => {
+  const {verification} = useChat()
+  const now = useChatData(chat => chat.verification.current(), [])
+  const {error, attempt} = useAttempt()
+  const start = () => void attempt(() => verification.start(device.id))
+  const begin = useRef(start)
+  useEffect(() => {
+    begin.current()
+    return () => verification.stop()
+  }, [verification])
+  const name = nameOf(device)
+  return (
+    <Sheet label={`Verify ${name}`} onClose={onClose}>
+      {close => (now ? (
+        <Comparing now={now} again={start} close={close} done={`“${name}” is yours, and gets your keys from this device.`}
+          waiting={<><h3 role="status">Waiting for “{name}”</h3><p>Go on there. If it’s not a device that you have with you, cancel this and sign it out.</p></>} />
+      ) : error && <div className="comparing"><p className="error" role="alert">{error}</p><button className="secondary" onClick={start}>Try again</button></div>)}
+    </Sheet>
+  )
+}
+
+export const YourDevices = () => {
+  const [verifying, setVerifying] = useState<Device | null>(null)
+  const list = useDevices(useChatData(chat => chat.verification.current()?.step === 'done', []))
+  const [all, setAll] = useState(false)
+  if (!list) return null
+  const sheet = verifying && <Verify key={verifying.id} device={verifying} onClose={() => setVerifying(null)} />
+  if (list === 'failed') return <SettingsSection title="Your devices"><p className="quiet">Your devices can’t be shown right now. They need a connection.</p>{sheet}</SettingsSection>
+  const {devices} = list
+  return (
+    <SettingsSection title="Your devices">
+      <ul className="devices">{(all ? devices : devices.slice(0, AT_FIRST)).map(device => <Row key={device.id} device={device} onVerify={() => setVerifying(device)} />)}</ul>
+      {!all && devices.length > AT_FIRST && <button className="secondary" onClick={() => setAll(true)}>Show all {devices.length}</button>}
+      {devices.length > 1 && <WhyNot {...list} />}
+      {sheet}
+    </SettingsSection>
+  )
+}

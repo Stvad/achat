@@ -17,6 +17,7 @@
     "fuzz": "node scripts/fuzz.mjs",
     "mutate": "node scripts/mutate.mjs",
     "test:claude": "node scripts/claude-test.mjs",
+    "test:merge": "node scripts/merge-test.mjs",
     "quick": "node scripts/quick.mjs",
     "check": "node scripts/check.mjs",
     "engine:fetch": "node scripts/engine-fetch.mjs",
@@ -27,7 +28,9 @@
     "vapid": "node scripts/vapid.mjs",
     "claude:setup": "node scripts/claude-setup.mjs",
     "chat:read": "node scripts/chat-read.mjs",
+    "merge:device": "node scripts/merge-device.mjs",
     "push:report": "node scripts/push-report.mjs",
+    "merge": "node scripts/merge.mjs",
     "release": "node scripts/release.mjs",
     "deploy": "node scripts/deploy.mjs"
   },

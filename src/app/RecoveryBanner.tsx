@@ -3,8 +3,10 @@ import type {Engine} from '@/engine/engine'
 import type {Me} from '@/engine/recovery'
 import {isPutOff, putOff} from './recovery/later'
 import {UnlockForm} from './recovery/UnlockForm'
+import {UnlockWays} from './recovery/UnlockWays'
 import {useRecovery, type RecoveryState} from './recovery/useRecovery'
 import {recoveryHref} from './route'
+import {useStill} from './still'
 
 const Unlock = ({engine}: {engine: Engine}) => {
   const [open, setOpen] = useState(false)
@@ -12,7 +14,7 @@ const Unlock = ({engine}: {engine: Engine}) => {
   return (
     <aside className="banner">
       <span>Unlock your encrypted history on this device.</span>
-      <button className="chip" onClick={() => setOpen(true)}>Enter recovery key</button>
+      <span className="choices"><UnlockWays /><button className="chip" onClick={() => setOpen(true)}>Enter recovery key</button></span>
     </aside>
   )
 }
@@ -26,7 +28,7 @@ const INVITATIONS: Partial<Record<RecoveryState, [text: string, action: string]>
 }
 
 export const RecoveryBanner = ({me}: {me: Me}) => {
-  const state = useRecovery(me)
+  const state = useStill(useRecovery(me))
   const [, setPutOff] = useState(0)
   const userId = me.session.user_id
   if (state === 'locked') return <Unlock engine={me.engine} />

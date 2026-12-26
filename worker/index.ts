@@ -1,5 +1,6 @@
+import {serve} from '../merge/serve'
 import type {Answer} from './answer'
-import {CHECK_UP, checkUp, isForClaude, lookSoon, pictureWanted, pushed, roomRead, sessionCalled, webhook, type ClaudeEnv} from './claude/index'
+import {CHECK_UP, checkUp, isForClaude, lookSoon, openDoor, pictureWanted, pushed, roomPicture, roomRead, sessionCalled, webhook, type ClaudeEnv} from './claude/index'
 import {lost, received, sendPings, subscribe, unsubscribe} from './deliveryTest'
 import {notify} from './matrixPush'
 import {EVERY_MINUTE, forgetDevice, sendDueReminders, syncReminders} from './reminders'
@@ -13,7 +14,11 @@ interface Context {
   waitUntil(work: Promise<unknown>): void
 }
 
+const MERGE = '/merge/'
 const MAX_BODY = 4096
+/** An event has up to 64 KiB, and six times that where JSON escapes it all. A homeserver whose call is
+ *  refused repeats it for a day, and holds back everything that came after it. */
+const MAX_NOTIFICATION = 512 * 1024
 const REMINDERS = '/push/reminders/sync'
 /** Room for a hundred of them. */
 const MAX_REMINDERS = 16_384
@@ -37,9 +42,10 @@ const readBody = async (request: Request, most = MAX_BODY): Promise<Record<strin
 const answer = async (request: Request, env: Env, context: Context, {origin, pathname, searchParams}: URL): Promise<Answer> => {
   if (request.method === 'GET' && pathname === '/push/key') return {status: 200, body: {publicKey: vapidPublicKey(vapidKey(env))}}
   if (request.method === 'GET' && pathname === '/claude/room') return roomRead(env, request, searchParams.get('from'))
+  if (request.method === 'GET' && pathname === '/claude/room/picture') return roomPicture(env, request, searchParams.get('message') ?? '')
   if (request.method !== 'POST') return {status: 404}
   if (pathname === '/_matrix/push/v1/notify') {
-    const body = await readBody(request)
+    const body = await readBody(request, MAX_NOTIFICATION)
     if (!body) return {status: 400}
     if (!isForClaude(body)) return notify(body, vapidKey(env), origin)
     const work = pushed(env, body)
@@ -68,6 +74,10 @@ const answer = async (request: Request, env: Env, context: Context, {origin, pat
 export default {
   async fetch(request: Request, env: Env, context: Context = {waitUntil: () => {}}): Promise<Response> {
     const url = new URL(request.url)
+    if (url.pathname.startsWith(MERGE)) {
+      const door = openDoor(env)
+      return door ? serve(door, url.pathname.slice(MERGE.length), request, env.ASSETS) : new Response(null, {status: 404})
+    }
     if (!/^\/(push|_matrix\/push|claude)\//.test(url.pathname)) return env.ASSETS.fetch(request)
     const {status, body} = await answer(request, env, context, url)
     const isFile = body instanceof ReadableStream

@@ -56,7 +56,7 @@ curl -fsSL https://raw.githubusercontent.com/Stvad/achat/main/scripts/cloud-setu
 
 | Field | What to put |
 |---|---|
-| Prompt | The text below, which sends the session to `worker/claude/task-prompt.md` on `main`. So nobody has to paste that again when it changes. It also means that an admin's ✅ can merge a change to it, which counts from the next session on |
+| Prompt | The text below, which sends the session to `worker/claude/task-prompt.md` on `main`. So nobody has to paste that again when it changes. A change to it counts from the next session on. No ✅ can merge one |
 | Trigger | API. Copy the Fire URL and the token, which is shown once |
 | Repository | Only achat |
 | Cloud environment | "achat" |
@@ -94,6 +94,26 @@ It asks for the room, the task and who may do what. The room's id is in Element,
 
 To turn it off, pause the scheduled task. To change who may approve, or to let your plain requests merge without a ✅: `pnpm claude:setup --people`. If the setup breaks off, run it again: it goes on with the app that GitHub has registered.
 
+## Merging with a fingerprint
+
+Some changes no ✅ can merge, such as those to the server part. For them, and for all others too, there's a button that only the owner's fingerprint, face or code presses ([decision 15](decisions/0015-merging-with-a-passkey.md)).
+
+**Let a device in**, in the main folder of the repository on the Mac:
+
+```bash
+pnpm merge:device
+```
+
+1. It shows a QR code. Point the phone's camera at it within ten minutes, and open the link.
+2. Tap "Make a passkey" and confirm with your finger, face or code. On Android, keep it in Google's Password Manager: then Chrome on the Mac has it too, if it's signed in to the same Google account. If not, run the command again and open the link that's below the QR code on the Mac.
+3. Claude writes in the chat that a new device can merge.
+
+**Merge:** tap the link in Claude's message, read what it changes, tap "Merge", and confirm. Claude writes in the thread that you approved it with your passkey.
+
+- **Only on that page** is it right to confirm. If achat asks for your fingerprint anywhere else, say no.
+- **If Claude reports a merge or a device that wasn't you:** cancel the deploy on GitHub, take out all devices with `pnpm merge:device --remove`, and revert the change.
+- **A lost phone:** `pnpm merge:device --remove` on the Mac, or "Devices that may merge" on the page.
+
 ## Who can read the chat
 
 Tell friends this before they join. The room isn't encrypted, so what's written there can be read by:
@@ -101,7 +121,7 @@ Tell friends this before they join. The room isn't encrypted, so what's written 
 - everybody in the room, and whoever runs their homeservers;
 - Claude's account, and so our Worker at Cloudflare. It keeps the text of requests, of answers in their threads, and of what sessions said;
 - the cloud sessions at Anthropic, which get the request, what it refers to, and what's written in its thread;
-- if the owner turns it on, **the owner's own Claude sessions on their Mac**. They can read everything in this room, back to when Claude joined or further if the room allows that, with names, reactions and results. What they read goes to Anthropic like the rest of such a session.
+- if the owner turns it on, **the owner's own Claude sessions on their Mac**. They can read everything in this room, back to when Claude joined or further if the room allows that, with names, pictures, reactions and results. What they read goes to Anthropic like the rest of such a session.
 
 To let the sessions on this Mac read it, run this once, in the main folder of the repository:
 
@@ -111,7 +131,7 @@ pnpm chat:read --new-key
 
 It makes a key, keeps it in the Mac's Keychain, hands it to Cloudflare, and never shows it. Any program that runs under your account on this Mac can use it. Run it again for a new key, after which the old one no longer works. To end it for good: `pnpm exec wrangler secret delete CLAUDE_READ_KEY`.
 
-After that, `pnpm chat:read` prints the last day. `--since 2h` prints less or more, and `--thread 70` only what's about pull request 70. The key opens one address of the Worker, which only reads, and only this room. Without the right key, the Worker answers as if there were no such address. Pictures are mentioned but not shown.
+After that, `pnpm chat:read` prints the last day. `--since 2h` prints less or more, and `--thread 70` only what's about pull request 70. `--pictures <folder>` also saves the pictures of those messages there, as many as arrive within a minute and up to 50 MB each, and prints where. The folder has to be outside of any repository. The key opens two addresses of the Worker, for the messages and for the picture in one of them. They only read, and only this room. Without the right key, the Worker answers as if there were no such address.
 
 ## How it works
 
@@ -120,9 +140,9 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 1. **Hearing.** Claude's Matrix account is in one unencrypted room. Three push rules of its own make its homeserver call our Worker for a message with `@Claude` in it, for what's written in threads, and for reactions, which are never pushed otherwise. Nothing has to run all the time.
 2. **Checking.** The call only says where to look. The Worker gets the message itself from the homeserver. Then it checks who wrote it and when, the daily limit, and that it hasn't been dealt with.
 3. **Working.** It starts the scheduled task, whose instructions are `worker/claude/task-prompt.md`, read from `main` each time. How work is started is behind `Builder` (`builder.ts`).
-4. **Talking.** Nothing can call a cloud session, so the session calls us, with a key that opens only its own thread. A hook of Claude Code does that after each step (`scripts/cloud-hook.mjs`): it brings back what was written in the thread. What the session is doing comes as replies in the thread, one for each step. They are notices, so they notify nobody. When it's done, its last words are posted, and it waits 20 minutes for more. It can't wait longer, because Anthropic ends a session after 24 minutes of silence. None of this depends on the `Builder`.
-5. **Checking its work.** The session runs only the quick checks and the browser scenarios that its change concerns. Then it opens a draft, and while GitHub runs all checks, it has the change reviewed. When both are done, it marks the pull request as ready. Until then nobody is asked to approve it.
-6. **Reporting.** The session puts the request's id in its branch name, so its pull request is reported in the request's thread. Any other gets a message of its own (below). GitHub calls the Worker about pull requests, checks and deploys, and the Worker looks up what's true. Its own findings come first in the message; lines that begin with │ are quoted from the pull request, which anyone on the internet can read.
+4. **Talking.** Nothing can call a cloud session, so the session calls us, with a key that opens only its own thread. A hook of Claude Code does that after each step (`scripts/cloud-hook.mjs`): it brings back what was written in the thread. What the session is doing comes as replies in the thread, one for each step. They are notices, so they notify nobody. When it's done, its last words are posted, and it waits 20 minutes for more. It can't wait longer, because Anthropic ends a session after 24 minutes of silence. What the session says is always a quotation, because it can claim anything. The room list in achat shows no quotation marks, so there it looks like Claude's own words. None of this depends on the `Builder`.
+5. **Checking its work.** The session runs only the quick checks and the browser scenarios that its change concerns. It has the change reviewed as soon as it's committed, within three minutes unless it touches something delicate. Meanwhile it looks at it in a browser and opens a draft, for which GitHub runs all checks. When both are done, it marks the pull request as ready. Until then nobody is asked to approve it.
+6. **Reporting.** The session puts the request's id in its branch name, so its pull request is reported in the request's thread. Any other gets a message of its own (below). GitHub calls the Worker about pull requests, checks and deploys, and the Worker looks up what's true. The message begins with what happened, then says what the change is, and ends with its size, the link, and who can merge it and why. Lines that begin with │ are quoted from the pull request, which anyone on the internet can read; all others are Claude's own findings. Apps that show formatting show them as a quotation, with lists, bold and code (`worker/claude/words.ts`). Both versions say the same, and a link always shows its address.
 7. **Merging.** A result carries the commit it describes, what merging that changes, and what the pull request said about itself. Only that is merged, by itself or on a ✅, and only if its checks still pass.
 8. **Going live.** Claude says so when the version that is running contains the change.
 
@@ -165,7 +185,7 @@ When a pull request from a branch of this repository, opened with the owner's ac
 | Its title or description changes | The same, because that's what was approved. This holds for requests too |
 | The checks fail, or it doesn't fit with `main` | The message that's there says so. If there's none, Claude says nothing: it can't reach the session that made it, and nobody else can do anything about it |
 | It changes the checks themselves | Claude says so, and only the owner's own ✅ merges it |
-| A ✅ can't merge it ([decision 8](decisions/0008-deploying.md)) | Claude tells the owner to read it and merge it from their computer |
+| A ✅ can't merge it ([decision 8](decisions/0008-deploying.md)) | Claude gives the owner a link to [merge it with their fingerprint](#merging-with-a-fingerprint), or says that it needs their computer |
 | It's closed | The message says so |
 
 Claude quotes `## What changed` and `## Not tested` from the description. Without the first, it takes what comes before the first heading. If there's a link to the session, Claude passes that on when something has to be fixed.
@@ -214,7 +234,7 @@ An invitation never grants approval rights. An invitee’s changes wait for an a
 |---|---|---|
 | A current member invited directly by the owner | Ask for a change and steer their own request | Approve a merge unless also an admin |
 | Anyone on GitHub | Read everything here, and open pull requests, which run the checks without any key | Have one merged, or have it taken for Claude's |
-| A cloud session | Push to any branch except `main`, and start workflows, as the owner. For three days, write in its own thread through Claude, marked with “The session says”, and read what's written and see the pictures that are sent there for it | Put anything on `main` by itself, read the rest of the chat, or see any other key |
+| A cloud session | Push to any branch except `main`, and start workflows, as the owner. For three days, write in its own thread through Claude, always as a quotation, and read what's written and see the pictures that are sent there for it | Put anything on `main` by itself, read the rest of the chat, or see any other key |
 | Anyone who gets hold of a session's key | The same in that one thread, for three days | Approve or merge anything |
 | The Worker | Speak as Claude, start sessions, merge | Change the rules, or a workflow |
 | matrix.org | Forge a request or a ✅, since the room isn't encrypted, which can go live | |

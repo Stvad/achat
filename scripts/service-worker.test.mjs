@@ -1,13 +1,14 @@
 // @vitest-environment node
 // The parts of public/sw.js that scripts/push-test.mjs can't reach in a real browser.
+import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
-import {expect, it, vi} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {readShared} from '../src/features/shareTarget/shared.ts'
 
 const ping = {pingId: 'p', deviceId: 'd', sentAt: 0}
 
 /** Runs the real file. `fire` resolves when everything passed to waitUntil has settled. */
-const start = ({windows = [], shown = [], names, reminders, status = 204, showNotification = vi.fn(async () => {})} = {}) => {
+const start = ({windows = [], shown = [], reminders, status = 204, showNotification = vi.fn(async () => {})} = {}) => {
   const [listeners, stored] = [{}, new Map()]
   const cache = {
     keys: async () => [...stored.keys()], match: async key => stored.get(key)?.clone(),
@@ -15,13 +16,14 @@ const start = ({windows = [], shown = [], names, reminders, status = 204, showNo
   }
   const server = {status, fetch: vi.fn(async () => new Response(null, {status: server.status}))}
   const [openWindow, setAppBadge] = [vi.fn(), vi.fn()]
-  if (names) stored.set('/room-names', new Response(JSON.stringify(names)))
   if (reminders) stored.set('/reminders', new Response(JSON.stringify(reminders)))
   const self = {
     addEventListener: (type, listener) => (listeners[type] = listener), location: {origin: 'https://achat.example'},
     registration: {showNotification, getNotifications: async () => shown}, navigator: {setAppBadge}, clients: {matchAll: async () => windows, openWindow},
   }
-  new Function('self', 'caches', 'fetch', readFileSync('public/sw.js', 'utf8'))(self, {open: async () => cache, delete: async () => stored.clear()}, server.fetch)
+  const load = path => new Function('self', 'caches', 'fetch', 'importScripts', readFileSync(`public${path}`, 'utf8'))(
+    self, {open: async () => cache, delete: async () => stored.clear()}, server.fetch, (...paths) => paths.forEach(load))
+  load('/sw.js')
   const fire = async (type, event) => {
     const waits = []
     listeners[type]({...event, waitUntil: promise => waits.push(promise)})
@@ -47,14 +49,70 @@ it('does not claim arrival when the notification could not be shown', async () =
   expect(server.fetch).not.toHaveBeenCalled()
 })
 
-it.each([['text/javascript', 1], ['text/html; charset=utf-8', 0]])('keeps a file of the app, but not the page it gets instead of a missing one: %s', async (type, kept) => {
-  const {fire, stored, server} = start()
+it.each([['text/javascript', 1, []], ['text/html; charset=utf-8', 0, ['part-missing']]])('keeps a file of the app, and says so when it gets the page instead of a missing one: %s', async (type, kept, told) => {
+  const postMessage = vi.fn()
+  const {fire, stored, server} = start({windows: [{postMessage}]})
   server.fetch.mockResolvedValue(new Response('x', {headers: {'content-type': type}}))
   let answer
   const request = {method: 'GET', url: 'https://achat.example/assets/a-1.js'}
   await fire('fetch', {request, respondWith: promise => (answer = promise)})
   expect(await (await answer).text()).toBe('x')
   expect(stored.size).toBe(kept)
+  expect(postMessage.mock.calls.flat()).toEqual(told)
+})
+
+// An extension can put anything into the cache, and the browser goes by the headers that come from there. A
+// page without this one could ask for the owner's passkey, and look like the page for merging.
+it.each([['none', {}], ['others', {'permissions-policy': 'publickey-credentials-get=(self)'}], ['one that can’t be read', {'permissions-policy': '(('}]])('shows the kept page only with the server’s permissions, whatever it was kept with: %s', async (_, headers) => {
+  const {fire, stored, server} = start()
+  const [, permissions] = /^ {2}Permissions-Policy: (.*)$/m.exec(readFileSync('public/_headers', 'utf8'))
+  stored.set('/', new Response('kept', {headers: {'content-type': 'text/html', ...headers}}))
+  server.fetch.mockRejectedValue(new TypeError('offline'))
+  let answer
+  await fire('fetch', {request: {method: 'GET', url: 'https://achat.example/', mode: 'navigate'}, respondWith: promise => (answer = promise)})
+  const response = await answer
+  expect([await response.text(), response.headers.get('permissions-policy'), response.headers.get('content-type')]).toEqual(['kept', permissions, 'text/html'])
+})
+
+// The owner merges with a passkey there, so nothing kept on the device may stand in for it.
+it('leaves the page for merging to the server', async () => {
+  const {fire, stored, server} = start()
+  stored.set('/', new Response('the app'))
+  for (const [path, mode] of [['/merge/7', 'navigate'], ['/merge/page.js', 'no-cors'], ['/merge/', 'navigate']]) {
+    const respondWith = vi.fn()
+    await fire('fetch', {request: {method: 'GET', url: `https://achat.example${path}`, mode}, respondWith})
+    expect(respondWith).not.toHaveBeenCalled()
+  }
+  expect(server.fetch).not.toHaveBeenCalled()
+  expect(stored.size).toBe(1)
+})
+
+describe('an extension', () => {
+  const [code, hash] = ['export default 1', createHash('sha256').update('export default 1').digest('hex')]
+  const ask = async (kept, path, mode = 'cors') => {
+    const {fire, stored, server} = start()
+    if (kept) stored.set(path, new Response(kept))
+    let answer
+    await fire('fetch', {request: {method: 'GET', url: `https://achat.example${path}`, mode}, respondWith: promise => (answer = promise)})
+    const response = await answer
+    expect(server.fetch, 'the network must never be asked').not.toHaveBeenCalled()
+    return {status: response.status, type: response.headers.get('content-type'), text: await response.text()}
+  }
+  it('is answered from what was approved', async () => {
+    expect(await ask(code, `/extension/any/${hash}.js`)).toEqual({status: 200, type: 'text/javascript', text: code})
+  })
+  it.each([
+    ['other code than the address says', `${code} + 1`, `/extension/any/${hash}.js`], ['nothing', null, `/extension/any/${hash}.js`], ['no hash', code, '/extension/any'],
+  ])('isn’t there with %s', async (_, kept, path) => {
+    expect(await ask(kept, path)).toMatchObject({status: 404, text: ''})
+    expect(await ask(kept, path, 'navigate')).toMatchObject({status: 404, text: ''})
+  })
+})
+
+it('sets the number on the app’s icon with achat closed', async () => {
+  const {fire, setAppBadge} = start()
+  await fire('push', message)
+  expect(setAppBadge).toHaveBeenCalledWith(3)
 })
 
 it('shows a notification for a push with no content', async () => {
@@ -78,16 +136,6 @@ it('goes to the open app when a notification is tapped, or opens it', async () =
 })
 
 const message = {data: {json: () => ({type: 'message', roomId: '!a:x', unread: 3})}}
-
-it('announces a message under the name the app stored for the room', async () => {
-  const known = start({names: {'!a:x': 'Dinner'}})
-  await known.fire('push', message)
-  expect(known.showNotification).toHaveBeenCalledWith('Dinner', expect.objectContaining({body: 'New message', tag: '!a:x', silent: false}))
-  expect(known.setAppBadge).toHaveBeenCalledWith(3)
-  const unknown = start()
-  await unknown.fire('push', message)
-  expect(unknown.showNotification).toHaveBeenCalledWith('achat', expect.anything())
-})
 
 it('still shows one while the app is on screen, as iPhones require, but takes it down again', async () => {
   const shown = [{close: vi.fn()}]

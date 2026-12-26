@@ -11,7 +11,7 @@
 // asked for a picture.
 import {execFileSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
-import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 
 const {ACHAT_URL: achat = 'https://achat.vlad-ccc.workers.dev', ACHAT_STATE: folder = '/tmp/achat-chat'} = process.env
@@ -52,11 +52,19 @@ const post = (path, body, seconds, ...options) => {
   const end = output.lastIndexOf('\n')
   return {status: output.slice(end + 1), text: output.slice(0, end)}
 }
+/** Has Claude's words posted with the next calls, until one gets through. The id keeps them from being posted twice. */
+const answer = text => {
+  writeFileSync(file(`unsaid-${Date.now()}`), JSON.stringify({id: randomUUID(), text}))
+  rmSync(file('owes-an-answer'), {force: true})
+}
 /** Throws `Unwelcome` if the key is no longer good. */
 const call = (key, report, seconds = 30) => {
+  const [unsaid] = readdirSync(folder).filter(name => name.startsWith('unsaid-')).sort()
+  const said = unsaid && {said: JSON.parse(readFileSync(file(unsaid), 'utf8'))}
   const seen = Math.max(0, ...readdirSync(folder).map(name => Number(/^told-(\d+)$/.exec(name)?.[1] ?? 0)))
-  const {status, text} = post('session', {key, seen, ...report}, seconds)
+  const {status, text} = post('session', {key, seen, ...report, ...said}, seconds)
   if (status !== '200') throw new (status === '401' ? Unwelcome : Error)(status)
+  if (unsaid) rmSync(file(unsaid), {force: true})
   return JSON.parse(text)
 }
 
@@ -100,6 +108,7 @@ const claim = id => {
 const takeNews = (key, {follow_ups: followUps}) => {
   const fresh = followUps.filter(({id}) => claim(id))
   if (!fresh.length) return null
+  if (fresh.some(({from}) => from !== 'achat')) writeFileSync(file('owes-an-answer'), '')
   try {
     call(key, {state: 'listening'}, HURRY_S) // so that they get their 👀 now
   } catch {
@@ -130,23 +139,26 @@ const betweenSteps = (key, {agent_id: part, hook_event_name: name}) => {
 
 const whenDone = async (key, {last_assistant_message: message, background_tasks: tasks = [], stop_hook_active: isAgain}) => {
   const words = message?.slice(0, MAX_WORDS)
-  // Something in the background will wake it, and couldn't while we wait here. But a forgotten
+  // Something in the background will wake it, and couldn't while we wait here. Words before that only say
+  // that it's waiting, unless somebody asked something. But only a subagent is sure to wake it. A forgotten
   // server never does, and then nobody would get these words.
   if (tasks.length) {
-    if (!isAgain && tasks.every(({type}) => type === 'shell'))
-      return print({decision: 'block', reason: 'A command of yours still runs in the background, so your last words weren’t posted in the chat. If you’re waiting for it, just end your turn again. If not, stop it, and then say again what you wanted to say.'})
-    const reply = call(key, {state: 'listening', ...(words && {doing: words})})
+    const willGoOn = tasks.some(({type}) => type === 'subagent')
+    if (!isAgain && !willGoOn)
+      return print({decision: 'block', reason: 'Something that you started still runs in the background, so your last words weren’t posted in the chat. If you’re waiting for it, just end your turn again. If not, stop it, and then say again what you wanted to say.'})
+    const owesAnswer = existsSync(file('owes-an-answer'))
+    if (words && owesAnswer) answer(words)
+    const reply = call(key, {state: 'listening', ...(words && !owesAnswer && !willGoOn && {doing: words})})
     if (reply.stop) return print(STOPPED)
     const news = takeNews(key, reply)
     return news ? print({decision: 'block', reason: news}) : undefined
   }
+  if (words) answer(words)
   const deadline = Date.now() + WAIT
-  // Said until it gets through. The id keeps it from being posted twice.
-  for (let said = words ? {said: {id: randomUUID(), text: words}} : {}; ;) {
+  for (;;) {
     const isLast = Date.now() > deadline
     try {
-      const reply = call(key, {state: isLast ? 'leaving' : 'listening', ...said})
-      said = {}
+      const reply = call(key, {state: isLast ? 'leaving' : 'listening'})
       if (reply.stop) return print(STOPPED)
       const news = takeNews(key, reply)
       if (news) return print({decision: 'block', reason: news})

@@ -1,9 +1,9 @@
 // What Claude says about a pull request in the chat.
-import {quote} from './desk'
+import {quote, readable} from './words'
 import type {Changes, Pull} from './github'
 import type {Run} from './runs'
 import {REPOSITORY} from './settings'
-import {approverOf} from './touched'
+import {approverOf, sensitiveParts} from './touched'
 
 const MAX_SECTION = 1200
 
@@ -24,30 +24,50 @@ const sectionOf = (body: string, heading?: string): string => {
   return text.length > MAX_SECTION ? `${text.slice(0, MAX_SECTION)} …` : text
 }
 
+export const partsOf = ({title, body}: Pull) => ({
+  title, changed: sectionOf(body, 'What changed') || sectionOf(body) || '(nothing about what changed)', untested: sectionOf(body, 'Not tested') || '(it doesn’t say)',
+})
+/** Begins with something that needs a line of its own: a list, code, a quote, a table or a heading. */
+const BLOCK = /^([-*+]\s|\d+[.)]\s|`{3}|[>|#])/
+/** A title is only a title: it can't begin a block that takes in what comes after it. */
+const titleOf = ({title}: Pull) => (BLOCK.test(readable(title).trimStart()) ? `Title: ${title.replace(/\s+/g, ' ')}` : readable(title))
 /** What a pull request says about itself, as somebody else's words. Whoever approves it goes by this. */
-export const wordsOf = ({title, body}: Pull): string => quote([
-  title,
-  sectionOf(body, 'What changed') || sectionOf(body) || '(nothing about what changed)',
-  `Not tested: ${sectionOf(body, 'Not tested') || '(it doesn’t say)'}`,
-].join('\n\n'))
+const shownWordsOf = (pull: Pull): string => {
+  const {changed, untested} = partsOf(pull)
+  return quote([titleOf(pull), readable(changed), `Not tested:${BLOCK.test(untested) ? '\n' : ' '}${readable(untested)}`].join('\n\n'))
+}
+/** The same, to compare with what an earlier message was about. If this one changes, all of those are outdated. */
+export const wordsOf = (pull: Pull): string => {
+  const {title, changed, untested} = partsOf(pull)
+  return quote([title, changed, `Not tested: ${untested}`].join('\n\n'))
+}
 
 /** For a pull request without a request, whoever made it may have said where. */
 const sessionOf = ({body}: Pull, run: Run | null): string | null =>
   run ? run.session_url : /https:\/\/claude\.ai\/code\/session_\w{1,64}\b/.exec(withoutComments(body))?.[0] ?? null
 
-/** Our own findings come first, and only then what the pull request says about itself. `next`: what to do
- *  about one that can't go in, if we know better than to ask its session. */
-export const describe = (pull: Pull, run: Run | null, changes: Changes | null, outcome: Outcome, reasons: string[], next?: string): string => {
+/** What to do with one that no ✅ can merge. */
+export const readAndMerge = (button: string | null | undefined): string =>
+  button ? `The owner merges it with their fingerprint: ${button}` : 'Somebody has to read it and merge it from the owner’s computer.'
+
+/** Only quoted lines are the pull request's words, wherever they stand. `next`: what to do about one that
+ *  can't go in, if we know better than to ask its session. `button`: where the owner can merge it with a
+ *  passkey, if there. */
+export const describe = (pull: Pull, run: Run | null, changes: Changes | null, outcome: Outcome, reasons: string[], {next, button}: {next?: string; button?: string | null} = {}): string => {
   const session = sessionOf(pull, run)
   const ask = (what: string, otherwise: string) => next ?? (session ? `Open the session (${session}) and ask ${what}.` : `Whoever made it has to ${otherwise}.`)
+  const link = linkTo(pull.number)
+  if (outcome === 'failed' || outcome === 'conflict') {
+    const [why, whatNow] = outcome === 'failed' ? ['its checks failed', ask('for a fix', 'fix it')]
+      : ['it doesn’t fit with other changes made since', ask('to bring it up to date', 'bring it up to date')]
+    // Nobody can approve it, so its title is enough to know which one it is.
+    return [`The pull request can’t go in: ${why}.\n${quote(titleOf(pull))}`, whatNow, link].join('\n\n')
+  }
   const size = !changes ? '' : changes.complete ? `${changes.count} ${changes.count === 1 ? 'file' : 'files'}, +${sum(changes, 'added')} −${sum(changes, 'removed')} lines.\n` : '300 files or more.\n'
-  return [
-    outcome === 'failed' ? `This can’t go in: its checks failed. ${ask('for a fix', 'fix it')}`
-      : outcome === 'conflict' ? `This can’t go in: it doesn’t fit with other changes made since. ${ask('to bring it up to date', 'bring it up to date')}`
-      : outcome === 'look' ? 'The checks passed, but a ✅ here can’t merge it: it changes how it’s deployed or what others’ code it runs, files I have no rule for, or too many to list. Somebody has to read it and merge it from the owner’s computer.'
-      : reasons.length ? `Ready, and the checks passed. It waits for ${changes && approverOf(changes) === 'owner' ? 'the owner' : 'an admin'} to put a ✅ on this message, because ${reasons.join(', and because ')}.`
-      : 'The checks passed. It merges by itself, because the owner asked for it and it changes nothing that needs a second look.',
-    `${size}${linkTo(pull.number)}`,
-    `What the pull request says:\n${wordsOf(pull)}`,
-  ].join('\n\n')
+  const [headline, whatNow] =
+    outcome === 'look' && changes?.complete && !changes.isOnPage ? ['The pull request can’t be approved yet.', `The checks passed, but merging it changes something that its page on GitHub may not show, so nobody can approve it like this. ${ask('to merge the newest main branch into it', 'merge the newest main branch into it')}`]
+      : outcome === 'look' ? ['The pull request is ready for review.', `The checks passed, but a ✅ can’t merge it, because it changes ${changes?.complete ? sensitiveParts(changes).join('; ') : 'too many files to list'}. ${readAndMerge(button)}`]
+      : reasons.length ? ['The pull request is ready for review.', `The checks passed. It waits for ${changes && approverOf(changes) === 'owner' ? 'the owner' : 'an admin'} to put a ✅ on this message, because ${reasons.join(', and because ')}.${button ? ` Or the owner merges it with their fingerprint: ${button}` : ''}`]
+      : ['The pull request is ready. It merges by itself.', 'The checks passed. It needs no ✅, because the owner asked for it and it changes nothing that needs a second look.']
+  return [`${headline} It says:\n${shownWordsOf(pull)}`, `${size}${link}`, whatNow].join('\n\n')
 }

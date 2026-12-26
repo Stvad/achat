@@ -1,8 +1,8 @@
 // Being reminded of a message: setting it, what the server can see, and dealing with it when it's due.
 import assert from 'node:assert/strict'
-import {menuOf, openRoom, openSettings, signOut, until} from './fixture.mjs'
+import {inConversation, menuOf, openRoom, openSettings, PASSWORD, signOut, until} from './fixture.mjs'
 
-export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, unlock, step, shot, answerPush, gate}) => {
   // What the server has for Alice's account.
   const onServer = async () => {
     const response = await fetch(`${homeserver}/_matrix/client/v3/user/${encodeURIComponent(alice.getUserId())}/account_data/dev.achat.reminders`,
@@ -18,7 +18,7 @@ export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, un
   await signIn()
   await openRoom(page, /Secret plans/)
   const {event_id: eventId} = await bob.sendTextMessage(roomId, 'can you bring the tickets?')
-  await page.getByRole('listitem').getByText('can you bring the tickets?').waitFor()
+  await inConversation(page, 'can you bring the tickets?').waitFor()
 
   const panel = page.getByRole('region', {name: 'Remind me'})
   const askToBeReminded = async () => (await menuOf(page, 'can you bring the tickets?')).getByRole('button', {name: 'Remind me'}).click()
@@ -59,7 +59,7 @@ export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, un
   await due.getByText('can you bring the tickets?').waitFor()
   await shot('due')
   await due.getByRole('link', {name: /can you bring/}).click()
-  await page.getByRole('main').getByRole('listitem').getByText('can you bring the tickets?').waitFor()
+  await inConversation(page, 'can you bring the tickets?').waitFor()
   const dueInRoom = page.getByRole('main').getByRole('complementary', {name: 'Reminder'})
   await dueInRoom.waitFor()
   await shot('due-in-room')
@@ -80,4 +80,35 @@ export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, un
   await all.getByRole('button', {name: 'Remove'}).click()
   await all.getByText(/No reminders/).waitFor()
   step('it can be moved and removed')
+
+  // Alice's phone, and Element beside it. Notifications are off on the page.
+  const matrix = async (method, path, body, token = alice.getAccessToken()) =>
+    (await fetch(`${homeserver}/_matrix/client/v3/${path}`, {method, headers: {authorization: `Bearer ${token}`}, body: JSON.stringify(body)})).json()
+  const password = {type: 'm.login.password', identifier: {type: 'm.id.user', user: alice.getUserId()}, password: PASSWORD}
+  const phone = await matrix('POST', 'login', password)
+  const addPusher = (app_id, pushkey, token) => matrix('POST', 'pushers/set', {
+    kind: 'http', app_id, pushkey, app_display_name: 'x', device_display_name: 'x', lang: 'en', append: false, data: {url: 'https://push.example/_matrix/push/v1/notify'},
+  }, token)
+  await addPusher('im.vector.app', 'element-key')
+  await addPusher('dev.achat.web', 'phone-key', phone.access_token)
+  const told = []
+  answerPush((path, body) => {
+    told.push({path, ...body})
+    return {devices: ['phone-key']}
+  })
+  // It looks before it tells our server anything, and again after that.
+  let looked = 0
+  gate.meddle = ({method, path}) => (method === 'GET' && /\/pushers$/.test(path) ? {before: () => { looked++ }} : null)
+  await page.reload()
+  await until('the page to look twice who is to be woken', () => looked === 2)
+  gate.meddle = null
+  const {list} = told[0]
+  assert.deepEqual([told[0].path, told[0].reminders, 'subscription' in told[0]], ['reminders/sync', [], false])
+  assert.ok(told.every(({path}) => path === 'reminders/sync'), 'the phone is still signed in')
+  const {session} = await matrix('DELETE', `devices/${phone.device_id}`, {})
+  await matrix('DELETE', `devices/${phone.device_id}`, {auth: {...password, session}})
+  await page.reload()
+  assert.deepEqual(await until('the phone to be forgotten', () => told.find(({path}) => path === 'reminders/forget')), {path: 'reminders/forget', list, key: 'phone-key'})
+  assert.ok(!JSON.stringify(told).includes('element-key'))
+  step('a phone that was signed out from elsewhere no longer rings, and nothing is said of other apps')
 }

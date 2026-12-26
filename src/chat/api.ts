@@ -212,6 +212,27 @@ export interface Invitation {
   reason: string
 }
 
+/** A small program that a room carries for everyone in it. */
+export interface RoomExtension {
+  /** Stays the same when there's a new version. */
+  id: string
+  /** The message with its code. Another one with every version. */
+  eventId: string
+  /** The user id of whoever made that message the room's extension. */
+  addedBy: string
+}
+
+export interface ExtensionCode {
+  source: string
+  /** The name of whoever sent the code. In a room that isn't encrypted, the server could have made it up, and the code too. */
+  writtenBy: string
+  /** Set only if somebody else made it the room's extension. */
+  addedBy: string | null
+  /** Whether both may still add extensions to the room. */
+  mayStillChange: boolean
+  trustIssue: TrustIssue | null
+}
+
 export interface FoundMessage {
   /** The server's id for it. */
   id: string
@@ -245,6 +266,43 @@ export interface Space {
   name: string
   roomIds: ReadonlySet<string>
 }
+
+export interface Device {
+  id: string
+  name: string | null
+  /** Null if the server doesn't say. */
+  lastSeen: number | null
+  /** The one achat is running on. */
+  current: boolean
+  /** Null as long as this device isn't verified itself, because then it can't tell. */
+  verified: boolean | null
+  /** Whether `verification.start` can compare emoji with it. */
+  canVerify: boolean
+  /** Where the server signs it out. Null if there's no such page, for this device, and unless this one `hasKeys`. */
+  signOutPage: string | null
+}
+
+export interface DeviceList {
+  /** This one first, then the last used. */
+  devices: Device[]
+  /** Whether this device can read all that's in the key backup. If not, another may hold the only copy of
+   *  the account's keys. Null while the engine is still finding out. */
+  hasKeys: boolean | null
+  /** The server's own page for the account's devices. */
+  page: string | null
+}
+
+/** Two devices of one account show the same emoji if nobody is between them. */
+export type Comparison =
+  /** `asked`: a request is with the other device. If not, it was called off, and `join` asks again. */
+  | {step: 'waiting'; asked: boolean}
+  /** `emoji` is empty if the other device can only show numbers. */
+  | {step: 'compare'; emoji: readonly {symbol: string; name: string}[]; numbers: readonly number[]}
+  /** Waits for the other device to say the same. */
+  | {step: 'matched'}
+  | {step: 'done'}
+  /** Nothing was verified, unless it `failed`, which can be half-way. */
+  | {step: 'ended'; why: 'declined' | 'different' | 'stopped' | 'failed'}
 
 export interface ChatApi {
   /** Calls back after anything visible changed, at most once per frame or so. */
@@ -404,6 +462,32 @@ export interface ChatApi {
     invite(roomId: string, personId: string): Promise<void>
     remove(roomId: string, personId: string): Promise<void>
   }
+  /** Where your account is signed in (src/chat/devices.ts). */
+  devices: {
+    list(): Promise<DeviceList>
+    /** Calls back when what this device may say or do about them changes, and when it's connected again. Returns how to stop. */
+    watch(changed: () => void): () => void
+  }
+  /** Comparing emoji with another device of your own (src/chat/verification.ts). A device that has the
+   *  account's keys only starts this, with one the person picked. It never accepts a request. */
+  verification: {
+    /** The one this device takes part in. */
+    current(): Comparison | null
+    /** Another of your devices wants to compare. Only one at a time, by the id of its request. */
+    asked(): {id: string; canVerify: boolean} | null
+    /** Whether this device lacks the keys, and so can `join`. */
+    canJoin(): boolean
+    /** From a device that has the keys, with exactly that one. */
+    start(deviceId: string): Promise<void>
+    /** From a device without them: asks the others, and until `stop` takes up what one of them starts. */
+    join(): Promise<void>
+    match(): Promise<void>
+    differ(): Promise<void>
+    /** Leaves it, and calls it off unless it's over. */
+    stop(): void
+    /** Says no to who `asked`. */
+    decline(): void
+  }
   /** Starting, joining and leaving conversations (src/chat/joining.ts). Those that open one give its room id. */
   joining: {
     /** The person or room in a Matrix id, a room's address or a matrix.to link. */
@@ -429,6 +513,18 @@ export interface ChatApi {
     /** Null removes it. */
     setPicture(roomId: string, picture: File | null): Promise<void>
   }
+  /** What a room carries (src/chat/roomExtensions.ts). To the chat it's only text: src/app/extensions decides what runs. */
+  roomExtensions: {
+    /** The same list until something changes. Empty until `open` was called for the room. */
+    list(roomId: string): readonly RoomExtension[]
+    /** Call when the room comes on the screen. From then on the list follows changes. */
+    open(roomId: string): void
+    /** Fetches the code. The server can answer differently each time, so what a person approved has to be kept. */
+    load(roomId: string, extension: RoomExtension): Promise<ExtensionCode>
+    /** Sends the code as a message, and resolves once `list` has it. With the `id` of one that's there, it's the new version of that. */
+    put(roomId: string, code: {name: string; source: string}, id?: string): Promise<void>
+    remove(roomId: string, id: string): Promise<void>
+  }
   /** Looks through messages on this device, encrypted ones too (src/chat/search.ts). */
   search: {
     /** Those with every word, newest first. If there are none, those that nearly match, the best first. */
@@ -444,8 +540,12 @@ export interface ChatApi {
   notifications: {
     /** Changes with every sign-in. */
     session: string
-    register(target: {endpoint: string; key: string; auth: string}): Promise<void>
+    /** With `contents`, the homeserver sends along who wrote, where, and the message as it has it. */
+    register(target: {endpoint: string; key: string; auth: string; contents: boolean}): Promise<void>
     unregister(key: string): Promise<void>
     isRegistered(key: string): Promise<boolean>
+    /** The keys of all of this person's devices with achat's notifications on. The homeserver takes one
+     *  off when its device is signed out, wherever that's done. */
+    registeredKeys(): Promise<string[]>
   }
 }

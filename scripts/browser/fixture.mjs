@@ -28,8 +28,12 @@ export const until = async (what, check, ms = 10_000) => {
 // Serves dist/ with the production headers, so a CSP that breaks the app fails here. The only
 // change is letting the page reach the test homeserver.
 // `refuseOnce` takes part of a file's name, and fails the next request for it.
+// `answers` has what to send for an address, or for a file of which it has part of the name. Null is what a
+// deploy leaves of a file: the app's page. Our Worker isn't here: `answerPush` stands in for it, and gets
+// each path below /push/ with its body.
 export const serveApp = async homeserver => {
-  let refused = null
+  let [refused, answerPush] = [null, null]
+  const answers = new Map()
   const headers = readFileSync('public/_headers', 'utf8')
   const permissions = /Permissions-Policy: (.*)/.exec(headers)[1]
   const csp = /Content-Security-Policy: (.*)/.exec(headers)[1]
@@ -37,19 +41,25 @@ export const serveApp = async homeserver => {
   const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
     '.png': 'image/png', '.webmanifest': 'application/manifest+json'}
   const port = await freePort()
-  const server = createServer((request, response) => {
+  const server = createServer(async (request, response) => {
     const {pathname} = new URL(request.url, 'http://x')
     if (pathname === '/push/key') return response.writeHead(200).end(JSON.stringify({publicKey: 'test'}))
+    if (pathname.startsWith('/push/')) {
+      const answer = answerPush?.(pathname.slice('/push/'.length), JSON.parse(await text(request) || '{}'))
+      return response.writeHead(answer ? 200 : 404, {'content-type': 'application/json'}).end(JSON.stringify(answer ?? {}))
+    }
     if (refused && pathname.includes(refused)) {
       refused = null
       return response.writeHead(503).end()
     }
-    const wanted = join('dist', pathname)
+    const [, answer] = [...answers].find(([name]) => pathname === name || (name !== '/' && pathname.includes(name))) ?? []
+    const wanted = join('dist', answer === null ? '/' : pathname)
     const file = pathname !== '/' && existsSync(wanted) && statSync(wanted).isFile() ? wanted : 'dist/index.html'
     response.writeHead(200, {'content-type': types[extname(file)] ?? 'application/octet-stream', 'content-security-policy': csp, 'permissions-policy': permissions})
+    if (typeof answer === 'string') return response.end(answer)
     createReadStream(file).pipe(response)
   }).listen(port, '127.0.0.1')
-  return {url: `http://localhost:${port}`, stop: () => server.close(), refuseOnce: name => { refused = name }, refusing: () => refused !== null}
+  return {url: `http://localhost:${port}`, stop: () => server.close(), refuseOnce: name => { refused = name }, answerPush: answer => { answerPush = answer }, refusing: () => refused !== null, answers}
 }
 
 // Stands between the page and the homeserver, because the page's requests come from a worker,
@@ -218,8 +228,9 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   const people = await setUpPeople(homeserver, `${browserName}-${scenario}`)
   const {me, alice, bob, recoveryKey} = people
   const gate = await startGate(homeserver)
-  const {url: app, stop: stopApp, refuseOnce, refusing} = await serveApp(gate.url)
-  const context = await openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
+  const {url: app, stop: stopApp, refuseOnce, answerPush, refusing, answers} = await serveApp(gate.url)
+  const openAgain = () => openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
+  const context = await openAgain()
   // Desktop WebKit plays through the speakers, even without a window.
   await context.addInitScript(() => {
     const hush = element => { element.volume = 0 }
@@ -261,7 +272,9 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     await page.getByText('Unlock your encrypted history').or(page.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
   }
   return {
-    ...people, homeserver, browserName, app, refuseOnce, refusing, gate, context, page, problems, signIn, unlock,
+    ...people, homeserver, browserName, app, refuseOnce, answerPush, refusing, answers, gate, context, page, problems, signIn, unlock,
+    /** Once `context` is closed. Only WebKit has everything that was in it: Chromium starts with nothing. */
+    openAgain,
     shot: async (label, of = page) => shots && of.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),
     step: text => console.log(`[${browserName}] ${scenario}: ${text}`),
     /** What the pages show and logged, for a failure. */
@@ -274,6 +287,9 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     },
   }
 }
+
+/** A message in the open conversation. Its room's row in the list can show the same words. */
+export const inConversation = (page, text) => page.getByRole('main').getByRole('listitem').getByText(text)
 
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()

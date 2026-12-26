@@ -5,12 +5,13 @@ import {createAssembler} from './assemble'
 import {createAttachments, fetchFile} from './attachments'
 import {createChanges} from './changes'
 import type {ChatCore} from './core'
+import {createDevices} from './devices'
 import {applyDiffs} from './diffs'
 import {createDrafts} from './drafts'
 import {follow} from './follow'
 import {createHistory} from './history'
 import {createJoining} from './joining'
-import {toOutgoing} from './markdown'
+import {toOutgoing} from '../../shared/markdown'
 import {isMessage, messageId, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
 import {createNotifications} from './notifications'
 import {createOutbox} from './outbox'
@@ -22,11 +23,13 @@ import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
 import {createReminders} from './reminders'
+import {createRoomExtensions} from './roomExtensions'
 import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
 import {createSpaces} from './spaces'
 import {createThreadNews, createThreadsSince} from './threadNews'
 import {createThreadList, createThreads, NO_THREAD, summarizeThreads, type ThreadIn} from './threads'
+import {createVerification} from './verification'
 import {openTimeline, placeOf, type Timeline} from './timeline'
 
 const NOTIFY_MS = 200
@@ -46,6 +49,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const {rpc} = engine
   const listeners = new Set<() => void>()
   const endings: (() => void)[] = []
+  const gapListeners: ((roomId: string) => void)[] = []
   let version = 0
   /** What `messages` returned for a room or thread (`placeOf`), until something in it changes. */
   const shown = new Map<string, {encrypted: boolean; messages: readonly Message[]}>()
@@ -103,7 +107,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       open.set(place, known)
       return known
     }
-    const timeline = openTimeline(engine, roomId, atOnce => changed(place, atOnce), threadId)
+    const timeline = openTimeline(engine, roomId, atOnce => changed(place, atOnce), threadId, () => gapListeners.forEach(act => act(roomId)))
     open.set(place, timeline)
     // Not kept after a failure, so the next look tries again.
     timeline.opened.catch(() => open.get(place) === timeline && open.delete(place))
@@ -119,7 +123,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const openRoom = (roomId: string) => openIn(roomId, null)
 
   const core: ChatCore = {
-    engine, changed, ...session, rooms: () => rooms, onDispose: act => endings.push(act),
+    engine, changed, ...session, rooms: () => rooms, onDispose: act => endings.push(act), onGap: act => gapListeners.push(act),
     item: ({roomId, threadId, id, eventId}) => {
       // One that a draft kept is from an earlier page, where the engine counted from the start too.
       const [room, thread] = [null, threadId].map(shownIn => open.get(placeOf(roomId, shownIn))?.items.find(item => (eventId === null ? messageId(item, shownIn) === id : item.event_id === eventId)))
@@ -211,8 +215,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     changes: createChanges(core),
     marks: createMarks(core),
     pictures: createPictures(core),
+    devices: createDevices(core),
+    verification: createVerification(core),
     people: createPeople(core),
     joining: createJoining(core),
+    roomExtensions: createRoomExtensions(core),
     roomSettings: createRoomSettings(core),
     search: createSearch(core),
     spaces: createSpaces(core),

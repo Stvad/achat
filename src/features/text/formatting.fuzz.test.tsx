@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {expect, vi} from 'vitest'
-import {toOutgoing} from '@/chat/markdown'
+import {toOutgoing} from '../../../shared/markdown'
 import {fuzz} from '@/fuzz.testing'
 import {Formatted, mentionsOf} from './Formatted'
 

@@ -1,0 +1,248 @@
+#!/usr/bin/env node
+// The page for merging (merge/page/) in Chromium, with a passkey that Chromium keeps itself, and the
+// real code that checks it. What merging does is in worker/claude/button.test.ts.
+//   node scripts/merge-test.mjs [--shots <dir>]
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {createServer} from 'node:http'
+import {join} from 'node:path'
+import {parseArgs} from 'node:util'
+import {chromium} from 'playwright'
+import {createServer as createVite} from 'vite'
+
+const {shots} = parseArgs({options: {shots: {type: 'string'}}}).values
+const step = text => console.log(`merge-test: ${text}`)
+// What stands under `/*`, which the app's page gets.
+const APP_HEADERS = Object.fromEntries(readFileSync('public/_headers', 'utf8').split('\n\n')[0].split('\n').slice(1).map(line => line.trim().split(/: (.*)/)))
+const ASSETS = {'page.txt': ['index.html', 'text/plain'], 'page.js': ['page.js', 'text/javascript'], 'page.css': ['page.css', 'text/css']} // as vite.config.ts makes them
+const APPROVED = {pull: 7, sha: 'aaa', changes: 'c', words: 'w'}
+const CHANGE = {
+  commit: 'aaa', since: Date.parse('2026-12-26T20:15:00'), version: 'one',
+  title: 'Show the weekday <b>beside</b> each date', what: 'Dates in a chat say which day of the week it was.\n\n- also in search', notTested: 'A real iPhone.',
+  files: [{path: 'src/app/dates.ts', added: 3, removed: 1}, {path: 'worker/reminders.ts', added: 12, removed: 0}], parts: ['the server part, which also decides who may approve'], problem: null,
+}
+
+const vite = await createVite({configFile: false, server: {middlewareMode: true, ws: false}, appType: 'custom', optimizeDeps: {noDiscovery: true}, logLevel: 'error'})
+const {hashOf, INVITED} = await vite.ssrLoadModule('/merge/door.ts')
+const {serve} = await vite.ssrLoadModule('/merge/serve.ts')
+const {createTestDatabase} = await vite.ssrLoadModule('/worker/database.testing.ts')
+
+const world = {merged: [], told: [], change: CHANGE, state: 'open', problem: null, late: 0}
+const {db} = createTestDatabase()
+const main = {
+  show: async pull => (pull === 7 ? {view: {state: world.state, change: world.change}, approve: world.change && !world.change.problem ? {...APPROVED, sha: world.change.commit} : null} : null),
+  merge: async (...approved) => {
+    if (world.problem) return world.problem
+    world.merged.push(approved)
+    Object.assign(world, {state: 'merged', change: null})
+    return null
+  },
+  tell: async (_, words) => void world.told.push(words),
+}
+const BASE = '/merge/'
+const assets = {fetch: async url => {
+  const [file, type] = ASSETS[url.split('/').at(-1)]
+  return new Response(readFileSync(join('merge/page', file)), {headers: {'content-type': type}})
+}}
+const server = createServer(async (request, response) => {
+  const chunks = []
+  for await (const chunk of request) chunks.push(chunk)
+  if (!request.url.startsWith(BASE)) return response.writeHead(200, {...APP_HEADERS, 'content-type': 'text/html'}).end('<!doctype html><title>achat</title><a href="/merge/7">the link</a>')
+  const {method, headers} = request
+  const answer = await serve({page, db, main, now: Date.now() + world.late}, request.url.slice(BASE.length), new Request(`${origin}${request.url}`, {method, headers, ...(method === 'POST' && {body: Buffer.concat(chunks)})}), assets)
+  response.writeHead(answer.status, Object.fromEntries(answer.headers)).end(Buffer.from(await answer.arrayBuffer()))
+})
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+const origin = `http://localhost:${server.address().port}`
+const page = `${origin}${BASE}`
+
+const browser = await chromium.launch()
+const problems = []
+/** A phone of its own, whose finger is always the right one until `refuse`. */
+const openPhone = async (options = {}) => {
+  const context = await browser.newContext({viewport: {width: 390, height: 844}, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)', ...options})
+  const tab = await context.newPage()
+  tab.on('pageerror', error => problems.push(String(error)))
+  tab.on('console', message => message.type() === 'error' && !/status of 4\d\d/.test(message.text()) && problems.push(message.text()))
+  tab.on('dialog', dialog => dialog.accept())
+  const devtools = await context.newCDPSession(tab)
+  await devtools.send('WebAuthn.enable')
+  const {authenticatorId} = await devtools.send('WebAuthn.addVirtualAuthenticator', {options: {
+    protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true}})
+  return {tab, press: name => tab.getByRole('button', {name}).click(), reads: text => tab.getByText(text).first().waitFor({timeout: 10_000}),
+    refuse: isRefused => devtools.send('WebAuthn.setUserVerified', {authenticatorId, isUserVerified: !isRefused})}
+}
+const shoot = async ({tab}, name) => shots && void await tab.screenshot({path: join(shots, `merge-${name}.png`), fullPage: true})
+
+const run = async () => {
+  const code = 'a-code-from-the-mac'
+  await db.prepare('INSERT INTO merge_invitations VALUES (?, ?)').bind(await hashOf(code), Date.now() + INVITED).run()
+  const phone = await openPhone()
+  await phone.tab.goto(`${page}7`)
+  await phone.reads('Show the weekday <b>beside</b> each date')
+  await phone.reads('only on this page')
+  await phone.reads(/last changed on Dec 26, 2026, 8:15/)
+  await phone.reads('the server part, which also decides')
+  await shoot(phone, 'change')
+  await phone.press('Merge #7')
+  await phone.reads('no passkey for this page yet')
+  assert.deepEqual(world.merged, [])
+  step('anyone can read what a pull request changes, and a device without a passkey merges nothing')
+
+  await phone.tab.goto(`${page}add#${code}`)
+  await phone.press('Make a passkey')
+  await phone.reads('This device can merge now')
+  assert.equal(new URL(phone.tab.url()).hash, '')
+  assert.deepEqual(world.told, [`A new device can merge now: iPhone. If that wasn’t you, remove it here: ${page}devices`])
+  const stranger = await openPhone()
+  await stranger.tab.goto(`${page}add#${code}`)
+  await stranger.reads('This link was used')
+  step('the link from the Mac lets in one device, and the chat hears of it')
+
+  await phone.tab.goto(`${page}7`)
+  await phone.reads('Show the weekday')
+  await phone.refuse(true)
+  await phone.press('Merge #7')
+  await phone.reads('Nothing was done')
+  await phone.refuse(false)
+  world.problem = 'It has changed since you opened this page, so I didn’t merge it.'
+  await phone.press('Merge #7')
+  await phone.reads('so I didn’t merge it')
+  assert.deepEqual(world.merged, [])
+  world.problem = null
+  step('nothing is merged without the right finger, or if it changed, and the page says why')
+
+  // Read on GitHub, and back. Meanwhile there's another commit that looks the same.
+  await phone.tab.goto('about:blank')
+  world.change = {...CHANGE, commit: 'bbb', version: 'two'}
+  await phone.tab.goto(`${page}7`)
+  await phone.reads('It has changed since you opened this.')
+  await phone.tab.reload()
+  await phone.reads('Show the weekday')
+  assert.equal(await phone.tab.locator('#said').textContent(), '')
+  world.change = CHANGE
+  await phone.tab.reload()
+  await phone.reads('It has changed since you opened this.')
+  step('a page that’s loaded anew says so if there’s something new to read')
+
+  await phone.tab.clock.install()
+  await phone.tab.goto(`${page}7`)
+  await phone.reads('Show the weekday')
+  // Other code, though all that the page shows of it is the same.
+  world.change = {...CHANGE, commit: 'bbb', version: 'two'}
+  world.late = 6 * 60_000
+  await phone.tab.clock.fastForward(6 * 60_000)
+  await phone.press('Merge #7')
+  await phone.reads('It has changed since you opened this.')
+  assert.match(await phone.tab.getByRole('link', {name: /GitHub/}).getAttribute('href'), /pull\/7\/files\/bbb$/)
+  assert.deepEqual(world.merged, [])
+  world.change = {...world.change, commit: 'ccc', version: 'three'}
+  world.late *= 2
+  await phone.tab.clock.fastForward(6 * 60_000)
+  await phone.tab.locator('#said').evaluate(element => { element.textContent = '' })
+  await phone.tab.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await phone.reads('It has changed since you opened this.')
+  // Coming back to the page and pressing at once: both load it anew, and the first hides the change from the second.
+  world.change = {...world.change, commit: 'ddd', version: 'four'}
+  world.late += 6 * 60_000
+  await phone.tab.clock.fastForward(6 * 60_000)
+  await phone.tab.locator('#said').evaluate(element => { element.textContent = '' })
+  await phone.tab.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    document.querySelector('button').click()
+  })
+  await phone.reads('It has changed since you opened this.')
+  await phone.tab.waitForLoadState('networkidle')
+  assert.deepEqual(world.merged, [])
+  world.change = {...world.change, commit: 'bbb', version: 'two'}
+  world.problem = 'So I didn’t.'
+  await phone.press('Merge #7')
+  await phone.reads('So I didn’t. It has changed')
+  world.problem = null
+  world.late += 6 * 60_000
+  await phone.tab.clock.fastForward(6 * 60_000)
+  await phone.press('Merge #7')
+  await phone.reads('Merged. The chat says')
+  await phone.reads('This is merged.')
+  assert.deepEqual(world.merged, [[{...APPROVED, sha: 'bbb'}, 'iPhone']])
+  step('a page that was open for long shows what changed before it merges, and merges what it shows')
+
+  const mac = await openPhone({viewport: {width: 900, height: 700}, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', colorScheme: 'dark'})
+  await phone.tab.goto(`${page}devices`)
+  await phone.press('Show them')
+  await phone.reads('iPhone, the one you just used')
+  await phone.press('Let another device in')
+  const link = await phone.tab.getByText(`${page}add#`).textContent()
+  await shoot(phone, 'devices')
+  await mac.tab.goto(link)
+  await shoot(mac, 'add')
+  await mac.press('Make a passkey')
+  await mac.reads('This device can merge now')
+  await mac.tab.goto(`${page}devices`)
+  await mac.press('Show them')
+  await mac.reads('Mac, the one you just used')
+  await mac.tab.clock.install()
+  await mac.tab.reload()
+  await mac.press('Show them')
+  await mac.reads('Mac, the one you just used')
+  await mac.tab.clock.fastForward(5 * 60_000)
+  world.late += 5 * 60_000
+  await mac.press('Let another device in')
+  await mac.reads('Please show them again')
+  await mac.press('Show them')
+  await mac.tab.getByRole('listitem').filter({hasText: 'iPhone'}).getByRole('button', {name: 'Remove'}).click()
+  await mac.tab.getByRole('listitem').filter({hasText: 'iPhone'}).waitFor({state: 'detached'})
+  assert.equal(world.told.at(-1), 'One of your devices can no longer merge: iPhone. Mac removed it.')
+  Object.assign(world, {state: 'open', change: CHANGE})
+  await phone.tab.goto(`${page}7`)
+  await phone.press('Merge #7')
+  await phone.reads('isn’t one of those')
+  assert.equal(world.merged.length, 1)
+  step('a device can let in another and remove one, which then merges nothing')
+
+  // Code in achat's page, such as an extension of a room, at the same address.
+  const evil = await openPhone()
+  await evil.tab.goto(origin)
+  const attempts = await evil.tab.evaluate(async () => {
+    const {challenge} = await (await fetch('/merge/open', {method: 'POST', body: '{"pull":7}'})).json()
+    const ask = place => place.navigator.credentials.get({publicKey: {challenge: new TextEncoder().encode(challenge), rpId: location.hostname}})
+    const frame = src => new Promise(resolve => {
+      const element = Object.assign(document.createElement('iframe'), {onload: () => resolve(element.contentWindow), ...(src && {src})})
+      document.body.append(element)
+    })
+    const places = {page: async () => window, 'empty frame': () => frame(), 'frame of the page': () => frame('/merge/7'), 'window of the page': async () => {
+      const opened = open('/merge/7')
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      return opened
+    }}
+    const results = {}
+    for (const [name, place] of Object.entries(places)) results[name] = await place().then(ask).then(() => 'worked', error => (error.message.includes('not enabled in this document') ? 'forbidden' : error.name))
+    return results
+  })
+  assert.deepEqual(attempts, {page: 'forbidden', 'empty frame': 'forbidden', 'frame of the page': 'SecurityError', 'window of the page': 'SecurityError'})
+  problems.length = 0 // the browser says so, too
+  step('code in achat’s own page can’t ask for the passkey there, nor in the page for merging')
+
+  world.change = {...CHANGE, problem: 'It changes how checks and deploys run, and GitHub doesn’t let me merge that. It needs the owner’s computer.'}
+  await phone.tab.goto(`${page}7`)
+  await phone.reads('It needs the owner’s computer')
+  assert.equal(await phone.tab.getByRole('button').count(), 0)
+  step('there’s no button for what it can’t merge')
+  assert.deepEqual(problems, [])
+}
+
+const isOver = setTimeout(() => {
+  console.log('merge-test: FAIL (it took over 90s)')
+  process.exit(1)
+}, 90_000)
+const passed = await run().then(() => true, async error => {
+  console.error(error, problems)
+  for (const context of browser.contexts()) for (const tab of context.pages()) console.error(await tab.locator('body').innerText().catch(() => ''))
+  return false
+})
+clearTimeout(isOver)
+await browser.close()
+await vite.close()
+server.close()
+console.log(passed ? 'merge-test: PASS' : 'merge-test: FAIL')
+process.exit(passed ? 0 : 1)

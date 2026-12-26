@@ -8,7 +8,7 @@ import {RecoveryScreen} from './RecoveryScreen'
 
 type CoreEvent = Parameters<Parameters<Engine['onEvent']>[0]>[0]
 
-vi.mock('../context', async original => ({...await original<object>(), useChat: () => ({reminders: {dropUnreadable: async () => {}}})}))
+vi.mock('../context', async original => ({...await original<object>(), useChat: () => ({reminders: {dropUnreadable: async () => {}}}), useFacet: () => []}))
 afterEach(() => {
   vi.unstubAllGlobals()
   localStorage.clear()

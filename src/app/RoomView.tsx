@@ -1,7 +1,7 @@
 import {useEffect, type ReactNode} from 'react'
 import {useRoomBeside} from './beside'
 import {Boundary, Contributions} from './Boundary'
-import {ThreadProvider, useChat, useChatData, useFacet, useJump} from './context'
+import {ThreadProvider, useChat, useChatData, useExtensions, useFacet, useJump} from './context'
 import {Conversation} from './Conversation'
 import {panelsFacet, roomActionsFacet, roomBannersFacet} from './extensionPoints'
 import {Invitation} from './Invitation'
@@ -45,6 +45,10 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
   const banners = useFacet(roomBannersFacet)
   const about = useFacet(panelsFacet).findLast(({aboutRoom}) => aboutRoom)
   const room = useChatData(c => c.room(roomId), [roomId])
+  const extensions = useExtensions()
+  useEffect(() => chat.roomExtensions.open(roomId), [chat, roomId])
+  const carried = useChatData(c => c.roomExtensions.list(roomId), [roomId])
+  useEffect(() => extensions.follow(roomId, carried), [extensions, roomId, carried])
   const jump = useJump()
   const [asked, arrived] = [messageIn({panel, argument}), arrivedIn({panel, argument})]
   useEffect(() => {
