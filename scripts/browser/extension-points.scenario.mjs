@@ -1,9 +1,10 @@
 // What an extension can do besides links: add, wrap, change and switch off, and break without harm.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {menuOf, openRoom} from './fixture.mjs'
+import {menuOf, openRoom, until} from './fixture.mjs'
 
 const EXAMPLE = readFileSync('extensions/example.js', 'utf8')
+const EVENING = readFileSync('extensions/evening.js', 'utf8')
 const BREAKS = `/** @name Breaks */
 export default ({messageRenderersFacet}) => messageRenderersFacet.of({id: 'breaks', matches: () => true, Component: () => { throw new Error('no') }})`
 
@@ -53,4 +54,16 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await message.waitFor()
   await page.getByText('Questions so far: 2').waitFor()
   step('one that can’t draw is taken out, and the messages and the other extension stay')
+
+  const colourOf = selector => page.locator(selector).evaluate(element => getComputedStyle(element).backgroundColor)
+  const before = await colourOf('body')
+  await put('evening', EVENING)
+  await turnOn('Evening', /^On\.$/)
+  await until('the new colours', async () => await colourOf('.room') === 'rgb(251, 238, 224)')
+  assert.equal(await colourOf('body'), before, 'only in the room')
+  await shot('theme')
+  await page.emulateMedia({colorScheme: 'dark'})
+  await until('the dark ones', async () => await colourOf('.room') === 'rgb(29, 21, 18)')
+  await shot('theme-dark')
+  step('one gives the room other colours, for light and dark, and leaves the rest as it was')
 }

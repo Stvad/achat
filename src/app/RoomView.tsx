@@ -5,6 +5,7 @@ import {ThreadProvider, useChat, useChatData, useExtensions, useFacet, useJump} 
 import {Conversation} from './Conversation'
 import {panelsFacet, roomActionsFacet, roomBannersFacet} from './extensionPoints'
 import {Invitation} from './Invitation'
+import {useTheme} from './theme'
 import {arrivedIn, goInstead, messageIn, panelHref, roomListHref, routeBefore, threadHref} from './route'
 
 /** A page over the conversation, with a button that goes back. */
@@ -46,6 +47,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
   const about = useFacet(panelsFacet).findLast(({aboutRoom}) => aboutRoom)
   const room = useChatData(c => c.room(roomId), [roomId])
   const extensions = useExtensions()
+  const theme = useTheme()
   useEffect(() => chat.roomExtensions.open(roomId), [chat, roomId])
   const carried = useChatData(c => c.roomExtensions.list(roomId), [roomId])
   useEffect(() => extensions.follow(roomId, carried), [extensions, roomId, carried])
@@ -66,7 +68,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
   const panelView = panel && !leadsOn && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={way.fromPanel} />
   const roomBanners = <div className="room-banners"><Contributions items={banners} props={{roomId}} /></div>
   return (
-    <div className="room" data-beside={(beside && threadId !== null) || undefined}>
+    <div className="room" style={theme} data-beside={(beside && threadId !== null) || undefined}>
       <section className="conversation" inert={isUnder}>
         <header className="bar">
           <a href={roomListHref} className="icon-button back" aria-label="Back to rooms">‹</a>

@@ -34,10 +34,23 @@ import {SignIn, type PasswordSignIn} from './SignIn'
 import {useStill} from './still'
 import {mayInterrupt, stayOpen} from './stayOpen'
 import {SyncNotice} from './SyncNotice'
+import {useTheme} from './theme'
 import {useUpdateReady} from './updates'
 
 const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
+
+/** Colours for all of achat. What a room brings counts only inside it. */
+const Themed = () => {
+  const theme = useTheme()
+  useEffect(() => {
+    const {style} = document.documentElement
+    const colours = Object.entries(theme)
+    colours.forEach(([name, colour]) => style.setProperty(name, colour))
+    return () => colours.forEach(([name]) => style.removeProperty(name))
+  }, [theme])
+  return null
+}
 
 const Notices = () => <Contributions items={useFacet(noticesFacet)} props={{}} />
 
@@ -67,6 +80,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const own = screen === SETTINGS ? <Settings me={me} onSignOut={() => void askToSignOut()} /> : screen === RECOVERY ? <RecoveryScreen me={me} /> : null
   return (
     <AppProvider chat={chat} runtime={runtime} extensions={extensions}>
+      <Themed />
       <div className="shell" data-view={selected || own ? 'main' : 'list'}>
         <SyncNotice engine={engine} />
         <nav>

@@ -256,6 +256,24 @@ export interface UnlockWay {
 }
 export const unlockWaysFacet = listFacet<UnlockWay>('unlock-ways', 'none', {label: text, href: text, applies: asks(yes, false)})
 
+/** The colours that everything is drawn with (src/styles.css). Not the one of errors, which warnings about trust have, too. */
+export const THEME_COLOURS = ['bg', 'panel', 'ink', 'quiet', 'line', 'accent', 'on-accent', 'mine'] as const
+/** As in CSS. One for both, or one for a light and one for a dark screen. */
+export type Colour = string | {light: string; dark: string}
+/** Other colours, for one room or for all of achat. Where several change the same one, the last wins. */
+export interface Theme {
+  id: string
+  colours: Partial<Record<typeof THEME_COLOURS[number], Colour>>
+}
+const cssColour: Check<string> = value => {
+  if (typeof value !== 'string' || !CSS.supports('color', value)) throw new Error('should be a colour, as in CSS')
+  return value
+}
+const colour: Check<Colour> = (value, guard) => (typeof value === 'object' ? exactly<{light: string; dark: string}>({light: cssColour, dark: cssColour})(value, guard) : cssColour(value, guard))
+export const themesFacet = listFacet<Theme>('themes', 'room', {
+  colours: exactly(Object.fromEntries(THEME_COLOURS.map(name => [name, maybe(colour)])) as Shape<Theme['colours']>) as Check<Theme['colours']>,
+})
+
 /** Work that goes on for as long as someone is signed in, whatever is on the screen. */
 export interface BackgroundWork {
   id: string
