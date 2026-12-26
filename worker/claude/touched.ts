@@ -11,6 +11,8 @@ const AREAS: [RegExp, string][] = [
   [/^(package\.json|pnpm-.*\.yaml|\.npmrc|\.pnpmfile.*)$/, 'which code by others achat runs'],
   [/^src\/(main\.tsx|app\/(App|SignIn|RecoveryBanner|OldVersionBanner)\.|chat\/(core|engineChat)\.)/, 'signing in, recovery, or how achat starts'],
   [/^src\/(app\/TrustNote|chat\/(trust|lookalike|joining|replies)|features\/(replies|startChat))\./, 'the trust warnings, or who gets keys'],
+  [/^public\/[^/]+\.(png|svg|webmanifest)$/, 'the app’s icons, or how it’s installed'],
+  [/^src\/facets\//, 'how features plug into the app'],
   [/^public\/.*\.js$|^src\/app\/updates\./, 'the service worker or updates, which can change every page'],
   // In any folder, because Claude reads them there too. And what people paste into a terminal.
   [/(^|\/)((AGENTS|CLAUDE)(\.local)?\.md$|\.claude\/)|^(docs\/(?!roadmap\.md$)|README\.md$)/i, 'the documents that Claude and people work by'],
@@ -45,5 +47,9 @@ export const sensitiveParts = ({files}: Changes): string[] => {
 // Not the tests: new features add theirs. Wrangler's settings are here because they can name a program
 // to run, next to the key that deploys.
 const DECIDES_CHECKS = /^(\.github\/|wrangler\.jsonc$|scripts\/[^/]+$|eslint-rules\/|package\.json$|pnpm-[^/]*\.yaml$|\.npmrc$|\.pnpmfile|tsconfig[^/]*$|[^/]*\.config\.[a-z]+$)/
-/** A change to the checks can make them pass, so "checks passed" says nothing about it. */
-export const canMergeFromChat = ({files, complete}: Changes): boolean => complete && !files.some(({path}) => DECIDES_CHECKS.test(path))
+/** Programs obey such files just because they're there. A `.env`, for one, can redirect a deploy. */
+const HIDDEN = /(^|\/)\./
+/** A change to the checks can make them pass, so "checks passed" says nothing about it. And what we
+ *  know nothing about could be the next file that some program obeys. */
+export const canMergeFromChat = ({files, complete}: Changes): boolean =>
+  complete && !files.some(file => DECIDES_CHECKS.test(file.path) || HIDDEN.test(file.path) || areasOf(file).includes(UNKNOWN))

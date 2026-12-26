@@ -645,7 +645,7 @@ describe('merging without a ✅', () => {
     ['the documents', 'AGENTS.md'], ['the documents', '.claude/settings.json'], ['the documents', 'src/features/CLAUDE.md'], ['the documents', 'src/app/agents.md'],
     ['the documents', 'src/chat/CLAUDE.local.md'], ['the documents', 'docs/.claude/skills/x/SKILL.md'], ['the documents', 'docs/asking-claude.md'], ['the documents', 'docs/architecture.md'],
     ['the tools', 'scripts/check.mjs'], ['the tools', 'scripts/browser/fixture.mjs'], ['the tools', 'vite.config.ts'], ['the tools', 'src/chat/engine.testing.ts'],
-    ['a part I have no rule for', 'src/facets/facet.ts'], ['a part I have no rule for', 'something/new.ts'], ['a part I have no rule for', 'src/features/x.html'],
+    ['how features plug in', 'src/facets/facet.ts'], ['the app’s icons', 'public/icon.svg'],
   ])('waits for someone when it changes %s: %s', async (words, filename) => {
     await world.write(OWNER, '@Claude show the weekday')
     await goThrough([...PLAIN, {filename, additions: 1, deletions: 0}])
@@ -653,10 +653,19 @@ describe('merging without a ✅', () => {
     expect(world.last().body).toMatch(new RegExp(`because it changes ${words}|can’t merge it: it changes the checks themselves`))
   })
 
+  // Programs obey files that they find, so the next such file has to be kept out before we know of it.
+  it.each(['.env', '.dev.vars', '.wrangler/deploy/config.json', 'something/new.ts', 'src/features/x.html', '.claude/settings.json', 'node_modules/wrangler/package.json', 'docs/.env', 'worker/.env', 'src/.env.local'])('lets no ✅ merge a file in a place it doesn’t know: %s', async filename => {
+    await world.write(OWNER, '@Claude show the weekday')
+    await goThrough([...PLAIN, {filename, additions: 1, deletions: 0}])
+    await world.react(OWNER, world.last().id)
+    expect(world.merges).toEqual([])
+    expect(world.last().body).toContain('can’t merge it')
+  })
+
   it.each([
     ['loses lines', {filename: 'src/features/text/x.test.ts', status: 'modified', additions: 1, deletions: 1}],
     ['goes', {filename: 'scripts/browser/voice.scenario.mjs', status: 'removed', additions: 0, deletions: 40}],
-    ['moves to where it doesn’t run', {filename: 'src/features/x.txt', previous_filename: 'src/features/x.test.ts', status: 'renamed', additions: 0, deletions: 0}],
+    ['moves to where it doesn’t run', {filename: 'src/features/x.ts', previous_filename: 'src/features/x.test.ts', status: 'renamed', additions: 0, deletions: 0}],
   ])('waits when a test that was there %s', async (_, file) => {
     await world.write(OWNER, '@Claude show the weekday')
     await goThrough([...PLAIN, file])
