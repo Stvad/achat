@@ -129,7 +129,7 @@ it('answers a message with a place, and is done answering then', async () => {
   const Answering = () => {
     const composers = useComposers()
     const {mode} = useDraft('!r:x')
-    return <><button onClick={() => composers.start('!r:x', {label: 'Replying', replyTo: question, send: async () => {}})}>Reply</button><output>{mode?.label}</output><SharePlace roomId="!r:x" /></>
+    return <><button onClick={() => composers.start('!r:x', {id: 'reply', message: question, label: 'Replying', replyTo: question})}>Reply</button><output>{mode?.label}</output><SharePlace roomId="!r:x" /></>
   }
   await render(<Answering />)
   await press('Reply')

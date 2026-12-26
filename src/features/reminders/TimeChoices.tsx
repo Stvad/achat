@@ -1,17 +1,24 @@
-import {useEffect, useRef, useState, useSyncExternalStore, type FormEvent} from 'react'
-import {useChat} from '@/app/context'
+import {useEffect, useRef, useSyncExternalStore, type FormEvent} from 'react'
+import {useChat, useKept} from '@/app/context'
 import type {Reminder} from '@/chat/api'
 import {messagePushState, subscribeToState} from '../messagePush'
 import {useAttempt} from '../useAttempt'
 import {formatDue, timeChoices, toField} from './times'
 import {useNow} from './useReminders'
 
-/** When to bring a message back. `current` is the reminder it has. */
-export const TimeChoices = ({current, onPick, onDone}: {current: Reminder | undefined; onPick: (at: number) => Promise<void>; onDone: () => void}) => {
+interface Picked {
+  /** As the field holds it. */
+  time: string
+}
+const isPicked = ({time}: Partial<Picked>) => typeof time === 'string' && time !== ''
+
+/** When to bring the message with this `eventId` back. `current` is the reminder it has. */
+export const TimeChoices = ({eventId, current, onPick, onDone}: {eventId: string; current: Reminder | undefined; onPick: (at: number) => Promise<void>; onDone: () => void}) => {
   const chat = useChat()
   const {busy, error, attempt} = useAttempt()
   const now = useNow()
-  const [own, setOwn] = useState('')
+  const [picked, keep] = useKept<Picked>('reminder-time', eventId, isPicked)
+  const own = picked?.time ?? ''
   const canRing = useSyncExternalStore(subscribeToState, messagePushState).kind === 'on'
   /** Someone may have gone elsewhere while it was saved, and mustn't be taken back from there. */
   const isOpen = useRef(true)
@@ -21,10 +28,12 @@ export const TimeChoices = ({current, onPick, onDone}: {current: Reminder | unde
   }, [])
   const run = (change: () => Promise<void>) => void attempt(async () => {
     await change()
+    keep(null)
     if (isOpen.current) onDone()
   })
   const pick = (at: number) => run(async () => {
     if (!(at > Date.now())) throw new Error('Pick a time that’s still to come.')
+    keep({time: toField(at)}) // saving can fail, and achat can close before it's done
     await onPick(at)
   })
   const pickOwn = (event: FormEvent) => {
@@ -42,7 +51,7 @@ export const TimeChoices = ({current, onPick, onDone}: {current: Reminder | unde
         {current && <li><button className="destructive" disabled={busy} onClick={() => run(() => chat.reminders.remove(current.id))}>Remove the reminder</button></li>}
       </ul>
       <form onSubmit={pickOwn}>
-        <label>Another time<input type="datetime-local" min={toField(now)} value={own} onChange={e => setOwn(e.target.value)} required /></label>
+        <label>Another time<input type="datetime-local" min={toField(now)} value={own} onChange={e => keep({time: e.target.value})} required /></label>
         <button className="primary" disabled={busy || !own}>Set</button>
       </form>
       {busy && <p className="quiet pad" role="status">Saving…</p>}

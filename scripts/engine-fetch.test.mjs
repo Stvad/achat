@@ -11,9 +11,16 @@ const script = join(process.cwd(), 'scripts/engine-fetch.mjs')
 const fetchEngine = (...args) => spawnSync(process.execPath, [script, ...args], {cwd: root, encoding: 'utf8', env: {...process.env, PATH: `${at('bin')}:${process.env.PATH}`}})
 const engine = () => readFileSync(at('src/engine/generated/sable_wasm.js'), 'utf8')
 
-/** Stands in for the GitHub CLI: `release download … --dir <dir>` copies the published archive. */
+/** Stands in for GitHub's CLI, which in a cloud session can only do `gh api`: it names the release's file, then gives it. */
 const publish = archive => {
-  writeFileSync(at('bin/gh'), `#!/bin/sh\nfor last; do :; done\ncp '${archive}' "$last/engine-$(cat '${at('hash')}').tar.gz"\n`)
+  writeFileSync(at('bin/gh'), `#!/bin/sh
+hash=$(cat '${at('hash')}')
+case "$*" in
+  "api repos/Stvad/achat/releases/tags/engine-$hash") echo '{"assets": [{"name": "other.txt", "url": "https://x.example/1"}, {"name": "engine-'$hash'.tar.gz", "url": "https://x.example/2"}]}';;
+  "api -H Accept: application/octet-stream https://x.example/2") cat '${archive}';;
+  *) echo "gh: not in a cloud session: $*" >&2; exit 1;;
+esac
+`)
   chmodSync(at('bin/gh'), 0o755)
 }
 
