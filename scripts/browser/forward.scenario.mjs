@@ -1,6 +1,6 @@
 // Passing on a picture to another conversation.
 import assert from 'node:assert/strict'
-import {openRoom, pressLong, until} from './fixture.mjs'
+import {encryption, openRoom, pressLong, until} from './fixture.mjs'
 import {jpeg as fromParis} from '../../src/chat/photos.testing.ts'
 
 const drawn = page => page.evaluate(() => {
@@ -15,27 +15,26 @@ const drawn = page => page.evaluate(() => {
 }).then(base64 => Buffer.from(base64, 'base64'))
 
 export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
-  const {room_id: otherId} = await alice.createRoom({name: 'Family', invite: [bob.getUserId()],
-    initial_state: [{type: 'm.room.encryption', state_key: '', content: {algorithm: 'm.megolm.v1.aes-sha2'}}]})
+  const {room_id: otherId} = await alice.createRoom({name: 'Family', invite: [bob.getUserId()], initial_state: [encryption]})
   await bob.joinRoom(otherId)
   await page.goto(app)
   await signIn()
   await unlock()
   await openRoom(page, /Secret plans/)
-  const send = async (name, bytes) => {
+  const send = async (name, bytes, mimetype) => {
     const {content_uri: url} = await bob.uploadContent(bytes, {type: 'image/jpeg', name})
-    await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.image', body: 'words of a friend', filename: name, url, info: {w: 800, h: 600, size: bytes.length, mimetype: 'image/jpeg'}})
+    await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.image', body: 'words of a friend', filename: name, url, info: {w: 800, h: 600, size: bytes.length, mimetype}})
   }
-  await send('lake.jpg', await drawn(page))
+  await send('lake.jpg', await drawn(page), 'image/jpeg')
   const panel = page.getByRole('region', {name: 'Forward to'})
   const staging = page.getByRole('dialog', {name: 'Send files'})
   const received = () => bob.getRoom(otherId).getLiveTimeline().getEvents().map(e => e.getContent()).filter(({msgtype}) => msgtype === 'm.image')
   const photo = page.locator('.message .photo')
   await until('the picture', () => photo.locator('img').evaluate(image => image.naturalWidth > 0).catch(() => false))
 
-  await pressLong(page, photo)
+  const menu = await pressLong(page, photo)
   await shot('menu')
-  await page.getByRole('dialog').getByRole('button', {name: 'Forward', exact: true}).click()
+  await menu.getByRole('button', {name: 'Forward', exact: true}).click()
   await panel.getByLabel('Find a conversation').waitFor()
   await shot('forward-to')
   await panel.getByRole('button', {name: /Family/}).click()
@@ -53,7 +52,7 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await panel.waitFor({state: 'detached'})
   step('a picture can be forwarded from its menu, and going back leads to where it was')
 
-  await send('paris.jpg', Buffer.from(fromParis))
+  await send('from Paris', Buffer.from(fromParis)) // some apps say neither type nor extension
   await until('the second picture', async () => await photo.count() === 2)
   await photo.first().click()
   await page.locator('.viewer .stage img').waitFor()
@@ -69,8 +68,7 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await page.goBack()
   step('and from the viewer, where cancelling sends nothing')
 
-  await pressLong(page, photo.nth(1))
-  await page.getByRole('dialog').getByRole('button', {name: 'Forward', exact: true}).click()
+  await (await pressLong(page, photo.nth(1))).getByRole('button', {name: 'Forward', exact: true}).click()
   await panel.getByRole('button', {name: /Family/}).click()
   await staging.getByRole('checkbox', {name: /Include where it was taken/}).waitFor()
   step('a forwarded photo gets the same question about its place')

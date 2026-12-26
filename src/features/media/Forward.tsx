@@ -9,6 +9,15 @@ import {stagingOf} from './staging'
 const KINDS = ['m.image', 'm.video', 'm.file']
 export const canForward = ({kind, attachment, eventId}: Message) => KINDS.includes(kind) && !!attachment && eventId !== null
 
+/** `chat.media` keeps only types that are safe to show. Other apps still need the rest, to know what opens the
+ *  file. A picture has to stay one whatever its sender said, or it goes as a file, and its place may not be
+ *  found. Which kind of picture matters less: whatever shows it looks at the bytes. */
+const typeOf = ({kind, attachment}: Message, {type}: Blob): string => {
+  const said = attachment?.mime?.toLowerCase() ?? ''
+  if (kind === 'm.image') return type.startsWith('image/') || said.includes('svg') ? type : 'image/jpeg'
+  return type !== 'application/octet-stream' || /^(image|video|audio)\//.test(said) ? type : said || type
+}
+
 export const FORWARD = 'forward'
 export const openForward = ({roomId, eventId}: Message) => { location.hash = panelHref(roomId, FORWARD, eventId!) }
 
@@ -18,16 +27,18 @@ export const Forward = ({roomId, argument}: {roomId: string; argument: string | 
   const chat = useChat()
   const message = useChatData(c => c.messages(roomId).find(({eventId}) => argument !== null && eventId === argument), [roomId, argument])
   const {busy, error, attempt} = useAttempt()
-  const open = useRef(false)
+  const forwardable = !!message && canForward(message)
+  /** Whether what was picked is still wanted once it has loaded: not if someone left, or its sender deleted it. */
+  const wanted = useRef(false)
   useEffect(() => {
-    open.current = true
-    return () => { open.current = false }
-  }, [])
-  if (!message || !canForward(message)) return <p className="quiet pad">This isn’t loaded. Go back and forward it from the conversation.</p>
+    wanted.current = forwardable
+    return () => { wanted.current = false }
+  }, [forwardable])
+  if (!forwardable) return <p className="quiet pad">This isn’t loaded. Go back and forward it from the conversation.</p>
   const pick = (target: string) => void attempt(async () => {
     const blob = await chat.media(message)
-    if (!open.current) return // left while it was loading
-    stagingOf(chat).add(target, [new File([blob], message.attachment!.filename, {type: blob.type})])
+    if (!wanted.current) return
+    stagingOf(chat).add(target, [new File([blob], message.attachment!.filename, {type: typeOf(message, blob)})])
     // In place of this panel, so that going back leads to where the file came from.
     location.replace(roomHref(target))
   })

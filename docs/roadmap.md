@@ -49,7 +49,7 @@ Afterwards, delete the test: `worker/deliveryTest.ts`, its tables and routes, `s
 The engine already does nearly all of this, so it's mostly interface. Done: editing and deleting, who is in a room, messages that keep trying when the server is busy or the phone is offline, replies, reactions, mentions, formatted text, opening at the first unread message, read receipts and typing notices.
 
 - **Talking:** done, but not tried on real phones. Left out: mentioning everyone, skin tones for emoji, and a view for threads, whose messages show in the room, marked.
-- **Voice and media:** done, but not tried on real phones ([decision 6](decisions/0006-voice-and-media.md) says what to check). Pictures, videos and files can be forwarded to another conversation, without the words under them. Left out: forwarding text, voice messages and stickers, several photos as one message, and playing a video before all of it has arrived.
+- **Voice and media:** done, but not tried on real phones ([decision 6](decisions/0006-voice-and-media.md) says what to check). Pictures, videos and files can be forwarded to another conversation, without the words under them. Left out: forwarding anything else, such as text and voice messages, several photos as one message, and playing a video before all of it has arrived.
 - **Locations:** done, but not tried on real phones ([decision 10](decisions/0010-locations.md)). Left out: sharing live from achat, and pictures of maps.
 - **Rooms and people:** done, except changing roles, banning, managing spaces, and choosing a picture for yourself.
 - **Trust:** verifying a person or a device by comparing emoji, seeing your devices, setting up recovery.
