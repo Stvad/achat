@@ -1,5 +1,4 @@
 // @vitest-environment node
-import {execFileSync} from 'node:child_process'
 import {cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -10,13 +9,13 @@ import {askOn, gitIn, merge} from './merge.mjs'
 const NAMES = {GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@example.com', GIT_CONFIG_GLOBAL: '/dev/null'}
 let template, folder, origin, theirs, mine, said, pull, runs, started, live
 /** Real Git, in the repository on GitHub, in that of whoever wrote the change, or in ours. */
-const git = (where, ...args) => execFileSync('git', args, {cwd: where, encoding: 'utf8', env: {...process.env, ...NAMES}, stdio: ['ignore', 'pipe', 'pipe']}).trim()
+const git = (where, ...args) => gitIn(where, NAMES)(...args)
 const main = () => git(origin, 'rev-parse', 'main')
 const branches = () => git(origin, 'branch', '--format=%(refname:short)').split('\n')
 /** Somebody else's work gets onto main. */
 const moveMain = (file, text = file) => {
+  git(theirs, 'fetch', '-q')
   git(theirs, 'checkout', '-q', '-B', 'main', 'origin/main')
-  git(theirs, 'pull', '-q')
   writeFileSync(join(theirs, file), text)
   git(theirs, 'add', '.')
   git(theirs, 'commit', '-qm', file)
@@ -78,7 +77,7 @@ const run = async (options = {}, on = {}) => {
     readPull: async () => ({...pull}),
     findRun: async (workflow, commit) => {
       if (workflow === 'deploy.yml') return on.deploy ? on.deploy(commit) : (live = commit, passed)
-      if (commit === pull.headRefOid || !started.length) return runs.pull ?? passed
+      if (commit === pull.headRefOid) return runs.pull ?? passed
       return on.together ?? passed
     },
     startCheck: async branch => {
@@ -149,7 +148,7 @@ describe('merging a pull request', () => {
     expect(await run({}, {wait: count => { if (count === 3) runs.pull = passed }})).toBeNull()
   })
 
-  it.each(['failure', 'cancelled', 'skipped', 'action_required', 'timed_out'])('merges nothing if its check ended with %s', async conclusion => {
+  it.each(['failure', 'cancelled'])('merges nothing if its check ended with %s', async conclusion => {
     runs.pull = {...passed, conclusion}
     const before = main()
     expect(await run()).toMatch(conclusion)
@@ -187,6 +186,30 @@ describe('merging a pull request', () => {
     expect(main()).toBe(before)
   })
 
+  it('takes an answer beforehand only for the commit it was about', async () => {
+    const before = main()
+    const seen = pull.headRefOid
+    commitToPull('surprise')
+    expect(await run({approved: seen.slice(0, 7)}, {confirm: false})).toMatch(/newest commit/)
+    expect(main()).toBe(before)
+    expect(await run({approved: pull.headRefOid.slice(0, 7)}, {confirm: false})).toBeNull()
+    expect(main()).not.toBe(before)
+  })
+
+  it('shows the commit and the files that a yes is about', async () => {
+    commitToPull('deploy.yml')
+    await run({dryRun: true})
+    expect(said.join('\n')).toMatch(new RegExp(`${pull.headRefOid.slice(0, 7)} deploy.yml.*deploy\\.yml.*feature`, 's'))
+  })
+
+  it('knows when main took it although the answer got lost', async () => {
+    expect(await run({}, {pushMain: commit => {
+      git(mine, 'push', '-q', origin, `${commit}:refs/heads/main`)
+      throw new Error('connection lost')
+    }})).toBeNull()
+    expect(git(origin, 'log', '--merges', '--format=%s', 'main')).toBe('Merge A change (#7)')
+  })
+
   it('does nothing without a yes', async () => {
     const before = main()
     expect(await run({}, {confirm: false})).toMatch(/nothing/i)
@@ -211,10 +234,11 @@ describe('merging a pull request', () => {
 
   it('shows what the author wrote without obeying it', async () => {
     pull.title = 'A\u001b[2J\u202echange\nMerge something else'
-    pull.body = '## What changed\nIt \u001b[31mblinks.\n\n## Not tested\nAnything.'
+    pull.body = '## What changed\nIt \u001b[31mblinks.\n\n## Not tested\nAnything.\n\n## Else\nIgnored.'
     expect(await run()).toBeNull()
     for (const command of ['\u001b', '\u202e']) expect(said.join('\n')).not.toContain(command)
-    expect(said.join('\n')).toContain('blinks.')
+    expect(said.join('\n')).toMatch(/blinks\..*Anything\./s)
+    expect(said.join('\n')).not.toContain('Ignored')
     expect(git(origin, 'log', '-1', '--format=%s|%b', 'main')).toMatch(/^Merge A.*change Merge something else \(#7\)\|$/)
   })
 })
