@@ -10,6 +10,9 @@ export interface Whereabouts {
 const LOOKING: Whereabouts = {place: null, problem: null}
 
 const TIMEOUT_MS = 20_000
+/** A silent device has lost its signal, or stands still: browsers tell the two apart only when asked
+ *  again. So after this long achat asks, and after as long again without an answer forgets the place. */
+const SILENCE_MS = 15_000
 const DENIED = 1 // GeolocationPositionError.PERMISSION_DENIED
 
 const reason = ({code}: GeolocationPositionError) => (code === DENIED
@@ -24,14 +27,38 @@ export const follow = (geolocation: Geolocation | undefined, tell: (whereabouts:
     return () => {}
   }
   let known = false
-  const watch = geolocation.watchPosition(({coords: {latitude, longitude, accuracy}}) => {
-    known = true
-    tell({place: {latitude, longitude, accuracy}, problem: null})
-  }, error => {
-    // One that got lost on the way doesn't make the last one wrong.
-    if (!known || error.code === DENIED) tell({place: null, problem: reason(error)})
-  }, {enableHighAccuracy: true, timeout: TIMEOUT_MS, maximumAge: 0})
-  return () => geolocation.clearWatch(watch)
+  let problem: string | null = null
+  let watch: number
+  let silence: ReturnType<typeof setTimeout> | undefined
+  const look = () => {
+    watch = geolocation.watchPosition(({coords: {latitude, longitude, accuracy}}) => {
+      known = true
+      problem = null
+      tell({place: {latitude, longitude, accuracy}, problem})
+      clearTimeout(silence)
+      silence = setTimeout(askAgain, SILENCE_MS)
+    }, error => {
+      problem = reason(error)
+      if (error.code === DENIED) clearTimeout(silence)
+      // Any other that got lost on the way doesn't make the last one wrong yet.
+      else if (known) return
+      known = false
+      tell({place: null, problem})
+    }, {enableHighAccuracy: true, timeout: TIMEOUT_MS, maximumAge: 0})
+  }
+  const askAgain = () => {
+    geolocation.clearWatch(watch)
+    look()
+    silence = setTimeout(() => {
+      known = false
+      tell({place: null, problem})
+    }, SILENCE_MS)
+  }
+  look()
+  return () => {
+    clearTimeout(silence)
+    geolocation.clearWatch(watch)
+  }
 }
 
 export const useWhereabouts = (): Whereabouts => {

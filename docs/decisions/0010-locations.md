@@ -28,8 +28,13 @@ On every phone, browsers give a web app its location only while it's on the scre
 
 Google Maps can share live, but no way was found for another app to start that. Sharing its link into achat needs achat to be offered in Android's share menu, which is a separate piece of work.
 
+## How old it can be
+
+A place achat hasn't heard about again for 15 seconds is asked for again, because a browser is as silent about someone who stands still as about a lost signal. With no answer 15 seconds later it's forgotten, and "Send location" waits for the next one. So what goes out is at most about half a minute old. Sending an old place marked as old was not chosen: the message has nowhere to say it that other apps would show.
+
 ## To check on real phones
 
 - The question for permission, from the home screen app as well, and how soon and how exact the first answer is.
+- That a place stays while you stand still, indoors too, and goes when the signal does.
 - That the card opens the Google Maps app, and that a location sent from achat shows in Element on both phones.
 - A live location from Element X.
