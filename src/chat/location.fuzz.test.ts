@@ -1,7 +1,8 @@
 import fc from 'fast-check'
-import {expect} from 'vitest'
-import {fuzz, share} from '@/fuzz.testing'
-import {hasLocation, withoutLocation} from './location'
+import {expect, vi} from 'vitest'
+import {createAnswers, fuzz, mostly, share} from '@/fuzz.testing'
+import type {ChatCore} from './core'
+import {createLocation, hasLocation, withoutLocation} from './location'
 import {heic, jpeg} from './photos.testing'
 
 // Whatever is in a file, taking out the place never fails, never changes the length, and never writes
@@ -130,15 +131,30 @@ const checkPart = async ({before, after}: Part, type: string) => {
 }
 
 const box = (type: string) => (inside: Uint8Array) => joined(uint32(inside.length + 8), latin1(type), inside)
+/** The size as 1, and the real one after the type. That's how long recordings are written. */
+const longBox = (type: string, size?: number) => (inside: Uint8Array) => joined(uint32(1), latin1(type), uint32(0), uint32(size ?? inside.length + 16), inside)
+/** With a size that says something else, or that the box goes on to the end (0). */
+const claiming = (type: string, size: number) => (inside: Uint8Array) => joined(uint32(size), latin1(type), inside)
 
 fuzz('takes every place out of a photo and changes nothing else', 150, fc.asyncProperty(parts, all => checkPart(all, 'image/jpeg')))
 
+type Wrap = (type: string) => (inside: Uint8Array) => Uint8Array
+const boxType = fc.constantFrom('moov', 'udta', 'uuid', 'meta', 'moof', 'mdat', 'free')
 /** What isn't sound or picture can say where it was, whatever kind of box it's in. */
-const videoBox = fc.tuple(fc.constantFrom('moov', 'udta', 'uuid', 'meta', 'moof', 'mdat', 'free'), parts).map(([type, all]): Part => {
-  const before = box(type)(all.before)
-  return {before, after: ['mdat', 'free'].includes(type) ? before : box(type)(all.after)}
+const videoBox = (wrap: fc.Arbitrary<Wrap>) => fc.tuple(boxType, wrap, parts).map(([type, wrapped, all]): Part => {
+  const before = wrapped(type)(all.before)
+  return {before, after: ['mdat', 'free'].includes(type) ? before : wrapped(type)(all.after)}
 })
-fuzz('takes every place out of a video and changes nothing else', 150, fc.asyncProperty(fc.array(videoBox, {minLength: 1, maxLength: 4}).map(joinParts), all => checkPart(all, 'video/mp4')))
+/** Its size can't be true, so it isn't known to be sound or picture whatever it says. */
+const brokenBox = fc.tuple(boxType, fc.oneof(
+  fc.integer({min: 2, max: 7}).map((size): Wrap => type => claiming(type, size)),
+  fc.nat(15).map((size): Wrap => type => longBox(type, size)),
+  fc.constantFrom<Wrap>(type => claiming(type, 0x7fffffff), type => longBox(type, 0xffffffff)), // as when it was cut off
+), parts).map(([type, wrapped, all]): Part => ({before: wrapped(type)(all.before), after: wrapped(type)(all.after)}))
+/** Nothing can follow these, because nobody could tell where it begins. */
+const lastBox = fc.oneof(brokenBox, videoBox(fc.constant<Wrap>(type => claiming(type, 0))))
+const video = fc.tuple(fc.array(videoBox(fc.constantFrom<Wrap>(box, longBox)), {maxLength: 4}), fc.oneof(lastBox, noise(7).map(plain))).map(([boxes, last]) => joinParts([...boxes, last]))
+fuzz('takes every place out of a video and changes nothing else', 150, fc.asyncProperty(video, all => checkPart(all, 'video/mp4')))
 
 // Files that are broken, or made to be. What must hold then is less, but it must always hold.
 
@@ -176,10 +192,120 @@ const mayTellPlace = (exif: Uint8Array): boolean => {
 }
 
 fuzz('leaves no place in broken EXIF, and never changes the picture after it', 300, fc.asyncProperty(
-  tiff, damage, fc.option(fc.nat(3000)), fc.uint8Array({minLength: 100, maxLength: 3000}).map(bytes => bytes.map(byte => byte | 0x80)), async ({bytes, pointingTo}, changes, beyond, picture) => {
+  tiff, damage, fc.option(fc.nat(3000)), fc.uint8Array({minLength: 100, maxLength: 3000}).map(bytes => bytes.map(byte => byte | 0x80)), fc.nat(2), async ({bytes, pointingTo}, changes, beyond, picture, hiddenBehind) => {
     const exif = beyond === null ? bytes.slice() : pointingTo(bytes.length + beyond)
     changes.forEach(({at, byte}) => { exif[Math.floor(at * exif.length)] = byte })
-    const {bytes: after} = await clean(joined(jpegHead(exif.length), exif, picture), 'image/jpeg')
-    expect(after.slice(-picture.length)).toEqual(picture)
-    expect(mayTellPlace(after.subarray(10, 10 + exif.length))).toBe(false)
+    // Each of these is found, and only without it the next one. Then nothing says any more how long the EXIF is.
+    const marks = latin1('II*\0'.repeat(hiddenBehind))
+    const {bytes: after} = await clean(joined(jpegHead(marks.length + exif.length), marks, exif, picture), 'image/jpeg')
+    if (!hiddenBehind) expect(after.slice(-picture.length)).toEqual(picture)
+    // Then what is read goes on into the picture.
+    expect(mayTellPlace(after.subarray(10 + marks.length, hiddenBehind ? undefined : 10 + exif.length))).toBe(false)
   }))
+
+// The choice about it, which goes to the server and comes back later, and which other devices change too.
+
+/** `atOnce`: everything is answered before the next step. `isLost`: it was saved, but the answer didn't get here. */
+type Step = {kind: 'choose'; keep: boolean; atOnce: boolean} | {kind: 'elsewhere'; keep: boolean} | {kind: 'send'; atOnce: boolean} | {kind: 'sync' | 'minute' | 'clock back'}
+  | {kind: 'save'; pick: number; ok: boolean; isLost: boolean} | {kind: 'read'; pick: number; ok: boolean}
+const step: fc.Arbitrary<Step> = fc.oneof(
+  {weight: 3, arbitrary: fc.record({kind: fc.constant('choose' as const), keep: fc.boolean(), atOnce: fc.boolean()})},
+  {weight: 2, arbitrary: fc.record({kind: fc.constant('elsewhere' as const), keep: fc.boolean()})},
+  {weight: 4, arbitrary: fc.record({kind: fc.constant('send' as const), atOnce: fc.boolean()})},
+  {weight: 4, arbitrary: fc.record({kind: fc.constant('sync' as const)})},
+  {weight: 1, arbitrary: fc.record({kind: fc.constantFrom('minute' as const, 'clock back' as const)})},
+  {weight: 3, arbitrary: fc.record({kind: fc.constant('save' as const), pick: fc.nat(3), ok: mostly, isLost: mostly.map(not => !not)})},
+  {weight: 2, arbitrary: fc.record({kind: fc.constant('read' as const), pick: fc.nat(3), ok: mostly})},
+)
+
+interface Said {
+  content: {keep: boolean; id: string}
+  isOurs: boolean
+}
+
+fuzz('sends a place only if the newest choice says so', 300, fc.asyncProperty(fc.array(step, {maxLength: 40}), async steps => {
+  vi.useFakeTimers()
+  const settle = () => vi.advanceTimersByTimeAsync(0)
+  const [saves, reads] = [createAnswers(), createAnswers()]
+  /** What the server got, one after the other. The engine knows the first `synced` of them. */
+  const server: Said[] = [{content: {keep: false, id: 'first'}, isOurs: false}]
+  let synced = 1
+  let isLost = false
+  /** The newest choice here: how much was known then, and where it stands in `server` once it's there. */
+  let choice: {keep: boolean; knew: number; at: number | null} | null = null
+  const {isKept, keep} = createLocation({engine: {rpc: {room_state: {
+    accountData: () => {
+      const {content} = server[synced - 1]
+      return reads.later(() => content)
+    },
+    setAccountData: ({content}: {content: Said['content']}) => {
+      const saved = choice // only the newest is ever sent
+      return saves.later(() => {
+        if (saved) saved.at ??= server.length
+        server.push({content, isOurs: true})
+        return isLost
+      }).then(lost => { if (lost) throw new Error('the answer got lost') })
+    },
+  }}}} as unknown as ChatCore)
+  const isBack = () => choice === null || (choice.at !== null && choice.at < synced)
+  /** Whether a yes is the newest that this device can know of. */
+  const mayKeep = () => {
+    const newest = server[synced - 1]
+    if (isBack()) return newest.content.keep
+    // Nobody knows whether what another device said was before the choice here or after it. Then both must be yes.
+    const isInDoubt = !newest.isOurs && synced > choice!.knew
+    return choice!.keep && (!isInDoubt || newest.content.keep)
+  }
+  const wrong: string[] = []
+  /** Sends that wait for an answer, each with whether it could keep the place at any time since. */
+  const waiting = new Set<{could: boolean}>()
+  const look = () => waiting.forEach(one => { one.could ||= mayKeep() })
+  const send = async () => {
+    const one = {could: mayKeep()}
+    waiting.add(one)
+    const kept = await isKept('!a')
+    waiting.delete(one)
+    if (kept && (!one.could || (!isBack() && !choice!.keep))) wrong.push(`kept, although the choice here was ${choice?.keep} and the engine knows ${JSON.stringify(server.slice(0, synced))}`)
+    return kept
+  }
+  try {
+    for (const now of steps) {
+      if (now.kind === 'choose') {
+        choice = {keep: now.keep, knew: synced, at: null}
+        keep('!a', now.keep).catch(() => {})
+      } else if (now.kind === 'elsewhere') server.push({content: {keep: now.keep, id: `elsewhere ${server.length}`}, isOurs: false})
+      else if (now.kind === 'send') void send()
+      else if (now.kind === 'sync') synced = Math.min(synced + 1, server.length)
+      else if (now.kind === 'save') {
+        isLost = now.isLost
+        saves.answer(now.pick, now.ok)
+        isLost = false
+      } else if (now.kind === 'read') reads.answer(now.pick, now.ok)
+      else if (now.kind === 'minute') await vi.advanceTimersByTimeAsync(60_000)
+      else vi.setSystemTime(Date.now() - 3_600_000)
+      look()
+      await settle()
+      if (now.kind === 'choose' && now.atOnce) await saves.answerAll(settle)
+      if (now.kind === 'send' && now.atOnce) await reads.answerAll(settle)
+      look()
+    }
+    // With everything working again, both ends agree. Asking is what saves a choice that couldn't be saved.
+    let kept: boolean | null = null
+    for (let i = 0; i < 3; i++) {
+      void send().then(answer => { kept = answer })
+      await settle()
+      await reads.answerAll(settle)
+      await saves.answerAll(settle)
+      synced = server.length
+      look()
+    }
+    expect(wrong).toEqual([])
+    const {content: {keep: said}, isOurs} = server.at(-1)!
+    const chosen = choice as {keep: boolean} | null
+    if (isOurs) expect([chosen?.keep, kept]).toEqual([said, said])
+    // After a no here, a yes from elsewhere can be the older one.
+    else if (!said || chosen?.keep !== false) expect(kept).toBe(said)
+  } finally {
+    vi.useRealTimers()
+  }
+}))

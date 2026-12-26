@@ -10,7 +10,10 @@ const box = (type: string, content: string) => {
   new DataView(bytes.buffer).setUint32(0, bytes.length)
   return bytes
 }
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
 
 it.each([{type: 'image/jpeg', bytes: jpeg}, {type: 'image/heic', bytes: heic}])('takes the place out of a photo and leaves the rest ($type)', async ({type, bytes}) => {
   const before = photo(bytes, type)
@@ -82,6 +85,41 @@ it('copes with a video that is cut off or isn’t one', async () => {
     const file = new File([Uint8Array.from(content, letter => letter.charCodeAt(0))], 'a.mov', {type: 'video/quicktime'})
     expect(await withoutLocation(file)).toBe(file)
   }
+})
+
+it('takes the place out of what follows a broken part of a video', async () => {
+  const [before, place] = ['\0\0\0\x02moov ', '+48.8582+002.2945/']
+  const after = await withoutLocation(new File([box('ftyp', 'isom'), `${before}${place} after`], 'clip.mp4', {type: 'video/mp4'}))
+  expect(await text(after)).toBe(await text(new Blob([box('ftyp', 'isom'), `${before}${' '.repeat(place.length)} after`])))
+})
+
+/** A box whose size says something else than how long it is, as four bytes or as the longer number. */
+const claiming = (type: string, size: number | bigint, content: string) => {
+  const long = typeof size === 'bigint'
+  const bytes = Uint8Array.from('\0\0\0\x01' + type + (long ? '\0'.repeat(8) : '') + content, letter => letter.charCodeAt(0))
+  const view = new DataView(bytes.buffer)
+  if (long) view.setBigUint64(8, size)
+  else view.setUint32(0, size)
+  return bytes
+}
+
+it.each([
+  ['sound and pictures smaller than their own head', claiming('mdat', 2, '')],
+  ['nothing, smaller than its own head', claiming('free', 7, '')],
+  ['sound and pictures that go on after the end of the file', claiming('mdat', 0x7fffffff, '')],
+  ['sound and pictures with a long size smaller than their own head', claiming('mdat', 9n, '')],
+  ['a long size smaller than its own head, after which something looks like a box of nothing', claiming('mdat', 12n, 'free....\0\0\0\0free')],
+  ['a long size that no file has', claiming('mdat', 2n ** 63n, '')],
+  ['a long size smaller than its own head', claiming('moov', 12n, '')],
+  ['a long size of nothing', claiming('moov', 0n, '')],
+  // The next box would begin in the middle of the place.
+  ['a size that ends within the place', claiming('moov', 8 + 12, '')],
+  ['a long size that ends within the place', claiming('moov', 16n + 12n, '')],
+])('takes the place out of what follows a box that is broken: %s', async (_, broken) => {
+  const place = '+48.8582+002.2945/'
+  const parts = (inside: string) => [box('ftyp', 'isom'), box('mdat', 'pictures'), broken, `....${inside} after`, box('udta', inside)]
+  const after = await withoutLocation(new File(parts(place), 'clip.mp4', {type: 'video/mp4'}))
+  expect(await text(after)).toBe(await text(new Blob(parts(' '.repeat(place.length)))))
 })
 
 const changedBytes = async (a: Blob, b: Blob) => {
@@ -238,7 +276,7 @@ it('goes by a choice at once, says when it couldn’t be saved, and saves it lat
   expect([await location.isKept('!a'), await location.isKept('!b')]).toEqual([false, true])
   server.offline = false
   await location.isKept('!a')
-  await vi.waitFor(() => expect(server.content).toEqual({keep: false}))
+  await vi.waitFor(() => expect(server.content).toMatchObject({keep: false}))
 })
 
 it('follows a later choice made on another device', async () => {
@@ -258,7 +296,6 @@ it('stops keeping places once another device said so, even if nothing was sent i
   // Later it came back, and then the other device changed it. Here it was never asked for meanwhile.
   vi.advanceTimersByTime(60_000)
   expect(await location.isKept('!a')).toBe(false)
-  vi.useRealTimers()
 })
 
 it('ends with the last of several quick choices', async () => {
@@ -269,9 +306,142 @@ it('ends with the last of several quick choices', async () => {
     server.content = content
     return null
   })
-  const choices = [location.keep('!a', true), location.keep('!a', false)]
+  const first = location.keep('!a', true)
   await vi.waitFor(() => expect(state.setAccountData).toHaveBeenCalled())
+  const others = [false, true, false].map(keep => location.keep('!a', keep))
   answerFirst()
-  await Promise.all(choices)
+  await Promise.all([first, ...others])
+  expect(server.content).toMatchObject({keep: false})
+  expect(state.setAccountData, 'those in between would only come back later').toHaveBeenCalledTimes(2)
+})
+
+it('leaves the place out after a quick yes and no, whichever of them has come back from the server', async () => {
+  const {location, state} = setUp()
+  state.setAccountData.mockResolvedValue(null) // saved, but not back with a sync yet
+  await location.keep('!a', true)
+  await location.keep('!a', false)
+  expect(await location.isKept('!a')).toBe(false)
+  state.accountData.mockResolvedValue({keep: true})
+  expect(await location.isKept('!a')).toBe(false)
+})
+
+it('leaves the place out for as long as the server hasn’t sent back that it should', async () => {
+  const {location, state} = setUp({keep: true})
+  state.setAccountData.mockResolvedValue(null)
+  await location.keep('!a', false)
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 600_000)
+  expect(await location.isKept('!a')).toBe(false)
+})
+
+it('still leaves the place out after a moment in which the engine couldn’t say', async () => {
+  const {location, state} = setUp({keep: true})
+  state.setAccountData.mockResolvedValue(null)
+  await location.keep('!a', false)
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
+  state.accountData.mockRejectedValueOnce(new Error('closed'))
+  expect([await location.isKept('!a'), await location.isKept('!a')]).toEqual([false, false])
+})
+
+it('doesn’t undo what another device said since by saving a choice twice', async () => {
+  const {location, server, state} = setUp()
+  let answer = () => {}
+  state.setAccountData.mockImplementationOnce(() => new Promise(resolve => (answer = () => resolve(null))))
+  const chosen = location.keep('!a', true)
+  await vi.waitFor(() => expect(state.setAccountData).toHaveBeenCalled())
+  await location.isKept('!a') // asks while it isn't saved yet, so it's saved again if need be
+  server.content = {keep: false}
+  answer()
+  await chosen
+  await new Promise(resolve => setTimeout(resolve))
   expect(server.content).toEqual({keep: false})
+})
+
+/** The server, and the engine that hears of what it has only with `sync`. Without a number it's everything so far. */
+const setUpBehind = (saved: unknown = null) => {
+  const sent: unknown[] = [saved]
+  let synced = 1
+  const server = {
+    sent,
+    isAnswerLost: false,
+    sync: (upTo = sent.length) => { synced = upTo },
+  }
+  const state = {
+    accountData: async () => sent[synced - 1],
+    setAccountData: async ({content}: {content: unknown}) => {
+      sent.push(content)
+      if (server.isAnswerLost) throw new Error('offline')
+    },
+  }
+  return {server, location: createLocation({engine: {rpc: {room_state: state}}} as unknown as ChatCore)}
+}
+
+it('leaves the place out after a quick yes and no, however late the yes comes back', async () => {
+  const {location, server} = setUpBehind()
+  await location.keep('!a', true)
+  await location.keep('!a', false)
+  // As on a phone that was locked right after.
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 600_000)
+  expect(await location.isKept('!a')).toBe(false)
+  server.sync(2)
+  expect(await location.isKept('!a')).toBe(false)
+  server.sync()
+  expect(await location.isKept('!a')).toBe(false)
+})
+
+it.each([
+  {before: 'nothing', saved: null},
+  {before: 'an earlier no', saved: {keep: false, id: 'earlier'}},
+])('leaves the place out at once when another device says no after a yes here (before it was $before)', async ({saved}) => {
+  const {location, server} = setUpBehind(saved)
+  await location.keep('!a', true)
+  expect(await location.isKept('!a')).toBe(true)
+  server.sent.push({keep: false, id: 'elsewhere'})
+  server.sync()
+  expect(await location.isKept('!a')).toBe(false)
+})
+
+it('follows a later no from another device even when a yes here seemed not to be saved, and leaves that no alone', async () => {
+  const {location, server} = setUpBehind()
+  server.isAnswerLost = true
+  await expect(location.keep('!a', true)).rejects.toThrow('offline')
+  expect(await location.isKept('!a')).toBe(true)
+  server.isAnswerLost = false
+  server.sent.push({keep: false, id: 'elsewhere'})
+  server.sync()
+  expect(await location.isKept('!a')).toBe(false)
+  await new Promise(resolve => setTimeout(resolve))
+  expect(server.sent.at(-1)).toEqual({keep: false, id: 'elsewhere'})
+})
+
+it('doesn’t count a yes for longer because the clock went back', async () => {
+  const {location} = setUpBehind()
+  await location.keep('!a', true)
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 3_600_000)
+  expect(await location.isKept('!a')).toBe(false)
+})
+
+it('goes by a yes after a quick no although only the no has come back', async () => {
+  const {location, server} = setUpBehind()
+  await location.keep('!a', false)
+  await location.keep('!a', true)
+  server.sync(2)
+  expect(await location.isKept('!a')).toBe(true)
+})
+
+it('goes by what was chosen while the engine was still looking', async () => {
+  const {location, state} = setUp()
+  await location.keep('!a', true)
+  let answer = () => {}
+  state.accountData.mockImplementationOnce(() => new Promise(resolve => (answer = () => resolve({keep: true}))))
+  const kept = location.isKept('!a')
+  await location.keep('!a', false)
+  answer()
+  expect(await kept).toBe(false)
+})
+
+it('leaves the place out while the engine can’t say what other devices chose', async () => {
+  const {location, state} = setUp()
+  state.accountData.mockRejectedValue(new Error('closed'))
+  await location.keep('!a', true)
+  expect(await location.isKept('!a')).toBe(false)
 })
