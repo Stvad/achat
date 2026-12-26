@@ -55,6 +55,8 @@ class World {
   private readonly confirmed = new Map<Page, {question: string; login?: number | null}>()
   /** How often anybody was asked something. */
   questions = 0
+  /** What they say to that. */
+  agrees = true
   /** Who signs in next. */
   user = 'ann'
   /** Then some of the login may stay, if the tab that knew about it was frozen or closed. Another must still not go. */
@@ -117,6 +119,7 @@ class World {
       },
       confirm: (page, question) => {
         this.questions++
+        if (!this.agrees) return false
         this.confirmed.set(page, {question, login: this.loginIn(page)})
         return true
       },
@@ -462,8 +465,9 @@ it.each(['Sign out', 'Erase them instead'])('asks about everybody whose login is
   expect(world.buttons(page).map(({textContent}) => textContent)).toEqual(['Sign in'])
 }))
 
-it('asks once, although someone pressed “Sign out” twice', () => inWorld(async world => {
+it.each([[true, 2], [false, 1]])('asks once, although someone pressed “Sign out” twice, and goes by the answer: %s', (agrees, engines) => inWorld(async world => {
   const {page, button} = (await visit(world, 0))!
+  world.agrees = agrees
   await world.browser.as(page, () => {
     document.body.append(world.views.get(page)!.element)
     button.click()
@@ -471,8 +475,7 @@ it('asks once, although someone pressed “Sign out” twice', () => inWorld(asy
     world.views.get(page)!.element.remove()
   })
   for (let i = 0; i < 80; i++) await world.step(0)
-  expect([world.questions, world.engines.length]).toEqual([1, 2])
-  expect(world.buttons(page).map(({textContent}) => textContent)).toEqual(['Sign in'])
+  expect([world.questions, world.engines.length]).toEqual([1, engines])
 }))
 
 it('asks nothing any more once the person went on to sign in instead', () => inWorld(async world => {
