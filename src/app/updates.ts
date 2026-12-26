@@ -15,9 +15,11 @@ export const useUpdateReady = (): boolean => {
     }
     const timer = setInterval(check, 15 * 60_000)
     document.addEventListener('visibilitychange', check)
+    addEventListener('vite:preloadError', check) // a part couldn't be loaded: a deploy took it away, or we're offline
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', check)
+      removeEventListener('vite:preloadError', check)
     }
   }, [ready])
   return ready

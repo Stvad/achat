@@ -1,0 +1,40 @@
+import {act} from 'react'
+import {createRoot} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {useUpdateReady} from './updates'
+
+const Notice = () => useUpdateReady() ? 'ready' : 'none'
+/** What the notice says after a part of the app couldn't be loaded. */
+const afterMissingPart = async (page: () => Promise<Response>) => {
+  vi.stubGlobal('fetch', vi.fn(page))
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  await act(async () => root.render(<Notice />))
+  await act(async () => { dispatchEvent(new Event('vite:preloadError')) })
+  const text = document.body.textContent
+  await act(async () => root.unmount())
+  return text
+}
+const pageWith = (entry: string) => async () => new Response(`<script type="module" src="${entry}"></script><div id="root"></div>`)
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubEnv('PROD', true)
+  // Put together elsewhere, or the test's browser would try to run the script.
+  const page = new DOMParser().parseFromString('<script type="module" src="/assets/index-old.js"></script>', 'text/html')
+  vi.spyOn(document, 'querySelector').mockImplementation(selector => page.querySelector(selector))
+  document.body.replaceChildren()
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+})
+
+it('notices a new version as soon as a part of this one is missing', async () => {
+  expect(await afterMissingPart(pageWith('/assets/index-new.js'))).toBe('ready')
+})
+
+it('doesn’t take being offline for a new version', async () => {
+  expect(await afterMissingPart(async () => { throw new TypeError('Load failed') })).toBe('none')
+  expect(await afterMissingPart(pageWith('/assets/index-old.js'))).toBe('none')
+})
