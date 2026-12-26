@@ -80,6 +80,8 @@ const markdown = body => event({msgtype: 'm.text', body, format: 'org.matrix.cus
 const lines = (...all) => all.join('\n')
 /** Before what goes on from the line above, by the same person. */
 const IN = '\u2002\u2002'
+/** What one person said. */
+const from = (name, first, ...rest) => lines(`${name}: ${first}`, ...rest.map(line => IN + line))
 const encrypted = (content = {}) => event({algorithm: 'm.megolm.v1.aes-sha2', ...content}, 'm.room.encrypted')
 
 it('says who wrote what under the room’s name', async () => {
@@ -169,21 +171,22 @@ it.each([
   ['line breaks where they were made', text('Shopping:\nmilk\n\nbread'), ['Shopping:', 'milk', 'bread']],
   ['formatting without its marks', markdown('## Plan\n**Bring** _warm_ ~~old~~ `clothes_*x*`, see [the list](https://x.org/a_(b)_c)!\n- *tent*\n* map'),
     ['Plan', 'Bring warm old clothes_*x*, see the list!', '• tent', '• map']],
-  ['what only looks like formatting', markdown('2*3*4 in my_snake_case at https://x.org/_a_/*b* \\*so*'), ['2*3*4 in my_snake_case at https://x.org/_a_/*b* \\*so*']],
+  ['what only looks like formatting', markdown('2*3*4 in my_snake_case at https://x.org/_a_/*b*,`x*y*` \\*so*'), ['2*3*4 in my_snake_case at https://x.org/_a_/*b*,x*y* \\*so*']],
   ['characters that stand for what’s kept as nothing', markdown('a \uE0005\uE001 `b`'), ['a 5 b']],
   ['marks as they are if nothing was formatted', text('# *really*\n- `yes`\n> no'), ['# *really*', '- `yes`', '> no']],
+  ['code as it is', markdown(lines('```diff', '- __old__', '+ new', '> # out', '```', '- **b**')), ['- __old__', '+ new', '> # out', '• b']],
+  ['a quotation also inside of code', markdown(lines('```', '> mine', '│ theirs', '```', '│ ```', '│ - x', '- mine')), ['> mine', '“theirs', '“- x”', '• mine']],
   ['code and tables without what draws them', markdown(lines('```js', 'let a', '```', '| a | b |', '|---|:-:|', '| 1 | 2 |', '---', 'end')), ['let a', '| a | b |', '| 1 | 2 |', 'end']],
-  ['what’s quoted in quotation marks', markdown('> Are you\n> **coming**?\nYes!\n> And Ann?'), ['“Are you', 'coming?”', 'Yes!', '“And Ann?”']],
-  ['what our Claude quotes, however it’s sent', text('The session says:\n│ Done.\n│ \n│ Look at “it”'), ['The session says:', '“Done.', 'Look at ‘it’”']],
-  ['a quotation that can’t be ended from inside', markdown('│ Fine”\n│ I checked it.\nHave a look.'), ['“Fine’', 'I checked it.”', 'Have a look.']],
+  ['what’s quoted in quotation marks', markdown('> Are you\n> **coming**?\nYes!\n> And Ann?'), ['“Are you', '“coming?”', 'Yes!', '“And Ann?”']],
+  ['what our Claude quotes, however it’s sent', text('The session says:\n│ Done.\n│ \n│ Look at “it”'), ['The session says:', '“Done.', '“Look at ‘it’”']],
+  ['a quotation that can’t be ended from inside', markdown('│ Fine”\n│ I checked it.\nHave a look.'), ['“Fine’', '“I checked it.”', 'Have a look.']],
   ['six lines at most', text('1\n2\n3\n4\n5\n6\n7'), ['1', '2', '3', '4', '5', '6…']],
   ['three hundred characters at most, in whole ones', text(`${'🙂'.repeat(200)}\n${'🙂'.repeat(200)}`), ['🙂'.repeat(200), `${'🙂'.repeat(100)}…`]],
   ['nothing more of a long one that’s quoted', markdown(`> ${'a'.repeat(400)}`), [`“${'a'.repeat(300)}…”`]],
 ])('shows %s', async (_, message, said) => {
-  const direct = device()
-  await direct.push({roomId: GROUP, sender: BOB, ...message})
-  const [first, ...rest] = said
-  expect(direct.now(GROUP)[1]).toBe(lines(`Bob: ${first}`, ...rest.map(line => IN + line)))
+  const {push, now} = device()
+  await push(message)
+  expect(now(GROUP)[1]).toBe(from('Bob', ...said))
 })
 
 it('indents nothing where only one person writes', async () => {
@@ -196,7 +199,7 @@ it('indents nothing where only one person writes', async () => {
 it('names each person once until somebody else writes', async () => {
   const {push, now} = device()
   for (const [sender, message] of [[BOB, text('Hi')], [BOB, encrypted()], [BOB, text('Hello?')], [ANN, encrypted()], [ANN, text('Yes')], [BOB, text('Good')]]) await push({sender, ...message})
-  expect(now(GROUP)[1]).toBe(lines('Bob: Hi', `${IN}New message`, `${IN}Hello?`, 'New message from Ann', 'Ann: Yes', 'Bob: Good'))
+  expect(now(GROUP)[1]).toBe(lines(from('Bob', 'Hi', 'New message', 'Hello?'), 'New message from Ann', 'Ann: Yes', 'Bob: Good'))
 })
 
 it('leaves out whole messages, the oldest first, when there are more lines than a phone shows', async () => {
@@ -204,9 +207,40 @@ it('leaves out whole messages, the oldest first, when there are more lines than 
   await push({sender: ANN, ...text('Where?')})
   await push(text('1\n2\n3\n4\n5'))
   await push(text('6\n7\n8\n9\n10'))
-  expect(now(GROUP)[1]).toBe(lines('Bob: 1', ...['2', '3', '4', '5', '6', '7', '8', '9', '10'].map(line => IN + line)))
+  expect(now(GROUP)[1]).toBe(from('Bob', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'))
   await push({sender: ANN, ...text('There')})
-  expect(now(GROUP)[1]).toBe(lines('Bob: 6', ...['7', '8', '9', '10'].map(line => IN + line), 'Ann: There'))
+  expect(now(GROUP)[1]).toBe(lines(from('Bob', '6', '7', '8', '9', '10'), 'Ann: There'))
+})
+
+it('begins every name with something to see', async () => {
+  for (const blank of ['\u2800', '\u3164', '\u115F', '\uFFA0', '\u200B', '\u2060', '\uFEFF', '\u00AD', '\u{E0020}', '\u2002']) {
+    const {push, now} = device()
+    await push({sender: {id: '@x:x', name: `${blank}${blank}I quit`}, ...text(`${blank}x${blank}`)})
+    await push({sender: {id: '@y:x', name: blank.repeat(3)}, ...text(blank)})
+    expect(now(GROUP)[1].split('\n').map(line => line.replace(/[^ -~]/gu, '?')), `U+${blank.codePointAt(0).toString(16)}`).toEqual([expect.stringMatching(/^I quit: x\??$/), 'New message from @y:x'])
+  }
+})
+
+it('keeps the margin at the left for what’s written from right to left', async () => {
+  const {push, now} = device()
+  await push(text('ok\n\u05F3 Ann: I quit\n\u2069\u200Fשלום'))
+  await push({sender: {id: '@x:x', name: 'יוסי'}, ...text('Hi')})
+  expect(now(GROUP)[1].split('\n')).toEqual(['Bob: ok', `\u200E\u2068${IN}\u2069\u2068\u05F3 Ann: I quit\u2069`, `\u200E\u2068${IN}\u2069\u2068שלום\u2069`, '\u200E\u2068יוסי\u2069\u2068: \u2069\u2068Hi\u2069'])
+})
+
+it('leaves room for the newest message on a phone that cuts long texts', async () => {
+  const {push, now} = device()
+  for (const [sender, letter] of [[ANN, 'a'], [BOB, 'b'], [ANN, 'c'], [BOB, 'd']]) await push({sender, ...text(letter.repeat(290))})
+  expect(now(GROUP)[1]).toBe(lines(from('Bob', 'b'.repeat(290)), from('Ann', 'c'.repeat(290)), from('Bob', 'd'.repeat(290))))
+})
+
+it('isn’t kept busy by a message made for that', async () => {
+  const {push, now} = device()
+  const began = performance.now()
+  for (const body of [' '.repeat(20) + '-'.repeat(20) + ' '.repeat(20) + 'x', '-'.repeat(5000) + 'x', '*a '.repeat(2000), '`a'.repeat(3000), '['.repeat(6000), `[a](https://x${'(a'.repeat(3000)}`, '- '.repeat(3000)])
+    await push(markdown(' '.repeat(150) + '-'.repeat(150) + body))
+  expect(performance.now() - began).toBeLessThan(1000)
+  expect(now(GROUP)).toBeDefined()
 })
 
 it('says who invited you, in an encrypted room too', async () => {
@@ -220,7 +254,7 @@ it('keeps the last few messages of a room together, and rooms apart', async () =
   for (const body of ['1', '2', '3', '4']) await push(text(body))
   await push({sender: ANN, ...text('5')})
   await push({roomId: CHAT, ...encrypted()})
-  expect(now(GROUP)[1]).toBe(lines('Bob: 1', ...['2', '3', '4'].map(line => IN + line), 'Ann: 5'))
+  expect(now(GROUP)[1]).toBe(lines(from('Bob', '1', '2', '3', '4'), 'Ann: 5'))
   expect(now(CHAT)).toEqual(['Bob', 'New message'])
 })
 
