@@ -11,8 +11,9 @@ const VERSION = '1.167.1'
 const VENV = `.local/synapse-${VERSION}`
 
 /** Below those that systems give to outgoing connections, which could take one before a slow server
- *  has started. Each process has ten of its own, because others look for some at the same time. */
-let nextPort = 20_000 + (process.pid % 1200) * 10
+ *  has started. Processes started one after another get different ones, because they look for some at
+ *  the same time. The browser test takes over 80. */
+let nextPort = 20_000 + (process.pid % 60) * 200
 
 const isFree = port =>
   new Promise(resolve => {
@@ -76,14 +77,19 @@ const LOG = {
 
 /** Runs Python code in `dir` until our end of its input closes. The system does that however we end,
  *  so neither a process nor its folder is left behind. */
-export const runInFolder = (python, dir, code, args = []) => spawn(python, ['-c', `
-import os, shutil, sys, threading
-def follow():
-    sys.stdin.buffer.read()
-    shutil.rmtree(os.getcwd(), ignore_errors=True)
+export const runInFolder = (python, dir, code, args = []) => {
+  const child = spawn(python, ['-c', `
+import os, shutil, threading
+def follow(dir):
+    while os.read(0, 4096): pass  # sys.stdin would keep Python from ending by itself
+    for _ in range(9): # the database may still be writing
+        if os.path.exists(dir): shutil.rmtree(dir, ignore_errors=True)
     os._exit(0)
-threading.Thread(target=follow, daemon=True).start()
+threading.Thread(target=follow, args=[os.getcwd()], daemon=True).start()
 ${code}`, ...args], {cwd: dir, stdio: 'pipe'})
+  child.once('exit', () => rmSync(dir, {recursive: true, force: true})) // if it ended by itself
+  return child
+}
 
 /** `more` is added to its settings. */
 export const startHomeserver = async (more = {}) => {
@@ -101,8 +107,10 @@ export const startHomeserver = async (more = {}) => {
   const stop = () => server.stdin.end()
   // A new Synapse first fills its own tables. Until then it answers a sync with an error once an
   // invitation was declined, and its user directory finds nobody.
-  const isReady = () => log.includes('No more background updates to do') && fetch(`${url}/_matrix/client/versions`).then(r => r.ok, () => false)
-  for (const deadline = Date.now() + 60_000; Date.now() < deadline && server.exitCode === null;) {
+  const isReady = () => log.includes('No more background updates to do') && fetch(`${url}/_matrix/client/versions`, {signal: AbortSignal.timeout(5000)}).then(r => r.ok, () => false)
+  let ended = false
+  server.once('exit', () => { ended = true })
+  for (const deadline = Date.now() + 60_000; Date.now() < deadline && !ended;) {
     if (await isReady()) return {url, stop}
     await new Promise(resolve => setTimeout(resolve, 100))
   }

@@ -37,10 +37,13 @@ for (const method of ['log', 'debug', 'info', 'warn', 'trace']) {
 
 // A homeserver is one process that uses one processor, which a few scenarios keep busy.
 const PER_HOMESERVER = 3
-const homeservers = []
+const homeservers = new Set()
 const withHomeserver = async use => {
-  let homeserver = homeservers.find(({users}) => users < PER_HOMESERVER)
-  if (!homeserver) homeservers.push(homeserver = {users: 0, started: startHomeserver()})
+  let homeserver = [...homeservers].find(({users}) => users < PER_HOMESERVER)
+  if (!homeserver) {
+    homeservers.add(homeserver = {users: 0, started: startHomeserver()})
+    homeserver.started.catch(() => homeservers.delete(homeserver)) // or all others would get it too
+  }
   homeserver.users++
   try {
     return await use(await homeserver.started)
@@ -53,7 +56,7 @@ const withHomeserver = async use => {
 const browsers = new Set()
 const stop = async () => {
   await Promise.all([...browsers].map(browser => browser.close()))
-  await Promise.allSettled(homeservers.map(async ({started}) => (await started).stop()))
+  await Promise.allSettled([...homeservers].map(async ({started}) => (await started).stop()))
 }
 
 // For each scenario and not for all, or it would have to grow with every new one.

@@ -6,7 +6,7 @@ import {createServer} from 'node:net'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {expect, it, vi} from 'vitest'
-import {freePort} from './homeserver.mjs'
+import {freePort, runInFolder} from './homeserver.mjs'
 
 it('gives ports that nothing else takes before a slow server has started', async () => {
   const first = await freePort()
@@ -35,3 +35,10 @@ it('leaves no server and no folder behind when the test is killed', async () => 
     expect(existsSync(dir)).toBe(false)
   }, 20_000)
 }, 30_000)
+
+it('ends with an error of its own, and takes its folder along, when it can’t start', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'achat-synapse-'))
+  const [code] = await once(runInFolder('python3', dir, 'raise SystemExit("bad settings")'), 'exit')
+  expect(code).toBe(1)
+  expect(existsSync(dir)).toBe(false)
+})

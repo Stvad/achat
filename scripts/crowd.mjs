@@ -1,7 +1,8 @@
 // How many jobs to run at once, by how busy the computer is: others may be testing on it too.
 import {availableParallelism, cpus} from 'node:os'
 
-const LOOK_MS = 300
+/** Long enough for the last job's start to show. */
+const LOOK_MS = 1000
 /** The part of the processors' time that has to be left over before another job starts. */
 const SPARE = 0.25
 
