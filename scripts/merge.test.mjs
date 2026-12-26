@@ -4,9 +4,10 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {PassThrough} from 'node:stream'
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it} from 'vitest'
-import {askOn, gitIn, merge} from './merge.mjs'
+import {askOn, gitIn, merge, storeOf} from './merge.mjs'
 
-const NAMES = {GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@example.com', GIT_CONFIG_GLOBAL: '/dev/null'}
+const NAMES = {GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@example.com', GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_TEMPLATE_DIR: '', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'maintenance.auto', GIT_CONFIG_VALUE_0: 'false'} // quicker
 let template, folder, origin, theirs, mine, said, pull, runs, started, live
 /** Real Git, in the repository on GitHub, in that of whoever wrote the change, or in ours. */
 const git = (where, ...args) => gitIn(where, NAMES)(...args)
@@ -35,15 +36,11 @@ const open = path => {
   ;[origin, theirs, mine] = ['origin', 'theirs', 'mine'].map(name => join(folder, name))
 }
 const newFolder = () => mkdtempSync(join(tmpdir(), 'achat-merge-'))
-/** Made once and copied for each test, so the repositories know each other by relative paths. */
+/** Made once and copied for each test. */
 beforeAll(() => {
   open(template = newFolder())
-  const clone = where => {
-    git(folder, 'clone', '-q', origin, where)
-    git(where, 'remote', 'set-url', 'origin', '../origin')
-  }
   git(folder, 'init', '-q', '--bare', '-b', 'main', origin)
-  clone(theirs)
+  git(folder, 'clone', '-q', origin, theirs)
   pull = {}
   writeFileSync(join(theirs, 'app'), 'app')
   git(theirs, 'checkout', '-qb', 'main')
@@ -52,13 +49,14 @@ beforeAll(() => {
   git(theirs, 'push', '-qu', 'origin', 'main')
   git(theirs, 'checkout', '-qb', 'change')
   commitToPull('feature')
-  clone(mine)
+  git(folder, 'clone', '-q', origin, mine)
 })
 afterAll(() => rmSync(template, {recursive: true, force: true}))
 
 beforeEach(() => {
   open(newFolder())
   cpSync(template, folder, {recursive: true})
+  for (const clone of [theirs, mine]) git(clone, 'remote', 'set-url', 'origin', origin)
   pull = {title: 'A change', state: 'OPEN', isDraft: false, baseRefName: 'main', headRefOid: git(origin, 'rev-parse', 'change'), url: 'https://example.com/7', author: {login: 'someone'}, body: ''}
   said = []
   started = []
@@ -72,9 +70,10 @@ const failed = {...passed, conclusion: 'failure'}
 /** Runs the script with a stand-in for GitHub. `on` are things that happen meanwhile. */
 const run = async (options = {}, on = {}) => {
   let waits = 0
+  const ours = gitIn(storeOf(mine), NAMES)
   const tools = {
-    git: gitIn(mine, NAMES),
-    readPull: async () => ({...pull}),
+    git: (...args) => on.git?.(args) ?? ours(...args),
+    readPull: async () => on.readPull?.() ?? {...pull},
     findRun: async (workflow, commit) => {
       if (workflow === 'deploy.yml') return on.deploy ? on.deploy(commit) : (live = commit, passed)
       if (commit === pull.headRefOid) return runs.pull ?? passed
@@ -84,10 +83,12 @@ const run = async (options = {}, on = {}) => {
       started.push({branch, commit: git(origin, 'rev-parse', branch)})
       on.duringCheck?.()
     },
-    pushMain: on.pushMain ?? (commit => gitIn(mine, NAMES)('push', '-q', origin, `${commit}:refs/heads/main`)),
-    readLive: async () => live,
+    pushMain: on.pushMain ?? (commit => ours('push', '-q', origin, `${commit}:refs/heads/main`)),
+    readLive: async () => on.readLive?.() ?? live,
     confirm: async () => on.confirm ?? true,
-    wait: async () => {
+    wait: async seconds => {
+      if (on.isStopped?.()) throw new DOMException('Stopped', 'AbortError')
+      if (!seconds) return
       if (++waits > 500) throw new Error('waits forever')
       on.wait?.(waits)
     },
@@ -190,16 +191,17 @@ describe('merging a pull request', () => {
     const before = main()
     const seen = pull.headRefOid
     commitToPull('surprise')
-    expect(await run({approved: seen.slice(0, 7)}, {confirm: false})).toMatch(/newest commit/)
+    expect(await run({approved: seen}, {confirm: false})).toMatch(/newest commit/)
     expect(main()).toBe(before)
-    expect(await run({approved: pull.headRefOid.slice(0, 7)}, {confirm: false})).toBeNull()
+    expect(await run({approved: pull.headRefOid.slice(0, 7)}, {confirm: false})).toMatch(/newest commit/)
+    expect(await run({approved: pull.headRefOid}, {confirm: false})).toBeNull()
     expect(main()).not.toBe(before)
   })
 
   it('shows the commit and the files that a yes is about', async () => {
     commitToPull('deploy.yml')
     await run({dryRun: true})
-    expect(said.join('\n')).toMatch(new RegExp(`${pull.headRefOid.slice(0, 7)} deploy.yml.*deploy\\.yml.*feature`, 's'))
+    expect(said.join('\n')).toMatch(new RegExp(`${pull.headRefOid}\\ndeploy.yml.*deploy\\.yml.*feature`, 's'))
   })
 
   it('knows when main took it although the answer got lost', async () => {
@@ -208,6 +210,75 @@ describe('merging a pull request', () => {
       throw new Error('connection lost')
     }})).toBeNull()
     expect(git(origin, 'log', '--merges', '--format=%s', 'main')).toBe('Merge A change (#7)')
+  })
+
+  /** Fails the first `times` times. */
+  const failing = (times, message = 'no answer') => () => { if (times-- > 0) throw new Error(message) }
+
+  it('says that it can’t tell when the answer got lost and GitHub stays silent', async () => {
+    let isSilent = false
+    expect(await run({}, {
+      pushMain: commit => {
+        git(mine, 'push', '-q', origin, `${commit}:refs/heads/main`)
+        isSilent = true
+        throw new Error('connection lost')
+      },
+      git: ([command]) => { if (isSilent && command === 'fetch') throw new Error('no answer') },
+    })).toMatch(/can’t tell/)
+  })
+
+  it('asks again when GitHub doesn’t answer', async () => {
+    moveMain('other')
+    const fails = failing(3)
+    expect(await run({}, {readPull: fails, git: ([command]) => { if (command === 'fetch') fails() }})).toBeNull()
+  })
+
+  it('doesn’t put anything on main after somebody stopped it', async () => {
+    moveMain('other')
+    const before = main()
+    let isStopped = false
+    expect(await run({}, {duringCheck: () => { isStopped = true }, isStopped: () => isStopped})).toBe('Stopped')
+    expect(main()).toBe(before)
+    expect(branches().toSorted()).toEqual(['change', 'main'])
+    // And not at the very last moment either, when there's nothing left to wait for.
+    isStopped = false
+    let reads = 0
+    expect(await run({}, {readPull: () => { isStopped = ++reads === 2 }, isStopped: () => isStopped})).toBe('Stopped')
+    expect(main()).toBe(before)
+  })
+
+  it('has both checked together also when main took something back that the check may have had', async () => {
+    moveMain('other')
+    git(theirs, 'revert', '--no-edit', 'HEAD')
+    git(theirs, 'push', '-q', 'origin', 'main')
+    expect(await run()).toBeNull()
+    expect(started).toHaveLength(1)
+  })
+
+  it('says why it stopped even if the branch for the check can’t be removed, and names it', async () => {
+    moveMain('other')
+    expect(await run({}, {together: failed, git: args => { if (args.at(-1).startsWith(':refs')) throw new Error('no answer') }})).toMatch(/ended with failure/)
+    expect(said.at(-1)).toContain(started[0].branch)
+  })
+
+  it('doesn’t call it a conflict when the commit is gone', async () => {
+    pull.headRefOid = '1'.repeat(40)
+    const message = await run()
+    expect(message).toMatch(/changed/)
+    expect(message).not.toMatch(/conflict/)
+  })
+
+  it('goes by what’s committed, whatever is in the folder', async () => {
+    commitToPull('app', 'theirs')
+    moveMain('app', 'ours')
+    writeFileSync(join(mine, '.gitattributes'), '* merge=union')
+    expect(await run()).toMatch(/conflicts/)
+  })
+
+  it('lets no title tell GitHub anything', async () => {
+    pull.title = 'Ask @someone [skip ci]'
+    expect(await run()).toBeNull()
+    expect(git(origin, 'log', '-1', '--format=%s', 'main')).toBe('Merge Ask someone (skip ci) (#7)')
   })
 
   it('does nothing without a yes', async () => {
@@ -261,6 +332,13 @@ describe('watching it go live', () => {
     const message = await run({}, {deploy: () => failed})
     expect(message).toMatch(/is on main.*deploy/i)
     expect(git(origin, 'log', '-1', '--format=%s', 'main')).toContain('#7')
+  })
+
+  it.each([
+    ['nothing is deployed', {deploy: () => ({...passed, conclusion: 'skipped'})}, /is on main.*skipped/],
+    ['the live app doesn’t answer', {readLive: () => { throw new Error('fetch failed') }}, /is on main.*fetch failed/],
+  ])('says that it’s on main all the same when %s', async (_, on, message) => {
+    expect(await run({}, on)).toMatch(message)
   })
 
   it('goes by what’s live, because a newer merge can take the place of its deploy', async () => {
