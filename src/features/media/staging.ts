@@ -1,4 +1,4 @@
-import type {ChatApi, Message} from '@/chat/api'
+import type {ChatApi, Mention, Message, OutgoingText} from '@/chat/api'
 
 export interface Staged {
   id: number
@@ -12,16 +12,20 @@ export interface Staged {
 export interface Stage {
   items: readonly Staged[]
   caption: string
+  /** Whom the caption mentions. */
+  mentions: readonly Mention[]
   sending: boolean
   error: string
 }
 
+type Caption = Pick<OutgoingText, 'body' | 'mentions'>
+
 export interface Staging {
   subscribe(listener: () => void): () => void
-  /** A caption without files is one whose files couldn't be kept. */
+  /** A caption without files is one whose files were taken out or couldn't be kept. It belongs in the text box. */
   of(roomId: string): Stage
   /** `caption` goes under what's written there already. Resolves once this device has kept what it can. */
-  add(roomId: string, files: readonly File[], caption?: string): Promise<void>
+  add(roomId: string, files: readonly File[], caption?: Caption): Promise<void>
   remove(roomId: string, id: number): void
   setCaption(roomId: string, caption: string): void
   clear(roomId: string): void
@@ -31,7 +35,7 @@ export interface Staging {
   send(roomId: string, replyTo?: Message, answered?: () => void): Promise<void>
 }
 
-const EMPTY: Stage = {items: [], caption: '', sending: false, error: ''}
+const EMPTY: Stage = {items: [], caption: '', mentions: [], sending: false, error: ''}
 const [FILES, CAPTION] = ['files', 'caption']
 /** Reading a larger one into memory could end achat on a phone, and few servers would take it. */
 const MOST_KEPT = 100_000_000
@@ -41,6 +45,14 @@ type KeptAs = Pick<File, 'name' | 'type' | 'lastModified'> & {bytes: ArrayBuffer
 const toFile = (kept: unknown): File | null => {
   const {bytes, name, type, lastModified} = (kept ?? {}) as Partial<KeptAs>
   return bytes instanceof ArrayBuffer && typeof name === 'string' ? new File([bytes], name, {type, lastModified}) : null
+}
+
+const packCaption = ({caption, mentions}: Stage) => (caption && mentions.length ? {body: caption, mentions} : caption || null)
+const toCaption = (kept: unknown): Caption | null => {
+  if (typeof kept === 'string') return {body: kept}
+  const {body, mentions} = (kept ?? {}) as {body?: unknown; mentions?: unknown}
+  if (typeof body !== 'string' || !Array.isArray(mentions)) return null
+  return {body, mentions: mentions.filter((mention): mention is Mention => typeof mention?.userId === 'string' && typeof mention.text === 'string')}
 }
 
 /** One for each sign-in, so nothing of one account is left for the next. */
@@ -58,10 +70,14 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   const of = (roomId: string) => stages.get(roomId) ?? EMPTY
   const change = (roomId: string, by: Partial<Stage>) => {
     const stage = {...of(roomId), ...by}
-    // With the last file go the words that were meant for it.
-    stages.set(roomId, stage.items.length ? stage : EMPTY)
-    drafts.save(CAPTION, roomId, of(roomId).caption || null)
+    stages.set(roomId, stage.items.length ? stage : {...EMPTY, caption: stage.caption, mentions: stage.mentions})
+    drafts.save(CAPTION, roomId, packCaption(stage))
     listeners.forEach(listener => listener())
+  }
+  const addCaption = (roomId: string, {body, mentions = []}: Caption) => {
+    const {caption, mentions: before} = of(roomId)
+    // The newer first, because of two people for the same words the first counts.
+    change(roomId, {caption: [caption, body].filter(Boolean).join('\n'), mentions: [...mentions, ...before]})
   }
   const remove = (roomId: string, ids: readonly number[]) => {
     const {items} = of(roomId)
@@ -96,10 +112,9 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       const file = place === roomId && toFile(piece)
       return file ? [{id, file}] : []
     }), 'first'))
-    captions.forEach((caption, roomId) => {
-      if (typeof caption !== 'string') return
-      if (of(roomId).items.length) change(roomId, {caption: [of(roomId).caption, caption].filter(Boolean).join('\n')})
-      else stages.set(roomId, {...EMPTY, caption})
+    captions.forEach((kept, roomId) => {
+      const caption = toCaption(kept)
+      if (caption) addCaption(roomId, caption)
     })
     listeners.forEach(listener => listener())
   })
@@ -110,23 +125,23 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       return () => listeners.delete(listener)
     },
     of,
-    add: async (roomId, files, caption = '') => {
+    add: async (roomId, files, caption) => {
       const added = files.map(file => ({id: drafts.files.newId(), file}))
       stage(roomId, added, 'last')
-      if (caption) change(roomId, {caption: [of(roomId).caption, caption].filter(Boolean).join('\n')})
+      if (caption?.body) addCaption(roomId, caption)
       await Promise.all(added.map(one => keep(roomId, one).catch(error => console.warn('A file couldn’t be kept', error))))
     },
     remove: (roomId, id) => remove(roomId, [id]),
     setCaption: (roomId, caption) => change(roomId, {caption}),
     clear: roomId => remove(roomId, of(roomId).items.map(({id}) => id)),
     send: async (roomId, replyTo, answered) => {
-      const {items, caption, sending} = of(roomId)
+      const {items, caption, mentions, sending} = of(roomId)
       if (sending) return
       change(roomId, {sending: true, error: ''})
       try {
         for (const [i, {id, file}] of items.entries()) {
           const last = i === items.length - 1
-          await attachments.send(roomId, {file, caption: last ? caption.trim() : undefined, replyTo: i === 0 ? replyTo : undefined})
+          await attachments.send(roomId, {file, ...(last && {caption: caption.trim(), mentions}), replyTo: i === 0 ? replyTo : undefined})
           if (i === 0) answered?.()
           if (last) change(roomId, {caption: of(roomId).caption.slice(caption.length).trim()}) // more may have been added
           remove(roomId, [id])

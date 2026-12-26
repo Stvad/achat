@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
 import {useAnswering, useChat, useComposers} from '@/app/context'
 import {formatSize} from '../format'
+import {addHere} from './addHere'
 import {stagingOf, type Staged} from './staging'
 
 const Preview = ({staged: {file, url}}: {staged: Staged}) => {
@@ -38,8 +39,9 @@ const CONVERSATIONS = '.conversation, .thread'
 
 /** Files chosen, pasted or dropped are shown first, with room for a caption. */
 export const Attach = ({roomId}: {roomId: string}) => {
-  const staging = stagingOf(useChat())
-  const {items, caption, sending, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
+  const chat = useChat()
+  const staging = stagingOf(chat)
+  const {items, caption, mentions, sending, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
   /** Where to say so, while files are held over it. */
   const [dropping, setDropping] = useState<DOMRect | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -54,15 +56,17 @@ export const Attach = ({roomId}: {roomId: string}) => {
       // With a keyboard, so that the first space typed isn't a press of a button. On a phone the caption would bring up its keyboard, over the picture.
       const ready = touch.matches ? sendButton : captionBox
       ready.current?.focus()
+      const box = captionBox.current!
+      box.setSelectionRange(box.value.length, box.value.length)
     }
   }, [open, sending])
 
   const composers = useComposers()
   useEffect(() => {
     if (open || !caption) return
-    composers.restore(roomId, {body: caption}, null)
+    composers.restore(roomId, {body: caption, mentions}, null)
     staging.setCaption(roomId, '')
-  }, [composers, staging, roomId, open, caption])
+  }, [composers, staging, roomId, open, caption, mentions])
 
   useEffect(() => {
     /** A thread can be open beside its room. What happens outside both is meant for the thread, which was opened last. */
@@ -77,7 +81,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       const files = filesIn(event.clipboardData)
       if (!files.length) return
       event.preventDefault()
-      void staging.add(roomId, files)
+      addHere(chat, roomId, files)
     }
     const onDragOver = (event: DragEvent) => {
       if (!holdsFiles(event)) return
@@ -89,7 +93,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       if (!holdsFiles(event)) return
       event.preventDefault()
       setDropping(null)
-      if (isHere(event)) void staging.add(roomId, filesIn(event.dataTransfer))
+      if (isHere(event)) addHere(chat, roomId, filesIn(event.dataTransfer))
     }
     document.addEventListener('paste', onPaste)
     document.addEventListener('dragover', onDragOver)
@@ -101,7 +105,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       document.removeEventListener('dragleave', onDragLeave)
       document.removeEventListener('drop', onDrop)
     }
-  }, [staging, roomId])
+  }, [chat, roomId])
 
   const {replyTo, answered} = useAnswering(roomId)
   const send = () => void staging.send(roomId, replyTo, answered)
@@ -116,8 +120,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       <dialog className="sheet staging" ref={dialog} aria-label="Send files" onCancel={event => {
         // Closing follows from having no files. The dialog's own `close` event comes late, when others may have been chosen.
         event.preventDefault()
-        // On a phone it's the back button, which is easily pressed by mistake.
-        if (!sending && (!caption.trim() || confirm('Throw away what you wrote here?'))) staging.clear(roomId)
+        if (!sending) staging.clear(roomId)
       }} onClose={event => {
         // The browser may close it whatever was answered. Then what's in it would be out of reach.
         if (staging.of(roomId).items.length && !event.currentTarget.open) event.currentTarget.showModal()

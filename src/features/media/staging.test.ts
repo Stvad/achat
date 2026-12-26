@@ -49,13 +49,12 @@ it('keeps a file added while others go out, and doesn’t send it unasked', asyn
   expect(staging.of('!a')).toMatchObject({caption: '', sending: false})
 })
 
-it('doesn’t pass a caption on to files it wasn’t written for', () => {
+it('keeps the words when the last file is taken out, for the text box', () => {
   const {staging} = setUp()
   staging.add('!a', [file('one')])
   staging.setCaption('!a', 'for the first')
   staging.remove('!a', staging.of('!a').items[0].id)
-  staging.add('!a', [file('unrelated')])
-  expect(staging.of('!a').caption).toBe('')
+  expect(staging.of('!a')).toMatchObject({items: [], caption: 'for the first'})
 })
 
 it('notices which files say where they were taken', async () => {
@@ -90,9 +89,9 @@ it('answers a message with the first file only, and says so once that one is in 
 it('keeps a caption that came with files added while others go out', async () => {
   let letGo = () => {}
   const {staging, sent, names} = setUp(() => new Promise(resolve => (letGo = resolve)))
-  staging.add('!a', [file('one')], 'first')
+  staging.add('!a', [file('one')], {body: 'first'})
   const sending = staging.send('!a')
-  staging.add('!a', [file('two')], 'second')
+  staging.add('!a', [file('two')], {body: 'second'})
   expect(staging.of('!a').caption).toBe('first\nsecond')
   letGo()
   await sending
@@ -145,8 +144,28 @@ it('doesn’t bring back what was taken out', async () => {
   staging.clear('!a')
   staging.add('!a', [file('three')])
   staging.clear('!a') // while it's still being read
+  staging.setCaption('!a', '')
   expect((await reopened(device)).names()).toEqual([])
   expect(device.isEmpty()).toBe(true)
+})
+
+it('keeps whom a caption mentions, and says so when it goes out', async () => {
+  const [bob, ann] = [{userId: '@bob:x', text: '@Bob'}, {userId: '@ann:x', text: '@Ann'}]
+  const {staging, device} = setUp()
+  staging.add('!a', [file('one')], {body: '@Bob look', mentions: [bob]})
+  staging.add('!a', [file('two')], {body: '@Ann too', mentions: [ann]})
+  await new Promise(resolve => setTimeout(resolve))
+  const mentions: unknown[] = []
+  const again = setUp(async attachment => void mentions.push(attachment.mentions), device)
+  await vi.waitFor(() => expect(again.staging.of('!a')).toMatchObject({caption: '@Bob look\n@Ann too', mentions: [ann, bob]}))
+  await again.staging.send('!a')
+  expect(mentions).toEqual([undefined, [ann, bob]])
+})
+
+it.each([[{body: 1, mentions: []}], [{body: 'x'}], [7]])('leaves out a caption it can’t read: %j', async kept => {
+  const device = createDevice()
+  device.reopen().save('caption', '!a', kept)
+  expect((await reopened(device)).staging.of('!a').caption).toBe('')
 })
 
 it('doesn’t lose a caption whose file couldn’t be kept', async () => {

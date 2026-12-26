@@ -27,6 +27,8 @@ const viewOf = (chat: ChatApi, makeComposers = () => createComposers(chat.drafts
   views.set(chat, view)
   return view
 }
+/** The text boxes of a chat, or of a thread's, where there's no component to ask with `useComposers`. */
+export const composersOf = (chat: ChatApi): Composers => viewOf(chat).composers
 const viewIn = (whole: ChatApi, roomId: string, threadId: string | null) =>
   threadId === null ? viewOf(whole) : viewOf(whole.threads.in(roomId, threadId), () => viewOf(whole).composers.in(threadId))
 

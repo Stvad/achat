@@ -4,8 +4,9 @@ import assert from 'node:assert/strict'
 import {chooseFiles, eventsIn, menuOf, openRoom, openSettings, PASSWORD, post, until} from './fixture.mjs'
 export {prepare} from './voice-recording.scenario.mjs'
 
-export const run = async ({page: first, context, app, homeserver, gate, me, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page: first, context, app, homeserver, gate, me, bob, roomId, signIn, unlock, step, shot: take}) => {
   let page = first
+  const shot = label => take(label, page)
   await page.goto(app)
   await signIn()
   await unlock()
@@ -58,10 +59,13 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
 
   const files = ['a.txt', 'b.txt'].map(name => ({name, mimeType: 'text/plain', buffer: Buffer.from(`this is ${name}`)}))
   await chooseFiles(page, files)
-  await staging().getByLabel('Caption').fill('the list')
-  page.once('dialog', dialog => void dialog.dismiss())
+  assert.equal(await staging().getByLabel('Caption').inputValue(), 'my draft', 'words that were there first go with the files')
+  await shot('draft-as-caption')
   await staging().press('Escape')
-  assert.equal(await staging().getByLabel('Caption').inputValue(), 'the list', 'going back must ask first')
+  await staging().waitFor({state: 'hidden'})
+  await written('my draft')
+  await chooseFiles(page, files)
+  await staging().getByLabel('Caption').fill('the list')
   // It takes a moment to be on the device, which nothing on the screen shows.
   await until('the files to be kept', () => page.evaluate(() => new Promise(resolve => {
     indexedDB.open('achat-drafts').onsuccess = ({target: {result: database}}) => {
@@ -76,8 +80,9 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await until('both files', () => events().filter(event => event.getContent().msgtype === 'm.file').length === 2)
   await staging().waitFor({state: 'hidden'})
   await page.reload()
-  await written('my draft')
-  step('files that were picked are still there, with their caption')
+  await written('')
+  assert.deepEqual(events().map(event => event.getContent()).filter(({msgtype}) => msgtype === 'm.file').map(({body}) => body), ['a.txt', 'the list'])
+  step('files that were picked are still there, with their caption, which is what was typed before')
 
   if (await page.evaluate(() => globalThis.MediaRecorder?.isTypeSupported('audio/webm;codecs=opus'))) {
     await box().fill('')
@@ -95,10 +100,11 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
     assert.ok(duration >= 1500 && duration < 6000, `kept ${duration} ms`)
     await bar.waitFor({state: 'detached'})
     await page.reload()
-    await box().fill('my draft')
+    await box().waitFor()
     assert.equal(await bar.count(), 0, 'what was sent must not come back')
     step('a recording that was cut off is there up to about the last second')
   } else step('this build can’t record, so recordings aren’t tested here')
+  await box().fill('my draft')
 
   const thread = () => page.getByRole('region', {name: 'Thread', exact: true})
   const inThread = () => page.getByLabel('Reply in the thread', {exact: true})
@@ -123,10 +129,9 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await page.reload()
   await staging().getByRole('button', {name: 'Send'}).click()
   await staging().waitFor({state: 'hidden'})
-  await page.getByRole('button', {name: 'Send', exact: true}).click()
   const answer = await until('the answer', () => eventsIn(bob, roomId).find(event => event.getContent().body === 'I can bring plates'))
   assert.equal(answer.getWireContent()['m.relates_to'].rel_type, 'm.thread')
-  await until('the file in the thread', () => eventsIn(bob, roomId).filter(event => event.getContent().msgtype === 'm.file' && event.getWireContent()['m.relates_to']?.rel_type === 'm.thread').length === 1)
+  assert.equal(answer.getContent().filename, 'a.txt', 'the words that were in the thread’s text box go with the file')
   await chooseFiles(page, files[0])
   await staging().waitFor()
   await page.goto(`${app}/#/`)
