@@ -505,6 +505,12 @@ export interface ChatApi {
     /** Also declines an invitation. */
     leave(roomId: string): Promise<void>
   }
+  /** How everyone on Matrix sees you (src/chat/ownProfile.ts). What it is now: `people.profile`. */
+  ownProfile: {
+    rename(name: string): Promise<void>
+    /** Cut to a square. Null takes it away. */
+    setPicture(picture: Blob | null): Promise<void>
+  }
   /** What a room is like for everyone in it (src/chat/roomSettings.ts). */
   roomSettings: {
     /** What this person may do there. */
