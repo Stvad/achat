@@ -6,6 +6,7 @@ import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref, roomListHref} from '@/app/route'
 import {plainName, TrustSign} from '@/app/TrustSign'
 import type {ChatApi, NotifyMode, Person, RoomPerson, RoomSummary} from '@/chat/api'
+import {openDirect} from './openDirect'
 import {PersonRow, PersonSearch} from './PersonSearch'
 import {useAttempt} from './useAttempt'
 import './people.css'
@@ -88,7 +89,7 @@ const RoomPeople = ({room, people, allowed}: {room: RoomSummary; people: readonl
   const [chosen, setChosen] = useState<RoomPerson | null>(null)
   const place: PersonPlace = {chat, room, allowed}
   const actionsFor = (person: RoomPerson) => pickActions(actions, person, place).toSorted((a, b) => Number(!!a.destructive) - Number(!!b.destructive)).map(({id, label, destructive, run}) => ({
-    id, destructive, label: typeof label === 'string' ? label : label(person, place), run: () => run(person, place),
+    id, destructive, label: label(person, place), run: () => run(person, place),
   }))
   return (
     <section aria-label="People">
@@ -168,17 +169,12 @@ const Invite = ({roomId}: {roomId: string}) => {
 }
 
 export const peopleFeature = [
-  panelsFacet.of({id: 'about', title: 'About', aboutRoom: true, Component: About}),
+  panelsFacet.of({fixed: true, id: 'about', title: 'About', aboutRoom: true, Component: About}),
   panelsFacet.of({id: 'invite', title: 'Add people', Component: Invite}),
   personActionsFacet.of({
-    id: 'message', label: 'Send a message', applies: person => !person.me,
-    run: async (person, {chat}) => {
-      const here = location.hash
-      const roomId = await chat.joining.direct(person.id)
-      if (location.hash === here) location.hash = roomHref(roomId)
-    },
+    id: 'message', label: () => 'Send a message', applies: person => !person.me, run: (person, {chat}) => openDirect(chat, person.id),
   }),
-  personActionsFacet.of({id: 'copy', label: 'Copy Matrix id', run: person => navigator.clipboard.writeText(person.id)}),
+  personActionsFacet.of({id: 'copy', label: () => 'Copy Matrix id', run: person => navigator.clipboard.writeText(person.id)}),
   personActionsFacet.of({
     id: 'remove', label: ({invited}) => (invited ? 'Take back the invitation' : 'Remove from this room'), destructive: true, applies: (person, {allowed}) => allowed.remove(person),
     run: async (person, {chat, room}) => {
