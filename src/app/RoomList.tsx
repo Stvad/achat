@@ -10,6 +10,7 @@ import {useHoldLink} from './holdLink'
 import {RoomPicture} from './Picture'
 import './roomList.css'
 import {roomHref} from './route'
+import {useStill} from './still'
 
 const Badge = ({room}: {room: RoomSummary}) => {
   if (room.mentions > 0) return <span className="badge" aria-label={`${room.mentions} mentions`}>@{room.mentions > 1 && ` ${room.mentions}`}</span>
@@ -35,7 +36,7 @@ const RoomRow = memo(({room, selected, onMenu}: {room: RoomSummary; selected: bo
           {room.notify === 'none' && <span role="img" aria-label="Notifications off"><MutedIcon /></span>}
           <time>{formatWhen(room.lastActivity)}</time>
         </span>
-        <span className="preview">{room.invited ? 'You’re invited' : draft && !selected ? <><b>Draft:</b> {draft}</> : draftInThread && !selected ? <><b>Draft in a thread:</b> {draftInThread}</> : room.preview}</span>
+        <span className="preview">{room.invited ? 'You’re invited' : draft && !selected ? <><b>Draft:</b> {draft}</> : draftInThread !== undefined && !selected ? <><b>Draft in a thread{draftInThread && ':'}</b> {draftInThread}</> : room.preview}</span>
         {room.invited ? <span className="badge">New</span> : <Badge room={room} />}
       </a>
       {hasMenu && <button className="more" aria-label={`Options for ${room.name}`} onClick={() => onMenu(room.id)}>⋯</button>}
@@ -76,7 +77,7 @@ const LowPriority = ({rooms, selected, onMenu}: {rooms: readonly RoomSummary[]; 
 }
 
 export const RoomList = ({selected}: {selected: string | null}) => {
-  const rooms = useChatData(chat => chat.rooms(), [])
+  const rooms = useStill(useChatData(chat => chat.rooms(), []))
   const sources = useFacet(roomFiltersFacet)
   const sections = useFacet(searchSectionsFacet)
   const buttons = useFacet(roomListButtonsFacet)

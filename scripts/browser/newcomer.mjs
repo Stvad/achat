@@ -84,8 +84,6 @@ export const seesAsVerified = async (client, id, deviceId) => {
   const status = await client.getCrypto().getDeviceVerificationStatus(id, deviceId)
   return !!status?.signedByOwner
 }
-export const deviceIdOf = async (homeserver, token) =>
-  (await (await fetch(`${homeserver}/_matrix/client/v3/account/whoami`, {headers: {Authorization: `Bearer ${token}`}})).json()).device_id
 
 export const isUpload = ({method, path}) => method === 'POST' && /\/keys\/device_signing\/upload/.test(path)
 export const makeKey = page => page.getByRole('button', {name: 'Make my recovery key'}).click()

@@ -1,8 +1,10 @@
 import {createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode} from 'react'
 import type {ChatApi, Message} from '@/chat/api'
+import {placeOf} from '@/chat/timeline'
 import type {Facet, FacetRuntime} from '@/facets/facet.js'
 import {hasRoomBeside} from './beside'
 import {createComposers, type Composers, type Draft} from './composers'
+import type {Extensions} from './extensions/running'
 import {createJumps, type Jumps} from './jumps'
 import {goInstead, threadHref} from './route'
 import {stayOpen} from './stayOpen'
@@ -12,6 +14,7 @@ interface App {
   /** The same as `chat`, except in a thread, where that has only the thread. */
   wholeChat: ChatApi
   runtime: FacetRuntime
+  extensions: Extensions | null
   composers: Composers
   jumps: Jumps
 }
@@ -27,8 +30,8 @@ const viewOf = (chat: ChatApi, makeComposers = () => createComposers(chat.drafts
 const viewIn = (whole: ChatApi, roomId: string, threadId: string | null) =>
   threadId === null ? viewOf(whole) : viewOf(whole.threads.in(roomId, threadId), () => viewOf(whole).composers.in(threadId))
 
-export const AppProvider = ({chat, runtime, children}: {chat: ChatApi; runtime: FacetRuntime; children: ReactNode}) => {
-  const value = useMemo(() => ({...viewOf(chat), wholeChat: chat, runtime}), [chat, runtime])
+export const AppProvider = ({chat, runtime, extensions = null, children}: {chat: ChatApi; runtime: FacetRuntime; extensions?: Extensions | null; children: ReactNode}) => {
+  const value = useMemo(() => ({...viewOf(chat), wholeChat: chat, runtime, extensions}), [chat, runtime, extensions])
   return <Context value={value}>{children}</Context>
 }
 
@@ -40,10 +43,16 @@ const useApp = () => {
 
 /** Inside, the room is only this thread: `useChat` gives `ChatApi.threads.in`, and the text box and jumps are its own. */
 export const ThreadProvider = ({roomId, threadId, children}: {roomId: string; threadId: string; children: ReactNode}) => {
-  const {wholeChat, runtime} = useApp()
-  const value = useMemo(() => ({...viewIn(wholeChat, roomId, threadId), wholeChat, runtime}), [wholeChat, runtime, roomId, threadId])
+  const app = useApp()
+  const value = useMemo(() => ({...app, ...viewIn(app.wholeChat, roomId, threadId)}), [app, roomId, threadId])
   return <Context value={value}>{children}</Context>
 }
+
+const Covered = createContext(false)
+/** Says that something lies over what's inside. */
+export const CoveredProvider = Covered.Provider
+/** Whether something lies over this conversation, such as a thread. The browser can't tell: to it, a covered message is in view. */
+export const useIsCovered = (): boolean => useContext(Covered)
 
 export const useChat = (): ChatApi => useApp().chat
 /** Always the one with everything, for what there's one of for each sign-in, such as the sound that's playing. */
@@ -54,10 +63,18 @@ export const useDraft = (roomId: string): Draft => {
   return useSyncExternalStore(composers.subscribe, () => composers.read(roomId))
 }
 let newestJump = 0
-/** What's half written in a room's threads, by thread. */
+/** What waits unsent in a room's threads, by thread: its text, or nothing where it's only files or a recording.
+ *  Not those too big to be kept on the device. */
 export const useThreadDrafts = (roomId: string): ReadonlyMap<string, string> => {
-  const {composers} = viewOf(useWholeChat())
-  return useSyncExternalStore(composers.subscribe, () => composers.inThreads(roomId))
+  const whole = useWholeChat()
+  const {composers} = viewOf(whole)
+  const texts = useSyncExternalStore(composers.subscribe, () => composers.inThreads(roomId))
+  const places = useSyncExternalStore(whole.drafts.files.subscribe, whole.drafts.files.places)
+  return useMemo(() => {
+    const start = placeOf(roomId, '')
+    const withFiles = [...places].flatMap(place => (place.startsWith(start) ? [place.slice(start.length)] : []))
+    return new Map([...texts, ...withFiles.filter(threadId => !texts.has(threadId)).map(threadId => [threadId, ''] as const)])
+  }, [roomId, texts, places])
 }
 /** Returns a function that shows a message, given the server's id, in its room or in the thread it's in.
  *  `messageHref` is the link for it. */
@@ -95,6 +112,22 @@ export const useAnswering = (roomId: string): {replyTo: Message | undefined; ans
   }
 }
 export const useFacet = <Input, Output>(facet: Facet<Input, Output>): Output => useApp().runtime.read(facet)
+
+const nothing = () => () => {}
+/** With what the room's own extensions contribute. For what a room may change. */
+export const useRoomFacet = <Input, Output>(facet: Facet<Input, Output>, roomId: string): Output => {
+  const {runtime, extensions} = useApp()
+  const version = useSyncExternalStore(extensions?.subscribe ?? nothing, () => extensions?.version())
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => runtime.read(facet, roomId), [runtime, facet, roomId, version])
+}
+/** Which extensions of rooms are on, and turning them on and off. Draws again when that changes. */
+export const useExtensions = (): Extensions => {
+  const {extensions} = useApp()
+  if (!extensions) throw new Error('Extensions can’t run here')
+  useSyncExternalStore(extensions.subscribe, extensions.version)
+  return extensions
+}
 
 /** Reads from the chat and re-reads after every change. `select` must depend only on `deps`. */
 export const useChatData = <T,>(select: (chat: ChatApi) => T, deps: readonly unknown[]): T => {

@@ -56,7 +56,7 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   assert.equal(answer.replyEventId, questionId)
   assert.deepEqual(answer.getContent()['m.mentions'], {user_ids: [bob.getUserId()]}, 'the person answered must be notified')
   await row('yes, at eight').locator('.quote', {hasText: 'are you coming tonight?'}).waitFor()
-  assert.equal(await page.getByText(/^Replying to/).count(), 0)
+  await page.getByText(/^Replying to/).waitFor({state: 'detached'})
   step('a reply quotes what it answers, on both sides')
 
   // As a server could: a message nobody encrypted, quoted by one that is.
@@ -76,6 +76,22 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await page.getByText(/^Replying to bob/).waitFor()
   await page.getByRole('button', {name: 'Cancel'}).click()
   step('swiping a message answers it')
+
+  const long = `a long story ${'that goes on and on '.repeat(30)}https://example.org/${'x'.repeat(200)}`
+  await bob.setDisplayName(`bob${'x'.repeat(60)}`)
+  await bob.sendTextMessage(roomId, long)
+  await page.locator('.sender', {hasText: 'bobx'}).last().waitFor()
+  await (await menuOf(page, 'a long story')).getByRole('button', {name: 'Reply', exact: true}).click()
+  await page.getByText(/^Replying to bobx/).waitFor()
+  await shot('replying-to-long')
+  const tooWide = () => page.locator('.composer, .timeline').evaluateAll(all => all.filter(element => element.scrollWidth > element.clientWidth).map(element => element.className))
+  assert.deepEqual(await tooWide(), [], 'neither a long original nor a long name may widen the page')
+  await box.fill('what a story')
+  await send.click()
+  await row('what a story').locator('.quote', {hasText: 'a long story'}).waitFor()
+  await shot('long-quote')
+  assert.deepEqual(await tooWide(), [], 'nor may the quote')
+  step('answering a long message fits the screen')
 
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await openRoom(page, /Long read/)

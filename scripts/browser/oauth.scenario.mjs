@@ -1,7 +1,7 @@
 // Coming back from the server's own sign-in page, which is how matrix.org signs people in. The
 // test server has no such page, so its three answers are faked. The tokens and the rest are real.
 import assert from 'node:assert/strict'
-import {openSettings, PASSWORD, post} from './fixture.mjs'
+import {inConversation, openSettings, PASSWORD, post} from './fixture.mjs'
 
 export const run = async ({page, app, gate, homeserver, me, unlock, step}) => {
   const login = await (await post(`${homeserver}/_matrix/client/v3/login`, null,
@@ -26,7 +26,7 @@ export const run = async ({page, app, gate, homeserver, me, unlock, step}) => {
   await unlock()
   await page.reload()
   await page.getByRole('link', {name: /Secret plans/}).click()
-  await page.getByRole('listitem').getByText('written before achat existed').waitFor()
+  await inConversation(page, 'written before achat existed').waitFor()
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await (await openSettings(page)).getByText(login.user_id).waitFor()
   step('a sign-in finished on the server’s page is taken over, and lasts')

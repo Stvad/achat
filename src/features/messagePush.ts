@@ -60,6 +60,12 @@ const save = (change: Saved) => {
 
 export const shownInNotifications = (): Shown => load()?.show ?? 'message'
 
+/** This device's push key, once the homeserver has it from this sign-in. */
+export const registeredKey = (session: string): string | undefined => {
+  const registered = load()?.registered
+  return registered?.session === session ? registered.key : undefined
+}
+
 export const messagePushState = (): MessagePushState => (state ??= readState())
 export const subscribeToState = (listener: () => void): (() => void) => {
   listeners.add(listener)
@@ -113,24 +119,36 @@ export const showInNotifications = async (registrar: Registrar, show: Shown): Pr
 export const declineMessagePush = (): void => save({wanted: false})
 
 /** Keeps it working from app start on: registers again each time, since subscriptions vanish,
- *  and whenever the shared subscription is replaced. Returns a function that stops this. */
+ *  whenever the shared subscription is replaced, and after a failure when the person or the connection
+ *  comes back. Returns a function that stops this. */
 export const keepMessagePushWorking = (registrar: Registrar): (() => void) => {
+  let failed = false
   const check = () => {
+    failed = false
     if (readState().kind !== 'on') return
     exclusively(() => connect(registrar)).catch(async error => {
+      failed = true
       console.warn('Notifications could not be renewed', error)
       // Offline is not broken: the subscription is still there and the next start tries again.
       const subscription = await pushManager().then(manager => manager.getSubscription()).catch(() => null)
       if (!subscription && navigator.onLine) setState({kind: 'broken'})
     })
   }
+  const tryAgain = () => { if (failed && document.visibilityState === 'visible') check() }
   check()
-  return onSubscriptionReplaced(() => {
+  addEventListener('online', tryAgain)
+  document.addEventListener('visibilitychange', tryAgain)
+  const stopFollowing = onSubscriptionReplaced(() => {
     const known = load()?.registered?.key
     void pushManager().then(manager => manager.getSubscription()).then(subscription => {
       if (subscription?.toJSON().keys?.p256dh !== known) check()
     }, () => {})
   })
+  return () => {
+    stopFollowing()
+    removeEventListener('online', tryAgain)
+    document.removeEventListener('visibilitychange', tryAgain)
+  }
 }
 
 /** For the service worker (public/sw.js). Named for what it first held: under a new name, signing out

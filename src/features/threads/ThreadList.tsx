@@ -71,7 +71,7 @@ export const ThreadList = ({roomId}: {roomId: string}) => {
             <a href={threadHref(roomId, threadId)}>
               <span className="thread-sender">Another thread</span>
               {news.some(one => one.threadId === threadId) && <span className="badge">New</span>}
-              {drafts.has(threadId) && <span className="thread-about"><b>Draft:</b> {drafts.get(threadId)}</span>}
+              {drafts.has(threadId) && <span className="thread-about"><b>Draft{drafts.get(threadId) && ':'}</b> {drafts.get(threadId)}</span>}
             </a>
           </li>
         ))}

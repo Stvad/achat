@@ -83,7 +83,8 @@ test('refuses a download that doesn’t match the lock, and leaves nothing behin
   expect(fetchEngine().status).toBe(0)
 })
 
-test('refuses a lock made from other inputs', () => {
-  writeFileSync(at('engine/patches/0001-change.patch'), 'a change')
+test.each(['engine/patches', 'engine/patches/matrix-rust-sdk'])('refuses a lock made before a patch in %s', dir => {
+  mkdirSync(at(dir), {recursive: true})
+  writeFileSync(at(dir, '0001-change.patch'), 'a change')
   expect(fetchEngine()).toMatchObject({status: 1, stderr: expect.stringContaining('pnpm engine:build')})
 })

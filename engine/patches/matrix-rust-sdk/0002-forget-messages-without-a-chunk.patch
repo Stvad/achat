@@ -1,0 +1,33 @@
+A thread that lost its first chunk must open again.
+
+The bug that 0001 prevents left damage behind: messages stored for a thread, in a chunk that isn't stored.
+After the next start the thread's list was empty, but its messages from the server counted as duplicates of
+ones in that list. Removing those from an empty list panicked, so opening the thread crashed the engine each
+time. Now a thread without any stored chunk forgets the messages stored for it, and gets them from the
+server again. Where there's no chunk, no other message can be stored, so this only removes such leftovers.
+
+Ours; not in matrix-rust-sdk, nor in Sable's copy of it, on 26 December 2026. It can go once theirs repairs
+that too, or once every device has opened its threads with this engine, which we can't know.
+scripts/browser/damaged-thread.scenario.mjs fails without this.
+
+diff --git a/crates/matrix-sdk/src/event_cache/caches/thread/state.rs b/crates/matrix-sdk/src/event_cache/caches/thread/state.rs
+index 9f3d02c..4fa95a2 100644
+--- a/crates/matrix-sdk/src/event_cache/caches/thread/state.rs
++++ b/crates/matrix-sdk/src/event_cache/caches/thread/state.rs
+@@ -170,6 +170,16 @@ impl ThreadEventCacheState {
+                 lazy_loader::from_last_chunk(last_chunk, chunk_identifier_generator)
+                     .map_err(EventCacheError::from)
+             }) {
++            Ok(None) => {
++                // No chunk is stored. If events are, they were pushed into a
++                // chunk that never got there. They would count as duplicates
++                // of the ones in memory, where they aren't. Forget them.
++                store_guard
++                    .handle_linked_chunk_updates(linked_chunk_id, vec![Update::Clear])
++                    .await?;
++
++                None
++            }
+             Ok(linked_chunk) => linked_chunk,
+             Err(err) => {
+                 error!("error when loading a linked chunk's latest chunk from the store: {err}");

@@ -26,6 +26,8 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 
 None of these import React, `src/engine` or `src/chat`, so any of those can be replaced without touching push. ESLint enforces it.
 
+`shared/` is for what the app and the Worker both need, such as reading Markdown. It uses nothing from either, nor any package, and a change to it needs the same approval as one to the Worker.
+
 ## Why features can't touch the engine
 
 `src/chat/api.ts` is the vocabulary that extensions, and agents writing them, will build with. Our own features go through it too, so gaps show up now rather than when the first extension needs something. It's also the one place to put a per-room permission check later: an object that offers only one room's messages can be handed to code that shouldn't see the others.
@@ -44,11 +46,12 @@ messageRenderersFacet.of({
 
 The last match wins. A renderer that throws is replaced by the message's plain text, so one bad renderer can't take down a conversation.
 
-`src/facets` is copied unchanged from Knowledge Medium (`src/facets`, revision `9df60da4bf`), which has the pieces step 3 needs next: compiling extensions in the browser, approving them per device, and a safe mode. Send fixes there first, then copy them back. If a second change is ever needed, publish it as a package instead.
+`src/facets` is copied unchanged from Knowledge Medium (`src/facets`, revision `9df60da4bf`), which also scopes contributions, as achat does for the extensions of rooms. Send fixes there first, then copy them back. If a second change is ever needed, publish it as a package instead.
 
 | Extension point | What it adds |
 |---|---|
 | `messageRenderersFacet` | How one kind of message looks |
+| `textLinksFacet` | What becomes a link in the text of messages, such as #12. The only one that extensions of rooms get so far |
 | `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions |
 | `messageActionsFacet` | An entry in the menu a message opens on a long press or right-click. With a `swipeIcon`, swiping the message does it too |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
@@ -58,7 +61,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `composerSuggestersFacet` | What to offer while writing, such as names after an @ |
 | `roomStatusFacet` | A line above the text box, such as who is typing |
 | `roomActionsFacet` | A control in the room's header |
-| `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing |
+| `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing. A thread that covers its room shows it too |
 | `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`) |
 | `screensFacet` | The same over the room list, such as starting a chat |
 | `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space |
@@ -70,6 +73,28 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
 
 An action can put the text box in a mode (`ComposerMode`), such as editing: it can bring its own text, `composerModesFacet` says how it's sent, and the person's draft comes back afterwards.
+
+## Extensions that a room carries
+
+An extension is one plain JavaScript file that isn't part of achat, such as `extensions/github-issues.js`. A comment at its start has its `@name` and `@description`. It exports a function that gets extension points and returns contributions, as a feature does. [Decision 7](decisions/0007-changing-achat-by-asking.md) has the reasons.
+
+1. **In the room** (`src/chat/roomExtensions.ts`). Someone who may change the room's settings pastes the code on the page "Extensions", which the room's own page links to. The code goes into the room as a message, encrypted where the room is, of at most 45 KB. A state event `dev.achat.room.extension` names that message. A new version is another message.
+2. **The decision** (`src/app/extensions/approvals.ts`). Each person sees the code and turns it on, on each device. That keeps their own copy, and only the copy ever runs. When the room names another message, the old code stops and the new one asks.
+3. **Running** (`src/app/extensions/running.ts`). The copy is in the browser's cache storage. The service worker answers `/extension/<random>/<hash>.js` from there and nowhere else, if the code matches the hash. So the Content-Security-Policy stays as it is. `pnpm dev` has no service worker, so there they don't run.
+4. **Only there.** One starts when its room opens, never before. What it contributes is read with `useRoomFacet`, for its room.
+
+When one doesn't work, messages show as if it weren't there:
+
+| It | Then |
+|---|---|
+| throws, or can't be loaded | Nothing of it shows, and the page says so if it couldn't be started |
+| takes over 200 ms for a line, twice | It's off until achat starts again |
+| never comes back | Only the next start helps, and it's off there. A note names it before each call and is taken away after (`src/app/extensions/watch.ts`) |
+| hangs in something it started itself, such as a timer | Adding `?safe` to achat's address starts without any |
+
+The engine misses changes to this kind of state in a gap in syncing, for example while a phone slept, and goes on giving what it had until achat starts again. So after a gap, achat asks the server instead, for the room on the screen. The server can only give all of the room's state, which in a very big room can be megabytes.
+
+To offer extensions another extension point: add it to `OFFERED` in `running.ts`, guard what it calls, and read it with `useRoomFacet`.
 
 ## What isn't sent yet
 
@@ -98,6 +123,8 @@ The engine's list for a room does have the messages of its threads. achat takes 
 Reading a room tells the server that you've read everything up to there, threads included, because the engine has no way to say "only the room". achat doesn't go by that for threads. Other apps, such as Element, may then show replies as read that you haven't seen.
 
 **Going back** from a thread or a panel has to close it, also when someone came in through a link. The browser doesn't say where back leads, so each entry in its history remembers that (`routeBefore`). To replace an address, use `goInstead`, which keeps it.
+
+**What moves by itself holds still during a tap** (`useStill`). A browser gives a tap to what's under the finger when it lifts: if the rows of a list change places in between, it opens the wrong one, or nothing. It covers the room list, the one for choosing where something goes, and the shell's notices about syncing, recovery and new versions. Other notices still move the room list when they appear.
 
 ## Notifications
 
@@ -129,12 +156,12 @@ A browser gives an app one subscription, so everything that sends notifications 
 
 ### Reminders
 
-A reminder is an entry in an encrypted list in the account's data (`src/chat/reminders.ts`). A device with notifications on also asks our Worker to wake it (`src/features/reminderPush.ts`, `worker/reminders.ts`). [Decision 11](decisions/0011-reminders.md) has the reasons.
+A reminder is an entry in an encrypted list in the account's data (`src/chat/reminders.ts`). A device with notifications on also asks our Worker to wake it (`src/features/reminderPush.ts`, `worker/reminders.ts`). One with notifications off tells the Worker of changes for the sake of the others, and any device tells it which others were signed out. [Decision 11](decisions/0011-reminders.md) has the reasons.
 
 | | Learns |
 |---|---|
 | Homeserver | That there is such a list, about how long it is, and when it changes |
-| Our Worker | The push address of each device with notifications on, which of them belong to one person, and when reminders are due. It stores the times until they're sent or removed, and the addresses until notifications are turned off, the device signs out, or the subscription dies |
+| Our Worker | The push address of each device with notifications on, which of them belong to one person, and when reminders are due. It stores the times until they're sent or removed, and the addresses until notifications are turned off, the device is signed out, or the subscription dies. A device with notifications off calls it too, if another has them on; nothing of that device is stored |
 | Google, Apple or Mozilla | The same as for a message |
 
 ## Sharing into achat
@@ -173,11 +200,13 @@ The engine keeps an index of message text on the device, because no server can s
 - **One tab at a time** (`src/engine/soleTab.ts`). Refresh tokens work once, so two running clients would sign the device out, and both would write to one encryption store. A tab asks the one that has the engine to hand over, and takes its place unasked only if it's silent for 7 seconds, or still hasn't handed over after 30. A frozen tab is silent, and so is one with an open `confirm`, whose worker goes on. So the workers have a lock of their own: a new engine ends the one before, whatever its page is doing.
 - **The push Worker** sends only to the push services of Google, Apple and Mozilla (`parseTarget`), so it can't be used to make requests elsewhere. Another site can't make changes to the delivery test or reminders through someone's browser. Anyone may call the Matrix gateway, as the protocol requires, but without a device's subscription that does nothing.
 - **Trust labels** sit in the shell's message row, outside the replaceable renderer, so a customization can't hide that a message wasn't encrypted or its sender can't be confirmed. Messages whose keys came from the server backup get only a small shield that explains itself when tapped, because that's true of all history on a new device. It matters because a dishonest homeserver could add keys to the backup and forge old messages.
+- **Extensions of rooms run in the page** and can reach what achat can, keys included. Only what they contribute is limited to their room. So they're for code by people you trust, and the page says so before it's turned on, with all of the code, hidden characters made visible. In a room that isn't encrypted, the server could offer other code, but only what someone turned on runs. Code that ran stays in the page until achat is loaded again, so nobody signs in on such a page. That can't hold against code that means harm: once turned on, it could change what achat keeps on the device.
 - **Erasing goes on until it's done** (`src/engine/device.ts`). A database can't be deleted while something has it open, such as an engine that is slow to end. achat then reloads itself and erases the rest before it starts an engine. A note in `localStorage` says so, from the moment someone signs out until all of it is gone. Only the tab that has the engine writes one, and each is different. A tab erases only while its own note is there, because one that was frozen meanwhile could otherwise erase a new login, or take away the note of a later erasing. In Safari the process that keeps the databases also keeps the note, and passes on the messages by which React draws. If it ends over the erasing, the note can be lost and the page never changes again. So a tab that still has its place writes the note anew, and a page that can't draw any more is loaded again.
-- **A forced sign-out erases nothing by itself.** The device may hold the only copy of some keys, so the person chooses. Signing in again as the same person keeps them. The engine does throw away the login itself, so even a server's mistake means signing in again. The cost: signing a lost phone out remotely doesn't wipe it, and reminders go on ringing there.
+- **A forced sign-out erases nothing by itself.** The device may hold the only copy of some keys, so the person chooses. Signing in again as the same person keeps them. The engine does throw away the login itself, so even a server's mistake means signing in again. The cost: signing a lost phone out remotely doesn't wipe it. Reminders go on ringing there until achat is opened on another of the person's devices.
 
+- **Other devices are never signed out by achat itself.** It leads to the server's own page, for a chosen device only while this one has the account's keys ([decision 17](decisions/0017-your-devices.md)).
 - **Locations** are links to Google Maps, never pictures of a map, so Google learns of one only when someone opens it ([decision 10](decisions/0010-locations.md)). Only achat's own page may ask the browser where the device is (`Permissions-Policy`), and it does so only while the sheet for sending a location is open.
-- **Formatted text** arrives as HTML that the sender wrote. `src/features/text/Formatted.tsx` reads it as data and rebuilds it from a list of known elements. A link whose words name another address says where it goes.
+- **Formatted text** arrives as HTML that the sender wrote. `src/features/text/Formatted.tsx` reads it as data and rebuilds it from a list of known elements. A link says where it goes if its words, with all up to the next spaces, name another address.
 - **A name that two people in a room share** is shown with the Matrix id, because anyone can take any name.
 
 The session token, the encryption keys, decrypted messages, recently opened files and what isn't sent yet sit in browser storage unencrypted, as in other web clients. Whoever has the unlocked device has the messages.
@@ -189,7 +218,7 @@ While the server can be reached, the engine repeats a failed sync at once, about
 - **The server answered, and the engine still doesn't get on:** it lost track of something it has stored. The app starts a fresh engine, as reloading the page would. That happens at most every ten minutes, and never while someone records, sends or uploads something, is signing out, or has a new recovery key on the screen.
 - **Whatever the reason,** a line over the app says that new messages aren't arriving, until they do.
 
-The known cause is [an opened thread whose first record is thrown away](https://github.com/Stvad/achat/issues/108) when a key arrives late. Nothing stored is wrong for good, and sending goes on working, so without this it only looks as if nobody writes.
+The one cause we know was [an opened thread whose first record is thrown away](https://github.com/Stvad/achat/issues/108) when a key arrives late. Our engine has a patch for that (`engine/patches/matrix-rust-sdk`), and this stays for the causes we don't know. Nothing stored was wrong for good then, and sending went on working, so without this it only looks as if nobody writes.
 
 ## What the engine does unasked
 

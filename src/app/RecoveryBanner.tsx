@@ -5,6 +5,7 @@ import {isPutOff, putOff} from './recovery/later'
 import {UnlockForm} from './recovery/UnlockForm'
 import {useRecovery, type RecoveryState} from './recovery/useRecovery'
 import {recoveryHref} from './route'
+import {useStill} from './still'
 
 const Unlock = ({engine}: {engine: Engine}) => {
   const [open, setOpen] = useState(false)
@@ -26,7 +27,7 @@ const INVITATIONS: Partial<Record<RecoveryState, [text: string, action: string]>
 }
 
 export const RecoveryBanner = ({me}: {me: Me}) => {
-  const state = useRecovery(me)
+  const state = useStill(useRecovery(me))
   const [, setPutOff] = useState(0)
   const userId = me.session.user_id
   if (state === 'locked') return <Unlock engine={me.engine} />

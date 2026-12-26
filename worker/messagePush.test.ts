@@ -13,6 +13,8 @@ let stored: Map<string, string>
 /** What the homeserver has registered, key to endpoint. */
 let server: Map<string, string>
 let withContents: boolean | undefined
+/** Stands for the window too. */
+let page: EventTarget & {visibilityState: string}
 let messages: typeof MessagePush
 let test: typeof PushTest
 
@@ -56,6 +58,10 @@ beforeEach(async () => {
   withContents = undefined
   const registration = {pushManager, active: {postMessage: () => {}}}
   vi.stubGlobal('localStorage', {getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)})
+  page = Object.assign(new EventTarget(), {visibilityState: 'visible'})
+  vi.stubGlobal('document', page)
+  vi.stubGlobal('addEventListener', page.addEventListener.bind(page))
+  vi.stubGlobal('removeEventListener', page.removeEventListener.bind(page))
   vi.stubGlobal('window', {PushManager: class {}, Notification: class {}})
   vi.stubGlobal('matchMedia', () => ({matches: false}))
   vi.stubGlobal('Notification', {
@@ -112,6 +118,34 @@ describe('message notifications', () => {
     expect(messages.shownInNotifications(), 'after turning them off and on').toBe('name')
     await messages.forgetNotifications()
     expect(messages.shownInNotifications(), 'for the next person').toBe('message')
+  })
+
+  // Other devices have reminders stop on one that the homeserver doesn't list (reminderPush.ts).
+  it('stays registered while it registers anew, to get the text after an update or for another choice', async () => {
+    vi.stubGlobal('caches', {open: async () => ({put: async () => {}})})
+    await messages.turnOnMessagePush(registrar)
+    const {registered} = JSON.parse(stored.get('achat.notifications')!)
+    stored.set('achat.notifications', JSON.stringify({wanted: true, registered})) // as the version before the text left it
+    const unregister = vi.fn(registrar.unregister)
+    const seen: unknown[] = []
+    const see = () => seen.push([[...server.keys()], messages.registeredKey(SESSION)])
+    const slow = {...registrar, unregister, register: async (target: Parameters<typeof registrar.register>[0]) => {
+      see()
+      await registrar.register(target)
+      see()
+    }}
+    await openApp()
+    messages.subscribeToState(see)
+    const stop = messages.keepMessagePushWorking(slow)
+    await test.checkOnStart()
+    expect(withContents).toBe(true)
+    await messages.showInNotifications(slow, 'nothing')
+    expect(withContents).toBe(false)
+    see()
+    stop()
+    expect(seen.length).toBeGreaterThan(6)
+    expect(new Set(seen.map(each => JSON.stringify(each)))).toEqual(new Set([JSON.stringify([['key1'], 'key1'])]))
+    expect([unregister.mock.calls, made]).toEqual([[], 1])
   })
 
   it('takes down what says more than is wanted now, and leaves reminders', async () => {
@@ -205,6 +239,42 @@ describe('message notifications', () => {
     await openApp()
     messages.keepMessagePushWorking({...registrar, session: 'DEVICE2'})
     await vi.waitFor(() => expect([...server.keys()]).toEqual(['key1']))
+  })
+
+  it.each(['online', 'visibilitychange'])('tries again after it failed at start, on %s, until it’s stopped', async event => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await messages.turnOnMessagePush(registrar)
+    subscription = null
+    await openApp()
+    let tries = 0
+    let works = false
+    const flaky = {...registrar, register: async (target: Parameters<typeof registrar.register>[0]) => {
+      tries++
+      if (!works) throw new Error('Bad gateway')
+      await registrar.register(target)
+    }}
+    /** How often it tried because of that. */
+    const triesAfter = async (act: () => unknown) => {
+      const before = tries
+      act()
+      for (let i = 0; i < 3; i++) await test.checkOnStart() // queued behind it
+      return tries - before
+    }
+    const comeBack = () => page.dispatchEvent(new Event(event))
+    let stop = () => {}
+    await triesAfter(() => { stop = messages.keepMessagePushWorking(flaky) })
+    page.visibilityState = 'hidden'
+    expect(await triesAfter(comeBack), 'nobody is looking').toBe(0)
+    page.visibilityState = 'visible'
+    expect(await triesAfter(comeBack)).toBeGreaterThan(0)
+    stop()
+    expect(await triesAfter(comeBack), 'after the end').toBe(0)
+    await triesAfter(() => { stop = messages.keepMessagePushWorking(flaky) })
+    works = true
+    await triesAfter(comeBack)
+    expect([...server.keys()]).toEqual([subscription!.key])
+    expect(await triesAfter(comeBack), 'once it has worked').toBe(0)
+    stop()
   })
 
   it('registers a subscription that vanished and came back different, and removes the old one', async () => {

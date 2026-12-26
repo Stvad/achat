@@ -15,6 +15,20 @@ export interface MessageRenderer {
 }
 export const messageRenderersFacet = listFacet<MessageRenderer>('message-renderers')
 
+/** A stretch of a text that becomes a link. */
+export interface TextLink {
+  start: number
+  end: number
+  href: string
+}
+/** Makes links of something people write, such as #12 for an issue. Read with `useRoomFacet`. */
+export interface TextLinks {
+  id: string
+  /** Where links go in a line of a message. Code and what's a link already are not in it: each is one U+FFFC. */
+  find(text: string): readonly TextLink[]
+}
+export const textLinksFacet = listFacet<TextLinks>('text-links')
+
 /** Something shown with every message it applies to, such as what it replies to. Return null when
  *  there's nothing to show. `top` and `bottom` are inside the bubble, `below` is under it. */
 export interface MessageExtra {

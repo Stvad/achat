@@ -1,7 +1,7 @@
 import {useEffect, type ReactNode} from 'react'
 import {useRoomBeside} from './beside'
 import {Boundary, Contributions} from './Boundary'
-import {ThreadProvider, useChat, useChatData, useFacet, useJump} from './context'
+import {ThreadProvider, useChat, useChatData, useExtensions, useFacet, useJump} from './context'
 import {Conversation} from './Conversation'
 import {panelsFacet, roomActionsFacet, roomBannersFacet} from './extensionPoints'
 import {Invitation} from './Invitation'
@@ -45,6 +45,10 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
   const banners = useFacet(roomBannersFacet)
   const about = useFacet(panelsFacet).findLast(({aboutRoom}) => aboutRoom)
   const room = useChatData(c => c.room(roomId), [roomId])
+  const extensions = useExtensions()
+  useEffect(() => chat.roomExtensions.open(roomId), [chat, roomId])
+  const carried = useChatData(c => c.roomExtensions.list(roomId), [roomId])
+  useEffect(() => extensions.follow(roomId, carried), [extensions, roomId, carried])
   const jump = useJump()
   const [asked, arrived] = [messageIn({panel, argument}), arrivedIn({panel, argument})]
   useEffect(() => {
@@ -60,6 +64,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
   const isUnder = threadId !== null && !beside
   if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href={roomListHref}>All rooms</a></p>
   const panelView = panel && !leadsOn && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={way.fromPanel} />
+  const roomBanners = <div className="room-banners"><Contributions items={banners} props={{roomId}} /></div>
   return (
     <div className="room" data-beside={(beside && threadId !== null) || undefined}>
       <section className="conversation" inert={isUnder}>
@@ -69,14 +74,17 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
           <span className="quiet">{room.encrypted === null ? '' : room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
           <Contributions items={roomActions} props={{roomId}} />
         </header>
-        <div className="room-banners"><Contributions items={banners} props={{roomId}} /></div>
+        {roomBanners}
         {/* The conversation has to know where to open before it does. */}
         {room.invited ? <Invitation room={room} /> : leadsOn ? <div className="timeline-frame"><p className="toast waiting" role="status">Loading messages…</p></div>
           : <Conversation roomId={roomId} covered={!!panel || isUnder} textBox={!isUnder} />}
       </section>
       {threadId === null ? panelView : (
         <ThreadProvider key={threadId} roomId={roomId} threadId={threadId}>
-          <Over title="Thread" className="thread" leave={beside ? '×' : '‹'} onBack={way.fromThread}><Conversation roomId={roomId} covered={!!panel} /></Over>
+          <Over title="Thread" className="thread" leave={beside ? '×' : '‹'} onBack={way.fromThread}>
+            {isUnder && roomBanners}
+            <Conversation roomId={roomId} covered={!!panel} />
+          </Over>
           {panelView}
         </ThreadProvider>
       )}

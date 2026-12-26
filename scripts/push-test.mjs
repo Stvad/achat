@@ -162,7 +162,8 @@ const run = async () => {
   const reminder = {id: crypto.randomUUID(), at: Date.now() + 60_000}
   const remind = await fetch(`${url}/push/reminders/sync`, {method: 'POST', headers: {origin: url, 'content-type': 'application/json'},
     body: JSON.stringify({list: crypto.randomUUID(), revision: 1, reminders: [reminder], subscription: enrolment.subscription})})
-  assert.equal(remind.status, 204)
+  assert.equal(remind.status, 200)
+  assert.deepEqual(await remind.json(), {devices: [enrolment.subscription.keys.p256dh]})
   sql(`UPDATE reminder_devices SET endpoint = '${service.url}/push'; UPDATE reminders SET endpoint = '${service.url}/push', due_at = 0`)
   const [reminderPush] = await cron('* * * * *')
   const reminderPayload = await decrypt(reminderPush.body, phone)

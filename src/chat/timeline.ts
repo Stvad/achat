@@ -1,6 +1,6 @@
 import type {Engine} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
-import {applyDiffs} from './diffs'
+import {applyDiffs, startsOver} from './diffs'
 import {follow} from './follow'
 
 const PAGE = 40
@@ -24,7 +24,7 @@ export interface Timeline {
 /** Names a room, or a thread in it. No Matrix id has a space in it. */
 export const placeOf = (roomId: string, threadId: string | null) => (threadId === null ? roomId : `${roomId} ${threadId}`)
 
-export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: boolean) => Promise<void>, threadId: string | null = null): Timeline => {
+export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: boolean) => Promise<void>, threadId: string | null = null, startedOver = () => {}): Timeline => {
   const {timeline} = engine.rpc
   const items: TimelineItemView[] = []
   let reachedStart = false
@@ -41,8 +41,10 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     if (event.type === 'timeline_diff') {
       sending = event.diffs.some(diff => diff.op === 'push_back' && diff.value.send_state?.status === 'sending')
       // The list starts over, and there may be older messages again. The engine says so only later.
-      if (event.diffs.some(({op}) => op === 'clear' || op === 'reset')) reachedStart = false
+      const isNew = startsOver(event.diffs)
+      if (isNew) reachedStart = false
       applyDiffs(items, event.diffs)
+      if (isNew) startedOver()
       diffs++
       waiting.forEach(resolve => resolve())
     } else if (event.type === 'timeline_pagination') reachedStart = event.reached_start
