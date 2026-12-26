@@ -61,22 +61,26 @@ const line = (value: unknown, max: number) => {
 }
 
 /** Posts a session's words, marked as not our own findings: it can say that its checks passed, too. */
-const postWords = async (desk: Desk, run: Run, said: unknown): Promise<void> => {
+const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Promise<void> => {
   const {id, text} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return
   const words = withoutInvisible(text.slice(0, MAX_SAID)).trim()
   if (!words) return
-  await tellAsker(desk, run, `said-${id}`, `The session says:\n${quote(words)}`)
+  const body = `The session says:\n${quote(words)}`
+  // About repairs nobody has to hear. If they lead nowhere, we say so.
+  if (await desk.runs.isRepairing(run, seen)) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, [], {msgtype: 'm.notice'})
+  else await tellAsker(desk, run, `said-${id}`, body)
   await desk.runs.keepWords(run, id, words, desk.now)
   await desk.runs.update(run, {said_at: desk.now})
 }
 
 /** A session called. `report` can be anything. Null if its key is wrong or too old. */
-export const hear = async (desk: Desk, {key, seen, doing, said, state}: Record<string, unknown>): Promise<Reply | null> => {
+export const hear = async (desk: Desk, {key, seen: given, doing, said, state}: Record<string, unknown>): Promise<Reply | null> => {
   const {runs, matrix, now} = desk
   const run = typeof key === 'string' ? await runs.byKey(await sha256(key)) : null
   if (!run || now - startedAt(run) > KEY_LASTS) return null
-  await postWords(desk, run, said)
+  const seen = Number.isSafeInteger(given) ? given as number : 0
+  await postWords(desk, run, said, seen)
 
   const nothing = {follow_ups: [], stop: false}
   const canAct = state === 'listening' || state === 'leaving' // or it's a part of the session, or a command in it
@@ -93,21 +97,21 @@ export const hear = async (desk: Desk, {key, seen, doing, said, state}: Record<s
   if (step) await mention(desk, run, `step-${await runs.addStep(run, step)}`, `The session says: ${step}`)
   if (!canAct) return nothing
 
-  for (const {event_id: event, is_ours: isOurs} of await runs.taken(run, Number.isSafeInteger(seen) ? seen as number : 0, now)) if (!isOurs) await matrix.react(`claude-seen-${event}`, event, '👀').catch(() => {})
+  for (const {event_id: event, from_achat: fromAchat} of await runs.taken(run, seen, now)) if (!fromAchat) await matrix.react(`claude-seen-${event}`, event, '👀').catch(() => {})
   if (state === 'leaving' && await runs.end(run, now)) {
     // It may say more than once that it's leaving.
     if (run.ended_at === null) await mention(desk, run, `ended-${now}`, 'This session has ended. To go on, write “@Claude …” here, which starts a new one.')
     return nothing
   }
   const waiting = await runs.waiting(run)
-  return {follow_ups: waiting.map(({id, text, refers_to: others, is_ours: isOurs}) => ({id, text, refers_to: JSON.parse(others) as string[], ...(isOurs && {from: 'achat' as const})})), stop: false}
+  return {follow_ups: waiting.map(({id, text, refers_to: others, from_achat: fromAchat}) => ({id, text, refers_to: JSON.parse(others) as string[], ...(fromAchat && {from: 'achat' as const})})), stop: false}
 }
 
 /** Says so when a session went away without what was written for it. */
 export const reportLost = async (desk: Desk): Promise<void> => {
-  for (const {id, thread_id: thread, event_id: event, sender, text, is_ours: isOurs, pull_number: pull} of await desk.runs.lost(desk.now - SILENCE)) {
+  for (const {id, thread_id: thread, event_id: event, sender, text, from_achat: fromAchat} of await desk.runs.lost(desk.now - SILENCE)) {
     // Another session gets that, the next time we look.
-    if (isOurs) await desk.proposals.repairAgain(pull)
+    if (fromAchat) await desk.proposals.repairLost(Number(event.slice('repair-'.length)))
     else await say(desk, thread, `lost-${event}`, `“${line(text, 60)}” didn’t reach the session, which has gone silent. To have it done, ask again here with @Claude, which starts a new one.`, [sender])
     await desk.runs.giveUp(id, desk.now)
   }

@@ -13,7 +13,8 @@ const MAX_SAID = 16_000
  *  or to end the block that Anthropic puts around it.
  *  The saved prompt explains the fields (worker/claude/task-prompt.md). */
 const writeBrief = async (runs: Runs, run: Run, referred: string[], key: string, goingOn?: {pull_request: number; now: string}): Promise<string> => {
-  const earlier = (await runs.inThread(run.thread_id)).filter(({id}) => id !== run.id)
+  const inThread = await runs.inThread(run.thread_id)
+  const earlier = inThread.slice(0, inThread.findIndex(({id}) => id === run.id)) // later ones have sessions of their own
   const said = await Promise.all([...earlier, ...goingOn ? [run] : []].map(runs.conversation))
   let left = MAX_SAID
   const latest = new Set(said.flat().reverse().filter(words => (left -= JSON.stringify(words).length) >= 0))
@@ -79,7 +80,7 @@ const UNCLEAR = 'Apps may show this message, or one it refers to, in different w
 
 /** Hands a message to the session at work in its thread. False if that has just ended. */
 const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, answers}: Request): Promise<boolean> => {
-  const {runs} = desk
+  const {runs, proposals, now} = desk
   const reply = (occasion: string, words: string) => say(desk, thread, `${occasion}-${event.id}`, words, [event.sender])
   // The session got the thread's first message when it started.
   const {texts, isClear, bringsOthersWords, missing} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers])
@@ -90,7 +91,9 @@ const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, a
   if (missing.length) await reply('note', missing.join('\n'))
   if (!text) return true
   if (bringsOthersWords) await runs.update(run, {look_because: OTHERS_WORDS}) // before the session can get them
-  return runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt, is_ours: 0})
+  const isAdded = await runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt, from_achat: 0})
+  if (isAdded) await proposals.freshen(run.id, now)
+  return isAdded
 }
 
 /** Writing in an earlier task's thread, or answering any message of it from the room, goes on with that
@@ -113,10 +116,12 @@ export const goOn = async (desk: Desk, run: Run, pull: number, now: string): Pro
   const refersTo = event && parseRequest(event, settings.claude)?.refersTo
   const {texts} = event && refersTo ? await read(desk, event, run.thread_id, refersTo) : {texts: []}
   const {key, hash} = await createKey()
-  const again = await runs.update(run, {key_hash: hash, restarted_at: desk.now, ended_at: null})
+  const again = await runs.takeOver(run, hash, desk.now)
+  if (!again) return {} // whoever was faster deals with it
   const intro = `This request has been worked on already, by a session that is gone. Its pull request is #${pull}, from the branch claude/ask-${run.id}. Don’t start over: check out that branch as it is on GitHub, and read the pull request’s description and changes. Then: `
   const outcome = await builder.start(await writeBrief(runs, again, texts, key, {pull_request: pull, now: intro + now}))
-  if (outcome.started === false) await runs.update(again, {ended_at: desk.now})
+  // The one before may only have been silent.
+  if (outcome.started === false) await runs.update(again, {key_hash: run.key_hash, restarted_at: run.restarted_at, ended_at: run.ended_at})
   if (outcome.started === true) await runs.update(again, {session_url: outcome.sessionUrl})
   return outcome.started === false ? {problem: outcome.problem} : outcome.started === true ? {sessionUrl: outcome.sessionUrl} : {}
 }
@@ -149,7 +154,8 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
     if (stopping) return refuse(stopping, 'stopping')
     return addressed ? refuse('Nothing is running in this thread.') : undefined
   }
-  const running = earlier.findLast(run => isListening(run, now) || (!addressed && mayCallAgain(run, now)))
+  // With @Claude it's about the latest task here, not about an older one that is being repaired.
+  const running = earlier.findLast((run, i) => (isListening(run, now) && !(addressed && run.restarted_at !== null && i < earlier.length - 1)) || (!addressed && mayCallAgain(run, now)))
   if (running && await passOn(desk, running, event, request)) return
   if (!addressed) return running && refuse('My session here has just ended. To go on, write “@Claude …” here, which starts a new one.')
 

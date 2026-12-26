@@ -25,6 +25,7 @@ const push = async (sha: string, checks: 'success' | 'failure') => {
 }
 const news = async () => (await world.session() as {follow_ups: {text: string; from?: string}[]}).follow_ups
 const mentions = () => world.sent.filter(({content}) => (content['m.mentions'] as {user_ids?: string[]}).user_ids).map(({body}) => body)
+const write = (text: string) => world.write(OWNER, text, {'m.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}}})
 /** What comes after the first answer and the announcement. */
 const since = () => world.sent.slice(2)
 
@@ -65,6 +66,7 @@ describe('while the session is there', () => {
   it('its next failure is a new one', async () => {
     await world.finishChecks('failure')
     await world.session({seen: 1})
+    pass(3)
     await push('bbb', 'failure')
     expect(await news()).toHaveLength(1)
   })
@@ -122,7 +124,7 @@ describe('when the session has ended', () => {
       await world.checkUp()
     }
     expect(world.starts).toHaveLength(2)
-    expect(mentions().filter(body => body.includes('can’t go in'))).toEqual([expect.stringContaining('3 times')])
+    expect(mentions().filter(body => body.includes('can’t go in'))).toEqual([expect.stringContaining('couldn’t start a session for it: the limit')])
   })
 })
 
@@ -159,6 +161,16 @@ describe('giving up', () => {
     expect(since().filter(({body}) => body.includes('looked into.'))).toHaveLength(3)
   })
 
+  it('is taken back when a person says what to do', async () => {
+    await fail(4)
+    await write('just drop the test')
+    pass(5)
+    await world.session({seen: 99})
+    await push('sha-9', 'failure')
+    expect(world.last().body).toContain('looked into.')
+    expect(given()).toHaveLength(1)
+  })
+
   it('comes also when nothing happens for three hours', async () => {
     await conflict()
     for (let i = 0; i < 3; i++) {
@@ -173,16 +185,144 @@ describe('giving up', () => {
     await fail(4)
     await push('good', 'success')
     expect(world.last().body).toContain('Ready')
+    pass(5)
     await fail(4, 10)
     expect(given()).toHaveLength(2)
   })
 })
 
-it('leaves it alone when somebody said “stop”', async () => {
-  await world.write(OWNER, 'stop', {'m.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}}})
-  const said = world.sent.length
+describe('after a “stop”', () => {
+  it('nobody works on it, and the thread says so once, quietly', async () => {
+    await write('stop')
+    const said = world.sent.length
+    for (let time = 0; time < 2; time++) await conflict()
+    expect(world.briefs).toHaveLength(1)
+    expect(world.sent).toHaveLength(said + 1)
+    expect(world.last()).toMatchObject({body: expect.stringContaining('told to stop'), content: {msgtype: 'm.notice', 'm.mentions': {}}})
+  })
+
+  it('nor when it comes while we are looking, though the session has just ended', async () => {
+    await world.session({state: 'leaving'})
+    let isSaid = false
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/commits/main') && !isSaid) {
+        isSaid = true
+        await write('stop')
+      }
+      return world.fakeFetch(url, init)
+    })
+    await conflict()
+    expect(world.briefs).toHaveLength(1)
+  })
+
+  it('a ✅ says that nobody will bring it up to date', async () => {
+    await world.finishChecks('success')
+    const {id} = world.last()
+    await write('stop')
+    world.pull!.mergeable = false
+    await world.react(OWNER, id)
+    expect(world.bodies().join()).toContain('Its session was told to stop. To go on')
+  })
+})
+
+describe('the brakes', () => {
+  it('aren’t let go when GitHub hasn’t worked out yet that main broke it', async () => {
+    await world.finishChecks('success')
+    for (let hour = 0; hour < 8; hour++) {
+      pass(60)
+      await world.session({state: 'leaving'})
+      world.main = `main-${hour}`
+      Object.assign(world.pull!, {mergeable: null})
+      world.staleMerges = 100
+      await world.finishDeploy('success')
+      await conflict()
+    }
+    expect(world.briefs.length).toBeLessThanOrEqual(4)
+    expect(mentions().filter(body => body.includes('can’t go in'))).toHaveLength(1)
+  })
+
+  it('hold for one pull request that keeps going wrong all day', async () => {
+    await enter({dailyLimit: 2})
+    for (let i = 0; i < 6; i++) {
+      await world.session({state: 'leaving'})
+      pass(20)
+      world.main = `main-${i}`
+      await conflict()
+      pass(20)
+      await push(`good-${i}`, 'success')
+    }
+    expect(world.briefs).toHaveLength(1 + 2)
+  })
+
+  it.each([['is there', () => undefined, 1], ['has ended', () => world.session({state: 'leaving'}), 2]] as const)('hold when two looks see different things at the same moment, and the session %s', async (_, prepare, sessions) => {
+    await prepare()
+    world.pull!.mergeable = false
+    let moves = 0
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/commits/main')) world.main = `main-${moves++}`
+      return world.fakeFetch(url, init)
+    })
+    await Promise.all([look(), look()])
+    expect(world.briefs).toHaveLength(sessions)
+    expect(await news()).toHaveLength(sessions === 1 ? 1 : 0)
+    expect(since()).toHaveLength(sessions === 1 ? 1 : 2)
+  })
+
+  it('hold when a ✅ is pushed again and again', async () => {
+    await world.finishChecks('success')
+    const {id} = world.last()
+    await world.session({state: 'leaving'})
+    world.starts = Array.from({length: 9}, () => new Response('{}', {status: 429}))
+    world.pull!.mergeable = false
+    const {id: tick, status} = await world.react(OWNER, id)
+    for (let time = 0; time < 5; time++) {
+      pass(2)
+      await world.push(tick)
+    }
+    expect([status, world.starts.length]).toEqual([200, 8])
+  })
+})
+
+it('gives an old session its key back when no other could be started', async () => {
+  pass(30) // silent for long, but not gone
+  world.starts = [new Response('{}', {status: 429})]
   await conflict()
-  expect([world.sent.length, world.briefs.length]).toEqual([said, 1])
+  expect(await world.session({key: world.briefs[0].chat_key})).toEqual({follow_ups: [], stop: false})
+})
+
+it('has what a session says about a repair notify nobody, unless a person wrote since', async () => {
+  await conflict()
+  await world.session()
+  await world.session({seen: 1, said: {id: 'one', text: 'It fits again.'}})
+  expect(world.last()).toMatchObject({body: expect.stringContaining('It fits again.'), content: {msgtype: 'm.notice', 'm.mentions': {}}})
+  pass(1)
+  await write('why did it not fit?')
+  await world.session({seen: 1})
+  await world.session({seen: 2, said: {id: 'two', text: 'Somebody else changed the dates.'}})
+  expect(world.last()).toMatchObject({content: {msgtype: 'm.text', 'm.mentions': {user_ids: [OWNER]}}})
+})
+
+it('says nothing about hanging checks because the pull request is old, but does when they hang', async () => {
+  pass(4 * 60)
+  Object.assign(world.pull!, {head: {...world.pull!.head, sha: 'bbb'}})
+  await look()
+  expect(world.bodies().join()).not.toContain('may be stuck')
+  pass(4 * 60)
+  await look()
+  expect(world.last().body).toContain('may be stuck')
+})
+
+it('leaves a new @Claude in the thread to a new session, when only an older request is being repaired', async () => {
+  await world.session({state: 'leaving'})
+  pass(1)
+  await write('@Claude show the year')
+  await world.session({state: 'leaving'})
+  await conflict() // of the first
+  const count = world.briefs.length
+  pass(1)
+  await write('@Claude make it bigger')
+  expect(world.briefs).toHaveLength(count + 1)
+  expect(world.briefs.at(-1)).toMatchObject({request: '@Claude make it bigger'})
 })
 
 it('changes nothing about who has to approve', async () => {
@@ -191,6 +331,14 @@ it('changes nothing about who has to approve', async () => {
   await conflict()
   await push('bbb', 'success') // before the session said that it has it
   expect(world.merges).toEqual([{sha: 'bbb', number: '12'}])
+})
+
+it('doesn’t have a ✅ pushed again because it couldn’t be started', async () => {
+  await world.finishChecks('success')
+  const {id} = world.last()
+  world.pull!.mergeable = false
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (url.endsWith('/commits/main') ? Promise.reject(new Error('away')) : world.fakeFetch(url, init)))
+  expect((await world.react(OWNER, id)).status).toBe(200)
 })
 
 it('starts on a ✅ that comes too late, too', async () => {

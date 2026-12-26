@@ -4,7 +4,7 @@
 //
 // Every step looks up what's true on GitHub and says what hasn't been said yet, so a webhook that
 // comes twice does no harm, and one that never comes is made up for by the hourly check.
-import {everyone, inThread, say, showInstead, tellAsker, threadOf, type Desk} from './desk'
+import {everyone, inThread, mention, say, showInstead, tellAsker, threadOf, type Desk} from './desk'
 import type {Changes, Checks, Pull} from './github'
 import {sha256} from './hash'
 import {fields, type Fields, type MatrixEvent} from './matrix'
@@ -47,6 +47,8 @@ const tell = async (desk: Desk, {proposal, run}: Case, occasion: string, body: s
   else if (proposal.message_id) await say(desk, proposal.message_id, `pull-${occasion}`, body, [...new Set([...everyone(desk, role => role === 'owner'), ...alsoNotify])], more)
 }
 
+const OTHERS_ABOUT = 'another request with somebody else’s words is about, and its session can reach this one’s branch'
+
 const branchOf = (run: Run) => `claude/ask-${run.id}`
 const requestOf = ({branch}: Pull) => /^claude\/ask-([0-9a-f]{12})$/.exec(branch)?.[1]
 
@@ -59,7 +61,7 @@ const reasonsToWait = async ({settings, runs, now}: Desk, {proposal, run: old}: 
       : run.stop_at === null && await runs.hasNews(run, Date.parse(pull.createdAt)) ? ['something was written in this thread since, or hasn’t reached its session, so it may not be in here'] : []),
     ...(run && run.stop_at !== null ? ['its session was told to stop'] : []),
     ...(proposal.look_because ? [proposal.look_because] : []),
-    ...(run?.look_because ? [run.look_because] : await runs.othersWordsAbout(run?.id ?? null, now) ? ['another request with somebody else’s words is about, and its session can reach this one’s branch'] : []),
+    ...(run?.look_because ? [run.look_because] : proposal.look_because !== OTHERS_ABOUT && await runs.othersWordsAbout(run?.id ?? null, now) ? [OTHERS_ABOUT] : []),
     ...(parts.length ? [`it changes ${parts.join('; ')}`] : []),
   ]
 }
@@ -131,14 +133,14 @@ const find = async ({runs, proposals}: Desk, pull: Pull): Promise<Case | null> =
   return {proposal: await proposals.begin({number, run_id: run?.id ?? null, look_because: because}), run}
 }
 
-/** Says that a request's pull request is there, and if its result takes too long. */
+/** Says that a request's pull request is there, unless it's a draft: its session says itself what it's
+ *  doing. And if its result takes too long. */
 const announce = async (desk: Desk, found: Case, {number, draft}: Pull): Promise<void> => {
-  const {announced_at: announcedAt, overdue_at: overdueAt} = found.proposal
-  const waitingFor = draft ? 'It’s still a draft. I’ll say more when it’s marked as ready.' : 'I’ll say what changed when its checks are done.'
-  if (announcedAt === null) {
-    await tell(desk, found, `${number}-announcement`, `There’s a pull request: ${linkTo(number)}\n${waitingFor}`)
+  const {announced_at: announcedAt, overdue_at: overdueAt, seen_at: seenAt} = found.proposal
+  if (announcedAt === null && !draft) {
+    await tell(desk, found, `${number}-announcement`, `There’s a pull request: ${linkTo(number)}\nI’ll say what changed when its checks are done.`)
     await desk.proposals.update(found.proposal, {announced_at: desk.now})
-  } else if (overdueAt === null && desk.now - announcedAt >= PATIENCE) {
+  } else if (overdueAt === null && desk.now - seenAt! >= PATIENCE) {
     await tell(desk, found, `${number}-overdue`, `After three hours, ${draft ? 'the pull request is still a draft' : 'the checks still have no result'}, so something may be stuck: ${linkTo(number)}`)
     await desk.proposals.update(found.proposal, {overdue_at: desk.now})
   }
@@ -206,26 +208,36 @@ export const lookAt = async (desk: Desk, number: number, {attempts = 5, isLastTr
   const found = pull && await find(desk, pull)
   if (!found || found.proposal.state === 'merged') return
   const {run} = found
-  found.proposal = await proposals.update(found.proposal, {looked_at: desk.now})
+  found.proposal = await proposals.update(found.proposal, {looked_at: desk.now, ...(found.proposal.seen_sha !== pull.sha && {seen_sha: pull.sha, seen_at: desk.now, overdue_at: null})})
   if (pull.state !== 'open') return finish(desk, found, pull)
   // Somebody closed it, so somebody should look.
   if (found.proposal.state === 'closed') found.proposal = await proposals.update(found.proposal, {state: 'open', look_because: found.proposal.look_because ?? 'it was closed before'})
 
-  // Somebody who asked wants to hear of drafts and conflicts early. About other drafts nobody hears anything.
+  // Noted for good: a session with somebody else's words can have written to this branch, whatever comes later.
+  if (!found.proposal.look_because && await desk.runs.othersWordsAbout(run?.id ?? null, desk.now)) found.proposal = await proposals.update(found.proposal, {look_because: OTHERS_ABOUT})
+
   const checks = await github.checks(pull)
   const state = !run && (pull.draft || !pull.isOurs) ? null : outcomeOf(pull, checks)
   if (!state) return run ? announce(desk, found, pull) : seeIfOutdated(desk, found.proposal, pull)
-  if (state === 'passed') {
-    if (found.proposal.repair_tries) found.proposal = await proposals.update(found.proposal, {repair_tries: 0, repair_key: null})
-  } else if (run && (found.proposal.reported?.endsWith(GAVE_UP) || await repair(desk, run, found.proposal, pull, state, checks.url))) return
+  if (run && state !== 'passed') {
+    if (found.proposal.reported?.endsWith(GAVE_UP)) return
+    const why = await repair(desk, run, found.proposal, pull, state, checks.url)
+    if (!why) return
+    const [occasion, body] = [`${number}-${pull.sha}-${GAVE_UP}`, `${describe(pull, run, null, state, [], why)}`]
+    if ((await desk.runs.byId(run.id))!.stop_at === null) await tell(desk, found, occasion, body)
+    else await mention(desk, run, occasion, body)
+    return void await proposals.update(found.proposal, {reported: `${pull.sha}-${GAVE_UP}`})
+  }
   const changes = state === 'conflict' ? null : await settled(desk, pull, attempts) // GitHub prepares no merge with conflicts
   const outcome = state === 'passed' && changes && !canMergeFromChat(changes) ? 'look' : state
   const result: Result = {pull: number, sha: pull.sha, changes: changes?.fingerprint ?? '', words: await sha256(wordsOf(pull)), outcome}
   // The words only matter to somebody who may approve them.
-  const reported = run && state !== 'passed' ? `${pull.sha}-${GAVE_UP}` : [pull.sha, result.changes, ...(outcome === 'passed' ? [result.words] : []), outcome].join('-')
+  const reported = [pull.sha, result.changes, ...(outcome === 'passed' ? [result.words] : []), outcome].join('-')
+  // Only now is it certain: a pull request that has just got a conflict looks as if it had passed.
+  if (run && found.proposal.fresh_at !== desk.now) found.proposal = await proposals.update(found.proposal, {fresh_at: desk.now})
   if (found.proposal.reported === reported) return
   const reasons = changes ? await reasonsToWait(desk, found, pull, changes) : []
-  const body = describe(pull, run, changes, outcome, reasons, (await proposals.byNumber(number))!.repair_tries)
+  const body = describe(pull, run, changes, outcome, reasons)
   return run ? answer(desk, {...found, run}, pull, changes, reasons, body, reported, result, isLastTry) : post(desk, found.proposal, body, reported, result)
 }
 
@@ -254,8 +266,9 @@ export const approve = async (desk: Desk, reaction: MatrixEvent, target: string)
   if (pull.sha !== result.sha) return reply(changed)
   if (!pull.isOurs) return reply('The pull request no longer goes where it should, so I didn’t merge it. Please look at it on GitHub.')
   if (outcomeOf(pull, await github.checks(pull)) !== 'passed') {
-    await reply('I can’t merge it now: its checks haven’t passed, or it doesn’t fit with other changes made since. I’ll post the new result when that has changed.')
-    return lookAt(desk, pull.number)
+    await reply(`I can’t merge it now: its checks haven’t passed, or it doesn’t fit with other changes made since. ${found.run && found.run.stop_at !== null ? 'Its session was told to stop. To go on, write “@Claude …” here.' : 'I’ll post the new result when that has changed.'}`)
+    // The reply is what the ✅ was about. A failure here must not have the homeserver push it again.
+    return lookAt(desk, pull.number).catch(error => console.error('Couldn’t have it repaired', error))
   }
   const lookAgain = async (why: string) => {
     await reply(`${why}, so I didn’t merge it. Please look at the new result.`)

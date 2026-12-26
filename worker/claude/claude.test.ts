@@ -351,13 +351,13 @@ describe('reporting', () => {
     expect(world.merges).toEqual([{sha: 'aaa', number: '14'}])
   })
 
-  it.each([['the checks never finish', {}, 'no result'], ['it stays a draft', {draft: true}, 'still a draft']])('says once when %s', async (_, over, words) => {
+  it.each([['the checks never finish', {}, 'no result', 3], ['it stays a draft, which nobody hears of before', {draft: true}, 'still a draft', 2]] as const)('says once when %s', async (_, over, words, count) => {
     await world.openPull(over)
     for (const hours of [2, 2, 25]) {
       pass(hours)
       await world.checkUp()
     }
-    expect(world.sent).toHaveLength(3)
+    expect(world.sent).toHaveLength(count)
     expect(world.last().body).toContain(words)
   })
 
