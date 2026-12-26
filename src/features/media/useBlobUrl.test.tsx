@@ -25,3 +25,27 @@ it('tries a file that failed again once something about it changed', async () =>
   await act(async () => root.unmount())
   vi.unstubAllGlobals()
 })
+
+it('tries again once the connection is back, or when asked to', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const load = vi.fn(async (): Promise<Blob> => { throw new Error('offline') })
+  let seen: ReturnType<typeof useBlobUrl> = {}
+  const Probe = () => {
+    seen = useBlobUrl('photo', load)
+    return null
+  }
+  const root = createRoot(document.createElement('div'))
+  await act(async () => root.render(<Probe />))
+  const tries = load.mock.calls.length
+  await act(async () => void dispatchEvent(new Event('online')))
+  expect(load.mock.calls.length).toBe(tries + 1)
+  await act(async () => seen.retry!())
+  expect(load.mock.calls.length).toBe(tries + 2)
+  load.mockImplementation(async () => new Blob(['x']))
+  await act(async () => void dispatchEvent(new Event('online')))
+  expect(seen.url).toMatch(/^blob:/)
+  await act(async () => void dispatchEvent(new Event('online')))
+  expect(load.mock.calls.length, 'what is there is not loaded again').toBe(tries + 3)
+  await act(async () => root.unmount())
+  vi.unstubAllGlobals()
+})

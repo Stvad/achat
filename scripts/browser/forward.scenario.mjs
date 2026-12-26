@@ -17,6 +17,7 @@ const drawn = page => page.evaluate(() => {
 export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const {room_id: otherId} = await alice.createRoom({name: 'Family', invite: [bob.getUserId()], initial_state: [encryption]})
   await bob.joinRoom(otherId)
+  await bob.sendTextMessage(otherId, 'a message that is much too long for one line of the list, whatever the phone')
   await page.goto(app)
   await signIn()
   await unlock()
@@ -37,6 +38,8 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await menu.getByRole('button', {name: 'Forward', exact: true}).click()
   await panel.getByLabel('Find a conversation').waitFor()
   await shot('forward-to')
+  const name = panel.getByRole('button', {name: /Family.*much too long/s}).locator('.room-name')
+  assert.ok(await name.evaluate(element => element.clientWidth >= element.scrollWidth), 'the name must stay readable beside a long message')
   await panel.getByRole('button', {name: /Family/}).click()
   await staging.getByRole('img', {name: 'lake.jpg'}).waitFor()
   await shot('ready')

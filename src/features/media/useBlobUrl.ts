@@ -4,17 +4,20 @@ interface Loaded {
   url?: string
   blob?: Blob
   error?: string
+  /** There after a failure. */
+  retry?(): void
 }
 const NOT_YET: Loaded = {}
 
 /** An address for what `load` gives, once `key` is set. After failing it tries once more, and again
- *  each time `version` changes: while your own file is on its way, the address the engine keeps it
- *  under changes, and there's a moment when neither works. */
+ *  when the connection is back, or each time `version` changes: while your own file is on its way, the
+ *  address the engine keeps it under changes, and there's a moment when neither works. */
 export const useBlobUrl = (key: string | null, load: () => Promise<Blob | null>, version = ''): Loaded => {
   const [state, setState] = useState<Loaded & {key: string | null}>({key: null})
   const [failedKey, setFailedKey] = useState<string | null>(null)
+  const [round, setRound] = useState(0)
   // Stays set once it works: clearing it would load everything again.
-  const attempt = failedKey === key ? version : null
+  const attempt = failedKey === key ? `${round} ${version}` : null
   const loading = useRef(load)
   useEffect(() => void (loading.current = load))
   useEffect(() => {
@@ -27,7 +30,7 @@ export const useBlobUrl = (key: string | null, load: () => Promise<Blob | null>,
       setState({key, url, blob: blob ?? undefined})
     }, (error: Error) => {
       if (left) return
-      setState({key, error: error.message})
+      setState({key, error: error.message, retry: () => setRound(n => n + 1)})
       setFailedKey(key)
     })
     return () => {
@@ -35,5 +38,11 @@ export const useBlobUrl = (key: string | null, load: () => Promise<Blob | null>,
       if (url) URL.revokeObjectURL(url)
     }
   }, [key, attempt])
+  const {retry} = state
+  useEffect(() => {
+    if (!retry) return
+    addEventListener('online', retry)
+    return () => removeEventListener('online', retry)
+  }, [retry])
   return state.key === key ? state : NOT_YET // the one before is gone already
 }
