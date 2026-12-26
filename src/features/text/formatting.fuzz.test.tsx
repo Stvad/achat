@@ -3,7 +3,7 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import {expect, vi} from 'vitest'
 import {toOutgoing} from '../../../shared/markdown'
 import {fuzz} from '@/fuzz.testing'
-import {Formatted, mentionsOf} from './Formatted'
+import {Formatted, isOnlyWords, mentionsOf} from './Formatted'
 
 vi.mock('@/app/context', () => ({useChat: () => ({people: {me: '@me:x.org'}})}))
 const draw = (html: string) => new DOMParser().parseFromString(renderToStaticMarkup(<Formatted html={html} />), 'text/html').body
@@ -42,6 +42,10 @@ const {html: soup} = fc.letrec<{html: string; node: string}>(tie => ({
 fuzz('draws nothing of a stranger’s HTML but harmless formatting', 400, fc.property(soup, html => {
   checkSafe(draw(html))
   for (const {userId, text} of mentionsOf(html)) expect([userId[0], text !== '']).toEqual(['@', true])
+}))
+
+fuzz('takes nothing for mere words that is drawn as more, such as a list, whatever strangers wrote', 400, fc.property(soup, html => {
+  if (isOnlyWords(html)) expect(draw(html).querySelector('blockquote, div, h1, h2, h3, h4, h5, h6, hr, li, ol, p, pre, table, td, th, tr, ul')).toBeNull()
 }))
 
 // Links whose words are an address, disguised in ways that nobody would see.
