@@ -13,7 +13,7 @@ GitHub lets only two in: the lead's key on the owner's Mac, and an app whose key
 - **So does a pull request that didn't start in the chat**, whatever the setting above says. The owner chose on 2026-12-26 to approve those in the chat too: their cloud sessions act with the owner's GitHub account, so GitHub's own Merge button has to stay locked.
 - **A ✅ can't merge** a change to the checks themselves or to Wrangler's settings. The first can make them pass, the second can name a program to run beside the key. Nor a hidden file, or one in a place that `worker/claude/touched.ts` doesn't know, because programs obey files that they find. So somebody has to read it and merge it from the Mac.
 
-What a change does is read from the merge that GitHub has prepared, not from comparing branches: a branch can have a history that makes a comparison leave something out. And it's merged as one commit, so that no session's own history becomes part of `main`.
+What a change does is read from a merge into today's `main`, not from comparing branches: a branch can have a history that makes a comparison leave something out. Our app makes that merge on a branch of its own, `claude-preview/…`, and removes it at once. GitHub prepares one too, but goes on showing an old one after `main` has moved. And it's merged as one commit, so that no session's own history becomes part of `main`.
 
 A message that can be approved is never made out of one that can't, by editing it. There may be a ✅ on it already, from somebody who saw something else, and anyone in the room can have Claude look at an old ✅ again. So a new result is a new message, and only outdated ones are edited.
 

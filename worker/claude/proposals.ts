@@ -27,6 +27,8 @@ export const connectProposals = (db: Database) => {
   const all = async <Row>(sql: string, ...values: (string | number)[]) => (await db.prepare(sql).bind(...values).all<Row>()).results
   return {
     byNumber: (number: number) => first('SELECT * FROM claude_proposals WHERE number = ?', number),
+    /** The one without a request that a message in the room is about. */
+    byMessage: (id: string) => first('SELECT * FROM claude_proposals WHERE message_id = ?', id),
     /** Or the one that's there already. */
     begin: async ({number, run_id: run, look_because: because}: Pick<Proposal, 'number' | 'run_id' | 'look_because'>): Promise<Proposal> => (await first(
       "INSERT INTO claude_proposals (number, run_id, state, look_because) VALUES (?, ?, 'open', ?) ON CONFLICT (number) DO UPDATE SET number = number RETURNING *", number, run, because))!,
@@ -42,7 +44,7 @@ export const connectProposals = (db: Database) => {
     /** Those that we know of among these. */
     among: (numbers: number[]) => all<Proposal>('SELECT * FROM claude_proposals WHERE number IN (SELECT value FROM json_each(?))', JSON.stringify(numbers)),
     /** Merged lately, and not known to be live. */
-    onTheirWay: async (now: number) => (await all<{number: number}>('SELECT number FROM claude_proposals WHERE merged_at > ? AND live_at IS NULL ORDER BY merged_at LIMIT 5', now - 7 * DAY)).map(({number}) => number),
+    onTheirWay: async (now: number) => (await all<{number: number}>('SELECT number FROM claude_proposals WHERE merged_at > ? AND live_at IS NULL ORDER BY merged_at LIMIT 3', now - 7 * DAY)).map(({number}) => number),
   }
 }
 export type Proposals = ReturnType<typeof connectProposals>

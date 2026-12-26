@@ -1,6 +1,7 @@
 import {composerActionsFacet, messageActionsFacet, messageExtrasFacet, messageRenderersFacet, panelsFacet} from '@/app/extensionPoints'
 import type {Message} from '@/chat/api'
 import {Attach} from './Attach'
+import {canForward, FORWARD, Forward, openForward} from './Forward'
 import {FileMessage, Picture, Upload, Video} from './Picture'
 import {save} from '@/app/save'
 import {Viewer} from './Viewer'
@@ -17,6 +18,8 @@ export const mediaFeature = [
     id: 'save-file', label: 'Save', applies: ({attachment}) => !!attachment,
     run: async (message, {chat}) => save(await chat.media(message), message.attachment!.filename),
   }),
+  messageActionsFacet.of({id: 'forward', label: 'Forward', applies: canForward, run: openForward}),
+  panelsFacet.of({id: FORWARD, title: 'Forward to', Component: Forward}),
   panelsFacet.of({id: 'photo', title: 'Photo', Component: Viewer}),
   composerActionsFacet.of({id: 'attach-file', Component: Attach}),
 ]
