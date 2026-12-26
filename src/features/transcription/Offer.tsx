@@ -1,12 +1,10 @@
-import {useEffect} from 'react'
 import * as device from './device'
 import {describeDownload, DownloadNote} from './DownloadNote'
 import {useDownload} from './useTranscription'
 
 /** Asks someone who just sent a voice message whether to do this for all of them. */
 export const Offer = ({onAccepted}: {onAccepted: () => void}) => {
-  const {work, here, look, turnOn} = useDownload()
-  useEffect(look, [look])
+  const {work, here, turnOn} = useDownload()
   const busy = work && work.phase !== 'failed'
   const accept = async () => {
     if (await turnOn()) onAccepted()

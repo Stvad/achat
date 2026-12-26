@@ -41,20 +41,20 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   }, [runtime, chat])
   const askToSignOut = async () => {
     const warning = await losesKeys(engine) ? ' Some keys may exist only here. Without them you can never read those messages again.' : ''
-    if (!confirm(`Sign out and delete this device’s messages and keys?${warning}`)) return
-    location.replace(roomListHref) // or the next one to sign in would start in Settings
-    onSignOut()
+    if (confirm(`Sign out and delete this device’s messages and keys?${warning}`)) onSignOut()
   }
   return (
     <AppProvider chat={chat} runtime={runtime}>
       <div className="shell" data-view={selected ? 'room' : 'list'}>
         <nav>
-          <header className="bar"><h1>achat</h1><SettingsLink /></header>
-          {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
-          <RecoveryBanner engine={engine} />
-          <OldVersionBanner engine={engine} userId={session.user_id} />
-          <Contributions items={runtime.read(noticesFacet)} props={{}} />
-          <Rooms selected={selected} />
+          <div className="under-screen" inert={!!screen}>
+            <header className="bar"><h1>achat</h1><SettingsLink /></header>
+            {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
+            <RecoveryBanner engine={engine} />
+            <OldVersionBanner engine={engine} userId={session.user_id} />
+            <Contributions items={runtime.read(noticesFacet)} props={{}} />
+            <Rooms selected={selected} />
+          </div>
           {screen === SETTINGS ? <Settings userId={session.user_id} onSignOut={() => void askToSignOut()} />
             : screen && <ScreenView key={screen} screen={screen} argument={argument} />}
         </nav>
@@ -172,6 +172,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       // While the question was open, another tab may have taken over, and may have another login by now.
       if (!(await isMine())) return
       setPhase({kind: 'erasing'})
+      location.replace(roomListHref) // or the next one to sign in would start where this one was
       await erase(engine, outsideEngine)
       if (!(await isMine())) return // and must not lose its place to this one
     } catch (e) {

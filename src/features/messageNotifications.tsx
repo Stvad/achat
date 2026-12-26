@@ -69,10 +69,10 @@ const Notifications = () => {
   return (
     <SettingsSection title="Notifications">
       <p>{TEXT[kind]}</p>
-      {kind !== 'needs-home-screen' && (
+      {busy ? <p role="status">One moment…</p> : kind !== 'needs-home-screen' && (
         <span className="choices">
-          {kind !== 'on' && <button className="chip" disabled={busy} onClick={turnOn}>Turn on</button>}
-          {kind !== 'off' && <button className="chip" disabled={busy} onClick={turnOff}>Turn off</button>}
+          {kind !== 'on' && <button className="chip" onClick={turnOn}>Turn on</button>}
+          {kind !== 'off' && <button className="chip" onClick={turnOff}>Turn off</button>}
         </span>
       )}
       {error && <p className="error" role="alert">{error}</p>}

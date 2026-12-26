@@ -33,6 +33,8 @@ let page: HTMLElement
 let root: Root
 let subscription: object | null
 let permission: NotificationPermission
+/** The browser gives out a subscription only after a tap, whatever the permission says. */
+let needsTap: boolean
 let names: string | null
 /** What the notification test told the server. */
 let testReports: string[]
@@ -48,7 +50,7 @@ const useBrowser = (over: object = {}) => vi.stubGlobal('navigator', {
 const pushManager = {
   getSubscription: async () => subscription,
   subscribe: async () => {
-    if (permission !== 'granted') throw new DOMException('Not allowed', 'NotAllowedError')
+    if (permission !== 'granted' || needsTap) throw new DOMException('Not allowed', 'NotAllowedError')
     return subscription = {toJSON: () => ({endpoint: 'https://push.example/1', keys: {p256dh: 'key1', auth: 'auth'}}), unsubscribe: async () => (subscription = null, true)}
   },
 }
@@ -83,7 +85,7 @@ beforeEach(() => {
   registered.clear()
   chat.listeners.clear()
   chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 1}, {id: '!b:x', name: 'Work', unread: 0}]
-  ;[subscription, permission, names, testReports, shown] = [null, 'granted', null, [], []]
+  ;[subscription, permission, needsTap, names, testReports, shown] = [null, 'granted', false, null, [], []]
   vi.stubGlobal('PushManager', class {})
   vi.stubGlobal('Notification', {get permission() { return permission }, requestPermission: async () => permission})
   vi.stubGlobal('caches', {open: async () => ({put: async (_: string, response: Response) => { names = await response.text() }})})
@@ -151,6 +153,24 @@ describe('without Settings open', () => {
     expect(banners()).toEqual([])
   })
 
+  it('says that a subscription was lost and can’t be replaced, until it can', async () => {
+    wantNotifications()
+    needsTap = true
+    await open()
+    await vi.waitFor(() => expect(banners()).toEqual(['Notifications stopped working on this device.']))
+    needsTap = false
+    await press('Turn on')
+    await settle()
+    expect(banners()).toEqual([])
+  })
+
+  it('keeps no names while notifications are off, and has them as soon as they’re on', async () => {
+    await open()
+    expect(names).toBeNull()
+    await press('Turn on')
+    await vi.waitFor(() => expect(names).toContain('Dinner'))
+  })
+
   it('tells an iPhone once that it needs the home screen', async () => {
     useBrowser({userAgent: 'iPhone'})
     await open()
@@ -163,11 +183,12 @@ describe('without Settings open', () => {
     expect(section('Notifications')).toContain('home screen')
   })
 
-  it('says when the notification test stopped', async () => {
+  it('says when the notification test lost its subscription', async () => {
     takePartInTest()
-    permission = 'denied'
+    needsTap = true
     await open()
     await vi.waitFor(() => expect(banners()).toContain('The notification test stopped on this device.'))
+    expect(testReports).toEqual(['lost'])
   })
 
   it('says once that transcribing ended the app', async () => {
@@ -188,6 +209,15 @@ describe('Settings', () => {
     expect(headings()).toEqual(['Notifications', 'What others see', 'Voice messages as text', 'Notification test', 'Account', 'About'])
     expect(section('Account')).toContain('@me:x')
     expect(page.querySelector('[aria-label=About] a')?.getAttribute('href')).toMatch(/^https:\/\/github\.com\/Stvad\/achat\/tree\/./)
+  })
+
+  it('keeps the keyboard and screen readers out of the list it covers', async () => {
+    await open('#/screen/settings')
+    const reachable = (selector: string) => !page.querySelector(selector)!.closest('[inert]')
+    expect([reachable('.settings-link'), reachable('.settings')]).toEqual([false, true])
+    await act(async () => { location.hash = '#/' })
+    await settle()
+    expect(reachable('.settings-link')).toBe(true)
   })
 
   it('has no heading for what this browser can’t do', async () => {

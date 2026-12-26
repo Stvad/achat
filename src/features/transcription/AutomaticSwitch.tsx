@@ -1,4 +1,4 @@
-import {useEffect, useSyncExternalStore} from 'react'
+import {useSyncExternalStore} from 'react'
 import {SettingsSection} from '@/app/SettingsSection'
 import {CRASHED} from './CrashNotice'
 import * as device from './device'
@@ -14,8 +14,7 @@ export const AutomaticSwitch = () => {
 
 const Choices = () => {
   const {automatic, crashed} = useSyncExternalStore(device.subscribe, device.current)
-  const {work, here, look, turnOn, remove} = useDownload()
-  useEffect(look, [look])
+  const {work, here, turnOn, remove} = useDownload()
   return (
     <>
       {crashed && <p role="status">{CRASHED}</p>}
