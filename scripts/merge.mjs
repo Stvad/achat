@@ -193,7 +193,7 @@ export const merge = async ({number, dryRun = false, approved = null}, tools) =>
         continue
       }
     }
-    say(`Merged as ${short(commit)}. Now it goes live, which takes about four minutes. You can stop this without stopping that.`)
+    say(`Merged as ${short(commit)}. Now it goes live, which takes a few minutes. You can stop this without stopping that.`)
     return watch(commit, tools)
   }
   stop('Not merged. Main keeps moving. Try again later.')

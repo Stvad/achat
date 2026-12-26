@@ -32,6 +32,7 @@ export interface Drafts {
   }
 }
 
+/** Signing out makes room by it (src/engine/device.ts). */
 const TEXT = 'achat.draft '
 /** Signing out deletes every database named `achat…`. */
 const DATABASE = 'achat-drafts'

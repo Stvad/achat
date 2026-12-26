@@ -1,6 +1,6 @@
 // Recording voice messages, with a humming sound in place of the microphone.
 import assert from 'node:assert/strict'
-import {menuOf, openRoom, until} from './fixture.mjs'
+import {hold, menuOf, openRoom, until} from './fixture.mjs'
 
 export const prepare = context => context.addInitScript(() => {
   const {play} = HTMLMediaElement.prototype
@@ -22,7 +22,7 @@ export const prepare = context => context.addInitScript(() => {
   }
 })
 
-export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, shot}) => {
   await page.goto(app)
   if (!await page.evaluate(() => globalThis.MediaRecorder?.isTypeSupported('audio/webm;codecs=opus')))
     return step('this build can’t record, so nothing is tested here')
@@ -41,10 +41,14 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   await page.getByRole('button', {name: 'Send', exact: true}).waitFor()
   await shot('text')
   await page.getByLabel('Message', {exact: true}).fill('an old message')
-  await page.getByRole('button', {name: 'Send', exact: true}).click()
+  await page.getByRole('button', {name: 'Send', exact: true}).dblclick()
   await until('it to be sent', () => page.locator('.message[data-status=sent]', {hasText: 'an old message'}).count())
+  assert.equal(await bar.count(), 0, 'the second tap must not reach the microphone that takes the button’s place')
 
-  await microphone.click()
+  await until('the microphone to take taps again', async () => {
+    await microphone.click()
+    return await bar.count()
+  })
   await recordedFor(2)
   await shot('recording')
   await page.getByRole('button', {name: 'Stop and listen'}).click()
@@ -75,7 +79,6 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   assert.ok(duration >= 1500 && duration < 6000, `took ${duration} ms`)
   assert.ok(waveform.length > 10 && Math.max(...waveform) > 900 && Math.min(...waveform) < 700, `waveform ${waveform}`)
   const mine = page.locator('.message.mine .voice')
-  await page.locator('.message.mine[data-status=sent] .voice').waitFor() // before that its button forgets that it plays: issue 63
   // Watching from before the click, because it's over in a second.
   await Promise.all([mine.getByRole('button', {name: 'Pause'}).waitFor(), mine.getByRole('button', {name: 'Play'}).click()])
   step('a recording can be listened to first, and arrives as an encrypted voice message with a waveform')
@@ -95,6 +98,44 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   await page.mouse.up()
   step('holding sends on letting go, and sliding away cancels')
 
+  const own = page.locator('.message.mine', {has: page.locator('.voice')}).last()
+  /** Sends one that stays on its way until the answer is called. */
+  const recordHeld = async () => {
+    const letGo = hold(gate, 'sendsHeld')
+    await microphone.click()
+    await recordedFor(4)
+    await send.click()
+    await until('it to be on its way', async () => (await own.getAttribute('data-status')) === 'sending')
+    return letGo
+  }
+  const leaveRoom = () => page.getByRole('link', {name: 'Back to rooms'}).or(page.getByRole('link', {name: '‹'})).first().click()
+  const letGo = await recordHeld()
+  await own.getByRole('button', {name: 'Play'}).click()
+  await own.getByRole('button', {name: 'Pause'}).waitFor()
+  // Every change of the button from here on, however short.
+  await own.locator('.play').evaluate(button => {
+    window.testStates = []
+    new MutationObserver(() => window.testStates.push(button.dataset.state)).observe(button, {attributes: true, attributeFilter: ['data-state']})
+  })
+  letGo()
+  await page.locator('.message.mine[data-status=sent] .voice').nth(2).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.testStates.filter(state => state === 'idle')), [], 'the button must go on saying that it plays')
+  await own.getByRole('button', {name: 'Pause'}).click()
+  await until('it to pause', () => page.evaluate(() => window.testAudio.paused))
+  await own.getByRole('button', {name: 'Play'}).waitFor()
+  step('a message that is sent while it plays goes on playing, and its button knows')
+
+  const letAnotherGo = await recordHeld()
+  await own.getByRole('button', {name: 'Play'}).click()
+  await own.getByRole('button', {name: 'Pause'}).click()
+  await leaveRoom()
+  letAnotherGo()
+  await until('Bob to get the fourth', () => received().length === 4)
+  await openRoom(page, /Secret plans/)
+  await page.locator('.message.mine[data-status=sent] .voice').nth(3).waitFor()
+  await until('its button to know that it was paused', async () => (await own.locator('.play').getAttribute('data-state')) === 'paused')
+  step('so it does when the room was closed meanwhile')
+
   // Held, but let go before the microphone was there.
   await page.evaluate(() => { window.testSlow = true })
   await page.mouse.move(x + width / 2, y + height / 2)
@@ -110,7 +151,7 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   await microphone.press('Enter')
   await recordedFor(1)
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Stop and listen', 'the focus goes along')
-  await page.getByRole('link', {name: 'Back to rooms'}).or(page.getByRole('link', {name: '‹'})).first().click()
+  await leaveRoom()
   await openRoom(page, /Secret plans/)
   await bar.getByRole('button', {name: 'Play'}).waitFor()
   await (await menuOf(page, 'an old message')).getByRole('button', {name: 'Edit'}).click()
@@ -119,7 +160,7 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   await page.getByRole('button', {name: 'Cancel'}).click()
   await page.getByRole('button', {name: 'Delete recording'}).click()
   await microphone.waitFor()
-  assert.equal(received().length, 2)
+  assert.equal(received().length, 4)
   step('leaving the room keeps the recording, unsent')
 
   await page.evaluate(() => { window.testRefuse = true })
