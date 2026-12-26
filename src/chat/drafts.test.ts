@@ -3,7 +3,10 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {createDrafts, forgetDrafts, hasDrafts} from './drafts'
 
 beforeEach(() => localStorage.clear())
-afterEach(() => void vi.unstubAllGlobals())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 it('keeps what was written, for each place and each account', async () => {
   createDrafts('@me:x').save('text', '!a room:x', {text: 'half'})
@@ -111,12 +114,15 @@ it('doesn’t bring back a file that was sent while the device was still trying 
   const {createDrafts} = await import('./drafts')
   const {files} = createDrafts('@me:x')
   const {put} = IDBObjectStore.prototype
+  let sent: Promise<void> | undefined
   vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (this: IDBObjectStore, ...given) {
     const request = put.apply(this, given)
     this.transaction.abort() // as Safari's storage does now and then
+    sent = files.drop('files', '!a', 1)
     return request
   })
-  await Promise.all([files.keep('files', '!a', 1, 'photo'), files.drop('files', '!a', 1)])
+  await files.keep('files', '!a', 1, 'photo')
+  expect(sent).toBeDefined()
+  await sent
   expect(await files.all('files')).toEqual([])
-  vi.restoreAllMocks()
 })
