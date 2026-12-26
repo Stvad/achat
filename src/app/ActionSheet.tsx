@@ -5,6 +5,8 @@ export interface SheetAction {
   id: string
   label: string
   destructive?: boolean
+  /** The keys that do the same without the sheet. */
+  keys?: string
   /** The sheet closes afterwards. `close` is for what has to happen once it's gone. */
   run(close: () => void): void | Promise<void>
 }
@@ -35,7 +37,7 @@ export const ActionSheet = ({label, heading, top, actions, onClose}: {
         {top?.(close)}
         <ul>
           {actions.map(action => (
-            <li key={action.id}><button className={action.destructive ? 'destructive' : undefined} onClick={() => void run(action, close)}>{action.label}</button></li>
+            <li key={action.id}><button className={action.destructive ? 'destructive' : undefined} onClick={() => void run(action, close)}>{action.label}{action.keys && <kbd aria-hidden>{action.keys}</kbd>}</button></li>
           ))}
         </ul>
         {error && <p className="error pad" role="alert">{error}</p>}

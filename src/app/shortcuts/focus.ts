@@ -1,0 +1,116 @@
+import {useEffect, useRef} from 'react'
+import {readRoute, type Route} from '../route'
+
+/** Keys just led somewhere, so what opens there takes the focus. After a tap it doesn't: a phone would show its keyboard. */
+let byKeyboard = false
+export const expectFocus = () => { byKeyboard = true }
+/** True once. */
+export const takeFocus = () => {
+  const taken = byKeyboard
+  byKeyboard = false
+  return taken
+}
+
+const FIRST_CHOICE = ':is(input:not([hidden], [type=file]), textarea, button, a[href]):not(.back, :disabled)'
+/** For a panel or screen: the focus goes to the first thing to write in or choose, if keys opened it. */
+export const useKeyboardFocus = () => {
+  const section = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const element = section.current!
+    if (element.matches(CONVERSATION) || !takeFocus() || element.contains(document.activeElement)) return
+    (element.querySelector<HTMLElement>(FIRST_CHOICE) ?? element.querySelector<HTMLElement>('.back'))?.focus()
+  }, [])
+  return section
+}
+
+const CONVERSATION = '.conversation, .thread'
+const ROW = '.message[data-id]'
+const PANEL = '.room > .panel:not(.thread)'
+
+let lastUsed: HTMLElement | null = null
+/** A click on a message leaves the focus nowhere, and still says which conversation someone is at. */
+export const noteUse = ({target}: Event) => { lastUsed = (target instanceof Element && target.closest<HTMLElement>(CONVERSATION)) || lastUsed }
+
+/** The conversation with the focus, or else the one that was used last. A thread can be open beside its room. */
+export const conversationAt = (target: Element | null): HTMLElement | null => {
+  const all = [...document.querySelectorAll<HTMLElement>(CONVERSATION)].filter(({inert}) => !inert)
+  return [target?.closest<HTMLElement>(CONVERSATION), lastUsed].find(one => one && all.includes(one)) ?? all.at(-1) ?? null
+}
+
+export const textBoxIn = (conversation: Element | null) => conversation?.querySelector<HTMLTextAreaElement>('.composer > textarea') ?? null
+export const rowsIn = (conversation: Element | null) => [...conversation?.querySelectorAll<HTMLElement>(ROW) ?? []]
+/** The message that keys went to, not something in it. */
+export const focusedRow = (target: Element | null) => (target?.matches(`${ROW}[tabindex]`) ? target as HTMLElement : null)
+
+let labels = 0
+/** Only for as long as keys go through the messages: with a click, a message must not take the focus, or the next letter would act on it. */
+export const focusRow = (row: HTMLElement) => {
+  letGoOfRows()
+  const bubble = row.querySelector('.bubble')
+  if (bubble) {
+    bubble.id ||= `message-${++labels}`
+    row.setAttribute('aria-labelledby', bubble.id) // or a screen reader would only say that it's in a list
+  }
+  row.tabIndex = -1
+  row.focus({preventScroll: true})
+  row.scrollIntoView({block: 'nearest'})
+}
+export const letGoOfRows = () => document.querySelectorAll(`${ROW}[tabindex]`).forEach(row => {
+  if (row === document.activeElement) (row as HTMLElement).blur()
+  row.removeAttribute('tabindex')
+  row.removeAttribute('aria-labelledby')
+})
+
+/** The one that had the focus last, or the last one in sight. */
+const rowToStartAt = (timeline: Element) => {
+  const rows = rowsIn(timeline)
+  const {bottom} = timeline.getBoundingClientRect()
+  return rows.find(row => row.hasAttribute('tabindex')) ?? rows.findLast(row => row.getBoundingClientRect().top < bottom) ?? rows.at(-1)
+}
+
+export const roomLinks = () => [...document.querySelectorAll<HTMLElement>('nav .rooms a[href]')]
+
+const isUsable = (element: Element) => !element.closest('[inert]') && element.getClientRects().length > 0
+
+/** The parts of the window, in the order they're in, and how each takes the focus. */
+const sections = (): {part: Element; enter(): void}[] => {
+  const list = document.querySelector('nav > .screen') ?? document.querySelector('nav')
+  const panel = document.querySelector('.shell > main .screen') ?? document.querySelector(PANEL)
+  const conversations = panel ? [] : [...document.querySelectorAll(CONVERSATION)]
+  return [
+    ...(list ? [{part: list, enter: () => {
+      const links = roomLinks().filter(isUsable)
+      ;(links.find(link => link.ariaCurrent === 'page') ?? links[0] ?? list.querySelector<HTMLElement>(FIRST_CHOICE))?.focus()
+    }}] : []),
+    ...conversations.flatMap(conversation => {
+      const [timeline, box] = [conversation.querySelector('.timeline'), textBoxIn(conversation)]
+      const row = timeline && rowToStartAt(timeline)
+      return [...(timeline && row ? [{part: timeline, enter: () => focusRow(row)}] : []), ...(box ? [{part: box.parentElement!, enter: () => box.focus()}] : [])]
+    }),
+    ...(panel ? [{part: panel, enter: () => panel.querySelector<HTMLElement>(FIRST_CHOICE)?.focus()}] : []),
+  ].filter(({part}) => isUsable(part))
+}
+/** To the next or the previous part of the window, around the end. */
+export const focusSection = (by: 1 | -1) => {
+  const all = sections()
+  const at = all.findIndex(({part}) => part.contains(document.activeElement))
+  all.at(at < 0 ? (by > 0 ? 0 : -1) : (at + by) % all.length)?.enter()
+}
+
+/** Call it once `to` is the address: gives the focus to the text box there, or to what opens over it. */
+export const focusAt = (to: Route, from: Route) => {
+  expectFocus()
+  if (to.panel !== null || to.roomId === null || to.roomId !== from.roomId) return
+  // One that was there already isn't drawn anew.
+  const box = to.threadId === null || to.threadId === from.threadId ? textBoxIn(document.querySelector(to.threadId === null ? '.conversation:not([inert])' : '.thread')) : null
+  if (!box) return
+  takeFocus()
+  box.focus()
+}
+
+/** Goes to an address (`src/app/route.ts`), with the focus where someone would write or choose there. Not from inside an open sheet, which keeps the focus. */
+export const goTo = (href: string) => {
+  const from = readRoute(location.hash)
+  location.hash = href
+  focusAt(readRoute(href), from)
+}

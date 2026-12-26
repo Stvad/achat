@@ -2,6 +2,7 @@ import type {ComponentType} from 'react'
 import type {ChatApi, Mention, Message, OutgoingText, RoomSummary} from '@/chat/api'
 import {dedupById, defineFacet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
+import type {Keys} from './shortcuts/keys'
 
 /** A list of contributions. Of two with the same id, the later one replaces the earlier. */
 const listFacet = <T extends {id: string}>(id: string) => defineFacet<T>({id, combine: dedupById(id)})
@@ -47,6 +48,8 @@ export interface MessageAction {
   /** Makes swiping the message to the right do this too, showing this character meanwhile. With
    *  several, the last one that applies wins. */
   swipeIcon?: string
+  /** Do this to the message that has the focus. As with a `Shortcut` of the same id, `shortcutKeysFacet` can change them. */
+  keys?: Keys | readonly Keys[]
   applies?(message: Message, chat: ChatApi): boolean
   /** If it rejects, the menu shows the reason. */
   run(message: Message, app: {chat: ChatApi; compose(mode: ComposerMode): void}): void | Promise<void>
@@ -214,6 +217,73 @@ export interface BackgroundWork {
   start(chat: ChatApi): () => void
 }
 export const backgroundFacet = listFacet<BackgroundWork>('background')
+
+/** The text box, while someone writes in it. */
+export interface Writing {
+  text: string
+  /** What's selected. The same where only the cursor is. */
+  start: number
+  end: number
+  /** The `ComposerMode` it's in. */
+  mode: string | null
+  /** Undo takes it back, as if it had been typed. */
+  change(next: {text: string; start: number; end: number}): void
+}
+
+/** Where keys were pressed, and what can be done from there. */
+export interface ShortcutPlace {
+  /** Of the conversation that was used last. In a thread, it's the thread's. */
+  chat: ChatApi
+  /** For what isn't about that conversation. */
+  wholeChat: ChatApi
+  roomId: string | null
+  threadId: string | null
+  /** The message that has the focus. */
+  message: Message | null
+  writing: Writing | null
+  /** The conversations as the list shows them. */
+  rooms: readonly string[]
+  /** Goes to an address (`src/app/route.ts`), with the focus where someone would write or choose there. */
+  open(href: string): void
+  /** Opens a sheet. */
+  show(sheet: {label: string; wide?: boolean; Component: ComponentType<{close: () => void}>}): void
+  compose(mode: ComposerMode): void
+  /** Puts words where the cursor is in the text box. */
+  write(text: string): void
+}
+
+/** The headings in the list of all shortcuts, in this order. */
+export const SHORTCUT_GROUPS = ['Getting around', 'On a message', 'Writing', 'Reading'] as const
+
+/** Something that keys do. */
+export interface Shortcut {
+  id: string
+  /** What it does, for the list of all shortcuts. */
+  label: string
+  group?: typeof SHORTCUT_GROUPS[number]
+  keys: Keys | readonly Keys[]
+  /** Anywhere, if it isn't said. `conversation`: only with one open that the person is in. `writing`: only while its text box has the focus.
+   *  `message`: only while a message has it. Nowhere else can the keys be a letter alone. */
+  where?: 'conversation' | 'writing' | 'message'
+  /** No extension of a room can take its place or its keys. For getting around, which has to work the same in every room. */
+  always?: boolean
+  /** False keeps it out of the list of shortcuts, where another one speaks for it. */
+  listed?: boolean
+  /** Goes on for as long as the keys are held. */
+  repeats?: boolean
+  /** Otherwise the keys do what they'd do without this. */
+  applies?(place: ShortcutPlace): boolean
+  /** If it rejects, the person sees the reason. */
+  run(place: ShortcutPlace): void | Promise<void>
+}
+export const shortcutsFacet = listFacet<Shortcut>('shortcuts')
+
+/** Other keys for a shortcut, or for a message action, by its id. An empty list turns it off. */
+export interface ShortcutKeys {
+  id: string
+  keys: Keys | readonly Keys[]
+}
+export const shortcutKeysFacet = listFacet<ShortcutKeys>('shortcut-keys')
 
 /** Messages are written by others, so a feature can meet content it didn't expect. */
 const judge = (check: () => boolean): boolean => {

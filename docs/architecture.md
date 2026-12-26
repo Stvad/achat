@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `Picture`, `RoomPicker`, `SettingsSection`, `Sheet` and `ActionSheet` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `shortcuts`, `Boundary`, `Picture`, `RoomPicker`, `SettingsSection`, `Sheet` and `ActionSheet` in `src/app` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -51,9 +51,9 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | Extension point | What it adds |
 |---|---|
 | `messageRenderersFacet` | How one kind of message looks |
-| `textLinksFacet` | What becomes a link in the text of messages, such as #12. The only one that extensions of rooms get so far |
+| `textLinksFacet` | What becomes a link in the text of messages, such as #12. Extensions of rooms get this one and the two for shortcuts |
 | `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions |
-| `messageActionsFacet` | An entry in the menu a message opens on a long press or right-click. With a `swipeIcon`, swiping the message does it too |
+| `messageActionsFacet` | An entry in the menu a message opens on a long press or right-click. With a `swipeIcon`, swiping the message does it too, and with `keys`, pressing those while it has the focus |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
 | `composerActionsFacet` | A control beside the text box |
 | `plusMenuFacet` | Something to send that isn't text, in the menu of the plus beside the text box, in rooms and threads. It takes files the person picks, or opens something of its own |
@@ -72,6 +72,8 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `settingsFacet` | A section of the Settings screen. The shell adds the account, signing out and the source code after them |
 | `unlockWaysFacet` | A way to unlock a new device without the recovery key, offered wherever that key is asked for |
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
+| `shortcutsFacet` | Something that keys do, in one place or everywhere ([below](#the-keyboard)) |
+| `shortcutKeysFacet` | Other keys for a shortcut or a message's action, by its id, or none |
 
 An action can put the text box in a mode (`ComposerMode`), such as editing: it can bring its own text, `composerModesFacet` says how it's sent, and the person's draft comes back afterwards.
 
@@ -95,7 +97,19 @@ When one doesn't work, messages show as if it weren't there:
 
 The engine misses changes to this kind of state in a gap in syncing, for example while a phone slept, and goes on giving what it had until achat starts again. So after a gap, achat asks the server instead, for the room on the screen. The server can only give all of the room's state, which in a very big room can be megabytes.
 
+`extensions/shortcuts.js` is an example for shortcuts. One that hangs when its keys are pressed is off at the next start too.
+
 To offer extensions another extension point: add it to `OFFERED` in `running.ts`, guard what it calls, and read it with `useRoomFacet`.
+
+## The keyboard
+
+`src/app/shortcuts` has one listener for all keys. It puts achat's shortcuts and the room's in order (`bind.ts`), finds the first that has the keys and applies there, and tells it where it is (`ShortcutPlace`): the conversation, the message with the focus, and what's in the text box. If none applies, the browser gets the keys. The shell brings those for getting around (`shell.ts`), and features the rest. A test checks that no two of them have the same keys.
+
+Keys are written as `Mod+Shift+K`, where `Mod` is ⌘ on a Mac and Ctrl elsewhere. A letter alone works only on a message that has the focus. While a dialog is open, only the keys that opened it do something, which is to close it.
+
+`focus.ts` says where the focus goes after something was opened or closed, but only if it was done with keys: on a phone, a focus in the text box would open the keyboard. Messages can have the focus only since they were reached by keys, one at a time.
+
+[Decision 20](decisions/0020-keyboard.md) has the comparison with Slack, what browsers keep for themselves, and what an extension may change.
 
 ## What isn't sent yet
 

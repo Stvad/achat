@@ -1,13 +1,39 @@
 import type {RoomExtension} from '@/chat/api'
 import type {AppExtension, FacetRuntime} from '@/facets/facet.js'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
-import {textLinksFacet, type TextLinks} from '../extensionPoints'
+import {shortcutKeysFacet, shortcutsFacet, textLinksFacet, type Shortcut, type ShortcutKeys, type ShortcutPlace, type TextLinks} from '../extensionPoints'
+import type {Keys} from '../shortcuts/keys'
 import {createApprovals} from './approvals'
 import {createWatch, takeStuck} from './watch'
 
 /** What an extension gets to contribute to. Each one more has to be read for its room (`useRoomFacet`), and guarded. */
-const OFFERED = {textLinksFacet}
+const OFFERED = {textLinksFacet, shortcutsFacet, shortcutKeysFacet}
 type Extension = (points: typeof OFFERED) => AppExtension
+
+/** What an extension contributes, as it says. */
+interface Offer {
+  links: readonly TextLinks[]
+  shortcuts: readonly Shortcut[]
+  keys: readonly ShortcutKeys[]
+}
+const NOTHING: Offer = {links: [], shortcuts: [], keys: []}
+
+/** What a room's shortcut gets. Not the whole `chat`: that has every other conversation too. */
+export interface RoomShortcutPlace extends Pick<ShortcutPlace, 'roomId' | 'threadId' | 'message' | 'writing' | 'write'> {
+  /** Sends a message, in the thread if that's where the keys were pressed. */
+  send(text: string): Promise<void>
+}
+/** A shortcut as an extension writes it. */
+type RoomShortcut = Omit<Shortcut, 'applies' | 'run'> & {applies?(place: RoomShortcutPlace): boolean; run(place: RoomShortcutPlace): void | Promise<void>}
+const placeFor = ({chat, roomId, threadId, message, writing, write}: ShortcutPlace, send = (body: string) => chat.sendText(roomId!, {body})): RoomShortcutPlace =>
+  ({roomId, threadId, message, writing, write, send})
+
+/** A copy, because the extension can change its own later. Null for what isn't keys. */
+const keysIn = (keys: unknown): Keys[] | null => {
+  const all: unknown[] = typeof keys === 'string' ? [keys] : Array.isArray(keys) ? Array.from(keys as unknown[]) : [null]
+  return all.every(each => typeof each === 'string') ? all : null
+}
+const PLACES: readonly unknown[] = [undefined, 'conversation', 'writing', 'message']
 
 /** For one line of a message. Anything sensible takes far less. */
 const SLOWEST_MS = 200
@@ -58,9 +84,21 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
     listeners.forEach(listener => listener())
   }
 
-  const contribute = (key: string, roomId: string, links: readonly TextLinks[]) =>
+  const contribute = (key: string, roomId: string, {links, shortcuts, keys}: Offer) => {
     runtime.setRuntimeContributions(textLinksFacet, key, links, {workspaceId: roomId})
+    runtime.setRuntimeContributions(shortcutsFacet, key, shortcuts, {workspaceId: roomId})
+    runtime.setRuntimeContributions(shortcutKeysFacet, key, keys, {workspaceId: roomId})
+  }
 
+  /** Runs its code with a note of it, in case it never comes back. */
+  const watched = <T>(key: string, act: () => T): T => {
+    try {
+      watch.begin(key)
+      return act()
+    } finally {
+      watch.end(key)
+    }
+  }
   /** Its answers, or none where it throws. One that takes too long isn't asked again. */
   const guarded = (key: string, links: TextLinks, tooSlow: () => void): TextLinks => {
     let slow = 0
@@ -70,17 +108,46 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
         if (slow >= SLOW_TIMES) return []
         const started = performance.now()
         try {
-          watch.begin(key)
-          return Array.from(links.find(text), ({start, end, href}) => ({start, end, href}))
+          return watched(key, () => Array.from(links.find(text), ({start, end, href}) => ({start, end, href})))
         } catch (error) {
           console.warn('An extension couldn’t read a message', error)
           return []
         } finally {
-          watch.end(key)
           if (performance.now() - started > SLOWEST_MS && ++slow === SLOW_TIMES) tooSlow()
         }
       },
     }
+  }
+
+  /** Only what a shortcut is made of, and only what makes sense. */
+  const guardedShortcut = (key: string, {id, label, keys, where, repeats, applies, run}: RoomShortcut, isOn: () => boolean): Shortcut[] => {
+    const copy = keysIn(keys)
+    if (typeof id !== 'string' || typeof label !== 'string' || !copy || typeof run !== 'function' || !PLACES.includes(where)) {
+      console.warn('An extension’s shortcut isn’t complete', id)
+      return []
+    }
+    return [{
+      id, label, where: where ?? 'conversation', keys: copy, repeats: repeats === true,
+      ...(typeof applies === 'function' && {applies: (place: ShortcutPlace) => watched(key, () => !!applies(placeFor(place)))}),
+      run: async place => {
+        /** Also where the extension doesn't wait for them. */
+        const sent: Promise<void>[] = []
+        const send = (body: string) => {
+          if (typeof body !== 'string' || !body.trim() || !isOn()) return Promise.reject(new Error('There’s nothing to send, or the extension is off.'))
+          const sending = place.chat.sendText(place.roomId!, {body})
+          sent.push(sending)
+          return sending
+        }
+        try {
+          await watched(key, () => run(placeFor(place, send)))
+        } catch (error) {
+          console.warn('An extension’s shortcut didn’t work', error)
+          await Promise.all(sent) // which is the better reason
+          throw new Error('That shortcut comes from an extension of this conversation, and it didn’t work.', {cause: error})
+        }
+        await Promise.all(sent)
+      },
+    }]
   }
 
   const start = async (key: string, run: Run) => {
@@ -96,12 +163,18 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
       const extension = (await load(run.address)).default
       if (!isWanted()) return
       watch.begin(key) // again, in case achat was put away meanwhile
-      const links = resolveAppRuntimeSync(extension(OFFERED), {overrides: new Map()}).read(textLinksFacet)
-      if (!links.length) throw new Error('It adds nothing that achat knows.')
-      contribute(key, run.roomId, links.map(each => guarded(key, each, () => queueMicrotask(() => { // React may be drawing
-        if (isWanted()) contribute(key, run.roomId, [])
+      const offered = resolveAppRuntimeSync(extension(OFFERED), {overrides: new Map()})
+      const shortcuts = (offered.read(shortcutsFacet) as readonly unknown[] as readonly RoomShortcut[]).flatMap(shortcut => guardedShortcut(key, shortcut, isWanted))
+      const keys = offered.read(shortcutKeysFacet).flatMap(({id, keys: wanted}) => {
+        const copy = keysIn(wanted)
+        return typeof id === 'string' && copy ? [{id, keys: copy}] : []
+      })
+      const links = offered.read(textLinksFacet).map(each => guarded(key, each, () => queueMicrotask(() => { // React may be drawing
+        if (isWanted()) contribute(key, run.roomId, NOTHING)
         become({kind: 'slow'})
-      }))))
+      })))
+      if (![links, shortcuts, keys].some(({length}) => length > 0)) throw new Error('It adds nothing that achat knows.')
+      contribute(key, run.roomId, {links, shortcuts, keys})
       become({kind: 'on'})
     } catch (error) {
       console.warn('An extension couldn’t be started', error)
@@ -122,7 +195,7 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load = 
     for (const [key, run] of runs) {
       if (run.roomId !== roomId || wanted.get(key) === run.address) continue
       runs.delete(key)
-      contribute(key, roomId, [])
+      contribute(key, roomId, NOTHING)
     }
     for (const [key, address] of wanted) {
       if (runs.has(key)) continue
