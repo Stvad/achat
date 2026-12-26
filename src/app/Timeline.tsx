@@ -133,30 +133,36 @@ const READ_PAUSE_MS = 500
 
 /** Tells the server how far the person has read: everything at the bottom, otherwise the last message
  *  on screen. Not until `ready`: before the view has gone where it should, nothing on it has been read. */
-const useMarkRead = (roomId: string, scroller: RefObject<HTMLElement | null>, atBottom: RefObject<boolean>, messages: readonly Message[], {ready, unreadFrom}: {ready: boolean; unreadFrom: string | null}) => {
+const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, isLost}: Steady, messages: readonly Message[], {ready, unreadFrom}: {ready: boolean; unreadFrom: string | null}) => {
   const chat = useChat()
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  /** When the last message was sent that is known to be read, while there are unread ones below. */
-  const furthest = useRef(0)
+  /** When the last message was sent that is known to be read. Null until that's known: then only
+   *  reaching the bottom says something, because there may be unread ones above what's on screen. */
+  const readTo = useRef<number | null>(null)
   const latest = useRef(messages)
   useEffect(() => { latest.current = messages })
 
   const [failures, setFailures] = useState(0)
   const read = useCallback(() => {
-    if (!ready || document.visibilityState !== 'visible') return
-    if (atBottom.current) return void chat.reading.markRead(roomId).catch(() => setFailures(n => n + 1))
-    if (!unreadFrom) return
+    if (!ready || isLost() || document.visibilityState !== 'visible') return
+    const all = latest.current
+    if (atBottom.current) {
+      readTo.current = all.at(-1)?.sentAt ?? null
+      return void chat.reading.markRead(roomId).catch(() => setFailures(n => n + 1))
+    }
+    const firstUnread = unreadFrom === null ? undefined : all.find(({eventId}) => eventId === unreadFrom)
+    if (firstUnread) readTo.current ??= firstUnread.sentAt - 1
+    const before = readTo.current
+    if (before === null) return
     const edge = scroller.current!.getBoundingClientRect().bottom
     const {rows, first: cutOff} = rowsAt(scroller.current!, edge)
     const shown = rows.item(cutOff - 1)?.dataset.id
-    const all = latest.current
-    const first = all.findIndex(({eventId}) => eventId === unreadFrom)
-    const message = first < 0 ? undefined : all.slice(first, all.findIndex(({id}) => id === shown) + 1).findLast(({status}) => status === 'sent')
-    if (!message || message.sentAt <= furthest.current) return
-    const before = furthest.current
-    furthest.current = message.sentAt
-    chat.reading.markRead(roomId, message).catch(() => { furthest.current = before })
-  }, [chat, roomId, scroller, atBottom, ready, unreadFrom])
+    // The server keeps reading in a thread apart, so a message in one says nothing about the room.
+    const message = all.slice(0, all.findIndex(({id}) => id === shown) + 1).findLast(({status, inThread}) => status === 'sent' && !inThread)
+    if (!message || message.sentAt <= before) return
+    readTo.current = message.sentAt
+    chat.reading.markRead(roomId, message).catch(() => { readTo.current = before })
+  }, [chat, roomId, scroller, atBottom, isLost, ready, unreadFrom])
 
   const lastId = messages.at(-1)?.id
   // The count can come after the message, and be what shows that something is still unread.
@@ -238,7 +244,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const {showing, unreadFrom, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, messages, goTo, jump !== null)
   useKeepPlace(roomId, scroller, messages, steady, doubt)
   const settled = showing && !lost
-  const {read, readSoon} = useMarkRead(roomId, scroller, atBottom, messages, {ready: settled && sure && !jump && !covered, unreadFrom})
+  const {read, readSoon} = useMarkRead(roomId, scroller, steady, messages, {ready: settled && sure && !jump && !covered, unreadFrom})
 
   const onScroll = () => {
     remember()

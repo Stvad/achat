@@ -60,8 +60,18 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await openRoom(page, /Busy room/)
   await until('it to open at the newest', async () => await text('news 79.').count() && onScreen(text('news 79.')))
   assert.equal(await line.count(), 0)
-  await back()
   step('it goes on from where you stopped, and everything read stays read')
+
+  await page.locator('.timeline').evaluate(element => { element.scrollTop -= 400 })
+  await newest.waitFor()
+  for (let sent = 0; sent < 40; sent++) await plainText(bob, busyRoom, `more ${sent}.`)
+  await until('the new messages', () => text('more 39.').count())
+  await text('more 10.').evaluate(element => element.scrollIntoView({block: 'end'}))
+  const readText = () => bob.getRoom(busyRoom).findEventById(receiptOf(bob, alice.getUserId(), busyRoom))?.getContent().body ?? ''
+  await until('the ones on screen to count as read', () => /^more/.test(readText()))
+  assert.ok(Number(/\d+/.exec(readText())[0]) < 20, `those further down were not on screen, but she read up to “${readText()}”`)
+  await back()
+  step('messages that arrive while you’re further up count as read once you get to them')
 
   await openRoom(page, /Secret plans/)
   const box = page.getByLabel('Message', {exact: true})

@@ -30,7 +30,8 @@ const HELD_ROWS = 20
 export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, content: unknown) => {
   const atBottom = useRef(true)
   const held = useRef<{element: HTMLElement; top: number}[]>([])
-  const isLost = () => !atBottom.current && held.current.length > 0 && held.current.every(({element}) => !element.isConnected)
+  /** True at once, while `lost` takes until the next drawing. */
+  const isLost = useCallback(() => !atBottom.current && held.current.length > 0 && held.current.every(({element}) => !element.isConnected), [])
   const [lost, setLost] = useState<Place | null>(null)
 
   const remember = useCallback(() => {
@@ -46,7 +47,7 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
       if (top > bottom) break
       held.current.push({element: rows[i], top: top - edge})
     }
-  }, [scroller])
+  }, [scroller, isLost])
 
   const settle = useCallback(() => {
     const el = scroller.current!
@@ -62,7 +63,7 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
       : anchor ? anchor.element.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.top : 0
     // Writing scrollTop stops an iPhone's momentum scrolling, so only when it matters.
     if (Math.abs(shift) >= 1) el.scrollTop += shift
-  }, [scroller])
+  }, [scroller, isLost])
 
   useLayoutEffect(settle, [settle, content])
   useEffect(() => {
@@ -93,5 +94,5 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     settle()
   }, [settle, letGo])
 
-  return {atBottom, lost, remember, goTo, goToBottom, letGo}
+  return {atBottom, lost, isLost, remember, goTo, goToBottom, letGo}
 }
