@@ -107,6 +107,14 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await onScreen(rowIn(thread, 'I bring the salad'))
   step('links, notifications, quotes and search results lead to the thread or the room, wherever the message is')
 
+  await (await pressLong(page, rowIn(thread, 'I bring the salad').locator('.bubble'))).getByRole('button', {name: 'Remind me'}).click()
+  await page.getByRole('region', {name: 'Remind me'}).getByRole('button', {name: /In an hour/}).click()
+  await rowIn(thread, 'I bring the salad').getByRole('link', {name: /⏰/}).waitFor()
+  await page.evaluate(() => { location.hash = '#/screen/reminders' })
+  await page.getByRole('region', {name: 'Reminders'}).getByRole('link', {name: /I bring the salad/}).click()
+  await onScreen(rowIn(thread, 'I bring the salad'))
+  step('a reminder about a reply is set in its thread and leads back into it')
+
   gate.sendsToForbid = 1
   await inThread.fill('I bring nothing')
   await page.getByRole('button', {name: 'Send', exact: true}).click()

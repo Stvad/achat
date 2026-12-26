@@ -4,7 +4,7 @@
 //
 // Anyone may call it, as with every push gateway. That gives them nothing unless they already
 // hold a device's subscription, and `parseTarget` keeps it from calling anything but push services.
-import {parseTarget, sendPush} from './webpush.ts' // with its extension, because Node runs this file directly (scripts/push-test.mjs)
+import {isGone, isWorthRetrying, parseTarget, sendPush} from './webpush.ts' // with its extension, because Node runs this file directly (scripts/push-test.mjs)
 
 const WEEK = 7 * 24 * 60 * 60
 const MAX_DEVICES = 10
@@ -21,9 +21,6 @@ export interface MessagePush {
 type Fields = Record<string, unknown>
 const fields = (value: unknown): Fields => (typeof value === 'object' && value !== null ? value as Fields : {})
 const isId = (value: unknown): value is string => typeof value === 'string' && value !== '' && value.length <= MAX_ID
-
-const isGone = (status: number) => status === 404 || status === 410
-const isWorthRetrying = (status: number) => status === 0 || status === 429 || status >= 500
 
 export const notify = async (
   body: Fields, vapid: JsonWebKey, appOrigin: string, fetcher?: typeof fetch,

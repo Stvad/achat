@@ -61,9 +61,9 @@ self.addEventListener('fetch', event => {
 // Push. iOS takes the subscription away from an app that receives a push without showing a
 // notification, so every push shows one, whatever is in it and whatever else fails.
 //
-// Two kinds arrive: new messages (worker/matrixPush.ts) and the delivery test's pings
-// (docs/roadmap.md, Notifications). The test's reports of what arrived are stored first and
-// deleted once the server has them, so none is lost offline.
+// Three kinds arrive: new messages (worker/matrixPush.ts), reminders (worker/reminders.ts) and the
+// delivery test's pings (docs/roadmap.md, Notifications). The test's reports of what arrived are
+// stored first and deleted once the server has them, so none is lost offline.
 const REPORTS = 'achat-push-reports-v1'
 
 const readJson = data => {
@@ -102,13 +102,22 @@ const handlePing = async (ping, receivedAt) => {
   await sendReports().catch(() => {}) // usually offline; the next push or app start sends it
 }
 
-const roomName = async roomId => {
+/** What the app left here under `key`, for what the server can't be told. */
+const stored = async (name, path, key) => {
   try {
-    const names = await (await caches.open('achat-room-names-v1')).match('/room-names')
-    return (await names?.json())?.[roomId]
+    return (await (await (await caches.open(name)).match(path))?.json())?.[key]
   } catch {
     return undefined
   }
+}
+const roomName = roomId => stored('achat-room-names-v1', '/room-names', roomId)
+
+// What it's about, only this device knows (src/features/reminderPush.ts).
+const handleReminder = async ({id}) => {
+  const {roomName = 'achat', roomId, eventId} = await stored('achat-reminders-v1', '/reminders', id) ?? {}
+  await self.registration.showNotification(roomName, {
+    body: 'Reminder about a message', icon: '/icon-192.png', tag: `reminder:${id}`, renotify: true, data: {roomId, eventId},
+  })
 }
 
 const handleMessage = async ({roomId, eventId, unread}) => {
@@ -128,6 +137,7 @@ const handlePush = async (data, receivedAt) => {
   const ping = readPing(push)
   if (ping) return handlePing(ping, receivedAt)
   if (push.type === 'message' && typeof push.roomId === 'string') return handleMessage(push)
+  if (push.type === 'reminder' && typeof push.id === 'string') return handleReminder(push)
   await self.registration.showNotification('achat', {body: 'Something new.', icon: '/icon-192.png'})
 }
 
@@ -137,12 +147,12 @@ self.addEventListener('message', event => {
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
 })
 
-const openApp = async ({roomId, arrived} = {}) => {
+const openApp = async ({roomId, eventId, arrived} = {}) => {
   const [open] = await self.clients.matchAll({type: 'window', includeUncontrolled: true})
-  // As `arrivedHref` in src/app/route.ts makes it: only the app can tell whether that message is in a thread.
-  const place = [roomId, ...(arrived ? ['arrived', arrived] : [])]
+  // As `messageHref` and `arrivedHref` in src/app/route.ts make it. Only the app can tell whether what arrived is in a thread.
+  const place = [roomId, ...(eventId ? ['message', eventId] : arrived ? ['arrived', arrived] : [])]
   if (!open) return self.clients.openWindow(roomId ? `/#/room/${place.map(encodeURIComponent).join('/')}` : '/')
-  if (roomId) open.postMessage({openRoom: roomId, arrived})
+  if (roomId) open.postMessage({openRoom: roomId, atMessage: eventId, arrived})
   return open.focus()
 }
 

@@ -47,8 +47,11 @@ export const useDownload = () => {
   const work = useSyncExternalStore(transcriber.subscribe, () => transcriber.of('model'))
   const [here, setHere] = useState<'nothing' | 'part' | 'all'>()
   const look = useCallback(() => void downloaded().then(setHere, () => {}), [])
+  // Again when a download ends, which someone may have started before leaving this page.
+  const busy = !!work && work.phase !== 'failed'
+  useEffect(look, [look, busy])
   return {
-    work, here, look,
+    work, here,
     /** Downloads the model if needed. Covers what's sent from now on, not from when that's done. */
     turnOn: async (): Promise<boolean> => {
       const now = Date.now()

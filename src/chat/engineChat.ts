@@ -20,6 +20,7 @@ import {createReactions} from './reactions'
 import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
+import {createReminders} from './reminders'
 import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
 import {createSpaces} from './spaces'
@@ -213,6 +214,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     replies: replies.api,
     outbox: createOutbox(core),
     reactions: createReactions(core),
+    reminders: createReminders(core),
     changes: createChanges(core),
     marks: createMarks(core),
     pictures: createPictures(core),

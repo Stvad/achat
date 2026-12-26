@@ -5,7 +5,7 @@ import {ThreadProvider, useChat, useChatData, useFacet, useJump} from './context
 import {Conversation} from './Conversation'
 import {panelsFacet, roomActionsFacet, roomBannersFacet} from './extensionPoints'
 import {Invitation} from './Invitation'
-import {arrivedIn, messageIn, panelHref, threadHref} from './route'
+import {arrivedIn, messageIn, panelHref, roomListHref, threadHref} from './route'
 
 /** A page over the conversation, with a button that goes back. */
 const Over = ({title, className = '', leave = '‹', onBack, children}: {title: string | undefined; className?: string; leave?: string; onBack: () => void; children: ReactNode}) => (
@@ -61,7 +61,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
   const leadsOn = asked !== null || arrived !== null
   const way = useWayBack(roomId, threadId, leadsOn ? null : panel, leadsOn ? null : argument)
   const beside = useRoomBeside()
-  if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href="#/">All rooms</a></p>
+  if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href={roomListHref}>All rooms</a></p>
   // The conversation has to know where to open before it does.
   if (leadsOn) return <p className="toast waiting" role="status">Loading messages…</p>
   const panelView = panel && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={way.fromPanel} />
@@ -69,7 +69,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
     <div className="room" data-beside={(beside && threadId !== null) || undefined}>
       <section className="conversation">
         <header className="bar">
-          <a href="#/" className="icon-button back" aria-label="Back to rooms">‹</a>
+          <a href={roomListHref} className="icon-button back" aria-label="Back to rooms">‹</a>
           <h2>{about && !room.invited ? <a href={panelHref(roomId, about.id)}>{room.name}</a> : room.name}</h2>
           <span className="quiet">{room.encrypted === null ? '' : room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
           <Contributions items={roomActions} props={{roomId}} />

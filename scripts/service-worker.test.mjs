@@ -7,7 +7,7 @@ import {readShared} from '../src/features/shareTarget/shared.ts'
 const ping = {pingId: 'p', deviceId: 'd', sentAt: 0}
 
 /** Runs the real file. `fire` resolves when everything passed to waitUntil has settled. */
-const start = ({windows = [], shown = [], names, status = 204, showNotification = vi.fn(async () => {})} = {}) => {
+const start = ({windows = [], shown = [], names, reminders, status = 204, showNotification = vi.fn(async () => {})} = {}) => {
   const [listeners, stored] = [{}, new Map()]
   const cache = {
     keys: async () => [...stored.keys()], match: async key => stored.get(key)?.clone(),
@@ -16,6 +16,7 @@ const start = ({windows = [], shown = [], names, status = 204, showNotification 
   const server = {status, fetch: vi.fn(async () => new Response(null, {status: server.status}))}
   const [openWindow, setAppBadge] = [vi.fn(), vi.fn()]
   if (names) stored.set('/room-names', new Response(JSON.stringify(names)))
+  if (reminders) stored.set('/reminders', new Response(JSON.stringify(reminders)))
   const self = {
     addEventListener: (type, listener) => (listeners[type] = listener), location: {origin: 'https://achat.example'},
     registration: {showNotification, getNotifications: async () => shown}, navigator: {setAppBadge}, clients: {matchAll: async () => windows, openWindow},
@@ -115,6 +116,31 @@ it('opens the room whose notification was tapped', async () => {
   const open = {focus: vi.fn(), postMessage: vi.fn()}
   await start({windows: [open]}).fire('notificationclick', {notification})
   expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x'})
+})
+
+const reminder = {data: {json: () => ({type: 'reminder', id: 'one'})}}
+
+it('says which room a reminder is about, from what this device knows, and keeps it up while the app is open', async () => {
+  const shown = [{close: vi.fn()}]
+  const known = start({reminders: {one: {roomId: '!a:x', eventId: '$e', roomName: 'Dinner'}}, windows: [{visibilityState: 'visible'}], shown})
+  await known.fire('push', reminder)
+  expect(known.showNotification).toHaveBeenCalledWith('Dinner', expect.objectContaining({body: 'Reminder about a message', tag: 'reminder:one', data: {roomId: '!a:x', eventId: '$e'}}))
+  expect(shown[0].close).not.toHaveBeenCalled()
+  const unknown = start()
+  await unknown.fire('push', reminder)
+  expect(unknown.showNotification).toHaveBeenCalledWith('achat', expect.objectContaining({body: 'Reminder about a message'}))
+  await unknown.fire('notificationclick', {notification: {close: vi.fn(), data: unknown.showNotification.mock.calls[0][1].data}})
+  expect(unknown.openWindow).toHaveBeenCalledWith('/')
+})
+
+it('goes to the message when a reminder is tapped', async () => {
+  const notification = {close: vi.fn(), data: {roomId: '!a:x', eventId: '$e/1'}}
+  const closed = start()
+  await closed.fire('notificationclick', {notification})
+  expect(closed.openWindow).toHaveBeenCalledWith('/#/room/!a%3Ax/message/%24e%2F1')
+  const open = {focus: vi.fn(), postMessage: vi.fn()}
+  await start({windows: [open]}).fire('notificationclick', {notification})
+  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', atMessage: '$e/1'})
 })
 
 const {share_target: target} = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8'))

@@ -2,6 +2,7 @@ import {useMemo, useSyncExternalStore} from 'react'
 
 // The room lives in the hash, so the phone's back button returns to the room list and no
 // room id is ever sent to the host serving the app.
+export const roomListHref = '#/'
 const PREFIX = '#/room/'
 export const roomHref = (roomId: string) => PREFIX + encodeURIComponent(roomId)
 /** Opens a thread over or beside its room. `threadId` is null for the room itself, as in `Message`. */
@@ -16,6 +17,10 @@ const SCREEN = '#/screen/'
 /** Opens a screen (`screensFacet`) over the room list. */
 export const screenHref = (screen: string, argument?: string) =>
   SCREEN + [screen, ...(argument === undefined ? [] : [argument])].map(encodeURIComponent).join('/')
+
+/** The shell's own screen, for what isn't a conversation (`settingsFacet`). */
+export const SETTINGS = 'settings'
+export const settingsHref = screenHref(SETTINGS)
 
 /** Opens a room at a message, given the server's id. It leads on to the room itself, so going back skips it. */
 const MESSAGE = 'message'
@@ -60,9 +65,10 @@ const subscribe = (listener: () => void) => {
 }
 /** Tapping a notification while the app is open (public/sw.js). */
 export const followNotificationTaps = () =>
-  navigator.serviceWorker?.addEventListener('message', ({data}: MessageEvent<{openRoom?: unknown; arrived?: unknown} | null>) => {
+  navigator.serviceWorker?.addEventListener('message', ({data}: MessageEvent<{openRoom?: unknown; atMessage?: unknown; arrived?: unknown} | null>) => {
     if (typeof data?.openRoom !== 'string') return
-    location.hash = typeof data.arrived === 'string' ? arrivedHref(data.openRoom, data.arrived) : roomHref(data.openRoom)
+    const {openRoom: roomId, atMessage, arrived} = data
+    location.hash = typeof atMessage === 'string' ? messageHref(roomId, atMessage) : typeof arrived === 'string' ? arrivedHref(roomId, arrived) : roomHref(roomId)
   })
 
 /** Links to rooms and people open here instead of on matrix.to, wherever they are shown. */
