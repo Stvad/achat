@@ -15,8 +15,9 @@ export interface Location {
 // Everything here is overwritten in place. Nothing moves, so the rest of the file stays valid
 // without having to be understood.
 /** EXIF is a small TIFF file. It's the whole file in raw photos. In others one of these stands before
- *  it: a mark, in WebP a mark and four bytes of size, in some HEIC nothing but an offset of zero. */
-const EXIF = /(?:^|\0{4}|Exif\0\0|EXIF[^]{4})(?=II\*\0|MM\0\*)/g
+ *  it: a mark, in WebP a mark and four bytes of size, in some HEIC nothing but an offset of zero. In
+ *  PNG its checksum no longer fits afterwards. Programs skip such a block and show the picture. */
+const EXIF = /(?:^|\0{4}|Exif\0\0|eXIf|EXIF[^]{4})(?=II\*\0|MM\0\*)/g
 const XMP = /exif:GPS\w+\s*=\s*(["'])[^"']*\1|<exif:(GPS\w+)[^>]*>[^<]*<\/exif:\2>/g
 /** ISO 6709, such as +48.8582+002.2945/, which is how both iPhones and Android write it into videos. */
 const COORDINATES = /[+-]\d{2}\.\d+[+-]\d{3}\.\d+(?:[+-]\d+(?:\.\d+)?)?\/?/g
@@ -81,12 +82,9 @@ const blankPlaceBoxes = (bytes: Uint8Array, text: string): boolean => {
   return boxes.length > 0
 }
 
-/** What photos and videos have in common, since phones put short videos into photos. */
-const blankText = (bytes: Uint8Array, text: string): boolean =>
-  [blank(bytes, text, XMP), blank(bytes, text, COORDINATES), blankPlaceBoxes(bytes, text)].includes(true)
-
-const fromPicture = async (file: Blob): Promise<BlobPart[] | null> => {
-  const bytes = new Uint8Array(await file.arrayBuffer())
+/** Overwrites every place in `bytes`, and says whether there was one. Photos and videos get the same,
+ *  because phones put short videos into photos, and editors put EXIF into videos. */
+const blankPlaces = (bytes: Uint8Array): boolean => {
   const text = asText(bytes)
   let found = false
   for (const {index, 0: {length}} of text.matchAll(EXIF)) {
@@ -98,8 +96,12 @@ const fromPicture = async (file: Blob): Promise<BlobPart[] | null> => {
       found = true
     }
   }
-  found = blankText(bytes, text) || found
-  return found ? [bytes] : null
+  return [found, blank(bytes, text, XMP), blank(bytes, text, COORDINATES), blankPlaceBoxes(bytes, text)].includes(true)
+}
+
+const fromPicture = async (file: Blob): Promise<BlobPart[] | null> => {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  return blankPlaces(bytes) ? [bytes] : null
 }
 
 /** Boxes that hold the pictures and sound, which can be hundreds of megabytes, or nothing. */
@@ -122,7 +124,7 @@ const fromVideo = async (file: Blob): Promise<BlobPart[] | null> => {
       continue
     }
     const bytes = new Uint8Array(await box.arrayBuffer())
-    found = blankText(bytes, asText(bytes)) || found
+    found = blankPlaces(bytes) || found
     parts.push(bytes)
   }
   return found ? [...parts, file.slice(at)] : null
@@ -132,8 +134,8 @@ const cleaned = (file: File): Promise<BlobPart[] | null> => {
   // Browsers and file apps don't know every kind of file, HEIC among them.
   const known = /^(image|video)\//.test(file.type)
   const is = (kind: string, names: RegExp) => (known ? file.type.startsWith(kind) : names.test(file.name))
-  if (is('image/', /\.(jpe?g|hei[cf]|webp|avif|dng|tiff?)$/i)) return fromPicture(file)
-  return is('video/', /\.(mp4|mov|m4v|3gp)$/i) ? fromVideo(file) : Promise.resolve(null)
+  if (is('image/', /\.(jpe?g|hei[cf]s?|webp|avif|png|dng|tiff?)$/i)) return fromPicture(file)
+  return is('video/', /\.(mp4|mov|m4v|3gp|3g2)$/i) ? fromVideo(file) : Promise.resolve(null)
 }
 
 export const hasLocation = async (file: File): Promise<boolean> => (await cleaned(file)) !== null
@@ -145,16 +147,23 @@ export const withoutLocation = async (file: File): Promise<File> => {
 }
 
 const SETTING = 'dev.achat.photo_location'
+/** More than long enough for a saved choice to come back with a sync. */
+const RETURN_MS = 60_000
+
+interface Choice {
+  keep: boolean
+  savedAt: number | null
+}
 
 export const createLocation = ({engine}: ChatCore): Location => {
   const {room_state: state} = engine.rpc
   /** Choices the server doesn't have yet, or hasn't sent back. */
-  const chosen = new Map<string, {keep: boolean; saved: boolean}>()
+  const chosen = new Map<string, Choice>()
   let saving: Promise<unknown> = Promise.resolve()
   // One after the other, so that the last one stays.
-  const save = (roomId: string, choice: {keep: boolean; saved: boolean}) => {
+  const save = (roomId: string, choice: Choice) => {
     const done = saving.then(() => state.setAccountData({room_id: roomId, event_type: SETTING, content: {keep: choice.keep}}))
-      .then(() => { choice.saved = true })
+      .then(() => { choice.savedAt = Date.now() })
     saving = done.catch(() => {})
     return done
   }
@@ -165,12 +174,20 @@ export const createLocation = ({engine}: ChatCore): Location => {
       const onServer = setting?.keep === true
       const choice = chosen.get(roomId)
       if (!choice) return onServer
-      if (!choice.saved) void save(roomId, choice).catch(() => {})
-      else if (choice.keep === onServer) chosen.delete(roomId) // from here on another device may change it
-      return choice.keep
+      if (choice.savedAt === null) {
+        void save(roomId, choice).catch(() => {})
+        return choice.keep
+      }
+      if (choice.keep !== onServer) {
+        // Not back from the server yet. After a while it's rather that another device said otherwise,
+        // which counts at once if that means leaving places out.
+        if (!choice.keep || Date.now() - choice.savedAt < RETURN_MS) return choice.keep
+      }
+      chosen.delete(roomId)
+      return onServer
     },
     keep: async (roomId, keep) => {
-      const choice = {keep, saved: false}
+      const choice: Choice = {keep, savedAt: null}
       chosen.set(roomId, choice)
       await save(roomId, choice)
     },

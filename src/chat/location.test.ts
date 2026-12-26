@@ -6,9 +6,8 @@ import {heic, jpeg} from './photos.testing'
 const text = (file: Blob) => file.arrayBuffer().then(bytes => new TextDecoder('latin1').decode(bytes))
 const photo = (bytes: Uint8Array<ArrayBuffer>, type: string) => new File([bytes], 'photo', {type, lastModified: 5})
 const box = (type: string, content: string) => {
-  const bytes = new Uint8Array(8 + content.length)
+  const bytes = Uint8Array.from('\0\0\0\0' + type + content, letter => letter.charCodeAt(0))
   new DataView(bytes.buffer).setUint32(0, bytes.length)
-  bytes.set(new TextEncoder().encode(type + content), 4)
   return bytes
 }
 afterEach(() => vi.restoreAllMocks())
@@ -124,6 +123,16 @@ it('finds the place in raw photos, and in HEIC from programs that leave out the 
   }
 })
 
+it('finds the place in a PNG, and in EXIF that an editor put into a video', async () => {
+  const exif = jpeg.slice(new TextDecoder('latin1').decode(jpeg).indexOf('Exif') + 6)
+  const png = new File(['....eXIf', exif], 'a.png', {type: 'image/png'})
+  const video = new File([box('moov', 'nothing'), box('uuid', 'Exif\0\0' + String.fromCharCode(...exif))], 'a.mp4', {type: 'video/mp4'})
+  for (const file of [png, video]) {
+    expect(await hasLocation(file)).toBe(true)
+    expect(await hasLocation(await withoutLocation(file))).toBe(false)
+  }
+})
+
 it('goes by the name when the type says nothing', async () => {
   expect(await hasLocation(new File([jpeg], 'IMG.JPG', {type: 'application/octet-stream'}))).toBe(true)
   expect(await hasLocation(new File([jpeg], 'notes.txt', {type: 'application/octet-stream'}))).toBe(false)
@@ -180,6 +189,18 @@ it('follows a later choice made on another device', async () => {
   expect(await location.isKept('!a')).toBe(true)
   server.content = {keep: false}
   expect(await location.isKept('!a')).toBe(false)
+})
+
+it('stops keeping places once another device said so, even if nothing was sent in between', async () => {
+  vi.useFakeTimers()
+  const {location, state} = setUp()
+  state.setAccountData.mockResolvedValue(null) // saved, but not back with a sync yet
+  await location.keep('!a', true)
+  expect(await location.isKept('!a')).toBe(true)
+  // Later it came back, and then the other device changed it. Here it was never asked for meanwhile.
+  vi.advanceTimersByTime(60_000)
+  expect(await location.isKept('!a')).toBe(false)
+  vi.useRealTimers()
 })
 
 it('ends with the last of several quick choices', async () => {
