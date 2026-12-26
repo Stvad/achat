@@ -132,7 +132,6 @@ const About = ({roomId}: {roomId: string}) => {
           {room.topic && <p>{room.topic}</p>}
           {room.encrypted !== null && <p className="quiet">{room.encrypted ? 'Messages are end-to-end encrypted.' : 'Not encrypted: the servers can read what’s written here.'}</p>}
           <div className="choices">
-            <a className="chip" href={panelHref(roomId, 'search')}>Search</a>
             {loaded?.allowed.change && <button className="chip" onClick={() => setEditing(true)}>Edit</button>}
           </div>
         </div>

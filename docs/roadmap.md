@@ -48,7 +48,7 @@ The engine already does nearly all of this, so it's mostly interface. Done on `r
 
 - **Talking:** replies, sending reactions, mentions, formatted text, trying again or dropping a failed message, read receipts and typing, and later threads.
 - **Voice and media:** recording, a better player with speed control, captions, thumbnails, pasting and dropping files, a full-screen viewer.
-- **Rooms and people:** done on `rust-engine`, except changing roles, banning, managing spaces, and choosing a picture for yourself.
+- **Rooms and people:** done on `rust-engine`, except searching messages, changing roles, banning, managing spaces, and choosing a picture for yourself.
 - **Trust:** verifying a person or a device by comparing emoji, seeing your devices, setting up recovery.
 - **Voice transcription:** designed in decision 5.
 

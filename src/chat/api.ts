@@ -118,22 +118,6 @@ export interface Invitation {
   reason: string
 }
 
-export interface FoundMessage {
-  /** The server's id for it. */
-  id: string
-  roomId: string
-  roomName: string
-  senderName: string
-  body: string
-  sentAt: number
-  /** The words of `body` that matched. */
-  matched: readonly string[]
-}
-
-/** How much of the history a search covers. `still-reading`: older messages are being fetched.
- *  `some-unreadable`: part of it couldn't be fetched or decrypted. `full`: only the newest are kept. */
-export type SearchReach = 'everything' | 'still-reading' | 'some-unreadable' | 'full'
-
 export interface Space {
   id: string
   name: string
@@ -227,13 +211,6 @@ export interface ChatApi {
     setTopic(roomId: string, topic: string): Promise<void>
     /** Null removes it. */
     setPicture(roomId: string, picture: File | null): Promise<void>
-  }
-  /** Looks through messages on this device, encrypted ones too (src/chat/search.ts). */
-  search: {
-    /** Newest first. */
-    messages(text: string, options?: {roomId?: string; skip?: number}): Promise<{found: FoundMessage[]; more: boolean}>
-    /** Null until it's known. */
-    reach(): SearchReach | null
   }
   /** Groups of rooms (src/chat/spaces.ts). */
   spaces: {

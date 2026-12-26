@@ -2,7 +2,6 @@ import {deleteDatabases} from './databases'
 import type {Engine} from './engine'
 import {forgetPendingOAuth} from './oauth'
 import {eraseOldVersion} from './oldVersion'
-import {deleteSearchIndex} from './searchIndex'
 
 /** Every database of the engine starts with this (see STORE_ID in worker.ts). */
 const PREFIX = 'achat'
@@ -12,7 +11,7 @@ export const wipe = async (engine: Engine): Promise<void> => {
   await engine.stop()
   forgetPendingOAuth()
   // Each on its own, so that none can keep another from being deleted.
-  const results = await Promise.allSettled([deleteDatabases(name => name.startsWith(PREFIX)), deleteSearchIndex(), eraseOldVersion()])
+  const results = await Promise.allSettled([deleteDatabases(name => name.startsWith(PREFIX)), eraseOldVersion()])
   const failure = results.find(result => result.status === 'rejected')
   if (failure) throw failure.reason
 }

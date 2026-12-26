@@ -89,9 +89,9 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
   await until('only the space’s room', async () => (await page.locator('.rooms a').count()) === 1 && (await row(/Book club/).count()) === 1)
   await page.getByRole('button', {name: 'Village', exact: true}).click()
   await page.getByRole('button', {name: 'People', exact: true}).click()
-  await page.getByLabel('Search', {exact: true}).fill('bull') // which looks past the filter
+  await page.getByLabel('Find a conversation').fill('bull') // which looks past the filter
   await until('one result', async () => (await page.locator('.rooms a').count()) === 1)
   await row(/Bulletin/).waitFor()
-  await page.getByLabel('Search', {exact: true}).fill('')
+  await page.getByLabel('Find a conversation').fill('')
   step('the list can be narrowed, to a space too, and searched wherever a room is kept')
 }

@@ -5,7 +5,7 @@ import {arrangeRooms} from './arrangeRooms'
 import {Contributions} from './Boundary'
 import {useChat, useChatData, useFacet} from './context'
 import {formatWhen} from './dates'
-import {pickActions, roomFiltersFacet, roomListButtonsFacet, roomMenuFacet, searchSectionsFacet} from './extensionPoints'
+import {pickActions, roomFiltersFacet, roomListButtonsFacet, roomMenuFacet} from './extensionPoints'
 import {useHoldLink} from './holdLink'
 import {RoomPicture} from './Picture'
 import './roomList.css'
@@ -75,7 +75,6 @@ const LowPriority = ({rooms, selected, onMenu}: {rooms: readonly RoomSummary[]; 
 export const RoomList = ({selected}: {selected: string | null}) => {
   const rooms = useChatData(chat => chat.rooms(), [])
   const sources = useFacet(roomFiltersFacet)
-  const sections = useFacet(searchSectionsFacet)
   const buttons = useFacet(roomListButtonsFacet)
   const filters = useChatData(chat => sources.flatMap(source => source.choices(chat).map(choice => ({...choice, id: `${source.id}/${choice.id}`}))), [sources])
   const [query, setQuery] = useState('')
@@ -86,7 +85,7 @@ export const RoomList = ({selected}: {selected: string | null}) => {
   const {main, low} = useMemo(() => arrangeRooms(filter && !query.trim() ? rooms.filter(filter.matches) : rooms, query), [rooms, filter, query])
   return (
     <>
-      <input className="search" type="search" placeholder="Search" aria-label="Search" value={query} onChange={e => setQuery(e.target.value)} />
+      <input className="search" type="search" placeholder="Find a conversation" aria-label="Find a conversation" value={query} onChange={e => setQuery(e.target.value)} />
       {filters.length > 0 && (
         <div className="filters" role="group" aria-label="Show only">
           {filters.map(({id, label}) => (
@@ -101,7 +100,6 @@ export const RoomList = ({selected}: {selected: string | null}) => {
             {low.length > 0 && <LowPriority rooms={low} selected={selected} onMenu={setMenuFor} />}
             {!main.length && !low.length && <li className="quiet pad">{!rooms.length ? 'No conversations yet.' : query ? 'No conversation with that name.' : 'Nothing here.'}</li>}
           </ul>
-          {query.trim() && <Contributions items={sections} props={{query: query.trim()}} />}
         </div>
         {menuRoom && <RoomMenu room={menuRoom} onClose={() => setMenuFor(null)} />}
         <div className="floating"><Contributions items={buttons} props={{}} /></div>
