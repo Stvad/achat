@@ -1,8 +1,8 @@
 // From a message to a running session.
 import {say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
-import {LINK, seenText, type Request} from './request'
-import {OTHERS_WORDS, type Run, type Runs} from './runs'
+import {hasLink, seenText, type Request} from './request'
+import {A_LINK, OTHERS_WORDS, type Run, type Runs} from './runs'
 import {createKey, isListening, isPending, isStop, mayCallAgain, stop} from './talk'
 
 const MINUTE = 60 * 1000
@@ -52,17 +52,17 @@ export const answer = async (desk: Desk, run: Run, note = ''): Promise<Run> => {
 /** What the asker answers or continues, as people see it. A text is null if that may differ between apps. */
 const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: string, ids: string[]) => {
   const messages = (await Promise.all(ids.map(id => matrix.event(id)))).filter(other => other !== null)
-  const texts = messages.map(({type, content}) => (type === 'm.room.message' ? seenText(content) : '')).filter(text => text !== null)
+  const texts = messages.map(({type, content}) => (type === 'm.room.message' ? seenText(content, settings.claude) : '')).filter(text => text !== null)
   // Claude's own messages quote pull requests, so what came into the thread they're in counts as well.
   const quoted = await Promise.all(messages.filter(({sender}) => sender === settings.claude).map(message => runs.inThread(threadOf(message))))
+  const before = [...await runs.inThread(thread), ...quoted.flat()]
+  const bringsOthersWords = messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
+    || before.some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS)
+  const bringsLink = [event, ...messages].some(({content}) => hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)
   return {
     texts, isClear: texts.length === messages.length,
-    bringsOthersWords: messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
-      || [...await runs.inThread(thread), ...quoted.flat()].some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS),
-    missing: [
-      ...([event, ...messages].some(({content}) => content.msgtype === 'm.image') ? ['I can’t pass on pictures yet, so whoever builds this only sees your words.'] : []),
-      ...(texts.some(text => text.includes(LINK)) || seenText(event.content)?.includes(LINK) ? ['I can’t read links and mentions, nor the words they’re under. If they matter, ask again with those words written out.'] : []),
-    ],
+    lookBecause: bringsOthersWords ? OTHERS_WORDS : bringsLink ? A_LINK : null,
+    missing: [event, ...messages].some(({content}) => content.msgtype === 'm.image') ? 'I can’t pass on pictures yet, so whoever builds this only sees your words.' : '',
   }
 }
 
@@ -73,14 +73,14 @@ const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, a
   const {runs} = desk
   const reply = (occasion: string, words: string) => say(desk, thread, `${occasion}-${event.id}`, words, [event.sender])
   // The session got the thread's first message when it started.
-  const {texts, isClear, bringsOthersWords, missing} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers])
+  const {texts, isClear, lookBecause, missing} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers])
   if (text === null || !isClear) {
     await reply('refusal', UNCLEAR)
     return true
   }
-  if (missing.length) await reply('note', missing.join('\n'))
+  if (missing) await reply('note', missing)
   if (!text) return true
-  if (bringsOthersWords) await runs.update(run, {look_because: OTHERS_WORDS}) // before the session can get them
+  if (lookBecause) await runs.update(run, {look_because: lookBecause}) // before the session can get them
   return runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt})
 }
 
@@ -116,14 +116,14 @@ export const ask = async (desk: Desk, event: MatrixEvent, request: Request): Pro
   if (!addressed) return running && refuse('My session here has just ended. To go on, write “@Claude …”, which starts a new one.')
 
   // Before claiming, because a failure after that can't be tried again: a session may have started.
-  const {texts, isClear, bringsOthersWords, missing} = await read(desk, event, thread, request.refersTo)
+  const {texts, isClear, lookBecause, missing} = await read(desk, event, thread, request.refersTo)
   if (text === null || !isClear) return refuse(UNCLEAR)
   const claimed = await runs.claim({
-    event_id: event.id, thread_id: thread, asker: event.sender, request: text, asked_at: event.sentAt, look_because: bringsOthersWords ? OTHERS_WORDS : null,
+    event_id: event.id, thread_id: thread, asker: event.sender, request: text, asked_at: event.sentAt, look_because: lookBecause,
   }, settings.dailyLimit, now)
   if (!claimed) {
     if (await runs.byEvent(event.id)) return // the same message, a moment ago
     return refuse(`That’s all for today: I take ${settings.dailyLimit} requests a day from each person. Please ask again tomorrow.`)
   }
-  await answer(desk, await start(desk, claimed, texts), missing.map(note => `\n${note}`).join(''))
+  await answer(desk, await start(desk, claimed, texts), missing && `\n${missing}`)
 }

@@ -123,6 +123,12 @@ describe('a message in the thread', () => {
     expect(world.last().body).toContain('somebody else’s words')
   })
 
+  it('brings a link with its address, and then the change waits for a ✅', async () => {
+    await world.write(OWNER, 'like this', {...inThread(), format: 'org.matrix.custom.html', formatted_body: 'like <a href="https://a.x">this</a>'})
+    expect(await world.session()).toMatchObject({follow_ups: [{text: 'like [this](https://a.x)'}]})
+    expect(world.rows('SELECT look_because FROM claude_runs')).toMatchObject([{look_because: expect.stringContaining('a link')}])
+  })
+
   it('makes other changes wait too when it brings somebody else’s words, however old its request is', async () => {
     world = createWorld({ownerSkipsApproval: true})
     vi.stubGlobal('fetch', world.fakeFetch)
@@ -243,6 +249,11 @@ describe('the end', () => {
     await add(OWNER, 'Stop!', {is_falling_back: false, 'm.in_reply_to': {event_id: id}})
     await world.write(OWNER, 'Friend: stop', {...inThread(), format: 'org.matrix.custom.html', formatted_body: '<a href="https://matrix.to/#/@friend:x">Friend</a>: stop'})
     expect(await world.session()).toMatchObject({stop: false})
+    const claude = '<a href="https://matrix.to/#/@claude:x">Claude</a>'
+    await world.write(OWNER, 'Claude Friend stop', {...inThread(), format: 'org.matrix.custom.html', formatted_body: `${claude} <a href="https://matrix.to/#/@friend:x">Friend</a> stop`})
+    expect(await world.session()).toMatchObject({stop: false})
+    await world.write(OWNER, 'Claude: stop', {...inThread(), format: 'org.matrix.custom.html', formatted_body: `${claude}: stop`})
+    expect(await world.session()).toMatchObject({stop: true})
   })
 
   it('comes to one that has been silent for long, too, and Claude says that it may take a while', async () => {

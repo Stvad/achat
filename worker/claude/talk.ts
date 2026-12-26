@@ -3,7 +3,7 @@
 // written in the thread meanwhile. It works for any builder whose sessions can make a web request.
 import {hex, sha256} from './hash'
 import {quote, say, showInstead, tellAsker, type Desk} from './desk'
-import {LINK, withoutInvisible} from './request'
+import {withoutInvisible} from './request'
 import type {Run} from './runs'
 
 const MINUTE = 60 * 1000
@@ -28,8 +28,11 @@ export const isListening = (run: Run, now: number): boolean => isThere(run) && i
 /** The session is silent, but may call again. If it doesn't, `reportLost` says so. */
 export const mayCallAgain = (run: Run, now: number): boolean => isThere(run) && isRecent(run, now, 3 * 60 * MINUTE)
 
+/** Only one, which is Claude: a “stop” that is also for somebody else may mean something else. */
+const ADDRESSING = /\[[^\]]*\]\(\S*\)|@?claude\S*/i
+
 export const isStop = (text: string, addressed: boolean): boolean =>
-  (addressed ? text.replace(LINK, '').replace(/@?claude\S*/i, '') : text).replace(/[\s:,.!]+/g, '').toLowerCase() === 'stop'
+  (addressed ? text.replace(ADDRESSING, '') : text).replace(/[\s:,.!]+/g, '').toLowerCase() === 'stop'
 
 /** Its change could still go in, perhaps with a pull request that we haven't heard of yet. */
 export const isPending = (run: Run): boolean => run.state === 'working'
