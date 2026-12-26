@@ -6,14 +6,14 @@ import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Contributions} from '../Boundary'
 import {AppProvider, RoomProvider, useFacet} from '../context'
-import {messageActionsFacet, messageExtrasFacet, messageRenderersFacet, pickRenderer} from '../extensionPoints'
+import {composerSuggestersFacet, messageActionsFacet, messageExtrasFacet, messageRenderersFacet, pickRenderer} from '../extensionPoints'
 import type {Extension} from './offer'
 import {createExtensions} from './running'
 
 const [ROOM, OTHER] = ['!a:x', '!b:x']
 const EXTENSION: RoomExtension = {id: 'one', eventId: '$1', addedBy: '@bob:x'}
 const settle = () => act(() => new Promise(resolve => setTimeout(resolve, 5)))
-const message = {id: '1', roomId: ROOM, kind: 'm.text', body: 'hello'} as Message
+const message = {id: '1', eventId: '$m', senderId: '@bob:x', roomId: ROOM, kind: 'm.text', body: 'hello'} as Message
 const sent = vi.fn(async () => {})
 const listeners = new Set<() => void>()
 let version = 0
@@ -117,10 +117,70 @@ it('notes which one is drawing, in case it never comes back', async () => {
   expect(localStorage.getItem('achat.extensions-running')).toBeNull()
 })
 
+it('survives an effect that can’t end, and says so', async () => {
+  const ends = vi.fn(() => { throw new Error('can’t end') })
+  const extension: Extension = ({messageExtrasFacet: extras, React}) => extras.of({id: 'x', place: 'below', Component: () => {
+    React.useEffect((async () => {}) as never) // eslint-disable-line react-hooks/exhaustive-deps -- a mistake that's easily made
+    React.useEffect(() => ends, [])
+    return null
+  }})
+  const {show, state} = await start(extension)
+  await show(() => <main>achat<Row /></main>)
+  await show(() => <main>achat</main>)
+  await settle()
+  expect(ends).toHaveBeenCalledOnce()
+  expect(page.textContent).toBe('achat')
+  expect(state()).toEqual({kind: 'broken', why: 'Error: can’t end'})
+})
+
+it('doesn’t wait for a component that does', async () => {
+  const {show} = await start(({messageExtrasFacet: extras, React}) => extras.of({id: 'x', place: 'below', Component: () => React.use(new Promise<string>(() => {}))}))
+  await show()
+  expect(page.textContent).toBe('hello')
+})
+
+it('puts the text box only in a mode that achat can draw', async () => {
+  const compose = vi.fn()
+  const {extensions} = await start(({messageActionsFacet: actions}) => [
+    actions.of({id: 'x/right', label: '', run: (about, app) => app.compose({id: 'x', label: 'Right', message: about})}),
+    actions.of({id: 'x/wrong', label: '', run: (about, app) => app.compose({id: 'x', label: 'Wrong', message: about, text: 5 as never})}),
+  ])
+  const [, right, wrong] = extensions.layers.read(messageActionsFacet, ROOM)
+  await right.run(message, {chat, compose})
+  await expect(wrong.run(message, {chat, compose})).rejects.toThrow('comes from an extension')
+  expect(compose.mock.calls).toEqual([[{id: 'x', label: 'Right', message}]])
+})
+
+it('asks a search pattern the same thing every time, with a note', async () => {
+  const {extensions} = await start(({composerSuggestersFacet: suggesters}) => suggesters.of({id: 'x', trigger: /@(\w*)$/g, suggest: async () => []}))
+  const [{trigger}] = extensions.layers.read(composerSuggestersFacet, ROOM)
+  expect([trigger.exec('@a')?.[1], trigger.exec('@a')?.[1], trigger.exec('a')]).toEqual(['a', 'a', null])
+  let noted: string | null = null
+  const exec = vi.spyOn(RegExp.prototype, 'exec').mockImplementation(() => { noted = localStorage.getItem('achat.extensions-running'); return null })
+  trigger.exec('@a')
+  exec.mockRestore()
+  expect(noted).toContain(EXTENSION.id)
+})
+
+it('takes what an extension says for a yes as JavaScript does, but no promise', async () => {
+  const {extensions} = await start(({messageActionsFacet: actions}) => [
+    actions.of({id: 'x/match', label: '', applies: (({body}: Message) => /h/.exec(body)) as never, run: () => {}}),
+    actions.of({id: 'x/later', label: '', applies: (async () => false) as never, run: () => {}}),
+  ])
+  expect(extensions.layers.read(messageActionsFacet, ROOM).slice(1).map(({applies}) => applies!(message, chat))).toEqual([true, false])
+})
+
+it('says on its page what has no effect', async () => {
+  const {state, extensions} = await start(({messageActionsFacet: actions, change}) => [change(actions, 'greet', action => ({...action, label: 7})), change(actions, 'gone', () => null)])
+  extensions.layers.read(messageActionsFacet, ROOM)
+  await settle()
+  expect(state()).toEqual({kind: 'on', problems: ['It couldn’t change “greet”: “label” should be text', 'There’s no “gone” that it could change.']})
+})
+
 it('gives a room’s extension only that room, and achat’s own code everything, also when the extension calls it', async () => {
   const got = vi.fn()
   const {extensions} = await start(({messageActionsFacet: actions, change}) => [
-    actions.of({id: 'look', label: 'Look', run: (_, app) => got(app.chat)}),
+    actions.of({id: 'look', label: 'Look', applies: (_, theirs) => { got(theirs); return true }, run: (_, app) => got(app.chat)}),
     change(actions, 'greet', original => ({...original, run: (about: Message, app: Parameters<typeof original.run>[1]) => {
       got(app.chat)
       return original.run(about, app)
@@ -128,9 +188,10 @@ it('gives a room’s extension only that room, and achat’s own code everything
   ])
   const [greet, look] = extensions.layers.read(messageActionsFacet, ROOM)
   const app = {chat, compose: () => {}}
+  look.applies!(message, chat)
   await look.run(message, app)
   await greet.run(message, app)
-  expect(got).toHaveBeenCalledTimes(2)
+  expect(got).toHaveBeenCalledTimes(3)
   for (const [theirs] of got.mock.calls) expect(Object.keys(theirs as object)).not.toContain('drafts')
   expect(sent).toHaveBeenCalledWith(ROOM, {body: 'hi'})
 })
@@ -138,7 +199,7 @@ it('gives a room’s extension only that room, and achat’s own code everything
 it('tells the person where it’s from when something they asked for fails', async () => {
   const {extensions} = await start(({messageActionsFacet: actions}) => actions.of({id: 'fails', label: 'Fails', run: () => { throw new Error('TypeError: x') }}))
   const action = extensions.layers.read(messageActionsFacet, ROOM).at(-1)!
-  await expect(action.run(message, {chat, compose: () => {}})).rejects.toThrow('comes from an extension')
+  await expect(action.run(message, {chat, compose: () => {}})).rejects.toThrow('It says: “TypeError: x”')
 })
 
 it.each<[string, Extension, string]>([
@@ -148,6 +209,8 @@ it.each<[string, Extension, string]>([
   ['a part that isn’t what it should be', ({messageActionsFacet: actions}) => actions.of({id: 'a', label: 7, run: () => {}} as never), 'messageActionsFacet: “label” should be text'],
   ['a missing part', ({messageExtrasFacet: extras}) => extras.of({id: 'a', Component: () => null} as never), '“place” should be one of top, bottom, below'],
   ['making it fixed', ({roomBannersFacet}) => roomBannersFacet.of({id: 'a', fixed: true, Component: () => null}), '“fixed” is only for achat itself'],
+  ['a misspelt part', ({messageActionsFacet: actions}) => actions.of({id: 'a', label: '', aplies: () => true, run: () => {}} as never), '“aplies” isn’t a part of this'],
+  ['a class', ({messageExtrasFacet: extras, React}) => extras.of({id: 'a', place: 'top', Component: class extends React.Component { render = () => null } as never}), '“Component” should be a function'],
   ['no function', 7 as never, 'isn’t a function'],
 ])('refuses %s, and says what’s wrong', async (_, extension, why) => {
   const {state} = await start(extension)

@@ -1,17 +1,14 @@
 import * as React from 'react'
 import type {ChatApi} from '@/chat/api'
-import {onlyRoom} from '@/chat/oneRoom'
 import {defineFacet, type AppExtension} from '@/facets/facet.js'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {useChatData} from '../context'
 import * as extensionPoints from '../extensionPoints'
 import type {OpenTo, Point} from '../extensionPoints'
 import {panelHref} from '../route'
-import type {Brought, Change} from './layers'
-import type {Guard} from './shapes'
+import type {Brought, Change, Kind} from './layers'
+import type {ExtensionGuard} from './guard'
 
-/** Whose extension it is. */
-export type Kind = Exclude<OpenTo, 'none'>
 export type Extension = (achat: ReturnType<typeof offer>) => AppExtension
 
 const isPoint = (value: unknown): value is Point => typeof value === 'object' && value !== null && 'openTo' in value
@@ -25,8 +22,15 @@ type OfferedPoints = {[Name in keyof Points as Points[Name] extends {openTo: Ope
 type Wish = Pick<Change, 'id' | 'how'> & {point: Point}
 const wishesFacet = defineFacet<Wish>({id: 'changes'})
 
+type Effect = (act: () => unknown, deps?: React.DependencyList) => void
+/** React as extensions get it: an effect that fails ends the extension, not achat. */
+const reactFor = (guard: ExtensionGuard) => {
+  const guarded = (use: typeof React.useEffect): Effect => (act, deps) => use(() => guard.effect(act), deps)
+  return {...React, useEffect: guarded(React.useEffect), useLayoutEffect: guarded(React.useLayoutEffect), useInsertionEffect: guarded(React.useInsertionEffect)}
+}
+
 /** What an extension is called with. There's nothing else that it could import. */
-const offer = (kind: Kind, roomId: string | null) => {
+const offer = (kind: Kind, guard: ExtensionGuard) => {
   const closed = (name: string) => () => {
     throw new Error(POINTS[name].openTo === 'person' ? `Only your own extensions can use ${name}, not those of a conversation.` : `No extension can use ${name}.`)
   }
@@ -40,18 +44,18 @@ const offer = (kind: Kind, roomId: string | null) => {
       if (typeof id !== 'string' || typeof how !== 'function') throw new Error('A change needs an id and a function.')
       return wishesFacet.of({point: found[1], id, how: how as Change['how']})
     },
-    React,
+    React: reactFor(guard),
     /** Reads from the chat, and draws again when it changes. As in our own features (`src/app/context.tsx`). */
     useChatData: <T,>(select: (chat: ChatApi) => T, deps: readonly unknown[]): T =>
-      useChatData(chat => select(roomId === null ? chat : onlyRoom(chat, roomId) as ChatApi), deps),
+      useChatData(chat => select(guard.limit([chat])[0] as ChatApi), deps),
     panelHref,
   }
 }
 
 /** Asks an extension what it brings, and makes sure that achat can use it. Throws, in words for its author, if not. */
-export const bring = (extension: Extension, kind: Kind, guard: Guard, roomId: string | null): Brought => {
+export const bring = (extension: Extension, kind: Kind, guard: ExtensionGuard, tell: Change['tell']): Brought => {
   if (typeof extension !== 'function') throw new Error('Its default export isn’t a function.')
-  const found = resolveAppRuntimeSync(extension(offer(kind, roomId)), {overrides: new Map()})
+  const found = resolveAppRuntimeSync(extension(offer(kind, guard)), {overrides: new Map()})
   const contributions = Object.entries(POINTS).filter(([, point]) => isOpen(point, kind)).flatMap(([name, point]) => found.contributions(point).map(contribution => {
     try {
       return {...contribution, value: point.check(contribution.value, guard)}
@@ -59,7 +63,7 @@ export const bring = (extension: Extension, kind: Kind, guard: Guard, roomId: st
       throw new Error(`${name}: ${(error as Error).message}`, {cause: error})
     }
   }))
-  const changes = found.contributions(wishesFacet).map(({value}) => ({...value, guard}))
+  const changes = found.contributions(wishesFacet).map(({value}) => ({...value, guard, tell}))
   if (!contributions.length && !changes.length) throw new Error('It adds nothing that achat knows.')
   return {contributions, changes}
 }

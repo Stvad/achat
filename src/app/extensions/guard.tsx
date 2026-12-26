@@ -1,20 +1,17 @@
-import {Component as Base, createElement, type ComponentType, type ReactNode} from 'react'
+import {createElement, Suspense, type ComponentType, type ReactNode} from 'react'
 import type {ChatApi} from '@/chat/api'
 import {onlyRoom, wholeOf, type RoomChat} from '@/chat/oneRoom'
-import type {Guard} from './shapes'
+import {Boundary} from '../Boundary'
+import {composerMode} from '../extensionPoints'
+import {ExtensionError, type Guard} from './shapes'
+
+/** What went wrong, as the extension says. Not all of it, because it can be anything. */
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 200)
 
 /** For one answer, such as the links in a line of a message. Anything sensible takes far less. */
 const SLOWEST_MS = 200
 /** Once can be the computer's fault. */
 const SLOW_TIMES = 2
-
-/** Tells when what's inside can't be drawn, and draws nothing until it's gone. */
-class Watched extends Base<{onBroken: (error: unknown) => void; children: ReactNode}, {broken: boolean}> {
-  state = {broken: false}
-  static getDerivedStateFromError = () => ({broken: true})
-  componentDidCatch(error: unknown) { this.props.onBroken(error) }
-  render = () => (this.state.broken ? null : this.props.children)
-}
 
 const isChat = (value: object): value is ChatApi | RoomChat => 'sendText' in value && 'messages' in value
 /** Changes the chat in what a function is called with: as an argument, or as the `chat` of one. */
@@ -26,50 +23,83 @@ const withChat = (given: readonly unknown[], change: (chat: ChatApi) => ChatApi 
 })
 
 /**
- * Stands between achat and what one extension brought. A room's extension gets only that room of the chat.
+ * Stands between achat and what one extension brought. With `onlyIn`, it gets only that room of the chat.
  *
- * `watched` runs its code with a note of it, in case it never comes back. That covers what achat calls, and the
- * component it draws, but not what those start by themselves, such as a timer.
+ * `watched` runs its code with a note of it, in case it never comes back. That covers what achat calls, the
+ * components that it hands over, and their effects, but not what those start by themselves, such as a timer.
  */
-export const createGuard = ({roomId, watched, onSlow, onBroken}: {
-  roomId: string | null
+export const createGuard = ({onlyIn, watched, onSlow, onBroken}: {
+  onlyIn: string | null
   watched: <Answer>(act: () => Answer) => Answer
   onSlow: () => void
   onBroken: (error: unknown) => void
-}): Guard => {
+}): Guard & {
+  /** For an effect of one of its components. React would let one that fails take down what's around it. */
+  effect: (act: () => unknown) => (() => void) | undefined
+} => {
   let slow = 0
-  const limit = (given: readonly unknown[]) => (roomId === null ? [...given] : withChat(given, chat => onlyRoom(chat, roomId)))
-  return {
-    limit,
+  let isInside = false
+  /** Also when its code calls achat's, and that calls its code again: then the outer one speaks for both. */
+  const run = <Answer,>(act: () => Answer, onTook: (ms: number) => void = () => {}): Answer => {
+    if (isInside) return act()
+    const started = performance.now()
+    isInside = true
+    try {
+      return watched(act)
+    } finally {
+      isInside = false
+      onTook(performance.now() - started)
+    }
+  }
+  const attempt = (act: () => unknown) => {
+    try {
+      return run(act)
+    } catch (error) {
+      onBroken(error)
+    }
+  }
+  const guard: Guard = {
+    limit: given => {
+      const theirs = onlyIn === null ? [...given] : withChat(given, chat => onlyRoom(chat, onlyIn))
+      return theirs.map(each => {
+        const {compose} = (each ?? {}) as {compose?: unknown}
+        return typeof compose === 'function' ? {...each as object, compose: (mode: unknown) => compose(composerMode(mode, guard)) as unknown} : each
+      })
+    },
     ask: (act, check, otherwise) => {
-      if (slow >= SLOW_TIMES) return otherwise
-      const started = performance.now()
+      if (slow >= SLOW_TIMES) return otherwise()
       try {
-        return check(watched(act))
+        return check(run(act, ms => { if (ms > SLOWEST_MS && ++slow === SLOW_TIMES) onSlow() }))
       } catch (error) {
         console.warn('An extension couldn’t answer', error)
-        return otherwise
-      } finally {
-        if (performance.now() - started > SLOWEST_MS && ++slow === SLOW_TIMES) onSlow()
+        return otherwise()
       }
     },
     act: async act => {
       try {
-        return await watched(act)
+        return await run(act)
       } catch (error) {
         console.warn('An extension couldn’t do that', error)
-        throw new Error('That comes from an extension, and it didn’t work.', {cause: error})
+        throw new ExtensionError(`That comes from an extension, and it didn’t work. It says: “${reasonOf(error)}”`, {cause: error})
       }
     },
     component: <Props extends object>(Component: ComponentType<Props>) => {
-      const isClass = !!(Component.prototype as {isReactComponent?: unknown} | undefined)?.isReactComponent
       // Called rather than created, so that the note is there while it runs. Its hooks become those of `Inside`.
-      const Inside: ComponentType<Props> = isClass ? Component : (props: Props) => watched(() => (Component as (props: Props) => ReactNode)(props))
-      return props => <Watched onBroken={onBroken}>{createElement(Inside as ComponentType<object>, props)}</Watched>
+      const Inside = (props: Props) => run(() => (Component as (props: Props) => ReactNode)(props))
+      // Without a place to wait of its own, one that waits for something would hold up all of achat.
+      return props => <Boundary fallback={null} onBroken={onBroken}><Suspense fallback={null}>{createElement(Inside as ComponentType<object>, props)}</Suspense></Boundary>
     },
     hand: original => Object.fromEntries(Object.entries(original).map(([part, value]) => {
       const isAct = typeof value === 'function' && !/^[A-Z]/.test(part)
       return [part, isAct ? (...given: unknown[]) => (value as (...given: unknown[]) => unknown)(...withChat(given, wholeOf)) : value]
     })) as typeof original,
   }
+  return {
+    ...guard,
+    effect: act => {
+      const end = attempt(act)
+      return typeof end === 'function' ? () => void attempt(end as () => unknown) : undefined
+    },
+  }
 }
+export type ExtensionGuard = ReturnType<typeof createGuard>
