@@ -8,5 +8,5 @@ export const addHere = (chat: ChatApi, roomId: string, files: readonly File[]): 
   const {text, mentions, mode} = composers.read(roomId)
   const isDraft = mode?.text === undefined && !!text.trim()
   void stagingOf(chat).add(roomId, files, isDraft ? {body: text, mentions} : undefined)
-  if (isDraft) composers.setText(roomId, '') // only now, or it could be on neither side if achat closes
+  if (isDraft) composers.clear(roomId) // only now, or it could be on neither side if achat closes
 }

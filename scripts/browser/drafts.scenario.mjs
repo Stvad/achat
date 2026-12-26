@@ -64,6 +64,8 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await staging().press('Escape')
   await staging().waitFor({state: 'hidden'})
   await written('my draft')
+  step('what was typed is the caption of files added after it, and back in the text box without them')
+
   await chooseFiles(page, files)
   await staging().getByLabel('Caption').fill('the list')
   // It takes a moment to be on the device, which nothing on the screen shows.
@@ -72,7 +74,10 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
       database.transaction('pieces').objectStore('pieces').count().onsuccess = ({target}) => { database.close(); resolve(target.result === 2) }
     }
   })))
+  await page.goto(`${app}/#/`)
   await page.reload()
+  await row.getByText('Draft', {exact: true}).waitFor()
+  await row.click()
   await staging().getByText('b.txt').waitFor()
   assert.equal(await staging().getByLabel('Caption').inputValue(), 'the list')
   await shot('files-again')
@@ -82,7 +87,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await page.reload()
   await written('')
   assert.deepEqual(events().map(event => event.getContent()).filter(({msgtype}) => msgtype === 'm.file').map(({body}) => body), ['a.txt', 'the list'])
-  step('files that were picked are still there, with their caption, which is what was typed before')
+  step('files that were picked are still there, with their caption')
 
   if (await page.evaluate(() => globalThis.MediaRecorder?.isTypeSupported('audio/webm;codecs=opus'))) {
     await box().fill('')

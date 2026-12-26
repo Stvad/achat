@@ -40,6 +40,8 @@ export interface Composers {
   subscribe(listener: () => void): () => void
   read(roomId: string): Draft
   setText(roomId: string, text: string): void
+  /** Once the text went elsewhere. The mode stays. */
+  clear(roomId: string): void
   /** Remembers whom these words in the text stand for. */
   mention(roomId: string, mention: Mention): void
   /** What was already changed in another mode's text goes back to the draft. */
@@ -134,6 +136,7 @@ export const createComposers = (drafts?: Drafts): Composers => {
     },
     read: get,
     setText: (roomId, text) => set(roomId, {text}),
+    clear: roomId => set(roomId, NOTHING),
     mention: (roomId, mention) => set(roomId, {mentions: both(get(roomId).mentions, [mention])}),
     start: (roomId, mode) => {
       const {text, mentions, aside, mode: before} = get(roomId)
@@ -167,6 +170,7 @@ export const createComposers = (drafts?: Drafts): Composers => {
         ...all,
         read: roomId => all.read(at(roomId)),
         setText: (roomId, text) => all.setText(at(roomId), text),
+        clear: roomId => all.clear(at(roomId)),
         mention: (roomId, mention) => all.mention(at(roomId), mention),
         start: (roomId, mode) => all.start(at(roomId), mode),
         finish: roomId => all.finish(at(roomId)),

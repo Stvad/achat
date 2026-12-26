@@ -54,9 +54,9 @@ export const Attach = ({roomId}: {roomId: string}) => {
     else if (!dialog.current?.open) {
       dialog.current?.showModal()
       // With a keyboard, so that the first space typed isn't a press of a button. On a phone the caption would bring up its keyboard, over the picture.
-      const ready = touch.matches ? sendButton : captionBox
-      ready.current?.focus()
+      if (touch.matches) return sendButton.current?.focus()
       const box = captionBox.current!
+      box.focus()
       box.setSelectionRange(box.value.length, box.value.length)
     }
   }, [open, sending])

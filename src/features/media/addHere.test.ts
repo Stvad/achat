@@ -19,7 +19,7 @@ it.each([['a new message', null], ['an answer', mode]])('takes the words of %s a
   composers.mention('!a', bob)
   add()
   expect(staged()).toMatchObject({caption: '@Bob look', mentions: [bob]})
-  expect(composers.read('!a')).toMatchObject({text: '', mode: answering})
+  expect(composers.read('!a')).toMatchObject({text: '', mentions: [], mode: answering})
   add()
   expect(staged().caption).toBe('@Bob look')
 })

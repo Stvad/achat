@@ -162,10 +162,29 @@ it('keeps whom a caption mentions, and says so when it goes out', async () => {
   expect(mentions).toEqual([undefined, [ann, bob]])
 })
 
-it.each([[{body: 1, mentions: []}], [{body: 'x'}], [7]])('leaves out a caption it can’t read: %j', async kept => {
+it.each([[7], [[null, {userId: 1, text: '@Bob'}]]])('keeps a caption without mentions that it can’t read: %j', async kept => {
   const device = createDevice()
-  device.reopen().save('caption', '!a', kept)
-  expect((await reopened(device)).staging.of('!a').caption).toBe('')
+  device.reopen().save('caption', '!a', 'look')
+  device.reopen().save('caption-mentions', '!a', kept)
+  expect((await reopened(device)).staging.of('!a')).toMatchObject({caption: 'look', mentions: []})
+})
+
+it('forgets whom a caption mentioned once it’s gone', async () => {
+  const {staging, device} = setUp()
+  staging.add('!a', [file('one')], {body: '@Bob look', mentions: [{userId: '@bob:x', text: '@Bob'}]})
+  await staging.send('!a')
+  staging.add('!a', [file('two')], {body: 'typed by hand: @Bob'})
+  expect(staging.of('!a').mentions).toEqual([])
+  staging.setCaption('!a', '')
+  staging.clear('!a')
+  await vi.waitFor(() => expect(device.isEmpty()).toBe(true))
+})
+
+it('puts the caption under the first file when that answers a message', async () => {
+  const {staging, sent} = setUp()
+  staging.add('!a', [file('one'), file('two')], {body: 'here you are'})
+  await staging.send('!a', {id: '1'} as never)
+  expect(sent).toEqual([['one', 'here you are'], ['two', undefined]])
 })
 
 it('doesn’t lose a caption whose file couldn’t be kept', async () => {

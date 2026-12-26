@@ -29,14 +29,14 @@ export interface Staging {
   remove(roomId: string, id: number): void
   setCaption(roomId: string, caption: string): void
   clear(roomId: string): void
-  /** Sends what's there now, in order, with the caption under the last. The first answers `replyTo`,
-   *  and `answered` is called once it's in line. What can't be sent stays, and so does what was added
-   *  meanwhile. */
+  /** Sends what's there now, in order, with the caption under the last. With `replyTo` the first is the
+   *  answer, so it has the caption, and `answered` is called once it's in line. What can't be sent stays,
+   *  and so does what was added meanwhile. */
   send(roomId: string, replyTo?: Message, answered?: () => void): Promise<void>
 }
 
 const EMPTY: Stage = {items: [], caption: '', mentions: [], sending: false, error: ''}
-const [FILES, CAPTION] = ['files', 'caption']
+const [FILES, CAPTION, MENTIONS] = ['files', 'caption', 'caption-mentions']
 /** Reading a larger one into memory could end achat on a phone, and few servers would take it. */
 const MOST_KEPT = 100_000_000
 
@@ -47,13 +47,8 @@ const toFile = (kept: unknown): File | null => {
   return bytes instanceof ArrayBuffer && typeof name === 'string' ? new File([bytes], name, {type, lastModified}) : null
 }
 
-const packCaption = ({caption, mentions}: Stage) => (caption && mentions.length ? {body: caption, mentions} : caption || null)
-const toCaption = (kept: unknown): Caption | null => {
-  if (typeof kept === 'string') return {body: kept}
-  const {body, mentions} = (kept ?? {}) as {body?: unknown; mentions?: unknown}
-  if (typeof body !== 'string' || !Array.isArray(mentions)) return null
-  return {body, mentions: mentions.filter((mention): mention is Mention => typeof mention?.userId === 'string' && typeof mention.text === 'string')}
-}
+const toMentions = (kept: unknown): Mention[] =>
+  (Array.isArray(kept) ? kept : []).filter((mention): mention is Mention => typeof mention?.userId === 'string' && typeof mention.text === 'string')
 
 /** One for each sign-in, so nothing of one account is left for the next. */
 const stagings = new WeakMap<ChatApi, Staging>()
@@ -69,9 +64,11 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   const stages = new Map<string, Stage>()
   const of = (roomId: string) => stages.get(roomId) ?? EMPTY
   const change = (roomId: string, by: Partial<Stage>) => {
-    const stage = {...of(roomId), ...by}
-    stages.set(roomId, stage.items.length ? stage : {...EMPTY, caption: stage.caption, mentions: stage.mentions})
-    drafts.save(CAPTION, roomId, packCaption(stage))
+    const {items, caption, ...stage} = {...of(roomId), ...by}
+    const mentions = caption ? stage.mentions : []
+    stages.set(roomId, {...items.length ? stage : EMPTY, items, caption, mentions})
+    drafts.save(CAPTION, roomId, caption || null)
+    drafts.save(MENTIONS, roomId, mentions.length ? mentions : null)
     listeners.forEach(listener => listener())
   }
   const addCaption = (roomId: string, {body, mentions = []}: Caption) => {
@@ -103,7 +100,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   }
 
   // Read now, because adding a file saves a new one.
-  const captions = drafts.saved(CAPTION)
+  const [captions, mentions] = [drafts.saved(CAPTION), drafts.saved(MENTIONS)]
   drafts.files.all(FILES).catch(error => {
     console.warn('Files that weren’t sent couldn’t be brought back', error)
     return []
@@ -112,10 +109,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       const file = place === roomId && toFile(piece)
       return file ? [{id, file}] : []
     }), 'first'))
-    captions.forEach((kept, roomId) => {
-      const caption = toCaption(kept)
-      if (caption) addCaption(roomId, caption)
-    })
+    captions.forEach((body, roomId) => typeof body === 'string' && addCaption(roomId, {body, mentions: toMentions(mentions.get(roomId))}))
     listeners.forEach(listener => listener())
   })
 
@@ -139,11 +133,11 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       if (sending) return
       change(roomId, {sending: true, error: ''})
       try {
+        const captioned = replyTo ? 0 : items.length - 1
         for (const [i, {id, file}] of items.entries()) {
-          const last = i === items.length - 1
-          await attachments.send(roomId, {file, ...(last && {caption: caption.trim(), mentions}), replyTo: i === 0 ? replyTo : undefined})
+          await attachments.send(roomId, {file, ...(i === captioned && {caption: caption.trim(), mentions}), replyTo: i === 0 ? replyTo : undefined})
           if (i === 0) answered?.()
-          if (last) change(roomId, {caption: of(roomId).caption.slice(caption.length).trim()}) // more may have been added
+          if (i === captioned) change(roomId, {caption: of(roomId).caption.slice(caption.length).trim()}) // more may have been added
           remove(roomId, [id])
         }
       } catch (error) {

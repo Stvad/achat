@@ -78,6 +78,11 @@ export const useThreadDrafts = (roomId: string): ReadonlyMap<string, string> => 
     return new Map([...texts, ...withFiles.filter(threadId => !texts.has(threadId)).map(threadId => [threadId, ''] as const)])
   }, [roomId, texts, places])
 }
+/** Whether files or a recording wait unsent in a room itself. */
+export const useWaitingFiles = (roomId: string): boolean => {
+  const {files} = useWholeChat().drafts
+  return useSyncExternalStore(files.subscribe, () => files.places().has(roomId))
+}
 /** Returns a function that shows a message, given the server's id, in its room or in the thread it's in.
  *  `messageHref` is the link for it. */
 export const useJump = () => {
