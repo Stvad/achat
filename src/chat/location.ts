@@ -1,6 +1,6 @@
 import type {ChatCore} from './core'
 import {isHeic} from './measure'
-import {changePng, isPng, type PngChanges} from './pngText'
+import {asText, changePng, isPng, type PngChanges} from './pngText'
 
 /** Whether a file says where it was taken. `known` can be taken out. `unclear` means that it may say so
  *  in a way that achat can't read, so it can't be taken out either. */
@@ -42,10 +42,6 @@ const XMP = new RegExp(String.raw`<(${PLACE_NAME})[^<>]*(?:/>|>[^<]*</\1>)|${PLA
 const LEFT_OVER = /gpsl(?:at|ongt?)itude|[:<"'](?:lat|longt?)itude\b/gi
 /** ISO 6709, such as +48.8582+002.2945/, which is how both iPhones and Android write it into videos. */
 const COORDINATES = /[+-]\d{2}\.\d+[+-]\d{3}\.\d+(?:[+-]\d+(?:\.\d+)?)?\/?/g
-
-/** One character for each byte, so that places in the text are places in the bytes. The characters
- *  aren't always the bytes: what's called latin1 here has others for 0x80 to 0x9f. */
-const asText = (bytes: Uint8Array) => new TextDecoder('latin1').decode(bytes)
 
 const blank = (bytes: Uint8Array, text: string, pattern: RegExp): boolean => {
   const found = [...text.matchAll(pattern)]

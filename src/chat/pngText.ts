@@ -11,7 +11,19 @@ const PIXELS = ['IDAT', 'fdAT']
  *  than a phone has memory. */
 const MOST_UNPACKED = 4_000_000
 
-const asText = (bytes: Uint8Array) => new TextDecoder('latin1').decode(bytes)
+/** One character for each byte, so that places in the text are places in the bytes. The characters
+ *  aren't always the bytes: what's called latin1 here has others for 0x80 to 0x9f. */
+export const asText = (bytes: Uint8Array) => new TextDecoder('latin1').decode(bytes)
+
+const joined = (...parts: Uint8Array[]): Uint8Array<ArrayBuffer> => {
+  const all = new Uint8Array(parts.reduce((sum, {length}) => sum + length, 0))
+  let at = 0
+  for (const part of parts) {
+    all.set(part, at)
+    at += part.length
+  }
+  return all
+}
 
 const through = async (bytes: Uint8Array<ArrayBuffer>, stream: CompressionStream | DecompressionStream, most = Infinity): Promise<Uint8Array<ArrayBuffer>> => {
   const parts: Uint8Array<ArrayBuffer>[] = []
@@ -19,7 +31,7 @@ const through = async (bytes: Uint8Array<ArrayBuffer>, stream: CompressionStream
   const reader = new Blob([bytes]).stream().pipeThrough(stream).getReader()
   for (;;) {
     const {done, value} = await reader.read()
-    if (done) return new Uint8Array(await new Blob(parts).arrayBuffer())
+    if (done) return joined(...parts)
     size += value.length
     if (size > most) {
       void reader.cancel().catch(() => {})
@@ -31,28 +43,17 @@ const through = async (bytes: Uint8Array<ArrayBuffer>, stream: CompressionStream
 
 /** Where the text begins, and whether it's compressed. */
 const layout = (kind: string, part: Uint8Array): {keyword: string; start: number; packed: boolean} => {
-  const text = asText(part)
   const endOf = (from: number) => {
-    const end = text.indexOf('\0', from)
+    const end = part.indexOf(0, from)
     if (end < 0) throw new Error('That is no text.')
     return end
   }
   const keywordEnd = endOf(0)
-  const keyword = text.slice(0, keywordEnd)
+  const keyword = asText(part.subarray(0, keywordEnd))
   if (kind === 'tEXt') return {keyword, start: keywordEnd + 1, packed: false}
   if (kind === 'zTXt') return {keyword, start: keywordEnd + 2, packed: true}
   // Its language and the keyword in that language come before the text.
   return {keyword, start: endOf(endOf(keywordEnd + 3) + 1) + 1, packed: part[keywordEnd + 1] === 1}
-}
-
-const joined = (...parts: Uint8Array[]): Uint8Array<ArrayBuffer> => {
-  const all = new Uint8Array(parts.reduce((sum, {length}) => sum + length, 0))
-  let at = 0
-  for (const part of parts) {
-    all.set(part, at)
-    at += part.length
-  }
-  return all
 }
 
 const checksum = (bytes: Uint8Array): number => {

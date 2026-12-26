@@ -2,19 +2,12 @@ import fc from 'fast-check'
 import {expect} from 'vitest'
 import {fuzz, share} from '@/fuzz.testing'
 import {hasLocation, takeOutLocation, withoutLocation} from './location'
-import {heic, jpeg, png, pngText} from './photos.testing'
+import {heic, hex, joined, jpeg, latin1, png, pngText, uint32} from './photos.testing'
 
 // Whatever is in a file, taking out the place never fails, never changes the length, and never writes
 // outside the parts that say where it was taken. After it, nothing says that any more.
 
-const latin1 = (text: string) => Uint8Array.from(text, letter => letter.charCodeAt(0))
 const textOf = (bytes: Uint8Array) => Array.from(bytes, byte => String.fromCharCode(byte)).join('')
-const joined = (...parts: Uint8Array[]) => Uint8Array.from(parts.flatMap(part => [...part]))
-const uint32 = (value: number, little = false) => {
-  const bytes = new Uint8Array(4)
-  new DataView(bytes.buffer).setUint32(0, value, little)
-  return bytes
-}
 
 const bytesOf = async (file: Blob) => new Uint8Array(await file.arrayBuffer())
 const clean = async (bytes: Uint8Array<ArrayBuffer>, type: string) => {
@@ -141,7 +134,6 @@ const videoBox = fc.tuple(fc.constantFrom('moov', 'udta', 'uuid', 'meta', 'moof'
 })
 fuzz('takes every place out of a video and changes nothing else', 150, fc.asyncProperty(fc.array(videoBox, {minLength: 1, maxLength: 4}).map(joinParts), all => checkPart(all, 'video/mp4')))
 
-const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('').replace(/.{72}/g, '$&\n')
 const how = fc.constantFrom('plain', 'compressed', 'compressed, international')
 /** What a converter wrote into a PNG, and exactly what must be left of it. */
 const pngPart = fc.oneof(

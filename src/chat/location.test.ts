@@ -1,23 +1,23 @@
 import {afterEach, expect, it, vi} from 'vitest'
 import {createLocation, hasLocation, takeOutLocation, withoutLocation} from './location'
 import type {ChatCore} from './core'
-import {heic, jpeg, png, pngChunk, pngText, unclearHeic} from './photos.testing'
+import {exif, heic, hex, joined, jpeg, latin1, png, pngChunk, pngText, uint32, unclearHeic} from './photos.testing'
 
 const text = (file: Blob) => file.arrayBuffer().then(bytes => new TextDecoder('latin1').decode(bytes))
 const photo = (bytes: Uint8Array<ArrayBuffer>, type: string) => new File([bytes], 'photo', {type, lastModified: 5})
 const box = (type: string, content: string) => {
-  const bytes = Uint8Array.from('\0\0\0\0' + type + content, letter => letter.charCodeAt(0))
-  new DataView(bytes.buffer).setUint32(0, bytes.length)
-  return bytes
+  const bytes = latin1(type + content)
+  return joined(uint32(bytes.length + 4), bytes)
 }
 const mayStillTell = async (file: File) => (await takeOutLocation(file)).unclear
+const expectClean = async (file: File) => expect([await hasLocation(file), await mayStillTell(file)]).toEqual([false, false])
 afterEach(() => vi.restoreAllMocks())
 
 it.each([{type: 'image/jpeg', bytes: jpeg}, {type: 'image/heic', bytes: heic}])('takes the place out of a photo and leaves the rest ($type)', async ({type, bytes}) => {
   const before = photo(bytes, type)
   expect(await hasLocation(before)).toBe(true)
   const after = await withoutLocation(before)
-  expect(await hasLocation(after)).toBe(false)
+  await expectClean(after)
   expect([after.size, after.type, after.name, after.lastModified]).toEqual([before.size, type, 'photo', 5])
   expect(await text(after)).toContain('2026:12:25 10:11:12')
   // Only where the place was, which is a small part.
@@ -30,11 +30,10 @@ it.each([{type: 'image/jpeg', bytes: jpeg}, {type: 'image/heic', bytes: heic}])(
 it('knows a photo by its name when the browser doesn’t say what it is, and reads WebP', async () => {
   expect(await hasLocation(await withoutLocation(new File([heic], 'IMG_1.HEIC')))).toBe(false)
   expect(await hasLocation(new File([heic], 'IMG_1.HEIC'))).toBe(true)
-  const exif = jpeg.slice(new TextDecoder('latin1').decode(jpeg).indexOf('Exif') + 6)
   const webp = new File(['RIFF\0\0\0\0WEBPEXIF\x01\x02\0\0', exif], 'a.webp', {type: 'image/webp'})
   expect(await hasLocation(webp)).toBe(true)
   const after = await withoutLocation(webp)
-  expect(await hasLocation(after)).toBe(false)
+  await expectClean(after)
   expect((await text(after)).slice(0, 20)).toBe((await text(webp)).slice(0, 20))
 })
 
@@ -75,12 +74,12 @@ it('takes out a place that a video has as numbers', async () => {
   const found = await text(after)
   expect(found).toMatch(/before \0\0\0.free\0+ after, by the way loci$/s)
   expect(found.length).toBe(movie.length)
-  expect(await hasLocation(after)).toBe(false)
+  await expectClean(after)
 })
 
 it('copes with a video that is cut off or isn’t one', async () => {
   for (const content of ['', 'short', '\0\0\0\0mdat to the end', '\0\0\0\x02moov too small', '\xff\xff\xff\xffmoov too large']) {
-    const file = new File([Uint8Array.from(content, letter => letter.charCodeAt(0))], 'a.mov', {type: 'video/quicktime'})
+    const file = new File([latin1(content)], 'a.mov', {type: 'video/quicktime'})
     expect(await withoutLocation(file)).toBe(file)
   }
 })
@@ -129,17 +128,12 @@ it.each(['jpeg', 'png', 'webp', 'webp with the mark of a JPEG', 'avif'])('never 
   // Its size has bytes that aren't the same as text.
   const exif = new Uint8Array(0x8592)
   exif.set(jpeg.slice(start, start + length))
-  const size = (bytes: number, little = false) => {
-    const four = new Uint8Array(4)
-    new DataView(four.buffer).setUint32(0, bytes, little)
-    return four
-  }
   const heads: Record<string, BlobPart[]> = {
-    jpeg: [jpeg.slice(0, start - 8), size(exif.length + 8).slice(2), 'Exif\0\0'],
-    png: [size(exif.length), 'eXIf'],
-    webp: ['RIFF....WEBPEXIF', size(exif.length, true)],
-    'webp with the mark of a JPEG': ['RIFF....WEBPEXIF', size(exif.length + 6, true), 'Exif\0\0'],
-    avif: [size(0)],
+    jpeg: [jpeg.slice(0, start - 8), uint32(exif.length + 8).slice(2), 'Exif\0\0'],
+    png: [uint32(exif.length), 'eXIf'],
+    webp: ['RIFF....WEBPEXIF', uint32(exif.length, true)],
+    'webp with the mark of a JPEG': ['RIFF....WEBPEXIF', uint32(exif.length + 6, true), 'Exif\0\0'],
+    avif: [uint32(0)],
   }
   // The picture begins right after it, except where nothing says how long it is.
   const outside = kind === 'avif' ? 70_000 : exif.length + 10
@@ -165,17 +159,15 @@ it('takes the start of EXIF away even when its part of the file claims to be emp
 })
 
 it('leaves nothing that it would still find, even when taking out one place uncovers another', async () => {
-  const start = new TextDecoder('latin1').decode(jpeg).indexOf('Exif') + 6
-  const after = await withoutLocation(new File(['Exif\0\0II*\0', jpeg.slice(start)], 'photo', {type: 'image/jpeg'}))
+  const after = await withoutLocation(new File(['Exif\0\0II*\0', exif], 'photo', {type: 'image/jpeg'}))
   expect(await hasLocation(after)).toBe(false)
 })
 
 it('finds the place in raw photos, and in HEIC from programs that leave out the usual mark', async () => {
-  const start = new TextDecoder('latin1').decode(jpeg).indexOf('Exif') + 6
-  const raw = new File([jpeg.slice(start)], 'raw.dng', {type: 'image/x-adobe-dng'})
-  const bare = new File(['....', new Uint8Array(4), jpeg.slice(start)], 'a.heic', {type: 'image/heic'})
+  const raw = new File([exif], 'raw.dng', {type: 'image/x-adobe-dng'})
+  const bare = new File(['....', new Uint8Array(4), exif], 'a.heic', {type: 'image/heic'})
   // Browsers don't know most kinds of raw photo, and there are too many to go by the name.
-  const unknown = ['a.nef', 'a.cr2', 'a.arw', 'a.tif', 'a'].map(name => new File([jpeg.slice(start)], name))
+  const unknown = ['a.nef', 'a.cr2', 'a.arw', 'a.tif', 'a'].map(name => new File([exif], name))
   for (const file of [raw, bare, ...unknown]) {
     expect(await hasLocation(file)).toBe(true)
     expect(await hasLocation(await withoutLocation(file))).toBe(false)
@@ -183,7 +175,6 @@ it('finds the place in raw photos, and in HEIC from programs that leave out the 
 })
 
 it('finds the place in a PNG, and in EXIF that an editor put into a video', async () => {
-  const exif = jpeg.slice(new TextDecoder('latin1').decode(jpeg).indexOf('Exif') + 6)
   const png = new File(['....eXIf', exif], 'a.png', {type: 'image/png'})
   const video = new File([box('moov', 'nothing'), box('uuid', 'Exif\0\0' + String.fromCharCode(...exif))], 'a.mp4', {type: 'video/mp4'})
   for (const file of [png, video]) {
@@ -248,14 +239,6 @@ it('looks for each way of writing a place in photos and videos alike', async () 
   }
 })
 
-/** The EXIF of a made-up photo, which is a TIFF file. */
-const exif = jpeg.slice(new TextDecoder('latin1').decode(jpeg).indexOf('Exif') + 6)
-/** The same, marked as a raw photo that is a TIFF in all but its mark. */
-const marked = (mark: string) => {
-  const bytes = exif.slice()
-  bytes.set(Uint8Array.from(mark, letter => letter.charCodeAt(0)))
-  return bytes
-}
 const littleTiff = (() => {
   // One list with one entry that leads to a list of GPS values: the version, and the latitude as text.
   const bytes = new Uint8Array(80)
@@ -279,13 +262,12 @@ const littleTiff = (() => {
 
 it.each(['IIRO', 'IIRS', 'IIU\0'])('takes the place out of raw photos from Olympus and Panasonic (%s)', async mark => {
   const bytes = littleTiff.slice()
-  bytes.set(Uint8Array.from(mark, letter => letter.charCodeAt(0)))
+  bytes.set(latin1(mark))
   // Panasonic has a whole JPEG in there, with the place once more.
   const raw = new File([bytes, jpeg], 'a.raw')
   expect(await hasLocation(raw)).toBe(true)
   const after = await withoutLocation(raw)
-  expect(await hasLocation(after)).toBe(false)
-  expect(await mayStillTell(after)).toBe(false)
+  await expectClean(after)
   expect(await text(after)).not.toContain('48,51.5N')
   expect((await text(after)).slice(0, 26)).toBe((await text(raw)).slice(0, 26))
   expect(after.size).toBe(raw.size)
@@ -295,8 +277,7 @@ it('takes the place out of the photo inside a raw one from Fujifilm', async () =
   const raw = new File(['FUJIFILMCCD-RAW 0201', jpeg, new Uint8Array(500).fill(7)], 'DSCF1.RAF')
   expect(await hasLocation(raw)).toBe(true)
   const after = await withoutLocation(raw)
-  expect(await hasLocation(after)).toBe(false)
-  expect(await mayStillTell(after)).toBe(false)
+  await expectClean(after)
   expect((await text(after)).slice(-500)).toBe('\x07'.repeat(500))
 })
 
@@ -319,7 +300,7 @@ it('takes the place out of a raw photo from Canon, and says nothing of one that 
   emptied.set([0x49, 0x49, 0x2a, 0, 8])
   expect((await text(after)).endsWith(`CMT4${String.fromCharCode(...emptied, 0, 0, 0, 19)}mdatthe picture`)).toBe(true)
   expect(after.size).toBe(raw.size)
-  expect([await hasLocation(after), await mayStillTell(after)]).toEqual([false, false])
+  await expectClean(after)
   // Every one has the list, but only with its version if the camera didn't know where it was.
   const without = cr3(gpsOnly(1))
   expect(await withoutLocation(without)).toBe(without)
@@ -332,7 +313,7 @@ it('empties Canon’s list even when it makes no sense', async () => {
 })
 
 it('doesn’t break a raw photo whose place it can’t read, but says so', async () => {
-  const raw = marked('MM\0*')
+  const raw = exif.slice()
   new DataView(raw.buffer).setUint32(4, 0xffffff)
   const file = new File([raw], 'a.dng')
   expect(await withoutLocation(file)).toBe(file)
@@ -342,7 +323,7 @@ it('doesn’t break a raw photo whose place it can’t read, but says so', async
 it('says so about every kind of picture that it doesn’t know', async () => {
   const unknown = ['8BPS\0\x01', 'FOVb\0\0', '\0MRM\0\0', 'II\x1a\0\0\0HEAPCCDR', 'II+\0\x08\0\0\0', 'MM\0+\0\x08\0\0', 'II\xbc\x01\x08\0', '\0\0\0\x0cJXL \r\n', '\0\0\0\x0cjP  \r\n']
   for (const start of unknown) {
-    const bytes = Uint8Array.from(start, letter => letter.charCodeAt(0))
+    const bytes = latin1(start)
     for (const file of [new File([bytes], 'a', {type: ''}), new File([bytes], 'a.x3f', {type: 'application/octet-stream'}), new File([bytes], 'a', {type: 'image/x-something'})]) expect(await mayStillTell(file), start).toBe(true)
   }
   expect(await mayStillTell(new File(['something new'], 'a', {type: 'image/x-new'}))).toBe(true)
@@ -359,13 +340,12 @@ it('says so when a place is written as text in a way it doesn’t know', async (
 
 it('doesn’t bother anyone about pictures it knows, nor about other files', async () => {
   const heads = {'image/jpeg': '\xff\xd8\xff\xe0', 'image/gif': 'GIF89a', 'image/webp': 'RIFF\x01\x02\x03\x04WEBPVP8 ', 'image/bmp': 'BM', 'image/x-icon': '\0\0\x01\0', 'image/avif': '\0\0\0\x20ftypavif'}
-  for (const [type, start] of Object.entries(heads)) expect(await mayStillTell(new File([Uint8Array.from(start, letter => letter.charCodeAt(0))], 'a', {type})), type).toBe(false)
+  for (const [type, start] of Object.entries(heads)) expect(await mayStillTell(new File([latin1(start)], 'a', {type})), type).toBe(false)
   for (const file of [photo(jpeg, 'image/jpeg'), photo(heic, 'image/heic'), png(), new File(['<svg/>'], 'a.svg', {type: 'image/svg+xml'}), new File(['MMMM, IIRO'], 'notes.txt', {type: 'text/plain'}), new File(['PK'], 'a.zip'), new File([], 'empty')]) {
     expect(await mayStillTell(file), file.name).toBe(false)
   }
 })
 
-const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('').replace(/.{72}/g, '$&\n')
 const profile = (kind: string, bytes: Uint8Array) => `\n${kind}\n    ${bytes.length}\n${hex(bytes)}\n`
 const exifProfile = profile('exif', Uint8Array.from([...new TextEncoder().encode('Exif\0\0'), ...exif]))
 const xmp = '<x exif:GPSLatitude="48,51.5N" tiff:Make="A"/>'
@@ -381,7 +361,7 @@ it.each([
   const file = png(await pngText(how, keyword, content), await pngText('plain', 'Comment', 'hello'))
   expect(await hasLocation(file)).toBe(true)
   const after = await withoutLocation(file)
-  expect([await hasLocation(after), await mayStillTell(after)]).toEqual([false, false])
+  await expectClean(after)
   const texts = await png.texts(after)
   expect(texts.map(({keyword: one}) => one)).toEqual([keyword, 'Comment'])
   expect(texts[0].content.length).toBe(content.length)
@@ -398,7 +378,7 @@ it('leaves out the place that ImageMagick writes into a PNG in plain words', asy
   expect(await hasLocation(file)).toBe(true)
   const after = await withoutLocation(file)
   expect((await png.texts(after)).map(({keyword}) => keyword)).toEqual(['exif:DateTime'])
-  expect([await hasLocation(after), await mayStillTell(after)]).toEqual([false, false])
+  await expectClean(after)
 })
 
 it('leaves a PNG as it is when nothing in it is about a place', async () => {
@@ -426,7 +406,7 @@ it('leaves no wrong checksum in a PNG, which programs can refuse to open', async
   const file = png(pngChunk('eXIf', exif), await pngText('plain', 'XML:com.adobe.xmp', xmp))
   expect((await png.parts(file)).every(({intact}) => intact)).toBe(true)
   const after = await withoutLocation(file)
-  expect(await hasLocation(after)).toBe(false)
+  await expectClean(after)
   expect((await png.parts(after)).map(({type, intact}) => [type, intact])).toEqual(['IHDR', 'eXIf', 'tEXt', 'IDAT', 'IEND'].map(type => [type, true]))
   expect(await text(after)).toContain('2026:12:25 10:11:12')
 })
