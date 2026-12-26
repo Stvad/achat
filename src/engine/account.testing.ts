@@ -4,6 +4,12 @@ import {checkValue} from './recoveryKey'
 
 /** One set of keys. Only the same object is the same key. */
 type Keys = object
+const names = new WeakMap<Keys, string>()
+let named = 0
+const nameOf = (keys: Keys | null) => {
+  if (keys && !names.has(keys)) names.set(keys, `sealed ${++named}`)
+  return keys && names.get(keys)
+}
 /** Waits, or fails, wherever the real one talks to the server. */
 export type Turn = (call: string) => Promise<void>
 
@@ -162,7 +168,7 @@ export class Account {
         await storeSecret('backup', id)
       },
     }
-    const secret = (kind: 'identity' | 'backup') => ({encrypted: Object.fromEntries(Object.keys(this.secrets[kind]).map(id => [id, {}]))})
+    const secret = (kind: 'identity' | 'backup') => ({encrypted: Object.fromEntries(Object.entries(this.secrets[kind]).map(([id, keys]) => [id, {ciphertext: nameOf(keys)}]))})
     const data = ({event_type: type}: {event_type: string}) => ask(type === 'm.secret_storage.default_key' ? 'see recovery key' : 'see secrets', () => {
       if (type === 'm.secret_storage.default_key') return this.current ? {key: this.current} : this.made ? {} : null
       if (type === 'm.key_backup') return {enabled: !this.isBackupOff}
