@@ -182,6 +182,9 @@ export const keysInBackup = (client, wanted) => until('the key backup', async ()
   return (await response.json()).count >= wanted
 }, 15_000)
 
+export const deviceIdOf = async (homeserver, token) =>
+  (await (await fetch(`${homeserver}/_matrix/client/v3/account/whoami`, {headers: {Authorization: `Bearer ${token}`}})).json()).device_id
+
 const setUpPeople = async (homeserver, name) => {
   const [me, friend] = [`alice-${name}`, `bob-${name}`]
   const [alice, bob] = await Promise.all([device(homeserver, `${me}`, {register: true}), device(homeserver, `${friend}`, {register: true})])
@@ -244,6 +247,9 @@ export const setUp = async ({browser, browserName, scenario, homeserver, shots, 
     await page.getByLabel('Password').fill(PASSWORD)
     await page.getByRole('button', {name: 'Sign in'}).click()
     await page.getByRole('link', {name: /Secret plans/}).waitFor()
+    // What he sends before that isn't encrypted for this device, so it could never read it.
+    const [aliceId, deviceId] = [alice.getUserId(), await deviceIdOf(homeserver, gate.token)]
+    await until('Bob’s app to hear of this device', async () => (await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.has(deviceId))
   }
   const unlock = async () => {
     await page.getByRole('button', {name: 'Enter recovery key'}).click()
