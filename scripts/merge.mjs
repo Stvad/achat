@@ -19,7 +19,7 @@ const REPOSITORY = 'Stvad/achat'
 const KEY = join(homedir(), '.ssh/achat_main')
 
 const LOOK_S = 15
-const PATIENCE = {answer: 3, start: 3, check: 25, deploy: 25} // minutes
+const PATIENCE = {answer: 3, start: 3, check: 45, deploy: 25} // minutes
 /** A dead connection must not hang it. */
 const ANSWER_MS = 60_000
 /** How often main may move while a merge is being checked with it. */
@@ -89,11 +89,14 @@ const mergeOnto = (git, main, head, message) => {
   return git('commit-tree', tree, '-p', main, '-p', head, '-m', message)
 }
 
+/** Of a workflow's runs for a commit. Skipped is what its check is while it's a draft, and says nothing. */
+export const latestOf = runs => runs.find(({conclusion}) => conclusion !== 'skipped') ?? runs[0]
+
 const waitForCheck = async (commit, what, {findRun, wait, say}) => {
   if (!(await until(PATIENCE.start, wait, () => findRun('check.yml', commit)))) stop(`Not merged. GitHub never started to check ${what}.`)
   const {conclusion, url} = await until(PATIENCE.check, wait, async () => {
     const run = await findRun('check.yml', commit)
-    return run?.status === 'completed' && run
+    return run?.status === 'completed' && run.conclusion !== 'skipped' && run
   }) ?? stop(`Not merged. The check of ${what} doesn’t end.`)
   if (conclusion !== 'success') stop(`Not merged. The check of ${what} ended with ${conclusion}: ${url}`)
   say(`The check of ${what} passed.`)
@@ -223,7 +226,7 @@ const start = async () => {
   await merge({number: Number(number), dryRun: values['dry-run'], approved: values.yes}, {
     git: gitIn(store),
     readPull: async () => JSON.parse(gh('pr', 'view', number, '--json', 'title,state,isDraft,baseRefName,headRefOid,url,author,body')),
-    findRun: async (workflow, commit) => JSON.parse(gh('run', 'list', '--workflow', workflow, '--commit', commit, '--limit', '1', '--json', 'status,conclusion,url'))[0],
+    findRun: async (workflow, commit) => latestOf(JSON.parse(gh('run', 'list', '--workflow', workflow, '--commit', commit, '--limit', '10', '--json', 'status,conclusion,url'))),
     startCheck: async branch => { gh('workflow', 'run', 'check.yml', '--ref', branch) },
     pushMain: commit => gitIn(store, {GIT_SSH_COMMAND: `ssh -F none -i '${KEY}' -o IdentitiesOnly=yes`})(...PUSH, `git@github.com:${REPOSITORY}.git`, `${commit}:refs/heads/main`),
     readLive: async () => (await (await fetch(`${APP}/version.txt?${Date.now()}`, {signal: AbortSignal.timeout(20_000)})).text()).trim(),

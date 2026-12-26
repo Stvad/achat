@@ -10,7 +10,7 @@ const RETRY_MS = 5000
 const AHEAD_PX = 600
 
 /** Loads another page whenever `marker`, above the first message, comes near the visible part. */
-const useOlderPages = (scroller: RefObject<Element | null>, marker: RefObject<Element | null>, more: boolean, load: () => Promise<void>) => {
+export const useOlderPages = (scroller: RefObject<Element | null>, marker: RefObject<Element | null>, more: boolean, load: () => Promise<void>) => {
   const [pages, setPages] = useState(0)
   const [error, setError] = useState('')
   const latest = useRef(load)

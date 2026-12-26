@@ -18,19 +18,20 @@ Everything in achat that lives in memory was looked through. This is what holds 
 | A new group's name and people, a room's name and topic | Yes | Opening the same screen |
 | The code of an extension that isn't added yet | Yes | Opening the page "Extensions" of the same room |
 | A time for a reminder, from choosing it until it's saved | Yes, once the date and the time are both filled in | Choosing "Remind me" or "Change time" for the same message |
+| Your own name, from changing it until it's saved | Yes | The same place in Settings |
 | The device's name for the notification test | Yes | The same place in Settings |
 | Messages, files, changes and reactions the engine has | By the engine | They go out by themselves once achat is open. Refused ones stay, to try again |
 | Something shared from another app | Until it's in a chat, then like text and files | A notice above the room list |
 | The switches in Settings | What others see: at once. Notifications and automatic transcription: when it has worked, because it takes the browser's permission or a download | Until then the switch says that it's off |
 | Where you are, before sending it | No, on purpose: by then it may be wrong | It's looked up again |
-| A new picture for a room | No | Choosing it again |
+| A new picture for a room | No | Choosing it again. Your own is saved as soon as you choose it |
 | Words in a search box, an address to join | No | Typing them again |
 | Password, recovery key | Never. They aren't written down anywhere | |
 
 ## What still loses something
 
 - Throwing it away: cancelling a change to a message, deleting a recording, taking files out. Going back from the files, which on a phone is easily done by mistake, asks first if there's a caption. A change to a message isn't lost by starting a reply: it moves to the draft.
-- A file over 100 MB isn't kept, and on a device with no room left a smaller one may not be either. It can still be sent as long as achat stays open. If achat closes, its caption is in the text box afterwards.
+- A file over 100 MB isn't kept, and on a device with no room left a smaller one may not be either. It can still be sent as long as achat stays open. If achat closes, its caption is in the text box afterwards. If another app shared it, it's offered again until it has gone out or was taken out.
 - Signing out deletes it, with everything else, and says so first. A forced sign-out doesn't.
 - A private window forgets everything when it's closed.
 - If the browser itself crashes, or the phone's battery runs out, the last few seconds may not have reached the disk.

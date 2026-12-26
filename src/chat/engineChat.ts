@@ -19,11 +19,13 @@ import {createPeople} from './people'
 import {createPictures} from './pictures'
 import {createPlaces} from './places'
 import {createReactions} from './reactions'
+import {createLive} from './live'
 import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
 import {createReminders} from './reminders'
 import {createRoomExtensions} from './roomExtensions'
+import {createOwnProfile} from './ownProfile'
 import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
 import {createSpaces} from './spaces'
@@ -148,7 +150,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     isEncrypted,
   })
   const since = createThreadsSince(core, session.deviceId)
-  const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId)})
+  const live = createLive(core)
+  const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId), missedIn: live.missedIn})
   const news = createThreadNews(core, {since, readHere: reading.readHere, changed: roomId => {
     shownRooms = null
     void changed(roomId)
@@ -193,6 +196,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return () => listeners.delete(listener)
     },
     version: () => version,
+    live: live.isLive,
     ready: () => ready || rooms.length > 0,
     rooms: () => shownRooms ??= rooms.filter(isShown).map(room => news.addTo(summary(room))),
     room: roomId => {
@@ -220,6 +224,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     people: createPeople(core),
     joining: createJoining(core),
     roomExtensions: createRoomExtensions(core),
+    ownProfile: createOwnProfile(core),
     roomSettings: createRoomSettings(core),
     search: createSearch(core),
     spaces: createSpaces(core),
