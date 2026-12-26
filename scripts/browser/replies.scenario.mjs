@@ -77,6 +77,21 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await page.getByRole('button', {name: 'Cancel'}).click()
   step('swiping a message answers it')
 
+  const long = `a long story ${'that goes on and on '.repeat(30)}https://example.org/${'x'.repeat(200)}`
+  await bob.sendTextMessage(roomId, long)
+  await (await menuOf(page, 'a long story')).getByRole('button', {name: 'Reply', exact: true}).click()
+  await page.getByText(/^Replying to bob/).waitFor()
+  await shot('replying-to-long')
+  const tooWide = () => page.evaluate(() => [...document.querySelectorAll('.composer, .composer > *, .timeline, .quote')]
+    .filter(element => element.getBoundingClientRect().right > document.documentElement.clientWidth || element.scrollWidth > element.clientWidth + 1).map(element => element.className || element.tagName))
+  assert.deepEqual(await tooWide(), [], 'a long original must not widen the page')
+  await box.fill('what a story')
+  await send.click()
+  await row('what a story').locator('.quote', {hasText: 'a long story'}).waitFor()
+  await shot('long-quote')
+  assert.deepEqual(await tooWide(), [], 'nor may its quote')
+  step('answering a long message fits the screen')
+
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await openRoom(page, /Long read/)
   const quote = row('a late answer').locator('.quote', {hasText: 'the original question'})
