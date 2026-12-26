@@ -1,5 +1,5 @@
 // @vitest-environment node
-import {spawn} from 'node:child_process'
+import {execFileSync, spawn} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
@@ -168,9 +168,32 @@ describe('the key that deploys', () => {
     for (const job of ['build', 'upload']) expect(jobs[job]).toContain('\n    if: github.run_attempt == 1\n')
     expect(jobs.check).toContain("\n    if: vars.DEPLOY == 'on' && github.ref == 'refs/heads/main' && github.run_attempt == 1\n")
     const steps = jobs.upload.split(/^ {6}- /m)
-    expect(steps.find(step => step.startsWith('id: newest'))).toMatch(/newest=\$\(git ls-remote origin refs\/heads\/main .*\n +\[ -n "\$newest" \]\n/)
-    expect(steps.at(-1)).toMatch(/^if: steps\.newest\.outputs\.yes == 'true'\n/)
+    expect(steps.at(-1)).toMatch(/^if: steps\.newer\.outputs\.yes == 'true'\n/)
     expect(steps.filter(step => step.includes('secrets.'))).toEqual([steps.at(-1)])
+  })
+
+  it('goes live with what has everything that is live, also when there is something newer still', () => {
+    // The step itself, in a repository with three commits, of which `main` has all.
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x', ...args], {cwd: folder, encoding: 'utf8', stdio: 'pipe'}).trim()
+    git('init', '--quiet', '--initial-branch=main')
+    const [first, second, third] = ['1', '2', '3'].map(message => {
+      git('commit', '--quiet', '--allow-empty', '--message', message)
+      return git('rev-parse', 'HEAD')
+    })
+    git('remote', 'add', 'origin', '.')
+    put('bin/curl', '#!/bin/sh\n[ -n "$LIVE" ] && echo "$LIVE"')
+    chmodSync(join(folder, 'bin/curl'), 0o755)
+    const step = commandsOf('upload').find(command => command.includes('version.txt'))
+    const goesLive = (sha, live) => {
+      put('output', '')
+      execFileSync('bash', ['-e', '-c', step], {cwd: folder, stdio: 'pipe', env: {...process.env, PATH: `${folder}/bin:${process.env.PATH}`, LIVE: live, GITHUB_SHA: sha, GITHUB_OUTPUT: join(folder, 'output')}})
+      return readFileSync(join(folder, 'output'), 'utf8') === 'yes=true\n'
+    }
+    expect(goesLive(second, first)).toBe(true)
+    expect(goesLive(first, second)).toBe(false)
+    expect(goesLive(second, 'f'.repeat(40))).toBe(false) // put there by hand and not on main yet
+    expect(goesLive(second, '<html>')).toBe(false)
+    for (const live of [second, 'f'.repeat(40), '<html>', '']) expect(goesLive(third, live)).toBe(true) // or a broken app could never be repaired
   })
 
   it('has a log in which nobody else’s text counts as a command', () => {
