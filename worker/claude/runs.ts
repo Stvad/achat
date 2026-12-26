@@ -12,18 +12,13 @@ export interface Run {
   state: 'starting' | 'working' | 'failed' | 'merged' | 'closed'
   problem: string | null
   session_url: string | null
-  pull_number: number | null
+  /** The latest that came of it. Its `state` says what became of that one. Both are read from the pull request's own row. */
+  readonly pull_number: number | null
   created_at: number
   answered_at: number | null
-  announced_at: number | null
   overdue_at: number | null
-  reported: string | null
   /** Why it waits for a ✅ whatever it changes. Finishes the sentence "because …". */
   look_because: string | null
-  merged_sha: string | null
-  merged_at: number | null
-  live_at: number | null
-  deploy_failed_at: number | null
   key_hash: string | null
   asked_at: number | null
   active_at: number | null
@@ -56,20 +51,18 @@ export const connectRuns = (db: Database) => {
   const run = (sql: string, ...values: Value[]) => db.prepare(sql).bind(...values).run()
 
   return {
-    byEvent: (eventId: string) => first('SELECT * FROM claude_runs WHERE event_id = ?', eventId),
-    byId: (id: string) => first('SELECT * FROM claude_runs WHERE id = ?', id),
-    byPull: (number: number) => first('SELECT * FROM claude_runs WHERE pull_number = ?', number),
-    byKey: (hash: string) => first('SELECT * FROM claude_runs WHERE key_hash = ?', hash),
-    inThread: (thread: string) => all('SELECT * FROM claude_runs WHERE thread_id = ? ORDER BY created_at', thread),
-    /** Those that may still need something: an answer, a pull request, a result, or to go live. A closed one can be
-     *  reopened or replaced. */
+    byEvent: (eventId: string) => first('SELECT * FROM claude_requests WHERE event_id = ?', eventId),
+    byId: (id: string) => first('SELECT * FROM claude_requests WHERE id = ?', id),
+    byKey: (hash: string) => first('SELECT * FROM claude_requests WHERE key_hash = ?', hash),
+    inThread: (thread: string) => all('SELECT * FROM claude_requests WHERE thread_id = ? ORDER BY created_at', thread),
+    /** Those that may still need something: an answer, or a pull request. */
     open: (now: number) => all(
-      "SELECT * FROM claude_runs WHERE answered_at IS NULL OR (state = 'working' AND pull_number IS NOT NULL) OR (live_at IS NULL AND max(created_at, coalesce(merged_at, 0)) > ?)", now - 7 * DAY),
+      "SELECT * FROM claude_requests WHERE answered_at IS NULL OR (state = 'working' AND pull_number IS NULL AND created_at > ?)", now - 7 * DAY),
 
     /** Whether another request with somebody else's words is being worked on, or something happened with it today:
      *  its session can write to every branch as long as it's there. */
-    othersWordsAbout: async ({id}: Run, now: number) => await first(
-      "SELECT 1 AS found FROM claude_runs WHERE look_because = ? AND id != ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", OTHERS_WORDS, id, now - DAY) !== null,
+    othersWordsAbout: async (id: string | null, now: number) => await first(
+      "SELECT 1 AS found FROM claude_requests WHERE look_because = ? AND id IS NOT ? AND (state IN ('starting', 'working') OR max(created_at, coalesce(active_at, 0)) > ?)", OTHERS_WORDS, id, now - DAY) !== null,
 
     /** Null if that message already has a run, or its author has no requests left today. One statement,
      *  so two pushes for one message can't both get a run, nor two messages the last place. */
@@ -80,7 +73,7 @@ export const connectRuns = (db: Database) => {
       ON CONFLICT (event_id) DO NOTHING RETURNING *
     `, newId(), event, thread, asker, request, now, now - DAY, dailyLimit, because, askedAt),
 
-    update: async (old: Run, given: Partial<Omit<Run, 'id'>>): Promise<Run> => {
+    update: async (old: Run, given: Partial<Omit<Run, 'id' | 'pull_number'>>): Promise<Run> => {
       const change = {...given, active_at: Date.now()}
       const names = Object.keys(change) as (keyof typeof change)[]
       await run(`UPDATE claude_runs SET ${names.map(name => `${name} = ?`).join(', ')} WHERE id = ?`, ...names.map(name => change[name]!), old.id)

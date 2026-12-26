@@ -2,13 +2,12 @@ import {useEffect, useMemo, useState} from 'react'
 import {useChat} from '@/app/context'
 import {roomListButtonsFacet, screensFacet} from '@/app/extensionPoints'
 import {Picture} from '@/app/Picture'
-import {messageHref, roomHref, screenHref} from '@/app/route'
+import {messageHref, roomHref, roomListHref, screenHref} from '@/app/route'
 import type {Person, RoomAddress, RoomPreview} from '@/chat/api'
 import {PersonSearch} from './PersonSearch'
 import {useAttempt} from './useAttempt'
 import './startChat.css'
 
-const ROOM_LIST = '#/'
 const goTo = (href: string) => location.replace(href)
 
 /** Opens the room that `find` gives, in place of this screen, so that the back button returns to the
@@ -83,7 +82,7 @@ const Room = ({address}: {address: RoomAddress}) => {
     let gone = false
     chat.joining.look(address).then(found => {
       if (gone) return
-      if (found.access === 'joined') goTo(found.space ? ROOM_LIST : address.messageId ? messageHref(found.id, address.messageId) : roomHref(found.id))
+      if (found.access === 'joined') goTo(found.space ? roomListHref : address.messageId ? messageHref(found.id, address.messageId) : roomHref(found.id))
       else setRoom(found)
     }, () => !gone && setHidden(true)) // a room may refuse to be looked at and still let you in
     return () => void (gone = true)
@@ -98,7 +97,7 @@ const Room = ({address}: {address: RoomAddress}) => {
       <p className="quiet">{room ? [room.people !== null && `${room.people} ${room.people === 1 ? 'person' : 'people'}`, room.encrypted === false ? 'not encrypted' : room.encrypted === null && 'may not be encrypted'].filter(Boolean).join(' · ') : 'The server says nothing about this room.'}</p>
       {(!room || room.access === 'maybe') && <p className="quiet">You may need an invitation to join.</p>}
       <Problem text={error} />
-      <button className="primary" disabled={busy} onClick={() => void open(() => chat.joining.join(address), room?.space ? () => ROOM_LIST : roomHref)}>{busy ? 'Joining…' : 'Join'}</button>
+      <button className="primary" disabled={busy} onClick={() => void open(() => chat.joining.join(address), room?.space ? () => roomListHref : roomHref)}>{busy ? 'Joining…' : 'Join'}</button>
     </div>
   )
 }

@@ -146,6 +146,7 @@ const run = async () => {
     child.on('close', () => done(answer))
     child.stdin.end(JSON.stringify(input))
   })
+  const lookUp = id => matrix(owner, 'GET', `${inRoom}/event/${encodeURIComponent(id)}`)
   const inThread = {'m.relates_to': {rel_type: 'm.thread', event_id: asked, is_falling_back: true, 'm.in_reply_to': {event_id: asked}}}
   await inSession([], {hook_event_name: 'UserPromptSubmit', prompt: `<routine-fire-payload>\n${JSON.stringify(brief, null, 2)}\n</routine-fire-payload>`})
   await inSession(['step', 'Reading how dates are shown'])
@@ -214,6 +215,24 @@ const run = async () => {
   await hears('Merged.', plain)
   assert.equal(github.merges[1].sha, 'bbb')
   step('a plain request of the owner’s merges without a ✅')
+
+  // One that nobody asked for here, with a change after the result.
+  github.number = 9
+  Object.assign(github.pull, {state: 'open', merged_at: null, merge_commit_sha: 'prepared', created_at: ago(2), title: 'Send a place', head: {...github.pull.head, ref: 'claude/share-location', sha: 'ccc'}})
+  await webhook('pull_request', {pull_request: {number: 9}})
+  const posted = async () => (await said()).filter(({content}) => content.body.includes('it didn’t start with a request here'))
+  const [outdated] = await until('the pull request to be posted', async () => (await posted()).length === 1 && await posted())
+  assert.equal(outdated.content['m.relates_to'], undefined)
+  Object.assign(github.pull.head, {sha: 'ddd'})
+  await webhook('pull_request', {pull_request: {number: 9}})
+  const latest = await until('the new result', async () => (await posted()).find(({event_id: id}) => id !== outdated.event_id))
+  await until('the old one to say so', async () => (await lookUp(outdated.event_id)).unsigned['m.relations']?.['m.replace']?.content['m.new_content'].body.includes('newer result'))
+  const tick = id => send(owner, {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key: '✅'}}, 'm.reaction')
+  await tick(outdated.event_id)
+  await tick(latest.event_id)
+  await hears('Merged.', latest.event_id)
+  assert.deepEqual(github.merges.slice(2), [{sha: 'ddd', merge_method: 'squash', commit_title: 'Send a place (#9)', commit_message: 'Approved in the group chat.'}])
+  step('a pull request that nobody asked for here is posted in the room, and merges on a ✅ on its latest result only')
 
   assert.deepEqual(github.odd, [])
 }

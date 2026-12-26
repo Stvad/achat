@@ -3,7 +3,7 @@ import {Boundary, Contributions} from './Boundary'
 import {useChat, useChatData, useComposers, useDraft, useFacet, useJump} from './context'
 import {composerActionsFacet, panelsFacet, roomActionsFacet, roomBannersFacet, roomStatusFacet} from './extensionPoints'
 import {Invitation} from './Invitation'
-import {messageIn, panelHref, roomHref} from './route'
+import {messageIn, panelHref, roomHref, roomListHref} from './route'
 import {Timeline} from './Timeline'
 import {useSuggestions} from './useSuggestions'
 
@@ -94,12 +94,12 @@ export const RoomView = ({roomId, panel, argument}: {roomId: string; panel: stri
     if (!panel) setCameFromRoom(true)
   }, [panel])
   const closePanel = () => (cameFromRoom ? history.back() : location.replace(roomHref(roomId)))
-  if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href="#/">All rooms</a></p>
+  if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href={roomListHref}>All rooms</a></p>
   if (messageAsked) return null // for a moment: the conversation has to know where to open before it does
   return (
     <>
       <header className="bar">
-        <a href="#/" className="icon-button back" aria-label="Back to rooms">‹</a>
+        <a href={roomListHref} className="icon-button back" aria-label="Back to rooms">‹</a>
         <h2>{about && !room.invited ? <a href={panelHref(roomId, about.id)}>{room.name}</a> : room.name}</h2>
         <span className="quiet">{room.encrypted === null ? '' : room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
         <Contributions items={roomActions} props={{roomId}} />
