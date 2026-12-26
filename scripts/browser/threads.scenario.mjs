@@ -1,6 +1,6 @@
 // Reading a thread by itself, and answering in it.
 import assert from 'node:assert/strict'
-import {eventsIn, hold, menuOf, onScreen, openRoom, plainText, pressLong, receiptsIn, sendInThread, until} from './fixture.mjs'
+import {chooseFiles, chooseLocation, eventsIn, hold, menuOf, onScreen, openRoom, plainText, pressLong, receiptsIn, sendInThread, until} from './fixture.mjs'
 
 const LONG = 70
 
@@ -39,9 +39,10 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await inRoom('unrelated: it rains').waitFor()
   const start = inRoom('where shall we eat?').getByRole('link', {name: /repl(y|ies)/})
   await start.getByText('2 new').waitFor()
-  assert.match(await start.innerText(), /^2 replies/)
+  assert.match(await start.innerText(), /2 replies.*\nbob\S*\s+or dumplings$/s)
+  assert.equal(await start.locator('.picture').count(), 1, 'everyone who wrote there is shown once')
   // Not in the whole page: the list of rooms, out of sight here, shows the newest message, in a thread or not.
-  assert.equal(await page.getByRole('main').getByText('or dumplings').count(), 0, 'what’s said in a thread stays in it')
+  assert.equal(await inRoom('or dumplings').count(), 0, 'what’s said in a thread stays in it')
   await shot('room')
   await start.click()
   await rowIn(thread, 'or dumplings').waitFor()
@@ -52,7 +53,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   step('a thread opens by itself, with what it’s about on top')
 
   assert.equal(await roomBox.count(), 0, 'the room’s text box is out of sight, so it must be away')
-  assert.equal(await page.getByLabel('Attach a file').count(), 1)
+  assert.equal(await page.getByRole('button', {name: 'Photos, files and more'}).count(), 1)
   await box.fill('dumplings please')
   await send.click()
   await rowIn(thread, 'dumplings please').waitFor()
@@ -60,6 +61,8 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   assert.equal(answer.getWireType(), 'm.room.encrypted')
   assert.deepEqual([relation(answer).rel_type, relation(answer).event_id, relation(answer).is_falling_back], ['m.thread', rootId, true])
   await start.getByText(/^3 replies/).waitFor({state: 'attached'})
+  await start.getByText('You dumplings please').waitFor({state: 'attached'})
+  assert.equal(await start.locator('.picture').count(), 2)
   assert.equal(await inRoom('dumplings please').count(), 0)
   step('what’s written there goes into the thread')
 
@@ -89,7 +92,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.getByRole('dialog').waitFor({state: 'detached'})
   step('editing and reacting work there too')
 
-  await page.getByLabel('Attach a file').setInputFiles('public/icon-192.png')
+  await chooseFiles(page, 'public/icon-192.png')
   await page.getByRole('dialog', {name: 'Send files'}).getByRole('button', {name: 'Send'}).click()
   const picture = await until('the picture', () => eventsIn(bob, roomId).find(event => event.getContent().msgtype === 'm.image'))
   assert.deepEqual([relation(picture).rel_type, relation(picture).event_id], ['m.thread', rootId])
@@ -109,7 +112,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   assert.equal(await thread.count(), 1)
   step('pictures and files go into the thread, and closing one leads back there')
 
-  await page.getByRole('button', {name: 'Send your location'}).click()
+  await chooseLocation(page)
   await page.getByRole('dialog', {name: 'Send your location'}).getByRole('button', {name: 'Send location'}).click()
   await thread.locator('.message.mine a.place').waitFor()
   const place = await until('the location', () => eventsIn(bob, roomId).find(event => event.getContent().msgtype === 'm.location'))
@@ -172,7 +175,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   step('what’s read in a thread counts there')
 
   const letUploads = hold(gate, 'uploadsHeld')
-  await page.getByLabel('Attach a file').setInputFiles('public/icon-192.png')
+  await chooseFiles(page, 'public/icon-192.png')
   await page.getByRole('dialog', {name: 'Send files'}).getByRole('button', {name: 'Send'}).click()
   await thread.locator('[data-status=sending]').waitFor()
   await back()

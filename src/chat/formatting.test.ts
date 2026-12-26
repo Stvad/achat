@@ -11,6 +11,11 @@ it('is fine with plain text and with what achat’s own Markdown gives back', ()
   expect(loses('[a](https://x.org/b)', '<a href="https://x.org/b">a</a>')).toBe(false)
 })
 
+it('is fine with what an older achat sent, which formatted less', () => {
+  expect(loses('# Plan\n1. a\n   - x\n\n2. b', '# Plan<ol><li>a</li></ol><ul><li>x</li></ul><ol start="2"><li>b</li></ol>')).toBe(false)
+  expect(loses('**a** b', '<b>a</b> <b>b</b>'), 'but one of two is lost here').toBe(true)
+})
+
 it.each([
   ['hidden words', 'the butler did it', '<span data-mx-spoiler>the butler did it</span>'],
   ['a link the text doesn’t mention', 'the map', '<a href="https://x.org/map">the map</a>'],

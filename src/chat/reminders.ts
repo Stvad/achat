@@ -99,9 +99,15 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
     if ((event.type === 'encryption_status' || (event.type === 'sync_status' && event.state === 'live')) && known === undefined) void refresh()
   }))
 
-  /** One after the other, each starting from the one before. Null changes nothing. */
-  const save = (make: (now: Saved | null) => Reminder[] | null): Promise<void> => {
-    const done = last.then(async () => {
+  /** One after the other, each starting from the one before. */
+  const inTurn = (act: () => Promise<void>): Promise<void> => {
+    const done = last.then(act)
+    last = done.catch(() => {})
+    return done
+  }
+  /** Null changes nothing. */
+  const save = (make: (now: Saved | null) => Reminder[] | null): Promise<void> =>
+    inTurn(async () => {
       asked = true
       if (!(await connected())) throw new Error('You’re offline. Try again when achat is connected.')
       const now = await read()
@@ -114,9 +120,6 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
       own = next
       await read()
     })
-    last = done.catch(() => {})
-    return done
-  }
   const change = (make: (now: readonly Reminder[]) => Reminder[]) => save(now => make(now?.reminders ?? NONE))
 
   return {
@@ -141,6 +144,12 @@ export const createReminders = (core: ChatCore): ChatApi['reminders'] => {
     },
     move: (id, at) => change(now => now.map(reminder => (reminder.id === id ? {...reminder, at} : reminder))),
     remove: id => change(now => now.filter(reminder => reminder.id !== id)),
+    dropUnreadable: () => inTurn(async () => {
+      const {state, can_seal} = await account.sealedData({event_type: TYPE})
+      if (state !== 'locked' || !can_seal) return
+      await account.setData({event_type: TYPE, content: {}}) // which counts as no list
+      await read()
+    }),
   }
 }
 

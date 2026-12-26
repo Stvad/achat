@@ -50,7 +50,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   assert.equal(await list.getByText('New', {exact: true}).count(), 0)
   await back(list)
   await rowIn(room, 'who brings what?').waitFor()
-  await until('nothing to be marked as new', async () => await news.count() + await start.getByText(/new/).count() === 0)
+  await until('nothing to be marked as new', async () => await news.count() + await start.locator('.badge').count() === 0)
   await toList()
   await until('the badge to go', async () => !(await badge(/Secret plans/).count()))
   step('a reply shows on the conversation, on the message it’s about and in the list of threads, until it’s read')
@@ -157,6 +157,9 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await rowIn(thread, 'I bring the salad').waitFor()
   assert.ok(await rowIn(room, 'white bread?').isVisible(), 'the room must still be there')
   await shot('beside')
+  await page.emulateMedia({colorScheme: 'dark'})
+  await shot('beside-dark')
+  await page.emulateMedia({colorScheme: null})
   await inRoom.fill('meant for all')
   await room.getByRole('button', {name: 'Send', exact: true}).click()
   await inThread.fill('meant for few')
@@ -200,4 +203,20 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   await rowIn(thread, 'This message was deleted').waitFor()
   await shot('deleted')
   step('a thread stays when the message it’s about is deleted')
+
+  await bob.setDisplayName('Someone whose name goes on for longer than any line has room for')
+  await fetch(`${bob.baseUrl}/_matrix/client/v3/rooms/${roomId}/send/m.room.message/${crypto.randomUUID()}`, {
+    method: 'PUT', headers: {Authorization: `Bearer ${bob.getAccessToken()}`},
+    body: JSON.stringify({msgtype: 'm.text', body: 'believe me', 'm.relates_to': {rel_type: 'm.thread', event_id: rootId}}),
+  })
+  await page.setViewportSize({width: 390, height: 844})
+  await goTo(roomId)
+  const preview = room.locator('.thread-replies', {hasText: 'believe me'})
+  const warning = preview.getByText('Not encrypted')
+  await warning.waitFor()
+  await shot('warning')
+  const [inside, around] = await Promise.all([warning.boundingBox(), preview.boundingBox()])
+  assert.ok(inside.x + inside.width <= around.x + around.width, 'a long name must not push the warning out of sight')
+  assert.ok((await preview.getByText('believe me').boundingBox()).width > 30)
+  step('a reply that the server could have forged is marked in the room too')
 }

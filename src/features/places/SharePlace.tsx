@@ -1,9 +1,7 @@
-import {useState} from 'react'
-import {useAnswering, useChat, useChatData, useDraft} from '@/app/context'
+import {useAnswering, useChat, useChatData} from '@/app/context'
 import {Sheet} from '@/app/Sheet'
 import {useAttempt} from '../useAttempt'
 import {formatDistance, mapsHref} from './maps'
-import {PinIcon} from './PinIcon'
 import {useWhereabouts} from './whereabouts'
 
 const Whereabouts = ({roomId, close}: {roomId: string; close: () => void}) => {
@@ -32,14 +30,5 @@ const Whereabouts = ({roomId, close}: {roomId: string; close: () => void}) => {
   )
 }
 
-/** Makes room for the text once there is some. */
-export const SharePlace = ({roomId}: {roomId: string}) => {
-  const [open, setOpen] = useState(false)
-  const {text} = useDraft(roomId)
-  return (
-    <>
-      {!text && <button className="icon-button share-place-button" aria-label="Send your location" title="Send your location" onClick={() => setOpen(true)}><PinIcon /></button>}
-      {open && <Sheet label="Send your location" onClose={() => setOpen(false)}>{close => <Whereabouts roomId={roomId} close={close} />}</Sheet>}
-    </>
-  )
-}
+export const SharePlace = ({roomId, onClose}: {roomId: string; onClose: () => void}) =>
+  <Sheet label="Send your location" onClose={onClose}>{close => <Whereabouts roomId={roomId} close={close} />}</Sheet>

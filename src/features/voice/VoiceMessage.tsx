@@ -1,5 +1,5 @@
 import {useEffect} from 'react'
-import {useChat} from '@/app/context'
+import {useChat, useIsCovered} from '@/app/context'
 import type {Message} from '@/chat/api'
 import {formatDuration} from '../format'
 import {useNearView} from '../useNearView'
@@ -14,19 +14,21 @@ import {Waveform} from './Waveform'
 const useAround = (message: Message) => {
   const chat = useChat()
   const player = usePlayer()
+  const covered = useIsCovered()
   const [ref, near] = useNearView<HTMLDivElement>()
   const id = trackId(message)
   // A sound file can be of any size, so that waits for a tap.
   const wanted = near && message.status === 'sent' && message.attachment!.voice
   useEffect(() => {
     const row = ref.current!
-    const seen = new IntersectionObserver(([entry]) => player.setVisible(id, entry.isIntersecting, row), {root: row.closest('.timeline')})
+    if (covered) return
+    const seen = new IntersectionObserver(entries => player.setVisible(id, entries.at(-1)!.isIntersecting, row), {root: row.closest('.timeline')})
     seen.observe(row)
     return () => {
       seen.disconnect()
       player.setVisible(id, false, row)
     }
-  }, [player, id, ref])
+  }, [player, id, ref, covered])
   useEffect(() => {
     if (wanted) chat.media(message).catch(() => {}) // playing it tries again, and says what's wrong
     // The file of a sent message never changes, but its Message object does.

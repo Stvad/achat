@@ -1,6 +1,6 @@
 import {Contributions} from './Boundary'
 import {Composer} from './Composer'
-import {useFacet} from './context'
+import {CoveredProvider, useFacet} from './context'
 import {roomStatusFacet} from './extensionPoints'
 import {Timeline} from './Timeline'
 
@@ -10,7 +10,7 @@ export const Conversation = ({roomId, covered, textBox = true}: {roomId: string;
   const statuses = useFacet(roomStatusFacet)
   return (
     <>
-      <Timeline roomId={roomId} covered={covered} />
+      <CoveredProvider value={covered}><Timeline roomId={roomId} covered={covered} /></CoveredProvider>
       {textBox && <><Contributions items={statuses} props={{roomId}} /><Composer roomId={roomId} /></>}
     </>
   )

@@ -14,8 +14,39 @@ permissions:
   contents: read
 
 jobs:
+  # Whether exactly this code has passed all checks already. Only for what our app merged after an
+  # approval. If this fails in any way, everything is checked.
+  same:
+    continue-on-error: true
+    if: vars.DEPLOY == 'on' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event_name == 'push' && github.actor == 'achat-claude[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      issues: read
+    outputs:
+      same: ${{ steps.same.outputs.same }}
+    steps:
+      # As it was before the merge, or a change could say this of itself.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.before }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - id: same
+        run: node scripts/already-checked.mjs "$BEFORE" "$GITHUB_SHA"
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+
   check:
-    if: vars.DEPLOY == 'on' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    needs: same
+    if: ${{ !cancelled() && vars.DEPLOY == 'on' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && needs.same.outputs.same != 'true' }}
     # One at a time, and of those that wait GitHub keeps the newest. The one that runs isn't cancelled,
     # or a row of merges would keep everything from going live.
     concurrency:
@@ -55,8 +86,8 @@ jobs:
           retention-days: 1
 
   upload:
-    needs: [check, build]
-    if: github.run_attempt == 1
+    needs: [same, check, build]
+    if: ${{ !cancelled() && github.run_attempt == 1 && needs.build.result == 'success' && (needs.check.result == 'success' || (needs.check.result == 'skipped' && needs.same.outputs.same == 'true')) }}
     environment: production
     # Not two at once.
     concurrency:

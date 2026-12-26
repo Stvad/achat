@@ -16,8 +16,11 @@ import {join} from 'node:path'
 
 const {ACHAT_URL: achat = 'https://achat.vlad-ccc.workers.dev', ACHAT_STATE: folder = '/tmp/achat-chat'} = process.env
 const PAUSE = Number(process.env.ACHAT_PAUSE_MS ?? 5000)
-/** How long a session that's done waits for more. Less than the hook's timeout in cloud-setup.sh. */
-const WAIT = Number(process.env.ACHAT_WAIT_MS ?? 55 * 60_000)
+/** How long a session that's done waits for more. Anthropic ends one that has been silent for 24 minutes
+ *  (measured on 2026-12-26, 13 times), and then nobody would say in the chat that it's gone. */
+const WAIT = Number(process.env.ACHAT_WAIT_MS ?? 20 * 60_000)
+/** And how long it then tries to say that it leaves. */
+const LEAVE = Number(process.env.ACHAT_LEAVE_MS ?? 3 * 60_000)
 /** Between two steps nobody should wait long for us, nor again right after that. */
 const HURRY_S = Number(process.env.ACHAT_HURRY_S ?? 8)
 const BACK_OFF = 60_000
@@ -59,10 +62,12 @@ const call = (key, report, seconds = 30) => {
 
 /** By how a file begins, because its sender chose everything that's said about it. */
 const KINDS = {png: /^\x89PNG/, jpg: /^\xff\xd8\xff/, gif: /^GIF8/, webp: /^RIFF[^]{4}WEBP/}
+const NOBODY = 'nobody answered, or it’s too large'
 /** Saves a picture and returns where. Throws if it can't, saying why. */
 const savePicture = (key, id) => {
   const arriving = file(`arriving-${randomUUID()}`) // the same one may be asked for twice at once
   const {status} = post('picture', {key, picture: id}, 90, '--retry', '1', '--max-filesize', '50M', '--output', arriving)
+  if (status === '000') throw new Error(NOBODY) // some versions of curl call that a success
   if (status !== '200') throw new Error(status === '404' ? 'it isn’t there' : `the answer was ${status}`)
   const start = readFileSync(arriving).toString('latin1', 0, 12)
   const [kind] = Object.entries(KINDS).find(([, beginning]) => beginning.test(start)) ?? []
@@ -145,10 +150,10 @@ const whenDone = async (key, {last_assistant_message: message, background_tasks:
       if (reply.stop) return print(STOPPED)
       const news = takeNews(key, reply)
       if (news) return print({decision: 'block', reason: news})
+      if (isLast) return
     } catch (error) {
-      if (error instanceof Unwelcome) return
+      if (error instanceof Unwelcome || Date.now() > deadline + LEAVE) return
     }
-    if (isLast) return
     await pause()
   }
 }
@@ -162,7 +167,7 @@ const main = async () => {
       if (!key) throw new Error('this session has no key for the chat')
       console.log(savePicture(key, Number(words[0])))
     } catch (error) {
-      console.log(`Couldn’t get picture ${words[0]}: ${error.status ? 'nobody answered, or it’s too large' : error.message}. Say so in your last words.`)
+      console.log(`Couldn’t get picture ${words[0]}: ${error.status ? NOBODY : error.message}. Say so in your last words.`)
       process.exitCode = 1
     }
   }

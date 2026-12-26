@@ -1,4 +1,5 @@
 import type {CoreEvent, SendAttachmentRequest} from './generated/protocol'
+import type {SyncState} from './syncBrake'
 
 export type EngineRequest =
   | {kind: 'call'; method: string; params: unknown}
@@ -15,4 +16,5 @@ export type EngineReply =
   | {id: number; error: string}
   | {events: CoreEvent[]}
   | {log: string}
+  | {sync: SyncState}
   | {crashed: string}

@@ -22,8 +22,18 @@ vi.mock('@/chat/engineChat', () => ({
     },
   }),
 }))
+/** Says how syncing goes, as each engine that was started would. */
+const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>}[])
 vi.mock('@/engine/engine', () => ({
-  startEngine: () => ({onCrash: () => {}, onEvent: () => {}, stop: async () => {}, rpc: {session: {restore: async () => ({user_id: '@me:x', device_id: 'D1'})}}}),
+  startEngine: () => {
+    const own = {ended: false, ending: Promise.resolve(), sync: new Set<(state: string) => void>()}
+    engines.push(own)
+    return {onCrash: () => {}, onEvent: () => {}, stop: () => { own.ended = true; return own.ending },
+      onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
+      session: {restore: async () => ({user_id: '@me:x', device_id: 'D1'})},
+      encryption: {status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true})},
+    }}
+  },
 }))
 vi.mock('@/engine/soleTab', () => ({isTabFree: async () => true, claimTab: async () => ({isHeld: async () => true, release: () => {}})}))
 vi.mock('./RoomList', () => ({RoomList: () => null}))
@@ -105,6 +115,87 @@ afterEach(async () => {
   page.remove()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+
+describe('when syncing gets into trouble', () => {
+  const say = (state: string) => act(async () => engines.at(-1)!.sync.forEach(listener => listener(state)))
+  const isRunning = () => vi.waitFor(async () => {
+    await settle()
+    expect(page.querySelector('.shell')).not.toBeNull()
+  })
+  const notice = () => page.querySelector('.sync-notice')?.textContent ?? null
+
+  it('starts an engine that is stuck again, once, and then only says so', async () => {
+    await open()
+    const before = engines.length
+    await say('stuck')
+    await isRunning()
+    expect([engines.length, engines[before - 1].ended]).toEqual([before + 1, true])
+    expect(notice()).toBeNull()
+    await say('stuck')
+    await say('failing')
+    expect(engines.length).toBe(before + 1)
+    expect(notice()).toContain('New messages aren’t arriving')
+  })
+
+  it('starts none before the one before has finished writing', async () => {
+    await open()
+    let finish = () => {}
+    const before = engines.length
+    engines.at(-1)!.ending = new Promise(resolve => { finish = resolve })
+    await say('stuck')
+    await settle()
+    expect([engines.length, engines.at(-1)!.ended]).toEqual([before, true])
+    finish()
+    await isRunning()
+    expect(engines.length).toBe(before + 1)
+  })
+
+  it('tries again after a while, for an app that stays open for days', async () => {
+    await open()
+    await say('stuck')
+    await isRunning()
+    const before = engines.length
+    const now = Date.now()
+    vi.spyOn(Date, 'now').mockReturnValue(now + 11 * 60_000)
+    await say('stuck')
+    await isRunning()
+    expect(engines.length).toBe(before + 1)
+  })
+
+  it('leaves someone alone who is asked whether to sign out', async () => {
+    await open('#/screen/settings')
+    const before = engines.length
+    vi.stubGlobal('confirm', () => {
+      engines.at(-1)!.sync.forEach(listener => listener('stuck'))
+      return false
+    })
+    await press('Sign out')
+    await settle()
+    expect(engines.length).toBe(before)
+  })
+
+  it('waits with that until someone has finished recording', async () => {
+    await open()
+    const {stayOpen} = await import('./stayOpen')
+    const before = engines.length
+    const finished = stayOpen()
+    await say('stuck')
+    expect(engines.length).toBe(before)
+    finished()
+    await say('stuck')
+    await isRunning()
+    expect(engines.length).toBe(before + 1)
+  })
+
+  it('says that messages aren’t arriving until they do', async () => {
+    await open()
+    const before = engines.length
+    await say('failing')
+    expect(notice()).toContain('New messages aren’t arriving')
+    await say('fine')
+    expect([notice(), engines.length]).toEqual([null, before])
+  })
 })
 
 describe('without Settings open', () => {
@@ -210,15 +301,22 @@ describe('without Settings open', () => {
 describe('Settings', () => {
   it('ends with the account and what the app is', async () => {
     await open('#/screen/settings')
-    expect(headings()).toEqual(['Notifications', 'What others see', 'Voice messages as text', 'Notification test', 'Account', 'About'])
+    expect(headings()).toEqual(['Recovery', 'Notifications', 'What others see', 'Voice messages as text', 'Notification test', 'Account', 'About'])
+    expect(section('Recovery')).toContain('Recovery is on.')
     expect(section('Account')).toContain('@me:x')
     expect(page.querySelector('[aria-label=About] a')?.getAttribute('href')).toMatch(/^https:\/\/github\.com\/Stvad\/achat\/tree\/./)
   })
 
-  it('keeps the keyboard and screen readers out of the list it covers', async () => {
+  it('leaves the list usable beside it, and closes with the same button', async () => {
     await open('#/screen/settings')
+    const gear = page.querySelector<HTMLAnchorElement>('.settings-link')!
+    expect([gear.closest('[inert]'), gear.getAttribute('aria-label'), gear.getAttribute('href')]).toEqual([null, 'Close settings', '#/'])
+  })
+
+  it('is unlike other screens, which keep the keyboard and screen readers out of the list they cover', async () => {
+    await open('#/screen/new')
     const reachable = (selector: string) => !page.querySelector(selector)!.closest('[inert]')
-    expect([reachable('.settings-link'), reachable('.settings')]).toEqual([false, true])
+    expect([reachable('.settings-link'), reachable('.screen')]).toEqual([false, true])
     await act(async () => { location.hash = '#/' })
     await settle()
     expect(reachable('.settings-link')).toBe(true)
@@ -228,6 +326,55 @@ describe('Settings', () => {
     useBrowser({serviceWorker: undefined})
     Reflect.deleteProperty(navigator, 'serviceWorker')
     await open('#/screen/settings')
-    expect(headings()).toEqual(['What others see', 'Voice messages as text', 'Account', 'About'])
+    expect(headings()).toEqual(['Recovery', 'What others see', 'Voice messages as text', 'Account', 'About'])
+  })
+})
+
+describe('erasing this device in a browser whose storage process ends over it, so that React never draws again', () => {
+  const reload = vi.fn()
+  beforeEach(() => {
+    reload.mockReset()
+    vi.spyOn(location, 'reload').mockImplementation(reload)
+    indexedDBWith([])
+  })
+  afterEach(() => localStorage.removeItem('achat.erasing'))
+
+  /** Only what erasing asks of it. */
+  const indexedDBWith = (names: string[]) => vi.stubGlobal('indexedDB', {
+    databases: async () => names.map(name => ({name})),
+    deleteDatabase: () => { throw new Error('nothing here to delete') },
+  })
+  const channelsDie = () => vi.stubGlobal('MessageChannel', class { port1 = {}; port2 = {postMessage: () => {}} })
+  const start = async () => {
+    vi.resetModules()
+    const {App} = await import('./App')
+    await act(async () => root.render(<App callback={null} />))
+  }
+
+  it('goes on in a new page, once all of it is gone', async () => {
+    channelsDie()
+    localStorage.setItem('achat.erasing', '1')
+    reload.mockImplementation(() => expect(localStorage.getItem('achat.erasing')).toBeNull()) // or that page would erase and reload again
+    await start()
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce(), 3000)
+  })
+
+  it.each([false, true])('asks before it tries again when some may be left, because by itself that could go on forever', async wanted => {
+    const confirm = vi.fn(() => wanted)
+    vi.stubGlobal('confirm', confirm)
+    channelsDie()
+    vi.stubGlobal('indexedDB', {databases: async () => { throw new Error('broken') }})
+    localStorage.setItem('achat.erasing', '1')
+    await start()
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringMatching('may still be on this device')), 8000)
+    expect(reload).toHaveBeenCalledTimes(wanted ? 1 : 0)
+    expect(localStorage.getItem('achat.erasing')).toBe('1')
+  })
+
+  it('stays on the same page in any other browser', async () => {
+    localStorage.setItem('achat.erasing', '1')
+    await start()
+    await vi.waitFor(() => expect(page.querySelector('.shell')).not.toBeNull(), 3000)
+    expect(reload).not.toHaveBeenCalled()
   })
 })
