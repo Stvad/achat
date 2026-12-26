@@ -9,13 +9,13 @@ import {LANDING_MS, PATIENCE_MS, useOpening} from './opening'
 // they're doing, and nothing counts as read without a reason.
 
 let search: PromiseWithResolvers<string | null>
-let isHeldUp: boolean
-const chat = {reading: {firstUnread: () => search.promise}, history: {isHeldUp: () => isHeldUp}}
+let [isHeldUp, isBehind]: boolean[] = []
+const chat = {reading: {firstUnread: () => search.promise}, history: {isHeldUp: () => isHeldUp, isBehind: () => isBehind}}
 vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typeof chat) => unknown) => read(chat)}))
 
 const step = fc.oneof(
   fc.record({act: fc.constant('wait' as const), ms: fc.constantFrom(300, LANDING_MS, PATIENCE_MS)}),
-  fc.record({act: fc.constantFrom('find', 'find', 'nothingNew', 'fail', 'draw', 'startOver', 'refuse', 'letIn', 'touch', 'read', 'move', 'clear', 'doubt')}),
+  fc.record({act: fc.constantFrom('find', 'find', 'nothingNew', 'fail', 'draw', 'startOver', 'refuse', 'letIn', 'miss', 'miss', 'catchUp', 'touch', 'read', 'move', 'clear', 'doubt')}),
 )
 
 fuzz('opens without hiding, pulling away or counting as read what it shouldn’t', 100, fc.asyncProperty(fc.boolean(), fc.boolean(), fc.array(step, {maxLength: 12}), async (late, drawnAtFirst, steps) => {
@@ -23,7 +23,7 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
   vi.useFakeTimers()
   search = Promise.withResolvers()
   search.promise.catch(() => {})
-  isHeldUp = false
+  isHeldUp = isBehind = false
   const atBottom = {current: true}
   let [drawn, wasShown, busy, went, answered, ended, reason] = [drawnAtFirst, false, false, 0, false, false, false]
   let opening!: ReturnType<typeof useOpening>
@@ -56,23 +56,27 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
       } else if (now.act === 'refuse' || now.act === 'letIn') {
         isHeldUp = now.act === 'refuse'
         await show()
+      } else if (now.act === 'miss' || now.act === 'catchUp') {
+        isBehind = now.act === 'miss'
+        await show()
       } else if (now.act === 'touch' || now.act === 'read') {
         busy ||= wasShown
         await act(async () => {
           dispatchEvent(new Event('pointerdown'))
           if (now.act === 'read') opening.vouch()
         })
-        if (now.act === 'read') reason ||= wasShown
+        if (now.act === 'read') reason ||= wasShown && !isBehind
       } else if (!wasShown) continue // the others need something on screen
       else if (now.act === 'move') {
         busy = true
         atBottom.current = false
       } else {
         ended = true
-        reason = now.act === 'clear'
+        reason = now.act === 'clear' && !isBehind
         const {[now.act]: end} = opening
         await act(async () => end())
       }
+      if (isBehind) expect(opening.sure, 'something may be missing').toBe(false)
       if (opening.sure) expect(reason, `after ${now.act}`).toBe(true)
       if (ended && !reason) expect(opening.unreadFrom).toBeNull()
     }

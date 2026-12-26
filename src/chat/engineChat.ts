@@ -49,7 +49,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const {rpc} = engine
   const listeners = new Set<() => void>()
   const endings: (() => void)[] = []
-  const gapListeners: ((roomId: string) => void)[] = []
+  const gapListeners: ((roomId: string) => void)[] = [roomId => open.forEach((timeline, place) => place.startsWith(`${roomId} `) && timeline.catchUp())]
   let version = 0
   /** What `messages` returned for a room or thread (`placeOf`), until something in it changes. */
   const shown = new Map<string, {encrypted: boolean; messages: readonly Message[]}>()
@@ -82,9 +82,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const open = new Map<string, Timeline>()
   const summary = remembered(toRoom)
 
+  let wasLive = true
   const stopListening = engine.onEvent(event => {
     // With nothing saved and no connection there's nothing to wait for.
     if (event.type !== 'sync_status' || event.state === 'syncing') return
+    const isLive = event.state === 'live'
+    if (isLive && !wasLive) open.forEach(timeline => timeline.catchUp())
+    wasLive = isLive
     ready = true
     void changed()
   })

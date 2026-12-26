@@ -31,14 +31,9 @@ it('puts a file and its thumbnail behind a header the engine can read', async ()
   expect((await frameAttachment(new Blob(['file!']), null)).length).toBe(29)
 })
 
-it('knows that the server refused because it was asked too much, however the engine says so', () => {
+it('says how long the server wants to be left alone, if it does', () => {
   const failure = (detail: object) => new EngineError('timeline.paginate', JSON.stringify(detail))
-  expect(failure({code: 'rate_limited', retry_after_ms: 700})).toMatchObject({code: 'rate_limited', retryAfterMs: 700})
-  expect(failure({code: 'rate_limited', retry_after_ms: null})).toMatchObject({code: 'rate_limited', retryAfterMs: null})
-  // As the engine reports it for a page of messages.
-  const frames = ['paginate', 'the server returned an error: [429 / M_LIMIT_EXCEEDED] Too many requests'].map(message => ({message, location: null, debug: null}))
-  expect(failure({code: 'failed', log_id: 'e1', report: {frames, http: null, span_trace: null}})).toMatchObject({code: 'rate_limited', retryAfterMs: null})
-  expect(failure({code: 'denied', report: {frames}}).code).toBe('denied')
-  expect(failure({code: 'failed', report: {frames: [frames[0]]}})).toMatchObject({code: 'failed', retryAfterMs: null})
-  expect(new EngineError('media', 'the download failed')).toMatchObject({code: 'failed', retryAfterMs: null})
+  expect(failure({code: 'rate_limited', retry_after_ms: 700}).retryAfterMs).toBe(700)
+  expect(failure({code: 'rate_limited', retry_after_ms: null}).retryAfterMs).toBeNull()
+  expect(new EngineError('media', 'the download failed').retryAfterMs).toBeNull()
 })

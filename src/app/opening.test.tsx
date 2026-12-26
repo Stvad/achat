@@ -1,11 +1,11 @@
 import {act, useRef} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {LANDING_MS, PATIENCE_MS, useOpening} from './opening'
 
 let search: PromiseWithResolvers<string | null>
-let isHeldUp: boolean
-const chat = {reading: {firstUnread: () => search.promise}, history: {isHeldUp: () => isHeldUp}}
+let [isHeldUp, isBehind]: boolean[] = []
+const chat = {reading: {firstUnread: () => search.promise}, history: {isHeldUp: () => isHeldUp, isBehind: () => isBehind}}
 vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typeof chat) => unknown) => read(chat)}))
 
 const [goTo, atBottom] = [vi.fn(), {current: true}]
@@ -30,7 +30,7 @@ beforeEach(async () => {
   goTo.mockClear()
   atBottom.current = true
   shown = []
-  isHeldUp = false
+  isHeldUp = isBehind = false
   search = Promise.withResolvers()
   root = createRoot(document.body.appendChild(document.createElement('div')))
 })
@@ -152,4 +152,51 @@ it('searches only when the message somebody asked for can’t be found', async (
   await find('$new')
   isOpen(true, '$new')
   expect(goTo).toHaveBeenCalledOnce()
+})
+
+describe('while messages may be missing among those that are here', () => {
+  const catchUp = async (behind: boolean) => {
+    isBehind = behind
+    await draw()
+  }
+
+  it('takes nothing for read, whatever somebody does, and then finds what’s new', async () => {
+    isBehind = true
+    await draw()
+    await act(async () => search.reject(new Error('no connection')))
+    isOpen(false)
+    await act(async () => {
+      dispatchEvent(new Event('pointerdown'))
+      opening.vouch()
+    })
+    isOpen(false)
+    search = Promise.withResolvers()
+    await catchUp(false)
+    isOpen(false)
+    await find('$new')
+    isOpen(false, '$new')
+    expect(goTo).not.toHaveBeenCalled() // they've been doing something here
+    await act(async () => opening.vouch())
+    isOpen(true, '$new')
+  })
+
+  it('looks again too after somebody has written something', async () => {
+    isBehind = true
+    await draw()
+    await act(async () => opening.clear())
+    isOpen(false)
+    await catchUp(false)
+    await find('$new')
+    isOpen(false, '$new')
+  })
+
+  it('stops only until it has caught up, in a conversation that was all read', async () => {
+    await draw()
+    await find(null)
+    isOpen(true)
+    await catchUp(true)
+    isOpen(false)
+    await catchUp(false)
+    isOpen(true)
+  })
 })

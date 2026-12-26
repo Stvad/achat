@@ -335,8 +335,10 @@ export interface ChatApi {
     /** Whether there may be messages before the ones loaded. Can turn true again: after a gap in
      *  syncing, the room starts over with its newest messages. */
     hasOlder(roomId: string): boolean
-    /** Whether the page being loaded has to wait, because the server refused for now. */
+    /** Whether what's being loaded takes long, for example because the server refuses for now. */
     isHeldUp(roomId: string): boolean
+    /** Whether messages may be missing among the ones loaded, until the server was asked. Never in a room. */
+    isBehind(roomId: string): boolean
     /** Loads one page, which may contain nothing visible. */
     loadOlder(roomId: string): Promise<void>
     /** Loads back to a message, given the server's id, and answers with the message's own id.

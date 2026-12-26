@@ -30,7 +30,15 @@ To change the last patch instead, write `git diff HEAD~1` over it.
 
 The build refuses to touch the source while it has changes that no patch contains.
 
-The library is next to it, in `.local/engine/matrix-rust-sdk`, and changing it goes the same way: `git -C .local/engine/matrix-rust-sdk diff`, into `engine/patches/matrix-rust-sdk/`. Begin such a patch with why it's there and when it can go, and keep that when you change it. Both we have are for [one bug, reported there](https://github.com/matrix-org/matrix-rust-sdk/issues/7661). Cargo gets our copy through options (`withOurLibrary` in `scripts/engine-build.mjs`), so Sable's own files stay as they are.
+The library is next to it, in `.local/engine/matrix-rust-sdk`, and changing it goes the same way: `git -C .local/engine/matrix-rust-sdk diff`, into `engine/patches/matrix-rust-sdk/`. Begin such a patch with why it's there and when it can go, and keep that when you change it. The first two are for [one bug, reported there](https://github.com/matrix-org/matrix-rust-sdk/issues/7661). Cargo gets our copy through options (`withOurLibrary` in `scripts/engine-build.mjs`), so Sable's own files stay as they are.
+
+Tests of the library that a patch brings run with its own test suite, which CI doesn't do. It takes about 4 GB and a few minutes the first time:
+
+```bash
+cd .local/engine/matrix-rust-sdk
+RUSTUP_HOME=$PWD/../rustup CARGO_HOME=$PWD/../cargo RUSTUP_TOOLCHAIN=<rust in upstream.json> CARGO_TARGET_DIR=<somewhere to delete> \
+  ../cargo/bin/cargo test --locked -p matrix-sdk --features testing --test integration event_cache
+```
 
 ## Moving to a newer upstream
 

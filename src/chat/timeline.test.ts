@@ -1,4 +1,4 @@
-import {afterEach, expect, it, vi} from 'vitest'
+import {afterEach, describe, expect, it, vi} from 'vitest'
 import {EngineError} from '@/engine/engine'
 import {fakeEngine, item} from './engine.testing'
 import {openTimeline} from './timeline'
@@ -152,4 +152,104 @@ it('waits for the page to show, also when something else came while the server r
   expect(loaded).not.toHaveBeenCalled()
   emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'push_front', value: item('old')}]})
   await loading
+})
+
+describe('a thread', () => {
+  const done = {added_reply: null, complete: true}
+  /** `answers` are those to its requests for what's missing. */
+  const open = (...answers: (() => Promise<object>)[]) => {
+    const refreshThread = vi.fn(async () => (await answers.shift()?.()) ?? done)
+    const paginate = vi.fn(async () => ({reached_end: false, added: false}))
+    const {engine, emit} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: [item('a')]}), unsubscribe: async () => null, refreshThread, paginate}})
+    const changed = vi.fn(async () => {})
+    return {refreshThread, paginate, emit, changed, timeline: openTimeline(engine, '!r:x', changed, '$root')}
+  }
+  const fail = async () => { throw new Error('no connection') }
+  const soon = () => new Promise(resolve => setTimeout(resolve))
+
+  it('asks for what a sync left out when it opens, and a room doesn’t', async () => {
+    const {refreshThread, timeline} = open()
+    expect(timeline.isBehind).toBe(true)
+    await timeline.caughtUp()
+    expect(timeline.isBehind).toBe(false)
+    expect(refreshThread).toHaveBeenCalledExactlyOnceWith({room_id: '!r:x', root_event_id: '$root', count: 100})
+    const {engine} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: []}), refreshThread}})
+    const room = openTimeline(engine, '!r:x', async () => {})
+    room.catchUp()
+    expect(room.isBehind).toBe(false)
+    await room.caughtUp()
+    expect(refreshThread).toHaveBeenCalledTimes(1)
+  })
+
+  it('has caught up only once what was missing shows, whatever else changes before', async () => {
+    const {timeline, emit} = open(async () => ({added_reply: '$c', complete: true}))
+    const caughtUp = vi.fn()
+    const catching = timeline.caughtUp().then(caughtUp)
+    for (const id of ['b', 'c']) {
+      await soon()
+      expect(caughtUp).not.toHaveBeenCalled()
+      emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'push_back', value: item(id)}]})
+    }
+    await catching
+  })
+
+  it('goes on until nothing is missing in between', async () => {
+    const {timeline, refreshThread, paginate} = open(async () => ({added_reply: '$a', complete: false}), async () => ({added_reply: '$a', complete: false}))
+    await timeline.caughtUp()
+    expect([refreshThread, paginate].map(({mock}) => mock.calls.length)).toEqual([3, 2])
+    expect(timeline.isBehind).toBe(false)
+  })
+
+  it('asks just once more after an answer that’s on its way, however often it’s told to', async () => {
+    const first = Promise.withResolvers<object>()
+    const {timeline, refreshThread} = open(() => first.promise)
+    await timeline.opened
+    for (let i = 0; i < 10; i++) timeline.catchUp()
+    await soon()
+    expect(refreshThread).toHaveBeenCalledTimes(1)
+    first.resolve(done)
+    await timeline.caughtUp()
+    expect(refreshThread).toHaveBeenCalledTimes(2)
+    expect(timeline.isBehind).toBe(false)
+  })
+
+  it('tries again by itself after a failure, less and less often, and stops when it’s closed', async () => {
+    vi.useFakeTimers()
+    const {timeline, refreshThread} = open(fail, fail, fail, fail, fail, fail, fail)
+    await timeline.caughtUp()
+    expect(timeline.isBehind).toBe(true)
+    for (const [i, pause] of [5000, 10_000, 20_000, 40_000, 60_000].entries()) {
+      await vi.advanceTimersByTimeAsync(pause - 1)
+      expect(refreshThread).toHaveBeenCalledTimes(i + 1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(refreshThread).toHaveBeenCalledTimes(i + 2)
+    }
+    timeline.close()
+    await vi.advanceTimersByTimeAsync(200_000)
+    expect(refreshThread).toHaveBeenCalledTimes(6)
+  })
+
+  it('is behind again when its list starts over, before anybody hears of what’s in it', async () => {
+    const {timeline, emit, changed} = open()
+    await timeline.caughtUp()
+    const wasBehind: boolean[] = []
+    changed.mockImplementation(async () => { wasBehind.push(timeline.isBehind) })
+    emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'clear'}, {op: 'append', values: [item('z')]}]})
+    expect(wasBehind).toEqual([true])
+    await timeline.caughtUp()
+    expect(timeline.isBehind).toBe(false)
+  })
+
+  it('doesn’t hide what’s saved for long', async () => {
+    vi.useFakeTimers()
+    const {timeline, changed} = open(() => new Promise(resolve => setTimeout(resolve, 3000, done)))
+    await vi.advanceTimersByTimeAsync(499)
+    expect(timeline.isHeldUp).toBe(false)
+    changed.mockClear()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(timeline.isHeldUp).toBe(true)
+    expect(changed).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(timeline.isHeldUp).toBe(false)
+  })
 })

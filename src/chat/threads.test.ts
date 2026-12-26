@@ -27,6 +27,8 @@ interface Given {
   roots?: TimelineItemView[]
   /** What the engine can't do yet. */
   counting?: () => void
+  /** Gets the replies that a sync left out. */
+  refresh?: () => Promise<object>
 }
 
 const summary = {
@@ -36,13 +38,14 @@ const summary = {
 const notified = (id: string, ts: number, over: object = {}) => ({room_id: ROOM, event_id: id, thread_root: ROOT, sender: '@b:x', ts, highlight: false, read: false, ...over})
 
 /** A room and one thread in it, whose lists the engine numbers alike. */
-const setUp = async ({receipts = {}, room = [], thread = [], counted = {unread: 0, notifying: 0, highlight: 0}, inbox = [], roots = [], counting = () => {}, source = {sender: '@b:x', content: {body: 'long ago'}}}: Given = {}, look = true) => {
+const setUp = async ({receipts = {}, room = [], thread = [], counted = {unread: 0, notifying: 0, highlight: 0}, inbox = [], roots = [], counting = () => {}, refresh = async () => ({added_reply: null, complete: true}), source = {sender: '@b:x', content: {body: 'long ago'}}}: Given = {}, look = true) => {
   const send = vi.fn(async () => null)
   const markRead = vi.fn(async () => null)
   const edit = vi.fn(async () => null)
   const sendLocation = vi.fn(async () => null)
   const subscribe = vi.fn(async ({focus}: {focus?: {kind: string; root_event_id: string}}) => (focus ? {subscription: 2, items: thread} : {subscription: 1, items: room}))
   const notifications = {inbox: vi.fn(async () => ({items: inbox, has_more: false}))}
+  const refreshThread = vi.fn(refresh)
   const listThreads = vi.fn(async ({from}: {from: string | null}) => ({roots, next_batch: from === null ? 'more' : null}))
   const {engine, emit} = fakeEngine({
     account: {setReadReceipts: async () => null}, notifications,
@@ -51,6 +54,7 @@ const setUp = async ({receipts = {}, room = [], thread = [], counted = {unread: 
     timeline: {
       subscribeRoomList: async () => ({subscription: 0}), subscribe, markRead, unsubscribe: async () => null, listThreads,
       paginate: async () => ({reached_end: true, added: false}),
+      refreshThread,
       unreadDiagnostics: async () => {
         counting()
         return {main: {receipt_event_id: receipts.main ?? null}, threads: [{root_event_id: ROOT, receipt_event_id: receipts.thread ?? null, ...counted}]}
@@ -66,7 +70,7 @@ const setUp = async ({receipts = {}, room = [], thread = [], counted = {unread: 
     chat.messages(ROOM)
     await vi.waitFor(() => expect([only.messages(ROOM).length, chat.messages(ROOM).length > 0]).toEqual([thread.length, room.length > 0]))
   }
-  return {chat, only, send, sendLocation, edit, markRead, subscribe, listThreads, emit}
+  return {chat, only, refreshThread, send, sendLocation, edit, markRead, subscribe, listThreads, emit}
 }
 
 const root = item('0', {event_id: ROOT, timestamp: 1})
@@ -431,4 +435,40 @@ it('keeps what isn’t sent in a thread apart from what isn’t sent in its room
   expect(chat.threads.in(ROOM, '$other').drafts.saved('caption')).toEqual(new Map())
   only.drafts.save('caption', ROOM, null)
   expect(chat.drafts.saved('caption')).toEqual(new Map([[ROOM, 'room']]))
+})
+
+it('asks for missing replies again after a gap in syncing, and once it’s back online', async () => {
+  const {refreshThread, emit} = await setUp(both)
+  await vi.waitFor(() => expect(refreshThread).toHaveBeenCalledTimes(1))
+  emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'clear'}, {op: 'append', values: [aside]}]})
+  await vi.waitFor(() => expect(refreshThread).toHaveBeenCalledTimes(2))
+  for (const state of ['live', 'syncing', 'offline', 'syncing', 'live', 'live']) emit({type: 'sync_status', state})
+  await vi.waitFor(() => expect(refreshThread).toHaveBeenCalledTimes(3))
+  await new Promise(resolve => setTimeout(resolve, 20))
+  expect(refreshThread).toHaveBeenCalledTimes(3)
+})
+
+it('doesn’t say what’s unread as long as replies may be missing', async () => {
+  let isDown = true
+  const {only, emit} = await setUp({...both, receipts: {thread: '$one'}, refresh: async () => {
+    if (isDown) throw new Error('no connection')
+    return {added_reply: null, complete: true}
+  }})
+  await expect(only.reading.firstUnread(ROOM)).rejects.toThrow('missing')
+  expect(only.history.isBehind(ROOM)).toBe(true)
+  isDown = false
+  for (const state of ['offline', 'live']) emit({type: 'sync_status', state})
+  expect(await only.reading.firstUnread(ROOM)).toBe('$two')
+  expect(only.history.isBehind(ROOM)).toBe(false)
+})
+
+it('finds a message that a sync left out, however long the server takes', async () => {
+  const late = item('3', {event_id: '$late', timestamp: 5, ...inThread})
+  const answer = Promise.withResolvers<object>()
+  const {only, emit} = await setUp({...both, refresh: () => answer.promise})
+  const found = only.history.loadBackTo(ROOM, '$late')
+  await new Promise(resolve => setTimeout(resolve, 1200)) // longer than anything else is waited for
+  answer.resolve({added_reply: '$late', complete: true})
+  emit({type: 'timeline_diff', subscription: 2, diffs: [{op: 'push_back', value: late}]})
+  expect(await found).toBe(`${ROOT} 3`)
 })

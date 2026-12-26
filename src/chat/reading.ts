@@ -128,6 +128,8 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       const counts = countsIn(threadId)
       await room.opened
       const {receipt, here} = await lastRead(roomId, threadId)
+      await room.caughtUp()
+      if (room.isBehind) throw new Error('Replies may be missing before the ones that are here.')
       const from = receipt ?? here
       if (!from) return null
       const read = {...from, at: from.at ?? room.items.find(item => item.event_id === from.eventId)?.timestamp ?? null}

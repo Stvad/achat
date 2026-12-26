@@ -26,9 +26,11 @@ const TOUCHES = ['pointerdown', 'wheel', 'keydown'] as const
 /**
  * Finds the first unread message once, when the room opens, and goes there. After a while, or once the
  * server refuses, it shows the end instead, and still goes there when it's found, unless the person has
- * done anything by then: that only draws the line. `sure` is false until it's found, and after giving up a lost place (`doubt`):
- * nothing counts as read then until the person does something in the conversation (`vouch`).
- * `jumping` skips all that, unless the message can't be found.
+ * done anything by then: that only draws the line. `sure` is false until it's found, and after giving up
+ * a lost place (`doubt`): nothing counts as read then until the person does something in the conversation
+ * (`vouch`). As long as messages may be missing among the ones that are here (`isBehind`), nothing counts
+ * as read whatever they do, and once that's over it searches again. `jumping` skips all that, unless the
+ * message can't be found.
  */
 export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | null>, messages: unknown,
   {goTo, atBottom}: Pick<ReturnType<typeof useSteadyScroll>, 'goTo' | 'atBottom'>, {jumping, failed}: {jumping: boolean; failed: boolean}) => {
@@ -50,6 +52,9 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
 
   const isHeldUp = useChatData(c => c.history.isHeldUp(roomId), [roomId])
   useEffect(() => { if (searching && isHeldUp) change({showing: true}) }, [searching, isHeldUp, change])
+
+  const isBehind = useChatData(c => c.history.isBehind(roomId), [roomId])
+  useEffect(() => { if (!isBehind) setOpening(now => (now.sure || now.searching ? now : {...now, searching: true})) }, [isBehind])
 
   const [forJump, setForJump] = useState(jumping)
   useEffect(() => {
@@ -80,9 +85,9 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   }, [unreadFrom, landed, change])
 
   return {
-    showing, unreadFrom, sure,
+    showing, unreadFrom, sure: sure && !isBehind,
     doubt: useCallback(() => setOpening({...DONE, sure: false}), []),
-    vouch: useCallback(() => setOpening(now => (now.sure || !now.showing ? now : {...now, sure: true})), []),
-    clear: useCallback(() => setOpening(DONE), []),
+    vouch: useCallback(() => setOpening(now => (now.sure || !now.showing || isBehind ? now : {...now, sure: true})), [isBehind]),
+    clear: useCallback(() => setOpening({...DONE, sure: !isBehind}), [isBehind]),
   }
 }
