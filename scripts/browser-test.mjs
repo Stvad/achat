@@ -115,6 +115,18 @@ const setUpRecovery = async (client, user) => {
   return key.encodedPrivateKey
 }
 
+const secondOfSilence = () => {
+  const wav = Buffer.alloc(44 + 8000)
+  wav.write('RIFF')
+  wav.writeUInt32LE(wav.length - 8, 4)
+  wav.write('WAVEfmt ', 8)
+  // Header size, then PCM and one channel, samples and bytes a second, bytes and bits a sample.
+  new Uint8Array(wav.buffer, wav.byteOffset).set(new Uint8Array(new Uint32Array([16, 1 | 1 << 16, 4000, 8000, 2 | 16 << 16]).buffer), 16)
+  wav.write('data', 36)
+  wav.writeUInt32LE(8000, 40)
+  return wav
+}
+
 const encryption = {type: 'm.room.encryption', state_key: '', content: {algorithm: 'm.megolm.v1.aes-sha2'}}
 
 const scenario = async (name, homeserver) => {
@@ -270,6 +282,18 @@ const scenario = async (name, homeserver) => {
       .find(e => e.getContent().msgtype === 'm.image'))
     assert.ok(sent.getContent().file?.key && !sent.getContent().url, 'the file must be encrypted')
     step('files are sent encrypted, and decrypt')
+
+    await page.getByLabel('Attach a file').setInputFiles({name: 'note.wav', mimeType: 'audio/wav', buffer: secondOfSilence()})
+    const player = page.locator('audio')
+    await until('the recording to load', () => player.evaluate(element => element.readyState > 0))
+    const faster = page.getByRole('button', {name: 'Faster'})
+    await faster.click()
+    assert.equal(await player.evaluate(element => element.playbackRate), 1.25)
+    while (await faster.isEnabled()) await faster.click()
+    assert.equal(await player.evaluate(element => element.playbackRate), 3)
+    await page.getByRole('button', {name: 'Slower'}).click()
+    assert.equal(await player.evaluate(element => element.playbackRate), 2.75)
+    step('a recording plays at 1× to 3×, in steps of a quarter')
     await shot('room')
 
     await page.reload()
