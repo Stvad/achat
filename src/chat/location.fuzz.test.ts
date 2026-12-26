@@ -199,7 +199,8 @@ fuzz('leaves no place in broken EXIF, and never changes the picture after it', 3
     const marks = latin1('II*\0'.repeat(hiddenBehind))
     const {bytes: after} = await clean(joined(jpegHead(marks.length + exif.length), marks, exif, picture), 'image/jpeg')
     if (!hiddenBehind) expect(after.slice(-picture.length)).toEqual(picture)
-    expect(mayTellPlace(after.subarray(10 + marks.length, 10 + marks.length + exif.length))).toBe(false)
+    // Then what is read goes on into the picture.
+    expect(mayTellPlace(after.subarray(10 + marks.length, hiddenBehind ? undefined : 10 + exif.length))).toBe(false)
   }))
 
 // The choice about it, which goes to the server and comes back later, and which other devices change too.
