@@ -5,8 +5,10 @@ import {hueOf, initialsOf} from '@/app/pictureText'
 const MOST = 30
 /** Android shows it at 64 dp, and a sharp screen has three pixels for each. */
 const SIZE_PX = 192
+/** For one picture. The others wait for it. */
+const PATIENCE_MS = 20_000
 /** As in Picture.css. */
-const HUES = [10, 45, 90, 150, 190, 225, 270, 325]
+const HUE_DEGREES = [10, 45, 90, 150, 190, 225, 270, 325]
 /** How round the corners are. */
 const [PERSON, GROUP] = [0.5, 0.3]
 
@@ -22,7 +24,7 @@ export const drawPicture: Draw = async (room, address) => {
   context.roundRect(0, 0, SIZE_PX, SIZE_PX, SIZE_PX * (room.direct ? PERSON : GROUP))
   context.clip()
   if (address === null) {
-    const hue = HUES[hueOf(room.personId ?? room.id)]
+    const hue = HUE_DEGREES[hueOf(room.personId ?? room.id)]
     context.fillStyle = `hsl(${hue} 38% 84%)`
     context.fillRect(0, 0, SIZE_PX, SIZE_PX)
     Object.assign(context, {fillStyle: `hsl(${hue} 45% 26%)`, font: `600 ${SIZE_PX * 0.4}px system-ui, sans-serif`, textAlign: 'center', textBaseline: 'middle'})
@@ -39,33 +41,76 @@ export const drawPicture: Draw = async (room, address) => {
 }
 
 const PLACE = '/picture/'
-/** What it's drawn from. Another one needs a new picture. */
-const sourceOf = ({name, direct, picture}: Room) => JSON.stringify([direct, picture ?? initialsOf(name)])
+interface Kept {
+  icon: string
+  /** What it's drawn from. Another one needs a new picture. */
+  source: string
+  /** Letters, because the picture couldn't be had. */
+  isStandIn: boolean
+}
+const sourceOf = (room: Room, picture = room.picture) => JSON.stringify([room.direct, picture ?? [initialsOf(room.name), hueOf(room.personId ?? room.id)]])
 const newest = (rooms: readonly Room[]) => rooms.toSorted((a, b) => b.lastActivity - a.lastActivity).slice(0, MOST)
 
-/** Changes when `keepPictures` has something to do. */
-export const picturesNeeded = (rooms: readonly Room[]): string => newest(rooms).map(room => room.id + sourceOf(room)).toSorted().join()
+const inTime = <T>(work: Promise<T>): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout>
+  return Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('It took too long.')), PATIENCE_MS) })]).finally(() => clearTimeout(timer))
+}
 
-/** Leaves a picture of each room for the service worker (public/sw.js), which can't get any: the homeserver
- *  gives them only to who is signed in. Says whether that worked for all of them. */
-export const keepPictures = async (cache: Cache, rooms: readonly Room[], urlOf: (picture: string) => Promise<string>, draw: Draw = drawPicture): Promise<boolean> => {
-  const wanted = new Map(newest(rooms).map(room => [PLACE + encodeURIComponent(room.id), room]))
+/** Says whether it has all of them. */
+const keepAll = async (cache: Cache, rooms: readonly Room[], urlOf: (picture: string) => Promise<string>, draw: Draw): Promise<boolean> => {
+  // Without a picture or letters, achat's icon says more.
+  const wanted = new Map(rooms.filter(({picture, name}) => picture ?? initialsOf(name)).map(room => [PLACE + encodeURIComponent(room.id), room]))
   for (const {url} of await cache.keys()) {
     const {pathname} = new URL(url)
     if (pathname.startsWith(PLACE) && !wanted.has(pathname)) await cache.delete(pathname)
   }
   let isComplete = true
   for (const [place, room] of wanted) {
-    const kept = await (await cache.match(place))?.json() as {source: string | null} | undefined
+    const kept = await (await cache.match(place))?.json() as Kept | undefined
     if (kept?.source === sourceOf(room)) continue
-    const put = async (address: string | null, source: string | null) => cache.put(place, Response.json({icon: await draw(room, address), source}))
+    const put = async (address: string | null, source: string, isStandIn: boolean) =>
+      cache.put(place, Response.json({icon: await draw(room, address), source, isStandIn} satisfies Kept))
     try {
-      await put(room.picture && await urlOf(room.picture), sourceOf(room))
+      await put(room.picture && await inTime(urlOf(room.picture)), sourceOf(room), false)
     } catch {
       isComplete = false
       // Perhaps offline, or a picture the browser can't read. An old one says more than letters.
-      if (!kept) await put(null, null)
+      const letters = sourceOf(room, null)
+      if (initialsOf(room.name) && (!kept || (kept.isStandIn && kept.source !== letters))) await put(null, letters, true)
     }
   }
   return isComplete
+}
+
+/** Leaves a picture of each room for the service worker (public/sw.js), which can't get any: the homeserver
+ *  gives them only to who is signed in. */
+export const createPictureKeeper = (open: () => Promise<Cache>, urlOf: (picture: string) => Promise<string>, draw: Draw = drawPicture) => {
+  /** What there are pictures for, or will be once `drawing` is through. */
+  let done = ''
+  let hasFailed = false
+  let drawing = Promise.resolve()
+  return {
+    /** Does nothing unless a picture or a name changed. */
+    follow: (rooms: readonly Room[]): Promise<void> => {
+      const now = newest(rooms)
+      const needed = now.map(room => room.id + sourceOf(room) + sourceOf(room, null)).toSorted().join()
+      if (needed === done) return drawing
+      done = needed
+      hasFailed = false
+      const opened = open()
+      opened.catch(() => {})
+      return drawing = drawing.then(async () => {
+        if (done !== needed) return // there's more to do by now
+        const isComplete = await opened.then(cache => keepAll(cache, now, urlOf, draw)).catch(error => {
+          console.warn('Pictures not saved for notifications', error)
+          return false
+        })
+        if (done === needed) hasFailed = !isComplete
+      })
+    },
+    /** Has the next `follow` try again what failed. */
+    retry: () => { if (hasFailed) done = '' },
+    /** For when they have been deleted. */
+    forget: () => { done = '' },
+  }
 }

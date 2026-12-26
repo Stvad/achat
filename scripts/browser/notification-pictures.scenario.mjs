@@ -22,10 +22,6 @@ export const run = async ({page, app, browserName, alice, bob, signIn, unlock, s
   await unlock()
 
   const iconOf = roomId => page.evaluate(async id => (await (await (await caches.open('achat-room-names-v1')).match(`/picture/${encodeURIComponent(id)}`))?.json())?.icon, roomId)
-  const icons = await until('both pictures', async () => {
-    const both = await Promise.all([group, plain].map(iconOf))
-    return both.every(Boolean) && both
-  })
   /** What's drawn there, as red, green, blue and how solid. */
   const pixels = icon => page.evaluate(async source => {
     const image = new Image()
@@ -36,12 +32,21 @@ export const run = async ({page, app, browserName, alice, bob, signIn, unlock, s
     context.drawImage(image, 0, 0)
     return {size: [image.width, image.height], corner: [...context.getImageData(1, 1, 1, 1).data], edge: [...context.getImageData(96, 4, 1, 1).data], length: source.length}
   }, icon)
+  /** Of the icon that the group has for its picture. */
+  const {edge: green} = await pixels('/icon-192.png')
+  const icons = await until('the picture, not only letters in its place', async () => {
+    const both = await Promise.all([group, plain].map(iconOf))
+    if (!both.every(Boolean)) return false
+    const {edge} = await pixels(both[0])
+    return edge.every((part, i) => Math.abs(part - green[i]) < 12) && both
+  })
   for (const icon of icons) {
     const {size, corner, edge, length} = await pixels(icon)
     assert.deepEqual([size, corner[3], edge[3]], [[192, 192], 0, 255], 'square, with round corners')
     assert.ok(length < 40_000, `${length} characters`)
   }
-  assert.notEqual(icons[0], icons[1])
+  const {edge: letters} = await pixels(icons[1])
+  assert.ok(letters.some((part, i) => Math.abs(part - green[i]) > 50), 'the other has a colour of its own')
   await page.evaluate(sources => {
     const shelf = Object.assign(document.createElement('p'), {id: 'shelf'})
     shelf.append(...sources.map(src => Object.assign(new Image(), {src})))

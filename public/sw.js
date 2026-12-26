@@ -162,7 +162,7 @@ const lookIn = async roomId => {
 const handleReminder = async ({id}) => {
   const {roomName = 'achat', roomId, eventId} = await stored('achat-reminders-v1', '/reminders', id) ?? {}
   await self.registration.showNotification(roomName, {
-    body: 'Reminder about a message', ...await lookIn(roomId), tag: `reminder:${id}`, renotify: true, data: {roomId, eventId},
+    body: 'Reminder about a message', ...(isOpen(await chosen()) ? await lookIn(roomId) : LOOK), tag: `reminder:${id}`, renotify: true, data: {roomId, eventId},
   })
 }
 
