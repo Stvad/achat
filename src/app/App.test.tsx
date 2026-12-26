@@ -229,3 +229,53 @@ describe('Settings', () => {
     expect(headings()).toEqual(['What others see', 'Voice messages as text', 'Account', 'About'])
   })
 })
+
+describe('erasing this device in a browser whose storage process ends over it, so that React never draws again', () => {
+  const reload = vi.fn()
+  beforeEach(() => {
+    reload.mockReset()
+    vi.spyOn(location, 'reload').mockImplementation(reload)
+    indexedDBWith([])
+  })
+  afterEach(() => localStorage.removeItem('achat.erasing'))
+
+  /** Only what erasing asks of it. */
+  const indexedDBWith = (names: string[]) => vi.stubGlobal('indexedDB', {
+    databases: async () => names.map(name => ({name})),
+    deleteDatabase: () => { throw new Error('nothing here to delete') },
+  })
+  const channelsDie = () => vi.stubGlobal('MessageChannel', class { port1 = {}; port2 = {postMessage: () => {}} })
+  const start = async () => {
+    vi.resetModules()
+    const {App} = await import('./App')
+    await act(async () => root.render(<App callback={null} />))
+  }
+
+  it('goes on in a new page, once all of it is gone', async () => {
+    channelsDie()
+    localStorage.setItem('achat.erasing', '1')
+    reload.mockImplementation(() => expect(localStorage.getItem('achat.erasing')).toBeNull()) // or that page would erase and reload again
+    await start()
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce(), 3000)
+  })
+
+  it('says so when some may be left, and doesn’t go on by itself, which could be forever', async () => {
+    const alert = vi.fn()
+    vi.stubGlobal('alert', alert)
+    channelsDie()
+    vi.stubGlobal('indexedDB', {databases: async () => { throw new Error('broken') }})
+    localStorage.setItem('achat.erasing', '1')
+    await start()
+    await vi.waitFor(() => expect(console.warn).toHaveBeenCalledWith('Not everything was erased', expect.anything()), 8000)
+    await vi.waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringMatching('may still be on this device')), 3000)
+    expect(reload).not.toHaveBeenCalled()
+    expect(localStorage.getItem('achat.erasing')).toBe('1')
+  })
+
+  it('stays on the same page in any other browser', async () => {
+    localStorage.setItem('achat.erasing', '1')
+    await start()
+    await vi.waitFor(() => expect(page.querySelector('.shell')).not.toBeNull(), 3000)
+    expect(reload).not.toHaveBeenCalled()
+  })
+})

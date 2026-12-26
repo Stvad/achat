@@ -77,6 +77,12 @@ class World {
     else if (login) this.unwanted.add(login)
   }
 
+  /** As Safari does when the process that keeps it ends. The tab may write it again. */
+  loseNote(page: Page) {
+    localStorage.removeItem('achat.erasing')
+    this.confirmed.add(page)
+  }
+
   constructor() {
     this.browser = new Browser(async work => {
       await act(work)
@@ -372,6 +378,22 @@ it('erases a login when someone signs out', () => inWorld(async world => {
   expect([...world.browser.stores.values()].map(({content}) => content)).toEqual([undefined, undefined])
   expect(world.buttons(page).map(({textContent}) => textContent)).toEqual(['Sign in'])
 }))
+
+it('erases a login although the note about it gets lost, whenever that is', async () => {
+  let lost = 0
+  for (let when = 0; when < 40; when++) await inWorld(async world => {
+    const {page, button} = (await visit(world, 0))!
+    await world.click(page, button)
+    for (let i = 0; i < when; i++) await world.step(0)
+    if (!isErasing()) return
+    lost++
+    world.loseNote(page)
+    for (let i = 0; i < 80; i++) await world.step(0)
+    expect([...world.unwanted]).toEqual([1])
+    expect([...world.browser.stores.values()].map(({content}) => content)).toEqual([undefined, undefined])
+  })
+  expect(lost).toBeGreaterThan(5)
+})
 
 it('leaves another tab its place when it took over a sign-out', () => inWorld(async world => {
   const {page, button} = (await visit(world, 0))!
