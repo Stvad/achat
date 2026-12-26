@@ -30,7 +30,9 @@ comments:
 
 testing:
 - write the test first where there's logic. Don't write tests that restate the code.
-- after adding a guard, remove it and see a named test fail. A negative test never seen to fail is not evidence.
+- after adding a guard, remove it and see a named test fail. A negative test never seen to fail is not evidence. `pnpm mutate <file> <text> <instead> <test file>` does it and puts the file back.
+- logic with many orders or reading what others wrote gets a random test (`*.fuzz.test.ts`, `docs/fuzzing.md`). `pnpm fuzz [files]` tries new cases. Never loosen a failing rule before knowing whether it or the code is wrong.
+- `pnpm test:coverage` shows what no test runs. It's a place to look, not a number to raise. The browser tests aren't in it.
 - wait on outcomes, never on time.
 
 git:
