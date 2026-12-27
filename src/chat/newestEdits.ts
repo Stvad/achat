@@ -17,8 +17,9 @@ const SHOWN_WITHIN_MS = 1000
 
 interface Edit {
   apply: (item: TimelineItemView) => TimelineItemView
-  /** The server has it. */
-  isThrough: boolean
+  /** By the server. */
+  isAnswered: boolean
+  refused: () => void
 }
 
 /** What was typed last here, until the server has it. Of several edits that wait to be sent, the engine shows only the first,
@@ -32,18 +33,24 @@ export const createNewestEdits = ({engine, changed, onDispose}: ChatCore) => {
     else waiting.delete(messageId)
     void changed(roomId)
   }
-  onDispose(engine.onEditAnswered(({roomId, messageId, accepted}) => {
-    const edit = waiting.get(messageId)?.find(({isThrough}) => !isThrough)
-    if (!edit) return // from before achat was started
-    edit.isThrough = accepted
-    if (accepted) setTimeout(end, SHOWN_WITHIN_MS, roomId, messageId, edit)
-    else end(roomId, messageId, edit)
+  onDispose(engine.onEditAnswered(({roomId, messageId, transactionId, accepted}) => {
+    const edit = waiting.get(messageId)?.find(({isAnswered}) => !isAnswered)
+    // One from before achat was started. If it's refused, its words are only in the engine, so they stay there.
+    if (!edit) return
+    edit.isAnswered = true
+    if (accepted) return void setTimeout(end, SHOWN_WITHIN_MS, roomId, messageId, edit)
+    // Or the engine shows it for good, in place of what everybody else sees, later edits included.
+    engine.rpc.messages.cancelSend({room_id: roomId, transaction_id: transactionId}).catch(error => console.warn('The engine may go on showing a refused edit', error)).then(() => {
+      const isNewest = waiting.get(messageId)?.at(-1) === edit
+      end(roomId, messageId, edit)
+      if (isNewest) edit.refused()
+    })
   }))
   return {
-    /** Returns what to call if the engine doesn't take it. */
-    begin: (message: Message, {body, formatted}: {body: string; formatted: string | null}): (() => void) => {
+    /** `refused` is called if the server doesn't take it, unless there's a newer one. Returns what to call if the engine doesn't. */
+    begin: (message: Message, {body, formatted}: {body: string; formatted: string | null}, refused = () => {}): (() => void) => {
       const id = eventIdOf(message)
-      const edit = {apply: withText(body, formatted), isThrough: false}
+      const edit = {apply: withText(body, formatted), isAnswered: false, refused}
       waiting.set(id, [...waiting.get(id) ?? [], edit])
       void changed(message.roomId)
       return () => end(message.roomId, id, edit)

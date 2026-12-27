@@ -20,7 +20,7 @@ Everything in achat that lives in memory was looked through. This is what holds 
 | A time for a reminder, from choosing it until it's saved | Yes, once the date and the time are both filled in | Choosing "Remind me" or "Change time" for the same message |
 | Your own name, from changing it until it's saved | Yes | The same place in Settings |
 | The device's name for the notification test | Yes | The same place in Settings |
-| Messages, files, changes and reactions the engine has | By the engine | They go out by themselves once achat is open. Refused ones stay, to try again |
+| Messages, files, changes and reactions the engine has | By the engine | They go out by themselves once achat is open. Refused ones stay, to try again. A refused change to a message comes back to the text box, which says why |
 | Something shared from another app | Until it's in a chat, then like text and files. Each by itself, so that sharing something else doesn't replace it | A notice above the room list |
 | The switches in Settings | What others see: at once. Notifications and automatic transcription: when it has worked, because it takes the browser's permission or a download | Until then the switch says that it's off |
 | Where you are, before sending it | No, on purpose: by then it may be wrong | It's looked up again |

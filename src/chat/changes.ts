@@ -1,4 +1,4 @@
-import type {ChatApi, Message, OutgoingText} from './api'
+import type {ChatApi, Message, OutgoingText, RefusedChange} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import {losesFormatting} from './formatting'
 import {textOf, type NewestEdits} from './newestEdits'
@@ -51,8 +51,9 @@ export const createChanges = ({engine, item}: ChatCore, {begin}: Pick<NewestEdit
       clearTimeout(tooLong)
     }
   }
+  const refusedListeners = new Set<(refused: RefusedChange) => void>()
   const change = (message: Message, text: OutgoingText, more: {media_caption?: true} = {}) => {
-    const failed = begin(message, toOutgoing(text))
+    const failed = begin(message, toOutgoing(text), () => refusedListeners.forEach(listener => listener({message, text, isCaption: !!more.media_caption})))
     return inTurn(message, async now => {
       await handOver(async () => messages.edit({room_id: message.roomId, event_id: eventIdOf(message), ...await toEdit(message, text, [now, said(message)]), ...more}), failed)
       return text.body
@@ -78,6 +79,10 @@ export const createChanges = ({engine, item}: ChatCore, {begin}: Pick<NewestEdit
         return body
       })
       return isAdded
+    },
+    onRefused: listener => {
+      refusedListeners.add(listener)
+      return () => refusedListeners.delete(listener)
     },
     canDelete: message => message.mine && message.status === 'sent' && message.kind !== 'deleted',
     delete: async message => {

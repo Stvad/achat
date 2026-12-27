@@ -31,17 +31,27 @@ fuzz('shows what was typed last here as long as that waits, and else what the se
     const contentOf = (text: string) => (isCaption ? {kind: 'image', filename: 'a.jpg', caption: text, html: null, edited: true} : {kind: 'message', msgtype: 'text', body: text, html: text, edited: true, jumbo: null})
     let onServer = '0'
     const queue: string[] = []
-    const engineSays = () => queue[0] ?? onServer
+    /** What the server refused, which the engine shows instead of all else until it's told not to. */
+    let refused: string | null = null
+    const engineSays = () => refused ?? queue[0] ?? onServer
     const own = (): TimelineItemView => item('1', {event_id: '$x', is_own: true, sender: '@me:x', content: contentOf(engineSays())})
     const lists = new Set<number>()
     const say = () => lists.forEach(subscription => emit({type: 'timeline_diff', subscription, diffs: [{op: 'set', index: 0, value: own()}]}))
     const {engine, emit, answerEdit} = fakeEngine({
       account: {setReadReceipts: async () => null}, members: {list: async () => []},
-      messages: {edit: ({body}: {body: string}) => later(() => {
-        queue.push(body)
-        say()
-        return null
-      })},
+      messages: {
+        edit: ({body}: {body: string}) => later(() => {
+          queue.push(body)
+          say()
+          return null
+        }),
+        cancelSend: async ({transaction_id: id}: {transaction_id: string}) => {
+          expect(id).toBe(refused)
+          refused = null
+          say()
+          return true
+        },
+      },
       timeline: {
         subscribeRoomList: async () => ({subscription: 0}), unsubscribe: async () => null, listThreads: async () => ({roots: [], next_batch: null}),
         subscribe: async ({focus}: {focus?: object}) => {
@@ -66,13 +76,24 @@ fuzz('shows what was typed last here as long as that waits, and else what the se
     }
     /** What was typed here, as long as the server hasn't answered. */
     const mine: {typed: string}[] = []
+    /** Refused ones, unless something newer was typed by then. */
+    const givenBack: string[] = []
+    const back: string[] = []
+    chat.changes.onRefused(({message, text, isCaption: isFile}) => {
+      expect([message.eventId, isFile]).toEqual(['$x', isCaption])
+      back.push(text.body)
+    })
     const send = async (ok: boolean) => {
       const text = queue.shift()
       if (text === undefined) return
-      mine.shift()
+      const edit = mine.shift()
       if (ok) onServer = text
+      else {
+        refused = text
+        if (!mine.length) givenBack.push(edit!.typed)
+      }
       say()
-      answerEdit({roomId: ROOM, messageId: '$x', transactionId: 't', accepted: ok})
+      answerEdit({roomId: ROOM, messageId: '$x', transactionId: text, accepted: ok})
       await vi.advanceTimersByTimeAsync(1000)
     }
     for (const [nr, {act, ok, text, looks}] of steps.entries()) {
@@ -96,6 +117,7 @@ fuzz('shows what was typed last here as long as that waits, and else what the se
     await settle()
     look()
     expect(textIn(chat)).toBe(onServer)
+    expect(back).toEqual(givenBack)
     chat.dispose()
     vi.useRealTimers()
   }))
@@ -105,9 +127,10 @@ const own = (text: string, over: object = {}) => item('1', {event_id: '$x', is_o
 const setUp = async (edit: () => Promise<null> = async () => null) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
   onTestFinished(() => void vi.useRealTimers())
+  const cancelSend = vi.fn(async () => true)
   const reply = item('9', {in_reply_to: {event_id: '$x'}, thread_root: '$x'})
   const {engine, emit, answerEdit} = fakeEngine({
-    account: {setReadReceipts: async () => null}, members: {list: async () => []}, messages: {edit},
+    account: {setReadReceipts: async () => null}, members: {list: async () => []}, messages: {edit, cancelSend},
     timeline: {
       subscribeRoomList: async () => ({subscription: 0}), unsubscribe: async () => null, listThreads: async () => ({roots: [], next_batch: null}),
       subscribe: async ({focus}: {focus?: object}) => (focus ? {subscription: 2, items: [reply]} : {subscription: 1, items: [own('A'), item('2')]}),
@@ -121,7 +144,7 @@ const setUp = async (edit: () => Promise<null> = async () => null) => {
   await tick()
   const set = (index: number, value: TimelineItemView) => emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'set', index, value}]})
   return {
-    chat, thread, set, first: () => chat.messages(ROOM)[0], change: (body: string) => chat.changes.edit(chat.messages(ROOM)[0], {body}),
+    chat, thread, set, cancelSend, first: () => chat.messages(ROOM)[0], change: (body: string) => chat.changes.edit(chat.messages(ROOM)[0], {body}),
     server: (accepted: boolean, messageId = '$x') => answerEdit({roomId: ROOM, messageId, transactionId: 't', accepted}),
   }
 }
@@ -146,14 +169,27 @@ it('says for a moment longer what was typed, because the engine does so only aft
   expect(first().content.jumbo, 'as the engine says it').toBe(1)
 })
 
-it('ends at once if the server refuses it, and doesn’t mind answers about other edits', async () => {
-  const {first, change, server} = await setUp()
+it('ends if the server refuses it, once the engine has let go of it, and doesn’t mind answers about other edits', async () => {
+  const {first, change, server, cancelSend, chat} = await setUp()
+  const refused = vi.fn()
+  chat.changes.onRefused(refused)
   server(false) // about one from before achat was started
   await change('B')
   server(false, '$other')
   expect(first().body).toBe('B')
+  expect(cancelSend).not.toHaveBeenCalled()
+  let letGo = () => {}
+  cancelSend.mockReturnValueOnce(new Promise((_, reject) => { letGo = () => reject(new Error('too late')) }))
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   server(false)
+  await tick()
+  expect(cancelSend).toHaveBeenCalledExactlyOnceWith({room_id: ROOM, transaction_id: 't'})
+  expect([first().body, refused.mock.calls.length], 'or the words before would show in between').toEqual(['B', 0])
+  letGo()
+  await tick()
   expect(first().body).toBe('A')
+  expect(warn).toHaveBeenCalled()
+  expect(refused).toHaveBeenCalledExactlyOnceWith({message: expect.objectContaining({eventId: '$x'}) as unknown, text: {body: 'B'}, isCaption: false})
 })
 
 it('ends if the engine never takes it', async () => {
