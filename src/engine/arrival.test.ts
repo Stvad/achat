@@ -1,0 +1,75 @@
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {watchArrival} from './arrival'
+
+beforeEach(() => void vi.useFakeTimers())
+afterEach(() => void vi.useRealTimers())
+const setUp = () => {
+  const told: boolean[] = []
+  return {told, rooms: watchArrival(arrives => told.push(arrives))}
+}
+const pass = (seconds: number) => vi.advanceTimersByTime(seconds * 1000)
+
+it('says after 45 seconds without an answer that nothing arrives, and again for whoever begins to listen', () => {
+  const {told, rooms} = setUp()
+  rooms.asked()
+  pass(44)
+  expect(told).toEqual([])
+  pass(1)
+  expect(told).toEqual([false])
+  pass(10)
+  expect(told).toEqual([false, false, false])
+})
+
+it('says once that something arrives again, and nothing as long as it always does', () => {
+  const {told, rooms} = setUp()
+  rooms.asked()
+  for (let i = 0; i < 10; i++) {
+    pass(40)
+    rooms.asked()
+    rooms.arrived()
+  }
+  expect(told).toEqual([])
+  pass(45)
+  rooms.arrived()
+  rooms.arrived()
+  expect(told).toEqual([false, true])
+})
+
+it('gives a new request its time when the engine ended the one before, but takes nothing back', () => {
+  const {told, rooms} = setUp()
+  rooms.asked()
+  pass(40)
+  rooms.beginAnew()
+  pass(40)
+  expect(told).toEqual([])
+  pass(5)
+  rooms.beginAnew()
+  expect(told).toEqual([false])
+})
+
+it('stops when nobody has asked for two minutes, as after signing out, and begins with the next request', () => {
+  const {told, rooms} = setUp()
+  rooms.asked()
+  pass(125)
+  expect(told.at(-1)).toBe(true)
+  expect(vi.getTimerCount()).toBe(0)
+  told.length = 0
+  pass(600)
+  rooms.asked()
+  pass(44)
+  expect(told).toEqual([])
+  pass(1)
+  expect(told).toEqual([false])
+})
+
+it('doesn’t go by the clock, and stands still while the device is asleep', () => {
+  const {told, rooms} = setUp()
+  rooms.asked()
+  for (const by of [3_600_000, -7_200_000]) {
+    pass(20)
+    vi.setSystemTime(Date.now() + by)
+  }
+  expect(told).toEqual([])
+  pass(5)
+  expect(told).toEqual([false])
+})

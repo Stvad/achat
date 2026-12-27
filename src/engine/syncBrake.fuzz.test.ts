@@ -23,7 +23,7 @@ const mode: fc.Arbitrary<Mode> = fc.oneof(
   {weight: 3, arbitrary: fc.record({kind: kindOf('refuses'), after: takes})},
   fc.record({kind: kindOf('drops')}),
   fc.record({kind: kindOf('silent')}), // the connection is dead, and nobody says so
-  fc.record({kind: kindOf('useless')}), // it answers at once that there's nothing new, whatever there is
+  fc.record({kind: kindOf('useless')}), // asked to wait for news, it says at once that there is none
   fc.record({kind: kindOf('unreadable')}), // for the engine that's a failure
   fc.record({kind: kindOf('forgets')}), // each position it gives
   fc.record({kind: kindOf('breaks off waiting'), after: fc.integer({min: 6000, max: 25_000})}), // as some proxies do
@@ -43,8 +43,10 @@ const story = fc.record({
   clock: fc.array(fc.record({after: fc.integer({min: 100, max: 300_000}), by: fc.oneof(fc.constantFrom(-3_600_000, 3_600_000), fc.integer({min: -120_000, max: 300_000}))}), {maxLength: 3}),
 })
 
-/** By then a message must be here, or a person must be told. */
-const TOLD_MS = 200_000
+/** By then a message must be here, or a person must be told. All times are while the device is awake. */
+const TOLD_MS = 120_000
+/** Nobody is told that sooner after an answer. */
+const AT_LEAST_MS = 35_000
 /** After so long in which the server works for rooms, messages arrive soon, and nothing says that they don't. */
 const RECOVERED_MS = 120_000
 const SOON_MS = 60_000
@@ -84,20 +86,18 @@ fuzz('messages arrive when the server lets them, a person is told when they don�
   const news = {[ROOMS]: createNews(), [KEYS]: createNews()}
 
   let told: SyncState = 'fine'
-  /** When that was said last. A server that never answers can seem to wait for news, for a minute or a little more. */
-  let toldAt = -Infinity
+  /** When there was a right answer about rooms last. */
+  let answeredAt = began
   let heard: boolean | null = null
   let toldStuckAt = -Infinity
   let nonsenseAt = -Infinity
   /** When each of the answers was that the engine couldn't read, in a row. */
   const unreadable: Record<string, number[]> = {[ROOMS]: [], [KEYS]: []}
   let asked: number[] = []
-  /** Opening a room ends what the server is asked for, and nobody can know that it wouldn't have answered. */
-  const reopened = 60_000 * opens.length
   const look = setInterval(() => {
     const waitsFor = performance.now() - news[ROOMS].next
-    if (told === 'failing') toldAt = performance.now()
-    if (waitsFor > TOLD_MS + reopened && toldAt < performance.now() - 150_000 - reopened) wrong.add('a message doesn’t arrive, and nobody says so')
+    // Opening a room ends what the server is asked for, and nobody can know that it wouldn't have answered.
+    if (waitsFor > TOLD_MS + opens.length * 50_000 && told !== 'failing') wrong.add('a message doesn’t arrive, and nobody says so')
     if (!hasWorked('rooms')) return
     if (told === 'failing') wrong.add('the server works, and it says that messages don’t arrive')
     if (waitsFor > SOON_MS) wrong.add('the server works, and a message doesn’t arrive')
@@ -130,14 +130,15 @@ fuzz('messages arrive when the server lets them, a person is told when they don�
       return new Response('{}', {status: 504})
     }
     await wait(now.kind === 'slow' ? now.after : 20)
-    if (now.kind === 'useless' || now.kind === 'unreadable') {
+    if (now.kind === 'unreadable' || (now.kind === 'useless' && waits)) {
       nonsenseAt = performance.now()
       return say(now.kind === 'useless' ? 'nothing' : 'unreadable')
     }
     if (now.kind === 'forgets' && position) return new Response('{}', {status: 400})
-    if (!position) return say('news') // the first answer always brings a position, and the newest messages
-    if (waits) await wait(Math.max(0, Math.min(news[name].next - performance.now(), 30_000)))
-    return say(news[name].isThere() ? 'news' : 'nothing')
+    if (position && waits) await wait(Math.max(0, Math.min(news[name].next - performance.now(), 30_000)))
+    if (name === ROOMS) answeredAt = performance.now()
+    // The first answer always brings a position, and the newest messages.
+    return say(!position || news[name].isThere() ? 'news' : 'nothing')
   }
   const fetch = brakeSyncs(async input => {
     const {signal, url} = input as Request
@@ -150,7 +151,11 @@ fuzz('messages arrive when the server lets them, a person is told when they don�
     if (asked.length > 60 + 15 * lastRoom / 100) wrong.add('the server is asked again and again for nothing')
     return serve(name as typeof ROOMS, Number(reach), timeout !== '0', position, signal)
   }, state => {
-    if (state !== 'stuck') return void (told = state)
+    if (state !== 'stuck') {
+      if (state === 'failing' && told === 'fine' && lastRoom !== 19 && performance.now() < answeredAt + AT_LEAST_MS) wrong.add('there was an answer just now, and it says that messages don’t arrive')
+      told = state
+      return
+    }
     toldStuckAt = performance.now()
     // With exactly 20 rooms the second request is the same as the first. If each time something ends it, that can look stuck.
     if (nonsenseAt < performance.now() - 200_000 && lastRoom !== 19) wrong.add('called stuck, but the server didn’t answer nonsense')
