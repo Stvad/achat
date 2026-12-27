@@ -43,7 +43,7 @@ fuzz('shows the last thing that somebody said, whatever a program says after it'
   })
   const toItem = (event: Event) => item(event.id, {
     event_id: event.id, is_own: event.mine, timestamp: events.indexOf(event), thread_root: event.kind === 'step' ? '$0' : null,
-    content: event.isDeleted ? {kind: 'redacted'} : {kind: 'message', msgtype: event.kind === 'step' ? 'notice' : 'text', body: textOf(event), html: '', edited: false},
+    content: event.isDeleted ? {kind: 'redacted'} : {kind: 'message', msgtype: event.kind === 'step' ? 'notice' : 'text', body: textOf(event), html: textOf(event), edited: false},
   })
   const itemsFrom = (first: number) => events.slice(first).filter(({kind}) => kind !== 'edit').map(toItem)
 

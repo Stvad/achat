@@ -177,8 +177,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     void changed(undefined, true) // a step may be showing until then
   })
   const summaryOf = (room: RoomListItemView) => {
-    const said = lastSaid.addTo(room, summary(room))
-    return news.addTo(said, lastSaid.theirsIn(room))
+    const shown = lastSaid.addTo(room, summary(room)) // first, because messageOf goes by it
+    const message = lastSaid.messageOf(room)
+    return news.addTo(shown, message && !message.own ? message.eventId : null)
   }
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts)
