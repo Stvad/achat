@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest'
-import {personActionsFacet, type PersonPlace} from '@/app/extensionPoints'
+import {actionsFacet, type PersonAction, type Place} from '@/app/extensionPoints'
 import type {ChatApi, Power, Role, RoomPerson, RoomSummary} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {leave, peopleFeature} from './people'
@@ -37,7 +37,7 @@ const give = async (person: RoomPerson, role: Role, others: Partial<RoomPerson>[
       powers: async () => (who: Role | RoomPerson) => ((typeof who === 'string' ? LEVEL[who] : who.level) >= needed ? ADMIN : []),
     },
   } as unknown as ChatApi
-  const result = setRole(person, role, {chat, room: {id: '!r:x', name: 'Lake'} as RoomSummary} as PersonPlace)
+  const result = setRole(person, role, {chat, room: {id: '!r:x', name: 'Lake'} as RoomSummary} as Place<'person'>)
   await result.catch(() => {})
   return {asked: confirm.mock.calls[0]?.[0], set, result, people}
 }
@@ -68,12 +68,12 @@ it('does nothing after a No', async () => {
 
 it.each([['ban', 'ban'], ['unban', 'unban'], ['remove', 'remove']] as const)('asks before it does “%s”, and says whom by their id', async (action, does) => {
   const act = vi.fn(async () => {})
-  const {run} = resolveFacetRuntimeSync([rolesFeature, peopleFeature]).read(personActionsFacet).find(({id}) => id === action)!
-  const place = {chat: {people: {[does]: act}} as unknown as ChatApi, room: {id: '!r:x', name: 'Lake'} as RoomSummary} as PersonPlace
+  const {run} = resolveFacetRuntimeSync([rolesFeature, peopleFeature]).read(actionsFacet).find((each): each is PersonAction => each.id === action)!
+  const place = {chat: {people: {[does]: act}} as unknown as ChatApi, room: {id: '!r:x', name: 'Lake'} as RoomSummary} as Place<'person'>
   for (const [answer, times] of [[false, 0], [true, 1]] as const) {
     const confirm = vi.fn<(question: string) => boolean>(() => answer)
     vi.stubGlobal('confirm', confirm)
-    await run(bea, place)
+    await run({...place, person: bea})
     expect(confirm.mock.calls[0][0]).toContain('Bea (@bea:x)')
     expect(act).toHaveBeenCalledTimes(times)
   }
@@ -86,7 +86,7 @@ it('warns the last admin of a group before they leave the others without one', a
     vi.stubGlobal('confirm', confirm)
     const people = [{...me, level: mine}, ...others.map(other => ({...bea, ...other}))]
     const chat = {people: {inRoom: inRoom ?? (async () => people)}, roomSettings: {powers: async () => ({level}: RoomPerson) => (level >= 100 ? ADMIN : [])}} as unknown as ChatApi
-    await leave({id: '!r:x', name: 'Lake', direct} as RoomSummary, {chat})
+    await leave({room: {id: '!r:x', name: 'Lake', direct} as RoomSummary, chat})
     expect(confirm.mock.calls[0][0]).toContain('Leave “Lake”?')
     return confirm.mock.calls[0][0].includes('make someone else an admin first')
   }
