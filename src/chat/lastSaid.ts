@@ -5,6 +5,7 @@ import {loadBackTo} from './history'
 import {isInPassing} from './message'
 import {nameOf} from './names'
 import {inTime} from './people'
+import {fieldsOf} from './raw'
 import {toPreview} from './rooms'
 import {possibleTime} from './time'
 import {openTimeline} from './timeline'
@@ -33,7 +34,6 @@ const MOST_PAGES = 5
 const [ONE_MS, PAGES_MS] = [10_000, 20_000]
 const TRY_AGAIN_MS = [5_000, 20_000, 60_000]
 
-const fieldsOf = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? value as Record<string, unknown> : {})
 /** An event as it's stored, so everything in it may be anything. */
 const readRaw = (event: unknown, me: string) => {
   const {event_id: id, sender, content, origin_server_ts: at} = fieldsOf(event)

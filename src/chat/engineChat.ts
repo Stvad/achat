@@ -128,9 +128,22 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const timeline = openTimeline(engine, roomId, () => changed(place), null, {centre})
     timeline.opened.then(() => {
       centres.learn(centre, timeline.items)
-      late.ask(roomId, timeline.items, eventId, () => open.get(place) === timeline).catch(error => console.warn('Reactions may be missing', error))
+      followReactions(roomId, eventId, timeline)
     }, () => centres.giveBack(centre))
     return timeline
+  }
+  /** The older places that are on screen. */
+  const lookedAt = new Set<string>()
+  const followReactions = (roomId: string, eventId: string, list: Timeline) => {
+    const place = placeAround(roomId, eventId)
+    void late.follow(roomId, list, eventId, () => lookedAt.has(place) && open.get(place) === list)
+  }
+  const lookAround = (roomId: string, eventId: string) => {
+    const place = placeAround(roomId, eventId)
+    lookedAt.add(place)
+    const list = openIn(roomId, null, eventId)
+    list.opened.then(() => followReactions(roomId, eventId, list), () => {}) // `find` opens it again, or says that it can't
+    return () => void lookedAt.delete(place)
   }
   const keepOpen = (roomId: string, threadId: string | null, around: string | null = null): Timeline => {
     const place = around === null ? placeOf(roomId, threadId) : placeAround(roomId, around)
@@ -307,7 +320,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return room && isShown(room) ? handOut(summaryOf(room)) : null
     },
     ...viewOf(NO_THREAD),
-    around: createAround(() => whole, aroundIn => viewOf(NO_THREAD, aroundIn)),
+    around: createAround(() => whole, aroundIn => viewOf(NO_THREAD, aroundIn), lookAround),
     sendText: async (roomId, text) => {
       const {mentions, ...outgoing} = toOutgoing(text)
       await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(text, mentions)})
