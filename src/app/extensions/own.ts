@@ -193,7 +193,9 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         return null
       }
       // Not the id of a list that nobody agreed to here, though it's empty: an older one with that id may have things in it.
-      return told = {id: copy.follows?.id ?? crypto.randomUUID(), revision: Math.max(isOurs && now ? now.revision : 0, copy.follows?.revision ?? 0) + 1, items: copy.extensions.filter(extension => !extension.unseen || (isNewest && inList(now, extension))).map(plain)}
+      // And noted before it's sent: achat can be closed before the answer, and then would ask about its own list as another device's.
+      if (!copy.follows) set({follows: {id: crypto.randomUUID(), revision: 0}})
+      return told = {id: copy.follows!.id, revision: Math.max(isOurs && now ? now.revision : 0, copy.follows!.revision) + 1, items: copy.extensions.filter(extension => !extension.unseen || (isNewest && inList(now, extension))).map(plain)}
     })
     const now = told as OwnExtensionList | null
     if (!now) return

@@ -204,6 +204,19 @@ it('puts off only the list that was on the screen', async () => {
   expect(own.isPutOff()).toBe(true)
 })
 
+it('knows its own first list again after achat was closed while that was being saved', async () => {
+  const device = account.createDevice()
+  const before = await device.open()
+  account.server.answers = () => new Promise(() => {}) // achat is closed before it comes
+  await before.own.put(put('code'), 'one')
+  await vi.waitFor(() => expect(account.server.lists.at(-1)?.items).toHaveLength(1))
+  const {own, runs} = await device.open()
+  expect([own.asking(), runs()]).toEqual([null, ['code']])
+  own.turnOff('one')
+  await settle()
+  expect(isOn(account.server.lists.at(-1)!.items[0]), 'and tells the account what comes next').toBe(false)
+})
+
 it('follows what another device decides, and leaves nothing of the old code', async () => {
   const {phone, tablet} = await sharing()
   const first = await phone.open()

@@ -63,6 +63,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
     await section.getByText(then).first().waitFor()
     await shot(name.toLowerCase())
     await page.getByRole('button', {name: 'Back to the conversation'}).click()
+    await page.getByRole('region', {name: 'Extensions'}).waitFor({state: 'detached'}) // the browser takes a moment, and a reload meanwhile would open it again
   }
   await turnOn('Example', /^On\.$/)
   await page.getByText('Questions so far: 1').waitFor()

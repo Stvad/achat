@@ -17,6 +17,8 @@ export const createAccount = () => {
     online: true,
     /** What happens between a device asking to change the list and that being done. Once. */
     meanwhile: async () => {},
+    /** The same between the change and the device hearing that it's done. */
+    answers: async () => {},
     /** Which list it shows. Normally the last one. */
     shows: null as OwnExtensionList | null | undefined,
   }
@@ -43,6 +45,9 @@ export const createAccount = () => {
         if (!next) return
         lists.push(structuredClone(next))
         server.shows = undefined
+        const {answers} = server
+        server.answers = async () => {}
+        await answers()
         hear()
       },
       load: async ({at, hash}) => {
