@@ -45,7 +45,7 @@ export const serveApp = async homeserver => {
     const {pathname} = new URL(request.url, 'http://x')
     if (pathname === '/push/key') return response.writeHead(200).end(JSON.stringify({publicKey: 'test'}))
     if (pathname.startsWith('/push/')) {
-      const answer = answerPush?.(pathname.slice('/push/'.length), JSON.parse(await text(request) || '{}'))
+      const answer = await answerPush?.(pathname.slice('/push/'.length), JSON.parse(await text(request) || '{}'))
       return response.writeHead(answer ? 200 : 404, {'content-type': 'application/json'}).end(JSON.stringify(answer ?? {}))
     }
     if (refused && pathname.includes(refused)) {
@@ -131,14 +131,15 @@ export const fillSignIn = async (page, server, user) => {
 
 export const post = (url, token, body = {}) => fetch(url, {method: 'POST', headers: token ? {Authorization: `Bearer ${token}`} : {}, body: JSON.stringify(body)})
 
-export const device = async (homeserver, user, {register = false} = {}) => {
+/** `named` is what other devices call it. `fetchFn` sends its requests. */
+export const device = async (homeserver, user, {register = false, named, fetchFn} = {}) => {
   let secret
   const anonymous = sdk.createClient({baseUrl: homeserver, logger: silent})
   const login = register
-    ? await anonymous.registerRequest({username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}})
-    : await anonymous.loginRequest({type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD})
+    ? await anonymous.registerRequest({username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}, initial_device_display_name: named})
+    : await anonymous.loginRequest({type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD, initial_device_display_name: named})
   const client = sdk.createClient({
-    baseUrl: homeserver, userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
+    baseUrl: homeserver, fetchFn, userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
     logger: silent,
     cryptoCallbacks: {
       cacheSecretStorageKey: (id, _info, key) => (secret = [id, key]),
@@ -208,7 +209,7 @@ export const deviceIdOf = async (homeserver, token) =>
 const setUpPeople = async (homeserver, name) => {
   const [me, friend] = [`alice-${name}`, `bob-${name}`]
   const [alice, bob] = await Promise.all([device(homeserver, `${me}`, {register: true}), device(homeserver, `${friend}`, {register: true})])
-  const [recoveryKey] = await Promise.all([setUpRecovery(alice, `${me}`), setUpRecovery(bob, `${friend}`)])
+  const [recoveryKey, friendsRecoveryKey] = await Promise.all([setUpRecovery(alice, `${me}`), setUpRecovery(bob, `${friend}`)])
   const {room_id: roomId} = await alice.createRoom({name: 'Secret plans', invite: [bob.getUserId()], initial_state: [encryption]})
   await bob.joinRoom(roomId)
   await until('Bob to see Alice', () => bob.getRoom(roomId)?.getJoinedMemberCount() === 2)
@@ -216,7 +217,7 @@ const setUpPeople = async (homeserver, name) => {
   await until('Alice’s first device to read it', () => alice.getRoom(roomId)?.getLiveTimeline().getEvents()
     .some(e => e.getContent().body === 'written before achat existed'))
   await keysInBackup(alice, 1)
-  return {me, alice, bob, recoveryKey, roomId}
+  return {me, friend, alice, bob, recoveryKey, friendsRecoveryKey, roomId}
 }
 
 /**
@@ -268,7 +269,11 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     await page.getByRole('link', {name: /Secret plans/}).waitFor()
     // What he sends before that isn't encrypted for this device, so it could never read it.
     const [aliceId, deviceId] = [alice.getUserId(), await deviceIdOf(homeserver, gate.token)]
-    await until('Bob’s app to hear of this device', async () => (await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.has(deviceId))
+    const known = async () => [...(await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.keys() ?? []]
+    await until('Bob’s app to hear of this device', async () => (await known()).includes(deviceId)).catch(async error => {
+      const {device_keys: keys} = await (await post(`${homeserver}/_matrix/client/v3/keys/query`, bob.getAccessToken(), {device_keys: {[aliceId]: []}})).json()
+      throw new Error(`${error.message}: ${deviceId}. His app has ${await known()} and is ${bob.getSyncState()}. The server has keys of ${Object.keys(keys?.[aliceId] ?? {})}.`)
+    })
   }
   const unlock = async () => {
     await page.getByRole('button', {name: 'Enter recovery key'}).click()
