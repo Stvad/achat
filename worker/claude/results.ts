@@ -135,11 +135,13 @@ const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null
 }
 
 /** Merges it, or returns what kept it from that. `found` and `pull` are as they were just looked up.
- *  `device`: whose signature approved it. Null if nobody had to, by `reasonsToWait`. */
-const merge = async (desk: Desk, found: Case, pull: Pull, device: string | null): Promise<'changed' | 'refused' | null> => {
+ *  `device`: whose signature approved it. Null if nobody had to, by `reasonsToWait`. `counts`: whether that
+ *  still holds, asked last. */
+const merge = async (desk: Desk, found: Case, pull: Pull, device: string | null, counts = async () => true): Promise<'changed' | 'refused' | null> => {
   // Its description can change while we look at what merging does.
   const latest = await desk.github.pull(pull.number)
   if (latest?.state === 'open' && (latest.draft || !latest.isOurs || latest.sha !== pull.sha || wordsOf(latest) !== wordsOf(pull))) return 'changed'
+  if (latest?.state === 'open' && !await counts()) throw new Error('Something changed while this one read the room')
   // Before merging: GitHub's webhook may be faster than the rest of this, and then `finish` there has to say it.
   if (device !== null) await desk.proposals.sign(pull.number, pull.sha, device)
   const outcome = await desk.github.merge(pull, device === null ? 'Asked for in the group chat.' : 'Approved with the owner’s passkey.')
@@ -299,10 +301,10 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
     if (why || isObjected) found.proposal = await end(desk, run, proposal, why || 'something was written here since')
     const device = signature && !why && !isObjected ? signature.device : null
     if (device !== null && state === 'passed') {
-      // The homeserver answers when it likes, and meanwhile anything can have happened. `merge` looks at the rest.
-      if (await github.mainCommit() !== changes!.main || !await approvalOf(proposals, proposal, now)) throw new Error('Something changed while this one read the room')
-      if (!await proposals.moveOffer(proposal, proposal.reported)) throw new Error('Another look was faster')
-      if (!await merge(desk, found, pull, device)) return
+      // The homeserver answers when it likes. Meanwhile the main branch can have moved, the device can have been
+      // removed, and another look can have ended it.
+      const counts = async () => await github.mainCommit() === changes!.main && await approvalOf(proposals, proposal, now) !== null && proposals.moveOffer(proposal, proposal.reported)
+      if (!await merge(desk, found, pull, device, counts)) return
       // As in `answer`.
       if (!isLastTry) return lookAt(desk, number, {isLastTry: true})
       found.proposal = await end(desk, run, proposal, 'GitHub refused')
@@ -399,7 +401,10 @@ const REFUSED = 'GitHub refused to merge it. Either the pull request says why, o
  *  run, and the chat has asked about it already, it's kept, and merges once they've passed. */
 export const mergeSigned = async (desk: Desk, approved: Approved, by: By): Promise<string | null> => {
   const {offer_id: offer = null, ended_because: ended = null} = await desk.proposals.byNumber(approved.pull) ?? {}
-  const seen = await seeIfSame(desk, approved, offer !== null && ended === null)
+  const mayRun = offer !== null && ended === null
+  // First, so that whatever is written from now on counts as written after it.
+  const last = mayRun ? (await desk.matrix.messages(null)).events[0]?.id : undefined
+  const seen = await seeIfSame(desk, approved, mayRun)
   // So that the page shows how it is now. A failure is made up for later.
   const lookNow = () => look(desk, approved.pull).catch(error => console.error('Couldn’t look again', error))
   if (seen.problem !== null) {
@@ -410,8 +415,8 @@ export const mergeSigned = async (desk: Desk, approved: Approved, by: By): Promi
   const problem = whyNoButton(changes)
   if (problem) return problem
   if (isRunning) {
-    const [last] = (await desk.matrix.messages(null)).events
-    const isKept = await desk.proposals.keepSignature({pull: pull.number, message_id: offer!, passkey: by.id, about: keyOf(approved), after_id: last.id})
+    if (!last) throw new Error('The homeserver doesn’t show the room')
+    const isKept = await desk.proposals.keepSignature({pull: pull.number, message_id: offer!, passkey: by.id, about: keyOf(approved), after_id: last})
     await lookNow() // also merges it if they have passed by now: whoever noticed that may not have seen this
     return isKept ? null : CHANGED
   }

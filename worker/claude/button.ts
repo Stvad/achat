@@ -13,7 +13,7 @@ export const connectButton = (desk: Desk): Main => ({
     const {state} = proposal
     const found = foundIn(proposal)
     if (!found) return {view: {state, change: null}, approve: null}
-    return {view: {state, change: {...found.change, isApproved: await approvalOf(desk.proposals, proposal, found.approve) !== null}}, approve: found.change.problem === null ? found.approve : null}
+    return {view: {state, change: {...found.change, isApproved: found.change.isRunning && await approvalOf(desk.proposals, proposal, found.approve) !== null}}, approve: found.change.problem === null ? found.approve : null}
   },
   merge: (approved, by) => mergeSigned(desk, approved, by),
   tell: async (occasion, words) => {

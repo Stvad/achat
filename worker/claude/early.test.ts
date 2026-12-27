@@ -568,6 +568,28 @@ describe('an early approval that ended stays ended', () => {
     expect(world.shown(world.last().id)).toContain('The checks passed. It needs the owner’s approval')
   })
 
+  it('also when somebody objects right before it’s merged, and another look has said so', async () => {
+    await approved()
+    world.checks = 'success'
+    let hasRead = false
+    during(url => (hasRead ||= url.includes('/messages?')) && url.endsWith('/pulls/12'), async () => {
+      world.put(FRIEND, {msgtype: 'm.text', body: 'wait', ...{'m.relates_to': {rel_type: 'm.thread', event_id: thread}}})
+      await look()
+    })
+    await look()
+    await world.nextMinute()
+    expect(world.merges).toEqual([])
+    expect(world.bodies().filter(body => body.includes('I haven’t merged it'))).toHaveLength(1)
+  })
+
+  it('and what’s written while it’s being signed counts as written after it', async () => {
+    await offered()
+    during(url => url.includes('check.yml/runs'), () => writeInThread(FRIEND, 'wait'))
+    await world.sign()
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+  })
+
   it('and a device that’s removed while it signs doesn’t take the place of another one’s', async () => {
     await approved()
     const page = (await world.openPage())!
@@ -681,6 +703,34 @@ it('doesn’t merge a description that changes in the last moment', async () => 
   })
   await world.finishChecks('success')
   expect(world.merges).toEqual([])
+})
+
+it('can be merged on the page if GitHub didn’t answer when the checks passed', async () => {
+  await approved()
+  world.mergeAnswers = [502]
+  await world.finishChecks('success')
+  expect(world.merges).toEqual([])
+  expect(await onPage()).toMatchObject({isRunning: false, isApproved: false})
+  expect(await world.sign()).toBeNull()
+  expect(world.merges).toHaveLength(1)
+})
+
+it('says once who approved it when another device signs at the moment it’s merged', async () => {
+  await approved()
+  world.checks = 'success'
+  const page = (await world.openPage())!
+  let [hasLooked, isFirst] = [false, true]
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const response = await world.fakeFetch(url, init)
+    hasLooked ||= init?.method === 'DELETE' // what merging it changes
+    if (isFirst && hasLooked && url.endsWith('/pulls/12')) {
+      isFirst = false
+      await look()
+    }
+    return response
+  })
+  await world.sign(page, 'Mac')
+  expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([expect.stringContaining('on iPhone.')])
 })
 
 describe('that nobody objected', () => {

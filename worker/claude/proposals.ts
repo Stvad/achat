@@ -65,8 +65,8 @@ export const connectProposals = (db: Database) => {
         .bind(...names.map(name => change[name]!), old.number, old.message_id).run()
       return {...old, ...change}
     },
-    /** Notes on which device the owner signed the commit that is merged now. */
-    sign: (number: number, sha: string, device: string) => db.prepare('UPDATE claude_proposals SET signed_by = ?, signed_sha = ? WHERE number = ?').bind(device, sha, number).run(),
+    /** Notes on which device the owner signed the commit that is merged now. Too late if it's known to be merged. */
+    sign: (number: number, sha: string, device: string) => db.prepare("UPDATE claude_proposals SET signed_by = ?, signed_sha = ? WHERE number = ? AND state = 'open'").bind(device, sha, number).run(),
     /** It wasn't merged after all. Leaves the note of a device with another name, which may be merging it. */
     unsign: (number: number, sha: string, device: string) => db.prepare('UPDATE claude_proposals SET signed_by = NULL WHERE number = ? AND signed_sha = ? AND signed_by = ?').bind(number, sha, device).run(),
     signerOf: async (number: number, sha: string) => (await db.prepare('SELECT signed_by FROM claude_proposals WHERE number = ? AND signed_sha = ?').bind(number, sha).first<{signed_by: string | null}>())?.signed_by ?? null,
