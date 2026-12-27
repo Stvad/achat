@@ -332,6 +332,7 @@ export interface FoundMessage {
   /** The server's id for it. */
   id: string
   roomId: string
+  /** Empty for a chat that isn't in the list. */
   roomName: string
   /** Who wrote it, for beside the name of its chat: "You", or null if that chat is only with this person and has their name. */
   from: string | null
