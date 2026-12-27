@@ -114,12 +114,13 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       try {
         return await ask()
       } catch (error) {
-        if (!(error instanceof EngineError) || error.code !== 'rate_limited' || repeats === MOST_REPEATS) throw error
+        if (!(error instanceof EngineError) || error.code !== 'rate_limited') throw error
         const wait = error.retryAfterMs ?? FIRST_WAIT_MS * 2 ** repeats
         if (wait > LONGEST_WAIT_MS) {
           refusal = {until: Math.max(refusal?.until ?? 0, Date.now() + wait), error}
           throw error
         }
+        if (repeats === MOST_REPEATS) throw error
         onRefused()
         await new Promise(resolve => setTimeout(resolve, wait))
       }

@@ -151,6 +151,15 @@ it.each([
   expect(paginate).toHaveBeenCalledTimes(tries)
 })
 
+it('leaves a server alone also when it says how long only at the last try', async () => {
+  const {paginate, timeline} = failing(...Array.from({length: 5}, () => refusal(100)), refusal(60_000))
+  const failed = expect(timeline.loadOlder()).rejects.toThrow()
+  await vi.advanceTimersByTimeAsync(500)
+  await failed
+  await expect(timeline.loadOlder()).rejects.toThrow('rate_limited')
+  expect(paginate).toHaveBeenCalledTimes(6)
+})
+
 it('asks no more once it’s closed', async () => {
   const {paginate, timeline} = failing(refusal(700))
   const failed = expect(timeline.loadOlder()).rejects.toThrow()
