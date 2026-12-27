@@ -39,12 +39,15 @@ const lastWritten = ({chat, roomId}: Subjects['writing']) => {
 /** They can't be seen, and could turn round the rest of the question or push it out of sight. */
 const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu
 const LONGEST_NAME = 60
+/** No id should have one of these, but it's up to somebody else's server. As its code, or two ids could look the same. */
+const ODD_IN_ID = /[\s\p{C}\p{Default_Ignorable_Code_Point}\u2800]/gu
+const plainId = (id: string) => id.replace(ODD_IN_ID, sign => `[U+${sign.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}]`)
 /** Always with the whole id, because anyone can take any name, also one that has the id of somebody else in it. */
 const whoWrote = ({senderName, senderId}: Message) => {
   const name = senderName.endsWith(`(${senderId})`) ? senderName.slice(0, -senderId.length - 2) : senderName
-  if (name === senderId) return senderId
+  if (name === senderId) return plainId(senderId)
   const letters = [...plainName(name.replace(INVISIBLE, ''))]
-  return `${letters.slice(0, LONGEST_NAME).join('')}${letters.length > LONGEST_NAME ? '…' : ''} (${senderId})`
+  return `${letters.slice(0, LONGEST_NAME).join('')}${letters.length > LONGEST_NAME ? '…' : ''} (${plainId(senderId)})`
 }
 
 export const messageActionsFeature = [
