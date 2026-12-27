@@ -1,6 +1,9 @@
 // Files and voice messages sent without a connection, also after a start without one, and one that the server refuses later.
 import assert from 'node:assert/strict'
-import {chooseFiles, menuOf, openRoom, signOut, until} from './fixture.mjs'
+import {mkdtempSync, rmSync, truncateSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {dirname, join} from 'node:path'
+import {chooseFiles, hold, menuOf, openRoom, signOut, until} from './fixture.mjs'
 import {jpeg as fromParis} from '../../src/chat/photos.testing.ts'
 export {prepare} from './voice-recording.scenario.mjs'
 
@@ -77,6 +80,22 @@ export const run = async ({page, app, context, gate, problems, bob, roomId, sign
   assert.ok(photo.includes('2026:12:25 10:11:12') && !photo.equals(Buffer.from(fromParis)), 'without the place')
   assert.equal(await staging.isVisible(), false, 'it must not be offered again')
   step('after a start without a connection, files and voice messages wait, and go out once, in order')
+
+  // A connection that lets nothing through. After a restart, the engine has to ask how large a file may be.
+  const letGo = hold(gate, 'configHeld')
+  await restart()
+  const film = join(mkdtempSync(join(tmpdir(), 'achat-')), 'film.mp4')
+  writeFileSync(film, '')
+  truncateSync(film, 3e9) // it takes no space
+  await chooseFiles(page, film)
+  await staging.getByText(/film.mp4 is too large. This server takes up to \d+ MB/).waitFor() // which it can only know from before
+  await staging.getByRole('button', {name: 'Cancel'}).click()
+  await staging.waitFor({state: 'hidden'})
+  rmSync(dirname(film), {recursive: true})
+  await sendFile('small.bin', Buffer.alloc(1000, 1))
+  await until('the small one', () => arrived('small.bin'), 30_000)
+  letGo()
+  step('with a connection that hangs, achat goes by what the server said before')
 
   await context.setOffline(true)
   await sendFile('regret.bin', Buffer.alloc(1000, 1))
