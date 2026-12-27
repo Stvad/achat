@@ -363,7 +363,21 @@ const run = async () => {
   await evil.tab.goto(achat)
   const attempts = await evil.tab.evaluate(async page => {
     const {hostname} = new URL(page)
-    const ask = (place, rpId) => place.navigator.credentials.get({publicKey: {challenge: new Uint8Array(32), rpId, timeout: 1000}})
+    /** Null if the window was asked too early: it has lost its connection to the browser then, for good. */
+    const askIn = async (place, rpId) => {
+      const {name, message = ''} = await place.navigator.credentials.get({publicKey: {challenge: new Uint8Array(32), rpId, timeout: 1000}}).then(() => ({name: 'worked'}), error => error)
+      if (message.includes('not enabled in this document')) return 'forbidden'
+      if (name !== 'NotSupportedError') return name
+      // Chromium's other reason for that name is that this test's finger isn't in that window. The address was fine
+      // then, so it must never pass for a refusal.
+      return message.includes('Error connecting') ? null : 'allowed'
+    }
+    const ask = async (open, rpId) => {
+      for (;;) {
+        const answer = await askIn(await open(), rpId)
+        if (answer) return answer
+      }
+    }
     const frame = src => new Promise(resolve => {
       const element = Object.assign(document.createElement('iframe'), {onload: () => resolve(element.contentWindow), ...(src && {src})})
       document.body.append(element)
@@ -379,11 +393,12 @@ const run = async () => {
       return opened
     }}
     const results = {}
-    for (const [name, place] of Object.entries(places)) results[name] = await place().then(found => ask(found, hostname)).then(() => 'worked', error => (error.message.includes('not enabled in this document') ? 'forbidden' : error.name))
+    for (const [name, place] of Object.entries(places)) results[name] = await ask(place, hostname).catch(error => error.name)
+    const own = await ask(places['empty window'], location.hostname) // to see that asking from there can work at all
     results['to the server'] = await fetch(`${page}open`, {method: 'POST', body: '{"pull":7}'}).then(() => 'worked', error => error.name)
-    return results
+    return {...results, 'for a passkey of achat’s': own}
   }, page)
-  assert.deepEqual(attempts, {page: 'forbidden', 'empty frame': 'forbidden', 'empty window': 'SecurityError', 'frame of the page': 'SecurityError', 'window of the page': 'SecurityError', 'window with a page of its own': 'SecurityError', 'to the server': 'TypeError'})
+  assert.deepEqual(attempts, {page: 'forbidden', 'empty frame': 'forbidden', 'empty window': 'SecurityError', 'frame of the page': 'SecurityError', 'window of the page': 'SecurityError', 'window with a page of its own': 'SecurityError', 'to the server': 'TypeError', 'for a passkey of achat’s': 'allowed'})
   problems.length = 0 // the browser says so, too
   step('code in achat can’t ask for the passkey, from no window or frame that it can make')
 
