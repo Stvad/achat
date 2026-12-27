@@ -88,7 +88,7 @@ describe('what the page shows', () => {
     expect(await tryWith([seen, unseen], [seen], 'a1')).toEqual(no)
     expect(world.last().body).toMatch(/^The pull request can’t be approved yet\. It says:\n│ [^]*something that its page on GitHub may not show.*ask to merge the newest main/)
     await world.react(OWNER, world.last().id)
-    expect(world.last().body).toMatch(/A ✅ doesn’t merge anything any more\. Merging it.*newest main/)
+    expect(world.last().body).toMatch(/A ✅ doesn’t merge anything\. Merging it.*newest main/)
     for (const [index, other] of [{...seen, patch: '@@\n+a'}, {...seen, patch: '@@\n+a\n+c'}, {...seen, patch: null}, {...seen, status: 'removed'}, {...seen, previous_filename: 'src/app/x.ts'}].entries()) expect([other, await tryWith([seen], [other], `b${index}`)]).toEqual([other, no])
     expect(await tryWith([{...seen, patch: '@@\n+a\n+a'}], [seen], 'c1')).toEqual(no)
     // A part of it is in the main branch by now.

@@ -899,7 +899,7 @@ describe('merging by itself', () => {
 
   it('waits when somebody else than the owner asked', async () => {
     await world.write(OWNER, '@Claude show the weekday')
-    world.env.CLAUDE_SETTINGS = world.env.CLAUDE_SETTINGS.replace(`"owner":"${OWNER}"`, '"owner":"@new-owner:x"').replace(`["${FRIEND}"]`, `["${OWNER}"]`)
+    world.env.CLAUDE_SETTINGS = world.env.CLAUDE_SETTINGS.replace(`"owner":"${OWNER}"`, '"owner":"@new-owner:x"')
     await goThrough(PLAIN)
     expect(world.merges).toEqual([])
     expect(world.last().body).toContain('somebody else than the owner')

@@ -15,7 +15,7 @@ export interface Signature {
   /** The message that asked. */
   message_id: string
   passkey: string
-  /** The name of that one's device. */
+  /** The name of the device whose passkey signed. */
   device: string
   about: string
   /** The last thing in the room when it was given. */
@@ -26,6 +26,12 @@ export type State = 'passed' | 'failed' | 'conflict' | null
 
 /** Stands for all that somebody approves. */
 export const keyOf = ({sha, changes, words}: Approved) => [sha, changes, words].join('-')
+
+/** The owner's approval of exactly this, as long as the message that asked for it counts. */
+export const approvalOf = async (proposals: Desk['proposals'], {number, offer_id: offer}: Proposal, now: Approved): Promise<Signature | null> => {
+  const signature = offer === null ? null : await proposals.signature(number)
+  return signature?.about === keyOf(now) && signature.message_id === offer ? signature : null
+}
 
 /** Only the checks can still change what becomes of it. A draft is still being reviewed. */
 export const onlyWaitsForChecks = (pull: Pull, checks: Checks): boolean => pull.isOurs && !pull.draft && checks.state === 'running'

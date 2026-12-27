@@ -19,7 +19,7 @@ const APPROVED = {pull: 7, sha: 'aaa', changes: 'c', words: 'w'}
 const CHANGE = {
   commit: 'aaa', since: Date.parse('2026-12-26T20:15:00'), version: 'one',
   title: 'Show the weekday <b>beside</b> each date', what: 'Dates in a chat say which day of the week it was.\n\n- also in search', notTested: 'A real iPhone.',
-  files: [{path: 'src/app/dates.ts', added: 3, removed: 1}, {path: 'worker/reminders.ts', added: 12, removed: 0}], parts: ['the server part, which also decides who may approve'], problem: null, isRunning: false, isApproved: false,
+  files: [{path: 'src/app/dates.ts', added: 3, removed: 1}, {path: 'worker/reminders.ts', added: 12, removed: 0}], parts: ['the server part, which also decides what gets merged'], problem: null, isRunning: false, isApproved: false,
 }
 
 const vite = await createVite({configFile: false, server: {middlewareMode: true, ws: false}, appType: 'custom', optimizeDeps: {noDiscovery: true}, logLevel: 'error'})

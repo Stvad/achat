@@ -55,7 +55,7 @@ describe('while the checks run', () => {
     world.screenshots = {'after.png': PNG}
     const said = await since(() => world.openPull())
     expect(said.map(({content}) => content.msgtype)).toEqual(['m.image', 'm.text'])
-    expect(said[1].body).toMatch(/ready for review[^]*│ Dates show the weekday\.[^]*Not tested: A real iPhone[^]*Its checks are still running\. It needs the owner’s approval, because for now every change does\. They can give it with their fingerprint already, and I’ll merge it as soon as the checks pass: https:\/\/merge\.example\/12$/)
+    expect(said[1].body).toMatch(/ready for review[^]*│ Dates show the weekday\.[^]*Not tested: A real iPhone[^]*Its checks are still running\. It needs the owner’s approval, because for now every change does\. The owner can approve it now with their fingerprint, and I’ll merge it once the checks pass: https:\/\/merge\.example\/12$/)
     expect(said[1].content['m.mentions']).toEqual({user_ids: [OWNER]})
   })
 
@@ -446,6 +446,7 @@ describe('an early approval no longer counts', () => {
   it('and never counts for anything but what it was kept for', async () => {
     await approved()
     world.rows("UPDATE claude_signed SET about = 'another' RETURNING *")
+    expect(await onPage()).toMatchObject({isApproved: false})
     await world.finishChecks('success')
     expect(world.merges).toEqual([])
   })

@@ -11,6 +11,7 @@ import {APP_ID, BASE_BRANCH, REPOSITORY} from './settings'
 const APP_KEY = generateKeyPairSync('rsa', {modulusLength: 1024, publicKeyEncoding: {type: 'spki', format: 'pem'}, privateKeyEncoding: {type: 'pkcs8', format: 'pem'}})
 interface File {filename: string; previous_filename?: string; status?: string; additions: number; deletions: number; patch?: string | null}
 
+/** The admin is one by settings from before only the owner approved. */
 export const [ROOM, CLAUDE, OWNER, ADMIN, FRIEND, STRANGER] = ['!room:x', '@claude:x', '@owner:x', '@admin:x', '@friend:x', '@stranger:x']
 const SECRET = 'webhook-secret'
 /** The one for merging. */
@@ -288,7 +289,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   const env: Parameters<typeof worker.fetch>[1] & {CLAUDE_SETTINGS: string} = {
     // As Cloudflare does, the app's page for what isn't there.
     ASSETS: {fetch: async () => new Response(world.live || '<!doctype html>')}, DB: counted,
-    CLAUDE_SETTINGS: JSON.stringify({homeserver: 'https://hs.x', room: ROOM, claude: CLAUDE, owner: OWNER, friends: [FRIEND], dailyLimit, ownerSkipsApproval}),
+    CLAUDE_SETTINGS: JSON.stringify({homeserver: 'https://hs.x', room: ROOM, claude: CLAUDE, owner: OWNER, admins: [ADMIN], dailyLimit, ownerSkipsApproval}),
     CLAUDE_MATRIX_TOKEN: 'matrix', CLAUDE_TASK_URL: 'https://task.x/fire', CLAUDE_TASK_TOKEN: 'task', GITHUB_APP: JSON.stringify({id: 5, installation: 7, key: APP_KEY.privateKey}), GITHUB_WEBHOOK_SECRET: SECRET, MERGE_PAGE: PAGE,
   }
   const post = async (path: string, body: string, headers: Record<string, string> = {}, over: object = {}) => {

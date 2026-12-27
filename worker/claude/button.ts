@@ -2,6 +2,7 @@
 // signature (merge/door.ts). Nothing on the internet may reach it by itself.
 import type {Main} from '../../merge/door'
 import type {Desk} from './desk'
+import {approvalOf} from './early'
 import {foundIn} from './found'
 import {mergeSigned} from './results'
 
@@ -12,8 +13,7 @@ export const connectButton = (desk: Desk): Main => ({
     const {state} = proposal
     const found = foundIn(proposal)
     if (!found) return {view: {state, change: null}, approve: null}
-    const signature = found.change.isRunning ? await desk.proposals.signature(number) : null
-    return {view: {state, change: {...found.change, isApproved: signature !== null}}, approve: found.change.problem === null ? found.approve : null}
+    return {view: {state, change: {...found.change, isApproved: await approvalOf(desk.proposals, proposal, found.approve) !== null}}, approve: found.change.problem === null ? found.approve : null}
   },
   merge: (approved, by) => mergeSigned(desk, approved, by),
   tell: async (occasion, words) => {

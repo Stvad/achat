@@ -50,7 +50,7 @@ it('says for each of these why somebody should look, also among others', () => {
 })
 
 it.each(['shared/markdown.ts', 'shared/deeper/new.ts'])('counts what the Worker shares with the app as the server part: %s', path => {
-  expect(sensitiveParts(change(path))).toEqual(['the server part, which also decides who may approve'])
+  expect(sensitiveParts(change(path))).toEqual(['the server part, which also decides what gets merged'])
 })
 
 it('says so for all that runs in the Worker or in the service worker', () => {

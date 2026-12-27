@@ -29,7 +29,7 @@ const answerTo = async (who: string, id: string, key?: string) => {
 }
 
 describe('the owner’s ✅ is answered', () => {
-  const BUTTON = (number: number) => `A ✅ doesn’t merge anything any more. The owner merges it with their fingerprint: ${PAGE}${number}\nhttps://github.com/Stvad/achat/pull/${number}`
+  const BUTTON = (number: number) => `A ✅ doesn’t merge anything. To merge it, use your fingerprint here: ${PAGE}${number}\nhttps://github.com/Stvad/achat/pull/${number}`
 
   it.each(['✅', '✅\uFE0F', '✔', '✔️', '☑', '☑️', '✔\uFE0E'])('with where the button is, whichever check mark it is: %s', async key => {
     expect(await answerTo(OWNER, await ready(), key)).toEqual({status: 200, said: [BUTTON(12)]})
@@ -43,12 +43,14 @@ describe('the owner’s ✅ is answered', () => {
   it('the same way while its checks still run, if they can approve it by then', async () => {
     await world.openPull()
     expect(await answerTo(OWNER, world.last().id)).toMatchObject({said: [BUTTON(12)]})
+    await world.sign()
+    expect(await answerTo(OWNER, world.last().id)).toMatchObject({said: [expect.stringContaining('You’ve approved it already')]})
   })
 
   it('with that there’s nothing yet, if there isn’t', async () => {
     expect(await answerTo(OWNER, world.last().id)).toMatchObject({said: [expect.stringContaining('nothing to merge here yet')]})
     await world.openPull({draft: true})
-    expect(await answerTo(OWNER, world.sent[0].id)).toMatchObject({said: [expect.stringContaining('when it’s ready')]})
+    expect(await answerTo(OWNER, world.sent[0].id)).toMatchObject({said: [expect.stringContaining('nothing to merge right now')]})
   })
 
   it('with the same on an old result in the room, and on what was said in its thread', async () => {
@@ -65,7 +67,7 @@ describe('the owner’s ✅ is answered', () => {
     world.pull!.head.sha = 'bbb'
     await world.finishChecks('failure')
     expect(world.shown(id)).toContain('/pull/3')
-    expect(await answerTo(OWNER, id)).toMatchObject({said: [expect.stringContaining('Its result isn’t there yet')]})
+    expect(await answerTo(OWNER, id)).toMatchObject({said: [expect.stringContaining('nothing to merge right now')]})
   })
 
   it.each([

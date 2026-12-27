@@ -99,7 +99,7 @@ export const describe = (pull: Pull, run: Run | null, changes: Changes | null, o
   const [because, problem] = [reasons.join(', and because '), changes && whyNoButton(changes)]
   const [headline, whatNow] =
     outcome === 'approved' ? ['The pull request is ready for review.', `The owner approved it with their passkey on ${device}. Its checks are still running, and I’ll merge it as soon as they pass. To stop that, write something here.`]
-      : outcome === 'running' ? ['The pull request is ready for review.', `Its checks are still running. It needs the owner’s approval, because ${because}. They can give it with their fingerprint already, and I’ll merge it as soon as the checks pass: ${button}`]
+      : outcome === 'running' ? ['The pull request is ready for review.', `Its checks are still running. It needs the owner’s approval, because ${because}. The owner can approve it now with their fingerprint, and I’ll merge it once the checks pass: ${button}`]
       : changes?.complete && !changes.isOnPage ? ['The pull request can’t be approved yet.', `The checks passed, but merging it changes something that its page on GitHub may not show, so nobody can approve it like this. ${ask('to merge the newest main branch into it', 'merge the newest main branch into it')}`]
       : reasons.length ? ['The pull request is ready for review.', `The checks passed. It needs the owner’s approval, because ${because}. ${problem ?? readAndMerge(button)}`]
       : ['The pull request is ready. It merges by itself.', 'The checks passed. It needs no approval, because the owner asked for it and it changes nothing that needs a second look.']

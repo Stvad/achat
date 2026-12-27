@@ -215,7 +215,7 @@ const run = async () => {
   const isShown = words => until(`the message to say “${words}”`, async () => (await shownNow()).includes(words))
   const tick = (from, id) => send(from, {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key: '✅'}}, 'm.reaction')
   await tick(owner, early.event_id)
-  await hears('A ✅ doesn’t merge anything any more', asked)
+  await hears('A ✅ doesn’t merge anything', asked)
   await approve(7, 'Merge #7 once they pass')
   await tab.getByText('You approved this.').waitFor()
   await isShown('The owner approved it with their passkey')
@@ -239,7 +239,7 @@ const run = async () => {
   step('Claude says when the pull request is there, then what it does, with a screenshot')
 
   for (const from of [friend, owner]) await tick(from, result.event_id)
-  await until('an answer to the owner’s ✅', async () => (await said()).filter(({content}) => content.body.includes('A ✅ doesn’t merge anything any more')).length === 2)
+  await until('an answer to the owner’s ✅', async () => (await said()).filter(({content}) => content.body.includes('A ✅ doesn’t merge anything')).length === 2)
   assert.deepEqual(github.merges, [])
   await approve(7)
   await tab.getByText('This is merged.').waitFor()
