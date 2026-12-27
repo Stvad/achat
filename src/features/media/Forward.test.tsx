@@ -80,6 +80,17 @@ it('forwards one’s own words as they are', async () => {
   expect(composersOf(chat).read('b').text).toBe(text.body)
 })
 
+it('keeps who was named in one’s own words, but calls nobody whom somebody else named', async () => {
+  const html = 'hi <a href="https://matrix.to/#/@ann:x.org">Ann</a>'
+  await change([{...text, mine: true, body: 'hi Ann', content: {html}}])
+  await pickB()
+  expect(composersOf(chat).read('b')).toMatchObject({text: 'hi Ann', mentions: [{text: 'Ann', userId: '@ann:x.org'}]})
+  composersOf(chat).clear('b')
+  await change([{...text, body: 'hi Ann', content: {html}}])
+  await pickB()
+  expect(composersOf(chat).read('b')).toMatchObject({text: '> hi Ann\n', mentions: []})
+})
+
 it.each(['\r', '\r\n', '\u2028', '\u2029', '\n```\n', '\n\n\n', '\n---\n', '\n- ', '\n\uE000'])('keeps all of it in the quote, and calls nobody, with %j in it', between => {
   const {formatted, mentions_room} = toOutgoing({body: `${quoted(`one${between}@room`)}and mine`})
   const {body} = new DOMParser().parseFromString(formatted!, 'text/html')

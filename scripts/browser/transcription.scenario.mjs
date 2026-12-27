@@ -84,6 +84,7 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   step('that of your own message goes to everyone')
 
   const menu = await menuOf(page, 'edited')
+  page.once('dialog', dialog => dialog.accept())
   await menu.getByRole('button', {name: 'Remove text'}).click()
   await until('Bob to have no text', async () => {
     const now = await heardBy(bob, mine)

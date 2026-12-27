@@ -14,6 +14,7 @@ export const prepare = context => context.addInitScript(() => {
 })
 
 export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, shot}) => {
+  page.on('dialog', dialog => dialog.accept()) // giving something up asks first
   await page.goto(app)
   await signIn()
   await unlock()

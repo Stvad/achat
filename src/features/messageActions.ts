@@ -15,7 +15,8 @@ interface Editing {
 export const EDIT: Editing = {id: 'edit', label: 'Editing your message'}
 export const EDIT_CAPTION: Editing = {id: 'edit-caption', label: 'Editing the text'}
 
-const mentionedIn = ({content: {html}}: Message) => (typeof html === 'string' ? mentionsOf(html) : [])
+/** The people its sender named, to keep them in the text box. */
+export const mentionedIn = ({content: {html}}: Message) => (typeof html === 'string' ? mentionsOf(html) : [])
 /** Asks before a message goes into the text box if that would lose something. `question` is what to do anyway. */
 export const mayGoInBox = (message: Message, chat: ChatApi, question: string) =>
   !chat.changes.losesFormatting(message, mentionedIn(message)) || confirm(`achat can’t keep all of this message’s formatting. Words hidden as a spoiler would show. ${question}`)
@@ -36,7 +37,7 @@ const lastWritten = ({chat, roomId}: Subjects['writing']) => {
 
 export const messageActionsFeature = [
   actionsFacet.of({
-    about: 'writing', id: 'edit-last', label: 'Edit your last message, while the text box is empty', keys: 'ArrowUp',
+    about: 'writing', id: 'edit-last', label: 'Edit your last message', listedAs: 'Edit your last message, while the text box is empty', keys: 'ArrowUp',
     applies: at => at.writing.text === '' && at.writing.mode === null && lastWritten(at) !== null,
     run: at => {
       const {message, editing} = lastWritten(at)!
@@ -44,11 +45,11 @@ export const messageActionsFeature = [
     },
   }),
   actionsFacet.of({
-    about: 'message', id: 'copy', label: 'Copy text', keys: 'Mod+C', applies: ({message}) => textOf(message) !== '',
+    about: 'message', id: 'copy', after: 'edit', label: 'Copy text', keys: 'Mod+C', applies: ({message}) => textOf(message) !== '',
     run: ({message}) => navigator.clipboard.writeText(textOf(message)),
   }),
   actionsFacet.of({
-    about: 'message', id: 'edit', label: 'Edit', keys: 'e', applies: ({message, chat}) => chat.changes.canEdit(message),
+    about: 'message', id: 'edit', after: 'reply-in-thread', label: 'Edit', keys: 'e', applies: ({message, chat}) => chat.changes.canEdit(message),
     run: at => rewrite(EDIT, at),
   }),
   composerModesFacet.of({id: 'edit', send: (text, message, chat) => chat.changes.edit(message, text)}),

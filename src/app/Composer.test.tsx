@@ -14,6 +14,7 @@ const answerTo = (eventId: string): ComposerMode => {
   return {id: 'reply', message, label: `Reply to ${eventId}`, replyTo: message}
 }
 let went: string[]
+let chat: ChatApi
 let composers: ReturnType<typeof useComposers>
 let root: Root
 let page: HTMLElement
@@ -27,7 +28,7 @@ const button = () => [...page.querySelectorAll('button')].find(({textContent}) =
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   went = []
-  const chat = {
+  chat = {
     subscribe: () => () => {}, version: () => 0, threads: {here: null}, drafts: createDevice().reopen(),
     sendText: async (_: string, {body}: {body: string}) => void went.push(body),
   } as unknown as ChatApi
@@ -107,4 +108,20 @@ it('doesn’t take the second half of a double tap on a sheet’s “Send” for
   await vi.waitFor(() => expect(page.querySelector('[data-settling]')).toBeNull())
   await record(performance.now() + 1000)
   expect(went.length).toBe(3)
+})
+
+it('puts the cursor after what’s there once the box gets the focus, and not before, or the box could take the focus', async () => {
+  const move = vi.spyOn(HTMLTextAreaElement.prototype, 'setSelectionRange')
+  await act(async () => root.render(null))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Composer roomId="a" /></AppProvider>))
+  expect([box().value, move.mock.calls.length]).toEqual(['yes', 0])
+  await act(async () => box().focus())
+  expect(box().selectionStart).toBe(3)
+  box().setSelectionRange(1, 1)
+  await act(async () => {
+    box().blur()
+    box().focus()
+  })
+  expect(box().selectionStart).toBe(1)
+  move.mockRestore()
 })

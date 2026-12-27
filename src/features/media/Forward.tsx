@@ -3,7 +3,7 @@ import {composersOf, useChat, useChatData, useWholeChat} from '@/app/context'
 import {RoomPicker} from '@/app/RoomPicker'
 import {goInstead, panelHref, roomHref} from '@/app/route'
 import type {Message} from '@/chat/api'
-import {isText, mayGoInBox} from '../messageActions'
+import {isText, mayGoInBox, mentionedIn} from '../messageActions'
 import {useAttempt} from '../useAttempt'
 import {stagingOf} from './staging'
 
@@ -49,7 +49,7 @@ export const Forward = ({roomId, argument}: {roomId: string; argument: string | 
   const pickForText = (target: string) => {
     const body = message.mine ? message.body : quoted(message.body)
     if (!mayGoInBox({...message, body}, chat, 'Forward it anyway?')) return
-    composersOf(wholeChat).restore(target, {body}, null)
+    composersOf(wholeChat).restore(target, {body, mentions: message.mine ? mentionedIn(message) : []}, null) // in a quote they're only words
     goInstead(roomHref(target))
   }
   const pickForFile = (target: string) => void attempt(async () => {

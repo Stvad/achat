@@ -1,4 +1,4 @@
-import {useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react'
+import {useEffect, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react'
 import {hasRoomBeside} from './beside'
 import {Contributions} from './Boundary'
 import {useChat, useComposers, useDraft, useFacet} from './context'
@@ -6,9 +6,10 @@ import {composerActionsFacet, composerModesFacet} from './extensionPoints'
 import {ExtensionError} from './extensions/shapes'
 import {PlusMenu} from './PlusMenu'
 import {isTooSoon, SECOND_TAP_MS, settle} from './settled'
+import {isSecondEnter} from './shortcuts/typing'
 import {takeFocus} from './shortcuts/focus'
 import {isComposing} from './shortcuts/keys'
-import {useSuggestions} from './useSuggestions'
+import {useSuggestions, type Cursor} from './useSuggestions'
 
 const touch = matchMedia('(pointer: coarse)')
 
@@ -45,16 +46,15 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
     if (mode && mode !== focusedFor.current) box.current?.focus()
     focusedFor.current = mode
   }, [mode])
-  const [cursor, setCursor] = useState(text.length)
-  /** At first after what's there already, where a browser leaves it before that. */
-  const [moveTo, setMoveTo] = useState<number | null>(text.length)
-  useLayoutEffect(() => {
-    if (moveTo === null) return
-    box.current!.setSelectionRange(moveTo, moveTo)
-    setCursor(moveTo)
-    setMoveTo(null)
-  }, [moveTo])
-  const suggestions = useSuggestions(roomId, cursor, setMoveTo)
+  const [cursor, setCursor] = useState<Cursor>({at: text.length, typed: null})
+  const suggestions = useSuggestions(roomId, box, cursor)
+  const hadFocus = useRef(false)
+  /** A browser starts before what's there already. Not sooner than this: older versions of WebKit give the focus to a box
+   *  whose cursor is moved. A tap puts the cursor where it was after this. */
+  const startAtEnd = (box: HTMLTextAreaElement) => {
+    if (!hadFocus.current) box.setSelectionRange(box.value.length, box.value.length)
+    hadFocus.current = true
+  }
   const send = () => {
     setError('')
     composers.send(roomId, async (outgoing, about) => (about
@@ -87,7 +87,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
     event.preventDefault()
     const {time, typed} = sent.current
     // The same with a key that is held down or pressed twice.
-    if (event.repeat || (!typed && event.timeStamp - time < SECOND_TAP_MS)) return
+    if (event.repeat || isSecondEnter(event) || (!typed && event.timeStamp - time < SECOND_TAP_MS)) return
     sent.current = {time: event.timeStamp}
     send()
   }
@@ -98,8 +98,16 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
       {mode && <p className="mode"><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}
       <PlusMenu roomId={roomId} onError={setError} />
       <Contributions items={actions} props={{roomId}} />
-      <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown}
-        onChange={e => { sent.current.typed = true; composers.setText(roomId, e.target.value); setCursor(e.target.selectionStart) }} onSelect={e => setCursor(e.currentTarget.selectionStart)}
+      <textarea ref={box} rows={1} value={text} onKeyDown={onKeyDown} onFocus={({currentTarget}) => startAtEnd(currentTarget)}
+        onChange={({target, nativeEvent}) => {
+          const {inputType, data} = nativeEvent as InputEvent
+          sent.current.typed = true
+          composers.setText(roomId, target.value)
+          if (inputType === 'historyUndo') suggestions.onUndo(target)
+          const isLetter = inputType === 'insertText' && data?.length === 1 // shortcuts put in whole words that way
+          setCursor({at: target.selectionStart, typed: isLetter ? target.value : null})
+        }}
+        onSelect={({currentTarget: {selectionStart: at}}) => setCursor(cursor => (cursor.at === at ? cursor : {at, typed: null}))}
         placeholder={placeholder} aria-label={placeholder} enterKeyHint={touch.matches ? 'enter' : 'send'} />
       {/* Without this it would take the focus from the text box, and a phone would close its keyboard. */}
       <button className="primary" onMouseDown={event => event.preventDefault()} onClick={({timeStamp: time, currentTarget}) => {
