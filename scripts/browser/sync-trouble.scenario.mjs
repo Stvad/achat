@@ -94,7 +94,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
     return {status: 429, json: {errcode: 'M_LIMIT_EXCEEDED', error: 'Too many requests'}}
   }
   await plainText(bob, other, 'said while the server refuses')
-  await notice.waitFor({timeout: 20_000})
+  await notice.waitFor({timeout: 60_000}) // 30 s of that, and a few more
   assert.ok(Math.abs(await place() - before) < 2, 'the notice must not move what’s being read')
   await shot('notice')
   assert.ok(syncs < 30, `the server was asked ${syncs} times`)

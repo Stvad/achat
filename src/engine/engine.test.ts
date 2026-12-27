@@ -40,6 +40,18 @@ it('gives the engine time to save its login, but ends one that never finishes', 
   expect(terminate).toHaveBeenCalled()
 })
 
+it('keeps what it hears of edits until somebody listens', () => {
+  const workers: {onmessage?: (event: object) => void}[] = []
+  vi.stubGlobal('Worker', class { constructor() { workers.push(this) } })
+  const engine = startEngine()
+  const say = (fate: string) => workers[0].onmessage!({data: {editNews: {fate}}})
+  say('sending')
+  const heard: string[] = []
+  engine.onEditNews(({fate}) => heard.push(fate))
+  say('refused')
+  expect(heard).toEqual(['sending', 'refused'])
+})
+
 it('puts a file and its thumbnail behind a header the engine can read', async () => {
   const framed = await frameAttachment(new Blob(['file!']), {file: new Blob(['th']), width: 80, height: 60})
   const header = new DataView(framed.buffer)

@@ -3,6 +3,7 @@ import {Composer} from './Composer'
 import {CoveredProvider, useFacet} from './context'
 import {Doubts, useMayWrite} from './Doubts'
 import {roomStatusFacet} from './extensionPoints'
+import {Settled} from './settled'
 import {Timeline} from './Timeline'
 
 /** The messages of a room, or of a thread inside `ThreadProvider`, and what's below them for answering.
@@ -13,8 +14,13 @@ export const Conversation = ({roomId, covered, textBox = true}: {roomId: string;
   return (
     <>
       <CoveredProvider value={covered}><Timeline roomId={roomId} covered={covered} /></CoveredProvider>
-      {textBox && <Doubts roomId={roomId} />}
-      {textBox && mayWrite && <><Contributions items={statuses} props={{roomId}} /><Composer roomId={roomId} covered={covered} /></>}
+      {textBox && (
+        <Settled>
+          <Doubts roomId={roomId} />
+          {mayWrite && <Contributions items={statuses} props={{roomId}} />}
+        </Settled>
+      )}
+      {textBox && mayWrite && <Composer roomId={roomId} covered={covered} />}
     </>
   )
 }

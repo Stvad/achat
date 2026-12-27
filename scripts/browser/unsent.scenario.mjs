@@ -44,10 +44,34 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   assert.equal(await page.getByText('better not').count(), 0, 'it must stay gone')
   step('or dropped for good')
 
+  gate.sendsToForbid = 2
+  for (const text of ['no, not this', 'nor this']) await send(text)
+  const line = page.locator('.unsent')
+  await line.getByText('“no, not this” wasn’t sent. Nor was one more.').waitFor()
+  await until('the first tap to count', () => page.evaluate(() => !document.querySelector('.unsent').closest('[data-settling]')))
+  // The second half of the tap comes when the next one has just taken the place.
+  await line.getByRole('button', {name: 'Don’t send'}).evaluate(button => new Promise(resolve => {
+    const {x, y, width, height} = button.getBoundingClientRect()
+    new MutationObserver((_, watching) => {
+      if (!document.querySelector('.unsent p')?.textContent.startsWith('“nor this”')) return
+      watching.disconnect()
+      document.elementFromPoint(x + width / 2, y + height / 2).click()
+      resolve()
+    }).observe(document.body, {childList: true, subtree: true, characterData: true})
+    button.click()
+  }))
+  await send('what comes after')
+  await until('it to be sent', () => got('what comes after') === 1)
+  await line.getByText('“nor this” wasn’t sent.').waitFor()
+  await line.getByRole('button', {name: 'Don’t send'}).click()
+  await line.waitFor({state: 'detached'})
+  step('and a double tap drops only the one it was meant for')
+
   // From here on the server holds everything back until achat has been closed and opened again, so whatever
   // arrives was kept on the device.
   // Until then achat keeps it itself, and would bring it back.
-  const engineHasIt = () => until('the engine to have it', () => page.evaluate(() => !Object.keys(localStorage).some(key => key.startsWith('achat.draft '))))
+  /** What was changed in a message stays written down until the server has answered, so that one doesn't count. */
+  const engineHasIt = () => until('the engine to have it', () => page.evaluate(() => !Object.keys(localStorage).some(key => key.startsWith('achat.draft ') && !key.includes(' changes '))))
   const {event_id: question} = await bob.sendTextMessage(roomId, 'are you coming?')
   await send('my old words')
   await until('it to be sent', () => page.locator('.message[data-status=sent]', {hasText: 'my old words'}).count())

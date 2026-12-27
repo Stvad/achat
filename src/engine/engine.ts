@@ -1,4 +1,4 @@
-import type {EditAnswer} from './editWatch'
+import type {EditNews} from './editWatch'
 import {createRpc, type CoreEvent, type Rpc, type RpcError} from './generated/protocol'
 import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
 import {noteSearchIndex} from './searchIndex'
@@ -52,14 +52,19 @@ export interface Engine {
   /** Calls back when the engine has worked through an answer of the server about rooms, which the messages in it
    *  follow a moment later, and with false when there was none. At once if the last one was an answer. */
   onRoomsAnswered(listener: (answered: boolean) => void): () => void
-  /** Calls back when the server has taken an edit of a message, or won't ever. */
-  onEditAnswered(listener: (answer: EditAnswer) => void): () => void
+  /** Calls back when an edit of a message is sent, and when the server has taken it, or won't ever. */
+  onEditNews(listener: (news: EditNews) => void): () => void
+  /** Calls back with how much of the engine has arrived, in percent, when it comes over the network. */
+  onLoaded(listener: (percent: number) => void): () => void
   /** Calls back once if the engine crashes. It can't be used after that. */
   onCrash(listener: (message: string) => void): () => void
   /** Finishes writing, then ends the engine. Another one must not start before this resolves.
    *  `atOnce` is for when one already has: then nothing may be written any more. */
   stop(atOnce?: boolean): Promise<void>
 }
+
+/** For a message that the engine was to send again or let go of: it has sent it, or let go of it before. */
+export const isNotWaiting = (error: unknown) => error instanceof EngineError && error.code === 'unknown_local_echo'
 
 /** The engine first ends its tasks (up to 5 seconds) and its syncing (up to 10), and then saves its login.
  *  The next start is signed out if that's cut off. Less than `ENDS_WITHIN_MS` in soleTab.ts. */
@@ -86,7 +91,10 @@ export const startEngine = (): Engine => {
   const crashListeners = new Set<(message: string) => void>()
   const syncListeners = new Set<(state: SyncState) => void>()
   const answerListeners = new Set<(answered: boolean) => void>()
-  const editListeners = new Set<(answer: EditAnswer) => void>()
+  const editListeners = new Set<(news: EditNews) => void>()
+  /** The engine sends what it still has as soon as it runs, and the chat is there a moment later. */
+  const earlyNews: EditNews[] = []
+  const loadedListeners = new Set<(percent: number) => void>()
   let roomsAnswered = false
   let lastId = 0
   let ended: string | null = null
@@ -109,8 +117,12 @@ export const startEngine = (): Engine => {
     if ('events' in data) return data.events.forEach(event => eventListeners.forEach(listener => listener(event)))
     if ('crashed' in data) return crash(data.crashed)
     if ('log' in data) return console.warn(data.log)
+    if ('loaded' in data) return loadedListeners.forEach(listener => listener(data.loaded))
     if ('sync' in data) return syncListeners.forEach(listener => listener(data.sync))
-    if ('editAnswered' in data) return editListeners.forEach(listener => listener(data.editAnswered))
+    if ('editNews' in data) {
+      if (!editListeners.size) earlyNews.push(data.editNews)
+      return editListeners.forEach(listener => listener(data.editNews))
+    }
     if ('roomsAnswered' in data) {
       roomsAnswered = data.roomsAnswered
       return answerListeners.forEach(listener => listener(roomsAnswered))
@@ -151,7 +163,11 @@ export const startEngine = (): Engine => {
       if (roomsAnswered) listener(true)
       return listen(answerListeners, listener)
     },
-    onEditAnswered: listener => listen(editListeners, listener),
+    onEditNews: listener => {
+      earlyNews.splice(0).forEach(listener)
+      return listen(editListeners, listener)
+    },
+    onLoaded: listener => listen(loadedListeners, listener),
     onCrash: listener => listen(crashListeners, listener),
     stop: async (atOnce = false) => {
       if (ended) return
