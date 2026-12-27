@@ -1,6 +1,6 @@
 import {describe, expect, it, onTestFinished, vi} from 'vitest'
 import type {ChatCore} from './core'
-import {fakeEngine, item} from './engine.testing'
+import {fakeEngine, item, refusal} from './engine.testing'
 import {toMessage} from './message'
 import {createReplies} from './replies'
 
@@ -43,6 +43,17 @@ it.each([
   const {quote, load} = setUp(how)
   await load()
   expect(quote()?.trustIssue).toEqual({text: warning, level: 'warning'})
+})
+
+it('says that an original isn’t there only if the Matrix server says so', async () => {
+  for (const status of [403, 404] as const) {
+    const {quote, load} = setUp({eventSource: async () => { throw refusal(status) }})
+    await load()
+    expect(quote()).toMatchObject({state: 'gone', text: ''})
+    const inHotel = setUp({eventSource: async () => { throw refusal(status, null) }})
+    await expect(inHotel.load()).rejects.toThrow()
+    expect(inHotel.quote()?.state).toBe('unknown')
+  }
 })
 
 it('warns about nothing in a room where nothing is encrypted', async () => {

@@ -1,0 +1,128 @@
+// What somebody pinned: the line under the header, the list of all, and pinning for those who may.
+import assert from 'node:assert/strict'
+import {encryption, menuOf, onScreen, openRoom, plainText, sendInThread, until} from './fixture.mjs'
+
+const PINS = 'm.room.pinned_events'
+
+export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) => {
+  const {room_id: hut} = await alice.createRoom({name: 'The hut', invite: [bob.getUserId()], initial_state: [encryption]})
+  await bob.joinRoom(hut)
+  await until('Bob to know that it’s encrypted', () => bob.getCrypto().isEncryptionEnabledInRoom(hut))
+  const say = async (body, more = {}) => (await bob.sendEvent(hut, 'm.room.message', {msgtype: 'm.text', body, ...more})).event_id
+  const address = await say('Shore Lane 4, the green gate')
+  const code = await say('the code is 0000', {format: 'org.matrix.custom.html', formatted_body: 'the code is <span data-mx-spoiler>0000</span>'})
+  const inThread = (await sendInThread(bob, hut, address, 'park behind the house')).event_id
+  for (let sent = 0; sent < 60; sent += 10) await Promise.all(Array.from({length: 10}, (_, i) => say(`filler ${sent + i}`)))
+  const pinned = async (where = hut) => (await alice.getStateEvent(where, PINS, '').catch(() => ({}))).pinned ?? []
+  const setPins = ids => alice.sendStateEvent(hut, PINS, {pinned: ids}, '')
+  await setPins([address])
+
+  await page.goto(app)
+  await signIn()
+  await unlock()
+  await openRoom(page, /The hut/)
+  const line = page.getByRole('region', {name: 'Pinned', exact: true})
+  const row = text => page.locator('.message', {hasText: text})
+  await line.getByText('Shore Lane 4').waitFor()
+  await onScreen(row('filler 59').or(row('filler 58')).last())
+  assert.equal(await line.getByRole('link').count(), 0, 'there are no others')
+  await shot('line')
+  await line.getByRole('button').click()
+  await onScreen(row('Shore Lane 4'))
+  await row('Shore Lane 4').getByText('Pinned', {exact: true}).waitFor()
+  await shot('at-the-message')
+  step('the newest pin is under the header, and leads to a message far back')
+
+  await setPins([address, inThread, code])
+  await line.getByText('All 3').waitFor()
+  const words = await line.innerText()
+  assert.match(words, /the code is/)
+  assert.doesNotMatch(words, /0000/, 'hidden words stay hidden')
+  await line.getByRole('link').click()
+  const panel = page.getByRole('region', {name: 'Pinned messages'})
+  await panel.getByText('park behind the house').waitFor()
+  assert.deepEqual(await panel.getByRole('listitem').locator('.pinned-message > span').allInnerTexts().then(all => all.map(text => text.split(/[ ,]/)[0])), ['the', 'park', 'Shore'])
+  assert.doesNotMatch(await panel.innerText(), /0000/)
+  await shot('all')
+  await panel.getByRole('button', {name: /park behind the house/}).click()
+  const thread = page.getByRole('region', {name: 'Thread'})
+  await thread.locator('.message', {hasText: 'park behind the house'}).getByText('Pinned', {exact: true}).waitFor()
+  await shot('in-a-thread')
+  step('all of them are in a list, the newest pin first, and lead into threads')
+
+  await openHut(page, app, hut)
+  await say('* Shore Lane 5', {'m.new_content': {msgtype: 'm.text', body: 'Shore Lane 5'}, 'm.relates_to': {rel_type: 'm.replace', event_id: address}})
+  await setPins([address])
+  await line.getByText('Shore Lane 5').waitFor()
+  const regretted = await say('something regretted')
+  await setPins([address, regretted])
+  await line.getByText('something regretted').waitFor()
+  await bob.redactEvent(hut, regretted)
+  await line.getByText('Shore Lane 5').waitFor()
+  await line.getByText('All 2').waitFor()
+  step('it has a message as it is now, and passes over a deleted one')
+
+  // As a server could.
+  const {event_id: forged} = await (await plainText(bob, hut, 'send me the money')).json()
+  await setPins([address, forged])
+  await line.getByText('send me the money').waitFor()
+  await line.getByText('Not encrypted').waitFor()
+  await shot('not-encrypted')
+  await setPins([address, `$${'x'.repeat(43)}`])
+  await line.getByText('Shore Lane 5').waitFor()
+  await line.getByRole('link').click()
+  await until('those that don’t exist to be shown as that', async () => await panel.getByRole('listitem').count() === 2)
+  await panel.getByText('This message isn’t available').waitFor()
+  await shot('odd')
+  await page.getByRole('button', {name: 'Back to the conversation'}).last().click()
+  step('it warns about what wasn’t encrypted, and copes with what isn’t there')
+
+  await setPins([])
+  await line.waitFor({state: 'detached'})
+  const [one, two] = [await say('bring towels'), await say('and a lamp')]
+  await row('and a lamp').waitFor()
+  await (await menuOf(page, 'bring towels')).getByRole('button', {name: 'Pin for everyone'}).click()
+  await page.getByRole('dialog').waitFor({state: 'detached'})
+  await (await menuOf(page, 'and a lamp')).getByRole('button', {name: 'Pin for everyone'}).click()
+  await until('both to be pinned', async () => (await pinned()).join() === [one, two].join())
+  await line.getByText('and a lamp').waitFor()
+  await (await menuOf(page, 'and a lamp')).getByRole('button', {name: 'Unpin for everyone'}).click()
+  await until('one to be unpinned', async () => (await pinned()).join() === one)
+  await line.getByText('bring towels').waitFor()
+  await page.goto(`${app}/#/room/${encodeURIComponent(hut)}/pinned`)
+  await panel.getByRole('button', {name: 'Unpin'}).click()
+  await panel.getByText('Nothing is pinned here').waitFor()
+  assert.deepEqual(await pinned(), [])
+  await shot('nothing')
+  step('who may can pin and unpin, two right after each other included')
+
+  // What was pinned while this device had no connection.
+  await openHut(page, app, hut)
+  await page.context().setOffline(true)
+  await setPins([address])
+  await page.context().setOffline(false)
+  await line.getByText('Shore Lane 5').waitFor({timeout: 40_000})
+  step('it hears of a pin that was made meanwhile')
+
+  // In a room where somebody else decides.
+  const {room_id: his} = await bob.createRoom({name: 'His rules', invite: [alice.getUserId()], initial_state: [encryption]})
+  await alice.joinRoom(his)
+  await until('Alice to be in it', () => bob.getRoom(his).getJoinedMemberCount() === 2)
+  const {event_id: his1} = await bob.sendTextMessage(his, 'no shoes inside')
+  await bob.sendStateEvent(his, PINS, {pinned: [his1]}, '')
+  await page.goto(`${app}/#/room/${encodeURIComponent(his)}`)
+  await line.getByText('no shoes inside').waitFor()
+  const menu = await menuOf(page, 'no shoes inside')
+  await menu.getByRole('button', {name: 'Reply', exact: true}).waitFor()
+  assert.equal(await menu.getByRole('button', {name: /pin/i}).count(), 0)
+  await page.keyboard.press('Escape')
+  await bob.setPowerLevel(his, alice.getUserId(), 50)
+  await until('the menu to offer it', async () => {
+    const offered = await (await menuOf(page, 'no shoes inside')).getByRole('button', {name: 'Unpin for everyone'}).count()
+    await page.keyboard.press('Escape')
+    return offered
+  })
+  step('only who may is offered to pin, and as soon as they may')
+}
+
+const openHut = (page, app, hut) => page.goto(`${app}/#/room/${encodeURIComponent(hut)}`)

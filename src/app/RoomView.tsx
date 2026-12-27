@@ -4,7 +4,7 @@ import {useRoomBeside} from './beside'
 import {Boundary, Contributions} from './Boundary'
 import {ThreadProvider, useChat, useChatData, useExtensions, useFacet, useJump} from './context'
 import {Conversation} from './Conversation'
-import {panelsFacet, roomActionsFacet, roomBannersFacet} from './extensionPoints'
+import {panelsFacet, roomActionsFacet, roomBannersFacet, roomLinesFacet} from './extensionPoints'
 import {Invitation} from './Invitation'
 import {wayBack} from './leave'
 import {NotEncrypted} from './NotEncrypted'
@@ -38,6 +38,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
   const chat = useChat()
   const roomActions = useFacet(roomActionsFacet)
   const banners = useFacet(roomBannersFacet)
+  const lines = useFacet(roomLinesFacet)
   const settled = useSettled<HTMLDivElement>()
   const about = useFacet(panelsFacet).findLast(({aboutRoom}) => aboutRoom)
   const room = useChatData(c => c.room(roomId), [roomId])
@@ -76,6 +77,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
           {room.personId && isWithPerson && <TrustSign personId={room.personId} link />}
           <Contributions items={roomActions} props={{roomId}} />
         </header>
+        {isIn && <Contributions items={lines} props={{roomId}} />}
         {roomBanners}
         {/* The conversation has to know where to open before it does. */}
         {room.invited ? <Invitation room={room} /> : leadsOn ? <div className="timeline-frame"><p className="toast waiting" role="status">Loading messages…</p></div>

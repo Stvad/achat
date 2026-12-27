@@ -1,0 +1,118 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {AppProvider} from '@/app/context'
+import {messageExtrasFacet, panelsFacet, roomLinesFacet} from '@/app/extensionPoints'
+import type {ChatApi, Message, Quote} from '@/chat/api'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {pinsFeature} from '.'
+
+const ROOM = '!r:x'
+const runtime = resolveFacetRuntimeSync(pinsFeature)
+const [{Component: Line}] = runtime.read(roomLinesFacet)
+const [{Component: Panel}] = runtime.read(panelsFacet)
+const [{Component: Mark}] = runtime.read(messageExtrasFacet)
+const quote = (id: string, over: Partial<Quote> = {}): Quote => ({id, senderName: 'Bea', text: `words of ${id}`, state: 'known', trustIssue: null, ...over})
+const unknown = {senderName: null, text: '', state: 'unknown'} as const
+const gone = {senderName: null, text: '', state: 'gone'} as const
+
+let page: HTMLElement
+let root: Root
+let list: readonly Quote[] | null
+let mayChange: boolean
+let version = 0
+const load = vi.fn<(message: {linked: readonly Quote[]}) => Promise<void>>(async () => {})
+const [unpin, stop] = [vi.fn(async () => {}), vi.fn()]
+const watch = vi.fn(() => stop)
+const chat = {
+  subscribe: () => () => {}, version: () => version, live: () => true, replies: {load}, threads: {here: null, of: async () => null},
+  pins: {list: () => list, watch, mayChange: () => mayChange, isPinned: ({eventId}: Message) => !!list?.some(({id}) => id === eventId), unpin},
+} as unknown as ChatApi
+const show = (what: 'line' | 'panel') => act(async () => {
+  version++
+  root.render(<AppProvider chat={chat} runtime={runtime}>{what === 'line' ? <Line roomId={ROOM} /> : <Panel roomId={ROOM} argument={null} onClose={() => {}} />}</AppProvider>)
+})
+const loaded = () => [...new Set(load.mock.calls.flatMap(([{linked}]) => linked.map(({id}) => id)))]
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private readonly tell: (entries: object[]) => void) {}
+    observe() { this.tell([{isIntersecting: true}]) }
+    disconnect() {}
+  })
+  ;[list, mayChange] = [[], true]
+  vi.clearAllMocks()
+  page = document.body.appendChild(document.createElement('div'))
+  root = createRoot(page)
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  page.remove()
+  vi.unstubAllGlobals()
+})
+
+it('shows nothing where nothing is pinned, and still follows what is', async () => {
+  for (const nothing of [null, []]) {
+    list = nothing
+    await show('line')
+    expect(page.textContent).toBe('')
+  }
+  expect(watch).toHaveBeenCalledWith(ROOM)
+  await act(async () => root.render(null))
+  expect(stop).toHaveBeenCalledTimes(1)
+})
+
+it('shows the newest pin with who wrote it, its warning, and the way to all only if there are others', async () => {
+  list = [quote('$b', {trustIssue: {text: 'Not encrypted', level: 'warning'}})]
+  await show('line')
+  expect(page.textContent).toBe('Bea: words of $bNot encrypted')
+  list = [...list, quote('$a')]
+  await show('line')
+  expect(page.querySelector('a')?.textContent).toBe('All 2')
+  expect(loaded(), 'only what it shows').toEqual(['$b'])
+})
+
+it('goes on to the one before when the newest isn’t available', async () => {
+  list = [quote('$c', gone), quote('$b', unknown), quote('$a', unknown)]
+  await show('line')
+  expect(page.textContent).toBe('Pinned messageAll 3')
+  expect(loaded()).toEqual(['$b'])
+})
+
+it('says that something is pinned also when none of it can be shown', async () => {
+  list = [quote('$a', gone)]
+  await show('line')
+  expect(page.textContent).toMatch(/can’t be shown here.*All 1/)
+})
+
+it('lists all of them, and lets only who may unpin, also what’s gone', async () => {
+  list = [quote('$b'), quote('$a', gone)]
+  await show('panel')
+  expect([...page.querySelectorAll('li')].map(({textContent}) => textContent)).toEqual(['Beawords of $bUnpin', 'This message isn’t availableUnpin'])
+  await act(async () => { page.querySelectorAll<HTMLElement>('li .chip')[1].dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true})) })
+  expect(unpin, 'too soon after they came').not.toHaveBeenCalled()
+  await new Promise(resolve => setTimeout(resolve, 450))
+  await act(async () => page.querySelectorAll<HTMLElement>('li .chip')[1].click())
+  expect(unpin).toHaveBeenCalledWith({roomId: ROOM, eventId: '$a'})
+  mayChange = false
+  await show('panel')
+  expect(page.textContent).not.toContain('Unpin')
+})
+
+it('says how to pin only to who may', async () => {
+  await show('panel')
+  expect(page.textContent).toContain('Pin for everyone')
+  mayChange = false
+  await show('panel')
+  expect(page.textContent).toBe('Nothing is pinned here.')
+})
+
+it('marks a pinned message where it was written', async () => {
+  list = [quote('$a')]
+  const mark = (eventId: string) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Mark message={{roomId: ROOM, eventId} as Message} /></AppProvider>))
+  await mark('$a')
+  expect(page.textContent).toBe('Pinned')
+  await mark('$b')
+  expect(page.textContent).toBe('')
+})

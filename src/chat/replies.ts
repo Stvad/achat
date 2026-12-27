@@ -1,3 +1,4 @@
+import {EngineError} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, OutgoingText, Quote, TrustIssue} from './api'
 import {messagesLinkedIn} from './address'
@@ -92,6 +93,9 @@ const changedBy = ({content}: TimelineItemView): unknown => {
   return about?.rel_type === 'm.replace' ? about.event_id : null
 }
 
+/** Also when it's from before this person joined. */
+const isNotThere = (error: unknown) => error instanceof EngineError && (error.code === 'not_found' || error.code === 'denied')
+
 const ANSWER_MS = 30_000
 /** The engine sets no limit to a request in a browser. */
 const inTime = <T>(work: Promise<T>): Promise<T> =>
@@ -158,7 +162,11 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
 
   const lookUp = async (roomId: string, eventId: string): Promise<{original: Original; editId: string | null}> => {
     const fetch = (id: string) => timeline.eventSource({room_id: roomId, event_id: id, include_original: true})
-    const found = await fetch(eventId)
+    const found = await fetch(eventId).catch(error => {
+      if (isNotThere(error)) return null
+      throw error
+    })
+    if (!found) return {original: GONE, editId: null}
     const said = readSource(found.source)
     if (!said) return {original: GONE, editId: null}
     if (relationOf(parse(found.source))?.rel_type === 'm.replace') areEdits.add(keyOf(roomId, eventId))
@@ -230,6 +238,8 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
       const id = item.in_reply_to?.event_id
       return id ? quoteOf(roomId, id, loaded) : null
     },
+    /** One by its id alone. */
+    quote: (roomId: string, id: string, loaded: Loaded): Quote => (areEdits.has(keyOf(roomId, id)) ? {id, ...GONE} : quoteOf(roomId, id, loaded)),
     /** Those it links to. */
     linkedIn: (roomId: string, item: TimelineItemView, loaded: Loaded): readonly Quote[] =>
       linkedOf(roomId, item).filter(id => !areEdits.has(keyOf(roomId, id))).map(id => quoteOf(roomId, id, loaded)),

@@ -65,6 +65,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `roomActionsFacet` | A control in the room's header |
 | `backSignsFacet` | Something short beside ‹ in a chat, where the list isn't in sight, such as how much is unread elsewhere |
 | `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing. A thread that covers its room shows it too |
+| `roomLinesFacet` | A line under the room's header that stays and takes room from the conversation, such as what's pinned |
 | `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`) |
 | `screensFacet` | The same over the room list, such as starting a chat |
 | `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space. One can put some of its rooms last, and lead to more about it |
@@ -200,6 +201,8 @@ The engine's list for a room does have the messages of its threads. achat takes 
 `useJump` and `messageHref` find out which thread a message is in, so quotes, search results, reminders and links to messages lead into it. A notification leads there too (`arrivedHref`). If the push doesn't say which thread it is, as with "Only that something came", the app finds out.
 
 “Copy link” gives a matrix.to address, which other Matrix apps understand too. Where a message links to others of the same room, they show under it (`Message.linked`), looked up and checked like what a reply quotes (`src/chat/replies.ts`). Of a link to another room nothing shows, because not everyone who reads it there may see that message. If the linked one isn't loaded, the app asks the server for it, which so learns that somebody linked to it.
+
+What's pinned in a room (`src/chat/pins.ts`) is a list of ids that anyone with the right can write, and it's never encrypted. So each is shown as a quote, with its own warning, never as something achat vouches for. The engine sends the whole list with every change, made from what it has heard so far. That's why achat changes one pin at a time and waits until it hears of it. Somebody else's change in that same moment can still be lost, as in any Matrix app.
 
 Reading a room tells the server that you've read everything up to there, threads included, because the engine has no way to say "only the room". achat doesn't go by that for threads. Other apps, such as Element, may then show replies as read that you haven't seen.
 

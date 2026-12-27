@@ -18,7 +18,7 @@ export const QuoteButton = ({roomId, quote, label}: {roomId: string; quote: Quot
 }
 
 /** Loads these of a message's quotes while it's shown. A component, because most messages have none. */
-export const LoadQuotes = ({message, quotes}: {message: Message; quotes: readonly Quote[]}) => {
+export const LoadQuotes = ({message, quotes}: {message: Pick<Message, 'roomId' | 'replyTo' | 'linked'>; quotes: readonly Quote[]}) => {
   const chat = useChat()
   const isLive = useChatData(c => c.live(), [])
   const ids = quotes.map(({id}) => id).join(' ')

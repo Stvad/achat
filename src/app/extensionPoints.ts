@@ -309,6 +309,14 @@ export interface RoomBanner {
 }
 export const roomBannersFacet = listFacet<RoomBanner>('room-banners', 'room', {Component: component})
 
+/** Something under the room's header that stays there, such as what's pinned. The conversation gets that much less room, so it should
+ *  be one line. */
+export interface RoomLine {
+  id: string
+  Component: ComponentType<{roomId: string}>
+}
+export const roomLinesFacet = listFacet<RoomLine>('room-lines', 'room', {Component: component})
+
 /** A screen over the conversation, with its own address, so the phone's back button closes it. */
 export interface Panel {
   id: string

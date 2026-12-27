@@ -14,7 +14,8 @@ Compared with [Slack's own list](https://slack.com/intl/en-gb/help/articles/2013
 | Q on a message | Nothing | Answers it, with a quote | Slack has no such answers. T opens a thread in both |
 | Enter on a message | Nothing in the list | Opens its menu | The way to everything that has no key |
 | U on a message | Unread from there on | Nothing | Matrix can mark a conversation as unread, but not from a message on |
-| P, A on a message | Pin, save | Nothing | achat has neither. M sets a reminder |
+| P on a message | Pins it | Pins it, and unpins one that's pinned | One key for both, as E edits words and the text of a photo |
+| A on a message | Save | Nothing | achat has no list of saved messages. M sets a reminder |
 | ⌘⇧T | Threads of all conversations | Those of the one that's open | There's no list for all of them ([decision 13](0013-threads.md)) |
 | ⌘⇧A | All unread messages | Nothing | There's no such view. ⌥⇧↑ and ⌥⇧↓ go through them |
 | Escape | Marks as read | First closes what's over the conversation, or goes from a message to the text box | Slack's panels are beside a conversation, not over it |
