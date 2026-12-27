@@ -4,9 +4,10 @@ import {backgroundFacet, noticesFacet, settingsFacet, type BackgroundWork} from 
 import {SettingsSection} from '@/app/SettingsSection'
 import type {RoomSummary} from '@/chat/api'
 import {
-  clearReadNotifications, closeWhatSaysTooMuch, declineMessagePush, keepMessagePushWorking, messagePushState, openKept, rememberRooms, showInNotifications, shownInNotifications, showUnreadCount,
-  subscribeToState, tellUnread, turnOffMessagePush, turnOnMessagePush, unreadPlaces, type Shown, type UnreadPlaces,
+  clearReadNotifications, closeWhatSaysTooMuch, countAgain, declineMessagePush, keepMessagePushWorking, messagePushState, openKept, rememberRooms, showInNotifications, shownInNotifications, showUnreadCount,
+  subscribeToState, turnOffMessagePush, turnOnMessagePush, unreadPlaces, type Shown,
 } from './messagePush'
+import {createCounts} from './notificationCounts'
 import {createLooks, settleLooks, type Looks} from './notificationLooks'
 import {createPictureKeeper} from './notificationPictures'
 import {useAttempt} from './useAttempt'
@@ -15,12 +16,11 @@ import './messageNotifications.css'
 /** Names the rooms for the service worker, leaves their pictures and says how extensions want them to look, and takes down notifications for what has been read. */
 const followRooms: BackgroundWork['start'] = (chat, points) => {
   let done: readonly RoomSummary[] | null = null
-  let unread: UnreadPlaces = new Map()
-  /** What the service worker knows of that. */
-  let told: UnreadPlaces = new Map()
+  let unread: ReadonlySet<string> = new Set()
   let wasLive = false
   const pictures = createPictureKeeper(picture => chat.pictures.url(picture))
   const looksOf = createLooks(points)
+  const countsOf = createCounts()
   /** What was said about how they look. */
   let said = ''
   const follow = () => {
@@ -35,22 +35,22 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     wasLive = isLive
     const [these, looks, opened] = [done, looksOf(done), openKept()]
     said = JSON.stringify([...looks])
+    const counts = new Map(isLive ? these.map(room => [room.id, countsOf(room, chat.threads.news(room.id))]) : [])
+    const isSure = isLive && isLookedAt()
     rememberRooms(opened, async before => {
       const kept = [...looks.values()].some(({unsaid}) => unsaid.length) ? await before() : {}
-      return these.map(room => ({...room, ...settleLooks(looks.get(room.id)!, kept[room.id] as Looks | undefined)}))
-    }).then(known => {
+      return these.map(room => ({...room, counts: counts.get(room.id), ...settleLooks(looks.get(room.id)!, kept[room.id] as Looks | undefined)}))
+    }).then(async known => {
+      if (isLive) await countAgain(isSure)
       if (done === these) void pictures.follow(known.map(room => ({...room, sign: room.look?.sign})), opened) // or there's newer to draw, or nothing any more
       return closeWhatSaysTooMuch(known)
     }).catch(e => console.warn('Rooms not saved for notifications', e))
-    const rooms = done.map(room => ({...room, threads: chat.threads.news(room.id)}))
+    const rooms = done.map(room => ({...room, threads: chat.threads.news(room.id).flatMap(({threadId, notifying}) => (notifying > 0 ? [threadId] : []))}))
     const before = unread
     unread = unreadPlaces(rooms)
-    clearReadNotifications(rooms, isLive && isLookedAt() ? undefined : before).catch(e => console.warn('Old notifications not cleared', e))
+    clearReadNotifications(rooms, isSure ? undefined : before).catch(e => console.warn('Old notifications not cleared', e))
     // Until then the service worker knows better.
-    if (!isLive) return
-    tellUnread(unread, told, isLookedAt())
-    told = unread
-    showUnreadCount(rooms).catch(e => console.warn('The number of unread messages isn’t on the icon', e))
+    if (isLive) showUnreadCount(rooms).catch(e => console.warn('The number of unread messages isn’t on the icon', e))
   }
   const isLookedAt = () => document.visibilityState === 'visible'
   const followAnew = () => {

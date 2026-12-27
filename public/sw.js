@@ -489,6 +489,9 @@ const sayingOf = ({heading, titled, lines, count, show}) => {
   return {title: isOpen(show) && count > 1 ? `${heading} (${count})` : heading, body: toBody(unread, unread.some(({who}) => who !== titled))}
 }
 
+/** How many are unread where a notification is about, by what the app kept of its room (`KnownCounts` in src/features/messagePush.ts). */
+const leftIn = (counts, threadId) => counts && (threadId === undefined ? counts.all : threadId === null ? counts.room : counts.threads[threadId] ?? 0)
+
 /** The data of a notification with one more message in it than `last`, that of the one it replaces. `text` is undefined if it can't be told. */
 const compose = ({roomId, eventId, sender, ...push}, {room, text, show = 'nothing', last}) => {
   const {words} = self
@@ -501,6 +504,7 @@ const compose = ({roomId, eventId, sender, ...push}, {room, text, show = 'nothin
   const isRepeated = ids.includes(eventId)
   const lines = isRepeated ? earlier : words.addMessage(earlier, {who, text: show === 'message' && who ? text : undefined})
   const added = isRepeated || !words.isCounted(text) ? 0 : 1
+  const left = leftIn(room.counts, threadId)
   // A direct chat is usually called what the other person is. The name alone doesn't show that: in a
   // group anyone can take the group's, and then write "Ann: I quit".
   const titleSaysWho = !roomName || (sender?.id === room.person && words.oneLine(roomName) === who)
@@ -513,7 +517,7 @@ const compose = ({roomId, eventId, sender, ...push}, {room, text, show = 'nothin
       /** Whom the title names, so that the text needn't. */
       titled: titleSaysWho ? who : null,
       /** All messages that were ever in it, and how many of them aren't read. */
-      had: had + added, count: count + added,
+      had: had + added, count: left > 0 && room.counts.heard.includes(eventId) ? Math.min(left, had + added) : count + added,
     },
   }
 }
@@ -527,24 +531,37 @@ const give = (tag, data, options) => {
     .finally(() => onItsWay.get(tag) === data && onItsWay.delete(tag))
 }
 
-/** Brings the numbers in line with what the app says is unread: by tag how many, and whether it's sure to have heard of all
- *  that's in the notification. If not, there may be more. */
-const countAgain = unread => inTurn(async () => {
-  let before = given
-  for (const {tag, data, actions} of await self.registration.getNotifications()) {
-    const [left, isSure] = unread[tag] ?? []
-    if (!Number.isSafeInteger(left) || !data?.had) continue
-    // Also here, although the app does so: it could have been given again just after.
-    if (left <= 0) (await self.registration.getNotifications({tag})).forEach(one => one.close())
-    const count = Math.max(Math.min(left, data.had), isSure ? 0 : data.count)
-    if (left <= 0 || count === data.count) continue
+/** The first notification with a higher number than what the app left as unread, and what it should be. Only where the app has heard
+ *  of its newest message, or `isSure` to have heard of all: otherwise that one may be missing from the app's number. Without those that were `done`. */
+const miscounted = async (isSure, done) => {
+  for (const one of await self.registration.getNotifications().catch(() => [])) {
+    const {tag, data} = one
+    if (!data?.had || done.has(tag)) continue
+    const {room: {counts}, show} = await knownOf(data.roomId)
+    const left = leftIn(counts, data.threadId)
+    const isHeard = !!counts?.heard.includes(data.arrived)
+    // The app takes down what was read, but one that's shown again just then would stay. Others the app may never have counted.
+    if (left === 0 && isHeard && data.isCorrected) one.close()
+    // What says too much by now isn't shown again. The app takes it down.
+    if (left > 0 && left < data.count && (isHeard || isSure) && SAYS.indexOf(show) >= SAYS.indexOf(data.show)) return {one, tag, data: {...data, count: left, isCorrected: true}}
+  }
+}
+/** Lowers the numbers that are too high, because some were read elsewhere. */
+const countAgain = ({isSure}) => inTurn(async () => {
+  const done = new Set()
+  for (;;) {
+    const before = given
+    const found = await miscounted(isSure, done)
+    if (!found) return
+    const {one, tag, data} = found
     const look = isOpen(data.show) ? await lookIn(data.roomId) : LOOK
-    if (given !== before) return // One that came later didn't wait for this any more. The app will tell again.
-    const showing = give(tag, {...data, count}, {...look, renotify: false, silent: true, actions: actions?.map(({action, title}) => ({action, title}))})
-    before = given
-    await showing
+    const [still] = await self.registration.getNotifications({tag})
+    if (given !== before) continue // One that came later didn't wait for this any more.
+    done.add(tag)
+    if (still?.data?.arrived !== data.arrived) continue // dismissed or read
+    await give(tag, data, {...look, renotify: false, silent: true, actions: (one.actions ?? []).map(({action, title}) => ({action, title}))})
     const {show} = await knownOf(data.roomId)
-    if (SAYS.indexOf(show) < SAYS.indexOf(data.show)) (await self.registration.getNotifications({tag})).forEach(one => one.close()) // signed out meanwhile, or chose to see less
+    if (SAYS.indexOf(show) < SAYS.indexOf(data.show)) (await self.registration.getNotifications({tag})).forEach(shown => shown.close()) // signed out meanwhile, or chose to see less
   }
 })
 
@@ -597,7 +614,7 @@ self.addEventListener('push', event => event.waitUntil(handlePush(event.data, Da
 
 self.addEventListener('message', event => {
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
-  if (event.data?.unread) event.waitUntil(countAgain(event.data.unread).catch(error => console.warn('The number of messages in a notification may be wrong', error)))
+  if (event.data?.countAgain) event.waitUntil(countAgain(event.data.countAgain).catch(error => console.warn('The number of messages in a notification may be wrong', error)))
   if (event.data === 'keep-newest') event.waitUntil(keepNewest().catch(() => {})) // no connection
   if (typeof event.data?.started === 'string') event.waitUntil(settle(event.data.started, event.data.engine).catch(error => console.warn('This version isn’t kept', error)))
 })

@@ -165,6 +165,16 @@ export interface KnownLook {
 }
 /** From the least on, as in public/sw.js. */
 const SAYS: readonly unknown[] = ['nothing', 'name', 'message'] satisfies Shown[]
+/** How much of a room somebody still wants to be told about, for the number in a notification's title. */
+export interface KnownCounts {
+  all: number
+  /** Without what's in threads. */
+  room: number
+  /** By thread. One that's missing has nothing. */
+  threads: Record<string, number>
+  /** The newest messages that these numbers include. A push can come sooner than achat hears of its message, or later. */
+  heard: readonly string[]
+}
 /** What a notification needs to know about a room. */
 export interface KnownRoom {
   id: string
@@ -176,6 +186,8 @@ export interface KnownRoom {
   look: KnownLook | null
   /** The same by extension, for the next time. */
   looks: object
+  /** Missing while achat hasn't heard from the server. */
+  counts?: KnownCounts
 }
 
 /** Where that's kept. Opened before anything takes time: if signing out deletes it meanwhile, nothing written
@@ -192,8 +204,8 @@ export const rememberRooms = <Room extends KnownRoom>(opened: Promise<Cache>, ma
       const kept = await cache.match('/rooms').then(kept => kept?.json()).catch(() => {}) as Record<string, {looks?: object} | undefined> | undefined
       return Object.fromEntries(Object.entries(kept ?? {}).map(([id, room]) => [id, room?.looks]))
     })
-    await cache.put('/rooms', Response.json(Object.fromEntries(rooms.map(({id, name, personId, encrypted, look, looks}) =>
-      [id, {name, person: personId, encrypted, ...(look && {look: {show: look.show, silent: look.silent, title: look.title}, looks})}]))))
+    await cache.put('/rooms', Response.json(Object.fromEntries(rooms.map(({id, name, personId, encrypted, look, looks, counts}) =>
+      [id, {name, person: personId, encrypted, ...(look && {look: {show: look.show, silent: look.silent, title: look.title}, looks}), counts}]))))
     return rooms
   })
   opened.catch(() => {})
@@ -217,29 +229,23 @@ export interface ReadRoom {
   id: string
   unread: number
   unreadInRoom: number
-  threads: readonly {threadId: string; notifying: number}[]
+  /** Those with something to be told about. */
+  threads: readonly string[]
 }
-/** Where there's something unread to be told about, and how much, by the tag of its notification. */
-export type UnreadPlaces = ReadonlyMap<string, number>
-export const unreadPlaces = (rooms: readonly ReadRoom[]): UnreadPlaces => new Map(rooms.flatMap(({id, unread, unreadInRoom, threads}) =>
-  [[id, unread] as const, [`${id} room`, unreadInRoom] as const, ...threads.map(({threadId, notifying}) => [`${id} ${threadId}`, notifying] as const)].filter(([, count]) => count > 0)))
+/** Where something is unread, by the tag of its notification. */
+export const unreadPlaces = (rooms: readonly ReadRoom[]): ReadonlySet<string> => new Set(rooms.flatMap(({id, unread, unreadInRoom, threads}) =>
+  [...(unread > 0 ? [id] : []), ...(unreadInRoom > 0 ? [`${id} room`] : []), ...threads.map(threadId => `${id} ${threadId}`)]))
 
 /** Takes down notifications for rooms and threads with nothing left to read, wherever they were read. With
  *  `before`, only where something was unread by then: the app may not have heard yet of what others announce. */
-export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?: UnreadPlaces): Promise<void> => {
+export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?: ReadonlySet<string>): Promise<void> => {
   const unread = unreadPlaces(rooms)
   await closeNotifications(tag => isAboutMessages(tag) && !unread.has(tag) && (!before || before.has(tag)))
 }
-/** For the numbers in the titles of notifications (`countAgain` in public/sw.js). `known` is what it was told last. What has become
- *  less was read, so that's sure; there can be more than the app has heard of, unless it `isSure`. Only where a browser can change a
- *  notification without showing it to everyone again. */
-export const tellUnread = (unread: UnreadPlaces, known: UnreadPlaces, isSure: boolean): void => {
-  if (!('renotify' in Notification.prototype)) return
-  const changed = [...new Set([...unread.keys(), ...known.keys()])].flatMap(tag => {
-    const [now, before] = [unread.get(tag) ?? 0, known.get(tag) ?? 0]
-    return isSure || now !== before ? [[tag, [now, isSure || now < before]] as const] : []
-  })
-  if (changed.length) navigator.serviceWorker?.controller?.postMessage({unread: Object.fromEntries(changed)})
+/** Has the service worker bring the numbers in titles in line with what `rememberRooms` kept. With `isSure`, because somebody is looking at
+ *  achat, for all that's on the screen. Only where a browser can change a notification without showing it to everyone again. */
+export const countAgain = async (isSure: boolean): Promise<void> => {
+  if ('renotify' in Notification.prototype) (await navigator.serviceWorker?.getRegistration())?.active?.postMessage({countAgain: {isSure}})
 }
 /** On the app's icon. */
 export const showUnreadCount = async (rooms: readonly {unread: number}[]): Promise<void> => {
