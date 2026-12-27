@@ -6,7 +6,8 @@ Our engine is Sable's, with a few patches ([engine/README.md](../../engine/READM
 
 ## What happens
 
-- **Every night a workflow moves the engine to Sable's newest commit**, builds it, has it checked and offers it as one pull request. It never merges.
+- **Once a day a workflow moves the engine to Sable's newest commit**, builds it, has it checked and offers it as one pull request. It never merges.
+- **A scheduled task of Claude in the cloud starts it**, and looks after it: it waits for the run, repairs what broke or says what's needed, reads what changed, and leaves one comment with the exact commit. Either that's fine, or it says why the owner has to be asked. It merges nothing, and it runs nothing that was built. GitHub's machines do that, without anybody's identity. Until that task exists, somebody starts the workflow by hand, which does all the same.
 - **It may go live without asking the owner** once every check has passed and a Claude session has read what changed. The pull request says first whether that's so.
 - **The owner is asked** if:
   - one of our patches no longer fits, or fits only after a merge by Git and is about keys, encryption or who a message goes to
@@ -40,6 +41,7 @@ The engine reads every message and has the keys. Sable's repository is run by pe
 |---|---|
 | Only a report of how far behind we are | It would say the same every day, and the work would still be there |
 | Take over only fixes, as patches of our own | More patches, so each later move gets harder. Kept for one case: a published security hole that Sable hasn't fixed yet |
-| Once a week | Fewer to read, but each is larger. It's one line in the workflow, if daily turns out to be too much |
+| Once a week | Fewer to read, but each is larger. Only the task's schedule would change, if daily turns out to be too much |
+| GitHub's own schedule | It comes late or not at all, and nobody would look at a run that failed |
 | Follow only Sable's releases | They're made for its own apps, and the library's fixes come in between |
 | Merge by itself when the checks pass | No check looks for harmful code |

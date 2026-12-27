@@ -1,13 +1,12 @@
-# Moves the engine to Sable's newest commit every day, and offers that as a pull request ("Moving to a newer upstream" in
-# engine/README.md). It never merges.
+# Moves the engine to Sable's newest commit, and offers that as a pull request ("Moving to a newer upstream" in
+# engine/README.md). It never merges. It has no schedule, because GitHub's come late or not at all: a scheduled task of
+# Claude in the cloud starts it once a day (docs/decisions/0023-the-engine-every-day.md).
 #
 # Building runs what others wrote. So the job that does it can't write anything, has no secret, and leaves nothing
 # in a cache. Of what it hands over, the others take only the bundle, look what's in it, and run none of it.
 name: Engine update
 
 on:
-  schedule:
-    - cron: '37 2 * * *'
   workflow_dispatch:
 
 permissions: {}
