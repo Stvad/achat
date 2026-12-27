@@ -22,7 +22,7 @@ const answering = <T,>(answer: fc.Arbitrary<T>) => fc.oneof(answer.map(value => 
 const good = {
   actionsFacet: fc.record({about: fc.constantFrom('message', 'room', 'person'), label: fc.string(), run: doing, applies: doing}),
   textLinksFacet: fc.record({find: answering(fc.array(fc.oneof(fc.record({start: fc.nat(3), end: fc.nat(3), href: fc.string()}), fc.anything(EVERYTHING)), {maxLength: 3}))}),
-  roomFiltersFacet: fc.record({choices: answering(fc.array(fc.record({id: fc.string(), label: fc.string(), matches: doing}), {maxLength: 3}))}),
+  roomFiltersFacet: fc.record({choices: answering(fc.array(fc.record({id: fc.string(), label: fc.string(), matches: doing, isLast: doing}), {maxLength: 3}))}),
 }
 const brings = fc.array(fc.constantFrom(...Object.keys(good) as (keyof typeof good)[]).chain(point => fc.record({
   point: fc.constant(point), id, which, item: fc.oneof({weight: 3, arbitrary: good[point]}, item), change: fc.boolean(), person: fc.boolean(),
@@ -45,7 +45,7 @@ const tryAll = async (actions: readonly Action[], links: readonly TextLinks[], f
     await Promise.resolve(run({} as never)).catch((error: unknown) => expect(error).toBeInstanceOf(Error))
   }
   for (const {find} of links) for (const {href, start, end} of find('text')) expect([typeof href, typeof start, typeof end]).toEqual(['string', 'number', 'number'])
-  for (const {choices} of filters) for (const {label, matches} of choices({} as never)) expect([typeof label, typeof matches({} as never)]).toEqual(['string', 'boolean'])
+  for (const {choices} of filters) for (const {label, matches, isLast = () => false} of choices({} as never)) expect([typeof label, typeof matches({} as never), typeof isLast({} as never)]).toEqual(['string', 'boolean', 'boolean'])
 }
 
 fuzz('gives achat only what it can use, whatever an extension brings', 200, fc.asyncProperty(brings, async parts => {
