@@ -222,8 +222,12 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
         expect(seen, place).toEqual(await all(fresh))
         const {messages} = seen
         // Beside that a plain reading of the engine's list, for what both could have wrong.
-        const items = feeds.get(place)!.source.list.filter(one => threadId !== null || repliesTo(one) === null)
         const inRoom = feeds.get(roomId as Place)!.source.list
+        const inPlace = feeds.get(place)!.source.list
+        const begins = ({event_id}: TimelineItemView) => event_id !== null && event_id === threadId
+        // A thread begins with what it's about, also while only the room has that. It stays the same row.
+        const items = threadId === null ? inPlace.filter(one => repliesTo(one) === null)
+          : [...(inPlace.some(begins) ? [] : inRoom.filter(begins)), ...inPlace].map(one => (begins(one) ? {...one, id: 'start'} : one))
         /** A deleted message is only shown where a thread begins. The engine often tells only the room that it's gone. */
         const isStart = ({event_id}: TimelineItemView) => event_id !== null && (threadId === null ? inRoom.some(one => repliesTo(one) === event_id && isMessage(one)) : event_id === threadId)
         const isDeleted = (item: TimelineItemView) => [item, ...(isStart(item) ? inRoom : [])].some(one => one.event_id === item.event_id && one.content.kind === 'redacted')

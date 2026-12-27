@@ -77,6 +77,26 @@ it('keeps an answer in its thread when the message it answers was kept from an e
   chat.dispose()
 })
 
+it('shows what a new thread is about at once, without asking anybody', async () => {
+  const never = () => new Promise(() => {})
+  const {engine} = fakeEngine({
+    account: {setReadReceipts: async () => null},
+    timeline: {
+      subscribeRoomList: async () => ({subscription: 1}), unsubscribe: async () => null, refreshThread: never, paginate: never,
+      subscribe: ({focus}: {focus?: object}) => (focus ? never() : Promise.resolve({subscription: 2, items: [item('1'), item('2')]})),
+    },
+  })
+  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+  chat.messages('!r:x')
+  await vi.waitFor(() => expect(chat.messages('!r:x')).toHaveLength(2))
+  const thread = chat.threads.in('!r:x', '$1')
+  expect(thread.messages('!r:x').map(({eventId}) => eventId)).toEqual(['$1'])
+  expect(thread.history.hasOlder('!r:x')).toBe(false)
+  expect(await thread.reading.firstUnread('!r:x')).toBeNull()
+  expect(thread.history.isBehind('!r:x'), 'so nothing counts as read yet').toBe(true)
+  chat.dispose()
+})
+
 describe('a thread that’s open', () => {
   const START_OVER = [{op: 'clear'}, {op: 'append', values: [item('2')]}]
   const threadAt = (answerMs: number) => {
