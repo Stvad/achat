@@ -38,7 +38,8 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   const found = page.getByRole('region', {name: 'Messages'})
   await search.fill('canoe')
   await found.getByRole('link', {name: /Lake house.*paddle/s}).waitFor({timeout: 30_000})
-  await found.getByRole('link', {name: /Secret plans.*who has a canoe/s}).waitFor({timeout: 60_000})
+  // About seven pages of old messages. After each, the engine waits three times as long as the server took, and at least three seconds.
+  await found.getByRole('link', {name: /Secret plans.*who has a canoe/s}).waitFor({timeout: 120_000})
   assert.equal(await found.locator('mark').first().innerText(), 'canoe')
   await shot('everywhere')
   assert.equal(refusing(), false, 'the search worker must have failed to load at first')
