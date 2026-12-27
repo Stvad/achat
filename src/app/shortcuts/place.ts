@@ -50,9 +50,9 @@ const whereabouts = () => {
   const {roomId, screen} = readRoute(location.hash)
   return roomId ?? `screen ${screen}`
 }
-/** With `open` and `show` for one thing that someone does. If that takes a moment, they can have gone elsewhere, opened something or
- *  begun to write. Then neither does anything: the next key would be for what they don't expect. */
-export const whileHere = <Some extends Omit<Means['app'], 'show'>>(means: Some, sheets: Sheets, by: Shown['by'] = null): Some & Means['app'] => {
+/** For one thing that someone does. If that takes a moment, they can have gone elsewhere, opened something or begun to write. Then
+ *  `open`, `show` and `compose` do nothing: the next key would be for what they don't expect. */
+export const whileHere = <Some extends Omit<Means['app'], 'show'> & Partial<Pick<Means['openRoom'], 'compose'>>>(means: Some, sheets: Sheets, by: Shown['by'] = null): Some & Means['app'] => {
   let at = whereabouts()
   const [showNow, isWriting] = [sheets.openerFor(by), sinceNow()]
   const isOver = () => document.querySelector('dialog[open]') !== null && !showNow.isShown()
@@ -61,7 +61,7 @@ export const whileHere = <Some extends Omit<Means['app'], 'show'>>(means: Some, 
     act(given)
     at = whereabouts() // it can have led there itself
   }
-  return {...means, open: whileThere(means.open), show: whileThere(showNow)}
+  return {...means, open: whileThere(means.open), show: whileThere(showNow), ...(means.compose && {compose: whileThere(means.compose)})}
 }
 
 interface Around {

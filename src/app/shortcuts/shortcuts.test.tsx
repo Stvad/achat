@@ -9,9 +9,10 @@ import {AppProvider, useShownRooms} from '../context'
 import {actionsFacet} from '../extensionPoints'
 import {panelHref, readRoute, recoveryHref, roomHref, settingsHref, threadHref} from '../route'
 import {Sheet} from '../Sheet'
+import {createSheets} from '../sheets'
 import {stayOpen} from '../stayOpen'
 import {Shortcuts} from '.'
-import {hereAt} from './place'
+import {hereAt, whileHere} from './place'
 import {isSecondEnter} from './typing'
 import {shellShortcuts} from './shell'
 
@@ -438,6 +439,26 @@ it('opens nothing late over something else that’s open, or while someone write
   await press('w')
   await act(async () => ready.resolve())
   expect(labels(), 'writing').toEqual([])
+  ready = Promise.withResolvers()
+  await press('l', {ctrlKey: true})
+  for (const [key, more] of [['Shift', {}], ['ArrowLeft', {}], ['Escape', {}], ['c', {ctrlKey: true}], ['w', {repeat: true}]] as const) await press(key, more)
+  await act(async () => ready.resolve())
+  expect(labels(), 'keys that write nothing').toEqual(['Later'])
+})
+
+it('puts the text box in no other mode late, while someone writes', async () => {
+  const start = vi.fn()
+  const here = hereAt({
+    target: box(), route: readRoute(location.hash), wholeChat: chat, rooms: [],
+    viewIn: () => ({chat, composers: {read: () => ({mode: null}), start} as unknown as Composers}),
+  })
+  const mode = {id: 'reply', label: 'Replying', message: {roomId: ROOM} as Message}
+  const means = whileHere(here.means, createSheets())
+  means.compose(mode)
+  expect(start).toHaveBeenCalledOnce()
+  await press('w')
+  means.compose(mode)
+  expect(start).toHaveBeenCalledOnce()
 })
 
 it('takes no Enter for the text box that comes right after one for a sheet', async () => {
@@ -465,4 +486,24 @@ it('leads nobody away late from one screen to another, such as where a new recov
   await told()
   await act(async () => ready.resolve())
   expect(location.hash).toBe(recoveryHref)
+})
+
+it('takes no second Enter for a sheet that the first one opened', async () => {
+  const pressed = vi.fn()
+  const Choice = () => <button autoFocus onClick={pressed}>Send it</button>
+  const enter = (at: number) => act(async () => {
+    const event = Object.defineProperties(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}), {isTrusted: {value: true}, timeStamp: {value: at}})
+    if ((document.querySelector('dialog button') ?? box()).dispatchEvent(event)) document.querySelector<HTMLElement>('dialog button')?.click() // as a browser does
+  })
+  const now = vi.spyOn(performance, 'now')
+  now.mockReturnValue(1000)
+  await enter(1000)
+  now.mockReturnValue(1100)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Page sheet={false} /><Sheet label="Choice" onClose={() => {}}>{() => <Choice />}</Sheet></AppProvider>))
+  await enter(1200)
+  expect(pressed).not.toHaveBeenCalled()
+  await enter(1700)
+  expect(pressed).toHaveBeenCalledOnce()
+  await enter(1800)
+  expect(pressed, 'a sheet that was there before takes both').toHaveBeenCalledTimes(2)
 })

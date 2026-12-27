@@ -83,7 +83,6 @@ export const Shortcuts = () => {
     /** What the keys that are held began, and in which conversation. What's about all of achat can go on in the next one. */
     let began: {action: KeyAction; roomId: string | null; threadId: string | null} | null = null
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isTrusted) noteKey(event, event.timeStamp)
       const held = event.repeat ? began : null
       began = null
       // AltGr writes signs, and counts as Ctrl with Alt. Firefox says the same of a Mac's ⌥.
@@ -113,15 +112,18 @@ export const Shortcuts = () => {
       began = {action, roomId: here.roomId, threadId: here.threadId}
       run(action, here)
     }
+    const note = (event: KeyboardEvent) => { if (event.isTrusted) noteKey(event, event.timeStamp) }
     const onPointerDown = (event: Event) => {
       noteUse(event)
       takeFocus()
       letGoOfRows()
     }
+    addEventListener('keydown', note, true)
     addEventListener('keydown', onKeyDown)
     addEventListener('pointerdown', onPointerDown, true)
     addEventListener('focusin', noteUse)
     return () => {
+      removeEventListener('keydown', note, true)
       removeEventListener('keydown', onKeyDown)
       removeEventListener('pointerdown', onPointerDown, true)
       removeEventListener('focusin', noteUse)

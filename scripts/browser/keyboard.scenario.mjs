@@ -9,6 +9,12 @@ export default ({actionsFacet}) => actionsFacet.of({about: 'openRoom', id: 'late
   while (!('go' in document.body.dataset)) await new Promise(resolve => setTimeout(resolve, 20))
   write('soon ')
 }})`
+const WEATHER = `/** @name Weather */
+export default ({actionsFacet}) => actionsFacet.of({about: 'app', id: 'weather', label: 'Weather', run: async ({show}) => {
+  while (!('sunny' in document.body.dataset)) await new Promise(resolve => setTimeout(resolve, 20))
+  show({label: 'Sunny', Component: () => 'Sunny all day'})
+  document.body.dataset.done = Number(document.body.dataset.done ?? 0) + 1
+}})`
 
 export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   const roomNamed = async name => {
@@ -328,5 +334,35 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   assert.equal(await field.inputValue(), 'boat', 'writing goes on where it was')
   assert.equal(await box.evaluate(element => element.selectionStart), 'see soon '.length, 'and so will it there')
   step('words that an extension writes late don’t take the focus from where somebody writes')
+  await page.goto(`${app}/#/screen/extensions`)
+  const mine = page.getByRole('region', {name: 'Your extensions'})
+  await mine.getByRole('button', {name: 'Add an extension'}).click()
+  await mine.getByLabel('Its code').fill(WEATHER)
+  await mine.getByRole('button', {name: 'Next'}).click()
+  await mine.getByRole('button', {name: 'Turn on'}).click()
+  await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
+  await keyboard.press(`${mod}+1`)
+  const [weather, first] = [page.getByRole('dialog', {name: 'Sunny'}), await page.getByRole('main').getByRole('heading').getByRole('link').textContent()]
+  await isIn(first)
+  const ask = async () => {
+    await page.evaluate(() => { delete document.body.dataset.sunny })
+    await keyboard.press(`${mod}+k`)
+    await keyboard.type('weather')
+    await inJump(/^Weather/).waitFor()
+    await keyboard.press('Enter')
+    await isIn(first)
+  }
+  await ask()
+  await page.evaluate(() => { document.body.dataset.sunny = '' })
+  await weather.waitFor()
+  await keyboard.press('Escape')
+  await weather.waitFor({state: 'detached'})
+  await ask()
+  await keyboard.type('hm')
+  await page.evaluate(() => { document.body.dataset.sunny = '' })
+  await until('it to be done', () => page.evaluate(() => document.body.dataset.done === '2'))
+  assert.equal(await weather.count(), 0)
+  assert.equal(await box.inputValue(), 'hm')
+  step('what someone picked in ⌘K can open something a moment later, but not over what they write by then')
   await page.context().close()
 }

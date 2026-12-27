@@ -94,11 +94,11 @@ const type = async (words: string) => act(async () => {
 })
 const offered = () => [...document.querySelectorAll('button.jump-to .room-name')].map(({textContent}) => textContent)
 /** ⌘K while the message has the focus. */
-const openOnMessage = async (extensions: Extensions | null = null) => {
+const openOnMessage = async (extensions: Extensions | null = null, runtime = base) => {
   done.mockClear()
   asked.mockClear()
   location.hash = roomHref(ROOM)
-  await act(async () => root.render(<AppProvider chat={wholeChat} runtime={base} extensions={extensions}>
+  await act(async () => root.render(<AppProvider chat={wholeChat} runtime={runtime} extensions={extensions}>
     <section className="conversation"><div className="timeline"><ol><li className="message" data-id="one"><div className="bubble">hello</div></li></ol></div></section><Shortcuts />
   </AppProvider>))
   focusRow(document.querySelector('.message')!)
@@ -191,16 +191,26 @@ it('leaves Enter to a message that was found, and puts that after what can’t b
   expect(location.hash).toBe('#/room/found')
 })
 
-it('goes with the arrows to all of them, from the top', async () => {
-  await openOnMessage()
+it('goes with the arrows from what Enter takes: down to the next, and up to what it leaves out', async () => {
+  const more = resolveFacetRuntimeSync([keyboardFeature, onMessage('hello, all gone', {destructive: true}),
+    searchSectionsFacet.of({id: 'found', Component: () => <section><ul>{['one', 'two'].map(id => <li key={id}><a href={`#/room/${id}`}>{id}</a></li>)}</ul></section>})])
+  await openOnMessage(null, more)
   await type('hello')
+  const at = () => document.activeElement!.textContent
+  expect(shownNames()).toEqual(['hello, all goneThe message, can’t be undone', 'one', 'two'])
   await press('ArrowDown')
-  expect(document.activeElement!.textContent).toContain('all gone')
+  expect(at()).toBe('two')
   await press('ArrowDown')
-  expect(document.activeElement!.textContent).toBe('Found')
+  expect(at(), 'the end').toBe('two')
   await press('ArrowUp')
+  expect(document.activeElement!.tagName, 'the box stands for the first').toBe('INPUT')
   await press('ArrowUp')
+  expect(at()).toContain('all gone')
+  await press('ArrowDown')
   expect(document.activeElement!.tagName).toBe('INPUT')
+  await press('Enter')
+  expect(location.hash).toBe('#/room/one')
+  expect(done).not.toHaveBeenCalled()
 })
 
 it('does nothing for an Enter that belongs to an input method', async () => {
@@ -297,4 +307,20 @@ it('takes the one people mean by “new” first', async () => {
   await press('k', {ctrlKey: true})
   await type('new')
   expect(offered()).toEqual(['New chat', 'New group', 'New space'])
+})
+
+it('takes a person’s own action with Enter, which can open something a moment later', async () => {
+  const layers = createLayers(base)
+  const guard = createGuard({onlyIn: null, watched: run => run(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+  let go = () => {}
+  layers.set('mine', {kind: 'person', rooms: null}, bring(({actionsFacet: actions}) => actions.of({about: 'app', id: 'weather', label: 'Weather', run: async ({show}) => {
+    await new Promise<void>(resolve => { go = resolve })
+    show({label: 'Sunny', Component: () => null})
+  }}), 'person', guard, () => {}))
+  await openOnMessage({layers} as unknown as Extensions)
+  await type('weather')
+  await press('Enter')
+  document.body.appendChild(document.createElement('textarea')).focus() // where the browser puts it back, and nobody writes
+  await act(async () => go())
+  expect([...document.querySelectorAll('dialog')].map(sheet => sheet.getAttribute('aria-label'))).toEqual(['Sunny'])
 })
