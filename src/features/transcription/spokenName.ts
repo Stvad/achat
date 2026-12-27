@@ -10,9 +10,12 @@ const LIKE_AT = ['add', 'but']
 const START = new RegExp(String.raw`^(?:(${GREETINGS}|${LIKE_AT.join('|')})[,.!]?\s+)?([\p{L}\p{N}]+)(?=[\s,.:;!?])`, 'iu')
 const begins = (before: string, words: string) => new RegExp(String.raw`^${before}\s+(?:${words})\b(?!['’])`, 'i')
 const POLITE = String.raw`please(?=\s)|(?:can|could|would|will) you`
+/** What people put between “I” and “want”, or before it. */
+const HEDGE = String.raw`(?:(?:still|also|really|just|actually|definitely|do|don['’]t)\s+){0,2}`
+const WISH = String.raw`(?:i think\s+)?(?:i\s+${HEDGE}(?:want|need|would)|we\s+${HEDGE}(?:want|need|should))`
 /** Words that can't go on after “Claude” when somebody talks about it: “Claude makes”, not “Claude make”. So
  *  not “put”, which is also the past, or “fix”, which is also a thing. */
-const REQUEST = String.raw`${POLITE}|i (?:want|need|would)|i['’]d|we (?:want|need|should)|let['’]?s|make|add|show|remove|turn|try|tell|give|find|write|stop`
+const REQUEST = String.raw`${POLITE}|${WISH}|i['’]d|let['’]?s|make|add|show|remove|turn|try|tell|give|find|write|stop`
 const isPolite = begins('', POLITE)
 const isRequest = begins('', REQUEST)
 /** The model puts a comma after a name that's called, and none in “Claude said”. */

@@ -43,12 +43,17 @@ it.each([
   ['Claude, why is the text so small?', '@Claude, why is the text so small?'],
   ['Hey Claud, make the dates bold.', '@Claude, make the dates bold.'],
   ['Hey clot, make the dates bold.', '@Claude, make the dates bold.'],
+  ['Claude, I still want a better list of photos.', '@Claude, I still want a better list of photos.'],
+  ['Claude, I really do need larger text.', '@Claude, I really do need larger text.'],
+  ['Claude, I don’t want the dates in bold.', '@Claude, I don’t want the dates in bold.'],
+  ['Claude, I think we also need a dark mode.', '@Claude, I think we also need a dark mode.'],
+  ['Hey Claude I also want the send button to be bigger.', '@Claude I also want the send button to be bigger.'],
   ['hey claude let’s make it blue', '@Claude let’s make it blue'],
 ])('also takes “%s” for a request', (heard, meant) => expect(withName(heard)).toBe(meant))
 
 it.each([
   '', 'Claude', 'Hey Claude.', // nothing is asked
-  'Claude, who made this, is asleep.', 'Claude can do that.', 'Claude, by the way, has finished.', 'Claude, the AI, finished the change.', 'Claude, I think, did that already.', 'Claude, Ann and Bob are here.',
+  'Claude, who made this, is asleep.', 'Claude can do that.', 'Claude, by the way, has finished.', 'Claude, the AI, finished the change.', 'Claude, I think, did that already.', 'Claude, I still think it works.', 'Claude, I really like it.', 'Claude I still want to try.', 'Claude, Ann and Bob are here.',
   'Okay Claude I think is done with it.', 'But Claude, I think, did that already.', 'Okay cloud, now I see.', 'Okay. Cloud, rain, and wind tomorrow.', 'Add Claude, please.', 'Add Claude please.',
   'Claude? No idea.', 'Claude. That’s who built it.', 'Claude I think is right.', 'Claude build is broken.', 'Okay Claude fix is live.', 'Claude help was great.',
   'Claude put the button back.', 'Claude let us down.', 'Okay Claude fixed it.', 'Hey Claude, and Ann.',
