@@ -1,4 +1,4 @@
-import {actionsFacet, composerModesFacet, shortcutsFacet, type MessagePlace, type ShortcutPlace} from '@/app/extensionPoints'
+import {actionsFacet, composerModesFacet, type Place, type Subjects} from '@/app/extensionPoints'
 import type {ChatApi, Message} from '@/chat/api'
 import {mentionsOf} from './text/Formatted'
 
@@ -14,7 +14,7 @@ export const EDIT: Editing = {id: 'edit', label: 'Editing your message'}
 export const EDIT_CAPTION: Editing = {id: 'edit-caption', label: 'Editing the text'}
 
 /** Puts what a message says in the text box, to change it. Asks first if that would lose something. */
-export const rewrite = ({id, label}: Editing, {message, chat, compose}: MessagePlace) => {
+export const rewrite = ({id, label}: Editing, {message, chat, compose}: Pick<Place<'message'>, 'message' | 'chat' | 'compose'>) => {
   const mentions = typeof message.content.html === 'string' ? mentionsOf(message.content.html) : []
   if (chat.changes.losesFormatting(message, mentions) && !confirm('achat can’t keep all of this message’s formatting. Words hidden as a spoiler would show. Edit it anyway?')) return
   compose({id, message, label, text: textOf(message), mentions})
@@ -22,16 +22,16 @@ export const rewrite = ({id, label}: Editing, {message, chat, compose}: MessageP
 
 const editingOf = (message: Message, chat: ChatApi) => (chat.changes.canEdit(message) ? EDIT : message.caption !== null && chat.changes.canCaption(message) ? EDIT_CAPTION : null)
 /** Null while it's still being sent, rather than the one before it. */
-const lastWritten = ({chat, roomId}: ShortcutPlace) => {
-  const message = chat.messages(roomId!).findLast(each => each.mine && textOf(each) !== '')
+const lastWritten = ({chat, roomId}: Subjects['writing']) => {
+  const message = chat.messages(roomId).findLast(each => each.mine && textOf(each) !== '')
   const editing = message && editingOf(message, chat)
   return editing ? {message, editing} : null
 }
 
 export const messageActionsFeature = [
-  shortcutsFacet.of({
-    id: 'edit-last', label: 'Edit your last message, while the text box is empty', group: 'Writing', where: 'writing', keys: 'ArrowUp',
-    applies: at => at.writing!.text === '' && at.writing!.mode === null && lastWritten(at) !== null,
+  actionsFacet.of({
+    about: 'writing', id: 'edit-last', label: 'Edit your last message, while the text box is empty', keys: 'ArrowUp',
+    applies: at => at.writing.text === '' && at.writing.mode === null && lastWritten(at) !== null,
     run: at => {
       const {message, editing} = lastWritten(at)!
       rewrite(editing, {...at, message})

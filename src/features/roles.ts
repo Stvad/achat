@@ -1,4 +1,4 @@
-import {personActionsFacet, type PersonAction, type PersonPlace} from '@/app/extensionPoints'
+import {actionsFacet, type PersonAction, type Subjects} from '@/app/extensionPoints'
 import type {Power, Role, RoomPerson} from '@/chat/api'
 
 const DOES: Record<Power, string> = {
@@ -35,7 +35,7 @@ export const whatChanges = ({person, role, room, now, then, undo}: {
 }
 
 /** Asks about what's true right now: the list on the screen can be from before. */
-export const setRole = async (person: RoomPerson, role: Role, {chat, room}: PersonPlace): Promise<void> => {
+export const setRole = async (person: RoomPerson, role: Role, {chat, room}: Pick<Subjects['person'], 'chat' | 'room'>): Promise<void> => {
   const [people, powers, {canTakeBack}] = await Promise.all([chat.people.inRoom(room.id), chat.roomSettings.powers(room.id), chat.roomSettings.allowed(room.id)])
   const them = people.find(({id}) => id === person.id)
   if (!them) throw new Error(`${person.name} isn’t in this room any more.`)
@@ -47,23 +47,23 @@ export const setRole = async (person: RoomPerson, role: Role, {chat, room}: Pers
   await chat.roomSettings.setRole(room.id, them, role)
 }
 const giving = (role: Role, label: (person: RoomPerson) => string): PersonAction => ({
-  id: `make-${role}`, label, applies: (person, {allowed}) => allowed.roles(person).includes(role), run: (person, place) => setRole(person, role, place),
+  about: 'person', id: `make-${role}`, label: ({person}) => label(person), applies: ({person, allowed}) => allowed.roles(person).includes(role), run: at => setRole(at.person, role, at),
 })
 
 export const rolesFeature = [
-  personActionsFacet.of(giving('admin', () => 'Make admin')),
-  personActionsFacet.of(giving('moderator', ({me, role}) => (me ? 'Become a moderator instead' : role === 'admin' ? 'Make moderator instead' : 'Make moderator'))),
-  personActionsFacet.of(giving('member', ({me, role}) => (me ? 'Give up your role' : role ? `Take away the role of ${role}` : 'Make an ordinary member'))),
-  personActionsFacet.of({
-    id: 'ban', label: () => 'Ban from this room', destructive: true, applies: (person, {allowed}) => allowed.ban(person),
-    run: async (person, {chat, room}) => {
+  actionsFacet.of(giving('admin', () => 'Make admin')),
+  actionsFacet.of(giving('moderator', ({me, role}) => (me ? 'Become a moderator instead' : role === 'admin' ? 'Make moderator instead' : 'Make moderator'))),
+  actionsFacet.of(giving('member', ({me, role}) => (me ? 'Give up your role' : role ? `Take away the role of ${role}` : 'Make an ordinary member'))),
+  actionsFacet.of({
+    about: 'person', id: 'ban', label: 'Ban from this room', destructive: true, applies: ({person, allowed}) => allowed.ban(person),
+    run: async ({person, chat, room}) => {
       const what = person.invited ? 'The invitation is taken back, and they' : 'They’re removed, and'
       if (confirm(`Ban ${person.name} (${person.id}) from “${room.name}”? ${what} can’t come back until someone lifts the ban, not even with an invitation. What they wrote stays, and so does what they’ve already read.`)) await chat.people.ban(room.id, person.id)
     },
   }),
-  personActionsFacet.of({
-    id: 'unban', label: () => 'Lift the ban', applies: (person, {allowed}) => allowed.unban(person),
-    run: async (person, {chat, room}) => {
+  actionsFacet.of({
+    about: 'person', id: 'unban', label: 'Lift the ban', applies: ({person, allowed}) => allowed.unban(person),
+    run: async ({person, chat, room}) => {
       if (confirm(`Let ${person.name} (${person.id}) come back to “${room.name}”? To join, they still need an invitation, unless the room is open to all.${person.role ? ` They’re still ${TITLE[person.role]} then.` : ''}`)) await chat.people.unban(room.id, person.id)
     },
   }),

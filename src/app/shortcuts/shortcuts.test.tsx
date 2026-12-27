@@ -6,12 +6,12 @@ import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import type {Composers} from '../composers'
 import {AppProvider, useShownRooms} from '../context'
-import {actionsFacet, shortcutsFacet} from '../extensionPoints'
+import {actionsFacet} from '../extensionPoints'
 import {panelHref, readRoute, recoveryHref, roomHref} from '../route'
 import {Sheet} from '../Sheet'
 import {stayOpen} from '../stayOpen'
 import {Shortcuts} from '.'
-import {placeAt} from './place'
+import {hereAt} from './place'
 import {shellShortcuts} from './shell'
 
 // What keys do in a page that has the shell's landmarks, without a real conversation.
@@ -28,18 +28,24 @@ const Words = () => <input />
 const runtime = resolveFacetRuntimeSync([
   shellShortcuts,
   actionsFacet.of({about: 'message', id: 'edit', label: 'Edit', keys: 'e', run: ({message: {id}}) => done(`edit ${id}`)}),
-  shortcutsFacet.of({id: 'held', label: 'Held', keys: 'Mod+h', run: () => done('once')}),
-  shortcutsFacet.of({id: 'sheet', label: 'Sheet', keys: 'Mod+k', run: ({show}) => show({label: 'Sheet', Component: () => <p>…</p>})}),
-  shortcutsFacet.of({id: 'later', label: 'Later', keys: 'Mod+l', run: async ({show}) => {
+  actionsFacet.of({about: 'app', id: 'held', label: 'Held', keys: 'Mod+h', run: () => done('once')}),
+  actionsFacet.of({about: 'openRoom', id: 'again', label: 'Again', keys: 'Mod+y', repeats: true, run: ({roomId}) => done(`again in ${roomId}`)}),
+  actionsFacet.of({about: 'message', id: 'again-on', label: 'Again on a message', keys: 'Mod+y', repeats: true, run: ({message}) => done(`again on ${message.id}`)}),
+  actionsFacet.of({about: 'openRoom', id: 'away', label: 'Away', keys: 'Mod+u', run: async ({open}) => {
+    await ready.promise
+    open(roomHref(ROOM))
+  }}),
+  actionsFacet.of({about: 'openRoom', id: 'sheet', label: 'Sheet', keys: 'Mod+k', run: ({show}) => show({label: 'Sheet', Component: () => <p>…</p>})}),
+  actionsFacet.of({about: 'openRoom', id: 'later', label: 'Later', keys: 'Mod+l', run: async ({show}) => {
     await ready.promise
     show({label: 'Later', Component: () => <p>…</p>})
   }}),
-  shortcutsFacet.of({id: 'twice', label: 'Twice', keys: 'Mod+t', run: async ({show}) => {
+  actionsFacet.of({about: 'openRoom', id: 'twice', label: 'Twice', keys: 'Mod+t', run: async ({show}) => {
     show({label: 'Searching', Component: Words})
     await ready.promise
     show({label: 'Found', Component: Words})
   }}),
-  shortcutsFacet.of({id: 'fails', label: 'Fails', keys: 'Mod+j', run: async () => { throw new Error('No connection') }}),
+  actionsFacet.of({about: 'openRoom', id: 'fails', label: 'Fails', keys: 'Mod+j', run: async () => { throw new Error('No connection') }}),
 ])
 
 const Page = ({sheet}: {sheet: boolean}) => {
@@ -58,8 +64,8 @@ const Page = ({sheet}: {sheet: boolean}) => {
 }
 
 const restored = vi.fn()
-const placeHere = () => placeAt({
-  target: box(), route: readRoute(location.hash), wholeChat: chat, rooms: [], show: () => {},
+const placeHere = () => hereAt({
+  target: box(), route: readRoute(location.hash), wholeChat: chat, rooms: [],
   viewIn: () => ({chat, composers: {read: () => ({mode: null}), restore: restored} as unknown as Composers}),
 })
 
@@ -275,20 +281,51 @@ it('says why something didn’t work', async () => {
 
 it('puts words in the text box they were meant for, or in its draft when that’s gone', async () => {
   const [first, late] = [placeHere(), placeHere()]
-  first.write('hello')
+  first.means.write('hello')
   expect(box().value).toBe('hello')
   const other = document.body.appendChild(document.createElement('textarea'))
   const old = box()
   old.remove()
   other.focus()
-  late.write('secret')
+  late.means.write('secret')
   expect([other.value, old.value]).toEqual(['', 'hello'])
   expect(restored).toHaveBeenCalledWith(ROOM, {body: 'secret'}, null)
 })
 
 it('a change to what was written doesn’t undo what was written since', () => {
-  const {writing} = placeHere()
+  const {means} = placeHere()
   box().value = 'more'
-  writing!.change({text: '', start: 0, end: 0})
+  means.rewrite({text: '', start: 0, end: 0})
   expect(box().value).toBe('more')
+})
+
+it('goes on while keys are held only with what they began, where they began', async () => {
+  const hold = (more: KeyboardEventInit = {}) => press('y', {ctrlKey: true, repeat: true, ...more})
+  await press('y', {ctrlKey: true})
+  await hold()
+  expect(done.mock.calls.flat()).toEqual([`again in ${ROOM}`, `again in ${ROOM}`])
+  location.hash = roomHref(NEXT)
+  await hold()
+  await hold()
+  expect(done, 'not in the next conversation').toHaveBeenCalledTimes(2)
+  await press('y', {ctrlKey: true})
+  expect(done.mock.lastCall).toEqual([`again in ${NEXT}`])
+  await press('F9')
+  await hold()
+  expect(done, 'nor after another key').toHaveBeenCalledTimes(3)
+  await press('F6', {shiftKey: true})
+  await press('y', {ctrlKey: true})
+  expect(done.mock.lastCall).toEqual(['again on two'])
+  box().focus()
+  await hold()
+  expect(done, 'nor with something else that has the same keys').toHaveBeenCalledTimes(4)
+})
+
+it('leads nobody away, and opens nothing, where they have gone since', async () => {
+  await press('u', {ctrlKey: true})
+  await press('l', {ctrlKey: true})
+  await act(async () => { location.hash = roomHref(NEXT) })
+  await act(async () => ready.resolve())
+  expect(readRoute(location.hash).roomId).toBe(NEXT)
+  expect(document.querySelector('dialog')).toBeNull()
 })

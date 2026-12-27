@@ -1,12 +1,12 @@
 import * as React from 'react'
 import type {ChatApi} from '@/chat/api'
-import {defineFacet, type AppExtension} from '@/facets/facet.js'
+import type {AppExtension} from '@/facets/facet.js'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {useChatData} from '../context'
 import * as extensionPoints from '../extensionPoints'
-import type {OpenTo, Point} from '../extensionPoints'
+import {openToOf, wishesFacet, type OpenTo, type Point, type Which, type Wish} from '../extensionPoints'
 import {panelHref} from '../route'
-import type {Brought, Change, Kind} from './layers'
+import {isFor, type Brought, type Change, type Kind} from './layers'
 import type {ExtensionGuard} from './guard'
 
 export type Extension = (achat: ReturnType<typeof offer>) => AppExtension
@@ -14,7 +14,8 @@ export type Extension = (achat: ReturnType<typeof offer>) => AppExtension
 const isPoint = (value: unknown): value is Point => typeof value === 'object' && value !== null && 'openTo' in value
 /** Every extension point, by the name it has in the code. */
 export const POINTS: Readonly<Record<string, Point>> = Object.fromEntries(Object.entries(extensionPoints as Record<string, unknown>).filter((entry): entry is [string, Point] => isPoint(entry[1])))
-export const isOpen = ({openTo}: Point, kind: Kind) => openTo === 'room' || openTo === kind
+
+const notFor = (what: string, openTo: OpenTo) => (openTo === 'person' ? `Only your own extensions can use ${what}, not those of a conversation.` : `No extension can use ${what}.`)
 
 type Points = typeof extensionPoints
 type OfferedPoints = {[Name in keyof Points as Points[Name] extends {openTo: OpenTo} ? Name : never]: Points[Name]}
@@ -22,10 +23,10 @@ type OfferedPoints = {[Name in keyof Points as Points[Name] extends {openTo: Ope
 /** Points that became another one, by their old names, with what to write instead. */
 const MOVED: Readonly<Record<string, string>> = {
   messageActionsFacet: 'actionsFacet, with about: \'message\'. Its functions get one object: ({message, chat, compose})',
+  roomMenuFacet: 'actionsFacet, with about: \'room\'. Its functions get one object: ({room, chat})',
+  shortcutsFacet: 'actionsFacet, with about: \'openRoom\', \'writing\' or \'message\' instead of where. What was at.writing.change is rewrite',
+  personActionsFacet: 'actionsFacet, with about: \'person\'. Its functions get one object: ({person, room, allowed, chat})',
 }
-
-type Wish = Pick<Change, 'id' | 'how'> & {point: Point}
-const wishesFacet = defineFacet<Wish>({id: 'changes'})
 
 type Effect = (act: () => unknown, deps?: React.DependencyList) => void
 /** React as extensions get it: an effect that fails ends the extension, not achat, and so does a hook in the wrong place. */
@@ -52,23 +53,23 @@ const hookFor = <Given extends unknown[], Answer>(guard: ExtensionGuard, use: (.
 
 /** What an extension is called with. There's nothing else that it could import. */
 const offer = (kind: Kind, guard: ExtensionGuard) => {
-  const closed = (name: string) => () => {
-    throw new Error(POINTS[name].openTo === 'person' ? `Only your own extensions can use ${name}, not those of a conversation.` : `No extension can use ${name}.`)
-  }
+  const closed = (name: string) => () => { throw new Error(notFor(name, POINTS[name].openTo)) }
   const moved = (name: string, instead: string) => {
     const tell = () => { throw new Error(`${name} is now ${instead}.`) }
     return {get id() { return tell() }, of: tell}
   }
   return {
     ...Object.fromEntries(Object.entries(MOVED).map(([name, instead]) => [name, moved(name, instead)])),
-    ...Object.fromEntries(Object.entries(POINTS).map(([name, point]) => [name, isOpen(point, kind) ? point : {...point, of: closed(name)}])) as unknown as OfferedPoints,
-    /** Changes what's there under this id. `how` gets it and returns what should be there instead, or null for nothing. */
-    change: <Item extends {id: string}>(point: Point<Item>, id: string, how: (original: Item) => unknown) => {
+    ...Object.fromEntries(Object.entries(POINTS).map(([name, point]) => [name, isFor(point.openTo, kind) ? point : {...point, of: closed(name)}])) as unknown as OfferedPoints,
+    /** Changes what's there under this id, whatever it's about, as far as it may. Or with `'*'` all of it, or with `{about: 'message'}` all of a kind. `how` gets one
+     *  and returns what should be there instead, or null for nothing. */
+    change: <All extends {id: string}, Item extends All = All>(point: Point<All>, which: Which, how: (original: Item) => unknown) => {
       const found = Object.entries(POINTS).find(([, each]) => each.id === point?.id)
-      if (!found) throw new Error(`There’s nothing to change “${id}” in.`)
-      if (!isOpen(found[1], kind)) closed(found[0])()
-      if (typeof id !== 'string' || typeof how !== 'function') throw new Error('A change needs an id and a function.')
-      return wishesFacet.of({point: found[1], id, how: how as Change['how']})
+      if (!found) throw new Error(`There’s nothing to change “${typeof which === 'string' ? which : 'about'}” in.`)
+      if (!isFor(found[1].openTo, kind)) closed(found[0])()
+      const isWhich = typeof which === 'string' || typeof (which as {about?: unknown} | null)?.about === 'string'
+      if (!isWhich || typeof how !== 'function') throw new Error('A change needs an id and a function.')
+      return wishesFacet.of({point: found[1], which: typeof which === 'string' ? which : {about: which.about}, how: how as Wish['how']})
     },
     React: reactFor(guard),
     /** Reads from the chat, and draws again when it changes. As in our own features (`src/app/context.tsx`). */
@@ -82,16 +83,19 @@ const offer = (kind: Kind, guard: ExtensionGuard) => {
 export const bring = (extension: Extension, kind: Kind, guard: ExtensionGuard, tell: Change['tell'], rooms: readonly string[] | null = null): Brought => {
   if (typeof extension !== 'function') throw new Error('Its default export isn’t a function.')
   const found = resolveAppRuntimeSync(extension(offer(kind, guard)), {overrides: new Map()})
-  const contributions = Object.entries(POINTS).filter(([, point]) => isOpen(point, kind)).flatMap(([name, point]) => found.contributions(point).map(contribution => {
+  const contributions = Object.entries(POINTS).filter(([, point]) => isFor(point.openTo, kind)).flatMap(([name, point]) => found.contributions(point).map(contribution => {
+    let value: {id: string; about?: string}
     try {
-      return {...contribution, tell, value: point.check(contribution.value, guard)}
+      value = point.check(contribution.value, guard)
     } catch (error) {
       throw new Error(`${name}: ${(error as Error).message}`, {cause: error})
     }
+    const what = value.about ? `${name} about: '${value.about}'` : name
+    if (!isFor(openToOf(point, value), kind)) throw new Error(notFor(what, openToOf(point, value)))
+    // Those aren't read for a room.
+    if (kind === 'person' && rooms && point.openTo === 'person') tell(`${what} has an effect only in all of achat, not in one conversation.`)
+    return {...contribution, tell, value}
   }))
-  if (kind === 'person' && rooms) { // these aren't read inside a room
-    for (const [name, point] of Object.entries(POINTS)) if (point.openTo === 'person' && found.contributions(point).length) tell(`${name} has an effect only in all of achat, not in one conversation.`)
-  }
   const changes = found.contributions(wishesFacet).map(({value}) => ({...value, guard, tell}))
   if (!contributions.length && !changes.length) throw new Error('It adds nothing that achat knows.')
   return {contributions, changes}

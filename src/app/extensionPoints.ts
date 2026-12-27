@@ -17,9 +17,37 @@ export type OpenTo = 'room' | 'person' | 'none'
 export interface Point<Item extends {id: string} = {id: string}> extends Facet<Item> {
   openTo: OpenTo
   check: Check<Item>
+  /** Where who may use a contribution depends on what it's about. Then `openTo` is for the most open ones. */
+  byAbout?: Readonly<Record<string, {openTo: OpenTo}>>
+  /** What else an extension needs to know of one that it changes. `handed` is the guarded copy. */
+  toHand?(handed: Record<string, unknown>): Record<string, unknown>
 }
-const point = <Item extends {id: string}>(id: string, openTo: OpenTo, check: Check<Item>): Point<Item> =>
-  ({...defineFacet<Item>({id, combine: dedupById(id)}), openTo, check})
+/** Two are the same only if they're also about the same. */
+export const keyOf = ({id, about}: {id: string; about?: unknown}): string => (typeof about === 'string' ? `${about}/${id}` : id)
+export const openToOf = ({openTo, byAbout}: Pick<Point, 'openTo' | 'byAbout'>, {about}: {id: string; about?: unknown}): OpenTo =>
+  (byAbout ? byAbout[about as string]?.openTo ?? 'none' : openTo)
+
+/** Those with an id, or all of them, or all of a kind. Two actions can have the same id if they're about something else. */
+export type Which = string | {about: string}
+export const ALL = '*'
+export interface Wish {
+  point: Pick<Point, 'id' | 'check' | 'openTo' | 'byAbout' | 'toHand'>
+  which: Which
+  how: (original: object) => unknown
+}
+/** Not a point: what's in it is applied to the points. */
+export const wishesFacet = defineFacet<Wish>({id: 'wishes'})
+/** Changes what another feature contributes: puts something around it, or takes it away with null. It counts wherever that's
+ *  used. Those of features are made first, in their order, then those of extensions (`src/app/extensions/layers.ts`). `how` is
+ *  asked once for each, so it should depend on nothing else. It can say which kind it gets, such as `MessageAction`. */
+export const change = <All extends {id: string}, Item extends All = All>(point: Point<All>, which: Which, how: (original: Item) => Item | null, options?: {precedence?: number}) =>
+  wishesFacet.of({point: point as unknown as Point, which, how: how as unknown as Wish['how']}, options)
+const point = <Item extends {id: string}>(id: string, openTo: OpenTo, check: Check<Item>, more: Pick<Point<Item>, 'byAbout' | 'toHand'> = {}): Point<Item> => {
+  const facet = defineFacet<Item>({id, combine: dedupById<Item>(id, keyOf)})
+  // A contribution has the whole point, or nobody could tell from it who may use that.
+  const made: Point<Item> = {...facet, ...more, openTo, check, of: (value, options) => ({...facet.of(value, options), facet: made})}
+  return made
+}
 /** Extensions can't replace, change or switch off a contribution with this. For what keeps someone's keys or account
  *  safe, shows whether to trust something, or isn't only about the room it's shown in. */
 export interface Fixed {
@@ -66,48 +94,156 @@ const keys: Check<readonly Keys[]> = value => (Array.isArray(value) ? value as u
   return each
 })
 
-/** What an action on a message is asked about. */
-export interface OnMessage {
-  message: Message
-  /** In a thread, it's the thread's. */
-  chat: ChatApi
+/** The text box, while someone writes in it. */
+export interface Writing {
+  text: string
+  /** What's selected. The same where only the cursor is. */
+  start: number
+  end: number
+  /** The `ComposerMode` it's in. */
+  mode: string | null
 }
-/** What it can use once someone chose it. */
-export interface MessagePlace extends OnMessage {
+/** What an action is about, and with that what it's asked about: whether it applies, and its words. Asked while things are
+ *  drawn, so there's nothing in here that does something. In a thread, `chat` is the thread's. */
+export interface Subjects {
+  /** In its menu, or the one that has the focus. */
+  message: {message: Message; chat: ChatApi}
+  /** While the text box has the focus. */
+  writing: {writing: Writing; roomId: string; threadId: string | null; chat: ChatApi}
+  /** The conversation on the screen, if the person is in it. */
+  openRoom: {roomId: string; threadId: string | null; chat: ChatApi}
+  /** Any conversation, in the menu it opens in the list. With keys, it's the one on the screen. */
+  room: {room: RoomSummary; chat: ChatApi}
+  /** Someone in a room, in the menu they open in the list of its people. */
+  person: {
+    person: RoomPerson
+    room: RoomSummary
+    /** What you may do there. */
+    allowed: Awaited<ReturnType<ChatApi['roomSettings']['allowed']>>
+    chat: ChatApi
+  }
+  /** Nothing of these: for what goes between conversations, or is about all of them. `rooms` are those that the list shows. */
+  app: {roomId: string | null; threadId: string | null; rooms: readonly string[]; chat: ChatApi}
+}
+export type About = keyof Subjects
+
+export interface SheetToShow {
+  label: string
+  wide?: boolean
+  Component: ComponentType<{close: () => void}>
+}
+interface Anywhere {
+  /** Goes to an address (`src/app/route.ts`). With keys, the focus goes where someone would write or choose there. */
+  open(href: string): void
+  show(sheet: SheetToShow): void
+}
+interface InConversation extends Anywhere {
   /** Puts the text box in a mode, such as replying. */
   compose(mode: ComposerMode): void
+  /** Puts words where the cursor is in the text box. */
+  write(text: string): void
 }
+/** What it can use besides, once someone chose it. */
+export interface Means {
+  message: InConversation
+  writing: InConversation & {
+    /** Changes what's written and selected. Undo takes it back, as if it had been typed. */
+    rewrite(next: Pick<Writing, 'text' | 'start' | 'end'>): void
+  }
+  openRoom: InConversation
+  room: object
+  person: object
+  app: Anywhere
+}
+export type Place<Of extends About> = Subjects[Of] & Means[Of]
+
 /** Something people can do. It's described once, and menus, swiping and keys are ways to it. */
-export interface Action {
+export interface ActionOn<Of extends About> {
   id: string
-  /** What it's done to, which says what it gets. */
-  about: 'message'
-  label: string
+  /** It stays what it is when an extension changes the action. */
+  about: Of
+  label: string | ((at: Subjects[Of]) => string)
   /** Shown in the colour for things that can't be undone, and after all others. What it asks first is part of `run`. */
   destructive?: boolean
   /** Its place in a menu: right before or after the one with this id. Otherwise they're in the order they were contributed. */
   before?: string
   after?: string
+  /** Where it would be no use, or something else speaks for it: a menu, or the list of shortcuts. */
+  notIn?: readonly ('menu' | 'shortcuts')[]
+  applies?(at: Subjects[Of]): boolean
+  /** Call it with `runAction`. If it rejects, the person sees the reason, except after a swipe. */
+  run(at: Place<Of>): void | Promise<void>
+}
+/** The headings in the list of all shortcuts, in this order. */
+export const SHORTCUT_GROUPS = ['Getting around', 'On a message', 'On a conversation', 'Writing', 'Reading'] as const
+interface WithKeys {
+  /** `shortcutKeysFacet` can give it others. A letter alone does something only on a message that has the focus. Of two with the same
+   *  keys, those that are `fixed` go first, and then the one contributed later. Where it doesn't apply, the keys do what they'd do without it. */
+  keys?: Keys | readonly Keys[]
+  /** Goes on for as long as the keys are held. */
+  repeats?: boolean
+  /** Its heading in the list of shortcuts, if it isn't the usual one for what it's about. */
+  group?: typeof SHORTCUT_GROUPS[number]
+}
+/** Always the same words, because there's a list of all shortcuts, and nothing there that they're about. */
+type Named<Of extends About> = Omit<ActionOn<Of>, 'label'> & {label: string}
+export interface MessageAction extends Named<'message'>, WithKeys {
   /** Makes swiping the message to the right do this too, showing this character meanwhile. With
    *  several, the last one that applies wins. */
   swipeIcon?: string
-  /** Do this to the message that has the focus. As with a `Shortcut` of the same id, `shortcutKeysFacet` can change them. */
-  keys?: Keys | readonly Keys[]
-  /** Asked while messages are drawn, so it gets nothing that does something. */
-  applies?(at: OnMessage): boolean
-  /** Call it with `runAction`. If it rejects, the person sees the reason, except after a swipe. */
-  run(at: MessagePlace): void | Promise<void>
 }
+export interface WritingAction extends Named<'writing'>, WithKeys {}
+export interface OpenRoomAction extends Named<'openRoom'>, WithKeys {}
+export interface RoomAction extends ActionOn<'room'>, WithKeys {}
+export type PersonAction = ActionOn<'person'>
+export interface AppAction extends Named<'app'>, WithKeys {}
+export type Action = MessageAction | WritingAction | OpenRoomAction | RoomAction | PersonAction | AppAction
+
 /** Calls what an extension brings with only these parts, whatever else is there. */
-const withOnly = <At extends object, Answer>(parts: readonly (keyof At)[], check: Check<(at: At) => Answer>): Check<(at: At) => Answer> => (value, guard, before) => {
+const withOnly = <At extends object, Answer>(parts: readonly string[], check: Check<(at: At) => Answer>): Check<(at: At) => Answer> => (value, guard, before) => {
   const call = check(value, guard, before)
-  return at => call(Object.fromEntries(parts.map(part => [part, at[part]])) as At)
+  return at => call(Object.fromEntries(parts.map(part => [part, (at as Record<string, unknown>)[part]])) as At)
 }
-export const actionsFacet = listFacet<Action>('actions', 'room', {
-  about: word('message'), label: text, destructive: maybe(flag), before: maybe(text), after: maybe(text), swipeIcon: maybe(text), keys: maybe(keys),
-  applies: maybe(withOnly(['message', 'chat'], asks<[OnMessage], boolean>(yes, false))),
-  run: withOnly(['message', 'chat', 'compose'], acts as Check<(at: MessagePlace) => Promise<void>>),
-})
+/** Words, or a function that gives them. If that one can't, it's what was there before. */
+const words = <At extends object>(parts: readonly string[]): Check<string | ((at: At) => string)> => (value, guard, before) => {
+  if (typeof value !== 'function') return text(value, guard)
+  const otherwise = typeof before === 'string' ? before : 'Something an extension adds'
+  return withOnly<At, string>(parts, asks(text, otherwise))(value, guard, typeof before === 'function' ? before : undefined)
+}
+/** An extension gets the words of what it changes as a function, so that one change fits all kinds. Where they're always the same, it
+ *  also reads as those words. */
+const asWords = (label: unknown): unknown => {
+  if (typeof label === 'function') return Object.assign((at: unknown) => (label as (at: unknown) => unknown)(at), {toString: () => { throw new Error('Its words depend on what it’s about, so call “label” with that.') }})
+  return Object.assign(() => label, {toString: () => label})
+}
+/** For an action whose words are always the same. A function is asked for them once. */
+const sameWords: Check<string> = (value, guard) => (typeof value === 'function' ? guard.ask(() => (value as (at: object) => unknown)({}), answer => text(answer, guard), () => { throw new Error('should be text, or give one') }) : text(value, guard))
+/** `asked` and `chosen` name what an extension's action gets. A new part of `Subjects` or `Means` isn't theirs before it's named. */
+const actionOn = <Of extends About>(about: Of, asked: readonly (keyof Subjects[Of] & string)[], chosen: readonly (keyof Means[Of] & string)[] = []) => ({
+  id: text, fixed: onlyOurs, about: word(about), label: words<Subjects[Of]>(asked), destructive: maybe(flag), before: maybe(text), after: maybe(text), notIn: maybe(list(word('menu', 'shortcuts'))),
+  applies: maybe(withOnly<Subjects[Of], boolean>(asked, asks(yes, false))),
+  run: withOnly([...asked, ...chosen], acts as Check<(at: Place<Of>) => Promise<void>>),
+} as Shape<ActionOn<Of> & Fixed>)
+const withKeys: Shape<WithKeys> = {keys: maybe(keys), repeats: maybe(flag), group: maybe(word(...SHORTCUT_GROUPS))}
+const IN_CONVERSATION = ['open', 'show', 'compose', 'write'] as const
+/** Who may use an action, and what it has to be, by what it's about. What's `fixed` is only for achat itself: getting around works the
+ *  same in every conversation, so no extension can take its place or its keys. */
+const ACTIONS: {readonly [Of in About]: {openTo: OpenTo; check: Check<Extract<Action, {about: Of}> & Fixed>}} = {
+  message: {openTo: 'room', check: exactly<MessageAction & Fixed>({...actionOn('message', ['message', 'chat'], IN_CONVERSATION), ...withKeys, label: sameWords, swipeIcon: maybe(text)})},
+  writing: {openTo: 'room', check: exactly<WritingAction & Fixed>({...actionOn('writing', ['writing', 'roomId', 'threadId', 'chat'], [...IN_CONVERSATION, 'rewrite']), ...withKeys, label: sameWords})},
+  openRoom: {openTo: 'room', check: exactly<OpenRoomAction & Fixed>({...actionOn('openRoom', ['roomId', 'threadId', 'chat'], IN_CONVERSATION), ...withKeys, label: sameWords})},
+  room: {openTo: 'person', check: exactly<RoomAction & Fixed>({...actionOn('room', ['room', 'chat']), ...withKeys})},
+  person: {openTo: 'person', check: exactly<PersonAction & Fixed>(actionOn('person', ['person', 'room', 'allowed', 'chat']))},
+  // Not `rooms`: what the list shows right now, filters and all, is only for going up and down in it.
+  app: {openTo: 'person', check: exactly<AppAction & Fixed>({...actionOn('app', ['roomId', 'threadId', 'chat'], ['open', 'show']), ...withKeys, label: sameWords})},
+}
+const isAbout = word(...Object.keys(ACTIONS) as About[])
+
+export const actionsFacet = point<Action & Fixed>('actions', 'room', (value, guard, before) => {
+  const {about} = shape<{about: About}>({about: isAbout})(value, guard)
+  // Without `applies` it always did, so that's what counts if the changed one can't answer.
+  return ACTIONS[about].check(value, guard, before && {applies: () => true, ...before})
+}, {byAbout: ACTIONS, toHand: handed => ({...handed, label: asWords(handed.label)})})
 
 const isMessage: Check<Message> = value => {
   const {roomId, eventId, senderId} = (value ?? {}) as Partial<Record<keyof Message, unknown>>
@@ -119,6 +255,9 @@ const mention = shape<Mention>({userId: text, text})
 export const composerMode = shape<ComposerMode>({
   id: text, message: isMessage, label: text, quote: maybe(text), replyTo: maybe(isMessage), text: maybe(text), mentions: maybe(list(mention)),
 })
+
+/** What an extension may show in a sheet. */
+export const sheetToShow = shape<SheetToShow>({label: text, wide: maybe(flag), Component: component})
 
 /** How a `ComposerMode` with this id sends. Apart from the mode itself, because that's kept when achat closes.
  *  All that's sure about the message by then is who sent it and its `eventId`. */
@@ -137,11 +276,11 @@ export interface MessageMenuTop {
 export const messageMenuTopFacet = listFacet<MessageMenuTop>('message-menu-top', 'room', {applies: maybe(asks(yes, false)), Component: component})
 
 /** A control in the room's header. Usually a link to a panel (`panelHref`). */
-export interface RoomAction {
+export interface HeaderControl {
   id: string
   Component: ComponentType<{roomId: string}>
 }
-export const roomActionsFacet = listFacet<RoomAction>('room-actions', 'room', {Component: component})
+export const roomActionsFacet = listFacet<HeaderControl>('room-actions', 'room', {Component: component})
 
 /** Something under the room's header. It may lie over the conversation, but not push it down. */
 export interface RoomBanner {
@@ -259,38 +398,6 @@ export interface NewChatRow {
 }
 export const newChatRowsFacet = listFacet<NewChatRow>('new-chat-rows', 'person', {label: text, href: text, Icon: component})
 
-/** Something to do with a room, in the menu it opens in the room list. */
-export interface RoomMenuItem {
-  id: string
-  label(room: RoomSummary): string
-  destructive?: boolean
-  applies?(room: RoomSummary, chat: ChatApi): boolean
-  /** If it rejects, the menu shows the reason. */
-  run(room: RoomSummary, app: {chat: ChatApi}): void | Promise<void>
-}
-export const roomMenuFacet = listFacet<RoomMenuItem>('room-menu', 'person', {
-  label: asks(text, 'Something an extension adds'), destructive: maybe(flag), applies: maybe(asks(yes, false)), run: acts,
-})
-
-/** Something to do with someone in a room, in the menu they open in the list of its people. */
-export interface PersonAction {
-  id: string
-  label(person: RoomPerson, where: PersonPlace): string
-  destructive?: boolean
-  applies?(person: RoomPerson, where: PersonPlace): boolean
-  /** If it rejects, the menu shows the reason. The list follows by itself. */
-  run(person: RoomPerson, where: PersonPlace): void | Promise<void>
-}
-export interface PersonPlace {
-  chat: ChatApi
-  room: RoomSummary
-  /** What you may do there. */
-  allowed: Awaited<ReturnType<ChatApi['roomSettings']['allowed']>>
-}
-export const personActionsFacet = listFacet<PersonAction>('person-actions', 'person', {
-  label: asks(text, 'Something an extension adds'), destructive: maybe(flag), applies: maybe(asks(yes, false)), run: acts,
-})
-
 /** Something to tell or ask the person, above the room list. Render nothing when there's nothing. */
 export interface Notice {
   id: string
@@ -325,87 +432,8 @@ export interface BackgroundWork {
 }
 export const backgroundFacet = listFacet<BackgroundWork>('background', 'person', {start: asks(asks<[], void>(ignored, undefined), () => {})})
 
-/** The text box, while someone writes in it. */
-export interface Writing {
-  text: string
-  /** What's selected. The same where only the cursor is. */
-  start: number
-  end: number
-  /** The `ComposerMode` it's in. */
-  mode: string | null
-  /** Undo takes it back, as if it had been typed. */
-  change(next: {text: string; start: number; end: number}): void
-}
-
-/** Where keys were pressed, and what can be done from there. */
-export interface ShortcutPlace {
-  /** Of the conversation that was used last. In a thread, it's the thread's. */
-  chat: ChatApi
-  roomId: string | null
-  threadId: string | null
-  /** The message that has the focus. */
-  message: Message | null
-  writing: Writing | null
-  /** Goes to an address (`src/app/route.ts`), with the focus where someone would write or choose there. */
-  open(href: string): void
-  /** Opens a sheet. */
-  show(sheet: {label: string; wide?: boolean; Component: ComponentType<{close: () => void}>}): void
-  compose(mode: ComposerMode): void
-  /** Puts words where the cursor is in the text box. */
-  write(text: string): void
-}
-/** For what goes between conversations, or is about all of them. */
-export interface MainShortcutPlace extends ShortcutPlace {
-  wholeChat: ChatApi
-  /** The conversations as the list shows them. */
-  rooms: readonly string[]
-}
-
-/** The headings in the list of all shortcuts, in this order. */
-export const SHORTCUT_GROUPS = ['Getting around', 'On a message', 'Writing', 'Reading'] as const
-
-/** Something that keys do. */
-export interface Shortcut<Place extends ShortcutPlace = ShortcutPlace> {
-  id: string
-  /** What it does, for the list of all shortcuts. */
-  label: string
-  group?: typeof SHORTCUT_GROUPS[number]
-  keys: Keys | readonly Keys[]
-  /** Anywhere, if it isn't said, or anywhere in its room for one of a room's extension. `conversation`: only with one open that the
-   *  person is in. `writing`: only while its text box has the focus. `message`: only while a message has it. Nowhere else can the
-   *  keys be a letter alone. */
-  where?: 'conversation' | 'writing' | 'message'
-  /** Goes on for as long as the keys are held. */
-  repeats?: boolean
-  /** Otherwise the keys do what they'd do without this. */
-  applies?(place: Place): boolean
-  /** If it rejects, the person sees the reason. */
-  run(place: Place): void | Promise<void>
-}
-/** For what an extension brings: only what it may have, and what it opens is guarded too. */
-const atPlace = <Answer>(check: Check<(place: ShortcutPlace) => Answer>): Check<(place: ShortcutPlace) => Answer> => (value, guard, before) => {
-  const ask = check(value, guard, before)
-  return ({chat, roomId, threadId, message, writing, open, show, compose, write}) => ask({
-    chat, roomId, threadId, message, writing, open, compose, write,
-    show: sheet => show(sheetToShow(sheet, guard)),
-  })
-}
-const sheetToShow = shape<Parameters<ShortcutPlace['show']>[0]>({label: text, wide: maybe(flag), Component: component})
-const shortcutParts = {
-  label: text, group: maybe(word(...SHORTCUT_GROUPS)), keys, where: maybe(word('conversation', 'writing', 'message')), repeats: maybe(flag),
-}
-export const shortcutsFacet = listFacet<Shortcut>('shortcuts', 'room', {...shortcutParts, applies: maybe(atPlace(asks(yes, false))), run: atPlace(acts as Check<(place: ShortcutPlace) => Promise<void>>)})
-
-/** Those for getting around, and for all conversations. They work the same in every one, so no extension can take their place or
- *  their keys. They go before all others. */
-export interface MainShortcut extends Shortcut<MainShortcutPlace> {
-  /** False keeps it out of the list of shortcuts, where another one speaks for it. */
-  listed?: boolean
-}
-export const mainShortcutsFacet = listFacet<MainShortcut>('main-shortcuts', 'none', {...shortcutParts, listed: maybe(flag), applies: maybe(asks(yes, false)), run: acts})
-
-/** Other keys for a shortcut, or for a message action, by its id. An empty list turns it off. An extension of a room can't change
- *  those of a `MainShortcut`. */
+/** Other keys for an action, by its id. None if the list is empty. An extension of a room can't change those of one that's `fixed`,
+ *  or that it couldn't change itself. */
 export interface ShortcutKeys {
   id: string
   keys: Keys | readonly Keys[]
@@ -426,8 +454,3 @@ export const pickRenderer = (renderers: readonly (MessageRenderer & Fixed)[], me
   const matching = renderers.filter(renderer => judge(() => renderer.matches(message)))
   return matching.findLast(({fixed}) => fixed) ?? matching.at(-1)
 }
-
-/** Those that apply to a message, room or person. `where` is the chat, and for a person also the room. */
-export const pickActions = <Subject, Where, Action extends {applies?(subject: Subject, where: Where): boolean}>(
-  actions: readonly Action[], subject: Subject, where: Where,
-): readonly Action[] => actions.filter(action => judge(() => action.applies?.(subject, where) ?? true))
