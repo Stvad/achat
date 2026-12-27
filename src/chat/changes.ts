@@ -9,7 +9,7 @@ const LOOK_UP_MS = 4000
 /** After that, the next edit no longer waits for one that never ends. */
 const SENT_WITHIN_MS = 30_000
 
-export const createChanges = (core: ChatCore, {begin}: Pick<NewestEdits, 'begin'>): ChatApi['changes'] => {
+export const createChanges = (core: ChatCore, {begin, mayDeleteOthers}: Pick<NewestEdits, 'begin'> & {mayDeleteOthers(roomId: string): boolean}): ChatApi['changes'] => {
   const {engine, item} = core
   const {messages, timeline} = engine.rpc
   const toldEveryone = async (message: Message): Promise<boolean> => {
@@ -83,7 +83,7 @@ export const createChanges = (core: ChatCore, {begin}: Pick<NewestEdits, 'begin'
       })
       return isAdded
     },
-    canDelete: message => message.mine && message.status === 'sent' && message.kind !== 'deleted',
+    canDelete: message => (message.mine || mayDeleteOthers(message.roomId)) && message.status === 'sent' && message.kind !== 'deleted',
     delete: async message => {
       await messages.redact({room_id: message.roomId, event_id: eventIdOf(message)})
     },

@@ -67,10 +67,11 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `composerSuggestersFacet` | What to offer while writing, such as names after an @. With `atOnce` it isn't offered but takes the place of what was typed, as 🎉 does of `:tada:` |
 | `beforeSendingFacet` | Other words for what somebody typed, when it's sent as a message or an answer. While they differ, the text box shows what will be sent, and can send it as typed. Only for one's own extensions |
 | `roomStatusFacet` | A line above the text box, such as who is typing |
+| `timelineButtonsFacet` | A button in the lower right corner of a conversation, such as ↓ to the newest message or @ to one that mentions you. It gets what's below that nobody has got to, and the mentions that haven't been on the screen |
 | `roomActionsFacet` | A control in the room's header |
 | `backSignsFacet` | Something short beside ‹ in a chat, where the list isn't in sight, such as how much is unread elsewhere |
 | `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing. A thread that covers its room shows it too |
-| `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`) |
+| `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`), and that on a wide screen it shows beside the conversation, in the place of a thread (`beside`) |
 | `screensFacet` | The same over the room list, such as starting a chat |
 | `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space. One can put some of its rooms last, and lead to more about it |
 | `searchSectionsFacet` | More results under the rooms that match a search |
@@ -205,11 +206,13 @@ Element offers admins to "upgrade" a room: that makes a new one and closes the o
 
 `chat.messages` returns one list, from wherever loading has got to up to the newest message. `useJump` goes to any message, given the server's id, from anywhere in the app: `history.loadBackTo` loads older pages until it's there. The engine can also show only the messages around one, but not those from there to the newest, so achat doesn't use that. Going back thousands of messages takes a while, and it gives up after 5,000.
 
-A room opens at the first message after your own read receipt. Nothing counts as read unless the view got where it should: after giving up on a slow server, or on finding your place again after a long time offline, only once you do something there.
+A room opens at the first message after your own read receipt. Nothing counts as read unless the view got where it should: after giving up on a slow server, or on finding your place again after a long time offline, only once you do something there. Jumping past a message that mentions you isn't reading it, nor is having the tab in the background when it comes. Then @ leads back to it (`src/app/seen.ts`), and the server hears only that you've read up to the message before it. So your other devices still tell of it, and the room opens there the next time. Which ones are held back is worked out each time, from what's loaded, how far the account has read (`chat.reading.firstUnread`, asked again whenever the unread count or the newest message changes), and what was on this screen. Only the last of these is remembered. So a mention is let go once it has been on the screen, or the account has read past it: after "Mark as read", after you've written something, or on another device. When the list has started over with the newest messages, nothing counts as read before the missing ones are here.
 
 The engine reads each room's whole history in the background, for its search index, and an open room gets all of it. What's drawn (`src/app/drawnPart.ts`) begins with the newest 60 and grows as you scroll up, or back to where a jump, a lost place or the first unread message is. It never gets smaller while the room is open, so every message you've passed stays a real row, and nothing has to guess how high a row would be. Of the loaded rest there's only the text, in elements with `hidden="until-found"`: the browser's own search finds it, screen readers don't read it, and a find jumps there.
 
 So a room gets slow only as far back as someone went since opening it. With 1,000 messages drawn, a key press takes about 0.1 seconds on a processor like a phone's, with 5,000 one or more. Measured with `pnpm measure`, never on a phone.
+
+**Unread from a message on** (`src/chat/unreadFrom.ts`). Matrix has a mark for a whole room (`m.marked_unread`), which other apps show and take away too. achat puts the message's id into it, so all of a person's devices with achat open the room there. Like any mark, it goes as soon as something is read there: how far somebody got after that isn't kept. The server's own marker (`m.fully_read`) can't do that: Synapse answers that it was moved back, and leaves it where it was (tried with 1.167.1). A room that's open somewhere when the mark comes goes to the message there too, unless it isn't at its end, and doesn't count as read until somebody does something in it.
 
 ### Threads
 
@@ -304,6 +307,7 @@ The engine keeps an index of message text on the device, because no server can s
 - **Signing out deletes it** (`deleteSearchIndex`), and so does erasing after a forced sign-out. If something still has it open, that goes on in a new page, as with the databases (see "Erasing goes on until it's done").
 - **How it fills.** While the app is open and nothing else is going on, the engine slowly fetches older messages room by room and decrypts them, up to a limit. In a test, the oldest of 300 messages could be found after 33 seconds. New messages are added as they arrive. Until it's done, the interface says that some may be missing.
 - **What matches.** Messages with every word, the newest first. Only if there are none, also those where the last word is just begun or misspelled, the best first (`src/chat/search.ts`).
+- **What a result shows.** The part of the message with most of the words, near its start, so that two lines of a narrow list show them (`src/features/searchHighlight.ts`). The name of a chat stands once over results that follow each other. Opening one ends the search where the list stays beside the chat, and on a phone the results are still there on the way back.
 - **What the server sees.** A single word searched for in one unencrypted room, because the engine lets the server do those. Never the text for an encrypted room or for all rooms.
 - **If its worker doesn't load**, the app goes on without search and tries again, waiting longer each time.
 - A result doesn't say whether its message was encrypted. The conversation it opens does.

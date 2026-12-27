@@ -112,10 +112,10 @@ export const Attach = ({roomId}: {roomId: string}) => {
   useEffect(() => takeBack(chat, roomId), [chat, roomId, open, caption])
 
   useEffect(() => {
-    /** A thread can be open beside its room. What happens outside both is meant for the thread, which was opened last. */
+    /** A thread can be open beside its room. What happens outside both is meant for the thread, which was opened last, unless a page is over that. */
     const isHere = ({target}: Event) => {
       const at = target instanceof Element ? target.closest(CONVERSATIONS) : null
-      return (at ?? [...document.querySelectorAll(CONVERSATIONS)].at(-1)) === dialog.current!.closest(CONVERSATIONS)
+      return (at ?? [...document.querySelectorAll<HTMLElement>(CONVERSATIONS)].findLast(({inert}) => !inert)) === dialog.current!.closest(CONVERSATIONS)
     }
     const onPaste = (event: ClipboardEvent) => {
       if (!isHere(event)) return
