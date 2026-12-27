@@ -1,4 +1,4 @@
-import type {SearchCoverageState, SearchCoverageView, SearchFilter, SearchHitView, SearchOrder} from '@/engine/generated/protocol'
+import type {RoomAttachmentContentView, SearchCoverageState, SearchCoverageView, SearchFilter, SearchHitView, SearchOrder} from '@/engine/generated/protocol'
 import type {ChatApi, SearchPage, SearchReach} from './api'
 import {namesIn, type ChatCore} from './core'
 import {personIn} from './rooms'
@@ -17,17 +17,19 @@ const EVERYWHERE: SearchFilter = {
 const wordsOf = (text: string): string[] =>
   [...new Intl.Segmenter(undefined, {granularity: 'word'}).segment(text)].flatMap(({segment, isWordLike}) => (isWordLike ? segment : []))
 
+/** A sender chooses the names, so one can be part of another, or of the words. Rather too much is hidden then than too little. */
+export const withoutHiddenNames = (body: string, contents: readonly RoomAttachmentContentView[]): string => {
+  const instead = new Map(contents.flatMap(content => ('spoiler' in content && typeof content.spoiler === 'string'
+    ? content.filename.split('\n').filter(line => line.trim()).map(line => [line, hiddenName(content.kind === 'video')] as const) : [])))
+  return body.split('\n').map(line => instead.get(line) ?? line).join('\n')
+}
 /** The words of a result, without the name of a photo or video that its sender hid. The result doesn't tell, but the list of
  *  photos comes from the same index on this device. What a spoiler hides in a text isn't known here, so it shows,
  *  and so does the name of a photo that only the server found, in a room without encryption. */
 const shownWords = async ({rpc}: ChatCore['engine'], {room_id, event_id, body, origin_server_ts}: SearchHitView): Promise<string> => {
   // That list goes back from a time and an id, without that one itself. Nothing comes between an id and the same with a space.
   const {items} = await rpc.rooms.attachments({room_id, kind: 'media', limit: 1, from: `${origin_server_ts}:${event_id} `})
-  let lines = `\n${body}\n` // each name has its own
-  for (const {event_id: id, content} of items) {
-    if (id === event_id && 'spoiler' in content && typeof content.spoiler === 'string') lines = lines.replace(`\n${content.filename}\n`, `\n${hiddenName(content.kind === 'video')}\n`)
-  }
-  return lines.slice(1, -1)
+  return withoutHiddenNames(body, items.flatMap(item => (item.event_id === event_id ? item.content : [])))
 }
 
 export const createSearch = ({engine, userId, changed, onDispose, rooms}: ChatCore): ChatApi['search'] => {
