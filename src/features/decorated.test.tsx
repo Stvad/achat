@@ -75,7 +75,7 @@ it('from the menu of a message', async () => {
 
 it('from the bar at a message under a mouse', async () => {
   await showMessages()
-  await act(async () => void document.querySelector('.bubble')!.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, pointerType: 'mouse', screenX: 7})))
+  await act(async () => void document.querySelector('.bubble')!.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, pointerType: 'mouse', clientX: 7})))
   await press('Thank them')
   expect(done.mock.calls.flat()).toEqual(['before', 'thanked'])
 })
