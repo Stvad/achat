@@ -410,6 +410,7 @@ describe('what a program says in passing in a thread', () => {
     expect(await mayBeFewer({...loaded(aside, ...steps), ...read('$one', 3, 1)}), 'what was read isn’t loaded').toEqual(some)
     expect(await mayBeFewer({...read('$one', 3, 1), inbox: [notified('$two', 4)]}), 'the room isn’t open').toEqual(some)
     expect(await mayBeFewer({...loaded(root, locked(4), ...steps)}), 'it was never read, and not all of it can be').toEqual(some)
+    expect(await mayBeFewer({...loaded(root, one, {...locked(4), ...inThread} as TimelineItemView), ...read('$one', 1)}), 'it can’t be read, and only its thread is known').toEqual(some)
     const listed = item('0', {event_id: ROOT, thread_summary: {num_replies: 9, latest_event_id: '$later', latest_timestamp: 6, latest_sender: '@b:x'}})
     expect(await mayBeFewer({room: [aside], roots: [listed]}), 'the server doesn’t say what the last one is').toEqual(some)
 

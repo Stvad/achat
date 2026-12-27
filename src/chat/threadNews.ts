@@ -197,8 +197,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
       const isAnswered = here?.at == null || receipt === here.eventId || comesAfter({eventId: receipt, at: known?.receipt_timestamp ?? null}, here)
       if (!isAnswered) unsure.add(roomId)
       const left = isAnswered ? counted : tally(here)
-      const fewer = left.unread < counted.unread || !left.mayBeFewer ? left : counted
-      const result = {unread: Math.min(counted.unread, left.unread), mayBeFewer: fewer.mayBeFewer, notifying: Math.min(counted.notifying, left.notifying), mentions: Math.min(counted.mentions, left.mentions)}
+      const result = {unread: Math.min(counted.unread, left.unread), mayBeFewer: counted.mayBeFewer && left.mayBeFewer, notifying: Math.min(counted.notifying, left.notifying), mentions: Math.min(counted.mentions, left.mentions)}
       return result.unread > 0 ? [[threadId, result] as const] : []
     }))
   }
