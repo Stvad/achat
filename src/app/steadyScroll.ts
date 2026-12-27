@@ -137,7 +137,10 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     if (Math.abs(up) < 1 || (up > 0 && (belowOf(el) < 1 || Math.abs(up - upToEnd) < 1))) return false
     goal.current = stop.current = null
     atBottom.current = follows && rested.current.below + up < NEAR_BOTTOM_PX
-    held.current = held.current.map(({element, top}) => ({element, top: top + up}))
+    const moved = held.current.map(({element, top}) => ({element, top: top + up}))
+    // What has left the screen by that isn't the measure any more.
+    const inSight = moved.filter(({element, top}) => top + element.getBoundingClientRect().height > topOf(el))
+    held.current = inSight.length ? inSight : moved
     return true
   }, [scroller, isLost, follows])
 
@@ -225,5 +228,5 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     remember()
   }, [remember])
 
-  return {atBottom, away, lost, isLost, isStopped, onScroll, goTo, goToBottom, goOn, here}
+  return {atBottom, away, lost, isLost, isStopped, settle, onScroll, goTo, goToBottom, goOn, here}
 }

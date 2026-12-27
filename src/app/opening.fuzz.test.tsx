@@ -45,7 +45,7 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
     if (wasShown) expect(opening.showing, 'it was on screen').toBe(true)
     if (isMissing) expect(opening.sure, 'at once, or something is marked read in between').toBe(false)
     wasShown ||= opening.showing
-    return <div ref={scroller}>{drawn && opening.unreadFrom && <p className="unread-line" />}</div>
+    return <div ref={scroller}>{drawn && opening.line && <p className="unread-line" />}</div>
   }
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     return this.className === 'unread-line' ? new DOMRect(0, -500, 300, 30) : new DOMRect(0, 0, 300, 600)

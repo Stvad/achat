@@ -1,7 +1,7 @@
 // New messages stop arriving: because the engine is stuck, or because the server refuses. The first
 // achat gets out of by itself. The second it can only wait out, gently.
 import assert from 'node:assert/strict'
-import {inConversation, openRoom, PATIENCE, plainText, sendInThread, until} from './fixture.mjs'
+import {assertStill, inConversation, openRoom, PATIENCE, plainText, rowsInSight, sendInThread, until} from './fixture.mjs'
 
 const isSync = path => /\/sync\?/.test(path)
 
@@ -120,11 +120,9 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await inConversation(page, 'line 30.').waitFor()
   const reading = inConversation(page, 'line 15.')
   await reading.evaluate(element => element.scrollIntoView({block: 'center'}))
-  const place = async () => {
-    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
-    return (await reading.boundingBox()).y
-  }
-  const before = await place()
+  const timeline = page.locator('.conversation .timeline')
+  const before = await rowsInSight(timeline)
+  const isStill = async when => assertStill(before, await rowsInSight(timeline), when)
 
   const notice = page.getByText('New messages aren’t arriving')
   assert.equal(await notice.count(), 0)
@@ -136,13 +134,17 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   }
   await plainText(bob, other, 'said while the server refuses')
   await notice.waitFor({timeout: 60_000}) // 30 s of that, and a few more
-  assert.ok(Math.abs(await place() - before) < 2, 'the notice must not move what’s being read')
+  await isStill('when the notice came')
   await shot('notice')
   assert.ok(syncs < 30, `the server was asked ${syncs} times`)
   gate.meddle = null
   await plainText(bob, other, 'said after that')
+  await inConversation(page, 'said while the server refuses').waitFor({timeout: 40_000})
+  await isStill('when what was missed came')
   await inConversation(page, 'said after that').waitFor({timeout: 40_000})
   await notice.waitFor({state: 'detached', timeout: 40_000})
-  assert.ok(Math.abs(await place() - before) < 2, 'nor may it when it goes')
+  await isStill('when the notice went')
+  await until('achat to say what’s new', () => timeline.locator('.unread-line + .message', {hasText: 'said while the server refuses'}).count())
+  await isStill('when the line moved')
   step('asks a server that refuses less and less often, and says so meanwhile, without moving what’s being read')
 }

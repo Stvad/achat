@@ -1,4 +1,5 @@
 // What the browser scenarios share: servers, a Matrix client for the far end, and a signed-in page.
+import assert from 'node:assert/strict'
 import {createReadStream, existsSync, readFileSync, statSync} from 'node:fs'
 import {createServer, request as forward} from 'node:http'
 import {extname, join} from 'node:path'
@@ -431,6 +432,22 @@ const isAllSent = async () => {
   }
   throw new Error('The engine’s list of what’s to be sent isn’t where it was.')
 }
+/** Where the messages on the screen are, by what they say, and what's right after “New messages”. */
+export const rowsInSight = timeline => timeline.evaluate(async element => {
+  await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+  const frame = element.getBoundingClientRect()
+  const wordsOf = row => row.querySelector('.text')?.textContent
+  const rows = [...element.querySelectorAll('.message')].map(row => [wordsOf(row), row.getBoundingClientRect()]).filter(([, {top, bottom}]) => bottom > frame.top && top < frame.bottom)
+  return {tops: Object.fromEntries(rows.map(([words, {top}]) => [words, top])), newFrom: element.querySelector('.unread-line + .message .text')?.textContent}
+})
+/** Says how far each has moved that was on the screen. Browsers place them by whole pixels at times. */
+export const assertStill = (before, now, when) => {
+  const moved = Object.entries(before.tops).map(([words, top]) => [words, words in now.tops ? now.tops[words] - top : null])
+  const said = moved.map(([words, by]) => `${words} ${by === null ? 'gone' : by.toFixed(1)}`).join(', ')
+  const inSight = moved.filter(([, by]) => by !== null) // a notice covers some
+  assert.ok(inSight.length > moved.length / 2 && inSight.every(([, by]) => Math.abs(by) < 2), `${when}, what’s on the screen moved: ${said}. “New messages” was above “${before.newFrom}”, and is above “${now.newFrom}”`)
+}
+
 /** Before a start that isn't meant to be in the middle of sending. A message can look sent while the engine still waits for the
  *  server's answer, and then it's there twice for a moment after a start (#442). Only once the message is on screen: before
  *  that the engine doesn't have it either. */
