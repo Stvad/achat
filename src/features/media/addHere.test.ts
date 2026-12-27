@@ -12,7 +12,7 @@ const setUp = ({mayWrite = true, replaced = false, device = createDevice()} = {}
   const chat = {room: () => ({replaced}), identities: {mayWrite: () => mayWrite}, attachments: {refusal: async () => null, location: {look: async () => 'none' as const}}, drafts: device.reopen()} as unknown as ChatApi
   return {chat, composers: composersOf(chat), staged: () => stagingOf(chat).of('!a'), add: () => addHere(chat, '!a', [new File(['x'], 'one')])}
 }
-const mode = {id: 'x', label: 'x', message: {id: '1'} as Message}
+const mode = {id: 'x', label: 'x', message: {id: '1', roomId: '!a'} as Message}
 const bob = {userId: '@bob:x', text: '@Bob'}
 
 it.each([['a new message', null], ['an answer', mode]])('takes the words of %s along', (_, answering) => {

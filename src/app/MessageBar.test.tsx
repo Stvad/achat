@@ -91,7 +91,7 @@ it('doesn’t come up while a hand trembles between two clicks', async () => {
   expect(inBar()[0], 'on its way elsewhere').toBe('two')
   await leave('two')
   await click()
-  await new Promise(resolve => setTimeout(resolve, SECOND_TAP_MS))
+  await new Promise(resolve => setTimeout(resolve, SECOND_TAP_MS + 20)) // a timer can be a little early
   await point('[data-id=two] .bubble')
   expect(inBar()[0], 'later').toBe('two')
 })

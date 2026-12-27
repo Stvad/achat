@@ -347,3 +347,14 @@ it('leaves behind a change that nobody made anything of, and a thread takes only
   composers.in('$t').carry('a', 'b')
   expect([composers.read('b').text, composers.read('a').text, composers.in('$t').read('a').text]).toEqual(['in the thread', 'in the room', ''])
 })
+
+it('answers and changes nothing of another conversation, or what’s written here would go there', () => {
+  const composers = createComposers(createDevice().reopen())
+  const about = (roomId: string) => ({id: 'reply', label: 'Reply', message: {id: '1', eventId: '$1', roomId} as Message})
+  expect(() => composers.start('!a:x', about('!b:x'))).toThrow('another conversation')
+  expect(() => composers.start('!a:x', {...about('!a:x'), replyTo: about('!b:x').message})).toThrow('another conversation')
+  expect(() => composers.in('$t').start('!a:x', about('!b:x'))).toThrow('another conversation')
+  composers.in('$t').start('!a:x', about('!a:x'))
+  expect(composers.in('$t').read('!a:x').mode?.id).toBe('reply')
+  expect(composers.read('!a:x').mode).toBeNull()
+})
