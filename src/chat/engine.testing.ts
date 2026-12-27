@@ -1,5 +1,5 @@
 import {vi} from 'vitest'
-import type {Engine} from '@/engine/engine'
+import {EngineError, type Engine} from '@/engine/engine'
 import type {CoreEvent, TimelineItemView} from '@/engine/generated/protocol'
 
 /** A text message as the engine reports it. */
@@ -8,6 +8,10 @@ export const item = (id: string, over: object = {}) => ({
   in_reply_to: null, thread_root: null, thread_summary: null, mention: 'none',
   content: {kind: 'message', msgtype: 'text', body: id, html: id, edited: false}, ...over,
 }) as unknown as TimelineItemView
+
+/** How the engine passes on a refusal. Without an `errcode` it isn't from the Matrix server, but from a firewall, say. */
+export const refusal = (status: 403 | 404, errcode: string | null = status === 403 ? 'M_FORBIDDEN' : 'M_NOT_FOUND') =>
+  new EngineError('request', JSON.stringify({code: status === 403 ? 'denied' : 'not_found', report: {frames: [], http: {status, errcode, message: null, body: null, url: null}}}))
 
 /** An engine that answers the calls given here, such as `{timeline: {subscribe: async () => …}}`, and can be made to emit events. */
 export const fakeEngine = (rpc: Record<string, Record<string, (params: never) => unknown>>) => {

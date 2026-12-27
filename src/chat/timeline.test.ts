@@ -1,6 +1,6 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {EngineError} from '@/engine/engine'
-import {fakeEngine, item} from './engine.testing'
+import {fakeEngine, item, refusal as refusedWith} from './engine.testing'
 import {openTimeline} from './timeline'
 
 afterEach(() => { vi.useRealTimers() })
@@ -478,12 +478,12 @@ describe('a thread', () => {
 })
 
 describe('a thread whose first message the server doesn’t show us, as to somebody who joined later', () => {
-  const refuse = async (code: string) => { throw new EngineError('request', JSON.stringify({code})) }
-  const REFUSALS = ['denied', 'not_found']
+  const refuse = async (status: 403 | 404) => { throw refusedWith(status) }
+  const REFUSALS = [403, 404] as const
 
-  it.each(REFUSALS)('takes that for an answer, and doesn’t ask again and again: %s', async code => {
+  it.each(REFUSALS)('takes that for an answer, and doesn’t ask again and again: %i', async status => {
     vi.useFakeTimers()
-    const refreshThread = vi.fn(() => refuse(code))
+    const refreshThread = vi.fn(() => refuse(status))
     const {engine} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: [item('b')]}), refreshThread}})
     const timeline = openTimeline(engine, '!r:x', async () => {}, '$root')
     await vi.advanceTimersByTimeAsync(300_000)
@@ -492,8 +492,8 @@ describe('a thread whose first message the server doesn’t show us, as to someb
     expect(await timeline.whole()).toBe(false)
   })
 
-  it.each(REFUSALS)('has nothing older, however often somebody looks: %s', async code => {
-    const paginate = vi.fn(() => refuse(code))
+  it.each(REFUSALS)('has nothing older, however often somebody looks: %i', async status => {
+    const paginate = vi.fn(() => refuse(status))
     const {engine, emit} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: [item('b')]}), refreshThread: () => new Promise(() => {}), paginate}})
     const timeline = openTimeline(engine, '!r:x', async () => {}, '$root')
     await timeline.loadOlder()
@@ -504,7 +504,7 @@ describe('a thread whose first message the server doesn’t show us, as to someb
 
   it('shows the rest once we may see it', async () => {
     const refreshThread = vi.fn(async () => ({added_reply: null, complete: true}))
-    refreshThread.mockImplementationOnce(() => refuse('denied'))
+    refreshThread.mockImplementationOnce(() => refuse(403))
     const {engine} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: [item('b')]}), refreshThread}})
     const timeline = openTimeline(engine, '!r:x', async () => {}, '$root')
     await timeline.caughtUp()
@@ -513,8 +513,22 @@ describe('a thread whose first message the server doesn’t show us, as to someb
     expect(timeline).toMatchObject({isBehind: false, reachedStart: false, isCutOff: false})
   })
 
+  it.each([[403, null], [404, null], [403, 'M_CONSENT_NOT_GIVEN']] as const)('takes nothing else for that, such as what a firewall says: %i %s', async (status, errcode) => {
+    vi.useFakeTimers()
+    const answers = [async () => { throw refusedWith(status, errcode) }, async () => ({added_reply: '$missed', complete: true})]
+    const refreshThread = vi.fn(() => answers.length > 1 ? answers.shift()!() : answers[0]())
+    const {engine, emit} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: [item('b')]}), refreshThread, paginate: async () => { throw refusedWith(status, errcode) }}})
+    const timeline = openTimeline(engine, '!r:x', async () => {}, '$root')
+    await expect(timeline.loadOlder()).rejects.toThrow(EngineError)
+    await timeline.caughtUp()
+    expect(timeline).toMatchObject({isBehind: true, reachedStart: false, isCutOff: false})
+    emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'push_back', value: item('missed')}]})
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(await timeline.whole()).toBe(true)
+  })
+
   it('is no answer about a room', async () => {
-    const {engine} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: []}), paginate: () => refuse('denied')}})
+    const {engine} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: []}), paginate: () => refuse(403)}})
     const timeline = openTimeline(engine, '!r:x', async () => {})
     await expect(timeline.loadOlder()).rejects.toThrow()
     expect(timeline).toMatchObject({reachedStart: false, isCutOff: false})

@@ -6,6 +6,8 @@ import type {SyncState} from './syncBrake'
 /** The engine refused or failed. `code` is one of its documented reasons. */
 export class EngineError extends Error {
   readonly code: string
+  /** What the server calls it, such as `M_FORBIDDEN`. Null if it isn't the Matrix server that refused. */
+  readonly errcode: string | null
   /** How long the server wants to be left alone, if it said so. */
   readonly retryAfterMs: number | null
 
@@ -17,9 +19,13 @@ export class EngineError extends Error {
       // Not one of its own errors, for example a failed download.
     }
     const frames = detail.report?.frames.map(frame => frame.message).join(': ')
-    const isUnreachable = detail.code === 'unavailable' && detail.report?.http?.status === null // undefined if it isn't about a request
+    const http = detail.report?.http // none if it isn't about a request
+    const isUnreachable = detail.code === 'unavailable' && http?.status === null
+    /** The engine goes by the status alone. A firewall, a proxy or a hotel's network says 403 too, and knows nothing about Matrix. */
+    const isFromElsewhere = !!http && http.errcode === null && (detail.code === 'denied' || detail.code === 'not_found')
     super(isUnreachable ? 'There’s no connection to the server.' : `${method}: ${frames || detail.code || reason}`)
-    this.code = detail.code ?? 'failed'
+    this.code = isFromElsewhere ? 'unavailable' : detail.code ?? 'failed'
+    this.errcode = http?.errcode ?? null
     this.retryAfterMs = ('retry_after_ms' in detail && detail.retry_after_ms) || null
   }
 }

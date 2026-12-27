@@ -1,5 +1,6 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {Account, type Turn} from './account.testing'
+import {EngineError} from './engine'
 import type {EncryptionStatusView} from './generated/protocol'
 import {confirmKeySaved, createRecoveryKey, finishStartingOver, replaceRecoveryKey, startOver, toEncryptionStatus, turnOnBackup, unlockWithRecoveryKey, WrongPassword} from './recovery'
 import {isKeyUnsaved, noteUnsavedKey} from './unsavedKey'
@@ -441,6 +442,17 @@ describe('starting over', () => {
     const outcome = await startOver(me)
     expect(outcome.step === 'done' && account.opens(outcome.recovery_key)).toBe(true)
     expect(account.identity).toBe(identity)
+  })
+
+  it('takes no refusal of a firewall for a wrong password: part of it can have happened, so the new key still counts as unsaved', async () => {
+    const {account} = await completeAccount()
+    let turn: Turn = async () => {}
+    const {me} = account.device(name => turn(name))
+    await startOver(me)
+    const http = {status: 403, errcode: null, message: null, body: 'Blocked', url: null}
+    turn = async name => { if (name === 'create the backup') throw new EngineError('continue', JSON.stringify({code: 'denied', report: {frames: [], http}})) }
+    await expect(finishStartingOver(me, 'right')).rejects.not.toBeInstanceOf(WrongPassword)
+    expect(isKeyUnsaved(ME)).toBe(true)
   })
 
   it.each(['javascript:alert(1)', 'http://account.example/'])('opens only a secure page to approve it on, not %s', async url => {

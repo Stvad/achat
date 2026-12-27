@@ -17,7 +17,7 @@ const NEWEST_REPLIES = 100
 const MOST_ANSWERS = 20
 const TRY_AGAIN_MS = 5000
 const LONGEST_PAUSE_MS = 60_000
-const REFUSALS = ['denied', 'not_found']
+const REFUSALS = ['M_FORBIDDEN', 'M_NOT_FOUND']
 
 /** The messages of a room or a thread from some point up to the newest, kept up to date by the engine. */
 export interface Timeline {
@@ -146,7 +146,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     try {
       return await asked
     } catch (error) {
-      if (threadId === null || !(error instanceof EngineError) || !REFUSALS.includes(error.code)) throw error
+      if (threadId === null || !(error instanceof EngineError) || !REFUSALS.includes(error.errcode ?? '')) throw error
       isCutOff = true
       return null
     }

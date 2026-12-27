@@ -55,6 +55,17 @@ it('says how long the server wants to be left alone, if it does', () => {
   expect(new EngineError('media', 'the download failed').retryAfterMs).toBeNull()
 })
 
+it('takes only the server’s own refusals for one, and what a firewall or a proxy says for no answer', () => {
+  const failure = (code: string, status: number, errcode: string | null) =>
+    new EngineError('request', JSON.stringify({code, report: {frames: [], http: {status, errcode, message: null, body: null, url: null}}}))
+  expect(failure('denied', 403, 'M_FORBIDDEN')).toMatchObject({code: 'denied', errcode: 'M_FORBIDDEN'})
+  expect(failure('not_found', 404, 'M_NOT_FOUND')).toMatchObject({code: 'not_found', errcode: 'M_NOT_FOUND'})
+  expect(failure('denied', 403, null)).toMatchObject({code: 'unavailable', errcode: null})
+  expect(failure('not_found', 404, null)).toMatchObject({code: 'unavailable', errcode: null})
+  // The engine itself also refuses, such as a wrong recovery key.
+  expect(new EngineError('request', JSON.stringify({code: 'denied', report: {frames: [], http: null}})).code).toBe('denied')
+})
+
 it('says in plain words that the server can’t be reached, and leaves its own answers as they are', () => {
   const failure = (detail: object) => new EngineError('attachment', JSON.stringify(detail)).message
   const frames = ['media_config', 'error sending request: JsValue(TypeError: Load failed undefined)'].map(message => ({message}))

@@ -166,7 +166,7 @@ const createWorld = ({thread, opens, old, before, hidden, most, answers, lags}: 
     told = rows().slice(skip)
     list.tell({type: 'timeline_diff', diffs: [{op: 'clear'}, {op: 'append', values: told.map(row)}]}, () => {
       saysStart = false
-      calls.hasNews = true
+      calls.news++
       numOther++
     })
   }
@@ -277,7 +277,9 @@ const createWorld = ({thread, opens, old, before, hidden, most, answers, lags}: 
 
   /** When something may be asked again, after it failed, and after a long refusal anything at all. */
   const pauses = {paginate: 0, refreshThread: 0, all: 0, heardAt: 0}
-  const calls = {number: 0, tooSoon: '', fruitless: 0, hasNews: false,
+  const calls = {number: 0, tooSoon: '', fruitless: 0,
+    /** Reasons to ask again at once that came since, each for once: the list started over, or there's a connection. */
+    news: 0,
     /** How often the page that's being loaded was refused. */
     refusals: 0,
     /** Of the last page: what had been heard when it was asked for, and what was told by its answer. */
@@ -288,10 +290,11 @@ const createWorld = ({thread, opens, old, before, hidden, most, answers, lags}: 
     const [at, had, me] = [now(), state(), {}]
     running.add(me)
     calls.number++
+    if (what === 'refreshThread' && at >= pauses[what]) calls.news = Math.min(calls.news, 1)
     // Within a millisecond, one can't know of the other.
     if (at < pauses.all && at > pauses.heardAt) calls.tooSoon ||= `${what} at ${at} ms, but the server wants nothing before ${pauses.all} ms`
     else if (at < pauses[what]) {
-      if (what === 'refreshThread' && calls.hasNews) calls.hasNews = false // worth a try at once
+      if (what === 'refreshThread' && calls.news) calls.news--
       else calls.tooSoon ||= `${what} at ${at} ms, not after ${pauses[what]} ms`
     }
     const otherBefore = numOther
@@ -306,9 +309,9 @@ const createWorld = ({thread, opens, old, before, hidden, most, answers, lags}: 
       }
       return answer
     } catch (error) {
-      const {code, retryAfterMs} = error as EngineError
+      const {code, errcode, retryAfterMs} = error as EngineError
       const wait = code === 'rate_limited' ? retryAfterMs ?? 500 : 0
-      const isRefusal = thread && code === 'denied'
+      const isRefusal = thread && errcode === 'M_FORBIDDEN'
       arrive = () => {
         if (wait > 10_000) [pauses.all, pauses.heardAt] = [Math.max(pauses.all, now() + wait), now() < pauses.all ? pauses.heardAt : now()]
         else pauses[what] = now() + (wait || (what === 'refreshThread' && !isRefusal ? 5000 : 0))
@@ -377,7 +380,9 @@ const cases = fc.record<Case>({
 })
 const trouble = fc.oneof(
   fc.record({code: fc.constant('rate_limited'), retry_after_ms: fc.constantFrom(null, 300, 2000, 20_000, 60_000)}),
-  fc.constantFrom({code: 'unavailable'}, {code: 'denied'}), // of a thread, that's an answer
+  fc.constant({code: 'unavailable'}),
+  // Of a thread, that's an answer, but only from the server itself.
+  fc.constantFrom('M_FORBIDDEN', null).map(errcode => ({code: 'denied', report: {frames: [], http: {status: 403, errcode}}})),
 )
 const step = fc.oneof(
   {weight: 4, arbitrary: fc.record({act: fc.constant('sync' as const), news: synced})},
@@ -434,7 +439,7 @@ fuzz('shows a conversation without holes when its list starts over, and leaves a
       } else if (now.act === 'trouble') world.troubles.push(...now.all)
       else if (now.act === 'online') {
         world.troubles.length = 0
-        world.calls.hasNews = true
+        world.calls.news++
         timeline.catchUp()
       } else if (now.act === 'wait for a try') wait(timeline.caughtUp())
       else if (now.act === 'wait until whole') wait(timeline.whole().then(() => { wasWhole &&= !timeline.isBehind }))
@@ -464,6 +469,7 @@ fuzz('shows a conversation without holes when its list starts over, and leaves a
       wait(timeline.loadOlder())
       await world.pass(10_000, check)
     }
+    while (!world.isQuiet()) await world.pass(1000, check) // the first message can come after the news that it's the start
     expect(places()).toEqual(range(0, world.length()).filter(world.isShown))
   } finally {
     vi.unstubAllGlobals()

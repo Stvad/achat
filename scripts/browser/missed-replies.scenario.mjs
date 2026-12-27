@@ -47,7 +47,7 @@ export const run = async ({page, app, gate, context, alice, bob, roomId, signIn,
   await inTheRoom('elsewhere')
   await start('elsewhere, the last')
   let failures = 0
-  gate.meddle = ({path}) => /\/relations\//.test(path) && failures++ === 0 && {status: 502}
+  gate.meddle = ({path}) => /\/relations\//.test(path) && failures++ === 0 && {status: 403} // as a firewall says it, without a word about Matrix
   await goTo(roomId, lunch)
   await row('soup it is').waitFor()
   await isOpen()
@@ -57,7 +57,7 @@ export const run = async ({page, app, gate, context, alice, bob, roomId, signIn,
   assert.ok(failures > 1)
   gate.meddle = null
   await shot('missed')
-  step('a reply that no sync brought is there when its thread opens, also if the server fails at first')
+  step('a reply that no sync brought is there when its thread opens, also if something on the way refuses at first')
 
   const {root: trip, last: hills} = await begin('where to?', 'the lake', 'or the hills')
   await close()

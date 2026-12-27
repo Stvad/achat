@@ -2,7 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, onTestFinished, vi} from 'v
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, ThreadSummary} from './api'
 import {EngineError} from '@/engine/engine'
-import {fakeEngine, item} from './engine.testing'
+import {fakeEngine, item, refusal} from './engine.testing'
 import {createEngineChat} from './engineChat'
 
 const [ROOM, ROOT] = ['!r:x', '$root']
@@ -916,9 +916,9 @@ describe('a message that can’t be decrypted', () => {
     expect(new Set(markRead.mock.calls.map(call => JSON.stringify(call)))).toEqual(new Set([JSON.stringify([{room_id: ROOM, event_id: '$aside', fully_read: true}])]))
   })
 
-  it.each(['rate_limited', 'unavailable'])('isn’t taken for read when there’s no answer for now (%s), and is asked about again', async code => {
+  it.each([['rate_limited', null], ['unavailable', null], ['denied', 403], ['not_found', 404]] as const)('isn’t taken for read when there’s no answer for now (%s), and is asked about again', async (code, status) => {
     const {chat, markRead, eventSource} = await setUp({room: [root, aside, locked], source: inIt, receipts: {main: '$aside'}})
-    eventSource.mockRejectedValue(new EngineError('timeline.event_source', JSON.stringify({code})))
+    eventSource.mockRejectedValue(status ? refusal(status, null) : new EngineError('timeline.event_source', JSON.stringify({code})))
     await expect(chat.reading.markRead(ROOM)).rejects.toThrow(EngineError)
     expect(markRead).not.toHaveBeenCalled()
     expect(await chat.reading.firstUnread(ROOM)).toBe('$locked')
