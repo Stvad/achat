@@ -129,6 +129,19 @@ it('does it once for as long as the keys are held', async () => {
   expect(done.mock.calls).toEqual([['once']])
 })
 
+it('Enter that’s held presses nothing that has the focus by then, and still makes new lines', async () => {
+  const button = document.body.appendChild(document.createElement('button'))
+  button.focus()
+  expect(await press('Enter')).toBe(false)
+  expect(await press('Enter', {repeat: true})).toBe(true)
+  await render(true)
+  const inSheet = document.querySelector('dialog')!.appendChild(document.createElement('input'))
+  inSheet.focus()
+  expect(await press('Enter', {repeat: true})).toBe(true)
+  box().focus()
+  expect(await press('Enter', {repeat: true})).toBe(false)
+})
+
 it('leaves alone what something else took, and what AltGr writes', async () => {
   box().onkeydown = event => event.preventDefault()
   await press('h', {ctrlKey: true})

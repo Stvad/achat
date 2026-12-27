@@ -77,10 +77,11 @@ it('says at once that a file is too large, and nothing about keeping it', async 
   expect(page.textContent).not.toContain('kept on this device')
 })
 
-it('Enter sends, but not the one that ends composing a word, which Safari says only by its code', async () => {
+it('Enter sends, but not while it’s still held from before, nor the one that ends composing a word, which Safari says only by its code', async () => {
   const {send} = await open({keeps: true})
   const press = (more: KeyboardEventInit) => act(async () => void page.querySelector('dialog textarea')!.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true, ...more})))
   await press({keyCode: 229})
+  await press({repeat: true})
   expect(send).not.toHaveBeenCalled()
   await press({})
   expect(send).toHaveBeenCalled()

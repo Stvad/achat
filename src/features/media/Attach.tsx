@@ -164,7 +164,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Enter' || event.shiftKey || isComposing(event.nativeEvent) || touch.matches) return
     event.preventDefault()
-    send()
+    if (!event.repeat) send() // it may have been pressed to choose the file
   }
   return (
     <>
