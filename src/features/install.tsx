@@ -12,7 +12,7 @@ const useInstalling = () => {
   return {way, error, start: () => void attempt(install)}
 }
 
-const BY_HAND = 'To install achat, tap Share, then Add to Home Screen, and open it from there. Only then can it notify you about new messages.'
+const BY_HAND = 'To install achat, tap Share, then Add to Home Screen, open it from there, and sign in once more. Only then can it notify you about new messages.'
 
 const Line = () => {
   const {way, error, start} = useInstalling()
