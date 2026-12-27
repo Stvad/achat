@@ -46,8 +46,9 @@ export const useKeysOf = () => {
 
 const SAID_MS = 5000
 
-/** `by` is the shortcut that opened it, which closes it too. */
-type Shown = Parameters<ShortcutPlace['show']>[0] & {by: string}
+/** `by` is the shortcut that opened it, which closes it too. `nth` tells it from the one before, which the browser says
+ *  has closed only a moment after it did. */
+type Shown = Parameters<ShortcutPlace['show']>[0] & {by: string; nth: number}
 
 /** Mistakes in the code say nothing to people. */
 const reasonOf = (error: unknown) => (error instanceof Error && !(error instanceof TypeError || error instanceof ReferenceError) ? error.message : 'That didn’t work.')
@@ -61,6 +62,7 @@ export const Shortcuts = () => {
   const shownRooms = useShownRooms()
   const [shown, setShown] = useState<Shown | null>(null)
   const [said, setSaid] = useState('')
+  const opened = useRef(0)
   const now = useRef({shortcuts, shown})
   useEffect(() => { now.current = {shortcuts, shown} })
   useEffect(() => setShown(null), [route]) // something in it led there
@@ -81,7 +83,7 @@ export const Shortcuts = () => {
       let by = ''
       const place = placeAt({
         target: document.activeElement, route, viewIn, wholeChat, rooms: shownRooms.current,
-        show: sheet => setShown({by, ...sheet}),
+        show: sheet => setShown({by, nth: ++opened.current, ...sheet}),
       })
       const shortcut = pick(having, place)
       if (!shortcut) return
@@ -132,7 +134,7 @@ export const Shortcuts = () => {
 
   return (
     <>
-      {shown && <Sheet key={shown.by} label={shown.label} wide={shown.wide} onClose={() => setShown(null)}>{close => <shown.Component close={close} />}</Sheet>}
+      {shown && <Sheet key={shown.nth} label={shown.label} wide={shown.wide} onClose={() => setShown(null)}>{close => <shown.Component close={close} />}</Sheet>}
       {said && <p className="toast shortcut-said" role="alert">{said}</p>}
     </>
   )

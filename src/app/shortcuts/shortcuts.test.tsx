@@ -176,6 +176,27 @@ it('a sheet closes with the keys that opened it, once they’re pressed again', 
   expect(sheet()).toBeNull()
 })
 
+it('a sheet opens again also before the browser has told that it closed', async () => {
+  const told: Event[] = []
+  const later = (event: Event) => {
+    if (told.includes(event) || !(event.target instanceof HTMLDialogElement)) return
+    event.stopImmediatePropagation()
+    told.push(event)
+  }
+  addEventListener('close', later, true)
+  await press('k', {ctrlKey: true})
+  const first = document.querySelector('dialog')!
+  await press('k', {ctrlKey: true})
+  expect(first.open).toBe(false)
+  await press('k', {ctrlKey: true})
+  removeEventListener('close', later, true)
+  expect(told).toHaveLength(1)
+  await act(async () => void first.dispatchEvent(new Event('close')))
+  expect(document.querySelector('dialog')?.open).toBe(true)
+  await press('k', {ctrlKey: true})
+  expect(document.querySelector('dialog')).toBeNull()
+})
+
 it('leads nowhere while a new recovery key is on the screen', async () => {
   const saved = stayOpen()
   location.hash = recoveryHref
