@@ -10,13 +10,14 @@ import {join, relative} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const MAX_MESSAGE = 4000
+const DIED = 'Its process ended before it could say why, as when there’s no memory left. The run’s log says more.'
 
 /** Markdown from vitest's JSON report: what failed, and the command that repeats each. */
 export const describeFailures = ({testResults = []}, root) =>
   testResults.filter(({status}) => status === 'failed').map(({name, message, assertionResults}) => {
     const file = relative(root, name)
     const failed = assertionResults.filter(({status}) => status === 'failed')
-    if (!failed.length) return `### ${file}\n\n\`\`\`\n${message.slice(0, MAX_MESSAGE)}\n\`\`\``
+    if (!failed.length) return `### ${file}\n\n\`\`\`\n${message.slice(0, MAX_MESSAGE) || DIED}\n\`\`\``
     return failed.map(({fullName, title, failureMessages}) => {
       const text = failureMessages.join('\n')
       const [, seed, path] = /\bseed: (-?\d+)(?:, path: "([^"]*)")?/.exec(text) ?? []

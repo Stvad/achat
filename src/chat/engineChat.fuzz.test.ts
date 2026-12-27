@@ -25,7 +25,9 @@ const split = (place: Place) => place.split(' ') as [string, string?]
 const about = fc.record({hidden: fc.nat(3).map(n => n === 3), sender: fc.nat(2), quotes: fc.option(fc.nat(20)), thread: fc.constantFrom(0, 0, 1, 2), state: fc.constantFrom(null, null, null, 'sending', 'waiting', 'failed'), seenBy: fc.nat(3), inClear: fc.boolean()})
 type About = typeof about extends fc.Arbitrary<infer T> ? T : never
 const STATES = {sending: {status: 'sending', progress: null}, waiting: {status: 'failed', recoverable: true}, failed: {status: 'failed', recoverable: false}}
-const itemIn = (threadId?: string) => (id: string, version: number, {hidden, sender, quotes, thread, state: given, seenBy, inClear}: About): TimelineItemView => {
+const itemIn = (threadId?: string) => (id: string, version: number, {hidden, sender: anyone, quotes, thread, state: given, seenBy, inClear}: About): TimelineItemView => {
+  // These are in several lists, and the same message has the same sender in all of them.
+  const sender = id === 'r1' ? 1 : id === 'r2' ? 0 : anyone
   const state = id.startsWith('r') ? null : given
   const mine = state !== null || sender === 0
   return message(id, {
