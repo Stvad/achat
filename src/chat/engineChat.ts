@@ -190,8 +190,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   })
   const since = createThreadsSince(core, session.deviceId)
   const live = createLive(core)
-  const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId), missedIn: live.missedIn})
-  const news = createThreadNews(core, {since, itemsIn: roomId => open.get(roomId)?.items ?? [], readHere: reading.readHere, changed: roomsChanged})
+  const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId), isBefore: (eventId, other) => news.isBefore(eventId, other), missedIn: live.missedIn})
+  /** What a program says in passing in a thread doesn't change it. */
+  const saidLast = (roomId: string): string | null => {
+    const room = rooms.find(({room_id}) => room_id === roomId)
+    return (room && lastSaid.messageOf(room)?.eventId) ?? null
+  }
+  const news = createThreadNews(core, {since, itemsIn: roomId => open.get(roomId)?.items ?? [], readHere: reading.readHere, tellAgain: reading.tellAgain, wasHeard: reading.wasHeard, saidLast, changed: roomsChanged})
   const lastSaid = createLastSaid(core, () => {
     shownRooms = null
     void changed(undefined, true) // a step may be showing until then
@@ -300,7 +305,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }
   return {
     ...chat,
-    threads: createThreads(chat, viewOf, createThreadList(core, news, {itemsIn: roomId => open.get(roomId)?.items ?? [], markRead: reading.markRead})),
+    threads: createThreads(chat, viewOf, createThreadList(core, news, {itemsIn: roomId => open.get(roomId)?.items ?? [], threadOf: async (roomId, item) => await open.get(roomId)?.threadOf(item) ?? null, marking: reading.marking, readHere: reading.readHere})),
     dispose: () => {
       stopListening()
       roomList.stop()

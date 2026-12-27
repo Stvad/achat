@@ -27,7 +27,7 @@ const setUp = ({marked = null, stored = all, loaded = stored.length, receipt = '
   })
   const timeline = () => room as unknown as Timeline
   const inside = (threadId: string | null) => createReading({engine, changed: async () => {}} as unknown as ChatCore, timeline, timeline,
-    {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, missedIn: () => null}).inside(() => threadId)
+    {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, isBefore: () => false, missedIn: () => null}).inside(() => threadId)
   return {engine, reading: inside(null), inThread: inside('$one'), setAccountData, markRead, room}
 }
 
