@@ -25,6 +25,7 @@ Everything in achat that lives in memory was looked through. This is what holds 
 | Messages, files, voice messages, changes and reactions the engine has, also from a time without a connection | By the engine | They go out by themselves once achat is open and has a connection, each room's in order. Refused messages stay, to try again |
 | A change to a message, from when the engine has it, because it doesn't give back the words of one that the server refuses | Yes, until the server has it. A refused one until someone takes it back into the text box or throws it away, a newer one was answered, or the message is deleted or says the same by now, such as from another device | The line above the text box, and "Not sent" in the room list |
 | Something shared from another app | Until it's in a chat, then like text and files. Each by itself, so that sharing something else doesn't replace it | A notice above the room list |
+| Up to where a thread was read, while the server hasn't been told | Yes, until it has. What was read in private is never told once reading is shared | The thread still counts as read, and achat tells the server |
 | The switches in Settings | What others see: at once. Notifications and automatic transcription: when it has worked, because it takes the browser's permission or a download | Until then the switch says that it's off |
 | Where you are, before sending it | No, on purpose: by then it may be wrong | It's looked up again |
 | Your own new picture | No. It's saved as soon as you choose it | Choosing it again |
