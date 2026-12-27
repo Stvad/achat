@@ -4,7 +4,7 @@ import type {Message} from '@/chat/api'
 import {actionsFacet, judge, type About, type Action, type ActionOn, type Means, type Place, type Subjects} from './extensionPoints'
 import {inOrder} from './inOrder'
 import {conversationAt, textBoxIn} from './shortcuts/focus'
-import {writeIn} from './shortcuts/place'
+import {whileHere, writeIn} from './shortcuts/place'
 
 export type ActionAbout<Of extends About> = Extract<Action, {about: Of}>
 
@@ -19,9 +19,9 @@ export const doesApply = <Of extends About>(action: ActionOn<Of>, at: Subjects[O
 export const labelOf = <Of extends About>({label}: ActionOn<Of>, at: Subjects[Of]): string => (typeof label === 'function' ? label(at) : label)
 
 /** For a button of its own somewhere: does the action with this id. Null if it doesn't apply, or somebody switched it off. */
-export const useAction = <Of extends About>(about: Of, id: string, at: Place<Of>): (() => Promise<void>) | null => {
+export const useAction = <Of extends About>(about: Of, id: string, {at, start}: Reach<Of>): (() => Promise<void>) | null => {
   const action = useActions(about).find(each => each.id === id) as unknown as ActionOn<Of> | undefined
-  return action && doesApply(action, at) ? () => runAction(action, at) : null
+  return action && doesApply(action, at) ? () => runAction(action, start()) : null
 }
 
 export const isInMenu = <Of extends About>({notIn}: ActionOn<Of>): boolean => !notIn?.includes('menu')
@@ -34,27 +34,34 @@ export const runAction = async <Of extends About>(action: ActionOn<Of>, at: Plac
   await action.run(at)
 }
 
-/** What an action can use that isn't reached with keys. After a tap, nothing takes the focus that nobody
- *  is about to write in, or a phone would show its keyboard. */
-export const useMeans = (): Means['app'] => {
-  const sheets = useSheets()
-  return {open: href => { location.hash = href }, show: sheet => sheets.openerFor(null)(sheet)}
+/** For an action that isn't reached with keys: what it's about, and what it can use. Call `start` when it starts: what it does later is
+ *  for where the person was then. */
+export interface Reach<Of extends About> {
+  at: Subjects[Of]
+  start(): Place<Of>
 }
-/** The same in a conversation. */
-export const useMeansIn = (roomId: string): Means['openRoom'] => {
-  const composers = useComposers()
-  return {
-    ...useMeans(),
-    compose: mode => composers.start(roomId, mode),
-    write: words => writeIn(textBoxIn(conversationAt(null)), words, composers, roomId),
+/** After a tap, nothing takes the focus that nobody is about to write in, or a phone would show its keyboard. */
+export const useMeans = (): (() => Means['app']) => {
+  const sheets = useSheets()
+  return () => whileHere({open: href => { location.hash = href }, show: sheets.openerFor(null)})
+}
+const useMeansIn = (roomId: string): (() => Means['openRoom']) => {
+  const [composers, meansNow] = [useComposers(), useMeans()]
+  return () => {
+    const box = textBoxIn(conversationAt(null))
+    return {...meansNow(), compose: mode => composers.start(roomId, mode), write: words => writeIn(box, words, composers, roomId)}
   }
 }
 /** For an action on this message. */
-export const usePlaceOf = (message: Message): Place<'message'> => ({message, chat: useChat(), ...useMeansIn(message.roomId)})
+export const usePlaceOf = (message: Message): Reach<'message'> => {
+  const [at, meansNow] = [{message, chat: useChat()}, useMeansIn(message.roomId)]
+  return {at, start: () => ({...at, ...meansNow()})}
+}
 /** For one about the conversation that this is drawn in. */
-export const usePlaceIn = (roomId: string): Place<'openRoom'> => {
-  const chat = useChat()
-  return {roomId, threadId: chat.threads.here, chat, ...useMeansIn(roomId)}
+export const usePlaceIn = (roomId: string): Reach<'openRoom'> => {
+  const [chat, meansNow] = [useChat(), useMeansIn(roomId)]
+  const at = {roomId, threadId: chat.threads.here, chat}
+  return {at, start: () => ({...at, ...meansNow()})}
 }
 
 /** For an `ActionSheet`: those that apply, in their order. `placeOf` gives what they can use, which can include closing it. */

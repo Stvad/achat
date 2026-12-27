@@ -78,7 +78,11 @@ export const Shortcuts = () => {
   }, [shown, run])
 
   useEffect(() => {
+    /** What the keys that are held began, and in which conversation. */
+    let began: {action: KeyAction; roomId: string | null; threadId: string | null} | null = null
     const onKeyDown = (event: KeyboardEvent) => {
+      const held = event.repeat ? began : null
+      began = null
       // AltGr writes signs, and counts as Ctrl with Alt. Firefox says the same of a Mac's ⌥.
       if (!event.isTrusted || event.defaultPrevented || isComposing(event) || (!isMac() && event.getModifierState('AltGraph'))) return
       // Browsers press a button again and again while it's held, and by then the focus can be on another one: that of what the
@@ -101,7 +105,9 @@ export const Shortcuts = () => {
         return
       }
       event.preventDefault()
-      if (event.repeat && !action.repeats) return
+      const isHeldHere = held?.action === action && held.roomId === here.roomId && held.threadId === here.threadId
+      if (event.repeat && !(action.repeats && isHeldHere)) return
+      began = {action, roomId: here.roomId, threadId: here.threadId}
       run(action, here)
     }
     const onPointerDown = (event: Event) => {

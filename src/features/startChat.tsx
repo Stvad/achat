@@ -26,10 +26,11 @@ const useOpening = () => {
 const Problem = ({text}: {text: string}) => text && <p className="error pad" role="alert">{text}</p>
 
 const Start = ({id, href, Icon, hue, onError}: NewChatRow & {hue: number; onError: (why: string) => void}) => {
-  const at = {chat: useChat(), roomId: null, threadId: null, rooms: [], ...useMeans()}
+  const at = {chat: useChat(), roomId: null, threadId: null, rooms: []}
+  const meansNow = useMeans()
   const action = useActions('app').find(each => each.id === id)
   return action && doesApply(action, at) && (
-    <li><a className="person-row" href={href} onClick={onPlainClick(() => void runAction(action, at).catch((e: Error) => onError(e.message)))}><span className="picture group" data-hue={hue} aria-hidden="true"><Icon /></span><span className="name">{action.label}</span></a></li>
+    <li><a className="person-row" href={href} onClick={onPlainClick(() => void runAction(action, {...at, ...meansNow()}).catch((e: Error) => onError(e.message)))}><span className="picture group" data-hue={hue} aria-hidden="true"><Icon /></span><span className="name">{action.label}</span></a></li>
   )
 }
 

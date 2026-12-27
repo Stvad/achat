@@ -9,7 +9,8 @@ import {Sheet} from './Sheet'
 /** What can be sent besides text, behind one button. */
 export const PlusMenu = ({roomId, onError}: {roomId: string; onError: (words: string) => void}) => {
   const chat = useChat()
-  const [actions, at] = [useActions('openRoom'), usePlaceIn(roomId)]
+  const actions = useActions('openRoom')
+  const {at, start} = usePlaceIn(roomId)
   const actionOf = (id: string) => actions.find(action => action.id === id && doesApply(action, at))
   const items = useFacet(plusMenuFacet).filter(item => !('does' in item) || actionOf(item.does))
   const button = useRef<HTMLButtonElement>(null)
@@ -43,7 +44,7 @@ export const PlusMenu = ({roomId, onError}: {roomId: string; onError: (words: st
                 <li key={id}><button className="plus-item" onClick={() => {
                   close() // first, so that the plus gets the focus back when whatever comes next is done
                   const input = inputs.current.get(id)
-                  if ('does' in item) runAction(actionOf(item.does)!, at).catch((error: Error) => onError(error.message))
+                  if ('does' in item) runAction(actionOf(item.does)!, start()).catch((error: Error) => onError(error.message))
                   else if (input) input.click() // from the tap itself, or a phone wouldn't open its picker
                   else setOpenId(id)
                 }}><Icon />{label}</button></li>

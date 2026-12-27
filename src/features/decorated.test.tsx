@@ -1,7 +1,7 @@
 import {act, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {AppProvider, RoomProvider} from '@/app/context'
+import {AppProvider, composersOf, RoomProvider} from '@/app/context'
 import {actionsFacet, change, panelsFacet, roomStatusFacet, screensFacet, shortcutKeysFacet, type Action, type MessageAction, type RoomAction} from '@/app/extensionPoints'
 import {createGuard} from '@/app/extensions/guard'
 import {createLayers} from '@/app/extensions/layers'
@@ -97,6 +97,42 @@ it('writes where the cursor is, also from a menu', async () => {
   await press('Message options')
   await press('Say')
   expect(document.querySelector('textarea')!.value).toBe('you and me')
+})
+
+it('does nothing late in a conversation that someone went to since', async () => {
+  let go = () => {}
+  const translates = actionsFacet.of({about: 'message', id: 'translate', label: 'Translate', swipeIcon: 'T', run: async ({write, open, show: open2}) => {
+    await new Promise<void>(resolve => { go = resolve })
+    write('translated')
+    open(roomHref(ROOM))
+    open2({label: 'Translated', Component: () => null})
+  }})
+  const changed = resolveFacetRuntimeSync([...all, translates])
+  const composers = composersOf(chat)
+  const Room = ({id}: {id: string}) => <section key={id} className="conversation"><ol>{id === ROOM && <MessageList roomId={ROOM} messages={[message]} />}</ol><footer className="composer"><textarea key={id} data-room={id} /></footer></section>
+  const showIn = (id: string) => act(async () => root.render(<AppProvider chat={chat} runtime={changed}><Room key={id} id={id} /><Shortcuts /></AppProvider>))
+  const swipe = async () => {
+    for (const [type, clientX] of [['pointerdown', 100], ['pointermove', 130], ['pointermove', 260], ['pointerup', 260]] as const) {
+      await act(async () => void row().dispatchEvent(new PointerEvent(type, {bubbles: true, isPrimary: true, pointerId: 1, pointerType: 'touch', clientX, clientY: 100})))
+    }
+  }
+  const choose = async () => {
+    await press('Message options')
+    await press('Translate')
+  }
+  for (const reach of [choose, swipe]) {
+    location.hash = roomHref(ROOM)
+    await showIn(ROOM)
+    await reach()
+    location.hash = roomHref('!b:x')
+    await showIn('!b:x')
+    await act(async () => go())
+    expect(document.querySelector('textarea')!.value).toBe('')
+    expect(composers.read(ROOM).text.trim()).toBe('translated')
+    expect(location.hash).toBe(roomHref('!b:x'))
+    expect(document.querySelector('dialog[aria-label=Translated]')).toBeNull()
+    composers.setText(ROOM, '')
+  }
 })
 
 it('with keys', async () => {

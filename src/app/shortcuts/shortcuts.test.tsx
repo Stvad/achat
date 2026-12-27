@@ -29,6 +29,12 @@ const runtime = resolveFacetRuntimeSync([
   shellShortcuts,
   actionsFacet.of({about: 'message', id: 'edit', label: 'Edit', keys: 'e', run: ({message: {id}}) => done(`edit ${id}`)}),
   actionsFacet.of({about: 'app', id: 'held', label: 'Held', keys: 'Mod+h', run: () => done('once')}),
+  actionsFacet.of({about: 'openRoom', id: 'again', label: 'Again', keys: 'Mod+y', repeats: true, run: ({roomId}) => done(`again in ${roomId}`)}),
+  actionsFacet.of({about: 'message', id: 'again-on', label: 'Again on a message', keys: 'Mod+y', repeats: true, run: ({message}) => done(`again on ${message.id}`)}),
+  actionsFacet.of({about: 'openRoom', id: 'away', label: 'Away', keys: 'Mod+u', run: async ({open}) => {
+    await ready.promise
+    open(roomHref(ROOM))
+  }}),
   actionsFacet.of({about: 'openRoom', id: 'sheet', label: 'Sheet', keys: 'Mod+k', run: ({show}) => show({label: 'Sheet', Component: () => <p>…</p>})}),
   actionsFacet.of({about: 'openRoom', id: 'later', label: 'Later', keys: 'Mod+l', run: async ({show}) => {
     await ready.promise
@@ -291,4 +297,35 @@ it('a change to what was written doesn’t undo what was written since', () => {
   box().value = 'more'
   means.rewrite({text: '', start: 0, end: 0})
   expect(box().value).toBe('more')
+})
+
+it('goes on while keys are held only with what they began, where they began', async () => {
+  const hold = (more: KeyboardEventInit = {}) => press('y', {ctrlKey: true, repeat: true, ...more})
+  await press('y', {ctrlKey: true})
+  await hold()
+  expect(done.mock.calls.flat()).toEqual([`again in ${ROOM}`, `again in ${ROOM}`])
+  location.hash = roomHref(NEXT)
+  await hold()
+  await hold()
+  expect(done, 'not in the next conversation').toHaveBeenCalledTimes(2)
+  await press('y', {ctrlKey: true})
+  expect(done.mock.lastCall).toEqual([`again in ${NEXT}`])
+  await press('F9')
+  await hold()
+  expect(done, 'nor after another key').toHaveBeenCalledTimes(3)
+  await press('F6', {shiftKey: true})
+  await press('y', {ctrlKey: true})
+  expect(done.mock.lastCall).toEqual(['again on two'])
+  box().focus()
+  await hold()
+  expect(done, 'nor with something else that has the same keys').toHaveBeenCalledTimes(4)
+})
+
+it('leads nobody away, and opens nothing, where they have gone since', async () => {
+  await press('u', {ctrlKey: true})
+  await press('l', {ctrlKey: true})
+  await act(async () => { location.hash = roomHref(NEXT) })
+  await act(async () => ready.resolve())
+  expect(readRoute(location.hash).roomId).toBe(NEXT)
+  expect(document.querySelector('dialog')).toBeNull()
 })

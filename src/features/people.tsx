@@ -165,7 +165,8 @@ const RoomPeople = ({room, people, banned, allowed, onError}: {onError: (why: st
 }
 
 const Leave = ({room, onError}: {room: RoomSummary; onError: (why: string) => void}) => {
-  const leaveRoom = useAction('room', LEAVE, {room, chat: useChat()})
+  const at = {room, chat: useChat()}
+  const leaveRoom = useAction('room', LEAVE, {at, start: () => at})
   return leaveRoom && <button className="leave" onClick={() => void leaveRoom().catch((e: Error) => onError(e.message))}>Leave this room</button>
 }
 
@@ -237,9 +238,8 @@ export const peopleFeature = [
   actionsFacet.of({
     about: 'openRoom', id: 'invite', label: 'Add people', searchWords: 'invite',
     run: async ({roomId, threadId, chat, open}) => {
-      const here = location.hash
       if (!(await chat.roomSettings.allowed(roomId)).invite) throw new Error('You can’t add people to this room.')
-      if (location.hash === here) open(panelHref(roomId, 'invite', undefined, threadId))
+      open(panelHref(roomId, 'invite', undefined, threadId))
     },
   }),
   actionsFacet.of({

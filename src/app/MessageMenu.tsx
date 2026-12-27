@@ -19,7 +19,7 @@ export const MessageMenu = ({message, tops, onClose}: {
   tops: readonly MessageMenuTop[]
   onClose: () => void
 }) => {
-  const at = usePlaceOf(message)
+  const {at, start} = usePlaceOf(message)
   const actions = useActions('message')
   const keysOf = useKeysOf()
   const shownKeysOf = (id: string) => {
@@ -28,6 +28,6 @@ export const MessageMenu = ({message, tops, onClose}: {
   }
   return (
     <ActionSheet label="Message options" onClose={onClose} top={close => <Contributions items={tops} props={{message, close}} />}
-      actions={menuOf(actions, at, close => afterClosing(at, close)).map(action => ({...action, keys: shownKeysOf(action.id)}))} />
+      actions={menuOf(actions, at, close => afterClosing(start(), close)).map(action => ({...action, keys: shownKeysOf(action.id)}))} />
   )
 }
