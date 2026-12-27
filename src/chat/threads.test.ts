@@ -35,6 +35,8 @@ interface Given {
   looking?: () => void | Promise<void>
   /** The room as the engine lists it, where it matters. */
   listed?: object
+  /** What the device has of the room, also when it isn't open. */
+  stored?: TimelineItemView[]
 }
 
 const summary = {
@@ -44,7 +46,7 @@ const summary = {
 const notified = (id: string, ts: number, over: object = {}) => ({room_id: ROOM, event_id: id, thread_root: ROOT, sender: '@b:x', ts, highlight: false, read: false, ...over})
 
 /** A room and one thread in it, whose lists the engine numbers alike. */
-const setUp = async ({receipts = {}, room = [], thread = [], counted = {unread: 0, notifying: 0, highlight: 0}, inbox = [], roots = [], more = 'more', counting = () => {}, looking = () => {}, refresh = async () => ({added_reply: null, complete: true}), source = {sender: '@b:x', content: {body: 'long ago'}}, listed = {}}: Given = {}, look = true) => {
+const setUp = async ({receipts = {}, room = [], thread = [], counted = {unread: 0, notifying: 0, highlight: 0}, inbox = [], roots = [], more = 'more', counting = () => {}, looking = () => {}, refresh = async () => ({added_reply: null, complete: true}), source = {sender: '@b:x', content: {body: 'long ago'}}, listed = {}, stored = []}: Given = {}, look = true) => {
   const send = vi.fn(async () => null)
   const markRead = vi.fn(async () => null)
   const edit = vi.fn(async () => null)
@@ -72,6 +74,10 @@ const setUp = async ({receipts = {}, room = [], thread = [], counted = {unread: 
         return {main: {receipt_event_id: receipts.main ?? null}, threads: [{root_event_id: ROOT, receipt_event_id: receipts.thread ?? null, receipt_timestamp: receipts.threadAt, ...counted}]}
       },
       eventSource,
+      events: async () => stored.toReversed().map(({event_id, sender, content, thread_root}) => ({event_id, sender, content: {
+        msgtype: 'msgtype' in content ? `m.${content.msgtype}` : undefined, 'm.relates_to': thread_root ? {rel_type: 'm.thread', event_id: thread_root} : undefined,
+      }})),
+      eventItems: async ({event_ids: ids}: {event_ids: string[]}) => stored.filter(({event_id}) => ids.includes(event_id!)),
     },
   })
   const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
@@ -304,6 +310,17 @@ describe('what the room list says of threads instead of its newest message', () 
     expect(await about({...quiet, latest_event: newest('$unheard')})).toBe(0)
     expect(await about({...quiet, latest_event: newest('$mine', {own: true})}, {inbox, receipts: {main: '$read'}})).toBe(2)
     expect(await about({...quiet, latest_event: newest('$read')}, {inbox, receipts: {main: '$read'}})).toBe(2)
+  })
+
+  it('goes by what was said before a program’s steps: the words of a new reply, or how many are new if that was read', async () => {
+    const step = item('3', {event_id: '$step', timestamp: 9, ...inThread, content: {kind: 'message', msgtype: 'notice', body: 'reading', html: 'reading', edited: false}})
+    const shows = async (said: TimelineItemView[], expected: object) => {
+      const {chat} = await setUp({inbox, stored: [...said, step], listed: {latest_event: newest('$step', {body: 'reading'})}}, false)
+      await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+      await vi.waitFor(() => expect(chat.room(ROOM)).toMatchObject(expected))
+    }
+    await shows([aside, one, two], {preview: '2', newOnlyInThreads: 0})
+    await shows([one, two, aside], {preview: '9', newOnlyInThreads: 2})
   })
 
   it('doesn’t take what a program says in passing for new, counted or not', async () => {
