@@ -103,6 +103,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     strangers: [] as object[],
     /** Other pull requests, all like `pull`. */
     others: [] as {number?: number}[],
+    /** What each merge says in the main branch, below its title. */
+    commitWords: [] as string[],
     /** What each token that the Worker asked for may do. */
     tokens: [] as Record<string, string>[],
     /** Whether the owner has let our app change workflows. */
@@ -267,13 +269,14 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (path.startsWith('contents/')) return new Response(world.screenshots[path.slice('contents/'.length).split('?')[0]])
     const [, number, action] = /^pulls\/(\d+)(\/merge)?$/.exec(path) ?? []
     if (method === 'PUT' && action) {
-      const {sha, merge_method: method_, commit_title: title} = JSON.parse(String(init.body)) as {sha: string; merge_method: string; commit_title: string}
+      const {sha, merge_method: method_, commit_title: title, commit_message: words} = JSON.parse(String(init.body)) as {sha: string; merge_method: string; commit_title: string; commit_message: string}
       const isWide = (init.headers as Record<string, string>).Authorization === 'Bearer installation-workflows'
       const workflow = world.files.find(({filename, previous_filename: before}) => [filename, before].some(name => name?.startsWith('.github/workflows/')))
       if (workflow && !isWide) return json({message: `refusing to allow a GitHub App to create or update workflow \`${workflow.filename}\` without \`workflows\` permission`}, 403)
       if (!workflow && isWide) throw new Error('This needs no such token')
       if (method_ !== 'squash') throw new Error('A session’s own commits must not get into the main branch')
       world.titles.push(title)
+      world.commitWords.push(words)
       if (world.mergedBefore) Object.assign(pull!, MERGED)
       const answer = world.mergeAnswers.shift()
       if (answer) return json({}, answer)

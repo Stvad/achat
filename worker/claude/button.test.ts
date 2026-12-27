@@ -343,6 +343,17 @@ describe('a change to a workflow', () => {
     expect(wide()).toEqual([{contents: 'write', pull_requests: 'read', actions: 'read', workflows: 'write'}])
   })
 
+  it('counts as approved only with the passkey, so that no other merge could take one along', async () => {
+    await ready()
+    await press()
+    expect(world.commitWords).toEqual(['Approved with the owner’s passkey.'])
+    world = createWorld({ownerSkipsApproval: true})
+    vi.stubGlobal('fetch', world.fakeFetch)
+    await world.write(OWNER, '@Claude show the weekday')
+    await ready()
+    expect(world.commitWords).toEqual(['Asked for in the group chat.'])
+  })
+
   it('merges once its checks have passed, if it was approved before', async () => {
     await world.openPull()
     expect(await press()).toBeNull()
