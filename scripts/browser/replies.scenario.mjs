@@ -1,6 +1,7 @@
 // Answering a message, and going from the answer to the original.
 import assert from 'node:assert/strict'
-import {chooseFiles, encryption, menuOf, onScreen, openRoom, plainText, sendInThread, until} from './fixture.mjs'
+import {readFileSync} from 'node:fs'
+import {chooseFiles, encryption, menuOf, onScreen, openRoom, plainText, pressLong, sendInThread, until} from './fixture.mjs'
 
 const swipe = async (page, context, browserName, bubble) => {
   const {x, y, width, height} = await bubble.boundingBox()
@@ -84,6 +85,17 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await page.getByText(/^Replying to bob/).waitFor()
   await page.getByRole('button', {name: 'Cancel'}).click()
   step('swiping a message answers it')
+
+  const {content_uri: url} = await bob.uploadContent(readFileSync('public/icon-192.png'), {type: 'image/png'})
+  const {event_id: photoId} = await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.image', body: 'IMG_2041.png', url, info: {mimetype: 'image/png', w: 192, h: 192}})
+  await (await pressLong(page, page.locator(`[data-event="${photoId}"] .bubble`))).getByRole('button', {name: 'Reply', exact: true}).click()
+  await page.locator('.mode q', {hasText: /^Photo$/}).waitFor()
+  await shot('replying-to-photo')
+  await box.fill('that light!')
+  await send.click()
+  await row('that light!').locator('.quote span', {hasText: /^Photo$/}).waitFor()
+  await shot('quoted-photo')
+  step('a photo is quoted as one, not by its file name')
 
   const long = `a long story ${'that goes on and on '.repeat(30)}https://example.org/${'x'.repeat(200)}`
   await bob.setDisplayName(`bob${'x'.repeat(60)}`)
