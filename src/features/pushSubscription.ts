@@ -4,7 +4,7 @@
 export type PushSupport = 'ok' | 'unsupported' | 'needs-home-screen'
 
 const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-const isInstalled = () => (navigator as {standalone?: boolean}).standalone === true || matchMedia('(display-mode: standalone)').matches
+export const isInstalled = (): boolean => (navigator as {standalone?: boolean}).standalone === true || matchMedia('(display-mode: standalone)').matches
 
 export const pushSupport = (): PushSupport => {
   // First, because Safari on an iPhone has no push at all until the app is installed.
