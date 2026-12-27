@@ -52,9 +52,13 @@ const MessageRow = memo(({message, startsGroup}: {message: Message; startsGroup:
 const GROUP_GAP_MS = 5 * 60_000
 const dayOf = (message: Message) => new Date(message.sentAt).toDateString()
 
+/** Whether it says who it's from. */
+export const startsGroup = (previous: Message | undefined, message: Message) =>
+  !previous || dayOf(previous) !== dayOf(message) || previous.senderId !== message.senderId || message.sentAt - previous.sentAt > GROUP_GAP_MS
+
 /** Rows for messages, with a heading for each day, and a line above `unreadFrom`, the server's
- *  id of the first unread one. Goes inside a list. */
-export const MessageList = ({messages, unreadFrom = null}: {messages: readonly Message[]; unreadFrom?: string | null}) =>
+ *  id of the first unread one. `before` is the message before them, if there is one that isn't drawn. Goes inside a list. */
+export const MessageList = ({messages, before, unreadFrom = null}: {messages: readonly Message[]; before?: Message; unreadFrom?: string | null}) =>
   // Flat, so each row keeps its own key: nested arrays are keyed by position, and older
   // messages arriving would rebuild every row.
   messages.flatMap((message, i) => {
@@ -65,6 +69,6 @@ export const MessageList = ({messages, unreadFrom = null}: {messages: readonly M
       newDay && <li key={`day-${message.id}`} className="day"><Day at={message.sentAt} /></li>,
       unread && <li key="unread" className="unread-line">New messages</li>,
       <MessageRow key={message.id} message={message}
-        startsGroup={newDay || unread || previous.senderId !== message.senderId || message.sentAt - previous.sentAt > GROUP_GAP_MS} />,
+        startsGroup={unread || startsGroup(previous ?? before, message)} />,
     ]
   })
