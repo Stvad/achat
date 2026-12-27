@@ -8,8 +8,14 @@ import type {ChatApi, Person} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {startChatFeature} from './startChat'
 
-beforeEach(() => void vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true))
-afterEach(() => void vi.unstubAllGlobals())
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.useFakeTimers() // after a second, a press doesn't count as a tap
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 it('shows somebody’s name only after a tap that has begun, or “Send a message” could move away under the finger', async () => {
   const id = '@somebody-with-a-long-name:example.org'
