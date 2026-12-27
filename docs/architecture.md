@@ -259,7 +259,7 @@ A phone shows a notification's text as it is, without bold names, so where a lin
 
 The homeserver gives pictures only to who is signed in, and the service worker must not use the login. So the app leaves a small finished picture of each of the 30 newest rooms on the device (`src/features/notificationPictures.ts`), beside the rooms' names. Signing out deletes both.
 
-Several quick messages in one conversation, its threads included, make one sound: for a minute after it, others only show. Once the notification that made it is gone, because someone read or dismissed it, the next one sounds again. An extension's wish for silence comes first, and a silent message quiets nothing.
+Several quick messages in one conversation, its threads included, make one sound: for a minute after it, others only show. Once all of the conversation's notifications are gone, because someone read or dismissed them, the next one sounds again. An extension's wish for silence comes first, and a notification that made no sound quiets nothing.
 
 Each thread has a notification of its own, beside the one for what's said in the room itself. The app takes each down once that has been read, on this device or another (`clearReadNotifications`). In the background it does so only for what it knew to be unread, because a notification can be there before the app has heard of the message.
 

@@ -336,6 +336,17 @@ it('keeps both messages when one takes so long that the next doesn’t wait for 
   }
 })
 
+it('keeps both also if the first shows while the second is looking for it', async () => {
+  const later = ms => new Promise(resolve => setTimeout(resolve, ms))
+  let [shows, looks] = [0, 0]
+  const {push, now, history} = device({before: () => later(shows++ ? 1000 : 2500), slowly: () => (looks++ ? later(1000) : undefined)})
+  const both = [push(text('one')), push(text('two'))]
+  await vi.advanceTimersByTimeAsync(20_000)
+  await Promise.all(both)
+  expect(now(GROUP)[1]).toBe(from('Bob', 'one', 'two'))
+  expect(history.map(({silent}) => silent)).toEqual([false, true])
+})
+
 it('reads an encrypted message with the key on the device', async () => {
   const decryptMessage = vi.fn(async () => ({type: 'm.room.message', content: {msgtype: 'm.text', body: '> <@ann:x> When?\n\nAt 7'}}))
   const {push, now} = device({decryptMessage})
@@ -664,9 +675,30 @@ describe('several quick messages in one chat', () => {
   it('buzz although the clock was set back', async () => {
     const {push, history} = device()
     await push(text('one'))
+    await push({threadId: '$one', ...text('two')})
     vi.setSystemTime(Date.now() - 3600 * SECOND)
+    await push(text('three'))
+    await push(text('four'))
+    expect(sounds(history)).toEqual([true, false, true, false])
+  })
+
+  it('don’t depend on what else is on the screen', async () => {
+    const {push, shown, history} = device()
+    await push({type: 'something', ...text('?')})
+    await push({roomId: SECRET, ...encrypted()})
+    shown.set('reminder:1', {tag: 'reminder:1', data: {roomId: GROUP, eventId: '$e'}})
+    await push(text('one'))
+    delete [...shown.values()].at(-1).data.sounded // as one from before there was such a thing
     await push(text('two'))
-    expect(sounds(history)).toEqual([true, true])
+    await push(text('three'))
+    expect(history.map(({silent}) => !silent)).toEqual([true, true, true, true, false])
+  })
+
+  it('all show where the browser can’t say what’s on the screen', async () => {
+    const {push, history} = device({slowly: async () => { throw new Error('no') }})
+    await push(text('one'))
+    await push(text('two'))
+    expect(history).toHaveLength(2)
   })
 })
 
@@ -678,11 +710,11 @@ it('makes no second sound for a message that the homeserver sends again', async 
   expect(history.map(({silent}) => silent)).toEqual([false, true])
 })
 
-it('makes one sound for a message that has to be shown a second time, because something changed meanwhile', async () => {
+it('sounds again with a message that has to be shown a second time, because taking down the first can cut off its sound', async () => {
   const rooms = structuredClone(ROOMS)
   const {push, history} = device({rooms, before: async () => { rooms[GROUP].look = {show: 'name'} }})
   await push(text('hello'))
-  expect(history.map(({silent}) => silent)).toEqual([false, true])
+  expect(history.map(({silent}) => silent)).toEqual([false, false])
 })
 
 describe('how a person’s own extension wants a conversation’s notifications', () => {
