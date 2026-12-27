@@ -37,10 +37,11 @@ const GAP_PX = 4
 const WhoTip = ({roomId, by, chip}: {roomId: string; by: readonly string[]; chip: DOMRect}) => {
   const names = useKnownNames(roomId)
   if (!names) return null
-  const isRight = chip.left > innerWidth / 2
+  // Towards the middle of the window, where there's room for many names.
+  const [isLow, isRight] = [chip.top > innerHeight / 2, chip.left > innerWidth / 2]
   return (
     <span className="who-tip" role="tooltip" popover="manual" ref={tip => tip?.showPopover()}
-      style={{bottom: innerHeight - chip.top + GAP_PX, ...(isRight ? {right: innerWidth - chip.right} : {left: chip.left})}}>{names(by)}</span>
+      style={{...(isLow ? {bottom: innerHeight - chip.top + GAP_PX} : {top: chip.bottom + GAP_PX}), ...(isRight ? {right: innerWidth - chip.right} : {left: chip.left})}}>{names(by)}</span>
   )
 }
 

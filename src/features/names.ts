@@ -14,9 +14,10 @@ export const useKnownNames = (roomId: string, {wanted = true} = {}): Names | nul
     chat.people.inRoom(roomId).then(people => {
       const known = new Map(people.map(({id, name, me}) => [id, me ? 'You' : name]))
       setNames(() => (ids: readonly string[]) => ids.map(id => known.get(id) ?? id).join(', '))
-    }, () => setNames(() => asIds))
+    }, () => setNames((known: Names | null) => known ?? asIds))
   }, [chat, roomId, wanted])
   return names
 }
+
 /** Gives ids until the names are known. */
-export const useNames = (...of: Parameters<typeof useKnownNames>): Names => useKnownNames(...of) ?? asIds
+export const useNames = (roomId: string, {wanted = true} = {}): Names => useKnownNames(roomId, {wanted}) ?? asIds

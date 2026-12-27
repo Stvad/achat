@@ -103,8 +103,11 @@ export const run = async ({page, app, refuseOnce, refusing, alice, bob, roomId, 
   const tip = page.getByRole('tooltip')
   await tip.getByText(/^bob-\S+, You$/).waitFor()
   await shot('who-tip')
-  const {x, y, width} = await tip.boundingBox()
-  assert.ok(x >= 0 && y >= 0 && x + width <= page.viewportSize().width, 'the names must fit the screen')
+  const isOnScreen = async () => {
+    const [{x, y, width, height}, view] = [await tip.boundingBox(), page.viewportSize()]
+    return x >= 0 && y >= 0 && x + width <= view.width && y + height <= view.height
+  }
+  assert.ok(await isOnScreen(), 'the names must fit the screen')
   await row.locator('.text').hover()
   await tip.waitFor({state: 'detached'})
   step('a pointer over a reaction shows who it’s from')
