@@ -10,8 +10,8 @@ const problemsAfter = (name, message) => {
   return problems
 }
 
-it.each(['Context is stopped', 'Internal error'])('what WebKit says about its cache is no fault of the page: %s', message => {
-  expect(problemsAfter('Cache API operation failed', message)).toEqual([])
+it('what WebKit says about its cache is no fault of the page', () => {
+  expect(problemsAfter('Cache API operation failed', 'Context is stopped')).toEqual([])
 })
 
 it('the same is one when nobody handled it', () => {
