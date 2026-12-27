@@ -44,7 +44,7 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
     }
   })
   let expectedToShow = 0
-  const untilShown = () => until(`${++expectedToShow} to have been shown`, () => worker.evaluate(count => self.shown >= count, expectedToShow))
+  const untilShown = () => until(`${++expectedToShow} to have been shown`, () => worker.evaluate(count => self.shown >= count, expectedToShow), 30_000) // also once achat has started and heard from the server
   /** By place, whatever is on the screen about this room. */
   const shown = () => worker.evaluate(async roomId => Object.fromEntries((await self.registration.getNotifications()).filter(({data}) => data?.roomId === roomId)
     .map(({title, body, data: {threadId}}) => [threadId ? 'thread' : 'room', [title, body]]).sort()), id)
