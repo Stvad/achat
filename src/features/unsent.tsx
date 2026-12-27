@@ -3,7 +3,7 @@ import {useAction, usePlaceOf} from '@/app/actions'
 import {composersOf, useChat, useChatData, useJump, useWholeChat} from '@/app/context'
 import {actionsFacet, roomStatusFacet} from '@/app/extensionPoints'
 import {useLasting} from '@/app/useLasting'
-import type {Message} from '@/chat/api'
+import type {ChatApi, Message} from '@/chat/api'
 import './unsent.css'
 
 /** Longer than it takes to send something that nothing holds up. */
@@ -54,6 +54,8 @@ const FirstNotSent = ({roomId}: {roomId: string}) => {
   return first && <NotSent key={first.id} message={first} more={others.length} roomId={roomId} />
 }
 
+const whatIsLost = (message: Message, {outbox}: ChatApi) => outbox.refusedText(message) ? 'Give up on this change? The message stays as it was.' : 'Give up on this message? It’s gone then.'
+
 export const unsentFeature = [
   roomStatusFacet.of({id: 'not-sent', Component: FirstNotSent}),
   actionsFacet.of({
@@ -62,6 +64,9 @@ export const unsentFeature = [
   }, {precedence: -1}), // at the top: it's what someone opens the menu of such a message for
   actionsFacet.of({
     about: 'message', id: 'drop', label: 'Don’t send', destructive: true, applies: ({message, chat}) => chat.outbox.canDrop(message),
-    run: ({message, chat}) => chat.outbox.drop(message),
+    run: async ({message, chat}) => {
+      // Not while it's on its way: it could be sent before anyone has answered.
+      if (message.status === 'sending' || confirm(whatIsLost(message, chat))) await chat.outbox.drop(message)
+    },
   }),
 ]

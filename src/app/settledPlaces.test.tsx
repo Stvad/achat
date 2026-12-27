@@ -59,6 +59,7 @@ it('giving up a message that wasn’t sent', async () => {
   let failed = ['one', 'two'].map(body => ({id: body, body, roomId: '!r', threadId: null, status: 'failed', notSentBecause: null}) as Message)
   const drop = vi.fn(async ({id}: Message) => { failed = failed.filter(each => each.id !== id); changed() })
   await show(chatWith({outbox: {failed: () => failed, isHeldUp: () => false, refusedText: () => null, canRetry: () => true, canDrop: () => true, drop}, identities: {mayWrite: () => true, doubts: () => []}}), <Conversation roomId="!r" covered={false} />, unsentFeature)
+  vi.stubGlobal('confirm', () => true)
   await doubleTap('Don’t send')
   expect(failed.map(({id}) => id)).toEqual(['two'])
   await pass(500)
