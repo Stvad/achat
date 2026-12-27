@@ -1,13 +1,13 @@
 import {useEffect, useRef} from 'react'
-import {readRoute, type Route} from '../route'
+import {leadsOn, readRoute, routeNow, type Route} from '../route'
 
-/** Keys just led somewhere, so what opens there takes the focus. After a tap it doesn't: a phone would show its keyboard. */
-let byKeyboard = false
-export const expectFocus = () => { byKeyboard = true }
-/** True once. */
+/** Keys just led somewhere, or “Reply” in a notification, so what opens there takes the focus. After any other tap it doesn't: a phone would show its keyboard. */
+let isMeant: ((now: Route) => boolean) | null = null
+export const expectFocus = (at: (now: Route) => boolean = () => true) => { isMeant = at }
+/** True once, and only where it was meant. There may have been nothing to write in. */
 export const takeFocus = () => {
-  const taken = byKeyboard
-  byKeyboard = false
+  const taken = isMeant?.(routeNow()) ?? false
+  isMeant = null
   return taken
 }
 
@@ -42,6 +42,12 @@ const BESIDE = '.room > .panel.beside'
 
 /** Whether the page that's open leaves the conversation in sight. */
 export const isPageBeside = () => document.querySelector(BESIDE) !== null
+/** Whether the conversation of the address can be seen: it isn't behind a page, and not the one from before, while the next is still to come. */
+export const isChatInSight = () => {
+  const {roomId, threadId, panel} = routeNow()
+  const {room, thread} = document.querySelector<HTMLElement>('.room')?.dataset ?? {}
+  return room === roomId && (thread ?? null) === threadId && (panel === null || document.querySelector<HTMLElement>(BESIDE)?.dataset.panel === panel)
+}
 /** The page that the open one belongs to. */
 export const pageUnder = () => document.querySelector<HTMLElement>('.room > [data-under]')?.dataset.under
 
@@ -70,7 +76,7 @@ export const focusedRow = (target: Element | null) => (target?.matches(`${ROW}[t
 export const wakeTextBox = () => {
   const had = document.activeElement
   const isLost = had === document.body || had?.closest('dialog:not([open])')
-  const box = !isLost ? had : readRoute(location.hash).panel === null ? textBoxIn(conversationAt(null)) : null
+  const box = !isLost ? had : routeNow().panel === null && isChatInSight() ? textBoxIn(conversationAt(null)) : null
   if (!(box instanceof HTMLTextAreaElement)) return
   box.blur()
   box.focus()
@@ -136,7 +142,7 @@ export const focusSection = (by: 1 | -1) => {
 
 /** Call it once `to` is the address: gives the focus to the text box there, or to what opens over it. */
 export const focusAt = (to: Route, from: Route) => {
-  expectFocus()
+  expectFocus(now => leadsOn(to) || (now.roomId === to.roomId && now.threadId === to.threadId))
   if (to.panel !== null || to.roomId === null || to.roomId !== from.roomId) return
   // One that was there already isn't drawn anew.
   const box = to.threadId === null || to.threadId === from.threadId ? textBoxIn(document.querySelector(to.threadId === null ? '.conversation:not([inert])' : '.thread')) : null
@@ -147,7 +153,9 @@ export const focusAt = (to: Route, from: Route) => {
 
 /** Goes to an address (`src/app/route.ts`), with the focus where someone would write or choose there. Not from inside an open sheet, which keeps the focus. */
 export const goTo = (href: string) => {
-  const from = readRoute(location.hash)
+  const [from, to] = [readRoute(location.hash), readRoute(href)]
+  // What's typed before the next conversation is there must not get into this one.
+  if (to.roomId !== from.roomId) textBoxIn(conversationAt(document.activeElement))?.blur()
   location.hash = href
-  focusAt(readRoute(href), from)
+  focusAt(to, from)
 }

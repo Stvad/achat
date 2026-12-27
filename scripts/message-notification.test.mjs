@@ -1,12 +1,9 @@
 // @vitest-environment node
 // What public/sw.js and public/sw/words.js make of message pushes. scripts/service-worker.test.mjs has the rest.
-import {readFileSync} from 'node:fs'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {clearReadNotifications, closeWhatSaysTooMuch, unreadPlaces} from '../src/features/messagePush.ts'
+import {closeWhatSaysTooMuch, unreadPlaces} from '../src/features/messagePush.ts'
+import {BOB, CHAT, device, GROUP, ROOMS, SECRET} from './notificationDevice.mjs'
 
-const [GROUP, CHAT, SECRET] = ['!group:x', '!chat:x', '!secret:x']
-const ROOMS = {[GROUP]: {name: 'Dinner', encrypted: false}, [CHAT]: {name: 'Bob', person: '@bob:x', encrypted: true}, [SECRET]: {name: 'Plans', encrypted: true}}
-const BOB = {id: '@bob:x', name: 'Bob'}
 const ANN = {id: '@ann:x', name: 'Ann'}
 
 beforeEach(() => void vi.useFakeTimers())
@@ -15,70 +12,6 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** The real files, on a device that keeps the notifications it shows. */
-const device = ({show = 'message', rooms = ROOMS, pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}} = {}) => {
-  const kept = {'/rooms': rooms, ...(show && {'/show': {show}}), ...Object.fromEntries(Object.entries(pictures).map(([id, icon]) => [`/picture/${encodeURIComponent(id)}`, {icon}]))}
-  const caches = {open: async () => ({match: async path => kept[path] && Response.json(kept[path])})}
-  const shown = new Map()
-  const history = []
-  const setAppBadge = vi.fn()
-  const listeners = {}
-  const self = {
-    addEventListener: (type, listener) => (listeners[type] = listener), navigator: {setAppBadge}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
-    registration: {
-      showNotification: async (title, {body, icon, tag, data, silent, renotify}) => {
-        await before(tag)
-        history.push({title, body, icon, silent, renotify})
-        const one = {tag, title, body, data, close: () => shown.get(tag) === one && shown.delete(tag)}
-        shown.set(tag, one)
-        await after()
-      },
-      getNotifications: async ({tag} = {}) => {
-        const found = tag === undefined ? [...shown.values()] : [shown.get(tag)].filter(Boolean)
-        await slowly()
-        return found
-      },
-    },
-  }
-  const load = path => new Function('self', 'caches', 'importScripts', readFileSync(`public${path}`, 'utf8'))(self, caches, (...paths) => paths.forEach(load))
-  load('/sw.js')
-  self.decryptMessage = decryptMessage
-  let sent = 0
-  const push = async (over, wait = 0) => {
-    let done
-    const event = {type: 'message', roomId: GROUP, threadId: null, eventId: `$${sent++}`, unread: 1, sender: BOB, ...over}
-    listeners.push({data: {json: () => event}, waitUntil: promise => (done = promise)})
-    done.catch(() => {}) // the test hears of it from what's returned
-    await vi.advanceTimersByTimeAsync(wait)
-    return done
-  }
-  /** What it shows about the room itself or one of its threads. */
-  const now = (roomId, threadId = null) => {
-    const found = [...shown.values()].find(({data}) => data.roomId === roomId && (data.threadId ?? null) === threadId)
-    return found && [found.title, found.body]
-  }
-  /** What the app does once it knows what is unread. */
-  const read = async (rooms, before) => {
-    vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => self.registration}})
-    await clearReadNotifications(rooms, before)
-  }
-  /** Which also takes down what's there (`showInNotifications` in src/features/messagePush.ts). */
-  const choose = what => {
-    kept['/show'] = {show: what}
-    shown.clear()
-  }
-  const signOut = () => {
-    delete kept['/show']
-    delete kept['/rooms']
-    shown.clear()
-  }
-  /** Something that the app does. */
-  const act = async does => {
-    vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => self.registration}})
-    await does()
-  }
-  return {push, shown, history, now, choose, read, act, signOut, setAppBadge}
-}
 const event = (content, type = 'm.room.message') => ({event: {type, content}})
 const text = body => event({msgtype: 'm.text', body})
 const markdown = body => event({msgtype: 'm.text', body, format: 'org.matrix.custom.html', formatted_body: '…'})
@@ -106,18 +39,18 @@ describe('a direct chat', () => {
 
   it('doesn’t repeat the name in the title', async () => {
     expect(await after('Bob', [text('Are you coming?')])).toEqual(['Bob', 'Are you coming?'])
-    expect(await after('Bob', [PHOTO, VOICE, text('At 7')])).toEqual(['Bob', 'Photo\nVoice message\nAt 7'])
+    expect(await after('Bob', [PHOTO, VOICE, text('At 7')])).toEqual(['Bob (3)', 'Photo\nVoice message\nAt 7'])
     expect(await after('Bob', [encrypted()])).toEqual(['Bob', 'New message'])
-    expect(await after('Bob', [text('Hi'), encrypted(), encrypted()])).toEqual(['Bob', 'Hi\n2 new messages'])
+    expect(await after('Bob', [text('Hi'), encrypted(), encrypted()])).toEqual(['Bob (3)', 'Hi\n2 new messages'])
   })
 
   it('doesn’t repeat it with “Only who and where” either', async () => {
     expect(await after('Bob', [text('Are you coming?')], 'name')).toEqual(['Bob', 'New message'])
-    expect(await after('Bob', [text('Hi'), PHOTO], 'name')).toEqual(['Bob', '2 new messages'])
+    expect(await after('Bob', [text('Hi'), PHOTO], 'name')).toEqual(['Bob (2)', '2 new messages'])
   })
 
   it('says who wrote if it has a name of its own', async () => {
-    expect(await after('Ski trip', [text('Are you coming?'), PHOTO, encrypted()])).toEqual(['Ski trip', `Bob: Are you coming?\n${IN}Photo\n${IN}New message`])
+    expect(await after('Ski trip', [text('Are you coming?'), PHOTO, encrypted()])).toEqual(['Ski trip (3)', `Bob: Are you coming?\n${IN}Photo\n${IN}New message`])
     expect(await after('Ski trip', [text('Hi')], 'name')).toEqual(['Ski trip', 'New message from Bob'])
   })
 
@@ -125,7 +58,7 @@ describe('a direct chat', () => {
     expect(await after('Bob', [{sender: ANN, ...text('Me too')}])).toEqual(['Bob', 'Ann: Me too'])
     expect(await after('Bob', [{sender: ANN, ...encrypted()}])).toEqual(['Bob', 'New message from Ann'])
     for (const senders of [[BOB, ANN], [ANN, BOB]])
-      expect(await after('Bob', senders.map(sender => ({sender, ...text('Hi')})))).toEqual(['Bob', senders.map(({name}) => `${name}: Hi`).join('\n')])
+      expect(await after('Bob', senders.map(sender => ({sender, ...text('Hi')})))).toEqual(['Bob (2)', senders.map(({name}) => `${name}: Hi`).join('\n')])
   })
 
   it('knows the name in the title by how it looks', async () => {
@@ -203,7 +136,7 @@ it('indents nothing where only one person writes', async () => {
   const {push, now} = device({rooms: {[CHAT]: {...ROOMS[CHAT], encrypted: false}}})
   await push({roomId: CHAT, ...text('Hi\nthere')})
   await push({roomId: CHAT, ...text('Hello?')})
-  expect(now(CHAT)).toEqual(['Bob', 'Hi\nthere\nHello?'])
+  expect(now(CHAT)).toEqual(['Bob (2)', 'Hi\nthere\nHello?'])
 })
 
 it('names each person once until somebody else writes', async () => {
@@ -267,6 +200,17 @@ it('shows the picture the app left for the room, unless nothing may be said', as
   expect(history.map(({icon}) => icon), 'one that isn’t the app’s, and none').toEqual(['/icon-192.png', '/icon-192.png'])
 })
 
+it('has a button for answering, but not an invitation', async () => {
+  for (const show of ['message', 'name', 'nothing']) {
+    const {push, history} = device({show})
+    await push(text('Are you coming?'))
+    await push({roomId: SECRET, ...encrypted()})
+    await push({roomId: CHAT, event: null})
+    await push(event({membership: 'invite'}, 'm.room.member'))
+    expect(history.map(({actions}) => actions?.map(({action, title}) => [action, title])), show).toEqual([...Array(3).fill([['reply', 'Reply']]), []])
+  }
+})
+
 it('says who invited you, in an encrypted room too', async () => {
   const {push, now} = device()
   await push({roomId: SECRET, ...event({membership: 'invite'}, 'm.room.member')})
@@ -323,6 +267,17 @@ it('keeps both messages when one takes so long that the next doesn’t wait for 
     // A browser shows them in the order it was given them. This device doesn't.
     expect(history.map(({body}) => body.replace('Bob: ', '').split('\n').map(line => line.trim()).toSorted()), slow).toContainEqual(['one', 'two'])
   }
+})
+
+it('keeps both also if the first shows while the second is looking for it', async () => {
+  const later = ms => new Promise(resolve => setTimeout(resolve, ms))
+  let [shows, looks] = [0, 0]
+  const {push, now, history} = device({before: () => later(shows++ ? 1000 : 2500), slowly: () => (looks++ ? later(1000) : undefined)})
+  const both = [push(text('one')), push(text('two'))]
+  await vi.advanceTimersByTimeAsync(20_000)
+  await Promise.all(both)
+  expect(now(GROUP)[1]).toBe(from('Bob', 'one', 'two'))
+  expect(history.map(({silent}) => silent)).toEqual([false, true])
 })
 
 it('reads an encrypted message with the key on the device', async () => {
@@ -502,7 +457,7 @@ describe('threads', () => {
     await push({threadId: TWO, sender: ANN, ...text('At 7')})
     await push({threadId: ONE, sender: ANN, ...text('Thanks')})
     expect(now(GROUP)).toEqual(['Dinner', 'Bob: Who cooks?'])
-    expect(now(GROUP, ONE)).toEqual(['Thread in Dinner', 'Bob: I do\nAnn: Thanks'])
+    expect(now(GROUP, ONE)).toEqual(['Thread in Dinner (2)', 'Bob: I do\nAnn: Thanks'])
     expect(now(GROUP, TWO)).toEqual(['Thread in Dinner', 'Ann: At 7'])
   })
 
@@ -577,6 +532,393 @@ it.each([[{}], [{threadId: {}}], [{threadId: 'room'}], [{threadId: ['$one']}], [
   const {push, history} = device()
   await push(over)
   expect(history).toHaveLength(1)
+})
+
+describe('several quick messages in one chat', () => {
+  const SECOND = 1000
+  /** Whether each of them made a sound. */
+  const sounds = history => history.map(({silent, renotify}) => {
+    expect(renotify).toBe(!silent)
+    return !silent
+  })
+
+  it('buzz once, and again when more comes a minute later', async () => {
+    const {push, now, history} = device()
+    for (const [body, wait] of [['one', 0], ['two', 20 * SECOND], ['three', 39 * SECOND], ['four', SECOND], ['five', 59 * SECOND]]) {
+      await vi.advanceTimersByTimeAsync(wait)
+      await push(text(body))
+    }
+    expect(sounds(history)).toEqual([true, false, false, true, false])
+    expect(now(GROUP)[1]).toBe(from('Bob', 'one', 'two', 'three', 'four', 'five'))
+  })
+
+  it('count as one chat with its threads, and don’t quiet another chat', async () => {
+    const {push, history} = device()
+    await push(text('one'))
+    await push({threadId: '$one', ...text('two')})
+    await push({roomId: CHAT, ...encrypted()})
+    await push({threadId: '$two', ...text('three')})
+    await push({roomId: CHAT, ...encrypted()})
+    expect(sounds(history)).toEqual([true, false, true, false, false])
+  })
+
+  it('stay quiet for as long, also if the first is no longer there but a later one is', async () => {
+    const {push, shown, history} = device()
+    await push(text('one'))
+    await push({threadId: '$one', ...text('two')})
+    shown.delete([...shown.keys()][0])
+    await push(text('three'))
+    await vi.advanceTimersByTimeAsync(60 * SECOND)
+    await push(text('four'))
+    expect(sounds(history)).toEqual([true, false, false, true])
+  })
+
+  it('buzz again once somebody has dealt with the first', async () => {
+    const {push, shown, history} = device()
+    await push(text('one'))
+    shown.clear()
+    await push(text('two'))
+    expect(sounds(history)).toEqual([true, true])
+  })
+
+  it('buzz once although the first is still on its way to the screen', async () => {
+    let calls = 0
+    const {push, history} = device({before: () => (calls++ ? undefined : new Promise(resolve => setTimeout(resolve, 5 * SECOND)))})
+    const first = push(text('one'))
+    await push({threadId: '$one', ...text('two')}, 3 * SECOND)
+    await vi.advanceTimersByTimeAsync(5 * SECOND)
+    await first
+    expect(history.map(({body, silent}) => [body, silent])).toEqual([['Bob: two', true], ['Bob: one', false]])
+  })
+
+  it('make no sound where an extension wants none, and one that made none quiets nothing', async () => {
+    const rooms = structuredClone(ROOMS)
+    rooms[GROUP].look = {silent: true}
+    const {push, history} = device({rooms})
+    await push(text('one'))
+    await push(text('two'))
+    delete rooms[GROUP].look
+    await push(text('three'))
+    rooms[GROUP].look = {silent: true}
+    await vi.advanceTimersByTimeAsync(60 * SECOND)
+    await push(text('four'))
+    expect(sounds(history)).toEqual([false, false, true, false])
+  })
+
+  it('buzz although the clock was set back', async () => {
+    const {push, history} = device()
+    await push(text('one'))
+    await push({threadId: '$one', ...text('two')})
+    vi.setSystemTime(Date.now() - 3600 * SECOND)
+    await push(text('three'))
+    await push(text('four'))
+    expect(sounds(history)).toEqual([true, false, true, false])
+  })
+
+  it('don’t depend on what else is on the screen', async () => {
+    const {push, shown, history} = device()
+    await push({type: 'something', ...text('?')})
+    await push({roomId: SECRET, ...encrypted()})
+    shown.set('reminder:1', {tag: 'reminder:1', data: {roomId: GROUP, eventId: '$e'}})
+    await push(text('one'))
+    delete [...shown.values()].at(-1).data.sounded // as one from before there was such a thing
+    await push(text('two'))
+    await push(text('three'))
+    expect(history.map(({silent}) => !silent)).toEqual([true, true, true, true, false])
+  })
+
+  it('all show where the browser can’t say what’s on the screen', async () => {
+    const {push, history} = device({slowly: async () => { throw new Error('no') }})
+    await push(text('one'))
+    await push(text('two'))
+    expect(history).toHaveLength(2)
+  })
+})
+
+it('makes no second sound for a message that the homeserver sends again', async () => {
+  const {push, history} = device()
+  await push({eventId: '$same', ...text('Hi')})
+  await vi.advanceTimersByTimeAsync(3600_000)
+  await push({eventId: '$same', ...text('Hi')})
+  expect(history.map(({silent}) => silent)).toEqual([false, true])
+})
+
+it('sounds again with a message that has to be shown a second time, because taking down the first can cut off its sound', async () => {
+  const rooms = structuredClone(ROOMS)
+  const {push, history} = device({rooms, before: async () => { rooms[GROUP].look = {show: 'name'} }})
+  await push(text('hello'))
+  expect(history.map(({silent}) => silent)).toEqual([false, false])
+})
+
+describe('the number of messages in the title', () => {
+  const ROOM = `${GROUP} room`
+  const say = async (push, ...all) => { for (const body of all) await push(text(body)) }
+
+  it('counts those in that place, from two on', async () => {
+    const {push, now} = device()
+    await say(push, 'one')
+    expect(now(GROUP)[0]).toBe('Dinner')
+    await say(push, 'two', 'three')
+    await push({threadId: '$one', ...text('I do')})
+    await push({threadId: '$one', ...text('Or not')})
+    expect([now(GROUP)[0], now(GROUP, '$one')[0]]).toEqual(['Dinner (3)', 'Thread in Dinner (2)'])
+  })
+
+  it('goes on where the text has no room for more, and past what’s remembered', async () => {
+    const {push, now} = device()
+    for (let i = 1; i <= 120; i++) await push(text(`${i}.`))
+    expect(now(GROUP)[0]).toBe('Dinner (120)')
+    expect(now(GROUP)[1]).toContain('120.')
+  })
+
+  it('isn’t there where nothing may be said but that something came', async () => {
+    const {push, now} = device({show: 'nothing'})
+    await say(push, 'one', 'two')
+    expect(now(GROUP)).toEqual(['achat', '2 new messages'])
+  })
+
+  it('is behind the name that an extension gave it', async () => {
+    const {push, now} = device({rooms: {...ROOMS, [GROUP]: {...ROOMS[GROUP], look: {title: 'Dentist', show: 'name'}}}})
+    await say(push, 'one', 'two')
+    expect(now(GROUP)).toEqual(['Dentist (2)', '2 new messages from Bob'])
+  })
+
+  it('counts nothing twice, and nothing that only follows a call', async () => {
+    const {push, now} = device({decryptMessage: async ({content}) => content})
+    const secretly = (type, content = {}) => ({event: {type: 'm.room.encrypted', content: {type, content}}})
+    await push({eventId: '$same', ...text('one')})
+    await push({eventId: '$same', ...text('one')})
+    await push(secretly('m.call.invite'))
+    await push(secretly('m.call.candidates'))
+    await push({sender: ANN, ...secretly('m.call.answer')})
+    expect(now(GROUP)).toEqual(['Dinner (2)', lines('Bob: one', `${IN}Called. achat can’t take calls yet`, 'Ann: achat can’t take calls yet')])
+    await push({roomId: CHAT, ...secretly('m.call.hangup')})
+    expect(now(CHAT)).toEqual(['Bob', 'achat can’t take calls yet'])
+  })
+
+  /** Named for what they say. */
+  const named = body => ({eventId: `$${body}`, ...text(body)})
+  const sayNamed = async (push, ...all) => { for (const body of all) await push(named(body)) }
+
+  it('is right again, and so is the text, once achat knows that some were read elsewhere', async () => {
+    const {push, now, tell, history, shown} = device({pictures: {[GROUP]: 'data:image/webp;base64,x'}})
+    await sayNamed(push, 'one', 'two', 'three')
+    for (const body of ['a', 'b', 'c']) await push({threadId: '$one', ...named(body)})
+    await tell(GROUP, ['$three'], 2, {threads: {$one: {left: 1, heard: ['$c']}}})
+    expect([now(GROUP), now(GROUP, '$one')]).toEqual([['Dinner (2)', `Bob: two\n${IN}three`], ['Thread in Dinner', 'Bob: c']])
+    expect(history).toHaveLength(8)
+    for (const again of history.slice(-2)) expect(again).toMatchObject({silent: true, renotify: false, icon: 'data:image/webp;base64,x', actions: [{action: 'reply', title: 'Reply'}]})
+    expect(shown.get(ROOM).data.arrived).toBe('$three')
+    await sayNamed(push, 'four')
+    expect(now(GROUP)).toEqual(['Dinner (3)', from('Bob', 'two', 'three', 'four')])
+    await tell(GROUP, ['$three', '$four'], 1, {threads: {$one: {left: 1, heard: ['$c']}}})
+    expect(now(GROUP)).toEqual(['Dinner', 'Bob: four'])
+  })
+
+  it('is right whichever hears of a message first, the app or its notification', async () => {
+    const early = device()
+    await sayNamed(early.push, '1', '2', '3', '4', '5')
+    await early.tell(GROUP, ['$5'], 1)
+    await early.tell(GROUP, ['$5', '$6'], 2)
+    expect(early.now(GROUP), 'nothing that was read comes back').toEqual(['Dinner', 'Bob: 5'])
+    await sayNamed(early.push, '6')
+    expect(early.now(GROUP)).toEqual(['Dinner (2)', from('Bob', '5', '6')])
+
+    const atOnce = device()
+    await sayNamed(atOnce.push, '1', '2', '3')
+    await atOnce.tell(GROUP, ['$3', '$4'], 1)
+    await sayNamed(atOnce.push, '4')
+    expect(atOnce.now(GROUP), 'all read and one more').toEqual(['Dinner', 'Bob: 4'])
+
+    const late = device()
+    await sayNamed(late.push, '1', '2', '3', '4')
+    await late.tell(GROUP, ['$3'], 1)
+    expect(late.now(GROUP), 'the last is missing from what the app knows').toEqual(['Dinner (4)', from('Bob', '1', '2', '3', '4')])
+    await late.tell(GROUP, ['$3', '$4'], 2)
+    expect(late.now(GROUP)).toEqual(['Dinner (2)', from('Bob', '3', '4')])
+  })
+
+  it('brings back nothing that was read when a message comes that achat has long heard of', async () => {
+    const {push, now, tell} = device()
+    await sayNamed(push, 'one', 'two')
+    await tell(GROUP, ['$two'], 1)
+    await tell(GROUP, ['$two', '$three', '$five'], 4)
+    await sayNamed(push, 'three')
+    expect(now(GROUP)).toEqual(['Dinner (2)', from('Bob', 'two', 'three')])
+  })
+
+  it('stays when a message is sent again, whatever else the app has heard of by then', async () => {
+    const {push, now, tell} = device()
+    await sayNamed(push, 'one', 'two', 'three')
+    await tell(GROUP, ['$three'], 1)
+    await tell(GROUP, ['$three', '$four'], 2)
+    await sayNamed(push, 'three')
+    expect(now(GROUP), 'nothing that was read comes back').toEqual(['Dinner', 'Bob: three'])
+    await sayNamed(push, 'four')
+    expect(now(GROUP)).toEqual(['Dinner (2)', from('Bob', 'three', 'four')])
+  })
+
+  it('goes by the app also for a message that it hasn’t heard of by its id, while somebody looks at it', async () => {
+    const {push, now, tell} = device()
+    await sayNamed(push, 'one', 'two', 'three')
+    await tell(GROUP, ['$notice'], 1)
+    expect(now(GROUP)[0]).toBe('Dinner (3)')
+    await tell(GROUP, ['$notice'], 1, {isSure: true})
+    expect(now(GROUP)).toEqual(['Dinner', 'Bob: three'])
+  })
+
+  it('never says more than were in it, however many are unread', async () => {
+    const {push, now, tell, history} = device()
+    await sayNamed(push, 'one', 'two')
+    await tell(GROUP, ['$one', '$two', '$three'], 30)
+    expect(now(GROUP)[0]).toBe('Dinner (2)')
+    expect(history).toHaveLength(2)
+    await sayNamed(push, 'three')
+    expect(now(GROUP)[0]).toBe('Dinner (3)')
+  })
+
+  it('goes up again if the app was behind when somebody looked at it', async () => {
+    const {push, now, tell} = device()
+    await sayNamed(push, 'one', 'two', 'three')
+    await tell(GROUP, ['$one'], 1, {isSure: true})
+    expect(now(GROUP)).toEqual(['Dinner', 'Bob: three'])
+    await tell(GROUP, ['$one', '$three'], 3)
+    expect(now(GROUP)).toEqual(['Dinner (3)', from('Bob', 'one', 'two', 'three')])
+  })
+
+  it('counts on from one that was read before its notification came', async () => {
+    const {push, now, tell} = device()
+    await tell(GROUP, ['$one'], 0)
+    await sayNamed(push, 'one', 'two')
+    expect(now(GROUP)).toEqual(['Dinner (2)', from('Bob', 'one', 'two')])
+  })
+
+  it('stays out of the way of a message that’s taking long to show', async () => {
+    let isSlow = false
+    const {push, now, tell} = device({before: () => (isSlow ? new Promise(resolve => setTimeout(resolve, 3000)) : undefined)})
+    await sayNamed(push, 'one', 'two')
+    isSlow = true
+    const third = push(named('three'))
+    const told = tell(GROUP, ['$two'], 1)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await Promise.all([third, told])
+    expect(now(GROUP)[1]).toContain('three')
+  })
+
+  it('counts all of the room where it doesn’t say what’s in threads', async () => {
+    const {push, now, tell, history} = device({show: 'nothing', pictures: {[GROUP]: 'data:image/webp;base64,x'}})
+    await sayNamed(push, 'one', 'two')
+    await push({threadId: '$one', ...named('a')})
+    await tell(GROUP, ['$two'], 1, {threads: {$one: {left: 1, heard: ['$a']}}})
+    expect(now(GROUP)).toEqual(['achat', '2 new messages'])
+    expect(history.at(-1).icon).toBe('/icon-192.png')
+  })
+
+  it('is lowered once, also where the browser goes on telling of the old one', async () => {
+    const {push, tell, history, shown} = device({after: async () => { if (history.length > 2 && history.length < 8) shown.set(ROOM, old) }})
+    await sayNamed(push, 'one', 'two')
+    const old = shown.get(ROOM)
+    await tell(GROUP, ['$two'], 1)
+    expect(history).toHaveLength(3)
+  })
+
+  it('leaves a notification that the app never counted, and one that came after it was told', async () => {
+    const {push, now, tell} = device()
+    await sayNamed(push, 'one')
+    await tell(GROUP, ['$one'], 0)
+    await tell(GROUP, ['$one'], 0, {isSure: true})
+    expect(now(GROUP)).toEqual(['Dinner', 'Bob: one'])
+    await sayNamed(push, 'two')
+    await tell(GROUP, ['$one', '$two'], 1)
+    await sayNamed(push, 'three')
+    await tell(GROUP, ['$one', '$two'], 0)
+    expect(now(GROUP)[1]).toContain('three')
+  })
+
+  it('goes with the rest of the notification once that’s read, or one shown again just when the app took it down would stay', async () => {
+    const {push, now, tell} = device()
+    await sayNamed(push, 'one', 'two')
+    await tell(GROUP, ['$two'], 1)
+    expect(now(GROUP)).toEqual(['Dinner', 'Bob: two'])
+    await tell(GROUP, ['$two'], 0)
+    expect(now(GROUP)).toBeUndefined()
+  })
+
+  it('brings no notification back that somebody dismissed meanwhile, or after signing out or choosing less', async () => {
+    let made
+    const during = {looks: 0}
+    made = device({slowly: async () => { if (made?.isTold && during.looks++ === 0) made.shown.delete(ROOM) }})
+    await sayNamed(made.push, 'one', 'two')
+    made.isTold = true
+    await made.tell(GROUP, ['$two'], 1)
+    expect(made.shown.size).toBe(0)
+    for (const act of ['signOut', 'choose']) {
+      const other = device({before: async () => { if (other.isTold) other[act]('name') }})
+      await sayNamed(other.push, 'one', 'two')
+      other.isTold = true
+      await other.tell(GROUP, ['$two'], 1)
+      expect(other.shown.size, act).toBe(0)
+    }
+  })
+
+  it('shows nothing again that says more than an extension wants by now', async () => {
+    const rooms = structuredClone(ROOMS)
+    const {push, tell, history} = device({rooms})
+    await sayNamed(push, 'one', 'two')
+    rooms[GROUP].look = {show: 'name'}
+    await tell(GROUP, ['$two'], 1)
+    expect(history).toHaveLength(2)
+  })
+
+  it('is lowered also when a message comes elsewhere while it looks', async () => {
+    let wait = 0
+    const {push, now, tell} = device({slowly: () => {
+      const ms = wait
+      wait = 0
+      return ms ? new Promise(resolve => setTimeout(resolve, ms)) : undefined
+    }})
+    await sayNamed(push, 'one', 'two')
+    wait = 3000
+    const told = tell(GROUP, ['$two'], 1)
+    await push({roomId: CHAT, ...encrypted()}, 2500)
+    await vi.advanceTimersByTimeAsync(3000)
+    await told
+    expect([now(GROUP), !!now(CHAT)]).toEqual([['Dinner', 'Bob: two'], true])
+  })
+
+  it.each([['all', undefined], ['that one', ROOM]])('doesn’t replace a message that came while it looked for %s', async (_, what) => {
+    let wait = 0
+    const {push, now, tell} = device({slowly: tag => {
+      const ms = tag === what ? wait : 0
+      if (ms) wait = 0
+      return ms ? new Promise(resolve => setTimeout(resolve, ms)) : undefined
+    }})
+    await sayNamed(push, 'one', 'two')
+    wait = 3000
+    const told = tell(GROUP, ['$two'], 1)
+    await push(named('three'), 2500)
+    await vi.advanceTimersByTimeAsync(3000)
+    await told
+    expect(now(GROUP)[1]).toContain('three')
+  })
+
+  it('leaves alone what isn’t about messages', async () => {
+    const {push, tell, shown, history} = device()
+    await push({type: 'something'})
+    shown.set('reminder:1', {tag: 'reminder:1', data: {roomId: GROUP}, close: () => shown.delete('reminder:1')})
+    await tell(GROUP, [], 0, {isSure: true})
+    expect([shown.size, history.length]).toEqual([2, 1])
+  })
+
+  it('counts on from a notification of the version before', async () => {
+    const {push, now, shown} = device()
+    await say(push, 'one', 'two')
+    const [{data}] = shown.values()
+    delete data.had
+    delete data.count
+    await say(push, 'three')
+    expect(now(GROUP)[0]).toBe('Dinner (3)')
+  })
 })
 
 describe('how a person’s own extension wants a conversation’s notifications', () => {

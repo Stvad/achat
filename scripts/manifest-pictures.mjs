@@ -5,9 +5,10 @@ import {spawn} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 
 const FOLDER = fileURLToPath(new URL('../public/', import.meta.url))
-/** Runs on the stage. Without the lines above the list, which are for somebody who has just signed in. */
+/** Runs on the stage. */
 const STEP = `
-const save = (page, name) => page.screenshot({path: ${JSON.stringify(FOLDER)} + name + '.jpg', type: 'jpeg', quality: 80, animations: 'disabled', style: '.banner { display: none !important }'})
+const save = (page, name) => page.screenshot({path: ${JSON.stringify(FOLDER)} + name + '.jpg', type: 'jpeg', quality: 80, animations: 'disabled'})
+for (const page of [phone, computer]) await page.locator('.banner').getByRole('button', {name: 'Not now'}).click() // to notifications
 await ada.leave(rooms.invite)
 await phone.getByText('You’re invited').waitFor({state: 'detached'})
 await phone.getByRole('link', {name: /Lake weekend/}).first().waitFor()

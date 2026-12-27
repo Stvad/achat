@@ -8,7 +8,7 @@ import type {Composers} from '../composers'
 import {AppProvider, useSheets, useShownRooms} from '../context'
 import {actionsFacet} from '../extensionPoints'
 import {leaveOlderPlace} from '../leave'
-import {aroundHref, goInstead, messageHref, panelHref, readRoute, recoveryHref, roomHref, settingsHref, threadHref} from '../route'
+import {aroundHref, goInstead, messageHref, panelHref, readRoute, recoveryHref, roomHref, settingsHref, threadHref, useRoute} from '../route'
 import {HALF_TO_HALF_MS, passTime, stopClock} from '../settled.testing'
 import {Sheet} from '../Sheet'
 import {createSheets, type Sheets} from '../sheets'
@@ -80,14 +80,17 @@ let sheets: Sheets
 const Page = ({sheet}: {sheet: boolean}) => {
   sheets = useSheets()
   useShownRooms().current = [ROOM, NEXT]
+  const {roomId, threadId} = useRoute()
   return (
     <>
       <nav><ul className="rooms"><li><a href={roomHref(ROOM)}>A</a></li><li><a href={roomHref(NEXT)}>B</a></li></ul></nav>
-      <section className="conversation">
-        <div className="timeline"><ol>{['one', 'two'].map(id => <li key={id} className="message" data-id={id} data-sender="Alice"><div className="bubble">{id}</div></li>)}</ol></div>
-        <footer className="composer"><textarea /></footer>
-      </section>
-      <section className="thread"><footer className="composer"><textarea aria-label="thread" /></footer></section>
+      <div className="room" data-room={roomId ?? undefined} data-thread={threadId ?? undefined}>
+        <section className="conversation">
+          <div className="timeline"><ol>{['one', 'two'].map(id => <li key={id} className="message" data-id={id} data-sender="Alice"><div className="bubble">{id}</div></li>)}</ol></div>
+          <footer className="composer"><textarea /></footer>
+        </section>
+        <section className="thread"><footer className="composer"><textarea aria-label="thread" /></footer></section>
+      </div>
       {sheet && <Sheet label="Open" onClose={() => {}}>{() => <p>…</p>}</Sheet>}
       <Shortcuts />
     </>

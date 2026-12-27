@@ -260,7 +260,13 @@ A phone shows a notification's text as it is, without bold names, so where a lin
 
 The homeserver gives pictures only to who is signed in, and the service worker must not use the login. So the app leaves a small finished picture of each of the 30 newest rooms on the device (`src/features/notificationPictures.ts`), beside the rooms' names. Signing out deletes both.
 
+The title says how many messages are in the notification, from two on: those that the homeserver announced and that nobody has read. The service worker counts them. While achat is open, the app notes beside each room's name how many are unread, and which messages that includes (`src/features/notificationCounts.ts`), because a push can come before or after achat hears of its message. So the service worker can leave out what was read on another device (`countAgain`). While achat is closed, nothing tells the phone what was read elsewhere, so the number can be too high until it's opened. Safari would show a changed notification as a new one, so there the number stays until all is read.
+
+Several quick messages in one conversation, its threads included, make one sound: for a minute after it, others only show. Once all of the conversation's notifications are gone, because someone read or dismissed them, the next one sounds again. An extension's wish for silence comes first, and a notification that made no sound quiets nothing.
+
 Each thread has a notification of its own, beside the one for what's said in the room itself. The app takes each down once that has been read, on this device or another (`clearReadNotifications`). In the background it does so only for what it knew to be unread, because a notification can be there before the app has heard of the message.
+
+"Reply" in a notification opens achat with the cursor in the text box of that room or thread (`writeHref` in `src/app/route.ts`). It can't send anything itself, because the service worker must not use the login. iPhones and iPads show no buttons in a web app's notifications, so nothing depends on it.
 
 People choose in Settings what notifications show. With "Only that something came", the homeserver leaves everything out but the ids and the count (`event_id_only`). Then nobody can tell the threads apart, so the room has one notification, until all of it is read. "Only who and where" is up to the service worker.
 
@@ -298,7 +304,7 @@ A reminder is an entry in an encrypted list in the account's data (`src/chat/rem
 
 ## Installing achat
 
-Where the browser allows it (Chrome, Edge and others with `beforeinstallprompt`), a line above the room list and a section of Settings bring up the browser's own question (`src/features/installOffer.ts`). An iPhone or iPad has no such event, so the line says how it's done by hand, and it's the only one there that does. The line waits until the question about notifications is answered, and stays away after any answer. The pictures in the browser's question come from `scripts/manifest-pictures.mjs`, with invented people.
+Where the browser allows it (Chrome, Edge and others with `beforeinstallprompt`), a line above the room list and a section of Settings bring up the browser's own question (`src/features/installOffer.ts`). An iPhone or iPad has no such event, so the line says how it's done by hand, and it's the only one there that does. There the app on the home screen also has storage of its own, apart from the browser's, so the sign-in screen says that the home screen comes first. Not to somebody whom the server signed out, because their keys are in that browser. The line waits until the question about notifications is answered, and stays away after any answer. The pictures in the browser's question come from `scripts/manifest-pictures.mjs`, with invented people.
 
 ## Sharing into achat
 
