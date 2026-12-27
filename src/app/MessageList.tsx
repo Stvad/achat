@@ -13,7 +13,7 @@ const Extras = ({message, place}: {message: Message; place: MessageExtra['place'
   <Contributions items={useFacet(messageExtrasFacet).filter(extra => extra.place === place)} props={{message}} />
 
 const STATUS: Partial<Record<Message['status'], string>> = {sending: 'Sending…', waiting: 'Not sent yet. Trying again…'}
-const whenOf = ({status, edited, sentAt}: Message) => `${edited ? 'edited · ' : ''}${STATUS[status] ?? formatTime(sentAt)}`
+const whenOf = ({status, edited, isChanging, sentAt}: Message) => `${edited ? 'edited · ' : ''}${STATUS[isChanging ? 'sending' : status] ?? formatTime(sentAt)}`
 
 const MessageRow = memo(({message, startsGroup, isNamed}: {message: Message; startsGroup: boolean; isNamed: boolean}) => {
   const chat = useChat()
