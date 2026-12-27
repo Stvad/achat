@@ -585,6 +585,33 @@ it.each([5, 6000])('brings messages also when the server takes 20 s for rooms, a
   await done
 })
 
+it('says that messages aren’t arriving after a minute also when each request ends at once', async () => {
+  const {told, server, sync} = setUp()
+  for (let i = 0; i < 6; i++) {
+    expect(told).toEqual([])
+    const abort = new AbortController()
+    const given = sync(1, 'room-list', abort.signal, 19).catch(() => {})
+    await vi.advanceTimersByTimeAsync(server.takes / 2)
+    abort.abort() // because the one for keys failed
+    await given
+    await vi.advanceTimersByTimeAsync(12_500) // it asks whether the server is there
+  }
+  expect(told).toEqual(['failing'])
+})
+
+it('begins to count anew after a long pause', async () => {
+  const {told, server, sync, again} = setUp()
+  server.status = 502
+  await again(1, 'room-list', 19)
+  vi.setSystemTime(Date.now() + 3_600_000) // the device slept
+  server.takes = Infinity
+  void sync(1, 'room-list', undefined, 19).catch(() => {})
+  await vi.advanceTimersByTimeAsync(59_000)
+  expect(told).toEqual([])
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(told).toEqual(['failing'])
+})
+
 it('doesn’t wait longer because the clock went back', async () => {
   const {sent, server, sync, again} = setUp()
   server.status = 502

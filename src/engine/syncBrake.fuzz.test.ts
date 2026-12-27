@@ -4,7 +4,8 @@ import {fuzz} from '@/fuzz.testing'
 import {brakeSyncs, type SyncState} from './syncBrake'
 
 // An engine with its two syncs, and a server that has good and bad times for each. What's checked is what a person
-// would: whether the messages that the server has get here, and whether what's said about that is true.
+// would: whether the messages that the server has get here, and whether what's said about that is true. All that goes by
+// `performance.now()`, which the clock of the device doesn't change.
 //
 // The engine does as its source says (sync_service.rs, room_list_service/state.rs, sliding_sync/mod.rs). When one sync
 // fails, it gives up the other, asks whether the server is there, and begins both again. The one for rooms then asks for
@@ -38,6 +39,8 @@ const story = fc.record({
   checks: fc.array(fc.oneof(fc.constant(0), fc.integer({min: 1, max: 20_000})), {minLength: 1, maxLength: 5}),
   /** After how long somebody opens a room, for which the engine gives up what it asks for rooms and asks anew. */
   opens: fc.array(fc.integer({min: 100, max: 100_000}), {maxLength: 5}),
+  /** After how long the clock changes, and by how much: it was set, or the device slept and nothing ran meanwhile. */
+  clock: fc.array(fc.record({after: fc.integer({min: 100, max: 300_000}), by: fc.oneof(fc.constantFrom(-3_600_000, 3_600_000), fc.integer({min: -120_000, max: 300_000}))}), {maxLength: 3}),
 })
 
 /** By then a message must be here, or a person must be told. */
@@ -51,18 +54,18 @@ const OTHER_FAILED = new Error('the other one failed')
 const sleep = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) })
 const fine: Mode = {kind: 'works'}
 
-fuzz('messages arrive when the server lets them, a person is told when they donâ€™t, and not otherwise', 30, fc.asyncProperty(story, async ({phases, lastRoom, quiet, checks, opens}) => {
+fuzz('messages arrive when the server lets them, a person is told when they donâ€™t, and not otherwise', 30, fc.asyncProperty(story, async ({phases, lastRoom, quiet, checks, opens, clock}) => {
   vi.useFakeTimers()
-  const began = Date.now()
+  const began = performance.now()
   const wrong = new Set<string>()
   const ends = phases.map((_, i) => began + phases.slice(0, i + 1).reduce((sum, {lasts}) => sum + lasts, 0))
   const over = ends.at(-1)!
   const phaseAt = (time: number) => phases.find((_, i) => time < ends[i]) ?? {rooms: fine, keys: fine}
-  const modeOf = (name: string) => phaseAt(Date.now())[name === ROOMS ? 'rooms' : 'keys']
+  const modeOf = (name: string) => phaseAt(performance.now())[name === ROOMS ? 'rooms' : 'keys']
   /** Whether that worked for long enough. */
   const hasWorked = (...of: ('rooms' | 'keys')[]) => {
-    const lastBad = phases.findLastIndex((phase, i) => (i === 0 || ends[i - 1] <= Date.now()) && of.some(name => phase[name].kind !== 'works'))
-    return Date.now() - (lastBad < 0 ? began : ends[lastBad]) >= RECOVERED_MS
+    const lastBad = phases.findLastIndex((phase, i) => (i === 0 || ends[i - 1] <= performance.now()) && of.some(name => phase[name].kind !== 'works'))
+    return performance.now() - (lastBad < 0 ? began : ends[lastBad]) >= RECOVERED_MS
   }
   let check = 0
   const nextCheck = () => checks[check++ % checks.length]
@@ -73,9 +76,9 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     let next = began + quiet[0]
     return {
       get next() { return next },
-      isThere: () => next <= Date.now(),
+      isThere: () => next <= performance.now(),
       /** All that's there by now. */
-      deliver: () => { while (next <= Date.now()) next += quiet[++i % quiet.length] },
+      deliver: () => { while (next <= performance.now()) next += quiet[++i % quiet.length] },
     }
   }
   const news = {[ROOMS]: createNews(), [KEYS]: createNews()}
@@ -92,9 +95,9 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
   /** Opening a room ends what the server is asked for, and nobody can know that it wouldn't have answered. */
   const reopened = 60_000 * opens.length
   const look = setInterval(() => {
-    const waitsFor = Date.now() - news[ROOMS].next
-    if (told === 'failing') toldAt = Date.now()
-    if (waitsFor > TOLD_MS + reopened && toldAt < Date.now() - 150_000 - reopened) wrong.add('a message doesnâ€™t arrive, and nobody says so')
+    const waitsFor = performance.now() - news[ROOMS].next
+    if (told === 'failing') toldAt = performance.now()
+    if (waitsFor > TOLD_MS + reopened && toldAt < performance.now() - 150_000 - reopened) wrong.add('a message doesnâ€™t arrive, and nobody says so')
     if (!hasWorked('rooms')) return
     if (told === 'failing') wrong.add('the server works, and it says that messages donâ€™t arrive')
     if (waitsFor > SOON_MS) wrong.add('the server works, and a message doesnâ€™t arrive')
@@ -128,12 +131,12 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     }
     await wait(now.kind === 'slow' ? now.after : 20)
     if (now.kind === 'useless' || now.kind === 'unreadable') {
-      nonsenseAt = Date.now()
+      nonsenseAt = performance.now()
       return say(now.kind === 'useless' ? 'nothing' : 'unreadable')
     }
     if (now.kind === 'forgets' && position) return new Response('{}', {status: 400})
     if (!position) return say('news') // the first answer always brings a position, and the newest messages
-    if (waits) await wait(Math.max(0, Math.min(news[name].next - Date.now(), 30_000)))
+    if (waits) await wait(Math.max(0, Math.min(news[name].next - performance.now(), 30_000)))
     return say(news[name].isThere() ? 'news' : 'nothing')
   }
   const fetch = brakeSyncs(async input => {
@@ -141,16 +144,16 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     signal.throwIfAborted()
     const query = new URL(url).searchParams
     const [name, position, reach, timeout, since] = ['of', 'pos', 'reach', 'timeout', 'since'].map(key => query.get(key)!)
-    if (hasWorked('rooms', 'keys') && Date.now() > Number(since)) wrong.add('all works, and a request is held up')
-    asked = [...asked.filter(at => at > Date.now() - 60_000), Date.now()]
+    if (hasWorked('rooms', 'keys') && performance.now() > Number(since)) wrong.add('all works, and a request is held up')
+    asked = [...asked.filter(at => at > performance.now() - 60_000), performance.now()]
     // The first few go at once, and each time down the list takes one for every 100 rooms. A proxy can cause that ten times a minute.
     if (asked.length > 60 + 15 * lastRoom / 100) wrong.add('the server is asked again and again for nothing')
     return serve(name as typeof ROOMS, Number(reach), timeout !== '0', position, signal)
   }, state => {
     if (state !== 'stuck') return void (told = state)
-    toldStuckAt = Date.now()
+    toldStuckAt = performance.now()
     // With exactly 20 rooms the second request is the same as the first. If each time something ends it, that can look stuck.
-    if (nonsenseAt < Date.now() - 200_000 && lastRoom !== 19) wrong.add('called stuck, but the server didnâ€™t answer nonsense')
+    if (nonsenseAt < performance.now() - 200_000 && lastRoom !== 19) wrong.add('called stuck, but the server didnâ€™t answer nonsense')
   }, answered => { heard = answered })
 
   let isOver = false
@@ -161,7 +164,7 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     const abort = new AbortController()
     inFlight.set(name, abort)
     const lists = name === ROOMS ? {all_rooms: {ranges: [[0, reach]]}} : {}
-    const response = await fetch(`https://x/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?pos=${positions[name] || ''}&timeout=${waits ? 30_000 : 0}&of=${name}&reach=${reach}&since=${Date.now()}`,
+    const response = await fetch(`https://x/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?pos=${positions[name] || ''}&timeout=${waits ? 30_000 : 0}&of=${name}&reach=${reach}&since=${performance.now()}`,
       {method: 'POST', body: JSON.stringify({conn_id: name, lists}), signal: abort.signal}).catch(() => null)
     const {reason} = abort.signal as {reason?: unknown}
     if (reason) return reason === OPENED ? 'opened' : 'stopped'
@@ -170,7 +173,7 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     if (response?.status === 400) return 'expired'
     if (!response?.ok) return 'failed'
     const said = await response.json() as Said
-    unreadable[name] = said === 'unreadable' ? [...unreadable[name], Date.now()] : []
+    unreadable[name] = said === 'unreadable' ? [...unreadable[name], performance.now()] : []
     if (unreadable[name].length >= 10 && toldStuckAt < unreadable[name][0]) wrong.add('the engine is stuck, and nobody says so')
     if (said === 'news') positions[name]++
     return said === 'unreadable' ? 'failed' : 'answered'
@@ -205,14 +208,21 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
       inFlight.get(ROOMS)?.abort(OPENED)
     }
   }
+  const moveClock = async () => {
+    for (const {after, by} of clock) {
+      await sleep(after)
+      vi.setSystemTime(Date.now() + by)
+      if (by > 0) unreadable[ROOMS] = unreadable[KEYS] = [] // after a sleep it counts anew
+    }
+  }
   try {
-    const all = Promise.all([engine(), visitor()])
+    const all = Promise.all([engine(), visitor(), moveClock()])
     await vi.advanceTimersByTimeAsync(over - began + RECOVERED_MS + SOON_MS)
     expect([...wrong].join('; ')).toBe('')
     expect([told, heard], 'after a while in which all works').toEqual(['fine', true])
     isOver = true
     inFlight.forEach(abort => abort.abort(OTHER_FAILED))
-    await vi.advanceTimersByTimeAsync(500_000)
+    await vi.advanceTimersByTimeAsync(2_000_000)
     await all
   } finally {
     clearInterval(look)
