@@ -76,7 +76,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
       </section>
       {threadId === null ? panelView : (
         <ThreadProvider key={threadId} roomId={roomId} threadId={threadId}>
-          <Over title="Thread" of={isUnder && room.name} className="thread" leave={beside ? '×' : '‹'} onBack={way.fromThread}>
+          <Over title="Thread" of={isUnder && plainName(room.name)} className="thread" leave={beside ? '×' : '‹'} onBack={way.fromThread}>
             {isUnder && roomBanners}
             <Conversation roomId={roomId} covered={!!panel} />
           </Over>
