@@ -28,7 +28,7 @@ export const run = async ({page, context, gate, app, alice, bob, signIn, unlock,
   let isAsked = false
   gate.meddle = ({path}) => {
     if (/\/messages\?/.test(path) && !/[?&]limit=40(&|$)/.test(path)) return {before: () => new Promise(() => {})}
-    if (!/\/context\//.test(path)) return undefined
+    if (!/\/context\//.test(path) || !decodeURIComponent(path).includes(ids[OLD])) return undefined
     isAsked = true
     return {before: () => around.promise}
   }
@@ -61,6 +61,8 @@ export const run = async ({page, context, gate, app, alice, bob, signIn, unlock,
   await openRoom(page, /Old times/)
   await isAtNewest()
   assert.equal(await line(OLD).count(), 0, 'it must not be loaded yet for this to mean anything')
+  // Until an account has read something in a room, the engine counts nothing as new there.
+  await until('the room to be read', async () => Object.keys(await receiptsIn(alice, roomId)).length > 0)
   await row('remember this?').locator('.quote').click()
   await until('the server to be asked', () => isAsked)
   await page.getByRole('heading', {name: 'Old times'}).getByRole('link').click()
