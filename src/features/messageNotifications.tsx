@@ -25,6 +25,11 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   const countsOf = createCounts()
   /** What was said about how they look. */
   let said = ''
+  /** Also whenever something changes: one can come just before achat was on the screen. */
+  const onOpened = () => {
+    const {roomId} = readRoute(location.hash)
+    if (roomId !== null && isLookedAt()) clearReactions(roomId).catch(e => console.warn('Old notifications not cleared', e))
+  }
   const follow = () => {
     // A list that is still loading, or without what's new in threads, would clear every name and notification.
     const isLive = chat.live()
@@ -50,6 +55,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     const rooms = done.map(room => ({...room, threads: chat.threads.news(room.id).flatMap(({threadId, notifying}) => (notifying > 0 ? [threadId] : []))}))
     const before = unread
     unread = unreadPlaces(rooms)
+    onOpened()
     clearReadNotifications(rooms, isSure ? undefined : before).catch(e => console.warn('Old notifications not cleared', e))
     // Until then the service worker knows better.
     if (isLive) showUnreadCount(rooms).catch(e => console.warn('The number of unread messages isn’t on the icon', e))
@@ -59,18 +65,12 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     done = null
     follow()
   }
-  const onOpened = () => {
-    const {roomId} = readRoute(location.hash)
-    if (roomId !== null && isLookedAt()) clearReactions(roomId).catch(e => console.warn('Old notifications not cleared', e))
-  }
   const onReturn = () => {
     if (!isLookedAt()) return
-    onOpened()
     pictures.retry()
     followAnew()
   }
   follow()
-  onOpened()
   addEventListener('hashchange', onOpened)
   document.addEventListener('visibilitychange', onReturn)
   addEventListener('online', onReturn)

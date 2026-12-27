@@ -79,7 +79,10 @@ const device = ({show = 'message', rooms = structuredClone(ROOMS), pictures = {}
   }
   /** What the app does once it has heard of messages, or of what was read: how many are unread in the room itself and in threads. */
   const tell = async (roomId, heard, room, {threads = {}, isSure = false} = {}) => {
-    rooms[roomId].counts = {heard, room, threads, all: Object.values(threads).reduce((sum, count) => sum + count, room)}
+    rooms[roomId].counts = {
+      all: {left: Object.values(threads).reduce((sum, {left}) => sum + left, room), heard: [...Object.values(threads).flatMap(({heard}) => heard), ...heard]},
+      room: {left: room, heard}, threads,
+    }
     let done
     listeners.message({data: {countAgain: {isSure}}, waitUntil: promise => (done = promise)})
     await vi.advanceTimersByTimeAsync(0)
@@ -779,14 +782,14 @@ describe('the number of messages in the title', () => {
     const {push, now, tell, history, shown} = device({pictures: {[GROUP]: 'data:image/webp;base64,x'}})
     await sayNamed(push, 'one', 'two', 'three')
     for (const body of ['a', 'b', 'c']) await push({threadId: '$one', ...named(body)})
-    await tell(GROUP, ['$three', '$c'], 2, {threads: {$one: 1}})
+    await tell(GROUP, ['$three'], 2, {threads: {$one: {left: 1, heard: ['$c']}}})
     expect([now(GROUP), now(GROUP, '$one')]).toEqual([['Dinner (2)', `Bob: two\n${IN}three`], ['Thread in Dinner', 'Bob: c']])
     expect(history).toHaveLength(8)
     for (const again of history.slice(-2)) expect(again).toMatchObject({silent: true, renotify: false, icon: 'data:image/webp;base64,x', actions: [{action: 'reply', title: 'Reply'}]})
     expect(shown.get(ROOM).data.arrived).toBe('$three')
     await sayNamed(push, 'four')
     expect(now(GROUP)).toEqual(['Dinner (3)', from('Bob', 'two', 'three', 'four')])
-    await tell(GROUP, ['$three', '$c', '$four'], 1, {threads: {$one: 1}})
+    await tell(GROUP, ['$three', '$four'], 1, {threads: {$one: {left: 1, heard: ['$c']}}})
     expect(now(GROUP)).toEqual(['Dinner', 'Bob: four'])
   })
 
@@ -832,11 +835,39 @@ describe('the number of messages in the title', () => {
     expect(now(GROUP)[0]).toBe('Dinner (3)')
   })
 
+  it('goes up again if the app was behind when somebody looked at it', async () => {
+    const {push, now, tell} = device()
+    await sayNamed(push, 'one', 'two', 'three')
+    await tell(GROUP, ['$one'], 1, {isSure: true})
+    expect(now(GROUP)).toEqual(['Dinner', 'Bob: three'])
+    await tell(GROUP, ['$one', '$three'], 3)
+    expect(now(GROUP)).toEqual(['Dinner (3)', from('Bob', 'one', 'two', 'three')])
+  })
+
+  it('counts on from one that was read before its notification came', async () => {
+    const {push, now, tell} = device()
+    await tell(GROUP, ['$one'], 0)
+    await sayNamed(push, 'one', 'two')
+    expect(now(GROUP)).toEqual(['Dinner (2)', from('Bob', 'one', 'two')])
+  })
+
+  it('stays out of the way of a message that’s taking long to show', async () => {
+    let isSlow = false
+    const {push, now, tell} = device({before: () => (isSlow ? new Promise(resolve => setTimeout(resolve, 3000)) : undefined)})
+    await sayNamed(push, 'one', 'two')
+    isSlow = true
+    const third = push(named('three'))
+    const told = tell(GROUP, ['$two'], 1)
+    await vi.advanceTimersByTimeAsync(10_000)
+    await Promise.all([third, told])
+    expect(now(GROUP)[1]).toContain('three')
+  })
+
   it('counts all of the room where it doesn’t say what’s in threads', async () => {
     const {push, now, tell, history} = device({show: 'nothing', pictures: {[GROUP]: 'data:image/webp;base64,x'}})
     await sayNamed(push, 'one', 'two')
     await push({threadId: '$one', ...named('a')})
-    await tell(GROUP, ['$two', '$a'], 1, {threads: {$one: 1}})
+    await tell(GROUP, ['$two'], 1, {threads: {$one: {left: 1, heard: ['$a']}}})
     expect(now(GROUP)).toEqual(['achat', '2 new messages'])
     expect(history.at(-1).icon).toBe('/icon-192.png')
   })

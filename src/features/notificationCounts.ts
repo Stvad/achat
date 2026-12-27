@@ -1,17 +1,23 @@
 import type {ChatApi, RoomSummary} from '@/chat/api'
-import type {KnownCounts} from './messagePush'
+import type {KnownCount, KnownCounts} from './messagePush'
 
-/** Per room, and more than arrive before their pushes do. */
-const REMEMBERED = 20
+/** Per place, and more than arrive before their pushes do. */
+const REMEMBERED = 10
 
 /** What to keep of a room for the numbers in notifications. It remembers what it has heard of, because of several that arrive
  *  together the room only has the last. */
 export const createCounts = () => {
   const heard = new Map<string, readonly string[]>()
-  return ({id, unread, unreadInRoom, lastEventId}: Pick<RoomSummary, 'id' | 'unread' | 'unreadInRoom' | 'lastEventId'>, news: ReturnType<ChatApi['threads']['news']>): KnownCounts => {
-    const now = [...(lastEventId === null ? [] : [lastEventId]), ...news.map(({eventId}) => eventId)]
-    const all = [...(heard.get(id) ?? []).filter(eventId => !now.includes(eventId)), ...now].slice(-REMEMBERED)
-    heard.set(id, all)
-    return {all: unread, room: unreadInRoom, threads: Object.fromEntries(news.map(({threadId, notifying}) => [threadId, notifying])), heard: all}
+  const count = (place: string, left: number, newest: readonly (string | null)[]): KnownCount => {
+    const now = newest.filter(eventId => eventId !== null)
+    const all = [...(heard.get(place) ?? []).filter(eventId => !now.includes(eventId)), ...now].slice(-REMEMBERED)
+    heard.set(place, all)
+    return {left, heard: all}
   }
+  return ({id, unread, unreadInRoom, lastEventId}: Pick<RoomSummary, 'id' | 'unread' | 'unreadInRoom' | 'lastEventId'>, news: ReturnType<ChatApi['threads']['news']>): KnownCounts => ({
+    all: count(id, unread, [...news.toSorted((a, b) => a.at - b.at).map(({eventId}) => eventId), lastEventId]),
+    // That can also be a reply in a thread, which its thread may not count yet. No notification about the room has it.
+    room: count(`${id} room`, unreadInRoom, [lastEventId]),
+    threads: Object.fromEntries(news.map(({threadId, eventId, notifying}) => [threadId, count(`${id} ${threadId}`, notifying, [eventId])])),
+  })
 }

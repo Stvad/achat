@@ -1,6 +1,6 @@
 # 24. Notifications about reactions
 
-2026-12-27. **Built.** Sending needs an engine whose `messages.react` takes fields of ours.
+2026-12-27. **Built.**
 
 Somebody reacts to a message of yours, and your phone says who, with what, and to which message.
 

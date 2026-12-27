@@ -527,8 +527,9 @@ const sayingOf = ({heading, titled, lines, count, show, reactions, about}) => {
   return {title: isOpen(show) && count > 1 ? `${heading} (${count})` : heading, body: toBody(unread, unread.some(({who}) => who !== titled))}
 }
 
-/** How many are unread where a notification is about, by what the app kept of its room (`KnownCounts` in src/features/messagePush.ts). */
-const leftIn = (counts, threadId) => counts && (threadId === undefined ? counts.all : threadId === null ? counts.room : counts.threads[threadId] ?? 0)
+/** How many are unread where a notification is about, and which messages that includes, by what the app kept of its room (`KnownCounts` in
+ *  src/features/messagePush.ts). */
+const knownIn = (counts, threadId) => (threadId === undefined ? counts?.all : threadId === null ? counts?.room : counts?.threads[threadId]) ?? {left: counts && 0, heard: []}
 
 /** Who did something, where, and whether the title already says who. */
 const placeOf = ({sender, ...push}, {room, show}) => {
@@ -570,7 +571,7 @@ const compose = (push, {room, text, show = 'nothing', last}) => {
   const isRepeated = ids.includes(eventId)
   const lines = isRepeated ? earlier : words.addMessage(earlier, {who, text: show === 'message' && who ? text : undefined})
   const added = isRepeated || !words.isCounted(text) ? 0 : 1
-  const left = leftIn(room.counts, threadId)
+  const {left, heard} = knownIn(room.counts, threadId)
   return {
     isRepeated,
     data: {
@@ -579,7 +580,7 @@ const compose = (push, {room, text, show = 'nothing', last}) => {
       /** Whom the title names, so that the text needn't. */
       titled: titleSaysWho ? who : null,
       /** All messages that were ever in it, and how many of them aren't read. */
-      had: had + added, count: left > 0 && room.counts.heard.includes(eventId) ? Math.min(left, had + added) : count + added,
+      had: had + added, count: left > 0 && heard.includes(eventId) ? Math.min(left, had + added) : count + added,
     },
   }
 }
@@ -593,22 +594,26 @@ const give = (tag, data, options) => {
     .finally(() => onItsWay.get(tag) === data && onItsWay.delete(tag))
 }
 
-/** The first notification with a higher number than what the app left as unread, and what it should be. Only where the app has heard
- *  of its newest message, or `isSure` to have heard of all: otherwise that one may be missing from the app's number. Without those that were `done`. */
+/** The first notification with another number than what the app left as unread, and what it should be. Only where the app has heard
+ *  of its newest message, or `isSure` to have heard of all: otherwise that one may be missing from the app's number. Without those
+ *  that were `done`. */
 const miscounted = async (isSure, done) => {
+  const coming = new Set(onItsWay.keys()) // which go by what the app left, too, and mustn't be replaced
   for (const one of await self.registration.getNotifications().catch(() => [])) {
     const {tag, data} = one
-    if (!data?.had || done.has(tag)) continue
+    if (!data?.had || done.has(tag) || coming.has(tag)) continue
     const {room: {counts}, show} = await knownOf(data.roomId)
-    const left = leftIn(counts, data.threadId)
-    const isHeard = !!counts?.heard.includes(data.arrived)
+    const {left, heard} = knownIn(counts, data.threadId)
     // The app takes down what was read, but one that's shown again just then would stay. Others the app may never have counted.
-    if (left === 0 && isHeard && data.isCorrected) one.close()
+    if (left === 0 && data.isCorrected) one.close()
+    // Too low if the app was behind when it was sure. If the app has heard of a newer message, that one's notification comes yet.
+    const isLower = left < data.count && (isSure || heard.includes(data.arrived))
+    const isHigher = Math.min(left, data.had) > data.count && heard.at(-1) === data.arrived
     // What says too much by now isn't shown again. The app takes it down.
-    if (left > 0 && left < data.count && (isHeard || isSure) && SAYS.indexOf(show) >= SAYS.indexOf(data.show)) return {one, tag, data: {...data, count: left, isCorrected: true}}
+    if (left > 0 && (isLower || isHigher) && SAYS.indexOf(show) >= SAYS.indexOf(data.show)) return {one, tag, data: {...data, count: Math.min(left, data.had), isCorrected: true}}
   }
 }
-/** Lowers the numbers that are too high, because some were read elsewhere. */
+/** Corrects the numbers, because some were read elsewhere. */
 const countAgain = ({isSure}) => inTurn(async () => {
   const done = new Set()
   for (;;) {

@@ -1,6 +1,6 @@
 // Notifications about reactions to one's own messages: the rule on the server, what they quote, and what's unread meanwhile.
 import assert from 'node:assert/strict'
-import {openRoom, openSettings, plainText, pretendPush, receiptsIn, sendInThread, until} from './fixture.mjs'
+import {menuOf, openRoom, openSettings, plainText, pretendPush, receiptsIn, sendInThread, until} from './fixture.mjs'
 
 /** The usual one shows no notifications. */
 export const channel = 'chromium'
@@ -15,8 +15,8 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   if (browserName !== 'chromium') return step('only where pushes can be made')
   await context.grantPermissions(['notifications'])
   const [me, BOB] = [alice.getUserId(), {id: bob.getUserId(), name: 'Bob'}]
-  const matrix = async (client, method, path, body) => {
-    const response = await fetch(`${homeserver}/_matrix/client/v3/${path}`, {method, headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: body && JSON.stringify(body)})
+  const matrix = async (client, method, path, body, version = 'v3') => {
+    const response = await fetch(`${homeserver}/_matrix/client/${version}/${path}`, {method, headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: body && JSON.stringify(body)})
     assert.equal(response.status, 200, await response.clone().text())
     return response.json()
   }
@@ -101,6 +101,23 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   await page.getByRole('link', {name: /Secret plans.*something else/s}).waitFor()
   await until('that not to count either', async () => await badge(/Lake house/).count() === 0)
   step('looking at the room takes them down, also those in its threads')
+
+  // Offline at first, because the engine's queue has to keep what says whose message it is.
+  const whom = async id => (await matrix(bob, 'GET', `rooms/${encodeURIComponent(lake)}/relations/${encodeURIComponent(id)}/m.annotation`, undefined, 'v1')).chunk.filter(({sender}) => sender === me).map(({content}) => content['dev.achat.reacts_to'])
+  await openRoom(page, /Lake house/)
+  const reactTo = async text => (await menuOf(page, text)).getByRole('button', {name: 'React with ❤️'}).click()
+  await context.setOffline(true)
+  await reactTo('See you there')
+  await page.locator('.message', {hasText: 'See you there'}).getByRole('button', {name: /^❤️ 1/}).waitFor()
+  assert.deepEqual(await whom(last), [])
+  await context.setOffline(false)
+  await until('Bob to get it', async () => (await whom(last)).length)
+  assert.deepEqual(await whom(last), [bob.getUserId()])
+  await reactTo('I bring the boat')
+  await until('the one to her own', async () => (await whom(mine)).length)
+  assert.deepEqual(await whom(mine), [undefined])
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  step('a reaction that achat sends says whose message it’s for, also after waiting for a connection')
 
   const settings = await openSettings(page)
   const box = settings.getByRole('checkbox', {name: 'Reactions to your messages'})
