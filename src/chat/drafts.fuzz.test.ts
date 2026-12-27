@@ -1,7 +1,8 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
-import {emptyStorage, failNowAndThen, loadDrafts, turn} from './storage.testing'
+import {createDrafts} from './drafts'
+import {emptyStorage, failNowAndThen, loadDrafts, storageOf, turn} from './storage.testing'
 
 // Files that wait to be sent, on a device whose storage fails now and then, as Safari's does.
 
@@ -22,26 +23,30 @@ fuzz('brings back exactly what was neither sent nor thrown away, whenever the st
       const {files} = createDrafts('@me:x')
       const kept: {id: number; place: string; pieces: string[]; dropped?: true}[] = []
       const under: Promise<unknown>[] = []
+      const expected: (boolean | undefined)[] = []
       for (const each of steps) {
         if (each.kind === 'wait') for (let i = 0; i < each.turns; i++) await turn()
         else if (each.kind === 'keep') {
           const file = {id: files.newId(), place: each.place, pieces: ['0']}
           kept.push(file)
           under.push(files.keep('files', file.place, file.id, '0'))
+          expected.push(true)
         } else if (kept.length) {
           const file = kept[each.which % kept.length]
           if (each.kind === 'drop') {
             file.dropped = true
             under.push(files.drop('files', file.place, file.id))
+            expected.push(undefined)
           } else {
             // Also of one that was dropped, as when a recorder is a moment late.
             const piece = String(file.pieces.length)
             under.push(files.keep('files', file.place, file.id, piece, file.pieces.length))
+            expected.push(!file.dropped)
             file.pieces.push(piece)
           }
         }
       }
-      await Promise.all(under)
+      expect(await Promise.all(under), 'says what is on the device').toEqual(expected)
       const waiting = kept.flatMap(({dropped, ...file}) => (dropped ? [] : [file]))
       expect([...files.places()].sort()).toEqual([...new Set(waiting.map(({place}) => place))].sort())
       expect(await createDrafts('@me:x').files.all('files')).toEqual(waiting)
@@ -49,5 +54,41 @@ fuzz('brings back exactly what was neither sent nor thrown away, whenever the st
     } finally {
       vi.restoreAllMocks()
       vi.unstubAllGlobals()
+    }
+  }))
+
+const START = 'achat.draft @me:x text '
+fuzz('says that text isn’t kept exactly while some of it isn’t', 300, fc.property(
+  fc.array(fc.oneof(
+    {weight: 4, arbitrary: fc.record({place: fc.constantFrom('!a', '!b', '!c'), length: fc.option(fc.nat(60))})},
+    {weight: 1, arbitrary: fc.record({room: fc.nat(300)})},
+  ), {size: 'max', maxLength: 20}), steps => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    localStorage.clear()
+    const real = localStorage
+    const space = storageOf(200)
+    vi.stubGlobal('indexedDB', {open: () => ({})}) // never answers, and isn't what this is about
+    try {
+      const {save, saved, texts} = createDrafts('@me:x')
+      const written = new Map<string, string>()
+      let areKept = true
+      texts.subscribe(() => { areKept = texts.areKept() })
+      for (const each of steps) {
+        if ('room' in each) {
+          space.room = each.room
+          continue
+        }
+        const text = each.length === null ? null : 'x'.repeat(each.length)
+        if (text === null) written.delete(each.place)
+        else written.set(each.place, text)
+        save('text', each.place, text)
+        expect(saved('text')).toEqual(written)
+        const there = new Map(Object.keys(real).flatMap(key => (key.startsWith(START) ? [[key.slice(START.length), JSON.parse(real.getItem(key)!) as string]] : [])))
+        expect(areKept).toBe([...written].every(([place, one]) => there.get(place) === one))
+        expect([...there.keys()].filter(place => !written.has(place))).toEqual([])
+      }
+    } finally {
+      vi.unstubAllGlobals()
+      warn.mockRestore()
     }
   }))

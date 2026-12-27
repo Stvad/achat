@@ -23,6 +23,7 @@ const within = (drafts: Drafts, threadId: string): Drafts => {
   return {
     saved: part => new Map([...drafts.saved(part)].flatMap(([place, value]) => (isHere(place) ? [[roomOf(place), value]] : []))),
     save: (part, place, value) => drafts.save(part, at(place), value),
+    texts: drafts.texts,
     files: {
       all: async part => (await drafts.files.all(part)).flatMap(file => (isHere(file.place) ? [{...file, place: roomOf(file.place)}] : [])),
       newId: drafts.files.newId,

@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useState, useSyncExternalStore} from 'react'
 import {ActionSheet} from '@/app/ActionSheet'
 import {useChat, useChatData, useFacet, useKept} from '@/app/context'
 import {panelsFacet, personActionsFacet, pickActions, roomMenuFacet, type PersonPlace} from '@/app/extensionPoints'
@@ -8,6 +8,7 @@ import {plainName, TrustSign} from '@/app/TrustSign'
 import type {ChatApi, NotifyMode, Person, RoomPerson, RoomSummary} from '@/chat/api'
 import {openDirect} from './openDirect'
 import {PersonRow, PersonSearch} from './PersonSearch'
+import {roomPicturesOf, type Chosen} from './roomPicture'
 import {useAttempt} from './useAttempt'
 import './people.css'
 
@@ -62,15 +63,44 @@ interface Details {
 }
 const isChanged = ({name, topic}: Details) => typeof name === 'string' || typeof topic === 'string'
 
-const Edit = ({room, details, onChange, onDone}: {room: RoomSummary; details: Details; onChange: (details: Details) => void; onDone: () => void}) => {
+interface Editing {
+  details: Details
+  onChange: (details: Details) => void
+  chosen: Chosen | null
+  onChoose: (picture: File | null) => void
+  onDone: () => void
+}
+/** What isn't saved yet about a room or a space, or null while its form is closed. */
+export const useEditing = (roomId: string): {editing: Editing | null; edit: () => void} => {
+  const [details, setDetails] = useKept<Details>('room-details', roomId, isChanged)
+  const pictures = roomPicturesOf(useChat())
+  const chosen = useSyncExternalStore(pictures.subscribe, () => pictures.of(roomId))
+  return {
+    edit: () => setDetails({}),
+    editing: details || chosen ? {
+      details: details ?? {}, onChange: setDetails, chosen,
+      onChoose: picture => {
+        setDetails(details ?? {}) // or the form closes with the picture that opened it
+        pictures.choose(roomId, picture)
+      },
+      onDone: () => {
+        setDetails(null)
+        pictures.choose(roomId, null)
+      },
+    } : null,
+  }
+}
+
+/** For a space too, which is a room to the server. */
+export const Edit = ({room, isSpace = false, details, onChange, chosen, onChoose, onDone}: Editing & {isSpace?: boolean; room: Pick<RoomSummary, 'id' | 'name' | 'topic' | 'picture'>}) => {
   const chat = useChat()
   const {name = room.name, topic = room.topic} = details
-  const [picture, setPicture] = useState<File | null | 'remove'>(null)
+  const [removes, setRemoves] = useState(false)
   const {busy, error, attempt} = useAttempt()
   const save = () => attempt(async () => {
     if (name.trim() !== room.name) await chat.roomSettings.rename(room.id, name.trim())
     if (topic.trim() !== room.topic) await chat.roomSettings.setTopic(room.id, topic.trim())
-    if (picture) await chat.roomSettings.setPicture(room.id, picture === 'remove' ? null : picture)
+    if (chosen || removes) await chat.roomSettings.setPicture(room.id, chosen?.file ?? null)
     onDone()
   })
   return (
@@ -78,11 +108,19 @@ const Edit = ({room, details, onChange, onDone}: {room: RoomSummary; details: De
       event.preventDefault()
       void save()
     }}>
-      <label>Name<input value={name} onChange={e => onChange({...details, name: e.target.value})} /></label>
+      <label>Name<input required={isSpace} pattern={isSpace ? '.*\\S.*' : undefined} value={name} onChange={e => onChange({...details, name: e.target.value})} /></label>
       <label>Topic<textarea rows={2} value={topic} onChange={e => onChange({...details, topic: e.target.value})} /></label>
-      <label>Picture<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => setPicture(e.target.files?.[0] ?? null)} /></label>
-      {room.picture && <label className="switch"><input type="checkbox" checked={picture === 'remove'} onChange={e => setPicture(e.target.checked ? 'remove' : null)} />Remove the picture</label>}
-      <p className="quiet">The name, topic and picture aren’t encrypted, even when the messages are.</p>
+      <label>Picture<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled={busy} onChange={e => {
+        setRemoves(false)
+        onChoose(e.target.files?.[0] ?? null)
+      }} /></label>
+      {chosen && <p className="quiet">Chosen: {chosen.file.name}</p>}
+      {chosen?.unkept && <p className="error" role="alert">This picture isn’t kept on this device, which may be full. Save it before you close achat.</p>}
+      {room.picture && <label className="switch"><input type="checkbox" checked={removes} disabled={busy} onChange={e => {
+        setRemoves(e.target.checked)
+        onChoose(null)
+      }} />Remove the picture</label>}
+      <p className="quiet">The name, topic and picture aren’t encrypted{!isSpace && ', even when the messages are'}.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
         <button type="button" className="secondary" onClick={onDone}>Cancel</button>
@@ -128,8 +166,7 @@ const About = ({roomId}: {roomId: string}) => {
   const panels = useFacet(panelsFacet)
   const [loaded, setLoaded] = useState<{people: readonly RoomPerson[]; banned: readonly RoomPerson[]; allowed: Allowed} | null>(null)
   const [error, setError] = useState('')
-  /** Null while the form is closed. */
-  const [details, setDetails] = useKept<Details>('room-details', roomId, isChanged)
+  const {editing, edit} = useEditing(roomId)
   useEffect(() => {
     const load = () => void Promise.all([chat.people.inRoom(roomId), chat.people.banned(roomId), chat.roomSettings.allowed(roomId)])
       .then(([people, banned, allowed]) => setLoaded({people, banned, allowed}), (e: Error) => setError(e.message))
@@ -139,7 +176,7 @@ const About = ({roomId}: {roomId: string}) => {
   if (!room) return null
   return (
     <div className="room-details">
-      {details ? <Edit room={room} details={details} onChange={setDetails} onDone={() => setDetails(null)} /> : (
+      {editing ? <Edit room={room} {...editing} /> : (
         <div className="about">
           <RoomPicture room={room} size="large" />
           <h3>{room.name}</h3>
@@ -147,7 +184,7 @@ const About = ({roomId}: {roomId: string}) => {
           {room.encrypted !== null && <p className="quiet">{room.encrypted ? 'Messages are end-to-end encrypted.' : 'Not encrypted: the servers can read what’s written here.'}</p>}
           <div className="choices">
             {panels.filter(({fromAbout}) => fromAbout).map(({id, title}) => <a key={id} className="chip" href={panelHref(roomId, id)}>{title}</a>)}
-            {loaded?.allowed.change && <button className="chip" onClick={() => setDetails({})}>Edit</button>}
+            {loaded?.allowed.change && <button className="chip" onClick={edit}>Edit</button>}
           </div>
         </div>
       )}
@@ -159,7 +196,8 @@ const About = ({roomId}: {roomId: string}) => {
   )
 }
 
-const Invite = ({roomId}: {roomId: string}) => {
+/** Nothing is written in a space, so there `isSpace` leaves out what newcomers can read. */
+export const Invite = ({roomId, isSpace = false}: {roomId: string; isSpace?: boolean}) => {
   const chat = useChat()
   const [there, setThere] = useState<readonly string[]>([])
   const [said, setSaid] = useState<{text: string; error?: boolean} | null>(null)
@@ -168,7 +206,7 @@ const Invite = ({roomId}: {roomId: string}) => {
   }, [chat, roomId])
   const invite = async (person: Person) => {
     // Can't be taken back, so it's asked with the name in view. Unknown counts as yes.
-    const readsHistory = await chat.roomSettings.newcomersReadHistory(roomId).catch(() => true)
+    const readsHistory = !isSpace && await chat.roomSettings.newcomersReadHistory(roomId).catch(() => true)
     if (!confirm(`Invite ${person.name} (${person.id})?${readsHistory ? ' They can also read what was written here before.' : ''}`)) return
     setSaid({text: `Inviting ${person.name}…`})
     await chat.people.invite(roomId, person.id)

@@ -2,8 +2,8 @@ import type {ChatApi, Power, Role, RoomPerson} from './api'
 import type {ChatCore} from './core'
 import {LEVEL} from './people'
 import {toSquarePicture} from './shrink'
-import {toOutgoing} from '../../shared/markdown'
 import {until, within} from './until'
+import {toOutgoing} from '../../shared/markdown'
 
 const KNOWN_WITHIN_MS = 10_000
 /** The next change in the same room waits for the answer, so there has to be an end to that. */
@@ -48,11 +48,6 @@ export const createRoomSettings = ({engine, userId}: ChatCore): ChatApi['roomSet
         canTakeBack: (role, by) => LEVEL[role] < (by?.level ?? own),
       }
     },
-    mentionsEveryone: text => text.body.includes('@room') && toOutgoing(text).mentions_room,
-    mayMentionEveryone: async (roomId, personId = userId) => {
-      const [member, {notifications_room: needed, users_default: usual}] = await Promise.all([rpc.members.member({room_id: roomId, user_id: personId}), rpc.members.powerLevels({room_id: roomId})])
-      return (member?.power_level ?? usual) >= needed
-    },
     powers: async roomId => {
       const levels = await rpc.members.powerLevels({room_id: roomId})
       const toSend = (type: string) => levels.events[type] ?? levels.state_default
@@ -72,6 +67,11 @@ export const createRoomSettings = ({engine, userId}: ChatCore): ChatApi['roomSet
       })
       lastRole.set(roomId, change)
       await change
+    },
+    mentionsEveryone: text => text.body.includes('@room') && toOutgoing(text).mentions_room,
+    mayMentionEveryone: async (roomId, personId = userId) => {
+      const [member, {notifications_room: needed, users_default: usual}] = await Promise.all([rpc.members.member({room_id: roomId, user_id: personId}), rpc.members.powerLevels({room_id: roomId})])
+      return (member?.power_level ?? usual) >= needed
     },
     newcomersReadHistory: async roomId => ['shared', 'world_readable'].includes(await rpc.room_state.historyVisibility({room_id: roomId})),
     rename: async (roomId, name) => {

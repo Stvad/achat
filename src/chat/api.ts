@@ -276,10 +276,18 @@ export interface ThreadPage {
  *  `some-unreadable`: part of it couldn't be fetched or decrypted. `full`: only the newest are kept. */
 export type SearchReach = 'everything' | 'still-reading' | 'some-unreadable' | 'full'
 
+/** A group of rooms. It has people of its own, and being in it doesn't put anyone into its rooms. */
 export interface Space {
   id: string
   name: string
+  topic: string
+  picture: string | null
+  /** With those in spaces within it. */
   roomIds: ReadonlySet<string>
+}
+/** A room that a space lists. All but `access` was written by whoever made the room. */
+export interface SpaceRoom extends Pick<RoomPreview, 'id' | 'name' | 'picture' | 'people' | 'space' | 'access'> {
+  via: readonly string[]
 }
 
 export interface Device {
@@ -607,14 +615,14 @@ export interface ChatApi {
       /** Whether you, or `by`, could take that role away from someone again. */
       canTakeBack(role: Role, by?: RoomPerson): boolean
     }>
-    /** Whether a text says `@room` so that it means everyone, and not in code, an address or a quote. */
-    mentionsEveryone(text: OutgoingText): boolean
-    /** Whether `@room` tells everyone when this person writes it, or who's given. From others it's only a word. */
-    mayMentionEveryone(roomId: string, personId?: string): Promise<boolean>
     /** What a role, or somebody as they are now, may do there. Each room can have rules of its own. */
     powers(roomId: string): Promise<(who: Role | RoomPerson) => Power[]>
     /** Rejects if they no longer have the level that `person` says. Ends once the change has come back too, or after a while. */
     setRole(roomId: string, person: RoomPerson, role: Role): Promise<void>
+    /** Whether a text says `@room` so that it means everyone, and not in code, an address or a quote. */
+    mentionsEveryone(text: OutgoingText): boolean
+    /** Whether `@room` tells everyone when this person writes it, or who's given. From others it's only a word. */
+    mayMentionEveryone(roomId: string, personId?: string): Promise<boolean>
     /** Whether someone new can read what was written before they came. Inviting them gives them the keys. */
     newcomersReadHistory(roomId: string): Promise<boolean>
     rename(roomId: string, name: string): Promise<void>
@@ -643,7 +651,18 @@ export interface ChatApi {
   }
   /** Groups of rooms (src/chat/spaces.ts). */
   spaces: {
+    /** Those you're in. */
     list(): Space[]
+    invitations(): readonly Pick<Space, 'id' | 'name'>[]
+    /** Resolves to its id. */
+    create(space: {name: string; people: readonly string[]}): Promise<string>
+    /** What it lists itself, in its order. Asks the server. */
+    roomsIn(spaceId: string): Promise<SpaceRoom[]>
+    /** What you may do with its list, its people, and its name and picture. */
+    allowed(spaceId: string): Promise<{rooms: boolean; invite: boolean; change: boolean}>
+    add(spaceId: string, roomId: string): Promise<void>
+    /** Only from the list: the room and everyone in it stay as they are. */
+    remove(spaceId: string, roomId: string): Promise<void>
   }
   /** Asks the homeserver to push to this device through Web Push (worker/matrixPush.ts). */
   notifications: {
