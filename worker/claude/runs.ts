@@ -157,12 +157,12 @@ export const connectRuns = (db: Database) => {
         UNION ALL SELECT 'session', text, '[]', said_at, '[]' FROM claude_said WHERE run_id = ?1) ORDER BY at
     `, id, asker)).map(({who, text, refers_to: others, pictures}) =>
       ({who, text, ...(others !== '[]' && {refers_to: JSON.parse(others) as string[]}), ...(pictures !== '[]' && {pictures: JSON.parse(pictures) as number[]})})),
-    /** What the last session in this thread asked at the end, before `at`, if that's still open: nobody has told it to stop,
+    /** What the last session in this thread asked at the end, before `at`, if that's still open: it's at most three days old, nobody has told it to stop,
      *  and nothing that a person wrote after that has reached it. What it said in passing after that doesn't count. */
     openQuestion: async (thread: string, at: number): Promise<{run_id: string; text: string} | null> => {
       const last = await first<{run_id: string; text: string}>(`
         SELECT s.run_id, s.text FROM claude_said s JOIN claude_runs r ON r.id = s.run_id
-        WHERE r.id = ${latestIn('?1')} AND r.stop_at IS NULL AND s.said_at <= ?2
+        WHERE r.id = ${latestIn('?1')} AND r.stop_at IS NULL AND s.said_at <= ?2 AND s.said_at > ?2 - ${3 * DAY}
         AND s.rowid = (SELECT rowid FROM claude_said WHERE run_id = r.id AND NOT in_passing ORDER BY said_at DESC, rowid DESC LIMIT 1)
         AND NOT EXISTS (SELECT 1 FROM claude_follow_ups f WHERE f.run_id = r.id AND NOT f.from_achat AND NOT f.was_lost
           AND f.written_at > s.said_at AND coalesce(f.settled_at, ?2) > s.said_at) -- by both clocks, because the writer's may be ahead
