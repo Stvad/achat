@@ -1,8 +1,9 @@
 import type {ChatApi} from './api'
 import type {ChatCore} from './core'
 import {toSquarePicture} from './shrink'
+import {toOutgoing} from '../../shared/markdown'
 
-export const createRoomSettings = ({engine}: ChatCore): ChatApi['roomSettings'] => {
+export const createRoomSettings = ({engine, userId}: ChatCore): ChatApi['roomSettings'] => {
   const {rpc} = engine
   return {
     allowed: async roomId => {
@@ -13,9 +14,10 @@ export const createRoomSettings = ({engine}: ChatCore): ChatApi['roomSettings'] 
         remove: person => permissions.can_kick && !person.me && person.level < permissions.own_power_level,
       }
     },
-    mayMentionEveryone: async roomId => {
-      const [{own_power_level: own}, {notifications_room: needed}] = await Promise.all([rpc.members.permissions({room_id: roomId}), rpc.members.powerLevels({room_id: roomId})])
-      return own >= needed
+    mentionsEveryone: text => text.body.includes('@room') && toOutgoing(text).mentions_room,
+    mayMentionEveryone: async (roomId, personId = userId) => {
+      const [member, {notifications_room: needed, users_default: usual}] = await Promise.all([rpc.members.member({room_id: roomId, user_id: personId}), rpc.members.powerLevels({room_id: roomId})])
+      return (member?.power_level ?? usual) >= needed
     },
     newcomersReadHistory: async roomId => ['shared', 'world_readable'].includes(await rpc.room_state.historyVisibility({room_id: roomId})),
     rename: async (roomId, name) => {

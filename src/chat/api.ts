@@ -538,8 +538,10 @@ export interface ChatApi {
   roomSettings: {
     /** What this person may do there. */
     allowed(roomId: string): Promise<{invite: boolean; change: boolean; remove(person: RoomPerson): boolean}>
-    /** Whether `@room` in a message of this person tells everyone. From others it's only a word. */
-    mayMentionEveryone(roomId: string): Promise<boolean>
+    /** Whether a text says `@room` so that it means everyone, and not in code, an address or a quote. */
+    mentionsEveryone(text: OutgoingText): boolean
+    /** Whether `@room` tells everyone when this person writes it, or who's given. From others it's only a word. */
+    mayMentionEveryone(roomId: string, personId?: string): Promise<boolean>
     /** Whether someone new can read what was written before they came. Inviting them gives them the keys. */
     newcomersReadHistory(roomId: string): Promise<boolean>
     rename(roomId: string, name: string): Promise<void>

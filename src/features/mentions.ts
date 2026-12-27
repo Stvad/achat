@@ -1,5 +1,6 @@
-import {composerSuggestersFacet, type ComposerSuggestion} from '@/app/extensionPoints'
+import {composerSuggestersFacet, roomStatusFacet, type ComposerSuggestion} from '@/app/extensionPoints'
 import type {ChatApi, Person} from '@/chat/api'
+import {DraftTellsEveryone} from './tellsEveryone'
 
 const MOST = 20
 
@@ -34,6 +35,7 @@ export const suggest = async (query: string, roomId: string, chat: ChatApi): Pro
 }
 
 export const mentionsFeature = [
+  roomStatusFacet.of({id: 'tells-everyone', Component: DraftTellsEveryone}),
   composerSuggestersFacet.of({
     id: 'people', trigger: /(?<=^|[\s(])@([^\s@]*)$/,
     suggest: ([, query], roomId, chat) => suggest(query, roomId, chat),

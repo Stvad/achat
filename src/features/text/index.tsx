@@ -1,11 +1,29 @@
+import {useEffect, useState} from 'react'
+import {useChat} from '@/app/context'
 import {messageExtrasFacet, messageRenderersFacet} from '@/app/extensionPoints'
 import type {Message} from '@/chat/api'
 import {Formatted, Plain} from './Formatted'
 import {useTextLinks} from './textLinks'
 
-const Words = ({message: {roomId, content, highlighted}, plain}: {message: Message; plain: string}) => {
+/** Whether @room in a message told this person. One that names them too, or has one of their words, is just as
+ *  loud, so what counts is whether its sender may tell everyone. */
+const useToldEveryone = ({roomId, senderId, content: {html}, highlighted}: Message): boolean => {
+  const chat = useChat()
+  const [may, setMay] = useState(false)
+  const isMarked = highlighted && typeof html === 'string' && html.includes('data-mx-room-mention')
+  useEffect(() => {
+    if (!isMarked) return
+    let isShown = true
+    chat.roomSettings.mayMentionEveryone(roomId, senderId).then(is => { if (isShown) setMay(is) }, error => console.warn('Whether someone may tell everyone isn’t known', error))
+    return () => { isShown = false }
+  }, [chat, roomId, senderId, isMarked])
+  return isMarked && may
+}
+
+const Words = ({message, message: {roomId, content}, plain}: {message: Message; plain: string}) => {
   const find = useTextLinks(roomId)
-  return typeof content.html === 'string' ? <Formatted html={content.html} find={find} isLoud={highlighted} /> : <span className="as-typed"><Plain text={plain} find={find} /></span>
+  const isLoud = useToldEveryone(message)
+  return typeof content.html === 'string' ? <Formatted html={content.html} find={find} isLoud={isLoud} /> : <span className="as-typed"><Plain text={plain} find={find} /></span>
 }
 
 const Text = ({message, message: {kind, body, senderName, content}}: {message: Message}) => (

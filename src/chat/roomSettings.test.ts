@@ -11,8 +11,10 @@ it('offers removing only people with less say than you', async () => {
 })
 
 it('knows who may mention everyone, by the rules of the room', async () => {
-  const may = (own: number, needed: number) => createRoomSettings({engine: {rpc: {
-    members: {permissions: async () => ({own_power_level: own}), powerLevels: async () => ({notifications_room: needed})},
-  }}} as unknown as ChatCore).mayMentionEveryone('!r:x')
-  expect([await may(0, 50), await may(50, 50), await may(0, 0)]).toEqual([false, true, true])
+  const levels: Record<string, number> = {'@me:x': 50, '@bea:x': 0}
+  const may = (needed: number, id?: string) => createRoomSettings({userId: '@me:x', engine: {rpc: {
+    members: {member: async ({user_id}: {user_id: string}) => (user_id in levels ? {power_level: levels[user_id]} : null), powerLevels: async () => ({notifications_room: needed, users_default: 10})},
+  }}} as unknown as ChatCore).mayMentionEveryone('!r:x', id)
+  expect([await may(50), await may(51), await may(50, '@bea:x'), await may(0, '@bea:x')]).toEqual([true, false, false, true])
+  expect([await may(10, '@gone:x'), await may(11, '@gone:x')], 'who isn’t known has the usual rights').toEqual([true, false])
 })

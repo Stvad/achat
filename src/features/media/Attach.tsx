@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
 import {useAnswering, useChat, useComposers} from '@/app/context'
 import {formatSize} from '../format'
+import {TellsEveryone} from '../tellsEveryone'
 import {stagingOf, type Staged} from './staging'
 
 const Preview = ({staged: {file, url}}: {staged: Staged}) => {
@@ -129,6 +130,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
         </ul>
         {error && <p className="error" role="alert">{error}</p>}
         <textarea rows={1} value={caption} readOnly={sending} placeholder="Caption" aria-label="Caption" onChange={event => staging.setCaption(roomId, event.target.value)} onKeyDown={onKeyDown} />
+        <TellsEveryone roomId={roomId} text={caption} />
         {items.some(({hasPlace}) => hasPlace) && <KeepPlace roomId={roomId} disabled={sending} />}
         <div className="staging-actions">
           <button className="chip" disabled={sending} onClick={() => staging.clear(roomId)}>Cancel</button>

@@ -27,6 +27,14 @@ it.each([
   expect(edit).not.toHaveBeenCalled()
 })
 
+it('doesn’t take the place of what was typed a moment before', async () => {
+  const {edit, changes} = withItem({kind: 'audio', caption: null})
+  const typed = changes.setCaption(message, {body: 'mine'})
+  expect(await changes.addCaption(message, {body: 'hello'})).toBe(false)
+  await typed
+  expect(edit).toHaveBeenCalledOnce()
+})
+
 it('formats the text of a file like any other, and tells who is mentioned', async () => {
   const {edit, changes} = withItem(null)
   await changes.setCaption(message, {body: '**look**, @Ann', mentions: [{userId: '@ann:x', text: '@Ann'}]})
@@ -74,5 +82,49 @@ describe('@room in an edit', () => {
   it('is the same for the text of a photo', async () => {
     expect(await edited('at 8', '@room at 8', {isCaption: true})).toBe(true)
     expect(await edited('@room teh', '@room the', {isCaption: true})).toBe(false)
+  })
+})
+
+describe('edits of one message, one right after the other', () => {
+  const start = (body: string | null = 'at 8') => {
+    const sent: {body: string; mentions_room?: boolean}[] = []
+    const edit = vi.fn(async ({body, mentions_room}: {body: string; mentions_room?: boolean}) => {
+      if (body === 'broken') throw new Error('offline')
+      sent.push({body, mentions_room})
+    })
+    let answer = () => {}
+    const eventSource = vi.fn(() => new Promise(resolve => { answer = () => resolve({source: '{}'}) }))
+    const changes = createChanges({engine: {rpc: {messages: {edit}, timeline: {eventSource}}}, item: () => ({content: {kind: 'message', body}})} as unknown as ChatCore)
+    return {changes, sent, eventSource, answer: () => answer()}
+  }
+
+  it('leaves the last one, also when an earlier one has to look something up', async () => {
+    const {changes, sent, eventSource, answer} = start('@room at 8')
+    const [first, second] = [changes.edit(message, {body: '@room at 9'}), changes.edit(message, {body: 'at 10'})]
+    const other = changes.edit({...message, eventId: '$other'}, {body: 'elsewhere'})
+    await other
+    expect(sent.map(({body}) => body), 'others don’t wait for it').toEqual(['elsewhere'])
+    await vi.waitFor(() => expect(eventSource).toHaveBeenCalled())
+    answer()
+    await Promise.all([first, second])
+    expect(sent.map(({body}) => body)).toEqual(['elsewhere', '@room at 9', 'at 10'])
+  })
+
+  it('tells everyone once, though the engine doesn’t know of the first yet', async () => {
+    const {changes, sent, eventSource, answer} = start()
+    await changes.edit(message, {body: '@room at 9'})
+    const second = changes.edit(message, {body: '@room at 10'})
+    await vi.waitFor(() => expect(eventSource).toHaveBeenCalled())
+    answer()
+    await second
+    expect(sent.map(({mentions_room}) => mentions_room)).toEqual([true, false])
+  })
+
+  it('goes on after one that failed, as if that had never been', async () => {
+    const {changes, sent} = start()
+    const [first, second] = [changes.edit(message, {body: 'broken'}), changes.edit(message, {body: '@room at 9'})]
+    await expect(first).rejects.toThrow('offline')
+    await second
+    expect(sent).toEqual([{body: '@room at 9', mentions_room: true}])
   })
 })
