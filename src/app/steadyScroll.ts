@@ -16,7 +16,10 @@ export const rowsAt = (scroller: Element, y: number) => {
   return {rows, first: from}
 }
 
-/** A message that was on screen, and how far below the top. */
+/** Where an element is on the page. Not in the conversation, which itself moves when a notice above it comes or goes. */
+const topOf = (element: Element) => element.getBoundingClientRect().top + window.scrollY
+
+/** A message that was on screen, and where, as `topOf` has it. */
 export interface Place {
   eventId: string
   top: number
@@ -27,8 +30,8 @@ const HELD_ROWS = 20
 /** Where the view was sent, until somebody scrolls. */
 interface Goal {
   element: HTMLElement
-  /** How far below the top it belongs, if there's enough after it. */
-  space: number
+  /** Where it belongs, as `topOf` has it, if there's enough after it. */
+  top: number
   height: number
   last: Element | null
 }
@@ -36,8 +39,9 @@ const belowOf = ({scrollHeight, clientHeight, scrollTop}: Element) => scrollHeig
 const lastRow = (el: Element) => el.firstElementChild!.lastElementChild
 
 /** Follows new messages at the bottom. Anywhere else, keeps what's being read in place when messages
- *  are added above or below it, or images above finish loading. When all rows on screen are gone at
- *  once, because the list started over, `lost` is the place to go back to, until `goTo` or `letGo`. */
+ *  are added above or below it, images above finish loading, or a notice above it all comes or goes.
+ *  When all rows on screen are gone at once, because the list started over, `lost` is the place to go
+ *  back to, until `goTo` or `letGo`. */
 export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, content: unknown) => {
   const atBottom = useRef(true)
   const held = useRef<{element: HTMLElement; top: number}[]>([])
@@ -63,9 +67,8 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     const {rows, first} = rowsAt(el, edge)
     held.current = []
     for (let i = first; i < Math.min(rows.length, first + HELD_ROWS); i++) {
-      const {top} = rows[i].getBoundingClientRect()
-      if (top > bottom) break
-      held.current.push({element: rows[i], top: top - edge})
+      if (rows[i].getBoundingClientRect().top > bottom) break
+      held.current.push({element: rows[i], top: topOf(rows[i])})
     }
     rest()
     setAway(!atBottom.current)
@@ -102,14 +105,14 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
       else held.current = []
       return
     }
-    const tooLow = ({element}: {element: HTMLElement}, top: number) => element.getBoundingClientRect().top - el.getBoundingClientRect().top - top
+    const tooLow = ({element, top}: {element: HTMLElement; top: number}) => topOf(element) - top
     const toEnd = belowOf(el)
     const sent = goal.current
     // From the end, new messages and the keyboard are followed. What only grows must not push the goal away.
     if (sent && (!sent.element.isConnected || (atBottom.current && (sent.height !== el.clientHeight || sent.last !== lastRow(el))))) goal.current = null
     // One of them may have been deleted, so the first that's still there.
     const anchor = held.current.find(({element}) => element.isConnected)
-    const shift = goal.current ? Math.min(toEnd, tooLow(goal.current, goal.current.space)) : atBottom.current ? toEnd : anchor ? tooLow(anchor, anchor.top) : 0
+    const shift = goal.current ? Math.min(toEnd, tooLow(goal.current)) : atBottom.current ? toEnd : anchor ? tooLow(anchor) : 0
     // Writing scrollTop stops an iPhone's momentum scrolling, so only when it matters.
     if (Math.abs(shift) >= 1) el.scrollTop += shift
     // The browser itself moves the view to the end when it gets taller or messages go.
@@ -133,13 +136,13 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     rested.current = null // whatever was scrolled before doesn't count any more
     setLost(null)
   }, [])
-  /** Puts a row in the middle, near the top, or so far from it, and stays there. */
+  /** Puts a row in the middle, near the top, or where a `Place` was, and stays there. */
   const goTo = useCallback((row: HTMLElement, where: 'middle' | 'top' | number) => {
     const el = scroller.current!
     const {height} = row.getBoundingClientRect()
-    const space = where === 'middle' ? Math.max(TOP_GAP_PX, (el.clientHeight - height) / 2) : where === 'top' ? TOP_GAP_PX : where
+    const top = typeof where === 'number' ? where : topOf(el) + (where === 'middle' ? Math.max(TOP_GAP_PX, (el.clientHeight - height) / 2) : TOP_GAP_PX)
     letGo()
-    goal.current = {element: row, space, height: el.clientHeight, last: lastRow(el)}
+    goal.current = {element: row, top, height: el.clientHeight, last: lastRow(el)}
     settle()
   }, [scroller, settle, letGo])
   const goToBottom = useCallback(() => {
