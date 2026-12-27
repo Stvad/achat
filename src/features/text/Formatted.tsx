@@ -108,7 +108,7 @@ const misleads = (words: string, {protocol, hostname}: URL) => {
 }
 
 /** `words` are what the reader takes for its words. If they name another address, it says where it really goes. */
-const Link = ({url, words, isLast = true, children}: {url: URL; words: string; isLast?: boolean; children: ReactNode}) =>
+export const Link = ({url, words, isLast = true, children}: {url: URL; words: string; isLast?: boolean; children: ReactNode}) =>
   <><a href={url.href} title={url.href} target="_blank" rel="noreferrer noopener">{children}</a>{isLast && misleads(words, url) && ` (${url.hostname})`}</>
 
 /** No name of a computer is longer. A sender can write a word as long as a message. */
