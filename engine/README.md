@@ -67,7 +67,7 @@ It's 7 to 9 MB. So a device that has a whole version goes on opening that one wh
 
 ## Going back to the version before
 
-- **How:** revert the whole merge on `main` and let that go live as usual. Never put back `lock.json` alone, because the rest of achat may call what only the newer engine has. The older bundle is still on its GitHub release. A device that has the newer engine gets the older one at its next start, because its `olderUntil` is earlier. If the newer one was urgent, that doesn't tell them apart: then set the older one's `olderUntil` to a day that has passed, too.
+- **How:** revert the whole merge on `main` and let that go live as usual. Never put back `lock.json` alone, because the rest of achat may call what only the newer engine has. The older bundle is still on its GitHub release. A device that has the newer engine gets the older one at its next start, because its `olderUntil` is earlier. (So of two engines published on one day, people wait for the second.) If the newer one was urgent, that doesn't tell them apart: then set the older one's `olderUntil` to a day that has passed, too.
 - **What it does to a device:** at its next start with a connection it gets the older version. It stays signed in, and keeps its messages and keys, also those that came while the newer one ran. That holds for engines from the same upstream commit. Tried on 26 December 2026 with `0cfba5a071b32aa0`, `8a61fb866e8892a1`, back and forth again, in Chromium and WebKit, not on a phone.
 - **What comes back:** the faults that the newer one repaired. What it has already repaired in the stored messages stays.
 

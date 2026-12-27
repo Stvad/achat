@@ -9,10 +9,11 @@ import {until} from './fixture.mjs'
 const files = readdirSync('dist/assets')
 const [entry, engine] = [/^index-.+\.js$/, /^sable_wasm_bg-.+\.wasm$/].map(name => files.find(file => name.test(file)))
 const [nextEntry, nextEngine] = ['index-nextnext.js', 'sable_wasm_bg-nextnext.wasm']
-const day = days => new Date(Date.now() + days * 24 * 60 * 60_000).toISOString().slice(0, 10)
+/** Later than the one of this engine, or it would be one that's taken back. */
+const LATER = '2099-01-01'
 /** The page of a next version. It names another script, which is the same, and another engine. */
-const nextPage = olderUntil => readFileSync('dist/index.html', 'utf8').replaceAll(entry, nextEntry).replaceAll(engine, nextEngine)
-  .replace(/(name="older-until" content=")[^"]*/, `$1${olderUntil}`)
+const nextPage = () => readFileSync('dist/index.html', 'utf8').replaceAll(entry, nextEntry).replaceAll(engine, nextEngine)
+  .replace(/(name="older-until" content=")[^"]*/, `$1${LATER}`)
 
 export const run = async ({page, browserName, app, gate, answers, signIn, unlock, step, shot}) => {
   const rooms = on => on.getByRole('link', {name: /Secret plans/}).waitFor()
@@ -43,7 +44,7 @@ export const run = async ({page, browserName, app, gate, answers, signIn, unlock
   const slow = inHalves()
   answers.set(`/assets/${nextEntry}`, response => response.writeHead(200, {'content-type': 'text/javascript'}).end(readFileSync(`dist/assets/${entry}`)))
   answers.set(`/assets/${nextEngine}`, slow.send)
-  answers.set('/', nextPage(day(5)))
+  answers.set('/', nextPage())
   await page.goto('about:blank')
   await page.goto(`${app}/#/`)
   await rooms(page)
