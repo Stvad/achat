@@ -24,6 +24,8 @@ interface Own {is: 'waiting' | 'sending' | 'known'; nr: number}
 interface Ways {
   /** Whether the server refuses every reaction. */
   refuses?: boolean
+  /** Whether the answer to a call is that it failed, if the reaction was clicked again meanwhile. It's done all the same. */
+  failsLate?: boolean
   /** Whether the room's usual list has the message. If only a thread or an older place has, the engine asks the server each time, and its list hears of it by sync. */
   isInRoom?: boolean
   /** How long the engine takes to answer after it has done it, and how long its list takes to show that. */
@@ -54,7 +56,7 @@ const after = (ms: number) => new Promise(resolve => { setTimeout(resolve, ms) }
 /** Until then, clicks count as fast. */
 const FAST_MS = 10_000
 
-const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: number}[], {refuses = false, isInRoom = true, answersAfter = 0, showsAfter = 0, lag = 0}: Ways) => {
+const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: number}[], {refuses = false, failsLate = false, isInRoom = true, answersAfter = 0, showsAfter = 0, lag = 0}: Ways) => {
   vi.useFakeTimers()
   try {
     let nr = 0
@@ -86,6 +88,8 @@ const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: num
       tellPage()
     }
 
+    /** How often each was clicked here. */
+    const clickedAs = new Map<Key, number>()
     /** How many calls the engine is at. */
     let calls = 0
     const react = async (key: Key) => {
@@ -111,7 +115,10 @@ const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: num
         const waiting = queue.find(one => one.nr === mine.nr)
         if (waiting && mine.is === 'waiting') queue = queue.filter(one => one !== waiting)
         else if (waiting) waiting.isTakenBack = true
-        else return null // the server has it already, and the engine doesn't know that yet
+        else { // the server has it already, and the engine doesn't know that yet
+          await after(answersAfter)
+          return null
+        }
         own.delete(key)
       }
       if (showsAfter) setTimeout(show, showsAfter)
@@ -122,7 +129,11 @@ const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: num
     const {engine, emit} = fakeEngine({messages: {
       react: ({key}: {key: Key}) => {
         calls++
-        return react(key).finally(() => { calls-- })
+        const click = clickedAs.get(key)
+        return react(key).then(answer => {
+          if (failsLate && clickedAs.get(key) !== click) throw new Error('an earlier call failed')
+          return answer
+        }).finally(() => { calls-- })
       },
       reactionEventIds: async ({key}: {key: Key}) => (numberOf(key, there.before(lag)) === undefined ? [] : ['$r']),
     }})
@@ -185,12 +196,16 @@ const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: num
       if (isRecent(key)) fast.add(key)
       else fast.delete(key)
       clickedAt.set(key, Date.now())
+      clickedAs.set(key, (clickedAs.get(key) ?? 0) + 1)
       flip(key)
       reactions.toggle({eventId: ID, roomId: ROOM, reactions: toReactions(reactions.shown(now), ME)} as unknown as Message, key).catch(() => {})
     }
     /** This person clicks it on another device, where it's shown as it is here. */
     const elsewhere = (key: Key) => {
       const isQuiet = !queue.length && !removals.length && !news.length && !calls && isLoaded && !(fast.has(key) && isRecent(key))
+      // Where only the server knows, what it says soon after a click counts as what was so before that: until it has said for a
+      // second that the click is there, which can take a few.
+      if (!isInRoom && Date.now() - (clickedAt.get(key) ?? -Infinity) < 5000) return
       if (refuses || !isQuiet || isThere(key) !== wanted.get(key) || isShown(key) !== wanted.get(key)) return
       const found = numberOf(key)
       if (found !== undefined) there.delete(found)
@@ -235,9 +250,12 @@ const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: num
 }
 
 const steps = fc.array(step, {maxLength: 30})
+/** Clicks on the same reaction, with little else in between. */
+const fewSteps = fc.array(fc.record({act: fc.constantFrom('click', 'click', 'click', 'wait', 'wait', 'server', 'restart'), key: fc.constant(KEYS[0]), ms: fc.constantFrom(0, 5, 30, 100, 400)}), {minLength: 12, maxLength: 30})
 fuzz('ends as it was clicked last, however fast, here and on the server', 300, fc.asyncProperty(steps, all => play(all, {})))
 fuzz('does so where the engine takes its time to answer', 150, fc.asyncProperty(steps, fc.constantFrom(200, 1000, 5000), (all, answersAfter) => play(all, {answersAfter})))
 fuzz('does so where the list shows it only after the answer', 150, fc.asyncProperty(steps, fc.constantFrom(40, 400, 2000), (all, showsAfter) => play(all, {showsAfter})))
 fuzz('does so in a thread that goes further back than the room has loaded', 150, fc.asyncProperty(steps, fc.constantFrom(0, 100, 1500), (all, answersAfter) => play(all, {isInRoom: false, answersAfter})))
 fuzz('does so there while the server says what was so a moment ago', 150, fc.asyncProperty(steps, fc.constantFrom(20, 100, 250, 500), (all, lag) => play(all, {isInRoom: false, lag})))
+fuzz('does so when a call fails that was for an earlier click', 300, fc.asyncProperty(fewSteps, fc.constantFrom(200, 1000, 5000), (all, answersAfter) => play(all, {failsLate: true, answersAfter})))
 fuzz('shows no reaction that the server refuses', 100, fc.asyncProperty(steps, all => play(all, {refuses: true})))
