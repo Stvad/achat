@@ -205,7 +205,12 @@ it.each([true, false])('counts nothing from where it began before, while it look
   vi.spyOn(chat.reading, 'firstUnread').mockReturnValueOnce(slow.promise)
   await mark()
   await touch()
+  await act(async () => {
+    page.querySelector('.timeline')!.scrollTop += 500
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
   expect(readUpTo()).toEqual([])
   await act(async () => (isFound ? slow.resolve('$100') : slow.reject(new Error('offline'))))
-  expect(readUpTo()).toEqual(isFound ? ['$207'] : [])
+  await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+  expect(readUpTo()).toEqual(isFound ? ['$217'] : [])
 })

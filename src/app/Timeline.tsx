@@ -56,8 +56,9 @@ type Steady = ReturnType<typeof useSteadyScroll>
 const READ_PAUSE_MS = 500
 
 /** Tells the server how far the person has read: everything at the bottom, otherwise the last message
- *  on screen. Not until `ready`: before the view has gone where it should, nothing on it has been read. */
-const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost}: Steady, messages: readonly Message[], {ready, unreadFrom}: {ready: boolean; unreadFrom: string | null}) => {
+ *  on screen. Not until `ready`: before the view has gone where it should, nothing on it has been read.
+ *  `unreadFrom` is undefined while that isn't known, and null if there is none. */
+const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost}: Steady, messages: readonly Message[], {ready, unreadFrom}: {ready: boolean; unreadFrom: string | null | undefined}) => {
   const chat = useChat()
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   /** When the last message was sent that is known to be read. Null until that's known: then only
@@ -65,7 +66,10 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
   const readTo = useRef<number | null>(null)
   /** Whether that reckons with the first unread message, since it was last looked for. */
   const reckoned = useRef(false)
-  useLayoutEffect(() => { reckoned.current = false }, [unreadFrom])
+  useLayoutEffect(() => {
+    reckoned.current = false
+    if (unreadFrom === undefined) readTo.current = null
+  }, [unreadFrom])
   const latest = useRef(messages)
   useEffect(() => { latest.current = messages })
 
@@ -77,7 +81,7 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
       readTo.current = all.at(-1)?.sentAt ?? null
       return void chat.reading.markRead(roomId).catch(() => setFailures(n => n + 1))
     }
-    const firstUnread = unreadFrom === null ? undefined : all.find(({eventId}) => eventId === unreadFrom)
+    const firstUnread = unreadFrom && all.find(({eventId}) => eventId === unreadFrom)
     if (firstUnread && !reckoned.current) { // also behind what was read, after somebody marked it as unread
       reckoned.current = true
       readTo.current = firstUnread.sentAt - 1
@@ -197,7 +201,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   useLayoutEffect(() => { if (unreadFrom) drawBackTo(unreadFrom) }, [unreadFrom, ahead, drawBackTo])
   const stay = useKeepPlace(roomId, scroller, part, steady, {drawBackTo, doubt, jumping: jump !== null})
   const settled = showing && !lost
-  const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready: settled && sure && !jump && !failed && !covered, unreadFrom: searching ? null : unreadFrom})
+  const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready: settled && sure && !jump && !failed && !covered, unreadFrom: searching ? undefined : unreadFrom})
 
   const onScroll = () => {
     steady.onScroll()
