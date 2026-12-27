@@ -2,7 +2,7 @@ import {useEffect, useState} from 'react'
 import {useChat} from '@/app/context'
 import {messageExtrasFacet, messageRenderersFacet} from '@/app/extensionPoints'
 import type {Message} from '@/chat/api'
-import {Formatted, Plain} from './Formatted'
+import {Formatted, isOnlyWords, Plain} from './Formatted'
 import {useTextLinks} from './textLinks'
 
 /** Whether @room in a message told this person. One that names them too, or has one of their words, is just as
@@ -20,32 +20,35 @@ const useToldEveryone = ({roomId, senderId, content: {html}, highlighted}: Messa
   return isMarked && may
 }
 
-const Words = ({message, message: {roomId, content}, plain}: {message: Message; plain: string}) => {
+const Words = ({message, message: {roomId, content: {html}}, plain}: {message: Message; plain: string}) => {
   const find = useTextLinks(roomId)
   const isLoud = useToldEveryone(message)
-  return typeof content.html === 'string' ? <Formatted html={content.html} find={find} isLoud={isLoud} /> : <span className="as-typed"><Plain text={plain} find={find} /></span>
+  if (typeof html !== 'string') return <span className="as-typed"><Plain text={plain} find={find} /></span>
+  const formatted = <Formatted html={html} find={find} isLoud={isLoud} />
+  return isOnlyWords(html) ? <span className="words">{formatted}</span> : formatted
 }
+const endsInWords = ({content: {html, jumbo}}: Message) => typeof jumbo !== 'number' && (typeof html !== 'string' || isOnlyWords(html))
 
 const Text = ({message, message: {kind, body, senderName, content}}: {message: Message}) => (
-  <div className={`text${kind === 'm.notice' ? ' quiet' : ''}${typeof content.jumbo === 'number' ? ' jumbo' : ''}`}>
+  <div className={`text${kind === 'm.notice' ? ' quiet' : ''}${typeof content.jumbo === 'number' ? ' jumbo' : ''}`} data-ends-in-words={endsInWords(message) || undefined}>
     {kind === 'm.emote' && <b>{senderName} </b>}
     <Words message={message} plain={body} />
   </div>
 )
 
 const Undecryptable = () => (
-  <p className="text quiet">Can’t decrypt this yet. If it’s an old message, enter your recovery key.</p>
+  <p className="text quiet" data-ends-in-words>Can’t decrypt this yet. If it’s an old message, enter your recovery key.</p>
 )
 
-const Deleted = () => <p className="text quiet">This message was deleted.</p>
+const Deleted = () => <p className="text quiet" data-ends-in-words>This message was deleted.</p>
 
 const NAMES: Partial<Record<string, string>> = {poll: 'A poll', call_invite: 'A call'}
 
 const Unsupported = ({message}: {message: Message}) =>
-  <p className="text quiet">{NAMES[message.body] ?? 'Something'} achat can’t show yet.</p>
+  <p className="text quiet" data-ends-in-words>{NAMES[message.body] ?? 'Something'} achat can’t show yet.</p>
 
 const Caption = ({message}: {message: Message}) => message.caption && (
-  <div className="text"><Words message={message} plain={message.caption} /></div>
+  <div className="text" data-ends-in-words={endsInWords(message) || undefined}><Words message={message} plain={message.caption} /></div>
 )
 
 /** The fallback comes first, so any renderer for a specific kind beats it. */
