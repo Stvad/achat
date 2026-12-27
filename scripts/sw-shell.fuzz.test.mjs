@@ -245,25 +245,36 @@ fuzz('opens what’s out at the second start, and without a connection no older 
   vi.restoreAllMocks()
 }))
 
-fuzz('has the newest version in the end on a device with room for one engine, and until then opens without a connection what it could before', 200, fc.asyncProperty(fc.array(fc.constantFrom('open', 'open', 'open offline', 'keep the newest', 'deploy', 'deploy an engine', 'ten days pass', 'end the worker'), {maxLength: 14, size: 'max'}), async steps => {
+fuzz('has the newest version in the end on a device with room for one engine, and until then opens without a connection what it could before', 300, fc.asyncProperty(fc.array(fc.record({
+  act: fc.constantFrom('open', 'open', 'open', 'open offline', 'keep the newest', 'deploy', 'deploy an engine', 'take the engine back', 'ten days pass', 'end the worker'),
+  /** The page, and its parts. */
+  slow: fc.array(fc.constantFrom('works', 'works', 'crawls'), {maxLength: 4}),
+}), {maxLength: 14, size: 'max'}), async steps => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const {world, open, sayTo, stored, end} = setUp()
   world.fitsOneEngine = true
-  const start = async (isOnline = true) => {
-    world.isOnline = isOnline
+  /** The newest engine there has been, and those that have been live, one after the other. */
+  let newest = 1
+  const engines = [1]
+  const start = async (isOnline = true, slow = []) => {
+    Object.assign(world, {isOnline, fate: isOnline ? [...slow] : []})
     const version = await open()
     await turns(40)
-    world.isOnline = true
+    Object.assign(world, {isOnline: true, fate: []})
     return version
   }
   await start()
-  for (const act of steps) {
+  for (const {act, slow} of steps) {
     if (act.startsWith('deploy')) world.version++
-    if (act === 'deploy an engine') world.engine++
+    if (act === 'deploy an engine') engines.push(world.engine = ++newest)
+    if (act === 'take the engine back' && engines.length > 1) {
+      engines.pop()
+      Object.assign(world, {version: world.version + 1, engine: engines.at(-1)})
+    }
     if (act === 'ten days pass') world.now += 11 * DAY
     if (act === 'end the worker') end()
     if (act === 'keep the newest') await sayTo('keep-newest').catch(() => {}).then(() => turns(40))
-    if (act === 'open') expect(await start()).not.toBeNull()
+    if (act === 'open') expect(await start(true, slow)).not.toBeNull()
     if (act === 'open offline') expect(await start(false)).not.toBeNull()
     expect([...stored.keys()].filter(path => path.endsWith('.wasm')).length).toBeLessThanOrEqual(1)
   }
@@ -1099,6 +1110,31 @@ describe('while a new engine is on its way', () => {
       await turns(100)
       phone.world.isOnline = false
       expect(await phone.open()).toBe(2)
+    })
+
+    it('puts the engine before in its place again once the new one is taken back', async () => {
+      const phone = await beginFull()
+      phone.world.urgent = 2
+      expect(await phone.open()).toBe(2)
+      await turns(30)
+      Object.assign(phone.world, {version: 3, engine: 1, urgent: 0})
+      expect(await phone.open()).toBe(3)
+      await turns(30)
+      expect(enginesOn(phone)).toEqual(['/assets/sable_wasm_bg-1.wasm'])
+      phone.world.isOnline = false
+      expect(await phone.open(), 'not the one that was taken back').toBe(3)
+    })
+
+    it('keeps the one that was taken back, if it’s for another reason that the one before can’t be kept', async () => {
+      const phone = await begin()
+      phone.world.urgent = 2
+      expect(await phone.open()).toBe(2)
+      await turns(30)
+      Object.assign(phone.world, {version: 3, engine: 1, urgent: 0, isFullFor: 'wasm', trouble: new DOMException('something else', 'UnknownError')})
+      expect(await phone.open()).toBe(3)
+      await turns(30)
+      phone.world.isOnline = false
+      expect(await phone.open(), 'rather than none').toBe(2)
     })
 
     it('deletes nothing for a page that isn’t achat, such as that of a hotel’s wifi', async () => {

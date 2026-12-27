@@ -1,6 +1,7 @@
 // A device with room for one engine, not two. The next one has to take the place of the one before. Only Chromium lets a test say how
 // much room there is.
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {until} from './fixture.mjs'
 import {engine, entry, nextEngine, nextEntry, nextPage, serveNext} from './nextVersion.mjs'
 
@@ -45,4 +46,13 @@ export const run = async ({page, context, browserName, app, answers, signIn, unl
   assert.equal(await open(), nextEntry)
   await context.setOffline(false)
   step('after that the new engine takes its place, and opens without a connection')
+
+  answers.set('/', readFileSync('dist/index.html', 'utf8'))
+  assert.equal(await open(), entry)
+  await until('the version from before to be kept again', async () => (await kept()).version === entry)
+  assert.deepEqual((await kept()).engines, [engine])
+  await context.setOffline(true)
+  assert.equal(await open(), entry)
+  await context.setOffline(false)
+  step('and when the new one is taken back, the one from before does the same')
 }
