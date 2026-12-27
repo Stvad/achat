@@ -24,24 +24,22 @@ export const shownIn = (html: string, instead = ''): string => {
 
 const INSTEAD: Partial<Record<string, string>> = {
   deleted: 'A message that was deleted', undecryptable: 'A message that can’t be decrypted yet', unsupported: 'Something achat can’t show yet',
-  'm.image': 'Photo', 'm.video': 'Video', 'm.audio': 'Sound', 'm.sticker': 'Sticker',
+  'm.image': 'Photo', 'm.video': 'Video', 'm.audio': 'Sound', 'm.sticker': 'Sticker', gallery: 'Several files',
 }
-
-const HIDDEN = '…'
-const isAllHidden = (words: string) => words.replaceAll(HIDDEN, '').trim() === ''
 
 /** What there is to say of a message, from wherever that's known. */
 export interface Said extends Pick<Message, 'kind' | 'body' | 'caption'> {
   voice: boolean
-  /** Of the text, or of the caption. */
+  /** Of the text, or of the caption. A loaded message has some for plain text, too. */
   html: unknown
 }
+const onOneLine = (words: string) => words.replace(/\s+/g, ' ').trim()
 /** The chat never shows the plain text beside formatted text, so that isn't used here either: it can have what a spoiler hides. */
 export const wordsFor = ({kind, body, caption, voice, html}: Said): string => {
   const what = voice ? 'Voice message' : INSTEAD[kind]
-  if (typeof html !== 'string') return caption || (what ?? (body || (kind === 'gallery' ? 'Several files' : '')))
-  const words = shownIn(html, HIDDEN).replace(/\s+/g, ' ').trim()
-  return isAllHidden(words) ? what ?? (caption === null ? 'Hidden words' : body) : words
+  if (typeof html !== 'string') return onOneLine(caption || (what ?? body))
+  if (shownIn(html).trim()) return onOneLine(shownIn(html, '…'))
+  return what ?? (caption === null ? body && 'Hidden words' : body)
 }
 /** A message in a few words, where it isn't shown itself: what was written, or else what it is. */
 export const inWords = remembered(({kind, body, caption, attachment, content: {html}}: Pick<Message, 'kind' | 'body' | 'caption' | 'attachment' | 'content'>): string =>

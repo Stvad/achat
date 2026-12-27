@@ -6,7 +6,7 @@ import {tellApart} from './lookalike'
 import type {OwnMessage} from './message'
 import {LIVE_NAME, placeName} from './places'
 import {toTrustIssue, trustIssueOfSource} from './trust'
-import {inWords, wordsFor} from './words'
+import {inWords, parseFormatted, wordsFor} from './words'
 
 type Original = Omit<Quote, 'id'>
 
@@ -44,19 +44,26 @@ interface Source {
 const parse = (source: string) => JSON.parse(source) as Source
 
 const FILES = ['m.image', 'm.video', 'm.audio', 'm.file']
+const GALLERY = 'dm.filament.gallery'
 const text = (value: unknown) => (typeof value === 'string' ? value : null)
-/** The same words as `inWords` has for it once it's loaded. So these are the engine's rules for what's a caption, and what's formatted. */
+/** As the engine takes it: any format counts, and HTML with nothing in it to show doesn't. */
+const htmlOf = (content: Content): string | null => {
+  const html = text(content?.format) === null ? null : text(content?.formatted_body)
+  return html !== null && parseFormatted(html).textContent.trim() ? html : null
+}
+/** The same words as `inWords` has for it once it's loaded, so with the engine's rules for what's a caption. */
 const wordsOf = ({type, content}: Source, isAnswer = false): string | null => {
   if (typeof type === 'string' && LIVE_LOCATION.test(type)) return LIVE_NAME
   const [body, filename, msgtype] = [text(content?.body), text(content?.filename), text(content?.msgtype) ?? '']
   if (body === null) return null
-  if (type === 'm.sticker') return wordsFor({kind: type, body, caption: null, voice: false, html: null})
+  const said = {body, caption: null, voice: false, html: null}
+  if (type === 'm.sticker') return wordsFor({...said, kind: type})
   if (msgtype === 'm.location') return placeName(body)
-  const isFile = FILES.includes(msgtype)
-  const caption = isFile && filename !== null && filename !== body ? body : null
-  const html = content?.format === 'org.matrix.custom.html' && (!isFile || caption !== null) ? content.formatted_body : null
+  if (msgtype === GALLERY) return wordsFor({...said, kind: 'gallery', caption: body, html: htmlOf(content)})
+  if (!FILES.includes(msgtype)) return wordsFor({...said, kind: 'm.text', body: isAnswer ? withoutFallback(body) : body, html: htmlOf(content)})
+  const isCaption = filename !== null && filename !== body
   return wordsFor({
-    kind: isFile ? msgtype : 'm.text', body: isFile ? filename ?? body : isAnswer ? withoutFallback(body) : body, caption, html,
+    kind: msgtype, body: filename ?? body, caption: isCaption ? body : null, html: isCaption ? htmlOf(content) : null,
     voice: msgtype === 'm.audio' && !!content?.['org.matrix.msc3245.voice'],
   })
 }

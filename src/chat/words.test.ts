@@ -11,7 +11,7 @@ it.each<[string, Partial<Message>, string]>([
   ['a voice message', {kind: 'm.audio', body: 'voice.ogg', attachment: {voice: true} as Message['attachment']}, 'Voice message'],
   ['a file by its name', {kind: 'm.file', body: 'plan.pdf'}, 'plan.pdf'],
   ['one that was deleted', {kind: 'deleted'}, 'A message that was deleted'],
-  ['several files by what was written with them', {kind: 'gallery', body: 'our trip'}, 'our trip'],
+  ['several files by what was written with them', {kind: 'gallery', body: 'our trip', content: {html: '<span data-plain-body>our trip</span>'}}, 'our trip'],
   ['several files without that', {kind: 'gallery'}, 'Several files'],
   ['formatted text as it shows, not what its sender put beside it', {body: 'see you at **eight**', content: {html: 'send the <b>money</b>'}}, 'send the money'],
   ['words of two lines apart', {body: '', content: {html: '<p>milk</p><p>eggs<br>bread</p>'}}, 'milk eggs bread'],

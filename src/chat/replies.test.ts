@@ -263,7 +263,7 @@ describe('an edited original that isn’t loaded', () => {
 
   it('leaves what looks like a quote in the new words', async () => {
     const content = {'m.new_content': {body: '> really?\n\nyes', 'm.relates_to': {'m.in_reply_to': {}}}, 'm.relates_to': {rel_type: 'm.replace', event_id: '$q'}}
-    expect((await look(original(), edit({content}))).quote?.text).toBe('> really?\n\nyes')
+    expect((await look(original(), edit({content}))).quote?.text).toBe('> really? yes')
   })
 
   it.each([
@@ -325,17 +325,31 @@ describe('messages that one links to', () => {
 
 const HTML = 'org.matrix.custom.html'
 const secret = '<SPAN DATA-MX-SPOILER><b>the butler</b></SPAN>'
+/** What the engine makes of text without formatting. */
+const plain = (body: string) => (body && `<span data-plain-body="">${body}</span>`)
+const said = (body: string, html = plain(body)) => ({kind: 'message', msgtype: 'text', body, html})
+const file = (kind: string, filename: string, caption: string | null = null, over: object = {}) => ({kind, filename, caption, html: caption && plain(caption), ...over})
 it.each<[string, object, object, string]>([
-  ['words that the sender hid', {msgtype: 'm.text', body: 'who: the butler!', format: HTML, formatted_body: `who: ${secret}!`}, {kind: 'message', msgtype: 'text', body: 'who: the butler!', html: `who: ${secret}!`}, 'who: …!'],
-  ['nothing but such words', {msgtype: 'm.text', body: 'the butler', format: HTML, formatted_body: secret}, {kind: 'message', msgtype: 'text', body: 'the butler', html: secret}, 'Hidden words'],
-  ['HTML that isn’t said to be some', {msgtype: 'm.text', body: 'at 8', formatted_body: 'at <b>9</b>'}, {kind: 'message', msgtype: 'text', body: 'at 8', html: null}, 'at 8'],
-  ['a photo', {msgtype: 'm.image', body: 'IMG_1.jpg'}, {kind: 'image', filename: 'IMG_1.jpg', caption: null, html: null}, 'Photo'],
-  ['a photo with its name in both places', {msgtype: 'm.image', body: 'IMG_1.jpg', filename: 'IMG_1.jpg'}, {kind: 'image', filename: 'IMG_1.jpg', caption: null, html: null}, 'Photo'],
-  ['what was written with a photo', {msgtype: 'm.image', body: 'the lake', filename: 'IMG_1.jpg'}, {kind: 'image', filename: 'IMG_1.jpg', caption: 'the lake', html: null}, 'the lake'],
-  ['a file whose words are hidden', {msgtype: 'm.file', body: 'the butler', filename: 'plan.pdf', format: HTML, formatted_body: secret}, {kind: 'file', filename: 'plan.pdf', caption: 'the butler', html: secret}, 'plan.pdf'],
-  ['a voice message', {msgtype: 'm.audio', body: 'voice.ogg', 'org.matrix.msc3245.voice': {}}, {kind: 'audio', filename: 'voice.ogg', voice: true, caption: null, html: null}, 'Voice message'],
-])('quotes %s in the same words, loaded or not', async (_, content, loaded, words) => {
-  const {quote, load} = setUp({source: {type: 'm.room.message', sender: '@b:x', content}})
+  ['plain text on one line', {msgtype: 'm.text', body: 'milk\neggs'}, said('milk\neggs'), 'milk eggs'],
+  ['three dots', {msgtype: 'm.text', body: '…'}, said('…'), '…'],
+  ['words that the sender hid', {msgtype: 'm.text', body: 'who: the butler!', format: HTML, formatted_body: `who: ${secret}!`}, said('who: the butler!', `who: ${secret}!`), 'who: …!'],
+  ['nothing but such words', {msgtype: 'm.text', body: 'the butler', format: HTML, formatted_body: secret}, said('the butler', secret), 'Hidden words'],
+  ['hidden words in a format with another name', {msgtype: 'm.text', body: 'the butler', format: 'x', formatted_body: secret}, said('the butler', secret), 'Hidden words'],
+  ['HTML without a format', {msgtype: 'm.text', body: 'at 8', formatted_body: 'at <b>9</b>'}, said('at 8'), 'at 8'],
+  ['HTML with nothing to show', {msgtype: 'm.text', body: 'hello', format: HTML, formatted_body: '<mx-reply>x</mx-reply>'}, said('hello'), 'hello'],
+  ['a photo', {msgtype: 'm.image', body: 'IMG_1.jpg'}, file('image', 'IMG_1.jpg'), 'Photo'],
+  ['a photo with its name in both places', {msgtype: 'm.image', body: 'IMG_1.jpg', filename: 'IMG_1.jpg', format: HTML, formatted_body: '<b>IMG_1.jpg</b>'}, file('image', 'IMG_1.jpg'), 'Photo'],
+  ['a video', {msgtype: 'm.video', body: 'MOV_1.mp4'}, file('video', 'MOV_1.mp4'), 'Video'],
+  ['what was written with a photo', {msgtype: 'm.image', body: 'the lake', filename: 'IMG_1.jpg'}, file('image', 'IMG_1.jpg', 'the lake'), 'the lake'],
+  ['a file whose words are hidden', {msgtype: 'm.file', body: 'the butler', filename: 'plan.pdf', format: HTML, formatted_body: secret}, file('file', 'plan.pdf', 'the butler', {html: secret}), 'plan.pdf'],
+  ['a voice message', {msgtype: 'm.audio', body: 'voice.ogg', 'org.matrix.msc3245.voice': {}}, file('audio', 'voice.ogg', null, {voice: true}), 'Voice message'],
+  ['text that claims to be one', {msgtype: 'm.text', body: 'hello', 'org.matrix.msc3245.voice': {}}, said('hello'), 'hello'],
+  ['a photo that claims to be one', {msgtype: 'm.image', body: 'IMG_1.jpg', 'org.matrix.msc3245.voice': {}}, file('image', 'IMG_1.jpg'), 'Photo'],
+  ['a sticker', {type: 'm.sticker', body: 'a cat'}, {kind: 'sticker', body: 'a cat'}, 'Sticker'],
+  ['several files', {msgtype: 'dm.filament.gallery', body: ''}, {kind: 'gallery', body: '', html: ''}, 'Several files'],
+  ['what was written with several files', {msgtype: 'dm.filament.gallery', body: 'our trip'}, {kind: 'gallery', body: 'our trip', html: plain('our trip')}, 'our trip'],
+])('quotes %s in the same words, loaded or not', async (_, {type = 'm.room.message', ...content}: {type?: string}, loaded, words) => {
+  const {quote, load} = setUp({source: {type, sender: '@b:x', content}})
   await load()
   expect(quote()?.text, 'looked up').toBe(words)
   expect(quote([item('q', {content: loaded})])?.text, 'loaded').toBe(words)
