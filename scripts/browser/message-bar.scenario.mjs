@@ -94,6 +94,29 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   await page.mouse.up()
   step('one click on an emoji reacts, and another takes that back. What moves under the mouse then gets no bar, or a double click would be for two messages')
 
+  /** After the fast ones, another reaction is clicked once. When Bob has that, he has what was sent before it. */
+  const trials = [[2, 0, '🍎'], [4, 40, '🍐'], [3, 60, '🍊'], [2, 90, '🍋'], [4, 20, '🍇'], [2, 40, '🍓']]
+  for (const key of ['😂', ...trials.map(([,, marker]) => marker)]) await bob.sendEvent(roomId, 'm.reaction', {'m.relates_to': {rel_type: 'm.annotation', event_id: map, key}})
+  const chipOf = key => messageOf('the old map').locator('.reactions .chip', {hasText: key})
+  await chipOf('🍓').waitFor()
+  const forBob = key => bob.getRoom(roomId).relations.getChildEventsForEvent(map, 'm.annotation', 'm.reaction')?.getRelations()
+    .filter(({event}) => event.content['m.relates_to']?.key === key && !event.unsigned?.redacted_because).length
+  let isMine = false
+  for (const [clicks, pause, marker] of trials) {
+    await chipOf('😂').evaluate(async (element, [clicks, pause]) => {
+      for (let i = 0; i < clicks; i++) {
+        element.click()
+        await new Promise(resolve => setTimeout(resolve, pause))
+      }
+    }, [clicks, pause])
+    if (clicks % 2) isMine = !isMine
+    await chipOf(marker).click()
+    await until('Bob to get the reaction after those', () => forBob(marker) === 2)
+    await until(`Bob to see ${isMine ? 'both' : 'only his own'} after ${clicks} clicks`, () => forBob('😂') === (isMine ? 2 : 1))
+    await messageOf('the old map').getByRole('button', {name: `😂 ${isMine ? 2 : 1}`}).waitFor()
+  }
+  step('after very fast clicks on a reaction, the last one counts, here and for others')
+
   await pointAt('the old map')
   await bar.getByRole('button', {name: 'React', exact: true}).click()
   await page.locator('input:focus').waitFor()
