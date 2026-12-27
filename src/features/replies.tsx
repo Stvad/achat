@@ -1,27 +1,44 @@
-import {useEffect} from 'react'
-import {useChat, useJump} from '@/app/context'
+import {useEffect, useEffectEvent} from 'react'
+import {useChat, useChatData, useJump} from '@/app/context'
 import {actionsFacet, composerModesFacet, messageExtrasFacet} from '@/app/extensionPoints'
 import {QuoteWarning} from '@/app/QuoteWarning'
-import type {Message} from '@/chat/api'
+import type {Message, Quote} from '@/chat/api'
 
-const QuotedMessage = ({message}: {message: Message}) => {
-  const chat = useChat()
+/** The beginning of a message, shown with another. Leads to it. */
+export const QuoteButton = ({roomId, quote, label}: {roomId: string; quote: Quote; label: string}) => {
   const jump = useJump()
-  const quote = message.replyTo
-  const id = quote?.id
-  useEffect(() => {
-    if (id) chat.replies.load(message).catch(() => {}) // It stays “…”, and can still be tapped.
-    // Once for each time it's shown, not again whenever something else about the message changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chat, id])
-  if (!quote) return null
-  if (quote.state === 'gone') return <p className="quote quiet">The original message isn’t available</p>
   return (
-    <button className="quote" aria-label="Show the original message" onClick={() => void jump(message.roomId, quote.id)}>
+    <button className="quote" aria-label={label} onClick={() => void jump(roomId, quote.id)}>
       <b>{quote.senderName ?? '…'}</b>
       <span>{quote.text || '…'}</span>
       {quote.trustIssue && <QuoteWarning issue={quote.trustIssue} />}
     </button>
+  )
+}
+
+/** Loads these of a message's quotes while it's shown. A component, because most messages have none. */
+export const LoadQuotes = ({message, quotes}: {message: Message; quotes: readonly Quote[]}) => {
+  const chat = useChat()
+  const isLive = useChatData(c => c.live(), [])
+  const ids = quotes.map(({id}) => id).join(' ')
+  const load = useEffectEvent(() => { chat.replies.load(message).catch(() => {}) }) // It stays as it is, and can still be tapped.
+  const retry = useEffectEvent(() => { if (quotes.some(({state}) => state === 'unknown')) load() })
+  // Once for each time they're shown, not again whenever something else about the message changes.
+  useEffect(() => load(), [chat, ids])
+  useEffect(() => { if (isLive) retry() }, [isLive])
+  return null
+}
+
+const QuotedMessage = ({message}: {message: Message}) => {
+  const quote = message.replyTo
+  if (!quote) return null
+  return (
+    <>
+      <LoadQuotes message={message} quotes={[quote]} />
+      {quote.state === 'gone'
+        ? <p className="quote quiet">The original message isn’t available</p>
+        : <QuoteButton roomId={message.roomId} quote={quote} label="Show the original message" />}
+    </>
   )
 }
 

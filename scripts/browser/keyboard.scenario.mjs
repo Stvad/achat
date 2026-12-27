@@ -3,6 +3,19 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {inConversation, PASSWORD, until} from './fixture.mjs'
 
+/** Writes once the test says so. */
+const LATE = `/** @name Late */
+export default ({actionsFacet}) => actionsFacet.of({about: 'openRoom', id: 'late/soon', label: 'Say soon', keys: 'Mod+Shift+E', run: async ({write}) => {
+  while (!('go' in document.body.dataset)) await new Promise(resolve => setTimeout(resolve, 20))
+  write('soon ')
+}})`
+const WEATHER = `/** @name Weather */
+export default ({actionsFacet}) => actionsFacet.of({about: 'app', id: 'weather', label: 'Weather', run: async ({show}) => {
+  while (!('sunny' in document.body.dataset)) await new Promise(resolve => setTimeout(resolve, 20))
+  show({label: 'Sunny', Component: () => 'Sunny all day'})
+  document.body.dataset.done = Number(document.body.dataset.done ?? 0) + 1
+}})`
+
 export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   const roomNamed = async name => {
     const {room_id: id} = await alice.createRoom({name, invite: [bob.getUserId()]})
@@ -300,5 +313,56 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   assert.equal(await list.getByText('Say “on my way”').count(), 0)
   assert.equal(await inConversation(page, 'on my way').count(), 0)
   step('an extension of a room adds shortcuts, there and nowhere else')
+
+  await page.evaluate(id => { location.hash = `#/room/${encodeURIComponent(id)}/extensions` }, anchor)
+  await extensions.getByRole('button', {name: 'Add an extension'}).click()
+  await extensions.getByLabel('Its code').fill(LATE)
+  await extensions.getByRole('button', {name: 'Add', exact: true}).click()
+  await extensions.getByRole('button', {name: 'Turn on'}).click()
+  await until('both to be on', async () => await extensions.getByRole('status').getByText('On.', {exact: true}).count() === 2)
+  await keyboard.press('Escape')
+  await isIn('Anchor')
+  await keyboard.type('see you')
+  for (let i = 0; i < 3; i++) await keyboard.press('ArrowLeft')
+  await keyboard.press(`${mod}+Shift+e`)
+  const field = page.getByRole('navigation').getByRole('searchbox')
+  await field.click()
+  await keyboard.type('bo')
+  await page.evaluate(() => { document.body.dataset.go = '' })
+  await until('the words to come', async () => await box.inputValue() === 'see soon you')
+  await keyboard.type('at')
+  assert.equal(await field.inputValue(), 'boat', 'writing goes on where it was')
+  assert.equal(await box.evaluate(element => element.selectionStart), 'see soon '.length, 'and so will it there')
+  step('words that an extension writes late don’t take the focus from where somebody writes')
+  await page.goto(`${app}/#/screen/extensions`)
+  const mine = page.getByRole('region', {name: 'Your extensions'})
+  await mine.getByRole('button', {name: 'Add an extension'}).click()
+  await mine.getByLabel('Its code').fill(WEATHER)
+  await mine.getByRole('button', {name: 'Next'}).click()
+  await mine.getByRole('button', {name: 'Turn on'}).click()
+  await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
+  await keyboard.press(`${mod}+1`)
+  const [weather, first] = [page.getByRole('dialog', {name: 'Sunny'}), await page.getByRole('main').getByRole('heading').getByRole('link').textContent()]
+  await isIn(first)
+  const ask = async () => {
+    await page.evaluate(() => { delete document.body.dataset.sunny })
+    await keyboard.press(`${mod}+k`)
+    await keyboard.type('weather')
+    await inJump(/^Weather/).waitFor()
+    await keyboard.press('Enter')
+    await isIn(first)
+  }
+  await ask()
+  await page.evaluate(() => { document.body.dataset.sunny = '' })
+  await weather.waitFor()
+  await keyboard.press('Escape')
+  await weather.waitFor({state: 'detached'})
+  await ask()
+  await keyboard.type('hm')
+  await page.evaluate(() => { document.body.dataset.sunny = '' })
+  await until('it to be done', () => page.evaluate(() => document.body.dataset.done === '2'))
+  assert.equal(await weather.count(), 0)
+  assert.equal(await box.inputValue(), 'hm')
+  step('what someone picked in ⌘K can open something a moment later, but not over what they write by then')
   await page.context().close()
 }

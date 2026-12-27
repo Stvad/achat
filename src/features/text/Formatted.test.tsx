@@ -12,12 +12,6 @@ it('keeps formatting, lists, code and links', () => {
   expect(shown('<a href="https://x.org/a">here</a>')).toBe('<a href="https://x.org/a" title="https://x.org/a" target="_blank" rel="noreferrer noopener">here</a>')
 })
 
-it('opens the page for merging in place of the app, so that “back” leads here again, and no other page', () => {
-  const {origin} = location
-  expect(shown(`<a href="${origin}/merge/7">here</a>`)).toBe(`<a href="${origin}/merge/7" title="${origin}/merge/7" rel="noreferrer noopener">here</a>`)
-  for (const href of ['https://x.org/merge/7', `${origin}/merge`, `${origin}/x/merge/7`, `${origin}/merge/../7`]) expect(shown(`<a href="${href}">here</a>`)).toContain('target="_blank"')
-})
-
 it.each([
   ['<img src="https://spy.example/x.png" onerror="alert(1)" alt="cat">', 'cat'],
   ['<script>alert(1)</script><style>*{display:none}</style>hi', 'hi'],

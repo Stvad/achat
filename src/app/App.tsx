@@ -11,6 +11,7 @@ import {forgetUploadLimit} from '@/engine/uploadLimit'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
 import {forgetNotifications} from '@/features/messagePush'
+import {forgetClaudesRoom} from '@/features/changeThis/room'
 import {forgetDevicesQuiet} from '@/features/devices/quiet'
 import {forgetQuickReactions} from '@/features/reactions/quick'
 import {forgetSkinTone} from '@/features/reactions/skinTone'
@@ -20,7 +21,7 @@ import {forgetTranscriptions} from '@/features/transcription/useTranscription'
 import {followBackground} from './background'
 import {Boundary, Contributions} from './Boundary'
 import {AppProvider, RoomProvider, useChatData, useFacet} from './context'
-import {noticesFacet} from './extensionPoints'
+import {noticesFacet, overlaysFacet} from './extensionPoints'
 import {canStillDraw} from './drawing'
 import {forgetExtensions, mayAnyStart} from './extensions/code'
 import {createExtensions, hasRunExtensions} from './extensions/running'
@@ -41,6 +42,7 @@ import {forgetUnsentHere, hasUnsentHere, mayInterrupt, stayOpen} from './stayOpe
 import {Shortcuts} from './shortcuts'
 import {shellShortcuts} from './shortcuts/shell'
 import {SyncNotice} from './SyncNotice'
+import {Themed} from './Themed'
 import {UnkeptNotice} from './UnkeptNotice'
 import {Waiting} from './Waiting'
 import {noteStarted, useUpdate} from './updates'
@@ -48,6 +50,7 @@ import {noteStarted, useUpdate} from './updates'
 const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
 
+const Overlays = () => <Contributions items={useFacet(overlaysFacet)} props={{}} />
 const Notices = () => <Contributions items={useFacet(noticesFacet)} props={{}} />
 const BECOMES_OF_MESSAGES: Record<AfterSignOut, string> = {
   'nothing-encrypted': '',
@@ -152,6 +155,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const own = screen === SETTINGS ? <Settings me={me} onSignOut={() => void askToSignOut().then(yes => yes && onSignOut())} /> : screen === RECOVERY ? <RecoveryScreen me={me} /> : null
   return (
     <AppProvider chat={chat} runtime={runtime} extensions={extensions}>
+      <Themed />
       <div className="shell" data-view={selected || own ? 'main' : 'list'}>
         <SyncNotice engine={engine} />
         <UnkeptNotice chat={chat} />
@@ -180,6 +184,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
         </main>
       </div>
       <Boundary fallback={null}><Shortcuts /></Boundary>
+      <Overlays />
     </AppProvider>
   )
 }
@@ -188,7 +193,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
 const RESTART_AGAIN_MS = 10 * 60_000
 
 /** Forgets what features keep outside the engine's databases. */
-const outsideEngine = [forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUploadLimit]
+const outsideEngine = [forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetClaudesRoom, forgetExtensions, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUploadLimit]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 /** A page that can't draw asks before it's loaded again. By itself that could go on forever. */
 const sayErasingFailed = async (show: (phase: Phase) => void) => {

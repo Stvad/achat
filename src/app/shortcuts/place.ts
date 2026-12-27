@@ -2,14 +2,25 @@ import type {ChatApi} from '@/chat/api'
 import type {Composers} from '../composers'
 import {doesApply, GONE, labelOf, runAction} from '../actions'
 import {keyOf, type About, type Action, type ActionOn, type Means, type Subjects, type Writing} from '../extensionPoints'
-import type {Route} from '../route'
+import {readRoute, type Route} from '../route'
 import type {Sheets, Shown} from '../sheets'
 import {conversationAt, focusedRow, goTo, textBoxIn} from './focus'
-import {sinceNow} from './typing'
+import {isWrittenIn, sinceNow} from './typing'
 
-/** Changes the text box as typing would, so that undo takes it back. It may be that something else has the focus by now. */
+const setValue = (box: HTMLTextAreaElement, text: string) => {
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, text)
+  box.dispatchEvent(new Event('input', {bubbles: true}))
+}
+const isBusyElsewhere = (box: HTMLTextAreaElement | null) => document.activeElement !== box && isWrittenIn(document.activeElement)
+
+/** Changes the text box as typing would, so that undo takes it back. Undo doesn't know of it if somebody writes elsewhere by
+ *  now, because then the focus stays there. */
 const change = (box: HTMLTextAreaElement, {text, start, end}: {text: string; start: number; end: number}) => {
   const before = box.value
+  if (isBusyElsewhere(box)) {
+    setValue(box, text)
+    return box.setSelectionRange(start, end)
+  }
   const most = Math.min(before.length, text.length)
   let same = 0
   while (same < most && before[same] === text[same]) same++
@@ -21,10 +32,7 @@ const change = (box: HTMLTextAreaElement, {text, start, end}: {text: string; sta
     box.setSelectionRange(same, before.length - sameAtEnd)
     // Deprecated, and still the only thing that undo knows about.
     const done = document.activeElement === box && (added ? document.execCommand?.('insertText', false, added) : document.execCommand?.('delete'))
-    if (!done || box.value !== text) {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, text)
-      box.dispatchEvent(new Event('input', {bubbles: true}))
-    }
+    if (!done || box.value !== text) setValue(box, text)
   }
   box.setSelectionRange(start, end)
 }
@@ -37,18 +45,23 @@ export const writeIn = (box: HTMLTextAreaElement | null, words: string, composer
   change(box, {text: value.slice(0, start) + words + value.slice(end), start: cursor, end: cursor})
 }
 
-/** With `open` and `show` for one thing that someone does. If that takes a moment, they can have gone elsewhere, opened something or
- *  begun to write. Then neither does anything: the next key would be for what they don't expect. */
-export const whileHere = <Some extends Omit<Means['app'], 'show'>>(means: Some, sheets: Sheets, by: Shown['by'] = null): Some & Means['app'] => {
-  let at = location.hash
+/** The conversation, or the screen without one. A thread or a panel is still the same place. */
+const whereabouts = () => {
+  const {roomId, screen} = readRoute(location.hash)
+  return roomId ?? `screen ${screen}`
+}
+/** For one thing that someone does. If that takes a moment, they can have gone elsewhere, opened something or begun to write. Then
+ *  `open`, `show` and `compose` do nothing: the next key would be for what they don't expect. */
+export const whileHere = <Some extends Omit<Means['app'], 'show'> & Partial<Pick<Means['openRoom'], 'compose'>>>(means: Some, sheets: Sheets, by: Shown['by'] = null): Some & Means['app'] => {
+  let at = whereabouts()
   const [showNow, isWriting] = [sheets.openerFor(by), sinceNow()]
   const isOver = () => document.querySelector('dialog[open]') !== null && !showNow.isShown()
   const whileThere = <Given,>(act: (given: Given) => void) => (given: Given) => {
-    if (location.hash !== at || isOver() || (isWriting() && !showNow.isShown())) return
+    if (whereabouts() !== at || isOver() || (isWriting() && !showNow.isShown())) return
     act(given)
-    at = location.hash // it can have led there itself
+    at = whereabouts() // it can have led there itself
   }
-  return {...means, open: whileThere(means.open), show: whileThere(showNow)}
+  return {...means, open: whileThere(means.open), show: whileThere(showNow), ...(means.compose && {compose: whileThere(means.compose)})}
 }
 
 interface Around {
@@ -91,7 +104,7 @@ export const hereAt = ({target, route, viewIn, wholeChat, rooms}: Around): Here 
       open: goTo,
       compose: mode => {
         composers?.start(roomId!, mode) // not where the message says it's from, which an extension can write
-        box?.focus()
+        if (!isBusyElsewhere(box)) box?.focus()
       },
       write: words => writeIn(box, words, composers, roomId),
       // What was written meanwhile, or in another conversation, isn't what this is about.

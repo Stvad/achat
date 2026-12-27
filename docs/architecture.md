@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, `src/chat/words`, and `actions`, `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled` and `useLasting` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, `src/chat/words`, and `actions`, `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled` and `useLasting` in `src/app`, and `shared/extension` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -24,9 +24,11 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 - `public/sw.js` shows notifications and reports arrivals. `src/features/pushTestDevice.ts` subscribes this device and checks at each start that it still is.
 - `worker/claude/` takes requests from the group chat, has them worked on, and merges them ([asking-claude.md](asking-claude.md)).
 
+`merge/` is the page on which the owner merges, with its rules. It has an address of its own, so that nothing in achat can ask for its passkeys ([decision 15](decisions/0015-merging-with-a-passkey.md)). `merge/host.ts` is a second Worker, which passes on to achat's what that address is asked.
+
 None of these import React, `src/engine` or `src/chat`, so any of those can be replaced without touching push. ESLint enforces it.
 
-`shared/` is for what the app and the Worker both need, such as reading Markdown. It uses nothing from either, nor any package, and a change to it needs the same approval as one to the Worker.
+`shared/` is for what the app and the Worker both need, such as reading Markdown, or finding the code of an extension in a message. It uses nothing from either, nor any package, and a change to it needs the same approval as one to the Worker.
 
 ## Why features can't touch the engine
 
@@ -71,6 +73,8 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `noticesFacet` | A question or warning above the room list. For what someone should know without opening Settings, until they answer it |
 | `settingsFacet` | A section of the Settings screen. The shell adds the account, signing out and the source code after them |
 | `unlockWaysFacet` | A way to unlock a new device without the recovery key, offered wherever that key is asked for |
+| `themesFacet` | Other colours, for one room or for all of achat. Not where someone decides whom and what to trust: `[data-themed]` in `src/styles.css` |
+| `overlaysFacet` | Something over everything else, whatever is on the screen |
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
 | `shortcutKeysFacet` | Other keys for an action, by its id, or none ([below](#the-keyboard)) |
 
@@ -91,7 +95,7 @@ What people can do is described once: an id, words, what it's `about`, whether i
 | `person`, someone in a room | `person`, `room`, `allowed` (what you may do there), `chat` | only personal ones | never |
 | `app` | `roomId`, `threadId`, `chat` with all conversations | only personal ones | anywhere |
 
-What it does (`run`) gets more: `open` goes to an address and `show` opens a sheet, except for `room` and `person`. In a conversation there's also `compose`, which puts the text box in a mode, and `write`, which puts words into it. With `writing`, `rewrite` changes what's there. All of these are for where the person was when the action started. If they've gone elsewhere since, words wait in the draft there, and `open` and `show` do nothing. Nor do they if the person has opened something else or begun to write by then: the next key would be for what they don't expect. What extensions get is a list in `src/app/extensionPoints.ts` (`ACTIONS`).
+What it does (`run`) gets more: `open` goes to an address and `show` opens a sheet, except for `room` and `person`. In a conversation there's also `compose`, which puts the text box in a mode, and `write`, which puts words into it. With `writing`, `rewrite` changes what's there. All of these are for where the person was when the action started. If they've gone to another conversation since, words wait in the draft of the first one, and `open` and `show` do nothing. Nor do they if the person has opened something else or begun to write by then: the next key would be for what they don't expect. What extensions get is a list in `src/app/extensionPoints.ts` (`ACTIONS`).
 
 Menus, swiping, keys, ⌘K and buttons are ways to reach it. All go through `runAction` (`src/app/actions.ts`), which checks again that it applies. A button elsewhere, such as "Leave this room", finds its action by the id (`useAction`), and doesn't keep it or call its function directly, or it would miss what somebody changed about it.
 
@@ -193,6 +197,8 @@ The engine's list for a room does have the messages of its threads. achat takes 
 
 `useJump` and `messageHref` find out which thread a message is in, so quotes, search results, reminders and links to messages lead into it. A notification leads there too (`arrivedHref`). If the push doesn't say which thread it is, as with "Only that something came", the app finds out.
 
+“Copy link” gives a matrix.to address, which other Matrix apps understand too. Where a message links to others of the same room, they show under it (`Message.linked`), looked up and checked like what a reply quotes (`src/chat/replies.ts`). Of a link to another room nothing shows, because not everyone who reads it there may see that message. If the linked one isn't loaded, the app asks the server for it, which so learns that somebody linked to it.
+
 Reading a room tells the server that you've read everything up to there, threads included, because the engine has no way to say "only the room". achat doesn't go by that for threads. Other apps, such as Element, may then show replies as read that you haven't seen.
 
 **Going back** from a thread or a panel has to close it, also when someone came in through a link. The browser doesn't say where back leads, so each entry in its history remembers that (`routeBefore`). To replace an address, use `goInstead`, which keeps it.
@@ -286,6 +292,7 @@ The engine keeps an index of message text on the device, because no server can s
 - **One tab at a time** (`src/engine/soleTab.ts`). Refresh tokens work once, so two running clients would sign the device out, and both would write to one encryption store. A tab asks the one that has the engine to hand over, and takes its place unasked only if it's silent for 7 seconds, or still hasn't handed over after 30. A frozen tab is silent, and so is one with an open `confirm`, whose worker goes on. So the workers have a lock of their own: a new engine ends the one before, whatever its page is doing.
 - **The push Worker** sends only to the push services of Google, Apple and Mozilla (`parseTarget`), so it can't be used to make requests elsewhere. Another site can't make changes to the delivery test or reminders through someone's browser. Anyone may call the Matrix gateway, as the protocol requires, but without a device's subscription that does nothing.
 - **Trust labels** sit in the shell's message row, outside the replaceable renderer, so a customization can't hide that a message wasn't encrypted or its sender can't be confirmed. Messages whose keys came from the server backup get only a small shield that explains itself when tapped, because that's true of all history on a new device. It matters because a dishonest homeserver could add keys to the backup and forge old messages.
+- **A chat that isn't encrypted** says so with its name, wherever people write in it (`src/app/NotEncrypted.tsx`). One that is says nothing there, so a new place that covers the header needs the warning, too, and while it isn't known, it says that.
 - **Extensions of rooms run in the page** and can reach what achat can, keys included. Only what they contribute, and the chat they're given, is limited to their room. So they're for code by people you trust, and the page says so before it's turned on, with all of the code, hidden characters made visible. In a room that isn't encrypted, the server could offer other code, but only what someone turned on runs. Code that ran stays in the page until achat is loaded again, so nobody signs in on such a page. That can't hold against code that means harm: once turned on, it could change what achat keeps on the device.
 - **A login is saved until it's on disk** (`src/engine/savedSession.ts`). Safari's storage now and then fails or never answers. After 10 seconds the engine is told that its login isn't saved, so that it can go on, but the worker goes on trying until it works or there's a newer one. Stopping the engine waits for that, up to 20 seconds.
 - **Erasing goes on until it's done** (`src/engine/device.ts`). A database can't be deleted while something has it open, such as an engine that is slow to end. achat then reloads itself and erases the rest before it starts an engine. A note in `localStorage` says so, from the moment someone signs out until all of it is gone. Only the tab that has the engine writes one, and each is different. A tab erases only while its own note is there, because one that was frozen meanwhile could otherwise erase a new login, or take away the note of a later erasing. In Safari the process that keeps the databases also keeps the note, and passes on the messages by which React draws. If it ends over the erasing, the note can be lost and the page never changes again. So a tab that still has its place writes the note anew, and a page that can't draw any more is loaded again.

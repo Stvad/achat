@@ -28,7 +28,6 @@ beforeEach(() => {
   start()
 })
 afterEach(() => {
-  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -36,11 +35,28 @@ afterEach(() => {
 it('knows the server’s last answer when there’s no connection, also after a restart', async () => {
   answer = () => limit(100)
   expect(await sizeFrom()).toBe(100)
-  answer = () => limit(50)
-  expect(await sizeFrom()).toBe(50)
   answer = offline
   start()
-  expect([await sizeFrom(), await sizeFrom()]).toEqual([50, 50])
+  expect([await sizeFrom(), await sizeFrom()]).toEqual([100, 100])
+})
+
+it('gives the kept answer at once, and what the server says meanwhile from then on', async () => {
+  answer = () => limit(100)
+  await sizeFrom()
+  const arrive = hanging()
+  const engine = new AbortController()
+  const told = vi.fn()
+  const asking = fetching(new Request(asked(), {signal: engine.signal}))
+  void asking.then(told)
+  await new Promise(resolve => setTimeout(resolve))
+  expect(told, 'the engine gives up after a while').toHaveBeenCalled()
+  expect(await (await asking).json()).toEqual({'m.upload.size': 100})
+  engine.abort() // it always does when it's done with an answer
+  arrive(limit(50))
+  await new Promise(resolve => setTimeout(resolve))
+  answer = offline
+  start()
+  expect(await sizeFrom()).toBe(50)
 })
 
 it('answers with the address that was asked, without which the engine crashes', async () => {
@@ -51,12 +67,10 @@ it('answers with the address that was asked, without which the engine crashes', 
 })
 
 it.each([401, 404, 500, 502])('leaves an answer of the server as it is (%i)', async status => {
-  answer = () => limit(100)
-  await sizeFrom()
   answer = () => Response.json({errcode: 'M_ANY', 'm.upload.size': 1}, {status})
   expect((await fetching(asked())).status).toBe(status)
   answer = offline
-  expect(await sizeFrom(), 'and doesn’t keep it').toBe(100)
+  await expect(fetching(asked()), 'and doesn’t keep it').rejects.toThrow('Failed to fetch')
 })
 
 it.each([['no limit', () => Response.json({})], ['words', () => limit('much')], ['a page of a hotel', () => new Response('<html>Sign in to the WiFi')]])('keeps nothing but a number (%s)', async (_, odd) => {
@@ -91,40 +105,15 @@ const hanging = () => {
   }))
   return (answer: Response) => arrive(answer)
 }
-/** The engine takes a file without knowing the limit once it has waited this long, for each file anew. */
-const ENGINE_WAITS_MS = 3000
-
-it('gives the kept answer when the connection hangs, before the engine gives up, and still learns from a late one', async () => {
-  answer = () => limit(100)
-  await sizeFrom()
-  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
-  const arrive = hanging()
-  const engine = new AbortController()
-  const asking = fetching(new Request(asked(), {signal: engine.signal}))
-  const told = vi.fn()
-  void asking.then(told)
-  await vi.advanceTimersByTimeAsync(500)
-  expect(told, 'a slow connection isn’t none').not.toHaveBeenCalled()
-  await vi.advanceTimersByTimeAsync(ENGINE_WAITS_MS - 600)
-  expect(told).toHaveBeenCalled()
-  expect(await (await asking).json()).toEqual({'m.upload.size': 100})
-  vi.useRealTimers()
-  engine.abort() // it always does when it's done with an answer
-  arrive(limit(50))
-  await new Promise(resolve => setTimeout(resolve))
-  answer = offline
-  start()
-  expect(await sizeFrom()).toBe(50)
-})
-
 it('waits for the server when there’s no kept answer', async () => {
-  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
   const arrive = hanging()
+  const told = vi.fn()
   const asking = fetching(asked())
-  await vi.advanceTimersByTimeAsync(60_000)
+  void asking.then(told)
+  await new Promise(resolve => setTimeout(resolve))
+  expect(told).not.toHaveBeenCalled()
   arrive(limit(70))
   expect(await (await asking).json()).toEqual({'m.upload.size': 70})
-  vi.useRealTimers()
 })
 
 it('forgets it with the login', async () => {

@@ -1,0 +1,85 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {AppProvider} from '@/app/context'
+import {messageExtrasFacet, screensFacet} from '@/app/extensionPoints'
+import {createExtensions} from '@/app/extensions/running'
+import type {ChatApi, Identity, Message} from '@/chat/api'
+import {createDevice} from '@/chat/drafts.testing'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {extensionsFeature} from './index'
+
+const runtime = resolveFacetRuntimeSync(extensionsFeature)
+const InMessage = runtime.read(messageExtrasFacet).find(({id}) => id === 'extension-in-message')!.Component
+const Page = runtime.read(screensFacet)[0].Component
+const CODE = '/** @name Quiet */\nexport default () => []\n// End'
+const block = (code: string) => `\`\`\`\n${code}\n\`\`\``
+
+let page: HTMLElement
+let root: Root
+let extensions: ReturnType<typeof createExtensions>
+let encrypted: boolean
+let trust: Identity['trust'] | null
+const settle = () => act(() => new Promise(resolve => setTimeout(resolve, 5)))
+const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
+const press = async (name: string) => {
+  await act(async () => button(name)!.click())
+  await settle()
+}
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  localStorage.clear()
+  ;[encrypted, trust] = [true, 'verified']
+  extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: () => []})})
+  page = document.body.appendChild(document.createElement('main'))
+  root = createRoot(page)
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  extensions.dispose()
+  page.remove()
+  location.hash = ''
+  vi.unstubAllGlobals()
+})
+/** Draws the message, and after its button the page about the code, up to where it can be turned on. */
+const show = async (body: string, over: Partial<Message> = {}) => {
+  const chat = {
+    subscribe: () => () => {}, version: () => 0, rooms: () => [], room: () => ({encrypted}), drafts: createDevice().reopen(), ownExtensions: {list: () => null},
+    identities: {of: () => trust && {trust, unconfirmed: []}, look: vi.fn(async () => ({}))},
+  } as unknown as ChatApi
+  const message = {id: '1', roomId: '!a:x', senderId: '@claude:x', senderName: 'Claude', mine: false, trustIssue: null, body, ...over} as Message
+  const draw = (what: React.ReactNode) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}>{what}</AppProvider>))
+  await draw(<InMessage message={message} />)
+  if (!button('Look at this extension')) return null
+  await press('Look at this extension')
+  await draw(<Page argument={null} />)
+  await settle()
+  await press('Next')
+  return page
+}
+
+it('shows what the message says besides, such as who asked for it, apart from achat’s own words', async () => {
+  const shown = (await show(`│ Here it is:\n${block(CODE).replace(/^/gm, '│ ')}\n@ann:x asked for this extension.`))!
+  const claims = [...shown.querySelectorAll('figure.claim')].map(({textContent}) => textContent)
+  expect(claims).toContain('What else that message says@ann:x asked for this extension.')
+  expect(shown.querySelector('pre')!.textContent!.trim()).toBe(CODE)
+})
+
+it('says in an encrypted conversation that whoever sent it isn’t verified', async () => {
+  const warns = async (now: typeof trust, over: Partial<Message> = {}, isEncrypted = true) => {
+    ;[trust, encrypted] = [now, isEncrypted]
+    return (await show(block(CODE), over))!.textContent!.includes('You haven’t verified Claude.')
+  }
+  expect([await warns('unverified'), await warns('none'), await warns(null)]).toEqual([true, true, true])
+  expect([await warns('verified'), await warns('unverified', {mine: true}), await warns('unverified', {}, false)]).toEqual([false, false, false])
+})
+
+it('has the sender’s id on a line of its own, where no name can pass for it', async () => {
+  const shown = (await show(block(CODE), {senderName: 'Claude (@claude:x)', senderId: '@evil:x'}))!
+  const from = [...shown.querySelectorAll('figure.claim')].find(({textContent}) => textContent?.startsWith('From a message of'))!
+  expect([from.querySelector('blockquote')!.firstChild!.textContent, from.querySelector('small')!.textContent]).toEqual(['Claude (@claude:x)', '@evil:x'])
+})
+
+it('offers nothing where a message has several, because nobody could tell which one is meant', async () => {
+  expect(await show(`${block(CODE)}\nor\n${block(CODE.replace('Quiet', 'Loud'))}`)).toBeNull()
+})

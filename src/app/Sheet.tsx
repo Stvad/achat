@@ -1,4 +1,5 @@
 import {useEffect, useRef, type CSSProperties, type ReactNode} from 'react'
+import {isEnterFromBefore} from './shortcuts/typing'
 
 /** Comes up from the bottom on a phone, and sits in the middle of a big screen, or `above` something
  *  there. Tapping outside it or going back closes it. `children` gets a function that closes it.
@@ -8,11 +9,20 @@ export const Sheet = ({label, describedBy, above, wide, onClose, children}: {lab
   /** Where the last press in the sheet began. Null at first: lifting the finger that opened the
    *  sheet can end on the backdrop, or on a button that has just appeared under it. */
   const pressed = useRef<EventTarget | null>(null)
-  useEffect(() => dialog.current?.showModal(), [])
+  const opened = useRef(Infinity)
+  useEffect(() => {
+    opened.current = performance.now()
+    dialog.current?.showModal()
+  }, [])
   const close = () => dialog.current?.close()
   return (
     <dialog className="sheet" ref={dialog} onClose={onClose} aria-label={label} aria-describedby={describedBy} data-above={above && ''} data-wide={wide || undefined}
       style={above && {'--sheet-left': `${above.left}px`, '--sheet-bottom': `${innerHeight - above.top}px`} as CSSProperties}
+      onKeyDownCapture={e => { // the second Enter of two was for what the first one was for
+        if (!isEnterFromBefore(opened.current, e.nativeEvent)) return
+        e.preventDefault()
+        e.stopPropagation()
+      }}
       onPointerDownCapture={e => { pressed.current = e.target }}
       onMouseDownCapture={e => { if (!pressed.current) e.preventDefault() }} // or that button would get the focus
       onClickCapture={e => {

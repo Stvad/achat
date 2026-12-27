@@ -13,13 +13,10 @@ const limitIn = (text: string): number | null => {
   }
 }
 
-/** A connection can also hang. Shorter than the 3 seconds after which the engine takes a file without knowing the limit, for
- *  each file anew. */
-const PATIENCE_MS = 2000
-
 /**
  * Before the engine takes a file, it asks the server how large one may be. Without a connection it then takes none,
- * although it has a queue for them that waits. So this answers with what the server said last, if it can't be reached.
+ * although it has a queue for them that waits. If the connection hangs, it gives up after three seconds, and what else
+ * takes time counts too. So this answers at once with what the server said last, and what it says now is for the next start.
  */
 export const rememberUploadLimit = (send: typeof fetch): typeof fetch => async (input, init) => {
   const {href, origin, pathname} = new URL(input instanceof Request ? input.url : input)
@@ -33,9 +30,7 @@ export const rememberUploadLimit = (send: typeof fetch): typeof fetch => async (
     return answer
   }
   const asking = ask()
-  const late = new Promise<null>(resolve => { setTimeout(() => resolve(null), PATIENCE_MS) })
-  const answer = await Promise.race([asking, late]).catch(() => null)
-  if (answer) return answer
+  asking.catch(() => {}) // nobody may be waiting for it
   const kept = await caches.open(CACHE).then(cache => cache.match(origin)).catch(() => undefined)
   return kept ? Object.defineProperty(kept, 'url', {value: href}) : asking // the engine crashes without an address
 }
