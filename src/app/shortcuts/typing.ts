@@ -4,7 +4,7 @@ let typed = 0
 /** When an Enter was last for something in a dialog, and when the last two were for anything. Not once something else was pressed. */
 let [lastInDialog, last, before] = [-Infinity, -Infinity, -Infinity]
 
-export const isWrittenIn = (element: EventTarget | null) => element instanceof Element && element.matches('textarea, input:not([type=checkbox], [type=radio], [type=file], [type=button])')
+export const isWrittenIn = (element: EventTarget | null) => element instanceof Element && element.matches('textarea, input:not([type=checkbox], [type=radio], [type=file], [type=button], [type=range])')
 
 /** What an extension writes comes as the same kind of event. */
 let isOurs = false

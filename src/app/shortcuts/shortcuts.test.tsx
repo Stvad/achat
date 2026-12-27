@@ -1,6 +1,6 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, expect, it, onTestFinished, vi} from 'vitest'
 import type {ChatApi, Message} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -458,6 +458,15 @@ it('opens nothing late over something else that’s open, or while someone write
   expect(labels(), 'keys that write nothing').toEqual(['Later'])
 })
 
+it('opens something late also for somebody who moved a slider', async () => {
+  const slider = document.body.appendChild(Object.assign(document.createElement('input'), {type: 'range'}))
+  slider.focus()
+  await press('l', {ctrlKey: true})
+  await write()
+  await act(async () => ready.resolve())
+  expect(document.querySelector('dialog')?.getAttribute('aria-label')).toBe('Later')
+})
+
 it('puts the text box in no other mode late, while someone writes', async () => {
   const start = vi.fn()
   const here = hereAt({
@@ -520,6 +529,7 @@ it('takes no second Enter for a sheet that the first one opened', async () => {
 })
 
 it('opens something late also after the action itself wrote', async () => {
+  onTestFinished(() => { delete (document as Partial<Document>).execCommand })
   document.execCommand = (_, __, words) => { // which the browser takes for typing
     box().value = words!
     box().dispatchEvent(Object.defineProperty(new Event('input', {bubbles: true}), 'isTrusted', {value: true}))
@@ -531,5 +541,4 @@ it('opens something late also after the action itself wrote', async () => {
   expect(box().value).toBe('words')
   means.open(roomHref(NEXT))
   expect(readRoute(location.hash).roomId).toBe(NEXT)
-  delete (document as Partial<Document>).execCommand
 })

@@ -19,6 +19,7 @@ export const run = async ({page, app, context, gate, problems, bob, roomId, sign
   await unlock()
   await openRoom(page, /Secret plans/)
   const box = page.getByLabel('Message', {exact: true})
+  page.on('dialog', dialog => dialog.accept()) // giving something up asks first
   const staging = page.getByRole('dialog', {name: 'Send files'})
   const row = page.getByRole('link', {name: /Secret plans/})
   const line = page.locator('.unsent')
@@ -123,7 +124,6 @@ export const run = async ({page, app, context, gate, problems, bob, roomId, sign
   await page.reload()
   await row.getByText('Not sent yet:').waitFor({timeout: 15_000})
   await openRoom(page, /Secret plans/)
-  page.once('dialog', dialog => dialog.accept())
   await line.getByRole('button', {name: 'Don’t send'}).click()
   await line.waitFor({state: 'detached'})
   await until('the text', () => arrived('look at this'), 60_000)
@@ -141,7 +141,6 @@ export const run = async ({page, app, context, gate, problems, bob, roomId, sign
   await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}`)
   for (const text of ['the first behind it', 'the second behind it']) await say(text)
   await line.getByText('“map.bin” wasn’t sent in a thread: It’s larger than the server takes. What you wrote after it waits.').waitFor()
-  page.once('dialog', dialog => dialog.accept())
   await line.getByRole('button', {name: 'Don’t send'}).click()
   await line.waitFor({state: 'detached'})
   await until('all that waited', () => arrived('the first behind it') && arrived('the second behind it'), 30_000)

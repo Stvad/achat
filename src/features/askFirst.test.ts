@@ -10,7 +10,7 @@ const all = resolveFacetRuntimeSync(features).read(actionsFacet).filter((action)
 
 it.each(all.map(({id, run}) => ({id, run})))('$id asks first, and does nothing after a No', async ({run}) => {
   const did = vi.fn(async () => {})
-  const chat = {changes: {setCaption: did, delete: did}, outbox: {drop: did}} as unknown as ChatApi
+  const chat = {changes: {setCaption: did, delete: did}, outbox: {drop: did, refusedText: () => null}} as unknown as ChatApi
   const at = {message: {status: 'failed'} as Message, chat} as Place<'message'>
   for (const [answer, times] of [[false, 0], [true, 1]] as const) {
     const ask = vi.fn(() => answer)
@@ -22,10 +22,25 @@ it.each(all.map(({id, run}) => ({id, run})))('$id asks first, and does nothing a
   vi.unstubAllGlobals()
 })
 
+const dropIt = (status: Message['status'], outbox: Partial<ChatApi['outbox']>) =>
+  all.find(({id}) => id === 'drop')!.run({message: {status} as Message, chat: {outbox} as unknown as ChatApi} as Place<'message'>)
+
 it('stops at once what’s still on its way, or it could be sent before anyone has answered', async () => {
   const drop = vi.fn(async () => {})
   vi.stubGlobal('confirm', () => { throw new Error('asked') })
-  for (const status of ['sending', 'waiting']) await all.find(({id}) => id === 'drop')!.run({message: {status} as Message, chat: {outbox: {drop}} as unknown as ChatApi} as Place<'message'>)
-  expect(drop).toHaveBeenCalledTimes(2)
+  await dropIt('sending', {drop, refusedText: () => null})
+  expect(drop).toHaveBeenCalledOnce()
+  vi.unstubAllGlobals()
+})
+
+it.each([
+  ['a message that waits for the network', 'waiting', null, /this message/],
+  ['a message that was refused', 'failed', null, /this message/],
+  ['a change that was refused', 'failed', {body: 'New words'}, /this change.*stays as it was/],
+] as const)('says what is lost with %s', async (_, status, refused, words) => {
+  const ask = vi.fn<(question: string) => boolean>(() => false)
+  vi.stubGlobal('confirm', ask)
+  await dropIt(status, {drop: vi.fn(), refusedText: () => refused})
+  expect(ask).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(words))
   vi.unstubAllGlobals()
 })

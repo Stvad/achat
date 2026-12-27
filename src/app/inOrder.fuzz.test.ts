@@ -40,6 +40,8 @@ fuzz('puts each where it asks to be, and loses none', 500, fc.property(items, al
   }
   const free = placed.filter(item => !nextTo(item))
   expect(found.filter(item => free.includes(item)), 'the others as they came').toEqual(free)
-  const last = all.findLast(item => chainOf(item) !== null && !of(item.before) && of(item.after))
-  if (last && !placed.some(other => nextTo(other) === last)) expect(found[found.indexOf(of(last.after)!) + 1], 'the last one is the nearest').toBe(last)
+  for (const [side, step] of [['before', -1], ['after', 1]] as const) {
+    const last = placed.findLast(item => nextTo(item) && nextTo(item) === of(item[side]) && (side === 'before' || !of(item.before)))
+    if (last && !placed.some(other => nextTo(other) === last)) expect(found[found.indexOf(nextTo(last)!) + step], `the last one is the nearest ${side}`).toBe(last)
+  }
 }))
