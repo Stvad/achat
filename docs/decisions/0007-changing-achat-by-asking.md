@@ -58,7 +58,7 @@ Sources, read 2026-12-26: [scheduled tasks](https://code.claude.com/docs/en/rout
 
 ## Approval
 
-- An admin approves with a ✅ reaction to Claude's result in the group chat. To begin with, every change needs one. Later, the owner's own plain requests may go without ([decision 8](0008-deploying.md)).
+- The owner approves with their fingerprint, on a page that Claude's result in the group chat links to ([decision 15](0015-merging-with-a-passkey.md)). To begin with, every change needs that. At first it was an admin's ✅ on the result.
 - The result says in plain words what changed, shows a screenshot, and says what was not tested.
 - Later, changes that only touch looks may go out by themselves. Anything in `src/engine`, `worker/`, sign-in, encryption, the security headers or dependencies always waits for an admin.
 - Every change can be undone by asking.

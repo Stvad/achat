@@ -53,7 +53,7 @@ export default tseslint.config(
   {
     files: ['merge/*.ts'],
     ignores: ['**/*.test.ts'],
-    rules: only('^(?!\\./[a-z]+$|\\.\\./worker/database$)', 'A ✅ can merge changes to anything else, but not to what decides about merging with a passkey.'),
+    rules: only('^(?!\\./[a-z]+$|\\.\\./worker/database$)', 'What decides about merging with a passkey uses nothing else, so that a change to anything else can’t change it unnoticed.'),
   },
   {
     // Runs in the app and in the Worker, so it can't rely on anything that only one of them has.

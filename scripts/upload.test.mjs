@@ -212,7 +212,7 @@ describe('the key that deploys', () => {
     expect(jobs.same).toContain('\n      same: ${{ steps.same.outputs.same }}\n')
     expect(jobs.same).toContain('          BEFORE: ${{ github.event.before }}\n')
     expect(jobs.same).not.toMatch(/secrets\.|pnpm|write/)
-    // Or it would run what a ✅ in the chat can change.
+    // Or a change to another file could change it, and nobody would think of that.
     expect(readFileSync('scripts/already-checked.mjs', 'utf8').match(/from '.*'/g)).toEqual(["from 'node:fs'"])
     const steps = jobs.upload.split(/^ {6}- /m)
     expect(steps.at(-1)).toMatch(/^if: steps\.newer\.outputs\.yes == 'true'\n/)

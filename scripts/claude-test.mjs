@@ -172,6 +172,31 @@ const run = async () => {
   assert.equal(fires.length, 1)
   step('what’s written in the thread reaches the session at work, and what it does and asks shows there')
 
+  // The owner's phone, with achat open first, and its service worker.
+  const page = `http://localhost:${port}/merge/`
+  const browser = await chromium.launch()
+  cleanups.push(() => browser.close())
+  const context = await browser.newContext()
+  const tab = await context.newPage()
+  const devtools = await context.newCDPSession(tab)
+  await devtools.send('WebAuthn.enable')
+  await devtools.send('WebAuthn.addVirtualAuthenticator', {options: {protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true}})
+  await tab.goto(`http://localhost:${port}/`)
+  await tab.evaluate(() => navigator.serviceWorker.ready)
+  await tab.reload()
+  assert.ok(await tab.evaluate(() => navigator.serviceWorker.controller !== null))
+  const run = runIn(...worker.database)
+  await tab.goto(invite(run, page, Date.now()))
+  await tab.getByRole('button', {name: 'Make a passkey'}).click()
+  await tab.getByText('This device can merge now').waitFor()
+  await until('the chat to hear of the device', async () => (await said()).some(({content}) => content.body.startsWith('A new device can merge now')))
+  /** The owner reads it on the page, and presses the button. */
+  const approve = async (number, button = `Merge #${number}`) => {
+    await tab.goto(`${page}${number}`)
+    await tab.getByRole('button', {name: button, exact: true}).click()
+  }
+  step('a link from the Mac lets the owner’s device in, and the chat hears of it')
+
   const webhook = async (event, payload) => {
     const body = JSON.stringify(payload)
     const response = await fetch(`${worker.url}/claude/github`, {method: 'POST', body, headers: {
@@ -188,36 +213,39 @@ const run = async () => {
   const early = await hears('Its checks are still running', asked)
   const shownNow = async () => (await lookUp(early.event_id)).unsigned?.['m.relations']?.['m.replace']?.content['m.new_content'].body ?? early.content.body
   const isShown = words => until(`the message to say “${words}”`, async () => (await shownNow()).includes(words))
-  const earlyTick = await send(owner, {'m.relates_to': {rel_type: 'm.annotation', event_id: early.event_id, key: '✅'}}, 'm.reaction')
-  await isShown('There’s a ✅')
-  await matrix(owner, 'PUT', `${inRoom}/redact/${encodeURIComponent(earlyTick)}/take-back`, {})
-  await webhook('pull_request', {pull_request: {number: 7}})
-  await isShown('can put a ✅ on this message already')
-  step('a ✅ can come while the checks run, and be taken back')
+  const tick = (from, id) => send(from, {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key: '✅'}}, 'm.reaction')
+  await tick(owner, early.event_id)
+  await hears('A ✅ doesn’t merge anything any more', asked)
+  await approve(7, 'Merge #7 once they pass')
+  await tab.getByText('You approved this.').waitFor()
+  await isShown('The owner approved it with their passkey')
+  assert.deepEqual(github.merges, [])
+  step('the owner can approve it with the passkey while the checks run, and a ✅ says where')
   github.pull.mergeable = false
   await webhook('pull_request', {pull_request: {number: 7}})
   await until('the session to hear of the conflict', async () => /from\\?":\\?"achat[^]*newest origin\/main/.test(await inSession([], {hook_event_name: 'PostToolUse'})))
   await isShown('no longer counts')
+  await hears('So the owner’s approval no longer counts', asked)
   github.pull.mergeable = true
   step('a conflict goes to the session, marked as not from a person')
   github.checks = 'completed'
   await webhook('workflow_run', {workflow_run: {pull_requests: [{number: 7}]}})
   const result = await hears('The checks passed', asked)
-  assert.match(result.content.body, /^The pull request is ready for review[^]*│ Not tested: A real iPhone[^]*The checks passed[^]*✅[^]*because it changes the trust warnings/)
+  assert.match(result.content.body, /^The pull request is ready for review[^]*│ Not tested: A real iPhone[^]*The checks passed\. It needs the owner’s approval, because [^\n]*it changes the trust warnings/)
   const picture = (await said()).find(({content}) => content.msgtype === 'm.image')
   const [server, media] = picture.content.url.slice('mxc://'.length).split('/')
   const shown = await fetch(`${homeserver.url}/_matrix/client/v1/media/download/${server}/${media}`, {headers: {authorization: `Bearer ${owner}`}})
   assert.deepEqual(Buffer.from(await shown.arrayBuffer()), PNG)
   step('Claude says when the pull request is there, then what it does, with a screenshot')
 
-  const approve = from => send(from, {'m.relates_to': {rel_type: 'm.annotation', event_id: result.event_id, key: '✅'}}, 'm.reaction')
-  await approve(friend)
-  await hears('Yours can’t merge it', asked)
+  for (const from of [friend, owner]) await tick(from, result.event_id)
+  await until('an answer to the owner’s ✅', async () => (await said()).filter(({content}) => content.body.includes('A ✅ doesn’t merge anything any more')).length === 2)
   assert.deepEqual(github.merges, [])
-  await approve(owner)
-  await hears('Merged. It goes live in a few minutes', asked)
-  assert.deepEqual(github.merges, [{sha: 'aaa', merge_method: 'squash', commit_title: 'Show the weekday (#7)', commit_message: 'Asked for in the group chat.'}])
-  step('only the owner’s ✅ merges it, and only that commit')
+  await approve(7)
+  await tab.getByText('This is merged.').waitFor()
+  await hears('Merged: #7, which the owner approved with their passkey', asked)
+  assert.deepEqual(github.merges, [{sha: 'aaa', merge_method: 'squash', commit_title: 'Show the weekday (#7)', commit_message: 'Approved with the owner’s passkey.'}])
+  step('nobody’s ✅ merges it, only the owner’s passkey, and only that commit')
 
   // This Worker serves dist/, version.txt included, so it can tell what it was built from.
   await webhook('workflow_run', {action: 'completed', workflow_run: {path: '.github/workflows/deploy.yml', pull_requests: []}})
@@ -233,7 +261,7 @@ const run = async () => {
   await hears('It merges by itself', plain)
   await hears('Merged.', plain)
   assert.equal(github.merges[1].sha, 'bbb')
-  step('a plain request of the owner’s merges without a ✅')
+  step('a plain request of the owner’s merges by itself where that’s turned on')
 
   // One that nobody asked for here, with a change after the result.
   github.number = 9
@@ -246,12 +274,10 @@ const run = async () => {
   await webhook('pull_request', {pull_request: {number: 9}})
   const latest = await until('the new result', async () => (await posted()).find(({event_id: id}) => id !== outdated.event_id))
   await until('the old one to say so', async () => (await lookUp(outdated.event_id)).unsigned['m.relations']?.['m.replace']?.content['m.new_content'].body.includes('newer result'))
-  const tick = id => send(owner, {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key: '✅'}}, 'm.reaction')
-  await tick(outdated.event_id)
-  await tick(latest.event_id)
-  await hears('Merged.', latest.event_id)
-  assert.deepEqual(github.merges.slice(2), [{sha: 'ddd', merge_method: 'squash', commit_title: 'Send a place (#9)', commit_message: 'Approved in the group chat.'}])
-  step('a pull request that nobody asked for here is posted in the room, and merges on a ✅ on its latest result only')
+  await approve(9)
+  await hears('Merged: #9', latest.event_id)
+  assert.deepEqual(github.merges.slice(2), [{sha: 'ddd', merge_method: 'squash', commit_title: 'Send a place (#9)', commit_message: 'Approved with the owner’s passkey.'}])
+  step('a pull request that nobody asked for here is posted in the room, and merges with the passkey as it is now')
 
   const upload = async () => (await fetch(`${homeserver.url}/_matrix/media/v3/upload`, {method: 'POST', body: PNG, headers: {authorization: `Bearer ${owner}`, 'content-type': 'image/png'}})).json()
   const [uploaded, another] = [await upload(), await upload()]
@@ -315,8 +341,7 @@ const run = async () => {
   assert.ok(report(read, {since: 0, pictures}).includes(`(a picture: ${path})\n│ @Claude move this button`))
   step('who has the key can read the room, as people see it, with its pictures')
 
-  // The owner merges with a passkey what no ✅ can. The app is open first, with its service worker.
-  const page = `http://localhost:${port}/merge/`
+  // The app is open in the same browser, with its service worker.
   github.number = 10
   github.touches = 'worker/reminders.ts'
   Object.assign(github.pull, {state: 'open', merged_at: null, title: 'Remind later', head: {...github.pull.head, ref: 'claude/remind-later', sha: 'eee'}})
@@ -325,23 +350,7 @@ const run = async () => {
     const found = (await said()).filter(({content}) => content.body.includes(`fingerprint: ${page}10`))
     return found.length > 0 && found
   })
-  assert.match(asking.content.body, /a ✅ can’t merge it, because it changes the server part/)
-  const browser = await chromium.launch()
-  cleanups.push(() => browser.close())
-  const context = await browser.newContext()
-  const tab = await context.newPage()
-  const devtools = await context.newCDPSession(tab)
-  await devtools.send('WebAuthn.enable')
-  await devtools.send('WebAuthn.addVirtualAuthenticator', {options: {protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true}})
-  await tab.goto(`http://localhost:${port}/`)
-  await tab.evaluate(() => navigator.serviceWorker.ready)
-  await tab.reload()
-  assert.ok(await tab.evaluate(() => navigator.serviceWorker.controller !== null))
-  const run = runIn(...worker.database)
-  await tab.goto(invite(run, page, Date.now()))
-  await tab.getByRole('button', {name: 'Make a passkey'}).click()
-  await tab.getByText('This device can merge now').waitFor()
-  await until('the chat to hear of the device', async () => (await said()).some(({content}) => content.body.startsWith('A new device can merge now')))
+  assert.match(asking.content.body, /needs the owner’s approval, because it didn’t start with a request here[^\n]*it changes the server part/)
   const response = await tab.goto(`${page}10`)
   assert.deepEqual([response.fromServiceWorker(), response.headers()['cross-origin-opener-policy']], [false, 'same-origin'])
   await tab.getByRole('heading', {name: 'Remind later'}).waitFor()

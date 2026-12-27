@@ -284,8 +284,10 @@ describe('while the checks run', () => {
 })
 
 it('merges nothing for a device that was removed meanwhile', async () => {
+  await world.openPull()
+  await world.sign(undefined, 'Mac')
   const id = await approved()
-  world.rows('DELETE FROM merge_passkeys RETURNING id')
+  world.rows("DELETE FROM merge_passkeys WHERE name = 'iPhone' RETURNING id")
   await look()
   expect(world.shown(id)).toContain('It needs the owner’s approval')
   await world.finishChecks('success')

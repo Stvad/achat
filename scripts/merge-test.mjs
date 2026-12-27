@@ -19,7 +19,7 @@ const APPROVED = {pull: 7, sha: 'aaa', changes: 'c', words: 'w'}
 const CHANGE = {
   commit: 'aaa', since: Date.parse('2026-12-26T20:15:00'), version: 'one',
   title: 'Show the weekday <b>beside</b> each date', what: 'Dates in a chat say which day of the week it was.\n\n- also in search', notTested: 'A real iPhone.',
-  files: [{path: 'src/app/dates.ts', added: 3, removed: 1}, {path: 'worker/reminders.ts', added: 12, removed: 0}], parts: ['the server part, which also decides who may approve'], problem: null,
+  files: [{path: 'src/app/dates.ts', added: 3, removed: 1}, {path: 'worker/reminders.ts', added: 12, removed: 0}], parts: ['the server part, which also decides who may approve'], problem: null, isRunning: false, isApproved: false,
 }
 
 const vite = await createVite({configFile: false, server: {middlewareMode: true, ws: false}, appType: 'custom', optimizeDeps: {noDiscovery: true}, logLevel: 'error'})
@@ -31,9 +31,13 @@ const world = {merged: [], told: [], change: CHANGE, state: 'open', problem: nul
 const {db} = createTestDatabase()
 const main = {
   show: async pull => (pull === 7 ? {view: {state: world.state, change: world.change}, approve: world.change && !world.change.problem ? {...APPROVED, sha: world.change.commit} : null} : null),
-  merge: async (...approved) => {
+  merge: async (approved, {name}) => {
     if (world.problem) return world.problem
-    world.merged.push(approved)
+    if (world.change?.isRunning) {
+      world.change = {...world.change, isApproved: true}
+      return null
+    }
+    world.merged.push([approved, name])
     Object.assign(world, {state: 'merged', change: null})
     return null
   },
@@ -244,6 +248,27 @@ const run = async () => {
   await phone.reads('It needs the owner’s computer')
   assert.equal(await phone.tab.getByRole('button').count(), 0)
   step('there’s no button for what it can’t merge')
+
+  Object.assign(world, {change: {...CHANGE, isRunning: true}, state: 'open'})
+  const merged = world.merged.length
+  await phone.tab.reload()
+  await phone.reads('Its checks are still running.')
+  await shoot(phone, 'running')
+  // They pass while it's open for long. There's nothing new to read.
+  world.change = CHANGE
+  world.late += 6 * 60_000
+  await phone.tab.clock.fastForward(6 * 60_000)
+  await phone.tab.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await phone.tab.getByRole('button', {name: 'Merge #7', exact: true}).waitFor()
+  assert.equal(await phone.tab.locator('#said').textContent(), '')
+  world.change = {...CHANGE, isRunning: true}
+  await mac.tab.goto(`${page}7`) // the phone has been removed above
+  await mac.press('Merge #7 once they pass')
+  await mac.reads('You approved this. It merges once its checks have passed')
+  await mac.reads('Approved.')
+  await shoot(mac, 'approved')
+  assert.deepEqual([await mac.tab.getByRole('button').count(), world.merged.length], [0, merged])
+  step('while the checks run, it can be approved once, and the page says that it isn’t merged yet')
   assert.deepEqual(problems, [])
 }
 
