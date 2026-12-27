@@ -4,6 +4,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider, composersOf} from '@/app/context'
 import {roomStatusFacet} from '@/app/extensionPoints'
 import type {ChatApi, Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {createDevice} from '@/chat/drafts.testing'
 import {stagingOf} from './media/staging'
@@ -28,11 +29,11 @@ afterEach(async () => {
 const message = (body: string, status: Message['status'], over: Partial<Message> = {}) => ({id: body, roomId: '!r', threadId: null, body, kind: 'm.text', content: {}, status, notSentBecause: null, ...over}) as Message
 const show = async (messages: readonly Message[], outbox: object = {}, here: string | null = null, {isClosed = false, files = {}, replaced = {tooLate: () => []}, media = async () => new Blob(['abc'], {type: 'image/jpeg'})}: {isClosed?: boolean; files?: object; replaced?: object; media?: () => Promise<Blob>} = {}) => {
   const drafts = createDevice().reopen()
-  const chat = {
+  const chat = standIn({
     room: () => ({replaced: isClosed}), replaced, media, attachments: {refusal: async () => null, location: {look: async () => 'none'}}, drafts: {...drafts, files: {...drafts.files, ...files}},
-    subscribe: () => () => {}, version: () => 0, messages: () => messages, identities: {mayWrite: () => true}, threads: {here, of: vi.fn(async () => null)},
+    messages: () => messages, identities: {mayWrite: () => true}, threads: {here, of: vi.fn(async () => null)},
     outbox: {failed: () => messages.filter(({status}) => status === 'failed'), isHeldUp: () => messages.some(({status}) => status === 'sending'), canRetry: () => true, canDrop: () => true, refusedText: () => null, retry: vi.fn(async () => {}), drop: vi.fn(async () => {}), ...outbox},
-  } as unknown as ChatApi
+  })
   const runtime = resolveFacetRuntimeSync(unsentFeature)
   const lines = runtime.read(roomStatusFacet)
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}>{lines.map(({id, Component}) => <Component key={id} roomId="!r" />)}</AppProvider>))

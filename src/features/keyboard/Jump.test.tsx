@@ -10,17 +10,17 @@ import type {Extensions} from '@/app/extensions/running'
 import {roomHref} from '@/app/route'
 import {Shortcuts} from '@/app/shortcuts'
 import {focusRow} from '@/app/shortcuts/focus'
-import type {ChatApi} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {NotifyMode} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {keyboardFeature} from '.'
 import {spacesFeature} from '../spaces'
 import {startChatFeature} from '../startChat'
 import {Jump} from './Jump'
 
-const chat = {
-  subscribe: () => () => {}, version: () => 0, rooms: () => [], people: {find: async () => []}, joining: {addressIn: () => null},
-} as unknown as ChatApi
+const chat = standIn({
+  rooms: () => [], people: {find: async () => []}, joining: {addressIn: () => null},
+})
 /** As the search for messages: until it knows more, it shows what it found for the words before. */
 const section = (busy: boolean) => searchSectionsFacet.of({id: 'found', Component: () => <section aria-busy={busy}><ul><li><a href="#/room/found">Found</a></li></ul></section>})
 
@@ -63,11 +63,11 @@ it('Enter doesn’t go to a result for the words before', async () => {
 const ROOM = '!a:x'
 const done = vi.fn<(what: string) => void>()
 let messages = [{id: 'one', roomId: ROOM, body: 'hello'}]
-let notify = 'all'
-const room = {id: ROOM, name: 'Lake', invited: false, unread: 0, notify: 'all', lastActivity: 1}
-const wholeChat = {
-  ...chat, rooms: () => [room], room: () => ({...room, notify}), messages: () => messages, people: {find: async () => []}, drafts: createDevice().reopen(),
-} as unknown as ChatApi
+let notify: NotifyMode = 'all'
+const room = {id: ROOM, name: 'Lake', invited: false, unread: 0, notify, lastActivity: 1}
+const wholeChat = standIn({
+  ...chat, rooms: () => [room], room: () => ({...room, notify}), messages: () => messages, people: {find: async () => []},
+})
 const asked = vi.fn(() => true)
 const onMessage = (id: string, more: object = {}) => actionsFacet.of({about: 'message', id, label: id, applies: asked, run: ({message}: {message: {id: string}}) => done(`${id} ${message.id}`), ...more} as Action)
 const base = resolveFacetRuntimeSync([

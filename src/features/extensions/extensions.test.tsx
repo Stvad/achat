@@ -4,7 +4,8 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {panelsFacet, screensFacet} from '@/app/extensionPoints'
 import {createExtensions} from '@/app/extensions/running'
-import type {ChatApi, ExtensionCode, RoomExtension} from '@/chat/api'
+import type {ExtensionCode, RoomExtension} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {extensionsFeature} from './index'
@@ -30,18 +31,18 @@ let trustIssue: ExtensionCode['trustIssue']
 /** The person's own, as the account has them. Undefined until that's known. */
 let account: undefined | null
 const listeners = new Set<() => void>()
-const chat = {
+const chat = standIn({
   subscribe: (listener: () => void) => {
     listeners.add(listener)
     return () => listeners.delete(listener)
   },
   version: () => version, room: () => ({encrypted}), get drafts() { return drafts },
-  roomSettings: {allowed: async () => ({change: false})}, ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => null, look: async () => ({})},
+  ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => null, look: async () => ({})},
   roomExtensions: {
-    list: () => list,
+    list: () => list, mayChange: async () => false,
     load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue}),
   },
-} as unknown as ChatApi
+})
 /** Code is hashed on another thread, which takes as long as the computer lets it. */
 let hashing = 0
 const settle = () => act(async () => {
@@ -185,6 +186,20 @@ it('turns off what’s on there by then, also a newer version, and no other one'
   expect(page.textContent).toContain('is turned off for you then')
   await press('Turn on')
   expect([extensions.state(ROOM, one('b', '$2')).kind, extensions.own.ofRooms.on().map(({roomId, id}) => [roomId, id])]).toEqual(['off', [['!else:x', 'b'], [ROOM, 'c']]])
+})
+
+it('turns off what another device turned on there while one’s own was being saved', async () => {
+  await press('Turn on')
+  await press('Make it yours')
+  await goToOwn()
+  await press('Next')
+  const put = extensions.own.put
+  vi.spyOn(extensions.own, 'put').mockImplementationOnce(async (...given) => {
+    await put(...given)
+    await extensions.turnOn(ROOM, one('b', '$2'), sources.$2)
+  })
+  await press('Turn on')
+  expect([extensions.own.ofRooms.on(), extensions.state(ROOM, one('b', '$2')).kind]).toEqual([[], 'off'])
 })
 
 it('turns nothing off once there’s other code in its place', async () => {

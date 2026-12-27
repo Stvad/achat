@@ -3,7 +3,8 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {startTapping} from '@/app/settled.testing'
-import type {ChatApi, RoomExtension, RoomSummary} from '@/chat/api'
+import type {RoomExtension, RoomSummary} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Offer} from './Offer'
 
@@ -26,16 +27,16 @@ beforeEach(async () => {
   vi.clearAllMocks()
   clock = startTapping()
   let known: Promise<readonly RoomExtension[]> | undefined
-  const chat = {
-    subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => rooms, room: () => rooms[0], roomSettings: {allowed: async () => ({change: true})},
+  const chat = standIn({
+    rooms: () => rooms, room: () => rooms[0], 
     roomExtensions: {
-      current: () => (known ??= new Promise(resolve => { answer = resolve })), put,
+      mayChange: async () => true, current: () => (known ??= new Promise(resolve => { answer = resolve })), put,
       load: async (_: string, {id}: RoomExtension) => {
         if (id === 'lost') throw new Error('Its code can’t be read.')
         return {source: `${CODE}\n// older`, writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}}
       },
     },
-  } as unknown as ChatApi
+  })
   page = document.body.appendChild(document.createElement('main'))
   root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Offer name="Quiet" load={async () => CODE} onClose={closed} /></AppProvider>))
@@ -53,15 +54,22 @@ afterEach(async () => {
 it('says whose one it takes the place of before anything is sent, and leads there afterwards', async () => {
   expect(page.textContent).toContain('Looking at what this conversation has…')
   expect(button('Offer it').disabled).toBe(true)
-  await act(async () => answer([{id: 'q', eventId: '$1', addedBy: '@bob:x'}, {id: 'lost', eventId: '$2', addedBy: '@bob:x'}]))
+  const all = [{id: 'q', eventId: '$1', addedBy: '@bob:x'}, {id: 'lost', eventId: '$2', addedBy: '@bob:x'}]
+  await act(async () => answer(all))
   expect(page.textContent).toContain('It takes the place of the one with this name that’s there, by Bob.')
   expect(page.textContent).toContain('One extension of this conversation couldn’t be read.')
   expect(page.querySelector('pre')!.textContent).toBe(CODE)
   expect(put).not.toHaveBeenCalled()
   await press('Offer it')
-  expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: CODE}, 'q']])
+  expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: CODE}, 'q', all]])
   expect(closed).toHaveBeenCalledOnce()
   expect(decodeURIComponent(location.hash)).toContain('!a:x')
+})
+
+it('says so if it’s added beside several with its name', async () => {
+  await act(async () => answer([{id: 'q', eventId: '$1', addedBy: '@bob:x'}, {id: 'r', eventId: '$2', addedBy: '@bob:x'}]))
+  expect(page.textContent).toContain('This conversation has several with this name already. Yours is added as another one.')
+  expect(page.textContent).not.toContain('takes the place')
 })
 
 it('sends nothing once it’s closed, whatever comes then', async () => {

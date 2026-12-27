@@ -4,8 +4,8 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {messageExtrasFacet, screensFacet} from '@/app/extensionPoints'
 import {createExtensions} from '@/app/extensions/running'
-import type {ChatApi, Identity, Message} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {Identity, Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {extensionsFeature} from './index'
 
@@ -57,10 +57,10 @@ const type = (code: string) => act(async () => {
 })
 /** Draws the message, and after its button the page about the code, up to where it can be turned on. */
 const show = async (body: string, over: Partial<Message> = {}) => {
-  const chat = {
-    subscribe: () => () => {}, version: () => 0, rooms: () => [], room: () => ({encrypted}), drafts: createDevice().reopen(), ownExtensions: {list: () => null},
+  const chat = standIn({
+    rooms: () => [], room: () => ({encrypted}), ownExtensions: {list: () => null},
     identities: {of: () => trust && {trust, unconfirmed: []}, look: vi.fn(async () => ({}))},
-  } as unknown as ChatApi
+  })
   const message = {id: '1', roomId: '!a:x', senderId: '@claude:x', senderName: 'Claude', mine: false, trustIssue: null, body, ...over} as Message
   const draw = (what: React.ReactNode) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}>{what}</AppProvider>))
   await draw(<InMessage message={message} />)

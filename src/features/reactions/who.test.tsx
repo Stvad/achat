@@ -3,13 +3,13 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {messageExtrasFacet} from '@/app/extensionPoints'
-import type {ChatApi, Message} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {reactionsFeature} from '.'
 
 const inRoom = vi.fn(async () => [{id: '@a', name: 'Ada', me: true}, {id: '@b', name: 'Bea', me: false}])
-const chat = {subscribe: () => () => {}, version: () => 0, threads: {here: null}, drafts: createDevice().reopen(), people: {inRoom}} as unknown as ChatApi
+const chat = standIn({people: {inRoom}})
 const message = {id: '1', roomId: '!r', reactions: [{key: '👏', count: 2, mine: true, by: ['@b', '@a']}]} as unknown as Message
 const runtime = resolveFacetRuntimeSync(reactionsFeature)
 const [{Component}] = runtime.read(messageExtrasFacet)

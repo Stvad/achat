@@ -2,7 +2,7 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {ChatApi} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider, useChatData} from './context'
 
@@ -11,15 +11,14 @@ let root: Root
 let version: number
 let names: Record<string, string>
 const listeners = new Set<() => void>()
-const chat = {
+const chat = standIn({
   subscribe: (listener: () => void) => {
     listeners.add(listener)
     return () => listeners.delete(listener)
   },
   version: () => version,
   room: (id: string) => ({name: names[id]}),
-  drafts: createDevice().reopen(),
-} as unknown as ChatApi
+})
 const rename = (id: string, name: string) => act(async () => {
   names = {...names, [id]: name}
   version++

@@ -3,6 +3,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import type {ChatApi, SharedItem} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {byMonth, List} from '.'
 import {useShared} from './pages'
@@ -40,14 +41,14 @@ beforeEach(async () => {
   answers = []
   isHeld = false
   messages = []
-  chat = {
+  chat = standIn({
     subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version, messages: () => messages, search: {index: () => ({messages: version})},
     shared: {list: async (_room: string, _kind: string, limit: number) => {
       const now = {items: known.slice(0, limit), more: known.length > limit}
       if (isHeld) await new Promise<void>(resolve => answers.push(resolve))
       return now
     }},
-  } as unknown as ChatApi
+  })
   root = createRoot(document.body.appendChild(document.createElement('div')))
 })
 afterEach(async () => {

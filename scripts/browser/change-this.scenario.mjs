@@ -136,7 +136,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
     await offering.getByRole('button', {name: /Requests/}).click()
   }
   await offerThere()
-  await offering.getByRole('alert').getByText('Only someone who may change “Requests”').waitFor()
+  await offering.getByRole('alert').getByText('You may not change which extensions “Requests” has.').waitFor()
   await bob.setPowerLevel(requests, alice.getUserId(), 50)
   await bob.sendTextMessage(requests, 'you may change it now')
   await page.getByText('you may change it now').waitFor() // so achat has heard of it
