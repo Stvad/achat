@@ -322,7 +322,7 @@ const run = async () => {
   await wait(200)
   assert.equal(await merge.isDisabled(), false)
   assert.equal(world.merged.length, merges)
-  await seen.tab.setViewportSize({width: 390, height: height - 20})
+  await seen.tab.setViewportSize({width: 390, height: 100}) // too small also for the shorter words, whatever the font
   await seen.reads('This window is too small to show what you’d merge')
   assert.equal(await merge.count(), 0)
   await shoot(seen, 'small')
