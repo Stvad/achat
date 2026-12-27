@@ -71,17 +71,18 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     setMissed(more)
     setBehind(true)
   }, [chat, roomId, isBehind, behind])
-  const [{showing, searching, unreadFrom, isCurrent, sure, marked, view}, setOpening] = useState(jumping ? DONE : SEARCHING)
+  const [opening, setOpening] = useState({...jumping ? DONE : SEARCHING, arrivals: 0, marks: 0})
   const change = useCallback((part: Partial<Opening>) => setOpening(now => ({...now, ...part})), [])
-  const [search, searchAgain] = useState(0)
-  const [wasMarked, setWasMarked] = useState(isMarked)
-  if (isMarked !== wasMarked) { // while drawing: in an effect, what came with the mark would count as read first
-    setWasMarked(isMarked)
-    if (isMarked) {
-      change({searching: true, isCurrent: false, sure: false, marked: true, view: jumping ? 'theirs' : 'there'})
-      searchAgain(search + 1)
-    }
-  }
+  // Noticed while drawing: in an effect, what came with the mark would count as read first. It has a state of its own, because
+  // React drops what's set while drawing if that state has another change waiting, such as from scrolling.
+  const [{wasMarked, marks}, setMarks] = useState({wasMarked: isMarked, marks: 0})
+  if (isMarked !== wasMarked) setMarks({wasMarked: isMarked, marks: isMarked ? marks + 1 : marks})
+  const withMark = useCallback((now: typeof opening): typeof opening =>
+    (now.marks === marks ? now : {...now, marks, searching: true, isCurrent: false, sure: false, marked: true, view: jumping ? 'theirs' : 'there'}), [marks, jumping])
+  const {showing, searching, unreadFrom, isCurrent, sure, marked, view, arrivals} = withMark(opening)
+  useLayoutEffect(() => { if (opening.marks !== marks) setOpening(withMark) }, [opening.marks, marks, withMark])
+  /** Another one whenever it has begun anew, because what was found before no longer holds. */
+  const search = `${marks} ${arrivals}`
 
   useEffect(() => {
     let stale = false
@@ -94,7 +95,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       setBehind(false)
       // What was seen before says nothing about messages that came only then. Without any, what was found stands:
       // another search would begin after what has just been read.
-      if (arrived) change({searching: true, isCurrent: false, sure: false})
+      if (arrived) setOpening(now => ({...now, searching: true, isCurrent: false, sure: false, arrivals: now.arrivals + 1}))
     })
     return () => { stale = true }
   }, [chat, roomId, missed, change])
@@ -127,8 +128,8 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   useEffect(() => {
     if (!forJump || jumping) return
     setForJump(false)
-    if (failed) setOpening(SEARCHING)
-  }, [forJump, jumping, failed])
+    if (failed) change(SEARCHING)
+  }, [forJump, jumping, failed, change])
 
   const mayGo = view !== 'theirs' // also once it's there: a thread can fall behind later
   useTouched(showing && mayGo, useCallback(() => change({view: 'theirs'}), [change]))
@@ -153,9 +154,9 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   return {
     /** Opened for a jump that still looks. Nobody has seen yet what's unread there. */
     isForJump: forJump && jumping,
-    showing, unreadFrom, isCurrent, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind,
-    doubt: useCallback(() => setOpening({...DONE, sure: false}), []),
+    showing, unreadFrom, isCurrent, search, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind,
+    doubt: useCallback(() => change({...DONE, sure: false}), [change]),
     vouch: useCallback(() => setOpening(now => ((now.sure && !now.marked) || !now.showing ? now : {...now, sure: true, marked: false})), []),
-    clear: useCallback(() => setOpening(DONE), []),
+    clear: useCallback(() => change(DONE), [change]),
   }
 }
