@@ -324,6 +324,7 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
     const settle = async () => {
       await vi.advanceTimersByTimeAsync(0)
       for (const {threadId, id} of world.marked.splice(0)) {
+        if (world.indexOf(id) <= world.indexOf(readHere.get(threadId))) continue // told again of what was read here before
         const said = world.inThread(threadId)
         const {upTo, locked, isListedCounted} = pressed.get(said[0].room) ?? {upTo: Infinity, locked: new Set(), isListedCounted: () => true}
         const answered = said.findLastIndex(({mine}) => mine) // the server takes that for having read what came before

@@ -128,12 +128,11 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
 
   /** The server wants to be left alone until then. */
   let pause: {until: number; error: EngineError} | null = null
-  const isPaused = () => pause !== null && Date.now() < pause.until
   const inLine = fewAtOnce(MARKS_AT_ONCE)
   const tellOfThread = async (roomId: string, threadId: string, mine: Mark) => {
     // While it waited, somebody can have read further, here or elsewhere.
     if (mine.told === 'yes' || readHere.get(placeOf(roomId, threadId)) !== mine) return
-    if (isPaused()) throw pause!.error
+    if (pause && Date.now() < pause.until) throw pause.error
     await engineKnows()
     if (mine.isPrivate && sharing.reading) return
     try {
@@ -156,12 +155,10 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
   }
   /** Tells the server again how far threads were read, where that didn't work. Here they count as read already, so nobody would
    *  press anything again, and other devices would go on showing them as new. */
-  const tellAgain = () => {
-    if (!isPaused()) readHere.forEach((mine, place) => {
-      const [roomId, threadId] = place.split(' ')
-      if (threadId && mine.told === 'later') tell(roomId, threadId, mine).catch(() => {})
-    })
-  }
+  const tellAgain = () => readHere.forEach((mine, place) => {
+    const [roomId, threadId] = place.split(' ')
+    if (threadId && mine.told === 'later') tell(roomId, threadId, mine).catch(() => {})
+  })
   /** For what somebody does now. Finding out what it is can take a while, and what they share by then can be another choice. */
   const marking = (): MarkRead => {
     const isPrivate = !sharing.reading

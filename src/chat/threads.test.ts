@@ -944,6 +944,22 @@ it('tells the server again by itself that a thread was read, when that failed fo
   expect(markRead, 'once it worked, no more').toHaveBeenCalledTimes(2)
 })
 
+it('marks the same one when it’s pressed again after a failure, not an earlier one that says it’s from later', async () => {
+  const receipts: Given['receipts'] = {thread: '$seen', threadAt: 1}
+  const {chat, markRead} = await setUp({room: [root, two], thread: [root, two], inbox: [notified('$new', 2)], receipts, counted: {unread: 1, notifying: 1, highlight: 0}})
+  const press = async () => {
+    await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+    await chat.threads.markAllRead(ROOM).catch(() => {})
+  }
+  await press()
+  Object.assign(receipts, {thread: '$two', threadAt: 4})
+  document.dispatchEvent(new Event('visibilitychange'))
+  markRead.mockRejectedValueOnce(new Error('it failed'))
+  await press()
+  await press()
+  expect((markRead.mock.calls as unknown as [{event_id: string}][]).map(([{event_id}]) => event_id)).toEqual(['$two', '$new', '$new'])
+})
+
 it('doesn’t tell the server of an earlier place once another device has read further', async () => {
   const receipts: Given['receipts'] = {}
   const three = item('3', {event_id: '$three', timestamp: 5, ...inThread})

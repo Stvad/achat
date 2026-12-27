@@ -189,6 +189,17 @@ describe('telling the server how far threads were read', () => {
     expect([markRead.mock.calls.length, most]).toEqual([20, 3])
   })
 
+  it('leaves out an earlier place that was still waiting when somebody read further', async () => {
+    const {reading, markRead, read} = setUp()
+    const slow = Promise.withResolvers<null>()
+    markRead.mockReturnValue(slow.promise)
+    const mark = reading.marking()
+    const all = [read(3), ...['$earlier', '$later'].map((eventId, at) => mark('!r:x', '$thread', {eventId, at}))]
+    slow.resolve(null)
+    await Promise.all(all)
+    expect(markRead.mock.calls.map(([{event_id}]) => event_id)).toEqual(['$last0', '$last1', '$last2', '$later'])
+  })
+
   it('tries again also after another failure, but not forever', async () => {
     const {markRead, read, again} = setUp()
     markRead.mockImplementation(refuse('failed'))
