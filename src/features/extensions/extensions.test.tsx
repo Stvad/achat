@@ -27,7 +27,7 @@ const chat = {
     return () => listeners.delete(listener)
   },
   version: () => version, room: () => ({encrypted: false}), drafts: {saved: () => new Map()},
-  roomSettings: {allowed: async () => ({change: false})},
+  roomSettings: {allowed: async () => ({change: false})}, ownExtensions: {list: () => undefined},
   roomExtensions: {
     list: () => list,
     load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', addedBy: null, mayStillChange: true, trustIssue: null}),

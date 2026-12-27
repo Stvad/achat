@@ -1,0 +1,129 @@
+import fc from 'fast-check'
+import {expect, vi} from 'vitest'
+import {hashOf} from '@/chat/hash'
+import {fuzz} from '@/fuzz.testing'
+import {isOn} from './merge'
+import {createAccount, createRecord} from './own.testing'
+
+// One person with three devices, using one after the other, with and without a connection, and a server that now and then
+// brings back an older list. A device runs only what was agreed to there. In the end no decision is lost.
+
+const step = fc.record({
+  act: fc.constantFrom('go to', 'go to', 'put', 'put', 'on', 'off', 'off', 'remove', 'rooms', 'agree', 'connection', 'old list', 'wait', 'enter', 'enter', 'yes', 'yes', 'no', 'no', 'new version'),
+  device: fc.nat(2), id: fc.constantFrom('one', 'two'), source: fc.constantFrom('a', 'b', 'c'), which: fc.nat(20),
+})
+
+const ROOM = '!a:x'
+/** Of the extension that the room carries. */
+const VERSIONS = [['$1', 'v1'], ['$2', 'v2'], ['$3', 'v3']] as const
+
+fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that device', 60, fc.asyncProperty(fc.array(step, {maxLength: 25}), async steps => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {server, createDevice, tell, settle, close} = createAccount()
+  for (const [eventId, source] of VERSIONS) server.inRoom.set(eventId, source)
+  try {
+    const devices = [0, 1, 2].map(() => ({...createDevice(), agreed: false, own: new Set<string>()}))
+    const record = createRecord()
+    /** The code of the room's extension that was agreed to, on any device. */
+    const agreed = new Set<string>()
+    let newest = 0
+    /** Which device a list is from, by its id. That one follows it without being asked. */
+    const makers = new Map<string, (typeof devices)[number]>()
+    const carried = () => ({id: 'poll', eventId: VERSIONS[newest][0], addedBy: '@bob:x'})
+    const enter = async () => {
+      page.extensions.follow(ROOM, [carried()])
+      await settle()
+    }
+    let [now, page] = [devices[0], await devices[0].open()]
+    const open = async (device: typeof now) => { [now, page] = [device, await device.open()] }
+    const hashHere = (id: string) => page.own.whole().find(each => each.id === id)?.hash
+    const agree = async () => {
+      const asked = page.own.asking()
+      if (asked) await page.own.accept(asked, new Set(asked.items.map(({id}) => id)))
+      now.agreed = true
+      await settle()
+    }
+    /** At what came in an older list and waits for that. */
+    const look = async () => {
+      for (const extension of page.own.whole()) {
+        const {id, carried, hash, removed} = extension
+        if (!isOn(extension) || removed || !hash) continue
+        if (!carried) page.own.turnOn(id, hash)
+        else await page.extensions.turnOn(ROOM, {...carried, addedBy: '@bob:x'}, new Map<string, string>(VERSIONS).get(carried.eventId)!)
+      }
+      await settle()
+    }
+    for (const {act, device, id, source, which} of steps) {
+      const {own} = page
+      const isThere = own.list().some(each => each.id === id)
+      if (act === 'go to') await open(devices[device])
+      else if (act === 'connection') server.online = !server.online
+      else if (act === 'old list') {
+        server.shows = server.lists[which % server.lists.length]
+        await tell()
+      } else if (act === 'agree') await agree()
+      else if (act === 'enter') await enter()
+      else if (act === 'new version') newest = Math.min(newest + 1, VERSIONS.length - 1)
+      else if (act === 'yes' || act === 'no') {
+        const [[, source], about] = [VERSIONS[newest], `${ROOM} poll`]
+        const before = hashHere(about)
+        if (act === 'yes') {
+          now.own.add(source)
+          agreed.add(source)
+          await page.extensions.turnOn(ROOM, carried(), source)
+        } else page.extensions.turnOff(ROOM, carried())
+        const hash = hashHere(about)
+        record.say(now, about, act === 'yes' || !hash || hash !== before ? {isOn: act === 'yes', hash} : {isOn: false})
+      }
+      else if (act === 'put') {
+        now.own.add(source)
+        await own.put({name: source, source, rooms: null}, id)
+        record.say(now, id, {isOn: true, hash: await hashOf(source)})
+      } else if (act !== 'wait' && isThere) {
+        if (act === 'on') own.turnOn(id, own.list().find(each => each.id === id)!.hash)
+        else if (act === 'off') own.turnOff(id)
+        else if (act === 'remove') own.remove(id)
+        else own.setRooms(id, ['!a:x'])
+        // Where it counts is changed together with the code, and of two such changes at once only one stays.
+        record.say(now, id, act === 'rooms' ? {hash: hashHere(id)} : {isOn: act === 'on', ...(act === 'remove' && {hash: ''})})
+      }
+      if (act === 'wait') await settle()
+      expect([...now.ran].filter(ran => ran.startsWith('v') && !agreed.has(ran)), 'agreed to nowhere').toEqual([])
+      for (const list of server.lists) if (list && !makers.has(list.id)) makers.set(list.id, now)
+      const {follows} = JSON.parse(now.stored.get('achat.extension own @me:x') ?? '{"follows": null}') as {follows: {id: string} | null}
+      if (now.agreed) continue
+      if (follows) expect(makers.get(follows.id), 'follows a list that nobody agreed to here').toBe(now)
+      else expect([...now.ran].filter(ran => !now.own.has(ran)), 'not agreed to here').toEqual([])
+    }
+    server.online = true
+    server.shows = undefined
+    for (let round = 0; round < 2; round++) {
+      for (const device of devices) {
+        await open(device)
+        await agree()
+        await look()
+      }
+    }
+    const {length} = server.lists
+    for (const device of devices) await open(device)
+    expect(server.lists.length, 'quiet at last').toBe(length)
+    const known = () => page.own.whole().filter(({hash}) => hash).map(({id, hash, rooms, offs}) => JSON.stringify([id, hash, rooms, isOn({offs})])).sort()
+    const everywhere = known()
+    for (const device of devices) {
+      await open(device)
+      await enter()
+      expect(known(), 'the same on every device').toEqual(everywhere)
+      const here = page.own.whole()
+      for (const id of record.ids()) {
+        const one = here.find(each => each.id === id)
+        record.judge(id, one ? {isOn: isOn(one), hash: one.hash} : {isOn: false, hash: ''}) // it has nothing to agree to
+      }
+      const running = here.filter(one => isOn(one) && one.hash && (!one.carried || one.carried.eventId === VERSIONS[newest][0])).map(({name, carried: about}) => (about ? VERSIONS[newest][1] : name))
+      expect(page.runs(ROOM)).toEqual([...new Set(running)].sort())
+    }
+  } finally {
+    close()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  }
+}))

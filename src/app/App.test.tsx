@@ -16,7 +16,7 @@ vi.mock('@/chat/engineChat', () => ({
     subscribe: (listener: () => void) => (chat.listeners.add(listener), () => chat.listeners.delete(listener)),
     version: () => chat.count, ready: () => chat.rooms.length > 0, live: () => chat.live, rooms: () => chat.rooms, dispose: () => {},
     threads: {settled: () => chat.settled, news: (roomId: string) => (roomId === '!a:x' ? Object.entries(chat.threads).map(([threadId, notifying]) => ({threadId, notifying})) : [])},
-    drafts: {...createDevice().reopen(), texts: {areKept: () => chat.textsAreKept, subscribe: () => () => {}}},
+    drafts: {...createDevice().reopen(), texts: {areKept: () => chat.textsAreKept, subscribe: () => () => {}}}, ownExtensions: {list: () => null},
     reading: {sharing: () => ({reading: true, typing: true})},
     notifications: {
       session: 'D1', unregister: async (key: string) => void registered.delete(key), isRegistered: async (key: string) => registered.has(key),
@@ -129,6 +129,42 @@ afterEach(async () => {
   page.remove()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+
+describe('after achat was stopped while extensions ran', () => {
+  const [OPEN, NOTE, OWN] = ['achat.extensions-open', 'achat.extensions-running', 'achat.extension own @me:x']
+  const start = async () => {
+    vi.resetModules()
+    const {App} = await import('./App')
+    await act(async () => root.render(<App callback={null} />))
+    await settle()
+    return page.querySelector('.shell') ? 'started' : [page.querySelector('.gate a')?.getAttribute('href'), page.querySelector('.gate button')?.textContent]
+  }
+  const again = async () => {
+    await act(async () => root.unmount())
+    root = createRoot(page)
+    return start()
+  }
+  const kept = () => localStorage.setItem(OWN, JSON.stringify({device: 'a', extensions: [], code: {hash: '/extension/a/hash.js'}}))
+
+  it('asks before it starts any again, once', async () => {
+    kept()
+    localStorage.setItem(OPEN, '1')
+    expect(await start()).toEqual(['/?safe', 'Start as usual'])
+    await press('Start as usual')
+    await settle()
+    expect(page.querySelector('.shell')).not.toBeNull()
+    expect(await again()).toBe('started')
+  })
+
+  it('doesn’t ask where there are none, or where it’s known which one got it stuck', async () => {
+    localStorage.setItem(OPEN, '1')
+    expect(await start()).toBe('started')
+    kept()
+    localStorage.setItem(OPEN, '1')
+    localStorage.setItem(NOTE, JSON.stringify({running: ['own one'], started: []}))
+    expect(await again()).toBe('started')
+  })
 })
 
 describe('when syncing gets into trouble', () => {
@@ -436,7 +472,7 @@ describe('without Settings open', () => {
 describe('Settings', () => {
   it('ends with the account and what the app is', async () => {
     await open('#/screen/settings')
-    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'Notifications', 'What others see', 'Voice messages as text', 'Notification test', 'Account', 'About'])
+    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'Notifications', 'What others see', 'Voice messages as text', 'Extensions', 'Notification test', 'Account', 'About'])
     expect(section('Recovery')).toContain('Recovery is on.')
     expect(section('Account')).toContain('@me:x')
     expect(page.querySelector('[aria-label=About] a')?.getAttribute('href')).toMatch(/^https:\/\/github\.com\/Stvad\/achat\/tree\/./)
@@ -477,7 +513,7 @@ describe('Settings', () => {
     useBrowser({serviceWorker: undefined})
     Reflect.deleteProperty(navigator, 'serviceWorker')
     await open('#/screen/settings')
-    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'What others see', 'Voice messages as text', 'Account', 'About'])
+    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'What others see', 'Voice messages as text', 'Extensions', 'Account', 'About'])
   })
 })
 

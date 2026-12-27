@@ -8,6 +8,10 @@ import {ExtensionError, type Guard} from './shapes'
 /** What went wrong, as the extension says. Not all of it, because it can be anything. */
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 200)
 
+/** False while something goes on that code made happen, such as with `button.click()`. The browser knows. Without an event
+ *  going on, achat itself is what calls, some time after a tap. */
+const isRealEvent = () => window.event?.isTrusted !== false
+
 /** For one answer, such as the links in a line of a message. Anything sensible takes far less. */
 const SLOWEST_MS = 200
 /** Once can be the computer's fault. */
@@ -28,8 +32,10 @@ const withChat = (given: readonly unknown[], change: (chat: ChatApi) => ChatApi 
  * `watched` runs its code with a note of it, in case it never comes back. That covers what achat calls, the
  * components that it hands over, and their effects, but not what those start by themselves, such as a timer.
  */
-export const createGuard = ({onlyIn, watched, tell, onSlow, onBroken}: {
+export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, onBroken}: {
   onlyIn: string | null
+  /** Once it's off, what it started can go on, but it can't send any more. */
+  isOn?: () => boolean
   watched: <Answer>(act: () => Answer) => Answer
   /** Says what it did that has no effect, for the person and the author. */
   tell: (problem: string) => void
@@ -48,17 +54,26 @@ export const createGuard = ({onlyIn, watched, tell, onSlow, onBroken}: {
   let isAsked = false
   /** How many things that the person asked for are still going on. */
   let acting = 0
+  /** What it sent because of that. The person should hear when it fails, also if the extension doesn't wait for it. */
+  let sending: Promise<unknown>[] = []
+  /** What it was called with, by what it really got. */
+  const wholes = new WeakMap<object, unknown>()
   const limitedChats = new WeakMap<object, object>()
   /** Lets it send only while something goes on that the person asked for. The browser's own idea of that
    *  (`userActivation`) lasts for seconds after any tap, wherever it was. */
-  const byTap = (chat: ChatApi): ChatApi | RoomChat => {
-    const only = onlyIn === null ? chat : onlyRoom(chat, onlyIn)
+  const byTap = (only: ChatApi | RoomChat): ChatApi | RoomChat => {
     const known = limitedChats.get(only) as RoomChat | undefined
     if (known) return known
-    const limited = onlyByTap(only, () => {
-      if (acting > 0) return
-      tell('It tried to send something by itself. That works only when you tap or press something.')
-      throw new ExtensionError('An extension can send only in what an action or an event such as onClick runs, or before the promise that returns is done.')
+    const limited = onlyByTap(only, send => {
+      if (!isOn()) throw new ExtensionError('This extension is off.')
+      if (acting > 0) {
+        const sent = send()
+        sending.push(sent)
+        sent.catch(() => {}) // or the browser would complain, too
+        return sent
+      }
+      tell('It tried to send or change something by itself. That works only when you tap or press something.')
+      throw new ExtensionError('An extension can send or change something only in what an action or an event such as onClick runs, or before the promise that returns is done. Not in onSubmit, onChange or onInput, which code can cause, too.')
     })
     limitedChats.set(only, limited)
     return limited
@@ -83,13 +98,13 @@ export const createGuard = ({onlyIn, watched, tell, onSlow, onBroken}: {
     }
   }
   const guard: Guard = {
-    limit: given => {
-      const theirs = withChat(given, byTap)
-      return theirs.map(each => {
-        const {compose} = (each ?? {}) as {compose?: unknown}
-        return typeof compose === 'function' ? {...each as object, compose: (mode: unknown) => compose(composerMode(mode, guard)) as unknown} : each
-      })
-    },
+    onlyIn,
+    limit: (given, more = each => each) => withChat(given, chat => byTap(onlyIn === null ? chat : onlyRoom(chat, onlyIn))).map((each, i) => {
+      const {compose} = (each ?? {}) as {compose?: unknown}
+      const theirs = more(typeof compose === 'function' ? {...each as object, compose: (mode: unknown) => compose(composerMode(mode, guard)) as unknown} : each)
+      if (typeof theirs === 'object' && theirs !== null && theirs !== given[i]) wholes.set(theirs, given[i])
+      return theirs
+    }),
     ask: (act, check, otherwise) => {
       if (slow >= SLOW_TIMES) return otherwise()
       const wasAsked = isAsked
@@ -103,10 +118,17 @@ export const createGuard = ({onlyIn, watched, tell, onSlow, onBroken}: {
         isAsked = wasAsked
       }
     },
-    act: async (act, byPerson) => {
-      if (byPerson) acting++
+    act: async (act, asked) => {
+      const byPerson = asked && isRealEvent()
+      const sent: Promise<unknown>[] = []
+      if (byPerson) {
+        acting++
+        sending = sent
+      }
       try {
-        return await run(act)
+        const done = await run(act)
+        await Promise.all(sent)
+        return done
       } catch (error) {
         console.warn('An extension couldn’t do that', error)
         throw new ExtensionError(`That comes from an extension, and it didn’t work. It says: “${reasonOf(error)}”`, {cause: error})
@@ -120,16 +142,19 @@ export const createGuard = ({onlyIn, watched, tell, onSlow, onBroken}: {
       // Without a place to wait of its own, one that waits for something would hold up all of achat.
       return props => <Boundary fallback={null} onBroken={onBroken}><Suspense fallback={null}>{createElement(Inside as ComponentType<object>, props)}</Suspense></Boundary>
     },
+    // achat's own code gets the whole chat back, but it's still the extension that calls it, so nothing more without a tap.
     hand: original => Object.fromEntries(Object.entries(original).map(([part, value]) => {
       const isAct = typeof value === 'function' && !/^[A-Z]/.test(part)
-      return [part, isAct ? (...given: unknown[]) => (value as (...given: unknown[]) => unknown)(...withChat(given, wholeOf)) : value]
+      return [part, isAct ? (...given: unknown[]) => (value as (...given: unknown[]) => unknown)(...withChat(given.map(each => wholes.get(each as object) ?? each), chat => (acting > 0 ? wholeOf(chat) : byTap(wholeOf(chat))))) : value]
     })) as typeof original,
   }
   return {
     ...guard,
     isAsked: () => isAsked,
     handle: act => {
+      if (!isRealEvent()) return run(act)
       acting++
+      sending = []
       let goesOn = false
       try {
         const doing = run(act)
