@@ -17,6 +17,8 @@ export type OpenTo = 'room' | 'person' | 'none'
  */
 export interface Point<Item extends {id: string} = {id: string}> extends Facet<Item> {
   openTo: OpenTo
+  /** Also for a person's own extension that's only for some rooms, though it isn't drawn inside them. */
+  isReadPerRoom?: true
   check: Check<Item>
   /** Where who may use a contribution depends on what it's about. Then `openTo` is for the most open ones. */
   byAbout?: Readonly<Record<string, {openTo: OpenTo}>>
@@ -181,11 +183,13 @@ export interface ActionOn<Of extends About> {
   label: string | ((at: Subjects[Of]) => string)
   /** Shown in the colour for things that can't be undone, and after all others. What it asks first is part of `run`. */
   destructive?: boolean
-  /** Its place in a menu: right before or after the one with this id. Otherwise they're in the order they were contributed. */
+  /** Its place in a menu and in ⌘K: right before or after the one with this id. Otherwise they're in the order they were contributed. */
   before?: string
   after?: string
-  /** Where it would be no use, or something else speaks for it: a menu, or the list of shortcuts. */
-  notIn?: readonly ('menu' | 'shortcuts')[]
+  /** Where it would be no use, or something else speaks for it: a menu, the list of shortcuts, or what ⌘K finds (`jump`). */
+  notIn?: readonly ('menu' | 'shortcuts' | 'jump')[]
+  /** Other words that ⌘K finds it by. */
+  searchWords?: string
   applies?(at: Subjects[Of]): boolean
   /** Call it with `runAction`. If it rejects, the person sees the reason, except after a swipe. */
   run(at: Place<Of>): void | Promise<void>
@@ -198,7 +202,9 @@ interface WithKeys {
   keys?: Keys | readonly Keys[]
   /** Goes on for as long as the keys are held. */
   repeats?: boolean
-  /** Its heading in the list of shortcuts, if it isn't the usual one for what it's about. */
+  /** What the list of shortcuts says instead of `label`, where there's more to know about its keys. */
+  listedAs?: string
+  /** Its heading there, if it isn't the usual one for what it's about. */
   group?: typeof SHORTCUT_GROUPS[number]
 }
 /** Always the same words, because there's a list of all shortcuts, and nothing there that they're about. */
@@ -236,11 +242,11 @@ const asWords = (label: unknown): unknown => {
 const sameWords: Check<string> = (value, guard) => (typeof value === 'function' ? guard.ask(() => (value as (at: object) => unknown)({}), answer => text(answer, guard), () => { throw new Error('should be text, or give one') }) : text(value, guard))
 /** `asked` and `chosen` name what an extension's action gets. A new part of `Subjects` or `Means` isn't theirs before it's named. */
 const actionOn = <Of extends About>(about: Of, asked: readonly (keyof Subjects[Of] & string)[], chosen: readonly (keyof Means[Of] & string)[] = []) => ({
-  id: text, fixed: onlyOurs, about: word(about), label: words<Subjects[Of]>(asked), destructive: maybe(flag), before: maybe(text), after: maybe(text), notIn: maybe(list(word('menu', 'shortcuts'))),
+  id: text, fixed: onlyOurs, about: word(about), label: words<Subjects[Of]>(asked), destructive: maybe(flag), before: maybe(text), after: maybe(text), notIn: maybe(list(word('menu', 'shortcuts', 'jump'))), searchWords: maybe(text),
   applies: maybe(withOnly<Subjects[Of], boolean>(asked, asks(yes, false))),
   run: withOnly([...asked, ...chosen], acts as Check<(at: Place<Of>) => Promise<void>>),
 } as Shape<ActionOn<Of> & Fixed>)
-const withKeys: Shape<WithKeys> = {keys: maybe(keys), repeats: maybe(flag), group: maybe(word(...SHORTCUT_GROUPS))}
+const withKeys: Shape<WithKeys> = {keys: maybe(keys), repeats: maybe(flag), listedAs: maybe(text), group: maybe(word(...SHORTCUT_GROUPS))}
 const IN_CONVERSATION = ['open', 'show', 'compose', 'write'] as const
 /** Who may use an action, and what it has to be, by what it's about. What's `fixed` is only for achat itself: getting around works the
  *  same in every conversation, so no extension can take its place or its keys. */
@@ -258,7 +264,11 @@ const isAbout = word(...Object.keys(ACTIONS) as About[])
 export const actionsFacet = point<Action & Fixed>('actions', 'room', (value, guard, before) => {
   const {about} = shape<{about: About}>({about: isAbout})(value, guard)
   // Without `applies` it always did, so that's what counts if the changed one can't answer.
-  return ACTIONS[about].check(value, guard, before && {applies: () => true, ...before})
+  const checked = ACTIONS[about].check(value, guard, before && {applies: () => true, ...before}) as AppAction & Fixed
+  // What achat says about its keys goes with achat's words.
+  const {label, listedAs} = (before ?? {}) as Partial<AppAction>
+  if (typeof label === 'string' && checked.label !== label && checked.listedAs === listedAs) delete checked.listedAs
+  return checked
 }, {byAbout: ACTIONS, toHand: handed => ({...handed, label: asWords(handed.label)})})
 
 const isMessage: Check<Message> = value => {
@@ -335,17 +345,19 @@ export interface ComposerAction {
 export const composerActionsFacet = listFacet<ComposerAction>('composer-actions', 'room', {Component: component})
 
 /** Something to send that isn't text, in the menu of the plus beside the text box. It either asks the
- *  device for files, or opens something in place of the menu. */
+ *  device for files, or opens something in place of the menu, or does an action. */
 export type PlusItem = {id: string; label: string; Icon: ComponentType} & (
   /** `accept` is that of a file input. `chat` is the room's or the thread's, wherever the plus is. */
   | {accept: string; onFiles(files: readonly File[], roomId: string, chat: ChatApi): void | Promise<void>}
   | {Component: ComponentType<{roomId: string; onClose: () => void}>}
+  /** The id of an action about `openRoom`. */
+  | {does: string}
 )
 type FixedItem<Part extends string> = Extract<PlusItem, Record<Part, unknown>> & Fixed
 const plusItem = {id: text, label: text, Icon: component, fixed: onlyOurs}
 export const plusMenuFacet = point<PlusItem & Fixed>('plus-menu', 'room', either('accept',
   exactly<FixedItem<'accept'>>({...plusItem, accept: text, onFiles: acts}),
-  exactly<FixedItem<'Component'>>({...plusItem, Component: component})))
+  either('does', exactly<FixedItem<'does'>>({...plusItem, does: text}), exactly<FixedItem<'Component'>>({...plusItem, Component: component}))))
 
 /** Something to offer while writing, such as people's names after an @. */
 export interface ComposerSuggestion {
@@ -356,6 +368,8 @@ export interface ComposerSuggestion {
   text: string
   /** Whom it stands for. `mention.text` must be part of `text`. */
   mention?: Mention
+  /** Taken by itself once someone has typed what it's for, instead of being offered. Undo gives back what they typed. */
+  atOnce?: boolean
 }
 export interface ComposerSuggester {
   id: string
@@ -364,7 +378,7 @@ export interface ComposerSuggester {
   suggest(match: RegExpExecArray, roomId: string, chat: ChatApi): Promise<readonly ComposerSuggestion[]>
 }
 const suggestion = shape<ComposerSuggestion>({
-  id: text, label: text, detail: maybe(text), text, mention: maybe(mention),
+  id: text, label: text, detail: maybe(text), text, mention: maybe(mention), atOnce: maybe(flag),
 })
 export const composerSuggestersFacet = listFacet<ComposerSuggester>('composer-suggesters', 'room', {trigger: pattern, suggest: finds(list(suggestion))})
 
@@ -384,11 +398,13 @@ export interface RoomFilter {
   id: string
   label: string
   matches(room: RoomSummary): boolean
+  /** Of those, the ones that come after the others. Low priority stays apart. */
+  isLast?(room: RoomSummary): boolean
   /** Where to read and change more about it. Leads there from the list while it's on. */
   about?: {label: string; href: string}
 }
 export const roomFiltersFacet = listFacet<RoomFilters>('room-filters', 'person', {
-  choices: asks(list(shape<RoomFilter>({id: text, label: text, matches: asks(yes, false), about: maybe(shape<{label: string; href: string}>({label: text, href: text}))})), []),
+  choices: asks(list(shape<RoomFilter>({id: text, label: text, matches: asks(yes, false), isLast: maybe(asks(yes, false)), about: maybe(shape<{label: string; href: string}>({label: text, href: text}))})), []),
 })
 
 /** More results under the rooms that match, while someone types in the search box above the list, or in ⌘K. While they're
@@ -407,6 +423,21 @@ export interface Screen {
 }
 export const screensFacet = listFacet<Screen>('screens', 'person', {title: text, Component: component})
 
+/** What a room says under its name in the list, in one line. The label is bold, with a colon after it. */
+export interface RoomWords {
+  label?: string
+  text: string
+}
+/** Something it can say there, or null. Of those that say something, the last one counts. Not asked where somebody was invited, or
+ *  hasn't sent something, such as a draft: they have to see that. It's asked when the row is drawn, which is when something about the
+ *  room changes. */
+export interface RoomWordsSource {
+  id: string
+  words(at: {room: RoomSummary; isOpen: boolean}): RoomWords | null
+}
+const roomWords: Check<RoomWords | null> = (value, guard) => (value === null || value === undefined ? null : exactly<RoomWords>({label: maybe(text), text})(value, guard))
+export const roomWordsFacet = Object.assign(listFacet<RoomWordsSource>('room-words', 'person', {words: asks(roomWords, null)}), {isReadPerRoom: true} as const)
+
 /** A button floating over the bottom of the room list, where a thumb reaches. */
 export interface RoomListButton {
   id: string
@@ -414,14 +445,14 @@ export interface RoomListButton {
 }
 export const roomListButtonsFacet = listFacet<RoomListButton>('room-list-buttons', 'person', {Component: component})
 
-/** A row on the screen "New chat", over the people. It leads somewhere. */
+/** A row on the screen "New chat", over the people. Its id is that of an action about `app`, which has the words and does it.
+ *  `href` is where that leads, for another tab. */
 export interface NewChatRow {
   id: string
-  label: string
   href: string
   Icon: ComponentType
 }
-export const newChatRowsFacet = listFacet<NewChatRow>('new-chat-rows', 'person', {label: text, href: text, Icon: component})
+export const newChatRowsFacet = listFacet<NewChatRow>('new-chat-rows', 'person', {href: text, Icon: component})
 
 /** Something to tell or ask the person, above the room list. Render nothing when there's nothing. */
 export interface Notice {

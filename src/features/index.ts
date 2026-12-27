@@ -2,6 +2,7 @@ import type {AppExtension} from '@/facets/facet.js'
 import {captionsFeature} from './captions'
 import {changeThisFeature} from './changeThis'
 import {devicesFeature} from './devices'
+import {emojiNamesFeature} from './emojiNames'
 import {extensionsFeature} from './extensions'
 import {happeningsFeature} from './happenings'
 import {keyboardFeature} from './keyboard'
@@ -21,6 +22,7 @@ import {remindersFeature} from './reminders'
 import {repliesFeature} from './replies'
 import {rolesFeature} from './roles'
 import {roomMarksFeature} from './roomMarks'
+import {roomWordsFeature} from './roomWords'
 import {searchPeopleFeature} from './searchPeople'
 import {searchMessagesFeature} from './searchMessages'
 import {shareTargetFeature} from './shareTarget'
@@ -42,6 +44,7 @@ export const features: AppExtension[] = [
   captionsFeature,
   changeThisFeature,
   devicesFeature,
+  emojiNamesFeature,
   extensionsFeature,
   happeningsFeature,
   keyboardFeature,
@@ -61,6 +64,7 @@ export const features: AppExtension[] = [
   remindersFeature,
   rolesFeature,
   roomMarksFeature,
+  roomWordsFeature,
   searchPeopleFeature,
   searchMessagesFeature,
   shareTargetFeature,
