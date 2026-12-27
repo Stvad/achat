@@ -89,16 +89,19 @@ it('finds the deploy that brought a change', () => {
   const all = [deploy(6), deploy(5), deploy(1), deploy(2), deploy(3, {conclusion: 'cancelled'}), deploy(4, {run_attempt: 2})]
   expect(findDeploy(all, change, has).id).toBe(5) // not before the merge, without the change, cancelled or repeated
   expect(findDeploy([deploy(2)], change, has)).toBeUndefined()
+  // One that ends after a newer one leaves that live, and passes too.
+  expect(findDeploy([deploy(5, {updated_at: at(20)}), deploy(6)], change, has).id).toBe(6)
 })
 
 it('tells what failed by chance', () => {
-  const run = (event, conclusion, more) => ({event, conclusion, run_attempt: 1, head_sha: 'one', ...more})
+  const run = (event, conclusion, more) => ({event, conclusion, run_attempt: 1, head_sha: 'one', created_at: at(0), ...more})
   const later = (checks, attempts) => seeIfPassedLater(checks, () => attempts).map(({passedLater}) => passedLater)
   expect(later([run('pull_request', 'success', {run_attempt: 3})], ['cancelled', 'failure'])).toEqual([true])
   expect(later([run('pull_request', 'success', {run_attempt: 2})], ['cancelled'])).toEqual([false])
-  expect(later([run('workflow_dispatch', 'failure'), run('workflow_dispatch', 'success')])).toEqual([true, false])
-  expect(later([run('workflow_dispatch', 'failure'), run('workflow_dispatch', 'success', {head_sha: 'two'})])).toEqual([false, false])
-  expect(later([run('pull_request', 'failure'), run('pull_request', 'success')])).toEqual([false, false]) // main may have changed
+  expect(later([run('workflow_dispatch', 'failure'), run('workflow_dispatch', 'success', {created_at: at(9)})])).toEqual([true, false])
+  expect(later([run('workflow_dispatch', 'failure', {created_at: at(9)}), run('workflow_dispatch', 'success')])).toEqual([false, false])
+  expect(later([run('workflow_dispatch', 'failure'), run('workflow_dispatch', 'success', {head_sha: 'two', created_at: at(9)})])).toEqual([false, false])
+  expect(later([run('pull_request', 'failure'), run('pull_request', 'success', {created_at: at(9)})])).toEqual([false, false]) // main may have changed
 })
 
 it('lists every run once, however many there are', () => {

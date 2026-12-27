@@ -43,10 +43,11 @@ export const lastWeek = now => {
 }
 
 const sumUp = times => ({median: median(times.map(({total}) => total)), waiting: median(times.map(({waiting}) => waiting)), count: times.length})
+const isOwnCheck = run => run.workflow === 'Check' && run.event === 'pull_request' && run.conclusion === 'SUCCESS'
 const isDone = ({conclusion}) => conclusion === 'success' || conclusion === 'failure'
 
 export const countWeek = (week, {pulls, checks, nights}) => {
-  const ownChecks = pulls.flatMap(({runs}) => runs.filter(run => run.workflow === 'Check' && run.event === 'pull_request' && run.conclusion === 'SUCCESS').slice(0, 1))
+  const ownChecks = pulls.flatMap(({runs}) => runs.filter(isOwnCheck).slice(0, 1))
   const done = nights.filter(isDone)
   return {
     week,
@@ -61,16 +62,18 @@ export const countWeek = (week, {pulls, checks, nights}) => {
   }
 }
 
-/** The first that brought this commit. Of several that wait, GitHub runs only the newest. */
-export const findDeploy = (deploys, {mergedAt, commit}, hasCommit) => deploys.toSorted((a, b) => a.id - b.id)
+/** The first that ended with this commit in it. Not the first that began: one that a newer one overtook puts
+ *  nothing live, and passes too. */
+export const findDeploy = (deploys, {mergedAt, commit}, hasCommit) => deploys.toSorted((a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at))
   .find(run => run.run_attempt === 1 && run.conclusion === 'success' && run.updated_at > mergedAt && hasCommit(commit, run.head_sha))
 
 /** Whether each failed and then passed with the same code: the same run again, or one started by hand for the
  *  same commit. Not another one of the same pull request, which is tested with what main is by then. */
 export const seeIfPassedLater = (checks, attemptsOf) => {
-  const passed = new Set(checks.filter(run => run.event === 'workflow_dispatch' && run.conclusion === 'success').map(run => run.head_sha))
+  const byHand = checks.filter(run => run.event === 'workflow_dispatch')
+  const passesAfter = failed => byHand.some(run => run.conclusion === 'success' && run.head_sha === failed.head_sha && run.created_at > failed.created_at)
   return checks.map(run => ({conclusion: run.conclusion, passedLater: run.conclusion === 'success' ? run.run_attempt > 1 && attemptsOf(run).includes('failure')
-    : run.conclusion === 'failure' && run.event === 'workflow_dispatch' && passed.has(run.head_sha)}))
+    : run.conclusion === 'failure' && byHand.includes(run) && passesAfter(run)}))
 }
 
 // ——— What got worse ———
@@ -187,11 +190,13 @@ const fetchWeek = week => {
   const from = Date.parse(week)
   const to = from + 7 * DAY - 1000
   const checks = listRuns('check.yml', from, to)
-  const byItself = new Set(checks.filter(run => run.run_attempt === 1).map(({id}) => id)) // a repeated one says nothing about time
+  // A repeated one says nothing about time. What was merged on Monday may have been checked the week before.
+  const attempts = new Map(checks.map(run => [run.id, run.run_attempt]))
+  const isRepeated = ({id}) => (attempts.get(id) ?? api(`actions/runs/${id}`).run_attempt) > 1
   const deploys = listRuns('deploy.yml', from, to + DAY) // a day more, for what's merged on Sunday night
   const pulls = listMerged(daysOf(week)).map(({mergedAt, mergeCommit, commits}) => ({
     mergedAt,
-    runs: runsOf(commits.nodes[0].commit).filter(({id}) => byItself.has(id)),
+    runs: runsOf(commits.nodes[0].commit).filter(run => isOwnCheck(run) && !isRepeated(run)),
     deployed: findDeploy(deploys, {mergedAt, commit: mergeCommit.oid}, hasCommit),
   }))
   const jobs = new Map(withJobs([...new Set(pulls.flatMap(({deployed}) => deployed ?? []))]).map(run => [run.id, run]))
@@ -230,9 +235,10 @@ if (import.meta.main) {
   console.log(text, worse)
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text)
   if (flag !== '--dry-run') {
+    // Before the week is saved: if this fails, a repeated run says it, and after that none does.
+    if (worse.length && !before.some(each => each.week === week)) sayWorse(worse, issue)
     const input = JSON.stringify({body: text})
     if (comment) gh(['api', '-X', 'PATCH', `repos/${REPOSITORY}/issues/comments/${comment.id}`, '--input', '-'], input)
     else gh(['api', `repos/${REPOSITORY}/issues/${issue}/comments`, '--input', '-'], input)
-    if (worse.length && !before.some(each => each.week === week)) sayWorse(worse, issue) // once is enough
   }
 }
