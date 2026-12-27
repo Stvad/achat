@@ -26,16 +26,18 @@ vi.mock('@/chat/engineChat', () => ({
 }))
 /** Says how syncing goes, as each engine that was started would. */
 const account = vi.hoisted(() => ({signedIn: true, backedUp: true, others: [] as {account_id: string; user_id: string}[]}))
-const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>; crash?: (message: string) => void}[])
+const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>; tell: Set<(event: object) => void>; crash?: (message: string) => void}[])
+/** Another tab wants its place. */
+const takeOver = vi.hoisted(() => ({now: () => {}}))
 /** What the engine says when it's asked who is signed in, if it can't start. */
 const broken = vi.hoisted(() => ({reason: null as string | null}))
 vi.mock('@/engine/engine', () => ({
   startEngine: () => {
-    const own: (typeof engines)[number] = {ended: false, ending: Promise.resolve(), sync: new Set()}
+    const own: (typeof engines)[number] = {ended: false, ending: Promise.resolve(), sync: new Set(), tell: new Set()}
     engines.push(own)
-    return {onCrash: (listener: (message: string) => void) => { own.crash = listener }, onLoaded: () => {}, onEvent: () => {}, stop: () => { own.ended = true; return own.ending },
+    return {onCrash: (listener: (message: string) => void) => { own.crash = listener }, onLoaded: () => {}, onEvent: (listener: (event: object) => void) => (own.tell.add(listener), () => own.tell.delete(listener)), stop: () => { own.ended = true; return own.ending },
       onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
-      session: {restore: async () => {
+      session: {logout: async () => null, removeAccount: async () => null, restore: async () => {
         if (!broken.reason) return account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null
         own.crash!(broken.reason) // as the real one: it says so, and the call fails too
         throw new Error(broken.reason)
@@ -49,7 +51,10 @@ vi.mock('@/engine/engine', () => ({
 }))
 const extensions = vi.hoisted(() => ({haveRun: false}))
 vi.mock('./extensions/running', async original => ({...await original<object>(), hasRunExtensions: () => extensions.haveRun}))
-vi.mock('@/engine/soleTab', () => ({isTabFree: async () => true, claimTab: async () => ({isHeld: async () => true, release: () => {}})}))
+vi.mock('@/engine/soleTab', () => ({isTabFree: async () => true, claimTab: async (onTaken: () => void) => {
+  takeOver.now = onTaken
+  return {isHeld: async () => true, release: () => {}}
+}}))
 vi.mock('./RoomList', () => ({RoomList: () => null}))
 vi.mock('./RecoveryBanner', () => ({RecoveryBanner: () => null}))
 vi.mock('./OldVersionBanner', () => ({OldVersionBanner: () => null}))
@@ -254,15 +259,6 @@ describe('when syncing gets into trouble', () => {
     await press('Sign out')
     await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(2))
     expect(asked.mock.calls[1][0]).not.toContain('haven’t sent')
-  })
-
-  it('doesn’t hold on to what wasn’t sent once nobody is signed in any more', async () => {
-    await open('#/screen/settings')
-    const {mayInterrupt, stayOpen} = await import('./stayOpen')
-    stayOpen({unsent: true})
-    vi.stubGlobal('confirm', () => true)
-    await press('Sign out')
-    await vi.waitFor(() => expect(mayInterrupt()).toBe(true))
   })
 
   it.each([[true, 'come back when you sign in again and enter your recovery key'], [false, 'aren’t in your backup yet.*keep achat open']])(
@@ -569,6 +565,86 @@ describe('erasing this device in a browser whose storage process ends over it, s
     await start()
     await vi.waitFor(() => expect(page.querySelector('.shell')).not.toBeNull(), 3000)
     expect(reload).not.toHaveBeenCalled()
+  })
+})
+
+describe('what isn’t on the device when achat can’t go on', () => {
+  afterEach(() => { account.signedIn = true })
+  const lake = {name: 'Hidden photo', file: new File(['abc'], 'lake.jpg')}
+  const offered = () => [...page.querySelectorAll('.unsent-here li > span')].map(({textContent}) => textContent)
+  const endLogin = async () => {
+    account.signedIn = false
+    await act(async () => engines.at(-1)!.tell.forEach(listener => listener({type: 'session_ended', reason: 'signed_out'})))
+    await settle()
+  }
+
+  it('can be saved after the server signed this device out', async () => {
+    await open()
+    const {stayOpen} = await import('./stayOpen')
+    const save = vi.spyOn(await import('./save'), 'save').mockResolvedValue(true)
+    stayOpen({unsent: true})
+    stayOpen({unsent: true, handOver: async () => null})
+    stayOpen({unsent: true, handOver: () => new Promise(() => {})})
+    const gone = stayOpen({unsent: true, handOver: async () => lake})
+    await endLogin()
+    expect(page.textContent).toContain('The server says this device was signed out.')
+    expect(offered(), 'whatever else takes long, or is on the device after all').toEqual(['Hidden photo'])
+    await press('Save')
+    expect(save).toHaveBeenCalledExactlyOnceWith(lake.file, 'lake.jpg')
+    await act(async () => gone())
+    expect(offered(), 'if it got onto the device after all').toEqual([])
+  })
+
+  it.each(['taken over by another tab', 'crashed'])('can be saved after achat was %s', async why => {
+    await open()
+    const {stayOpen} = await import('./stayOpen')
+    stayOpen({unsent: true, handOver: async () => lake})
+    await act(async () => (why === 'crashed' ? engines.at(-1)!.crash!('It broke.') : takeOver.now()))
+    await settle()
+    expect(page.textContent).toContain(why === 'crashed' ? 'It broke.' : 'achat moved to another tab.')
+    expect(offered()).toEqual(['Hidden photo'])
+  })
+
+  it('can still be saved by someone who went on before all of it was there', async () => {
+    await open()
+    const {stayOpen} = await import('./stayOpen')
+    let finish: (found: typeof lake) => void = () => {}
+    const recording = new Promise<typeof lake>(resolve => { finish = resolve })
+    stayOpen({unsent: true, handOver: () => recording})
+    await endLogin()
+    await press('Sign in again')
+    await act(async () => finish(lake))
+    expect([page.textContent!.includes('Server'), offered()]).toEqual([true, ['Hidden photo']])
+  })
+
+  it('isn’t held on to after this device was erased, also what comes while the app goes away', async () => {
+    await open('#/screen/settings')
+    const {stayOpen, mayInterrupt} = await import('./stayOpen')
+    stayOpen({unsent: true, handOver: async () => lake})
+    account.signedIn = false
+    vi.stubGlobal('confirm', () => true)
+    vi.stubGlobal('indexedDB', {databases: async () => []})
+    const late = vi.fn(() => stayOpen({unsent: true, handOver: async () => lake}))
+    Object.defineProperty(engines.at(-1)!, 'ending', {get: async () => { if (!late.mock.calls.length) late() }})
+    await press('Sign out')
+    await vi.waitFor(async () => {
+      await settle()
+      expect(page.textContent).toContain('Sign in again')
+    }, 5000)
+    expect(late).toHaveBeenCalled()
+    expect([offered(), mayInterrupt()]).toEqual([[], true])
+  })
+
+  it('isn’t held on to once somebody is signed in again', async () => {
+    await open()
+    const {stayOpen, mayInterrupt} = await import('./stayOpen')
+    stayOpen({unsent: true, handOver: async () => lake})
+    await endLogin()
+    expect([offered(), mayInterrupt()]).toEqual([['Hidden photo'], false])
+    account.signedIn = true
+    await act(async () => engines.at(-1)!.tell.forEach(listener => listener({type: 'session_ended', reason: 'signed_out'})))
+    await settle()
+    expect([offered(), mayInterrupt()]).toEqual([[], true])
   })
 })
 

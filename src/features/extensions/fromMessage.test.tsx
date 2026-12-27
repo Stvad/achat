@@ -22,9 +22,14 @@ let encrypted: boolean
 let trust: Identity['trust'] | null
 const settle = () => act(() => new Promise(resolve => setTimeout(resolve)))
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
+/** Until what it does is done: a button can't be pressed meanwhile. */
 const press = async (name: string) => {
-  await act(async () => button(name)!.click())
-  await settle()
+  const pressed = button(name)!
+  await act(async () => pressed.click())
+  await vi.waitFor(async () => {
+    await settle()
+    expect(pressed.isConnected && pressed.disabled).toBe(false)
+  })
 }
 /** The hash of the code is made on another thread, so nobody knows how many turns that takes. */
 const turnOn = async () => {
