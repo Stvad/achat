@@ -143,11 +143,11 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
   return (
     <div className="extensions">
       <p>An extension is a small program that changes achat in one conversation, for those who turn it on. Your yes or no counts on all of your devices.{!carried.length && ' This one has none.'}</p>
-      <Untold />
       {[...order].flatMap(id => carried.find(extension => extension.id === id) ?? []).map(extension =>
         <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange} onReplace={() => setUnsent({source: '', replacing: extension.id})} />)}
       {mayChange && <button className="secondary" onClick={() => setUnsent({source: '', replacing: null})}>Add an extension</button>}
       <p className="quiet"><SafeStart safe={safe} /></p>
+      <Untold />
     </div>
   )
 }
