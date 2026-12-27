@@ -32,7 +32,7 @@ group('what whoever approves gets to read', () => {
       expect(extensionsIn(shown(body))).toEqual([])
     }
     const lines = fc.array(fc.constantFrom('```', '```js', '~~~', '/** @name Quiet */', '// End', '//end.', '  // END  ', '> ```', '> // End', '│ // End', '│ ```', 'x()', '## What changed', '## Not tested', '', '\u2028// End', '\t```'), {maxLength: 14})
-    fc.assert(fc.property(lines, all => expect(extensionsIn(shown(all.join('\n')))).toEqual([])), {numRuns: 2000})
+    fc.assert(fc.property(lines, all => { expect(extensionsIn(shown(all.join('\n')))).toEqual([]) }), {numRuns: 2000})
   })
 
   it('ends in “…” when it’s cut, and another end is still another text', () => {
