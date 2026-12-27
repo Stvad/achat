@@ -16,7 +16,7 @@ const createThread = (stored: readonly boolean[], emit: (diff: object) => void) 
   const answers = createAnswers()
   /** Changes can come after the answer that they belong to. */
   const onTheirWay: object[] = []
-  const arrive = () => onTheirWay.splice(0).forEach(emit)
+  const arrive = (most = Infinity) => onTheirWay.splice(0, most).forEach(emit)
   /** The server takes longer to answer than changes that were on their way by then take to arrive. */
   const ask = <T>(answer: () => T) => {
     const last = onTheirWay.at(-1)
@@ -41,6 +41,8 @@ const createThread = (stored: readonly boolean[], emit: (diff: object) => void) 
   const newest = () => Math.max(...has)
   return {
     replies, answers, arrive,
+    /** Somebody has read the first one. */
+    read: () => void onTheirWay.push({op: 'set', index: 0, value: item('0', {is_own: replies[0]})}),
     isShown: (items: readonly {event_id: string | null}[]) => items.map(({event_id}) => event_id).join() === replies.map((_, at) => `$${at}`).join(),
     write: (isOwn: boolean, isSkipped: boolean) => {
       const at = replies.push(isOwn) - 1
@@ -69,7 +71,7 @@ const isOwn = fc.integer({min: 0, max: 3}).map(n => n === 0)
 const step = fc.oneof(
   fc.record({act: fc.constant('write' as const), isOwn, isSkipped: fc.boolean()}),
   fc.record({act: fc.constant('answer' as const), pick: fc.nat(3), ok: mostly, isAtOnce: fc.boolean()}),
-  fc.record({act: fc.constantFrom('answer in full' as const, 'scroll' as const, 'wait' as const)}),
+  fc.record({act: fc.constantFrom('scroll' as const, 'wait' as const, 'read' as const, 'arrive one' as const)}),
 )
 
 fuzz('shows every reply that a sync left out, and says so before any of it counts as read', 300, fc.asyncProperty(
@@ -100,7 +102,9 @@ fuzz('shows every reply that a sync left out, and says so before any of it count
         thread.answers.answer(now.pick, now.ok)
         if (now.isAtOnce) thread.arrive()
       } else if (now.act === 'scroll') timeline.loadOlder().catch(() => {})
-      else if (now.act === 'wait') {
+      else if (now.act === 'read') thread.read()
+      else if (now.act === 'arrive one') thread.arrive(1)
+      else {
         thread.arrive()
         await settle(1000)
       }

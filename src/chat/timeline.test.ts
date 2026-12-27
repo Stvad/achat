@@ -322,6 +322,45 @@ describe('a thread', () => {
     expect(await timeline.whole()).toBe(true)
   })
 
+  it('says so also when a receipt arrives between the page’s answer and its messages', async () => {
+    const complete = Promise.withResolvers<object>()
+    const {timeline, paginate, refreshThread, emit} = open(async () => ({added_reply: null, complete: false}), () => complete.promise)
+    paginate.mockImplementation(async () => ({reached_end: false, added: true}))
+    await vi.waitFor(() => expect(paginate).toHaveBeenCalled())
+    await soon()
+    emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'set', index: 0, value: item('a', {read_by: ['@c:x']})}]})
+    await vi.waitFor(() => expect(refreshThread).toHaveBeenCalledTimes(2))
+    emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'insert', index: 1, value: item('missed')}]})
+    complete.resolve({added_reply: null, complete: true})
+    expect(await timeline.whole()).toBe(true)
+  })
+
+  it('asks once more when a page came during the answer, because its messages can still be on their way', async () => {
+    const [first, second] = [Promise.withResolvers<object>(), Promise.withResolvers<object>()]
+    const {timeline, paginate, refreshThread, emit} = open(() => first.promise, () => second.promise)
+    paginate.mockImplementation(async () => ({reached_end: false, added: true}))
+    await vi.waitFor(() => expect(refreshThread).toHaveBeenCalled())
+    const loading = timeline.loadOlder()
+    await soon()
+    emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'set', index: 0, value: item('a', {read_by: ['@c:x']})}]})
+    await loading
+    first.resolve({added_reply: null, complete: true})
+    await vi.waitFor(() => expect(refreshThread).toHaveBeenCalledTimes(2))
+    expect(timeline.isBehind).toBe(true)
+    emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'insert', index: 1, value: item('missed')}]})
+    second.resolve({added_reply: null, complete: true})
+    expect(await timeline.whole()).toBe(true)
+  })
+
+  it('doesn’t take what came before it fell behind for something that was missing', async () => {
+    const {timeline, emit} = open()
+    await timeline.whole()
+    await timeline.loadOlder()
+    emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'push_back', value: item('b')}]})
+    timeline.catchUp()
+    expect(await timeline.whole()).toBe(false)
+  })
+
   it.each([true, false])('says so also when somebody else’s page brought it, there before the answer: %s', async isThere => {
     const refreshed = Promise.withResolvers<object>()
     const {timeline, paginate, emit} = open(() => refreshed.promise)

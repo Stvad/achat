@@ -53,6 +53,8 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   let reachedStart = false
   /** How many times it has changed other than by a new message at its end, as it does when a page arrives. */
   let changes = 0
+  /** How many older pages have brought something. */
+  let pages = 0
   /** How many times the list has started over. */
   let starts = 0
   let isOpen = true
@@ -64,6 +66,8 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   let isBehind = threadId !== null
   /** Since it fell behind. */
   let [gotMissing, isWhole] = [false, Promise.withResolvers<void>()]
+  /** What was shown before the first older page that was loaded while it's behind. */
+  let shownBefore: Set<string | null> | null = null
   let catchingUp: Promise<void> | null = null
   let onceMore = false
   let failures = 0
@@ -134,19 +138,19 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   const load = async (count: number) => {
     const subscription = await followed.started
     let [before, start] = [changes, starts]
-    const shown = new Set(items.map(item => item.event_id))
+    shownBefore ??= new Set(items.map(item => item.event_id))
     const {reached_end, added} = await request(() => {
       [before, start] = [changes, starts]
       return timeline.paginate({subscription, direction: 'backward', count})
     }, () => setHeldUp(true)).finally(() => setHeldUp(false))
+    if (added) pages++
     // The messages can come after the answer. Whoever asks for more by looking at what's shown would ask again.
     const deadline = Date.now() + PAGE_ARRIVES_MS
     while (added && changes === before && Date.now() < deadline) await changesWithin(deadline - Date.now())
     // Or it's about a list that's gone. Once the first message is there, only that takes it away: the engine also
     // says no when something is missing further down.
     if (start === starts) reachedStart ||= reached_end
-    // It may have filled the gap, and then the engine finds nothing missing.
-    if (isBehind && items.some(item => item.event_id && !item.is_own && !shown.has(item.event_id))) gotMissing = true
+    if (!isBehind) shownBefore = null
     await changed()
   }
   const loadOlder = (count = PAGE) => loading ??= load(count).finally(() => { loading = null })
@@ -154,13 +158,18 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   const getMissing = async (threadId: string) => {
     await followed.started
     for (let answers = 0; answers < MOST_ANSWERS && isOpen; answers++) {
+      const before = pages
       const {added_reply: added, complete} = await request(() => timeline.refreshThread({room_id: roomId, root_event_id: threadId, count: NEWEST_REPLIES}))
       const isShown = () => added === null || items.some(item => item.event_id === added)
       const deadline = Date.now() + PAGE_ARRIVES_MS
       while (!isShown() && Date.now() < deadline) await changesWithin(deadline - Date.now())
       if (added !== null) gotMissing = true
-      if (complete) return void await loading?.catch(() => {}) // a page that has just filled the gap
-      await loadOlder(NEWEST_REPLIES) // fills the gap that's left
+      if (!complete) await loadOlder(NEWEST_REPLIES) // fills the gap that's left
+      else {
+        await loading?.catch(() => {})
+        // Or it's complete because of a page whose messages can still be on their way. The server's next answer takes longer.
+        if (pages === before) return
+      }
     }
     throw new Error('Replies are still missing.')
   }
@@ -173,6 +182,10 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     catchingUp = getMissing(threadId).then(() => {
       failures = 0
       if (onceMore) return
+      // A page may have filled the gap, and then the engine finds nothing missing. Not compared once the page is
+      // loaded: a receipt can pass for its messages.
+      if (items.some(item => item.event_id && !item.is_own && shownBefore?.has(item.event_id) === false)) gotMissing = true
+      shownBefore = null
       isBehind = false
       isWhole.resolve()
     }, () => {
