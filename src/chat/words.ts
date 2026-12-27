@@ -73,6 +73,10 @@ const captionFrom = ({caption, html}: Pick<Said, 'caption' | 'html'>) => {
 }
 /** What was written with a file, without what its sender hid: empty if that's all of it. Null if nothing was. */
 export const captionOf = remembered(({caption, content: {html}}: Pick<Message, 'caption' | 'content'>) => captionFrom({caption, html}))
+/** To tell one from others where it isn't shown itself: a text by its words, and a file by its name, unless its sender hid it,
+ *  because that can give away what's in it. */
+export const calledBy = ({kind, body, attachment}: Pick<Message, 'kind' | 'body' | 'attachment'>): string =>
+  typeof attachment?.spoiler !== 'string' ? body : kind === 'm.video' ? 'Hidden video' : 'Hidden photo'
 /** The chat never shows the plain text beside formatted text, so that isn't used here either: it can have what a spoiler hides. */
 export const wordsFor = ({kind, body, caption, voice, html}: Said): string => {
   const file = voice ? KIND_NAME.voice : FILES[kind]

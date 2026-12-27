@@ -1,5 +1,6 @@
 import {memo, useLayoutEffect, useMemo, useState, type MouseEvent} from 'react'
 import type {RoomSummary} from '@/chat/api'
+import {calledBy} from '@/chat/words'
 import {doesApply, isInMenu, menuOf, useActionsIn} from './actions'
 import {ActionSheet} from './ActionSheet'
 import {arrangeRooms, withoutLeftBehind} from './arrangeRooms'
@@ -33,7 +34,7 @@ const useWaiting = (room: RoomSummary, isOpen: boolean): RoomWords | null => {
   const draft = useDraft(room.id).text.trim()
   const filesWait = useWaitingFiles(room.id)
   const [draftInThread] = useThreadDrafts(room.id).values()
-  const failed = useChatData(({outbox}) => outbox.failed(room.id)[0]?.body, [room.id])
+  const failed = useChatData(({outbox}) => outbox.failed(room.id).slice(0, 1).map(calledBy)[0], [room.id])
   const isLate = useLasting(room.unsent, PATIENCE_MS)
   if (room.invited) return {text: 'You’re invited'}
   if (failed !== undefined) return {label: 'Not sent', text: failed}

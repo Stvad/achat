@@ -47,6 +47,14 @@ it('says above the text box what wasn’t sent, and what waits for it', async ()
   expect(words()).toBe('“a” wasn’t sent. Nor were 2 more.')
 })
 
+it('doesn’t name a photo or video that was hidden', async () => {
+  const hidden = {attachment: {filename: 'they-marry.jpg', spoiler: ''}} as Partial<Message>
+  await show([message('they-marry.jpg', 'failed', {...hidden, kind: 'm.image'})])
+  expect(words()).toBe('“Hidden photo” wasn’t sent.')
+  await show([message('they-marry.mp4', 'failed', {...hidden, kind: 'm.video'})])
+  expect(words()).toBe('“Hidden video” wasn’t sent.')
+})
+
 it('says where it was written if that’s elsewhere', async () => {
   const [inRoom, inThread] = [message('a', 'failed'), message('a', 'failed', {threadId: '$t'})]
   await show([inThread])

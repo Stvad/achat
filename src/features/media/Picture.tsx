@@ -67,6 +67,7 @@ export const Video = ({message}: {message: Message}) => {
   const [wanted, setWanted] = useState(false)
   const [broken, setBroken] = useState(false)
   const {url, error} = useBlobUrl(wanted ? message.id : null, () => chat.media(message), {version: addressOf(message)})
+  if (wanted && preview.isCovered) setWanted(false) // an edit can hide it while it plays
   const size = frameOf(message.attachment!) ?? {width: 280, height: 180}
   const {durationMs} = message.attachment!
   if (broken || hasFailed(error, message)) {

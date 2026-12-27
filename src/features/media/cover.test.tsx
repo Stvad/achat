@@ -89,6 +89,20 @@ it('shows a hidden video at the first tap, and plays it at the next', async () =
   expect(media).toHaveBeenCalledOnce()
 })
 
+it('covers a video that plays when an edit hides it, and doesn’t go on by itself', async () => {
+  media.mockResolvedValue(new Blob(['x']))
+  await show(file('10', 'm.video', null))
+  await tap()
+  expect(page.querySelector('video')).not.toBeNull()
+  await show(file('10', 'm.video', 'the end'))
+  expect(page.querySelector('video')).toBeNull()
+  expect(button().getAttribute('aria-label')).toBe('Show the hidden video: the end')
+  await tap()
+  expect(page.querySelector('video')).toBeNull()
+  await tap()
+  expect(page.querySelector('video')).not.toBeNull()
+})
+
 it('goes on showing it beside the chat, and covers it again once they leave the chat', async () => {
   const hidden = file('5', 'm.image', '')
   await show(hidden)
