@@ -25,9 +25,9 @@ const split = (place: Place) => place.split(' ') as [string, string?]
 const about = fc.record({hidden: fc.nat(3).map(n => n === 3), sender: fc.nat(2), quotes: fc.option(fc.nat(20)), thread: fc.constantFrom(0, 0, 1, 2), state: fc.constantFrom(null, null, null, 'sending', 'waiting', 'failed'), seenBy: fc.nat(3), inClear: fc.boolean()})
 type About = typeof about extends fc.Arbitrary<infer T> ? T : never
 const STATES = {sending: {status: 'sending', progress: null}, waiting: {status: 'failed', recoverable: true}, failed: {status: 'failed', recoverable: false}}
-const itemIn = (threadId?: string) => (id: string, version: number, {hidden, sender: anyone, quotes, thread, state: given, seenBy, inClear}: About): TimelineItemView => {
-  // These are in several lists, and the same message has the same sender in all of them.
-  const sender = id === 'r1' ? 1 : id === 'r2' ? 0 : anyone
+/** `startedBy` says who sent `$r1` and `$r2`. These are in several lists, and the same message has the same sender in all of them. */
+const itemIn = (startedBy: readonly number[], threadId?: string) => (id: string, version: number, {hidden, sender: anyone, quotes, thread, state: given, seenBy, inClear}: About): TimelineItemView => {
+  const sender = id.startsWith('r') ? startedBy[Number(id.slice(1)) - 1] : anyone
   const state = id.startsWith('r') ? null : given
   const mine = state !== null || sender === 0
   return message(id, {
@@ -118,7 +118,7 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
       const rooms: Feed<RoomListItemView> = {source: new Source(room, ({room_id}) => room_id.slice(1), next, ['a', 'b'].map((id, i) => room(id, i, first[i]))), subscription: 0, answer: null}
       const feeds = new Map(PLACES.map((place): [Place, Feed<TimelineItemView>] => {
         const [roomId, threadId] = split(place)
-        const make = itemIn(threadId)
+        const make = itemIn([first[2].sender, first[3].sender], threadId)
         const list = roomId !== '!a' ? [] : (threadId ? [threadId] : ['$r1', '$r2']).map((id, i) => make(id.slice(1), i, first[2 + i]))
         return [place, {source: new Source(make, ({id}) => id, next, list), subscription: -1, answer: null}]
       }))
