@@ -68,6 +68,26 @@ it('knows on all devices whose one was, until there’s code from somebody else'
   expect(JSON.stringify(account.server.lists.at(-1)), 'nor does the account keep it').not.toContain('Ann')
 })
 
+it('gets a list well that couldn’t be saved, because a kept name has half of a character in it', async () => {
+  const {update} = account.chat.ownExtensions
+  vi.spyOn(account.chat.ownExtensions, 'update').mockImplementation(make => update(now => {
+    const next = make(now)
+    if (next?.items.some(({name}) => !name.isWellFormed())) throw new Error('unexpected end of hex escape') // as the engine
+    return next
+  }))
+  const device = account.createDevice()
+  const before = await device.open()
+  await before.own.put({...put('code'), name: 'Thumbs \ud83d…'}, 'one')
+  await settle()
+  expect(account.server.lists).toEqual([null])
+  const {own, runs} = await device.open()
+  await own.put(put('second'), 'two')
+  own.turnOff('one')
+  await settle()
+  expect(runs()).toEqual(['second'])
+  expect(account.server.lists.at(-1)!.items.map(({name, offs}) => [name, isOn({offs})])).toEqual([['Thumbs \ufffd…', false], ['second', true]])
+})
+
 it('keeps them in their order, whichever is changed', async () => {
   const {own} = await account.createDevice().open()
   await own.put(put('first'), 'one')

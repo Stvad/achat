@@ -45,7 +45,7 @@ export const run = async ({page, app, homeserver, alice, bob, signIn, unlock, st
   assert.match(await toMention.innerText(), /^@\s*2$/, 'jumping past a mention isn’t seeing it')
   await shot('jumped-past')
   await until('the server to hear of what’s before the mention', async () => await readTo() === MENTIONS[0] - 1)
-  await new Promise(resolve => setTimeout(resolve, 1000)) // longer than it takes to say that something was read
+  await new Promise(resolve => setTimeout(resolve, 1000)) // eslint-disable-line tests/no-waiting -- longer than it takes to say that something was read
   assert.equal(await readTo(), MENTIONS[0] - 1, 'and of nothing after it')
   step('↓ says how much is new, and jumping past a mention doesn’t have it count as read, here or on another device')
 

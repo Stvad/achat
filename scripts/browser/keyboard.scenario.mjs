@@ -265,7 +265,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await inConversation(page, 'yes, I am').waitFor({state: 'detached'})
   await inConversation(page, 'are you there?').click()
   await keyboard.press('t')
-  await new Promise(resolve => setTimeout(resolve, 300))
+  await new Promise(resolve => setTimeout(resolve, 300)) // eslint-disable-line tests/no-waiting -- nothing says that the letter did nothing
   assert.equal(await thread.count(), 0, 'a click must not make letters act on a message')
   step('and answer or delete it, but not after a click')
 
