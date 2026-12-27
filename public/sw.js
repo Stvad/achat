@@ -85,24 +85,16 @@ const namedIn = async (text, paths = new Set()) => {
 }
 /** How many versions are on their way here, and the deleting that they have to wait for. */
 let [beingKept, tidying] = [0, Promise.resolve()]
-/** Deletes the files that neither this page nor the newest one needs. */
-const keepOnly = async text => {
+/** Deletes the files that neither the page that `read` brings nor the newest one needs. Nothing if that's no page of achat. */
+const keepOnly = read => (tidying = tidying.then(async () => {
+  const text = await read()
+  if (!partsIn(text).length) return
   const cache = await caches.open(CACHE)
   const named = await namedIn(text + await keptText(NEWEST))
   const old = (await cache.keys()).map(({url}) => new URL(url).pathname).filter(path => path.startsWith('/assets/') && !named.has(path))
   await Promise.all(old.map(path => cache.delete(path)))
-  hasMadeRoom ||= old.length > 0
-}
-/** Once the version that's kept runs. */
-const tidy = async entry => {
-  const text = await keptText('/')
-  if (text.includes(entry)) await keepOnly(text)
-}
-/** Before a version is kept, when none is: older ones don't open any more, and a device can have no room for two engines. */
-const makeRoom = async page => {
-  const text = await page.clone().text()
-  if (partsIn(text).length) await keepOnly(text)
-}
+  hasMadeRoom ||= old.some(engineIn)
+}).catch(error => console.warn('Older versions are still here', error)))
 const partsIn = text => text.match(/\/assets\/[^"\s]+/g) ?? []
 const engineIn = text => /\/assets\/sable_wasm_bg-[\w-]+\.wasm/.exec(text)?.[0]
 const entryIn = text => /<script type="module"[^>]* src="([^"]+)"/.exec(text)?.[1]
@@ -139,11 +131,15 @@ const settle = async (entry, engine) => {
   if (kept && metaIn(kept, 'engine') !== engine && !isNewer) await cache.delete('/')
   if (!(await keptPage())) {
     const next = own ?? await fetch('/', {cache: 'no-cache'})
-    if (!beingKept) await (tidying = tidying.then(() => makeRoom(next)).catch(error => console.warn('Older versions are still here', error)))
+    // Older ones don't open any more, and a device can have no room for two engines.
+    if (!beingKept) await keepOnly(() => next.clone().text())
     await keepWhole(next, ++starts)
   }
   if (beingKept) return // it may need what would be deleted
-  await (tidying = tidying.then(() => tidy(entry)).catch(error => console.warn('Older versions are still here', error)))
+  await keepOnly(async () => {
+    const text = await keptText('/')
+    return text.includes(entry) ? text : ''
+  })
 }
 
 const page = event => {
@@ -248,7 +244,7 @@ const keepPart = async path => {
  *  remembered here, because there can be no room for the note either. */
 const NO_ROOM = '/no-room'
 const noRoom = new Map()
-/** Since something didn't fit. Then it may now. */
+/** An engine was deleted since something didn't fit. Then it may now. */
 let hasMadeRoom = false
 const DAY_MS = 24 * 60 * 60_000
 const hadNoRoom = async path => {

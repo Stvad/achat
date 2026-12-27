@@ -127,8 +127,10 @@ const setUp = () => {
       return null
     }
   }
+  /** Parts of the page that's kept which aren't here. */
+  const lacks = async () => ((await stored.get('/')?.clone().text())?.match(/\/assets\/[^"\s]+/g) ?? []).filter(path => !stored.has(path))
   const sayTo = data => new Promise(resolve => worker.message({data, waitUntil: promise => resolve(promise)}))
-  return {world, open, ask, answerTo, stored, lose, sayStarted, sayTo, told, end: () => { worker = start() }}
+  return {world, open, ask, answerTo, stored, lacks, lose, sayStarted, sayTo, told, end: () => { worker = start() }}
 }
 
 const fate = fc.oneof({weight: 5, arbitrary: fc.constant('works')}, {weight: 4, arbitrary: fc.constantFrom('fails', 'hangs', 'crawls', 'breaks off')})
@@ -281,10 +283,9 @@ const visits = fc.array(fc.record({
 
 const keepsEveryPart = async steps => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const {world, open, stored, sayStarted} = setUp()
+  const {world, open, stored, lacks, sayStarted} = setUp()
   world.isWritingSlow = true
   const engines = [1]
-  const lacks = async () => ((await stored.get('/')?.clone().text())?.match(/\/assets\/[^"\s]+/g) ?? []).filter(path => !stored.has(path))
   for (const {act, fate, pause} of steps) {
     if (act === 'take back') [world.version, world.engine] = [Math.max(1, world.version - 1), engines[Math.max(0, world.version - 2)]]
     else if (act.startsWith('deploy')) {
@@ -989,7 +990,6 @@ describe('while a new engine is on its way', () => {
   })
 
   describe('with room for one engine only', () => {
-    const LATER = Date.parse('2027-02-01')
     const enginesOn = ({stored}) => [...stored.keys()].filter(path => path.endsWith('.wasm'))
     const beginFull = async () => {
       const phone = await begin()
@@ -999,11 +999,18 @@ describe('while a new engine is on its way', () => {
       return phone
     }
 
-    it('keeps the one before for as long as that may open, also without a connection', async () => {
+    it('doesn’t load it again for each release that has the same engine', async () => {
       const phone = await beginFull()
-      phone.world.isOnline = false
-      expect(await phone.open()).toBe(1)
-      expect(enginesOn(phone)).toEqual(['/assets/sable_wasm_bg-1.wasm'])
+      const asked = []
+      phone.world.asked = path => path.includes('wasm') && asked.push(path)
+      for (let i = 0; i < 4; i++) {
+        phone.world.version++
+        for (let j = 0; j < 2; j++) {
+          await phone.open()
+          await turns(30)
+        }
+      }
+      expect(asked).toEqual([])
     })
 
     it('puts the new one in its place once that runs, on the same day, and says only once that there was no room', async () => {
@@ -1053,14 +1060,12 @@ describe('while a new engine is on its way', () => {
       await turns(10)
       void phone.sayStarted(2)
       await turns(120)
-      const page = await phone.stored.get('/').clone().text()
-      expect(page).toMatch(/^page 3/)
-      expect(page.match(/\/assets\/[^"\s]+/g).filter(path => !phone.stored.has(path))).toEqual([])
+      expect(await phone.stored.get('/').clone().text()).toMatch(/^page 3/)
+      expect(await phone.lacks()).toEqual([])
     })
 
     it('deletes nothing for a page that isn’t achat, such as that of a hotel’s wifi', async () => {
       const phone = await beginFull()
-      phone.world.now = LATER
       phone.world.isWifiPage = true
       await phone.sayStarted(3, 3).catch(() => {})
       await turns(30)
