@@ -1,0 +1,65 @@
+// The buttons over the end of a conversation: how much is new below, and the way to a message that mentions you.
+import assert from 'node:assert/strict'
+import {onScreen, openRoom, plainText, receiptsIn, until} from './fixture.mjs'
+
+const NEWS = 60
+const MENTIONS = [20, 35]
+
+export const run = async ({page, app, homeserver, alice, bob, signIn, unlock, step, shot}) => {
+  const me = alice.getUserId()
+  const {room_id: room} = await alice.createRoom({name: 'Trip', invite: [bob.getUserId()]})
+  await bob.joinRoom(room)
+  const {event_id: lastRead} = await (await plainText(bob, room, 'read long ago')).json()
+  await fetch(`${homeserver}/_matrix/client/v3/rooms/${room}/receipt/m.read.private/${lastRead}`, {method: 'POST', headers: {Authorization: `Bearer ${alice.getAccessToken()}`}, body: '{}'})
+  const ids = []
+  for (let n = 0; n < NEWS; n++) {
+    const {event_id: id} = MENTIONS.includes(n)
+      ? await bob.sendMessage(room, {msgtype: 'm.text', body: `${me} what do you think of ${n}?`, 'm.mentions': {user_ids: [me]}})
+      : await (await plainText(bob, room, `news ${n}.`)).json()
+    ids.push(id)
+  }
+  const row = text => page.locator('.message', {hasText: text})
+  const mention = n => row(`what do you think of ${n}?`)
+  const newest = page.getByRole('button', {name: /^Go to the newest message/})
+  const toMention = page.getByRole('button', {name: /mentions? you$/})
+  /** The last message that the server knows to be read. */
+  const readTo = async () => {
+    const receipts = await receiptsIn(bob, room)
+    return Math.max(-1, ...ids.flatMap((id, n) => (receipts[id]?.['m.read']?.[me] ? [n] : [])))
+  }
+
+  await page.goto(app)
+  await signIn()
+  await unlock()
+  await openRoom(page, /Trip/)
+  await onScreen(row('news 0.'))
+  await toMention.waitFor()
+  assert.match(await newest.getAttribute('aria-label'), /, \d+ new$/)
+  assert.match(await toMention.innerText(), /^@\s*2$/)
+  await shot('unread')
+
+  await newest.click()
+  await onScreen(row(`news ${NEWS - 1}.`))
+  await newest.waitFor({state: 'detached'})
+  assert.match(await toMention.innerText(), /^@\s*2$/, 'jumping past a mention isn’t seeing it')
+  await shot('jumped-past')
+  await until('the server to hear of what’s before the mention', async () => await readTo() === MENTIONS[0] - 1)
+  await new Promise(resolve => setTimeout(resolve, 1000)) // longer than it takes to say that something was read
+  assert.equal(await readTo(), MENTIONS[0] - 1, 'and of nothing after it')
+  step('↓ says how much is new, and jumping past a mention doesn’t have it count as read, here or on another device')
+
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await page.getByRole('link', {name: /Trip/}).locator('.badge').waitFor()
+  await openRoom(page, /Trip/)
+  await onScreen(mention(MENTIONS[0]))
+  assert.ok(await page.locator('.unread-line').evaluate((line, text) => line.nextElementSibling.innerText.includes(text), `of ${MENTIONS[0]}?`))
+  step('the next time, the conversation opens at the mention')
+
+  await toMention.click()
+  await onScreen(mention(MENTIONS[1]))
+  await toMention.waitFor({state: 'detached'})
+  await newest.click()
+  await onScreen(row(`news ${NEWS - 1}.`))
+  await until('everything to count as read', async () => await readTo() === NEWS - 1)
+  step('@ leads to the next one, and once they’ve been seen, the end counts as read')
+}

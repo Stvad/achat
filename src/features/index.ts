@@ -27,6 +27,7 @@ import {spacesFeature} from './spaces'
 import {startChatFeature} from './startChat'
 import {textFeature} from './text'
 import {threadsFeature} from './threads'
+import {timelineButtonsFeature} from './timelineButtons'
 import {transcriptionFeature} from './transcription'
 import {unreadElsewhereFeature} from './unreadElsewhere'
 import {unreadInTitleFeature} from './unreadInTitle'
@@ -65,6 +66,7 @@ export const features: AppExtension[] = [
   spacesFeature,
   startChatFeature,
   threadsFeature,
+  timelineButtonsFeature,
   transcriptionFeature,
   unreadElsewhereFeature,
   unreadInTitleFeature,

@@ -2,7 +2,7 @@ import type {RoomSummary} from '@/chat/api'
 import {actionsFacet, type AppAction, type Place} from '../extensionPoints'
 import {leaveScreen, wayBack} from '../leave'
 import {readRoute, roomHref, settingsHref} from '../route'
-import {conversationAt, focusAt, focusedRow, focusRow, focusSection, letGoOfRows, roomLinks, rowsIn, textBoxIn} from './focus'
+import {conversationAt, focusAt, focusedRow, focusRow, focusSection, GO_TO_NEWEST, letGoOfRows, roomLinks, rowsIn, textBoxIn} from './focus'
 
 /** How many of the first conversations have keys. */
 export const MOST_PLACES = 9
@@ -99,7 +99,7 @@ export const shellShortcuts = [
     about: 'openRoom', id: 'mark-read', label: 'Mark the conversation as read', group: 'Reading', keys: 'Escape',
     applies: () => !isOver() && (isInTextBox() || !isInFilledField()) && !document.activeElement?.closest('nav'),
     run: async ({chat, roomId}) => {
-      conversationAt(document.activeElement)?.querySelector<HTMLElement>('.to-newest')?.click()
+      conversationAt(document.activeElement)?.querySelector('.timeline')?.dispatchEvent(new Event(GO_TO_NEWEST))
       await chat.reading.markRead(roomId)
     },
   }),

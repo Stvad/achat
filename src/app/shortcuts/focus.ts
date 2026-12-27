@@ -37,6 +37,9 @@ export const conversationAt = (target: Element | null): HTMLElement | null => {
   return [target?.closest<HTMLElement>(CONVERSATION), lastUsed].find(one => one && all.includes(one)) ?? all.at(-1) ?? null
 }
 
+/** What to send to a `.timeline`, so that it shows its end. */
+export const GO_TO_NEWEST = 'go-to-newest'
+
 export const textBoxIn = (conversation: Element | null) => conversation?.querySelector<HTMLTextAreaElement>('.composer > textarea') ?? null
 export const rowsIn = (conversation: Element | null) => [...conversation?.querySelectorAll<HTMLElement>(ROW) ?? []]
 /** The message that keys went to, not something in it. */

@@ -292,6 +292,33 @@ export interface BackSign {
 }
 export const backSignsFacet = listFacet<BackSign>('back-signs', 'person', {sign: asks(orNothing(shape<{text: string; label: string}>({text, label: text})), null)})
 
+/** What a button over the end of a conversation knows of it. In a thread, `chat` is the thread's. */
+export interface TimelineNow {
+  chat: ChatApi
+  roomId: string
+  /** The newest message isn't on the screen. */
+  away: boolean
+  /** Somebody followed a quote, and there's a way back to where they were. */
+  canGoBack: boolean
+  /** Messages of others further down that this person hasn't got to yet. */
+  below: readonly Message[]
+  /** Mentions of them that haven't been on the screen, in order. Also further up, if they jumped past one. */
+  mentions: readonly Message[]
+}
+/** Beside each other in the lower right corner, in the order they were contributed. The last one is in the corner. */
+export interface TimelineButton {
+  id: string
+  /** Asked again whenever something changes. Null when there's no use for it. `label` says to a screen reader what it does, and
+   *  `count` is a number on it, if it isn't 0. */
+  show(at: TimelineNow): {text: string; label: string; count?: number} | null
+  run(at: TimelineNow & {goToNewest(): void; goBack(): void; goTo(message: Message): void}): void | Promise<void>
+}
+const [TIMELINE_NOW, TIMELINE_WAYS] = [['chat', 'roomId', 'away', 'canGoBack', 'below', 'mentions'], ['goToNewest', 'goBack', 'goTo']] as const
+export const timelineButtonsFacet = listFacet<TimelineButton>('timeline-buttons', 'room', {
+  show: withOnly(TIMELINE_NOW, asks(orNothing(shape<{text: string; label: string; count?: number}>({text, label: text, count: maybe(number)})), null)),
+  run: withOnly([...TIMELINE_NOW, ...TIMELINE_WAYS], acts as Check<(at: Parameters<TimelineButton['run']>[0]) => Promise<void>>),
+})
+
 /** Something under the room's header. It may lie over the conversation, but not push it down. */
 export interface RoomBanner {
   id: string

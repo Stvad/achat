@@ -1,0 +1,228 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import type {ChatApi, Message} from '@/chat/api'
+import {createDevice} from '@/chat/drafts.testing'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {timelineButtonsFeature} from '@/features/timelineButtons'
+import {AppProvider, RoomProvider} from './context'
+import {change, timelineButtonsFacet, type TimelineButton} from './extensionPoints'
+import {PATIENCE_MS} from './opening'
+import {SECOND_TAP_MS} from './settled'
+import {Timeline} from './Timeline'
+
+const line = (i: number, over: Partial<Message> = {}) => ({
+  id: `${i}`, eventId: `$${i}`, roomId: '!r', senderId: '@a', senderName: 'Ada', sentAt: i, mine: false, kind: 'm.text', body: `line ${i}`, highlighted: false,
+  caption: null, content: {}, linked: [], status: 'sent', reactions: [], seenBy: [], threadId: null, trustIssue: null, replyTo: null, ...over,
+}) as unknown as Message
+const lines = (to: number, mentions: number[] = []) => Array.from({length: to}, (_, i) => line(i, {highlighted: mentions.includes(i)}))
+
+let messages: Message[]
+let version = 0
+let unreadFrom: string | null | Promise<string>
+/** One that's longer than the screen. */
+let tall: number | null
+/** Up to where the server was told, or `true` for everything. */
+let told: (string | true)[]
+const listeners = new Set<() => void>()
+const load = (now: Message[]) => act(async () => {
+  messages = now
+  version++
+  listeners.forEach(listener => listener())
+})
+const chat = {
+  subscribe: (listener: () => void) => {
+    listeners.add(listener)
+    return () => listeners.delete(listener)
+  },
+  version: () => version,
+  live: () => true,
+  messages: () => messages,
+  room: () => null,
+  history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadBackTo: async (_: string, eventId: string) => eventId.slice(1)},
+  reading: {firstUnread: async () => unreadFrom, missed: () => null, markRead: async (_: string, upTo?: Message) => void told.push(upTo ? upTo.eventId! : true)},
+  threads: {here: null, of: async () => null},
+  drafts: createDevice().reopen(),
+} as unknown as ChatApi
+
+const [HEIGHT, VIEW] = [50, 500]
+let page: HTMLElement
+let root: Root
+let visible: DocumentVisibilityState
+const timeline = () => page.querySelector('.timeline')!
+const rows = () => [...page.querySelectorAll('.message')]
+const heightOf = (row: Element) => (row.getAttribute('data-event') === `$${tall}` ? 2 * VIEW : HEIGHT)
+const heightOfAll = (all: Element[]) => all.reduce((sum, row) => sum + heightOf(row), 0)
+const whereIs = (row: Element) => heightOfAll(rows().slice(0, rows().indexOf(row))) - timeline().scrollTop
+const isOnScreen = (i: number) => {
+  const top = whereIs(page.querySelector(`[data-event="$${i}"]`)!)
+  return top >= 0 && top <= VIEW - HEIGHT
+}
+beforeEach(() => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  for (const name of ['IntersectionObserver', 'ResizeObserver']) vi.stubGlobal(name, class { observe() {} disconnect() {} })
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => heightOfAll(rows()))
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(VIEW)
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return this.matches('.message') ? new DOMRect(0, whereIs(this), 300, heightOf(this)) : this.matches('.unread-line') ? new DOMRect(0, whereIs(this.nextElementSibling!), 300, 0) : new DOMRect(0, 0, 300, VIEW)
+  })
+  visible = 'visible'
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visible)
+  Element.prototype.animate = vi.fn()
+  location.hash = '#/room/!r'
+  ;[unreadFrom, told, tall] = [null, [], null]
+  page = document.body.appendChild(document.createElement('div'))
+  root = createRoot(page)
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  page.remove()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+const open = async (now: Message[], ...more: ReturnType<typeof change>[]) => {
+  messages = now
+  const runtime = resolveFacetRuntimeSync([timelineButtonsFeature, more])
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><RoomProvider value="!r"><Timeline roomId="!r" covered={false} /></RoomProvider></AppProvider>))
+  await pause()
+}
+const tellOfScroll = () => act(async () => void timeline().dispatchEvent(new Event('scroll', {bubbles: true})))
+/** Long enough for what was read to be told, and for a tap to count again. */
+const pause = async () => {
+  await tellOfScroll()
+  await act(() => vi.advanceTimersByTimeAsync(600))
+}
+const scrollBy = async (by: number) => {
+  timeline().scrollTop += by
+  await pause()
+}
+const buttons = () => [...page.querySelectorAll<HTMLElement>('.timeline-buttons > button')]
+const shown = () => buttons().map(({textContent}) => textContent)
+let clock = 10_000
+const press = async (text: string, after = SECOND_TAP_MS) => {
+  clock += after
+  const click = new MouseEvent('click', {bubbles: true})
+  Object.defineProperty(click, 'timeStamp', {value: clock})
+  await act(async () => void buttons().find(({textContent}) => textContent!.startsWith(text))!.dispatchEvent(click))
+  await pause()
+}
+
+it('↓ says how many messages of others are below what somebody has got to', async () => {
+  await open(lines(100))
+  expect(shown()).toEqual([])
+  await scrollBy(-2000)
+  expect(shown()).toEqual(['↓'])
+  await load([...lines(103), line(103, {mine: true})])
+  expect(shown()).toEqual(['↓3'])
+  expect(buttons()[0].getAttribute('aria-label')).toBe('Go to the newest message, 3 new')
+  await press('↓')
+  expect(shown()).toEqual([])
+})
+
+it('@ leads to each mention that hasn’t been on the screen, one after the other', async () => {
+  unreadFrom = '$20'
+  await open(lines(100, [5, 22, 60, 80]))
+  expect(shown(), 'the one on the screen is seen, and the one from before was read').toEqual(['@2', expect.stringMatching(/^↓/)])
+  await press('@')
+  expect([isOnScreen(60), shown()[0]]).toEqual([true, '@'])
+  await press('@')
+  expect([isOnScreen(80), shown()[0]]).toEqual([true, expect.stringMatching(/^↓/)])
+})
+
+it('still has a mention that ↓ jumped past, and tells the server only up to there until it’s seen', async () => {
+  unreadFrom = '$20'
+  await open(lines(100, [60]))
+  await press('↓')
+  expect(isOnScreen(99)).toBe(true)
+  expect(shown()).toEqual(['@'])
+  expect(told.at(-1)).toBe('$59')
+  await load(lines(101, [60]))
+  await pause()
+  expect(told, 'also when something new comes').not.toContain(true)
+  await press('@')
+  expect([isOnScreen(60), shown()]).toEqual([true, ['↓']])
+  await press('↓')
+  expect(told.at(-1)).toBe(true)
+})
+
+it('scrolling past it by hand is seeing it', async () => {
+  unreadFrom = '$20'
+  await open(lines(100, [60]))
+  for (let left = 1; left > 0;) {
+    left = 100 * HEIGHT - VIEW - timeline().scrollTop
+    await scrollBy(Math.min(400, left))
+  }
+  expect(isOnScreen(99)).toBe(true)
+  expect(shown()).toEqual([])
+  expect(told.at(-1)).toBe(true)
+})
+
+it('finds a mention that went by while nobody was looking', async () => {
+  await open(lines(20))
+  const before = told.length
+  visible = 'hidden'
+  await load(lines(21, [20]))
+  await pause()
+  await load(lines(60, [20, 30]))
+  await pause()
+  visible = 'visible'
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  await pause()
+  expect(isOnScreen(59)).toBe(true)
+  expect(shown()).toEqual(['@2'])
+  expect(told, 'nothing more counts as read').toHaveLength(before)
+})
+
+it('counts one that’s longer than the screen as seen once it begins there', async () => {
+  tall = 60
+  unreadFrom = '$20'
+  await open(lines(100, [60]))
+  await press('@')
+  expect(shown()).toEqual([expect.stringMatching(/^↓/)])
+})
+
+it('knows of a mention also when the first unread message is found only after somebody has done something', async () => {
+  const late = Promise.withResolvers<string>()
+  unreadFrom = late.promise
+  await open(lines(100, [30]))
+  await act(() => vi.advanceTimersByTimeAsync(PATIENCE_MS))
+  await act(async () => void timeline().dispatchEvent(new Event('pointerdown', {bubbles: true})))
+  await pause()
+  expect(shown()).toEqual([])
+  await act(async () => late.resolve('$20'))
+  await pause()
+  expect(shown()).toEqual(['@'])
+})
+
+it('one that comes while somebody is at the end is seen at once', async () => {
+  await open(lines(20))
+  await load(lines(21, [20]))
+  await pause()
+  expect(shown()).toEqual([])
+  expect(told.at(-1)).toBe(true)
+})
+
+it('the second half of a double tap doesn’t go on to the next one', async () => {
+  unreadFrom = '$20'
+  await open(lines(100, [60, 80]))
+  await press('@')
+  await press('@', 100)
+  expect(isOnScreen(60)).toBe(true)
+  await press('↓', 100)
+  expect(isOnScreen(99), 'but another button works at once').toBe(true)
+  await press('@')
+  expect(isOnScreen(80)).toBe(true)
+})
+
+it('somebody can change what a button says, or take one away', async () => {
+  const quiet = change<TimelineButton, TimelineButton>(timelineButtonsFacet, 'newest', original => ({...original, show: at => {
+    const shows = original.show(at)
+    return shows && {...shows, count: 0}
+  }}))
+  unreadFrom = '$20'
+  await open(lines(100, [60]), quiet, change(timelineButtonsFacet, 'next-mention', () => null))
+  expect(shown()).toEqual(['↓'])
+})
