@@ -1,7 +1,12 @@
 import type {ChatApi, Message, OutgoingText} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import {losesFormatting} from './formatting'
+import {inTime} from './people'
 import {toOutgoing} from '../../shared/markdown'
+
+const LOOK_UP_MS = 4000
+/** After that, the next edit no longer waits for one that never ends. */
+const SENT_WITHIN_MS = 30_000
 
 export const createChanges = ({engine, item}: ChatCore): ChatApi['changes'] => {
   const {messages, timeline} = engine.rpc
@@ -18,7 +23,8 @@ export const createChanges = ({engine, item}: ChatCore): ChatApi['changes'] => {
     const id = eventIdOf(message)
     const before = last.get(id) ?? Promise.resolve(null)
     const sent = before.then(send)
-    last.set(id, sent.catch(() => before))
+    // Its time begins with its turn, or one that waited long would be overtaken by the next.
+    last.set(id, before.then(() => inTime(sent, before, SENT_WITHIN_MS)))
     return sent
   }
   const said = (message: Message): string | null => {
@@ -30,7 +36,7 @@ export const createChanges = ({engine, item}: ChatCore): ChatApi['changes'] => {
     const outgoing = toOutgoing(text)
     if (!outgoing.mentions_room) return outgoing
     const isNew = !before.some(body => body && toOutgoing({body}).mentions_room)
-    return {...outgoing, mentions_room: isNew || await toldEveryone(message).catch(() => false)}
+    return {...outgoing, mentions_room: isNew || await inTime(toldEveryone(message), false, LOOK_UP_MS)}
   }
   const change = (message: Message, text: OutgoingText, more: {media_caption?: true} = {}) => inTurn(message, async now => {
     await messages.edit({room_id: message.roomId, event_id: eventIdOf(message), ...await toEdit(message, text, [now, said(message)]), ...more})

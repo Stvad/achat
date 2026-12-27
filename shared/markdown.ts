@@ -183,7 +183,7 @@ const blocks = (lines: readonly string[], depth = 0, from = 0): string => {
 }
 
 /** The word for everyone in a room, in every app. Not the start of an address or of a longer word. */
-const EVERYONE = /(?<![\p{L}\p{N}@/])@room(?![:./_-]?[\p{L}\p{N}])/u
+const EVERYONE = /(?<![\p{L}\p{N}@/])@room(?![:./_-]?[\p{L}\p{N}]|[\w.=/+-]+:[\p{L}\p{N}])/u
 /** Who quotes somebody doesn't call everyone again. */
 const callsEveryone = (text: string) => text.split('\n').some(line => !/^\s*>/.test(line) && EVERYONE.test(line))
 
