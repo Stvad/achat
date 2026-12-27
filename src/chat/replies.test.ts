@@ -164,6 +164,7 @@ describe('an original that isn’t loaded, once it’s shown', () => {
     expect(quote(), 'at once').toMatchObject({state, text: ''})
     letGo()
     await loading
+    expect(quote(), 'whatever was asked before').toMatchObject({state, text: ''})
     await vi.waitFor(() => expect(warn).toHaveBeenCalled())
     expect(quote()).toMatchObject({state, text: ''})
   })
