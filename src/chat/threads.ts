@@ -115,7 +115,7 @@ export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {
   }
   const pageFrom = async (roomId: string, from: string | null): Promise<ThreadPage> => {
     const {roots, next_batch: next} = await timeline.listThreads({room_id: roomId, from})
-    news.learnListed(roomId, roots)
+    news.learnListed(roomId, roots, from === null && next === null)
     return {threads: roots.flatMap(item => toStart(roomId, item)), more: next === null ? null : () => pageFrom(roomId, next)}
   }
   return {
