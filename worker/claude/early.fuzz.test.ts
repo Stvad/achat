@@ -13,7 +13,7 @@ const step = fc.record({
 })
 interface Tick {id: string; who: string; on: string; at: number; wasEarly: boolean; isThere: boolean; isOver: boolean}
 
-fuzz('merges only what a ✅ was put on that is still there, with nothing written since', 150, fc.asyncProperty(fc.array(step, {maxLength: 30}), async steps => {
+fuzz('merges only what a ✅ was put on that is still there, with nothing written since', 80, fc.asyncProperty(fc.array(step, {maxLength: 30, size: 'max'}), async steps => {
   vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const world = createWorld()

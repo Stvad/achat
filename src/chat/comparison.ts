@@ -34,11 +34,16 @@ export interface Flow {
 export const createFlows = <F extends Flow>({engine: {rpc: {encryption}}, changed}: ChatCore) => {
   const flows = {
     current: null as F | null,
-    /** The engine calls off both of two requests that are open at once, so the next one waits for this. */
+    /** The engine calls off both of two requests that are open at once, so the next one waits until all before are. */
     calledOff: Promise.resolve() as Promise<unknown>,
-    callOff: (userId: string, id: string | Promise<string>, mismatch = false) =>
-      flows.calledOff = Promise.resolve(id).then(flow_id => encryption.cancelVerification({user_id: userId, flow_id, mismatch}))
-        .catch(error => console.warn('A comparison wasn’t called off', error)),
+    callOff: (userId: string, id: string | Promise<string>, mismatch = false): Promise<unknown> => {
+      const now = Promise.resolve(id).then(flow_id => encryption.cancelVerification({user_id: userId, flow_id, mismatch}))
+        .catch(error => console.warn('A comparison wasn’t called off', error))
+      flows.waitFor(now)
+      return now
+    },
+    /** Before the next request goes out. */
+    waitFor: (now: Promise<unknown>) => { flows.calledOff = Promise.all([flows.calledOff, now]) },
     show: (of: F, now: Comparison) => {
       if (of !== flows.current) return
       of.now = now

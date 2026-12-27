@@ -29,13 +29,13 @@ export const repair = async (desk: Desk, {id}: Run, {fresh_at: freshAt}: Proposa
   if (!await mayAsk(desk, run.asker, run.asked_at ?? run.created_at)) return 'I can’t have that looked into for whoever asked. The owner can take it over.'
 
   const isThere = isListening(run, now)
-  const made = (await proposals.repairs(number)).filter(({at}) => at >= (freshAt ?? 0))
+  const made = (await proposals.repairs(number)).filter(one => one.at >= (freshAt ?? 0) && !one.was_lost)
   const [tries, refusals] = [made.filter(one => one.problem === null), made.filter(one => one.problem !== null)]
-  const latest = tries.findLast(one => !one.was_lost)
+  const latest = tries.at(-1)
   if (isThere && latest?.sha === sha && now - latest.at < AT_IT) return null
   // The same conflict comes back only when main has moved, and failed checks only with a new commit.
   const key = problem === 'conflict' ? `${sha} ${await github.mainCommit()}` : sha
-  const same = tries.findLast(one => !one.was_lost && one.key === key)
+  const same = tries.findLast(one => one.key === key)
   if (same && now - same.at < PATIENCE) return null
   const hint = `${run.session_url ? `The last session may say why: ${run.session_url} ` : ''}Write “@Claude …” here with what to do, or close the pull request.`
   if (same || tries.length >= TRIES) return `I had it looked into ${tries.length === 1 ? 'once' : `${tries.length} times`}, without success. ${hint}`
@@ -53,7 +53,10 @@ export const repair = async (desk: Desk, {id}: Run, {fresh_at: freshAt}: Proposa
     else await mention(desk, run, `repair-${claimed}`, remark)
     return null
   }
-  const outcome = await goOn(desk, run, number, text)
+  const outcome = await goOn(desk, run, number, text).catch(async error => {
+    await proposals.repairLost(claimed) // no session has heard of it, and the next look comes soon
+    throw error
+  })
   if (outcome.problem !== undefined) await proposals.repairRefused(claimed, outcome.problem)
   else await mention(desk, run, `repair-${claimed}`, `${remark}${outcome.sessionUrl ? ` You can watch here: ${outcome.sessionUrl}` : ''}`)
   return null

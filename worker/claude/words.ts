@@ -19,12 +19,12 @@ export const withoutQuotes = (text: string): string => text.split('\n').filter(l
 /** Only the lines that `quote` marked. */
 export const quotedIn = (text: string): string => text.split('\n').filter(line => line.startsWith(MARK)).join('\n')
 
-const FENCE = /^([ \t]*`{3,})[\w+#-]*[ \t]*$/gm
-/** Somebody else's Markdown, so that it reads the same with and without formatting. The language of a block of
- *  code isn't shown, which would make it a place for hidden words. And a block that was cut off ends here. */
+const FENCE = /^([ \t]*`{3,})([\w+#-]*)[ \t]*$/gm
+/** Somebody else's Markdown, so that it reads the same with and without formatting. Formatting
+ *  hides the language of a block of code, so it becomes the first line of it. And a block that was cut off ends here. */
 export const readable = (words: string): string => {
   const text = visible(words) // or a character that goes later would keep a language from being recognized
-  return text.replace(FENCE, '$1') + ((text.match(FENCE)?.length ?? 0) % 2 ? '\n```' : '')
+  return text.replace(FENCE, (_, fence: string, language: string) => (language ? `${fence}\n${language}` : fence)) + ((text.match(FENCE)?.length ?? 0) % 2 ? '\n```' : '')
 }
 
 /** The content of a message that says this. What `quote` marked is read as Markdown, inside a quotation
