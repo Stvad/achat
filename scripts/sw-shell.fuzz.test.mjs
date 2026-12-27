@@ -189,10 +189,10 @@ fuzz('opens with a connection, with what’s new or while a new engine is on its
 }))
 
 const turnsOut = fc.record({
-  act: fc.constantFrom('open', 'open', 'open offline', 'reload past us', 'deploy', 'deploy an engine', 'take back', 'take back'),
-  isFull: mostly.map(works => !works), dropsAfter: mostly.map(works => !works), keepsNewest: fc.boolean(),
+  act: fc.constantFrom('open', 'open', 'open', 'open', 'open offline', 'reload past us', 'deploy', 'deploy an engine', 'deploy an engine', 'take back', 'take back'),
+  isFull: mostly.map(works => !works), dropsAfter: mostly.map(works => !works), keepsNewest: fc.boolean(), isSlow: fc.boolean(),
 })
-fuzz('opens no older engine than the one that ran last without a connection, unless it came after that, also when versions are taken back and come again', 400, fc.asyncProperty(fc.array(turnsOut, {maxLength: 14, size: 'max'}), async steps => {
+fuzz('opens what’s out at the second start, and without a connection no older engine than ran last unless it came after that, also when versions are taken back and come again', 400, fc.asyncProperty(fc.array(turnsOut, {maxLength: 14, size: 'max'}), async steps => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const {world, open, sayStarted, sayTo, stored} = setUp()
   const engines = new Map([[1, 1]])
@@ -200,7 +200,11 @@ fuzz('opens no older engine than the one that ran last without a connection, unl
   let ran = null
   /** What was out since then. */
   let since = [1]
-  for (const {act, isFull, dropsAfter, keepsNewest} of steps) {
+  /** Since the last deploy, one after the other. */
+  let starts = 0
+  /** Those that didn't fit aren't tried again for a day. */
+  const didNotFit = new Set()
+  for (const {act, isFull, dropsAfter, keepsNewest, isSlow} of steps) {
     if (act.startsWith('deploy') || act === 'take back') {
       if (act === 'take back') {
         if (live.length < 2) continue
@@ -212,12 +216,14 @@ fuzz('opens no older engine than the one that ran last without a connection, unl
       }
       Object.assign(world, {version: live.at(-1), engine: engines.get(live.at(-1))})
       since.push(world.version)
+      starts = 0
       if (keepsNewest) await sayTo('keep-newest').catch(() => {})
       await turns(40)
       continue
     }
-    Object.assign(world, {isOnline: act !== 'open offline', isFullFor: isFull ? `worker-${world.version}` : null})
+    Object.assign(world, {isOnline: act !== 'open offline', isFullFor: isFull ? `worker-${world.version}` : null, fate: act === 'open' && isSlow ? ['crawls'] : []})
     const out = world.version
+    if (isFull) didNotFit.add(out)
     let version = out
     if (act === 'reload past us') {
       // If the kept one hasn't run yet and nobody answers, the worker can't know which of the two is newer (decision 8).
@@ -226,9 +232,11 @@ fuzz('opens no older engine than the one that ran last without a connection, unl
       await sayStarted(out, engines.get(out)).catch(() => {})
     } else version = await open()
     if (act === 'open offline' && version !== null && ran !== null) expect(engines.get(version) >= engines.get(ran) || since.includes(version), `${version} after ${ran}`).toBe(true)
+    starts = act === 'open' ? starts + 1 : 0
+    if (starts > 1 && !didNotFit.has(out)) expect(version, 'at the second start').toBe(out)
     if (version !== null) [ran, since] = [version, [out]]
-    await turns(40)
-    Object.assign(world, {isOnline: true, isFullFor: null})
+    await turns(60)
+    Object.assign(world, {isOnline: true, isFullFor: null, fate: []})
   }
   vi.restoreAllMocks()
 }))
@@ -406,6 +414,21 @@ it('gets a new version onto a phone that is always slow', async () => {
     await turns(40)
     world.fate = ['crawls']
     expect(await open()).toBe(deploy)
+  }
+})
+
+it('gets the version before back onto a phone that is always slow when an engine was taken back, and the next engine too', async () => {
+  const {world, open} = setUp()
+  Object.assign(world, {version: 2, engine: 2})
+  expect(await open()).toBe(2)
+  await turns(30)
+  for (const [version, engine] of [[3, 1], [4, 3]]) {
+    Object.assign(world, {version, engine, fate: ['crawls']})
+    await open()
+    await turns(60)
+    world.fate = ['crawls']
+    expect(await open(), 'at the second start').toBe(version)
+    await turns(60)
   }
 })
 

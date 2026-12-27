@@ -55,7 +55,9 @@ const keepWhole = async (response, start) => {
     if (failed) throw failed.reason
     const cache = await caches.open(CACHE)
     const before = await keptText('/')
-    if (start < newestKept || mayBeOlder(text, start)) return
+    if (start < newestKept) return
+    // Or it's what is out since an engine was taken back. What the server answers now is.
+    if (mayBeOlder(text, start)) return await keepWhole(await fetch('/', {cache: 'no-store'}), ++starts)
     newestKept = start
     if (before && !before.includes(entryIn(text)) && ran.entry !== entryIn(text)) await cache.put(BEFORE, new Response(before)).catch(() => {})
     await cache.put('/', response)
