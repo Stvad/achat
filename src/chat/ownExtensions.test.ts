@@ -69,6 +69,17 @@ it('leaves out entries it can’t make sense of, above all about where they may 
   expect((await read(device()))?.items).toEqual([extension(), ofRoom])
 })
 
+it('starts a change from the last answer of the server before it saves, because what comes in between is overwritten', async () => {
+  const {kept, setSealedData} = setUp(new Map([[LIST, {state: 'sealed', content: {id: 'l', revision: 1, write: 'first', extensions: [extension()]}}]]))
+  const sealedData = vi.fn(async () => ({...kept.get(LIST)!, can_seal: true}))
+  const {engine} = fakeEngine({account: {setSealedData, sealedData}, session: {syncStatus: async () => ({state: 'live'})}})
+  const own = createOwnExtensions({engine, changed: async () => {}, onDispose: () => {}} as unknown as ChatCore)
+  const make = vi.fn((now: Parameters<Parameters<typeof own.update>[0]>[0]) => ({id: now!.id, revision: 2, items: now!.items}))
+  await own.update(make)
+  const [asked, made, saved] = [sealedData, make, setSealedData].map(({mock}) => mock.invocationCallOrder)
+  expect(asked.filter(at => at > made[0] && at < saved[0])).toEqual([])
+})
+
 it('refuses what’s too long', async () => {
   const {device, setSealedData} = setUp()
   await expect(device().save('p1', 'x'.repeat(45_000))).rejects.toThrow('too long')
