@@ -30,6 +30,13 @@ const ICONS = {
   delete: 'M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7',
   stop: 'M7.5 7.5h9v9h-9z',
 }
+/** For the stylesheet, which hides the text box and what's beside it. */
+const sayRecording = (recorder: HTMLElement | null) => {
+  const composer = recorder?.parentElement
+  composer?.toggleAttribute('data-recording', true)
+  return () => void composer?.removeAttribute('data-recording')
+}
+
 const Icon = ({name}: {name: keyof typeof ICONS}) => <svg className="voice-icon" viewBox="0 0 24 24" aria-hidden><path d={ICONS[name]} /></svg>
 
 const Review = ({recorded: {id, file, durationMs, waveform}, roomId}: {recorded: Recorded; roomId: string}) => {
@@ -129,7 +136,7 @@ export const VoiceRecorder = ({roomId}: {roomId: string}) => {
       {error && <p className="error recorder-error" role="alert">{error}</p>}
       {unkept && <p className="error recorder-error" role="alert">This recording isn’t kept on this device, which may be full. Send it before you close achat.</p>}
       {phase !== 'none' && (
-        <div className="recorder" role="group" aria-label="Voice message">
+        <div className="recorder" role="group" aria-label="Voice message" ref={sayRecording}>
           {!held && <button className="recorder-button destructive" aria-label="Delete recording" disabled={phase === 'finishing' || phase === 'sending'} onClick={() => recorder.discard(roomId)}><Icon name="delete" /></button>}
           {phase === 'recording' && (
             <>

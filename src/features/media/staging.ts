@@ -58,15 +58,20 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   const onlyHere = new Map<number, () => void>()
   const stages = new Map<string, Stage>()
   const of = (roomId: string) => stages.get(roomId) ?? EMPTY
-  const change = (roomId: string, by: Partial<Stage>) => {
-    const stage = {...of(roomId), ...by}
-    // With the last file go the words that were meant for it.
-    stages.set(roomId, stage.items.length ? stage : EMPTY)
-    drafts.save(CAPTION, roomId, of(roomId).caption || null)
+  /** Captions from before achat closed, until the files that were with them are here. */
+  const captions = new Map([...drafts.saved(CAPTION)].flatMap(([roomId, caption]) => (typeof caption === 'string' ? [[roomId, caption]] : [])))
+  const withKept = (roomId: string) => [of(roomId).caption, captions.get(roomId)].filter(Boolean).join('\n')
+  /** Only on the screen. The whole chat has the files of threads too, and their words aren't its own to save. */
+  const show = (roomId: string, by: Partial<Stage>) => {
+    stages.set(roomId, {...of(roomId), ...by})
     listeners.forEach(listener => listener())
   }
   const update = (roomId: string, id: number, by: Partial<Staged>) =>
-    change(roomId, {items: of(roomId).items.map(item => (item.id === id ? {...item, ...by} : item))})
+    show(roomId, {items: of(roomId).items.map(item => (item.id === id ? {...item, ...by} : item))})
+  const change = (roomId: string, by: Partial<Stage>) => {
+    show(roomId, by)
+    drafts.save(CAPTION, roomId, withKept(roomId) || null)
+  }
   const remove = (roomId: string, ids: readonly number[]) => {
     const {items} = of(roomId)
     items.forEach(({id, url}) => ids.includes(id) && url && URL.revokeObjectURL(url))
@@ -77,10 +82,15 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     })
     change(roomId, {items: items.filter(({id}) => !ids.includes(id))})
   }
+  const takeOut = (roomId: string, ids: readonly number[]) => {
+    remove(roomId, ids)
+    // With the last file go the words that were meant for it.
+    if (!of(roomId).items.length) change(roomId, EMPTY)
+  }
   const stage = (roomId: string, files: readonly Pick<Staged, 'id' | 'file'>[], place: 'first' | 'last') => {
     const added = files.map(({id, file}) => ({id, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, hasPlace: false, unkept: null}))
     const {items} = of(roomId)
-    change(roomId, {items: place === 'first' ? [...added, ...items] : [...items, ...added]})
+    show(roomId, {items: place === 'first' ? [...added, ...items] : [...items, ...added]})
     added.forEach(async ({id, file}) => {
       if (!await attachments.location.has(file).catch(() => false)) return
       update(roomId, id, {hasPlace: true})
@@ -98,23 +108,16 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     letClose()
   }
 
-  /** Added by this page. A slow look at what's on the device can find them there too. */
-  const own = new Set<number>()
-  // Read now, because adding a file saves a new one.
-  const captions = drafts.saved(CAPTION)
   drafts.files.all(FILES).catch(error => {
     console.warn('Files that weren’t sent couldn’t be brought back', error)
     return []
   }).then(kept => {
     new Set(kept.map(({place}) => place)).forEach(roomId => stage(roomId, kept.flatMap(({place, id, pieces: [piece]}) => {
-      const file = place === roomId && !own.has(id) && toFile(piece)
+      const file = place === roomId && toFile(piece)
       return file ? [{id, file}] : []
     }), 'first'))
-    captions.forEach((caption, roomId) => {
-      if (typeof caption !== 'string') return
-      if (of(roomId).items.length) change(roomId, {caption: [of(roomId).caption, caption].filter(Boolean).join('\n')})
-      else stages.set(roomId, {...EMPTY, caption})
-    })
+    captions.forEach((_, roomId) => stages.set(roomId, {...of(roomId), caption: withKept(roomId)}))
+    captions.clear()
     listeners.forEach(listener => listener())
   })
 
@@ -126,14 +129,13 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     of,
     add: async (roomId, files, caption = '') => {
       const added = files.map(file => ({id: drafts.files.newId(), file}))
-      added.forEach(({id}) => own.add(id))
       stage(roomId, added, 'last')
       if (caption) change(roomId, {caption: [of(roomId).caption, caption].filter(Boolean).join('\n')})
       await Promise.all(added.map(one => keep(roomId, one)))
     },
-    remove: (roomId, id) => remove(roomId, [id]),
+    remove: (roomId, id) => takeOut(roomId, [id]),
     setCaption: (roomId, caption) => change(roomId, {caption}),
-    clear: roomId => remove(roomId, of(roomId).items.map(({id}) => id)),
+    clear: roomId => takeOut(roomId, of(roomId).items.map(({id}) => id)),
     send: async (roomId, replyTo, answered) => {
       const {items, caption, sending} = of(roomId)
       if (sending) return

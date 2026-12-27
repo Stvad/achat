@@ -123,7 +123,8 @@ describe('an extension', () => {
 })
 
 it('sets the number on the app’s icon with achat closed', async () => {
-  const {fire, setAppBadge} = start()
+  const {fire, stored, setAppBadge} = start()
+  stored.set('/show', Response.json({show: 'name'})) // as the app leaves it once notifications are on
   await fire('push', message)
   expect(setAppBadge).toHaveBeenCalledWith(3)
 })

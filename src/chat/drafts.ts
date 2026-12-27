@@ -1,4 +1,4 @@
-/** A file or sound that's kept, with its pieces in order. */
+/** A file or sound that's kept, with its pieces in order. There's a gap where one couldn't be kept. */
 export interface KeptFile {
   place: string
   id: number
@@ -19,12 +19,13 @@ export interface Drafts {
   save(part: string, place: string, value: unknown): void
   /** For what's too big for that, such as photos. It takes a moment to be on the device. */
   files: {
-    /** The oldest first. One without its first piece can't be used, and is forgotten. */
+    /** What was there before, the oldest first: nothing with an id from this `newId`, however long the look
+     *  takes. One without its first piece can't be used, and is forgotten. */
     all(part: string): Promise<readonly KeptFile[]>
     /** Goes up with each. */
     newId(): number
-    /** `piece` counts from 0. Says whether nothing of it is lost when achat closes. False if this device has no
-     *  space left, for example: then it can still be sent, and whoever holds it has to say so. */
+    /** `piece` counts from 0. False if it isn't on the device, but can still be sent: then whoever holds it has
+     *  to say so. Never rejects. */
     keep(part: string, place: string, id: number, value: unknown, piece?: number): Promise<boolean>
     drop(part: string, place: string, id: number): Promise<void>
     /** Everywhere that something waits, whatever part it belongs to. The same object until it changes. */
@@ -110,7 +111,6 @@ export const createDrafts = (userId: string): Drafts => {
     console.warn('What isn’t sent yet can’t be kept', error)
   }
   const mayWrite = () => localStorage.getItem(OWNER) === me
-  /** Whether it's done. */
   const change = async (act: (store: IDBObjectStore) => void): Promise<boolean> => {
     try {
       return await twice(async () => {
@@ -150,6 +150,7 @@ export const createDrafts = (userId: string): Drafts => {
     await change(store => store.delete(startingWith(userId, part, place, id)))
   }
   let lastId = 0
+  const made = new Set<number>()
   return {
     saved: part => {
       const start = `${TEXT}${userId} ${part} `
@@ -181,17 +182,22 @@ export const createDrafts = (userId: string): Drafts => {
         const files: {place: string; id: number; pieces: unknown[]}[] = []
         // In the order of their keys, so a file's pieces follow each other.
         keys.forEach(([, , place, id, piece], i) => {
+          if (made.has(id)) return
           if (piece === 0) files.push({place, id, pieces: []})
           const last = files.at(-1)
-          if (last?.id === id && last.place === place) last.pieces.push(values[i])
+          if (last?.id === id && last.place === place) last.pieces[piece] = values[i]
           else void drop(part, place, id)
         })
         return files.sort((a, b) => a.id - b.id)
       },
-      newId: () => (lastId = Math.max(lastId + 1, Date.now())),
+      newId: () => {
+        lastId = Math.max(lastId + 1, Date.now())
+        made.add(lastId)
+        return lastId
+      },
       keep: (part, place, id, value, piece = 0) => {
         const isDropped = () => dropped.has(`${part} ${id}`)
-        if (isDropped()) return Promise.resolve(true)
+        if (isDropped()) return Promise.resolve(false)
         note(part, place, id, true)
         return change(store => isDropped() || store.put(value, [userId, part, place, id, piece] satisfies PieceKey))
       },

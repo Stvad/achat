@@ -8,12 +8,12 @@ import {createDevice} from '@/chat/drafts.testing'
 // Settings, and what Settings shows.
 
 const chat = vi.hoisted(() => ({
-  listeners: new Set<() => void>(), count: 0, settled: true, rooms: [] as {id: string; name: string; unread: number; personId?: string}[], threads: {} as Record<string, number>,
+  listeners: new Set<() => void>(), count: 0, settled: true, live: true, rooms: [] as {id: string; name: string; unread: number; personId?: string}[], threads: {} as Record<string, number>,
 }))
 vi.mock('@/chat/engineChat', () => ({
   createEngineChat: () => ({
     subscribe: (listener: () => void) => (chat.listeners.add(listener), () => chat.listeners.delete(listener)),
-    version: () => chat.count, ready: () => chat.rooms.length > 0, rooms: () => chat.rooms, dispose: () => {},
+    version: () => chat.count, ready: () => chat.rooms.length > 0, live: () => chat.live, rooms: () => chat.rooms, dispose: () => {},
     threads: {settled: () => chat.settled, news: (roomId: string) => (roomId === '!a:x' ? Object.entries(chat.threads).map(([threadId, notifying]) => ({threadId, notifying})) : [])},
     drafts: createDevice().reopen(),
     reading: {sharing: () => ({reading: true, typing: true})},
@@ -102,12 +102,13 @@ beforeEach(() => {
   registered.clear()
   chat.listeners.clear()
   chat.settled = true
+  chat.live = true
   chat.threads = {}
   chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 1}, {id: '!b:x', name: 'Work', personId: '@w:x', unread: 0}]
   ;[subscription, permission, needsTap, names, testReports, shown] = [null, 'granted', false, null, [], []]
   vi.stubGlobal('PushManager', class {})
   vi.stubGlobal('Notification', {get permission() { return permission }, requestPermission: async () => permission})
-  vi.stubGlobal('caches', {open: async () => ({put: async (path: string, response: Response) => { if (path === '/rooms') names = await response.text() }})})
+  vi.stubGlobal('caches', {delete: async () => { names = null; return true }, open: async () => ({put: async (path: string, response: Response) => { if (path === '/rooms') names = await response.text() }})})
   vi.stubGlobal('fetch', async (path: string) => {
     if (path.startsWith('/push/test/')) testReports.push(path.slice('/push/test/'.length))
     return Response.json({publicKey: 'public', endsAt: Date.now() + 1e9})
@@ -260,6 +261,39 @@ describe('without Settings open', () => {
     expect(closed).toEqual(expect.arrayContaining(['!a:x', '!a:x $new']))
   })
 
+  it('takes down only what it knew to be unread until it has heard from the server', async () => {
+    const closed: string[] = []
+    const counts: number[] = []
+    vi.stubGlobal('navigator', {...navigator, setAppBadge: async (count: number) => { counts.push(count) }})
+    chat.live = false
+    wantNotifications()
+    await open()
+    await vi.waitFor(() => expect(names).not.toBeNull())
+    shown = ['!a:x', '!b:x'].map(tag => ({tag, close: () => closed.push(tag)}))
+    await changeRooms([{id: '!a:x', name: 'Dinner', unread: 0}, {id: '!b:x', name: 'Work', unread: 0}])
+    await vi.waitFor(() => expect(names).toContain('Work'))
+    expect([closed, counts]).toEqual([['!a:x'], []])
+    chat.live = true
+    await changeRooms(chat.rooms)
+    await vi.waitFor(() => expect(closed).toContain('!b:x'))
+    expect(counts).toEqual([0])
+  })
+
+  it('has the number of unread messages again after notifications were off', async () => {
+    const counts: number[] = []
+    vi.stubGlobal('navigator', {...navigator, setAppBadge: async (count: number) => { counts.push(count) }})
+    chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 1}]
+    wantNotifications()
+    await open()
+    await vi.waitFor(() => expect(counts).toEqual([1]))
+    const {turnOffMessagePush, turnOnMessagePush} = await import('@/features/messagePush')
+    const registrar = {session: 'D1', register: async () => {}, unregister: async () => {}, isRegistered: async () => true}
+    await act(() => turnOffMessagePush(registrar))
+    expect(counts).toEqual([1, 0])
+    await act(() => turnOnMessagePush(registrar))
+    await vi.waitFor(() => expect(counts).toEqual([1, 0, 1]))
+  })
+
   it('takes down in the background only what it knew to be unread, and the rest once someone looks', async () => {
     const closed: string[] = []
     const look = (state: string) => act(async () => {
@@ -374,6 +408,22 @@ describe('Settings', () => {
     await act(async () => { location.hash = '#/' })
     await settle()
     expect(reachable('.settings-link')).toBe(true)
+  })
+
+  it('stays as it is during a tap when notifications turn out to have stopped', async () => {
+    wantNotifications()
+    needsTap = true
+    useBrowser({onLine: false})
+    await open('#/screen/settings')
+    expect(section('Notifications')).toContain('Notifications are on.')
+    const happen = (type: string) => act(async () => void page.dispatchEvent(new Event(type, {bubbles: true})))
+    await happen('pointerdown')
+    useBrowser()
+    await act(async () => void dispatchEvent(new Event('online')))
+    await settle()
+    expect(section('Notifications')).toContain('Notifications are on.')
+    await happen('pointercancel')
+    expect(section('Notifications')).toContain('Notifications stopped working')
   })
 
   it('has no heading for what this browser can’t do', async () => {

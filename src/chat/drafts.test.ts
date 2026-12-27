@@ -1,6 +1,7 @@
-import {IDBFactory, IDBKeyRange, IDBObjectStore} from 'fake-indexeddb'
+import {IDBObjectStore} from 'fake-indexeddb'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {createDrafts, forgetDrafts, hasDrafts} from './drafts'
+import {emptyStorage, loadDrafts} from './storage.testing'
 
 beforeEach(() => localStorage.clear())
 afterEach(() => {
@@ -108,29 +109,24 @@ it('knows after a restart where files wait, but not of one that was dropped mean
 })
 
 it('says whether something is on the device', async () => {
-  vi.resetModules()
-  vi.stubGlobal('indexedDB', new IDBFactory())
-  vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+  emptyStorage()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const {createDrafts} = await import('./drafts')
+  const createDrafts = await loadDrafts()
   const {files} = createDrafts('@me:x')
   expect(await files.keep('files', '!a', 1, 'photo')).toBe(true)
   const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
   expect(await files.keep('files', '!a', 2, 'another')).toBe(false)
-  // Nothing of that one can be lost.
-  await files.drop('files', '!a', 2)
-  expect(await files.keep('files', '!a', 2, 'another')).toBe(true)
   put.mockRestore()
+  await files.drop('files', '!a', 2)
+  expect(await files.keep('files', '!a', 2, 'another'), 'nobody wants it any more').toBe(false)
   createDrafts('@me:x') // in another tab
   expect(await files.keep('files', '!a', 3, 'a third')).toBe(false)
   expect((await files.all('files')).map(({id}) => id)).toEqual([1])
 })
 
 it('doesn’t bring back a file that was sent while the device was still trying to keep it', async () => {
-  vi.resetModules() // the open database is kept there
-  vi.stubGlobal('indexedDB', new IDBFactory())
-  vi.stubGlobal('IDBKeyRange', IDBKeyRange)
-  const {createDrafts} = await import('./drafts')
+  emptyStorage()
+  const createDrafts = await loadDrafts()
   const {files} = createDrafts('@me:x')
   const {put} = IDBObjectStore.prototype
   let sent: Promise<void> | undefined
@@ -144,4 +140,41 @@ it('doesn’t bring back a file that was sent while the device was still trying 
   expect(sent).toBeDefined()
   await sent
   expect(await files.all('files')).toEqual([])
+})
+
+it('doesn’t offer again what this page has just sent, nor lose what it’s recording, when it looks for leftovers late', async () => {
+  emptyStorage()
+  const createDrafts = await loadDrafts()
+  await createDrafts('@me:x').files.keep('recording', '!a', 1, 'left over')
+  const {files} = createDrafts('@me:x')
+  const [sent, recording] = [files.newId(), files.newId()]
+  await files.keep('recording', '!a', sent, 'first second')
+  await files.keep('recording', '!a', recording, 'the next', 1) // the first second takes longer
+  const looking = files.all('recording')
+  void files.drop('recording', '!a', sent)
+  expect(await looking).toEqual([{place: '!a', id: 1, pieces: ['left over']}])
+  await files.keep('recording', '!a', recording, 'first second')
+  expect((await createDrafts('@me:x').files.all('recording')).at(-1)).toEqual({place: '!a', id: recording, pieces: ['first second', 'the next']})
+})
+
+it('leaves a gap where a part couldn’t be kept, so that it can be told', async () => {
+  emptyStorage()
+  const createDrafts = await loadDrafts()
+  const {files} = createDrafts('@me:x')
+  await files.keep('recording', '!a', 1, 'first second')
+  await files.keep('recording', '!a', 1, 'third', 2)
+  expect((await files.all('recording'))[0].pieces).toEqual(['first second', undefined, 'third'])
+})
+
+it('says whether a file is on the device, so that its other copy isn’t deleted too early', async () => {
+  emptyStorage()
+  const createDrafts = await loadDrafts()
+  const {files} = createDrafts('@me:x')
+  expect(await files.keep('files', '!a', 1, 'photo')).toBe(true)
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new Error('full') })
+  expect(await files.keep('files', '!a', 2, 'film')).toBe(false)
+  vi.restoreAllMocks()
+  createDrafts('@me:x') // in another tab
+  expect(await files.keep('files', '!a', 3, 'photo')).toBe(false)
 })

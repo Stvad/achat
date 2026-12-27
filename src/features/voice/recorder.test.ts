@@ -94,6 +94,35 @@ it('lets go of a microphone that was allowed too late', async () => {
   expect(recorder.of('!a').phase).toBe('none')
 })
 
+it('sends only the recording it was asked to, not the next one in the same room', async () => {
+  const {recorder, microphone, sent} = setUp()
+  let deliver: (webm: Blob) => void = () => {}
+  microphone.stop.mockImplementationOnce(() => new Promise(resolve => (deliver = resolve)))
+  await recorder.start('!a')
+  const sending = recorder.send('!a')
+  recorder.discard('!a')
+  await recorder.start('!a')
+  await recorder.finish('!a')
+  deliver(new Blob([chrome]))
+  await sending
+  expect(sent).not.toHaveBeenCalled()
+  expect(recorder.of('!a').phase).toBe('review')
+})
+
+it('can’t throw away any more what is on its way, so the next recording isn’t hidden once that has gone', async () => {
+  let letGo = () => {}
+  const {recorder} = setUp({send: () => new Promise(resolve => (letGo = resolve))})
+  await recorder.start('!a')
+  const sending = recorder.send('!a')
+  await vi.waitFor(() => expect(recorder.of('!a').phase).toBe('sending'))
+  recorder.discard('!a')
+  await recorder.start('!a')
+  expect(recorder.of('!a').phase).toBe('sending')
+  letGo()
+  await sending
+  expect(recorder.of('!a').phase).toBe('none')
+})
+
 it('says why it can’t record', async () => {
   const {recorder} = setUp({capture: () => Promise.reject(new DOMException('x', 'NotAllowedError'))})
   await recorder.start('!a')
@@ -276,7 +305,7 @@ it('says that a part is missing which couldn’t be kept', async () => {
   device.fill(false)
   hear(chrome.slice(700))
   await vi.advanceTimersByTimeAsync(0)
-  expect((await reopened(device)).recorder.of('!a')).toMatchObject({phase: 'review', error: 'A part of this recording is missing.'})
+  expect((await reopened(device)).recorder.of('!a')).toMatchObject({phase: 'review', error: 'Part of this recording is missing, because it couldn’t be kept.'})
   recorder.discard('!a')
 })
 
@@ -313,6 +342,28 @@ it('doesn’t bring back what was thrown away, whenever that was', async () => {
   await finishing
   await vi.advanceTimersByTimeAsync(0)
   expect(device.isEmpty()).toBe(true)
+})
+
+it('doesn’t bring back what was thrown away just before achat closed, while the microphone was still stopping', async () => {
+  const {recorder, hear, device, microphone} = setUp()
+  microphone.stop.mockReturnValue(new Promise(() => {}))
+  await recorder.start('!a')
+  hear(chrome)
+  await vi.advanceTimersByTimeAsync(0)
+  void recorder.finish('!a')
+  recorder.discard('!a')
+  expect((await reopened(device)).recorder.of('!a').phase).toBe('none')
+})
+
+it('says so when a part in the middle of a recording is missing', async () => {
+  const device = createDevice()
+  const {files} = device.reopen()
+  await files.keep('recording', '!a', 1, {sound: chrome.slice(0, 500).buffer, levels: [1]}, 0)
+  await files.keep('recording', '!a', 1, {sound: chrome.slice(500).buffer, levels: [1]}, 2)
+  await files.keep('recording', '!b', 2, {sound: chrome.slice().buffer, levels: [1]}, 0)
+  const {recorder} = await reopened(device)
+  expect(recorder.of('!a')).toMatchObject({phase: 'review', error: expect.stringContaining('missing')})
+  expect(recorder.of('!b')).toMatchObject({phase: 'review', error: undefined})
 })
 
 it('never puts an old recording in place of the one someone is about to make', async () => {
