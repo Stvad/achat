@@ -52,7 +52,7 @@ const useOffered = (): readonly Offered[] => {
   return offered
 }
 
-const ABOUT: Partial<Record<KeyAction['about'], string>> = {message: 'The message', room: 'This conversation', openRoom: 'This conversation'}
+const ABOUT: Partial<Record<KeyAction['about'], string>> = {message: 'The message', writing: 'What you’re writing', room: 'This conversation', openRoom: 'This conversation'}
 /** `asks` keeps Enter in the text box from taking them: they have to be gone to first. */
 const Actions = ({offered, asks, onPick}: {offered: readonly Offered[]; asks?: boolean; onPick: (one: Offered, event: Event) => void}) => offered.map(one => (
   <li key={keyOf(one.action)}><button className={one.action.destructive ? 'jump-to destructive' : 'jump-to'} data-action={keyOf(one.action)} data-asks={asks} onClick={({nativeEvent}) => onPick(one, nativeEvent)}>

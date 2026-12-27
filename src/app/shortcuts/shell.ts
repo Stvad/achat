@@ -96,7 +96,8 @@ export const shellShortcuts = [
     },
   }),
   actionsFacet.of({
-    about: 'openRoom', id: 'mark-read', label: 'Mark the conversation as read', group: 'Reading', keys: 'Escape',
+    // ⌘K has “Mark as read” already, which does this and is there only if something is unread.
+    about: 'openRoom', notIn: ['jump'], id: 'mark-read', label: 'Mark the conversation as read', group: 'Reading', keys: 'Escape',
     applies: () => !isOver() && (isInTextBox() || !isInFilledField()) && !document.activeElement?.closest('nav'),
     run: async ({chat, roomId}) => {
       conversationAt(document.activeElement)?.querySelector<HTMLElement>('.to-newest')?.click()

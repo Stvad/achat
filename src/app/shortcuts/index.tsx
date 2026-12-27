@@ -6,7 +6,7 @@ import {readRoute, RECOVERY, useRoute} from '../route'
 import {Sheet} from '../Sheet'
 import {mayInterrupt} from '../stayOpen'
 import {bind, pick, pressed, type Bound, type KeyAction} from './bind'
-import {expectFocus, letGoOfRows, noteUse, takeFocus} from './focus'
+import {expectFocus, letGoOfRows, noteUse, takeFocus, wakeTextBox} from './focus'
 import {isComposing, isMac} from './keys'
 import {hereAt, labelHere, runHere, type Here} from './place'
 import './shortcuts.css'
@@ -127,7 +127,13 @@ export const Shortcuts = () => {
 
   return (
     <>
-      {shown && <Sheet key={shown.nth} label={shown.label} wide={shown.wide} onClose={() => sheets.closed(shown.nth)}>{close => <ReachedContext value={reached}><shown.Component close={close} /></ReachedContext>}</Sheet>}
+      {shown && <Sheet key={shown.nth} label={shown.label} wide={shown.wide} onClose={() => {
+        sheets.closed(shown.nth)
+        if (shown.by) wakeTextBox()
+      }}>{close => <ReachedContext value={reached}><shown.Component close={() => {
+        close()
+        if (shown.by) wakeTextBox() // before whatever comes next
+      }} /></ReachedContext>}</Sheet>}
       {said && <p className="toast shortcut-said" role="alert">{said}</p>}
     </>
   )
