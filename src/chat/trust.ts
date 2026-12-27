@@ -1,5 +1,6 @@
 import type {MessageShieldView} from '@/engine/generated/protocol'
 import type {TrustIssue} from './api'
+import type {ChatCore} from './core'
 
 const SHIELD_TEXT: Record<MessageShieldView['code'], string> = {
   authenticity_not_guaranteed: 'Unlocked later, so this device can’t check who wrote it',
@@ -52,3 +53,6 @@ export const trustIssueOfSource = ({encrypted, encryption}: {encrypted: boolean;
     return UNCHECKED
   }
 }
+/** For an event in this room. Where nothing is encrypted, saying so about one message would mean nothing. */
+export const trustIssueIn = ({rooms}: Pick<ChatCore, 'rooms'>, roomId: string, ...found: Parameters<typeof trustIssueOfSource>): TrustIssue | null =>
+  (rooms().find(({room_id}) => room_id === roomId)?.encrypted === false ? null : trustIssueOfSource(...found))

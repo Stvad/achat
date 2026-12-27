@@ -22,7 +22,7 @@ const isSafeStart = () => new URLSearchParams(location.search).has('safe')
  */
 export const createExtensions = ({runtime, userId, safe = isSafeStart(), load}: {runtime: FacetRuntime; userId: string; safe?: boolean; load?: Load}) => {
   let disposed = false
-  const runner = createRunner(runtime, load)
+  const runner = createRunner(runtime, load, (key, roomId) => own.answers.as(key, roomId))
   const stuck = takeStuck() // first, because what starts now makes a note of its own
   const own = createOwn({userId, runner, safe, isOver: () => disposed})
   own.stop(stuck)
@@ -42,8 +42,8 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load}: 
     /** The person's own, and what they decided about those of rooms. */
     own,
     /** Starts the person's own, and follows what they decide on other devices. Returns what ends that. */
-    connect: (chat: Pick<ChatApi, 'ownExtensions' | 'roomExtensions' | 'subscribe'>) => {
-      // What a room had goes on after it was left, and hears of messages there. So it has to end there, too.
+    connect: (chat: Pick<ChatApi, 'ownExtensions' | 'roomExtensions' | 'subscribe' | 'roomSettings'>) => {
+      // What a room had goes on after it was left, and may answer messages there. So it has to end there, too.
       const followRooms = () => own.ofRooms.opened().forEach((before, roomId) => {
         const now = chat.roomExtensions.list(roomId)
         if (now !== before) follow(roomId, now)

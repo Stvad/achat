@@ -26,6 +26,7 @@ const quiet = (): ChatApi => ({
   sendText: none,
   media: none,
   arrivals: {watch: none},
+  answers: {send: none, sentBy: none},
   attachments: {location: {look: none, isKept: none, keep: none}, refusal: none, send: none, preview: none, blur: none},
   shared: {list: none, trustIssue: none},
   places: {of: none, send: none},
@@ -51,7 +52,7 @@ const quiet = (): ChatApi => ({
   replaced: {by: none, before: none, tooLate: none, settle: none},
   ownProfile: {current: none, load: none, saving: none, rename: none, setPicture: none},
   roomSettings: {
-    allowed: none, powers: none, setRole: none, mentionsEveryone: none, mayMentionEveryone: none, newcomersReadHistory: none, rename: none, setTopic: none, setPicture: none,
+    isOpenToAll: none, allowed: none, powers: none, setRole: none, mentionsEveryone: none, mayMentionEveryone: none, newcomersReadHistory: none, rename: none, setTopic: none, setPicture: none,
   },
   roomExtensions: {list: none, open: none, mayChange: none, current: none, load: none, put: none, remove: none},
   ownExtensions: {list: none, update: none, load: none, save: none, forget: none, dropUnreadable: none},

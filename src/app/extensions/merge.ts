@@ -9,6 +9,9 @@ export const switchedOff = ({offs}: Pick<OwnExtension, 'offs'>, device: string):
 }
 export const switchedOn = ({offs}: Pick<OwnExtension, 'offs'>): Offs => Object.fromEntries(Object.entries(offs).map(([device, [times]]) => [device, [times, times]]))
 
+/** Whether it was off in between, though it may be on again. */
+export const wasSwitchedOffSince = (before: OwnExtension, after: OwnExtension) => Object.entries(after.offs).some(([device, [times]]) => times > (before.offs[device]?.[0] ?? 0))
+
 /** `from` is last, and with one this comes first in `merge`: an achat that doesn't know of it yet gives the rest back without it. */
 export const contentOf = ({carried, name, from, hash, at, rooms, removed}: OwnExtension) =>
   JSON.stringify([!removed, name, hash, at, rooms, carried?.eventId, from ? [from.id, from.name, from.isChanged, from.isSure] : null])

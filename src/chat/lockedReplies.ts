@@ -1,22 +1,22 @@
 import {EngineError, type Engine} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
+import {contentOf, fields} from './core'
 import {isLocked, repliesTo} from './message'
 
 /** Someone waits for it with nothing to look at. */
 export const ANSWER_MS = 3000
 
 /** The thread an event says it's in. Its sender wrote it, so nothing about its shape is certain. */
-const threadInSource = (source: string): string | null => {
-  const {content} = JSON.parse(source) as {content?: {'m.relates_to'?: {rel_type?: unknown; event_id?: unknown} | null} | null}
-  const relation = content?.['m.relates_to']
-  return relation?.rel_type === 'm.thread' && typeof relation.event_id === 'string' ? relation.event_id || null : null
+export const threadIn = (content: Record<string, unknown>): string | null => {
+  const {rel_type: relation, event_id: eventId} = fields(content['m.relates_to'])
+  return relation === 'm.thread' && typeof eventId === 'string' ? eventId || null : null
 }
 
 /** It can work later. */
 export const isForNow = (error: unknown) => error instanceof EngineError && ['rate_limited', 'unavailable'].includes(error.code)
 
 export const askForThread = async (engine: Engine, roomId: string, eventId: string) =>
-  threadInSource((await engine.rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})).source)
+  threadIn(await contentOf(engine, roomId, eventId))
 
 /** Until a message can be decrypted, the engine leaves out which thread it's in, though that isn't encrypted. So in `items` a
  *  reply seems to be in the room. Read there, it would never be new in its thread. */

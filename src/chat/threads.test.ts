@@ -1288,6 +1288,16 @@ it('shows nothing new any more in a thread whose replies were all deleted before
   await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(0))
 })
 
+it('counts what others wrote before an answer that an extension sent by itself, in a thread that isn’t loaded', async () => {
+  const roots = [item('0', {event_id: ROOT, thread_summary: {num_replies: 3, latest_event_id: '$mine', latest_timestamp: 8, latest_sender: '@me:x'}})]
+  const {chat} = await setUp({room: [aside], roots, more: null, receipts: {thread: '$one'}, counted: {unread: 1, notifying: 1, highlight: 0}})
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM, ROOT)).toBe(1))
+  // Only the engine knows that. One’s own reply is never new.
+  const {chat: other} = await setUp({room: [aside], roots, more: null})
+  await vi.waitFor(() => expect(other.threads.settled()).toBe(true))
+  expect(other.threads.unread(ROOM, ROOT)).toBe(0)
+})
+
 it('begins at the first unread message, in the room and in the thread, each by itself', async () => {
   const first = async (given: Given, threadToo = true) => {
     const {chat, only} = await setUp(given)
@@ -1362,7 +1372,7 @@ it('tells which thread a message is in, loaded or not', async () => {
 
 it('lists a room’s threads, those too that only the server knows', async () => {
   const about = (over: object) => ({num_replies: 3, latest_event_id: '$last', latest_timestamp: 8, latest_sender: '@b:x', ...over})
-  const [far, own, empty] = [item('0', {event_id: '$far', thread_summary: about({})}), item('0', {event_id: '$own', thread_summary: about({latest_sender: '@me:x'})}), item('0', {event_id: '$empty', thread_summary: about({num_replies: 0, latest_event_id: null})})]
+  const [far, own, empty] = [item('0', {event_id: '$far', thread_summary: about({})}), item('0', {event_id: '$own', thread_summary: about({latest_event_id: '$mine', latest_sender: '@me:x'})}), item('0', {event_id: '$empty', thread_summary: about({num_replies: 0, latest_event_id: null})})]
   const {chat} = await setUp({...both, roots: [far, own, empty]})
   const page = await chat.threads.list(ROOM)
   expect(page.threads.map(({eventId, thread}) => [eventId, thread?.replies, thread?.lastAt])).toEqual([['$far', 3, 8], ['$own', 3, 8]])

@@ -1,6 +1,7 @@
 import type {Engine} from '@/engine/engine'
 import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Happening, Message, RoomSummary, ThreadSummary} from './api'
+import {createAnswers} from './answers'
 import {createAround, createCentres, createFinding, idAround, NOT_AROUND, placeAround, readingAround, summaryAround, type AroundIn} from './around'
 import {createArrivals} from './arrivals'
 import {createAssembler} from './assemble'
@@ -211,10 +212,12 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     }),
     changed: roomsChanged,
   })
-  const core: ChatCore = {...unguarded, engine: guardSending(engine, async roomId => {
+  const checkMayWrite = async (roomId: string) => {
     checkIsOpen(roomId)
     await checkBeforeSending(roomId)
-  })}
+    checkIsOpen(roomId) // that can take a while
+  }
+  const core: ChatCore = {...unguarded, engine: guardSending(engine, checkMayWrite)}
   const readers = new Map<string, {own: (item: TimelineItemView) => OwnMessage | null; deleted: (item: TimelineItemView) => OwnMessage | null; assemble: ReturnType<typeof createAssembler>; happenings: ReturnType<typeof createHappenings>}>()
   const readerOf = (roomId: string, threadId: string | null = null, around: string | null = null) => {
     const place = around === null ? placeOf(roomId, threadId) : placeAround(roomId, around)
@@ -369,6 +372,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     replaced,
     ownExtensions: createOwnExtensions(core),
     arrivals: createArrivals(core),
+    answers: createAnswers(unguarded, checkMayWrite),
     ownProfile: createOwnProfile(core),
     roomSettings: createRoomSettings(core),
     search: createSearch(core),

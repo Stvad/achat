@@ -185,14 +185,101 @@ it('still has a mention that ↓ jumped past, and tells the server only up to th
   expect(told.at(-1)).toBe(true)
 })
 
-it('scrolling past it by hand is seeing it', async () => {
+it.each(['the page was hidden', 'the connection was gone'])('leads nobody from the end back up to a mention they jumped past, when one message came while %s', async what => {
   unreadFrom = '$20'
   await open(lines(100, [60]))
+  await press('↓')
+  expect(told.at(-1)).toBe('$59')
+  unreadFrom = '$60'
+  const change = async (away: boolean) => {
+    if (what === 'the page was hidden') visible = away ? 'hidden' : 'visible'
+    else isLive = !away
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+    await load(messages)
+  }
+  await change(true)
+  await load(lines(101, [60]))
+  await change(false)
+  await wait(2000)
+  expect(isOnScreen(100)).toBe(true)
+  expect(shown(), 'and still says so').toEqual(['@'])
+  await change(true)
+  await load(lines(140, [60]))
+  await change(false)
+  await wait(2000)
+  expect(whereIs(page.querySelector('[data-event="$101"]')!), 'the first one that was missed').toBe(60)
+})
+
+it('says at once how much was missed to somebody who had scrolled up, and counts none of it as read', async () => {
+  await open(lines(100))
+  await scrollBy(-2000)
+  const before = told.length
+  visible = 'hidden'
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  await load(lines(140, [120]))
+  visible = 'visible'
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  await wait(2000)
+  expect(shown()).toEqual(['@', '↓40'])
+  expect(told).toHaveLength(before)
+})
+
+it('goes to the first one that was missed, also when somebody left again before that was found', async () => {
+  await open(lines(100, [60]))
+  const look = async (now: DocumentVisibilityState, many: number) => {
+    visible = now
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+    await load(lines(many, [60]))
+  }
+  const found = Promise.withResolvers<string>()
+  unreadFrom = found.promise
+  await look('hidden', 101)
+  await look('visible', 101)
+  await wait(2000)
+  await look('hidden', 140)
+  await look('visible', 140)
+  await wait(2000)
+  await act(async () => found.resolve('$60'))
+  await wait(2000)
+  expect(whereIs(page.querySelector('[data-event="$100"]')!)).toBe(60)
+})
+
+it('stays with what somebody writes without a connection', async () => {
+  await open(lines(100))
+  isLive = false
+  await load(messages)
+  const mine = (many: number, status: string) => [...lines(100), ...Array.from({length: many}, (_, i) => line(100 + i, {mine: true, eventId: null, status} as Partial<Message>))]
+  const below = () => rows().length * HEIGHT - VIEW - timeline().scrollTop
+  for (let many = 1; many <= 12; many++) {
+    for (const status of ['sending', 'waiting']) {
+      await load(mine(many, status))
+      expect(below(), `after the ${many}. one`).toBe(0)
+    }
+  }
+  isLive = true
+  await load(lines(112).map((one, i) => (i < 100 ? one : {...one, mine: true})))
+  await wait(2000)
+  expect(below()).toBe(0)
+  await load([...messages, line(112)])
+  expect(below(), 'and follows again').toBe(0)
+})
+
+it.each([true, false])('scrolling past it by hand is seeing it, also without a connection (connected: %s)', async connected => {
+  unreadFrom = '$20'
+  await open(lines(100, [60]))
+  isLive = connected
+  await load(messages)
+  const before = told.length
   for (let left = 1; left > 0;) {
     left = 100 * HEIGHT - VIEW - timeline().scrollTop
     await scrollBy(Math.min(400, left))
   }
   expect(isOnScreen(99)).toBe(true)
+  expect(shown()).toEqual([])
+  if (!connected) expect(told).toHaveLength(before)
+  isLive = true
+  await load(messages)
+  await pause()
   expect(shown()).toEqual([])
   expect(told.at(-1)).toBe(true)
 })
@@ -208,9 +295,9 @@ it('finds a mention that went by while nobody was looking', async () => {
   visible = 'visible'
   await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
   await pause()
-  expect(isOnScreen(59)).toBe(true)
-  expect(shown()).toEqual(['@2'])
-  expect(told, 'nothing more counts as read').toHaveLength(before)
+  expect(isOnScreen(20), 'the first one that was missed').toBe(true)
+  expect(shown()).toEqual(['@', '↓31'])
+  expect(told.slice(before), 'and nothing more than what’s on the screen counts as read').toEqual(['$27'])
 })
 
 it.each(['with “Mark as read”, on another device or by writing something'])('ends when somebody has read it all %s', async () => {

@@ -87,9 +87,10 @@ export const run = async ({page, app, gate, browserName, context, homeserver, al
   await plainText(bob, roomId, 'welcome back')
   await sendPicture(PICTURES)
   await context.setOffline(false)
+  await page.locator('.unread-line').waitFor()
+  await page.getByRole('button', {name: 'Go to the newest message'}).click()
   await isAtTheEnd('after coming back', 'welcome back', 1)
-  step('after being away for a while')
-
+  step('after being away for a while, once somebody goes there')
 
   // As with the keyboard, which takes its room from the messages.
   const setHeight = async height => {

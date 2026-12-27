@@ -29,6 +29,7 @@ const load = (now: Message[]) => act(async () => {
   listeners.forEach(listener => listener())
 })
 const chat = standIn({
+  live: () => true,
   subscribe: (listener: () => void) => {
     listeners.add(listener)
     return () => listeners.delete(listener)

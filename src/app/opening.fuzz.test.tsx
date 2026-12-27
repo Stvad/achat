@@ -11,7 +11,8 @@ import {LANDING_MS, PATIENCE_MS, useOpening} from './opening'
 let search: PromiseWithResolvers<string | null>
 let missed: PromiseWithResolvers<boolean> | null = null
 let [isHeldUp, isMissing]: boolean[] = []
-const chat = {reading: {firstUnread: () => search.promise, missed: () => missed && missed.promise}, history: {isHeldUp: () => isHeldUp, isBehind: () => isMissing}}
+let messages: object[] = []
+const chat = {messages: () => messages, reading: {firstUnread: () => search.promise, missed: () => missed && missed.promise}, history: {isHeldUp: () => isHeldUp, isBehind: () => isMissing}}
 vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typeof chat) => unknown) => read(chat)}))
 
 const step = fc.oneof(
@@ -27,8 +28,10 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
   missed = isBehind ? Promise.withResolvers() : null
   let behind = isBehind
   isHeldUp = isMissing = false
+  messages = []
   let timesBehind = isBehind ? 1 : 0
   const atBottom = {current: true}
+  const isStopped = () => false
   let [drawn, wasShown, busy, went, answered, ended, reason] = [drawnAtFirst, false, false, 0, false, false, false]
   let opening!: ReturnType<typeof useOpening>
   const goTo = () => {
@@ -38,7 +41,7 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
   }
   const Room = ({drawn}: {drawn: boolean}) => {
     const scroller = useRef<HTMLDivElement>(null)
-    opening = useOpening('!r', scroller, drawn, {goTo, atBottom}, {jumping: false, failed: false})
+    opening = useOpening('!r', scroller, drawn, {goTo, goToBottom: () => {}, goOn: () => {}, atBottom, isStopped}, {jumping: false, failed: false})
     if (wasShown) expect(opening.showing, 'it was on screen').toBe(true)
     if (isMissing) expect(opening.sure, 'at once, or something is marked read in between').toBe(false)
     wasShown ||= opening.showing
@@ -72,7 +75,10 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
         if (!behind) continue
         behind = isMissing = false
         if (now.act === 'arriveNothing') reason ||= storedIsRead && !ended
-        else reason = ended = false
+        else {
+          reason = ended = false
+          messages = [...messages, {eventId: `$${messages.length}`, mine: false}]
+        }
         if (now.act === 'arrive' || (!ended && (!answered || failed))) {
           // It searches again.
           search = Promise.withResolvers()

@@ -71,7 +71,7 @@ export const ACCESS = {
   replaced: {by: 'open', before: 'open', tooLate: 'open', settle: 'tap'},
   ownProfile: {current: 'open', load: 'open', saving: 'open', rename: 'tap', setPicture: 'tap'},
   roomSettings: {
-    allowed: 'open', powers: 'open', mentionsEveryone: 'open', mayMentionEveryone: 'open', newcomersReadHistory: 'open',
+    allowed: 'open', powers: 'open', mentionsEveryone: 'open', mayMentionEveryone: 'open', newcomersReadHistory: 'open', isOpenToAll: 'open',
     rename: 'tap', setTopic: 'tap', setPicture: 'tap', setRole: 'tap',
   },
   roomExtensions: 'closed', ownExtensions: 'closed',
@@ -79,6 +79,7 @@ export const ACCESS = {
   shared: {list: 'open', trustIssue: 'message'},
   spaces: {list: 'open', invitations: 'open', allowed: 'open', roomsIn: 'tap', create: 'tap', add: 'tap', remove: 'tap'},
   notifications: 'closed', reactionNotifications: 'closed', arrivals: 'closed',
+  answers: {sentBy: 'message', send: 'closed'},
 } as const satisfies {readonly [Part in keyof ChatApi]-?: AccessTo<ChatApi[Part]>}
 
 /**
@@ -158,10 +159,10 @@ export const SCOPE = {
   replaced: {by: 'never', before: 'never', tooLate: NOTHING, settle: {not: undefined}},
   ownProfile: {current: 'any', load: 'any', saving: 'any', rename: 'neverLater', setPicture: 'neverLater'},
   roomSettings: {
-    allowed: 'later', powers: 'later', mentionsEveryone: 'any', mayMentionEveryone: 'later', newcomersReadHistory: 'later',
+    isOpenToAll: {not: true}, allowed: 'later', powers: 'later', mentionsEveryone: 'any', mayMentionEveryone: 'later', newcomersReadHistory: 'later',
     rename: 'later', setTopic: 'later', setPicture: 'later', setRole: 'later',
   },
-  roomExtensions: 'never', ownExtensions: 'never', arrivals: 'never',
+  roomExtensions: 'never', ownExtensions: 'never', arrivals: 'never', answers: {sentBy: 'later', send: 'neverLater'},
   search: {messages: itsSearch, index: {not: null}},
   shared: {list: 'later', trustIssue: 'later'},
   spaces: {list: 'never', invitations: 'never', allowed: 'neverLater', roomsIn: 'neverLater', create: 'neverLater', add: 'neverLater', remove: 'neverLater'},

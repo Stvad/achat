@@ -1,36 +1,41 @@
-import type {ChatApi} from './api'
+import type {ChatApi, TrustIssue} from './api'
 import type {ChatCore} from './core'
 import {inTime} from './people'
 import {fieldsOf} from './raw'
+import {trustIssueIn, UNCHECKED} from './trust'
 
-/** The event is on this device already, unless it has been cleared just now. */
+/** The message is on this device already, so it normally takes no time. */
 const LOOK_MS = 3000
 
 /** The list of messages can't say which are new: older ones are loaded into it, and missed ones come late. The engine
  *  tells of those that this person would be notified about. */
-export const createArrivals = ({engine}: ChatCore): ChatApi['arrivals'] => {
-  /** Reactions to one's own messages notify too (src/chat/reactionRule.ts), and the engine doesn't say which one it is. If nobody can tell, it's taken for a message. */
-  const isReaction = async (roomId: string, eventId: string) => {
-    const {source} = await engine.rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
-    return fieldsOf(JSON.parse(source)).type === 'm.reaction'
-  }
+export const createArrivals = (core: ChatCore): ChatApi['arrivals'] => {
+  const {engine} = core
+  /** Reactions to one's own messages notify too (src/chat/reactionRule.ts), and the engine doesn't say what it tells of. Nobody hears of those. */
+  const look = (roomId: string, eventId: string): Promise<TrustIssue | null | 'reaction'> => inTime(
+    engine.rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: true}).then(found => {
+      const {type} = fieldsOf(JSON.parse(found.source))
+      if (type === 'm.reaction') return 'reaction'
+      return typeof type === 'string' ? trustIssueIn(core, roomId, found) : UNCHECKED
+    }), UNCHECKED, LOOK_MS)
   return {
-    watch: listener => {
+    watch: (listener, isHeard = () => true) => {
       let isOver = false
-      /** So that they're told in the order they came. */
-      let turn: Promise<void> = Promise.resolve()
+      /** Keeps them in the order they came. */
+      let last = Promise.resolve()
       const stop = engine.onEvent(event => {
         if (event.type !== 'notification') return
         const {room_id: roomId, event_id: eventId, sender, body, mention} = event.notification
-        if (eventId === null) return // an invitation
-        const looked = inTime(isReaction(roomId, eventId), false, LOOK_MS)
-        turn = turn.then(async () => {
-          if (await looked || isOver) return
+        if (eventId === null || !isHeard(roomId)) return // null is an invitation
+        const looked = look(roomId, eventId)
+        last = last.then(async () => {
+          const issue = await looked
+          if (isOver || issue === 'reaction') return
           try {
-            // All get the same one, so nobody may change it, or an extension could tell the next one something else.
-            listener(Object.freeze({roomId, eventId, senderId: sender, text: body, mention}))
+            // Everyone gets the same one, and where an answer goes mustn't change.
+            listener(Object.freeze({roomId, eventId, senderId: sender, text: body, mention, trustIssue: issue && Object.freeze({...issue})}))
           } catch (error) {
-            console.warn('Something couldn’t take in a new message', error) // the engine has more to tell
+            console.warn('Something couldn’t take in a new message', error) // there are more to tell of
           }
         })
       })

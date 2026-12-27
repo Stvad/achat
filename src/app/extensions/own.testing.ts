@@ -24,6 +24,8 @@ export const createAccount = () => {
     shows: null as OwnExtensionList | null | undefined,
     /** What a room carries by now, if that's not what the device in use was told when it opened. */
     carried: new Map<string, readonly RoomExtension[]>(),
+    /** Rooms that anyone can join. */
+    openToAll: new Set<string>(),
   }
   const listeners = new Set<() => void>()
   const shown = () => (server.shows === undefined ? lists.at(-1)! : server.shows)
@@ -77,6 +79,7 @@ export const createAccount = () => {
         return {source}
       },
     },
+    roomSettings: {isOpenToAll: roomId => server.openToAll.has(roomId)},
   })
 
   let close = () => {}

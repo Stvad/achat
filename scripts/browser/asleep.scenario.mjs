@@ -1,0 +1,143 @@
+// A chat that's open while nobody can look at it, or while nothing arrives: it stops at the first message that was missed.
+import assert from 'node:assert/strict'
+import {onScreen, openRoom, plainText, receiptsIn, sendInThread, until} from './fixture.mjs'
+
+export const run = async ({page, app, context, homeserver, alice, bob, signIn, unlock, step, shot}) => {
+  const {room_id: roomId} = await alice.createRoom({name: 'Holiday', invite: [bob.getUserId()]})
+  await bob.joinRoom(roomId)
+  const {event_id: root} = await bob.sendTextMessage(roomId, 'where to?')
+
+  /** The same in a room and in a thread. */
+  const place = (where, name, send) => {
+    const timeline = where.locator('.timeline')
+    const newer = where.getByRole('button', {name: 'Go to the newest message'})
+    let last
+    const below = () => timeline.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)
+    // How far somebody has read a thread isn't among the first things that a server tells.
+    const isRead = async () => alice.getUserId() in ((await receiptsIn(bob, roomId))[last]?.['m.read'] ?? {})
+    return {
+      timeline, below, isRead, newer,
+      box: where.getByLabel(name, {exact: true}),
+      line: where.locator('.unread-line'),
+      text: body => timeline.getByText(body, {exact: true}),
+      last: () => last,
+      say: async (what, many) => { for (let i = 0; i < many; i++) last = await send(`${what} ${i}.`) },
+      isOpen: () => until('it to open', async () => await timeline.count() === 1 && !(await where.locator('.timeline[data-opening]').count())),
+      readAll: async () => {
+        if (await below() >= 2) await newer.click()
+        await until('it all to be read', isRead)
+      },
+    }
+  }
+  const room = place(page.locator('.conversation').first(), 'Message', async body => (await (await plainText(bob, roomId, body)).json()).event_id)
+  const thread = place(page.getByRole('region', {name: 'Thread', exact: true}), 'Reply in the thread', async body => (await sendInThread(bob, roomId, root, body)).event_id)
+
+  const look = to => page.evaluate(state => {
+    Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => state})
+    Object.defineProperty(document, 'hidden', {configurable: true, get: () => state === 'hidden'})
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, to)
+  const longEnough = () => new Promise(resolve => setTimeout(resolve, 1500)) // eslint-disable-line tests/no-waiting -- longer than it takes to say that something was read, or to hear that from another device
+  /** The first that was missed is near the top, with the line above it, and nothing below the screen counts as read. */
+  const isAtFirst = async ({line, timeline, isRead, below}, what, {heardOne = false} = {}) => {
+    const where = async () => (await line.boundingBox()).y - (await timeline.boundingBox()).y
+    await until('the first one that was missed', async () => await line.count() && Math.abs(await where() - 60) < 3)
+    const first = await line.evaluate(element => element.nextElementSibling.querySelector('.text').textContent)
+    assert.ok(first === `${what} 0.` || (heardOne && first === `${what} 1.`), first)
+    await longEnough()
+    assert.ok(Math.abs(await where() - 60) < 3 && await below() > 200, 'it stays there')
+    assert.ok(!await isRead(), 'only the first of them were on the screen')
+  }
+
+  await room.say('before', 30)
+  await thread.say('idea', 20)
+  await page.goto(app)
+  await signIn()
+  await unlock()
+  await openRoom(page, /Holiday/)
+  await room.isOpen()
+  await room.readAll()
+
+  const inBoth = async (here, name) => {
+    await look('hidden')
+    await here.say('unseen', 40)
+    await here.text('unseen 39.').waitFor({state: 'attached'})
+    await look('visible')
+    await isAtFirst(here, 'unseen')
+    await shot(`unseen-${name}`)
+    await here.readAll()
+    step(`${name}: stops at the first message that came while nobody could look`)
+
+    await here.box.fill('I was just about')
+    await look('hidden')
+    await context.setOffline(true)
+    await here.say('asleep', 40)
+    await context.setOffline(false)
+    await look('visible')
+    await here.text('asleep 39.').waitFor({state: 'attached'})
+    await isAtFirst(here, 'asleep')
+    assert.equal(await here.box.inputValue(), 'I was just about')
+    await here.box.fill('')
+    await here.readAll()
+    step(`${name}: the same after the device was asleep, with a text half written`)
+
+    await context.setOffline(true)
+    await here.say('cut off', 40)
+    await context.setOffline(false)
+    await here.text('cut off 39.').waitFor({state: 'attached'})
+    await isAtFirst(here, 'cut off', {heardOne: true}) // on a request that was already waiting
+    await here.readAll()
+    step(`${name}: and after the connection was gone`)
+
+    await look('hidden')
+    await here.say('few', 3)
+    await here.text('few 2.').waitFor({state: 'attached'})
+    await look('visible')
+    await until('them to be read', here.isRead)
+    assert.ok(await here.below() < 2)
+    await onScreen(here.line)
+    step(`${name}: a few that fit on the screen are all there, and read`)
+
+    await here.say('watching', 30)
+    await here.text('watching 29.').waitFor()
+    await until('them to be read', here.isRead)
+    assert.ok(await here.below() < 2)
+    step(`${name}: what comes while somebody looks still scrolls in`)
+
+    const reading = here.text('asleep 30.')
+    await reading.evaluate(element => element.scrollIntoView({block: 'center'}))
+    await here.newer.waitFor()
+    const {y} = await reading.boundingBox()
+    await look('hidden')
+    await here.say('later', 10)
+    await here.text('later 9.').waitFor({state: 'attached'})
+    await look('visible')
+    await longEnough()
+    assert.ok(Math.abs((await reading.boundingBox()).y - y) < 3, 'somebody who had scrolled up stays there')
+    assert.equal(await here.newer.getAttribute('aria-label'), 'Go to the newest message, 10 new')
+    assert.ok(!await here.isRead())
+    await here.readAll()
+    step(`${name}: somebody who had scrolled up stays where they were`)
+
+    await look('hidden')
+    await here.say('elsewhere', 40)
+    await here.text('elsewhere 39.').waitFor({state: 'attached'})
+    await fetch(`${homeserver}/_matrix/client/v3/rooms/${roomId}/receipt/m.read/${here.last()}`, {
+      method: 'POST', headers: {Authorization: `Bearer ${alice.getAccessToken()}`}, body: JSON.stringify(here === thread ? {thread_id: root} : {}),
+    })
+    await longEnough()
+    await look('visible')
+    await until('the end', async () => await here.below() < 2 && !await here.line.count())
+    step(`${name}: at the end if it was all read on another device`)
+  }
+  await inBoth(room, 'room')
+  await page.evaluate(([...ids]) => { location.hash = `#/room/${ids.map(encodeURIComponent).join('/thread/')}` }, [roomId, root])
+  await thread.isOpen()
+  // Whoever is at the end before all replies are there has them counted as read only once they do something.
+  await until('the thread to be read', async () => {
+    if (await thread.below() >= 2) await thread.newer.click()
+    await thread.timeline.click({position: {x: 5, y: 100}})
+    return thread.isRead()
+  })
+  await inBoth(thread, 'thread')
+}

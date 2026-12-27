@@ -55,7 +55,7 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
     const changed = async () => void setImmediate(() => listeners.forEach(listener => listener()))
     const ownExtensions = createOwnExtensions({engine, changed, onDispose: () => {}} as unknown as ChatCore)
     const extensions = createExtensions({runtime: resolveFacetRuntimeSync([]), userId, safe: false, load: async () => ({default: () => []})})
-    const disconnect = extensions.connect(standIn({ownExtensions, roomExtensions: {list: roomId => extensions.own.ofRooms.opened().get(roomId) ?? [], load: async (_, {eventId}) => ({source: eventId})}, subscribe: listener => (listeners.add(listener), () => listeners.delete(listener))}))
+    const disconnect = extensions.connect(standIn({ownExtensions, roomExtensions: {list: roomId => extensions.own.ofRooms.opened().get(roomId) ?? [], load: async (_, {eventId}) => ({source: eventId})}, roomSettings: {isOpenToAll: () => false}, subscribe: listener => (listeners.add(listener), () => listeners.delete(listener))}))
     return {
       own: extensions.own, extensions,
       hear: (count = Infinity) => {

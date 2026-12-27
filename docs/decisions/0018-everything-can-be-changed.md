@@ -68,7 +68,7 @@ These limits keep honest code from doing harm by accident. They don't stop code 
 | Acts | In that room, once it's open | Everywhere, or in rooms you name | Everywhere |
 | Points | `room` | `room` and `person` | All |
 | Gets | That room's messages and people | What's on a list of `ChatApi`: reading, and with a tap most changes. Never other extensions, notifications, verifying or devices | Everything |
-| Sends messages | When you tap or press something. By itself only if you allow that (not built yet) | The same | |
+| Sends messages | When you tap or press something. By itself only an answer, if you allow that | The same | |
 | On | When you've agreed to exactly this code, on one of your devices | The same | After review, tests and an approval |
 
 With `atOnce` in `composerSuggestersFacet`, a conversation's extension can change what somebody types without a tap: it's visible, and undo takes it back.
@@ -92,13 +92,26 @@ From its copy, a device starts extensions at once and without a connection, and 
 Given 2026-12-27.
 
 - **Does turning on a conversation's extension on one device count for all?** "3 once", where the choices were once for all devices or each device by itself. Built as above.
-- **May an extension send messages in your name without a tap?** "4 yes", where the choices were "no" and "yes, if I allow it". Not built yet. It gets a permission of its own: off at first, asked for in plain words, for one extension in one conversation, and shown where extensions are switched off. What's sent like that is marked. It covers only words. Reactions, deleting, inviting, roles, verifying people and marking as read still need a tap.
+- **May an extension send messages in your name without a tap?** "4 yes", where the choices were "no" and "yes, if I allow it". So there's a permission for it (see "Answering by itself").
 - **May friends see a request for a change that's only for you?** "Eventually I want to have a way to do it privately as well, but we can have yes for now." So requests go through the group chat, and achat says before sending who can read it there. The private way is [346](https://github.com/Stvad/achat/issues/346).
 - **May extensions of one's own go live, before there's a sandbox?** "Are you asking if we should put infrastructure for this? Then yes. Are you asking if we should allow sharing extensions between people? Sure, but I guess by default we should be enabling it for one person if they are asking to build it for themselves." So:
   - Everybody can have some.
   - What somebody asks for themselves is on only for them, never for a conversation or for friends.
   - Sharing one is an act of its own, and turns nothing on. Whoever gets it sees all of the code and the warning, and decides for themselves.
 - **What should the warning say, now that friends can send each other extensions?** "New words", where the choices were those, or the old ones: "Only turn on code that you, or a session of yours, wrote." So it's "Only turn on code by someone you'd trust with all of your chats, and with your name."
+
+## Answering by itself
+
+An extension may answer a message that has just arrived, in the same conversation or thread. The permission is off at first, asked for in plain words, for one extension in one conversation, and it's shown where extensions are switched off.
+
+- **It holds only on the device where it was given.** With one for all devices, each that's open would answer. Turning the extension off anywhere ends it, and so does new code.
+- **Only an answer,** once for each message and within a minute. Not at any other time, so not by a timer either. Messages that come in at once after being away are older than that, and extensions don't hear of them.
+- **Marked.** It's sent as a notice, which is what programs send in Matrix, with the extension's name. achat shows that to everyone in the conversation. Other apps may show it like any other message. By Matrix's usual rules, nobody gets a notification for a notice.
+- **Never to what nobody may have said.** Where it isn't certain who wrote a message, it isn't answered: not encrypted in an encrypted conversation, for example, which the server could have made up. The same goes for a message from a device that its owner hasn't verified. Extensions hear of these, with the reason. Edits aren't answered, either.
+- **Not without end.** A notice, a marked message, or one that can't be read is never answered. For programs that send neither there's a limit: ten answers an hour in a conversation, of all extensions together.
+- **Others can steer it.** Whoever writes there decides what it answers to. The question says so when anyone can join, or when there are more than five people. If the conversation opens to everybody later, the permission ends, also if it's closed again: whoever came in meanwhile is still there. The question says so.
+
+Reactions, deleting, inviting, roles, verifying people and marking as read still need a tap. As with everything here, these are rules for honest code until there's a sandbox.
 
 ## "Change this"
 

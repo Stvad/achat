@@ -1,4 +1,4 @@
-import {describe, expect, it, vi, type Mock} from 'vitest'
+import {afterEach, describe, expect, it, vi, type Mock} from 'vitest'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createRoomExtensions} from './roomExtensions'
@@ -99,6 +99,10 @@ it('keeps the newest answer when an older one is slower', async () => {
 })
 
 describe('after a gap in syncing', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
   /** The engine goes on giving what it had. */
   const opened = async () => {
     const all = start()
@@ -137,6 +141,33 @@ describe('after a gap in syncing', () => {
       expect(events()).toEqual(['$new'])
       expect(fullState.mock.calls.length).toBe(1)
     }
+  })
+
+  it('goes on asking now and then about one that’s running and isn’t on the screen, also if the server didn’t answer', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const {extensions, eventsRaw, events, fullState, gap, listTells, dispose} = start()
+    eventsRaw.mockResolvedValueOnce([pointer('a', '$old')]).mockResolvedValue([])
+    fullState.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([pointer('a', '$new')])
+    extensions.open(ROOM)
+    await vi.advanceTimersByTimeAsync(1)
+    extensions.open('!third:x')
+    gap()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(events()).toEqual(['$old'])
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(events(), 'tried again').toEqual(['$new'])
+    fullState.mockClear().mockResolvedValue([{...pointer('a'), content: {}}])
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(fullState, 'nothing happened there').not.toHaveBeenCalled()
+    for (let i = 0; i < 50; i++) listTells()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(events(), 'removed').toEqual([])
+    expect(fullState, 'not for every message').toHaveBeenCalledOnce()
+    listTells()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fullState, 'nor for one that carries nothing').toHaveBeenCalledOnce()
+    dispose()
   })
 
   it('asks for a room when it’s opened, if the gap was in another or nobody can tell', async () => {
@@ -190,8 +221,6 @@ describe('after a gap in syncing', () => {
     await vi.advanceTimersByTimeAsync(30_000)
     expect(events()).toEqual(['$new'])
     dispose()
-    vi.useRealTimers()
-    vi.restoreAllMocks()
   })
 })
 

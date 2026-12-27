@@ -84,7 +84,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `unlockWaysFacet` | A way to unlock a new device without the recovery key, offered wherever that key is asked for |
 | `themesFacet` | Other colours, for one room or for all of achat. Not where someone decides whom and what to trust: `[data-themed]` in `src/styles.css` |
 | `overlaysFacet` | Something over everything else, whatever is on the screen |
-| `newMessagesFacet` | Hears of messages as they come in, those in threads included, except what the person's settings keep quiet |
+| `newMessagesFacet` | Hears of messages as they come in, those in threads included, except what the person's settings keep quiet. Can answer one, if the person allowed that ([decision 18](decisions/0018-everything-can-be-changed.md#answering-by-itself)) |
 | `notificationLooksFacet` | How notifications about a room look: less of the message, no sound, an emoji for its picture, another name. Only for one's own extensions, and only as data, which the app leaves for the service worker ([below](#notifications)) |
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
 | `shortcutKeysFacet` | Other keys for an action, by its id, or none ([below](#the-keyboard)) |
@@ -145,7 +145,7 @@ It can't import anything, so it's called with what it needs (`src/app/extensions
 | `React` | For components, with `createElement` instead of JSX. Hooks work only in components |
 | `useChatData`, `panelHref` | As in our own features. `useChatData` draws again only when what your function gives is something else, so read in there what you show |
 
-It can send something only in what a person started: an action, or an event of its own elements such as `onClick`, until the promise that returns is done, and for a minute at most: one that never ends would be a tap for good. Anywhere else it's refused, and the page about extensions says so. Like the limit to one room, that's a rule for honest code.
+It can send something only in what a person started: an action, or an event of its own elements such as `onClick`, until the promise that returns is done, and for a minute at most: one that never ends would be a tap for good. Anywhere else it's refused, and the page about extensions says so. The one exception is an answer to a new message, where the person allowed that (`src/app/extensions/answering.ts`). Like the limit to one room, that's a rule for honest code.
 
 Of two contributions with the same id, the later one takes the place of the earlier: first achat's, then the room's, then the person's own. Changes are made after everything of the same kind is added. So its own ids should begin with its name.
 
@@ -223,6 +223,13 @@ A room opens at the first message after your own read receipt. Nothing counts as
 The engine reads each room's whole history in the background, for its search index, and an open room gets all of it. What's drawn (`src/app/drawnPart.ts`) begins with the newest 60 and grows as you scroll up, or back to where a jump, a lost place or the first unread message is. It never gets smaller while the room is open, so every message you've passed stays a real row, and nothing has to guess how high a row would be. Of the loaded rest there's only the text, in elements with `hidden="until-found"`: the browser's own search finds it, screen readers don't read it, and a find jumps there.
 
 So a room gets slow only as far back as someone went since opening it. With 1,000 messages drawn, a key press takes about 0.1 seconds on a processor like a phone's, with 5,000 one or more. Measured with `pnpm measure`, never on a phone.
+
+**Coming back to an open room.** What came while nobody could see it arrive was missed (`src/app/away.ts`): while the page was hidden, or while nothing arrived, as when the device slept or the connection was gone. For whoever was at the end, the room then does what it does when it's opened from the list (`src/app/opening.ts`): it looks for the first unread message, draws the line there and goes to it, or to the end if it was all read elsewhere. If something further up is still unread, such as a mention that was jumped past, it goes to the first message that was missed and not up there. Same in a thread. What to know about it:
+- There's no shortest time. If all that came fits on the screen, the end stays in view, and only the line is new.
+- Finding out what was missed takes a second or more. Until then the end is followed only as far as the last message from before stays in sight (`mayBeMissed` in `src/app/steadyScroll.ts`), so nobody is shown the end first and then taken back up.
+- Whoever had scrolled up, or was reading at the line, stays there, and so does an older place. Typing or touching something after coming back keeps the view where it is. Sending goes to the end. A text that's half written stays as it is.
+- Nothing is told as read until it's known what was missed, and then only what was on the screen. What somebody sees without a connection still counts as seen (`counts`).
+- What comes while somebody looks scrolls in. So does what a sleep of less than 45 seconds held up, if the page wasn't hidden and no request failed, because nothing tells that from silence (`FRESH_MS` in `src/chat/live.ts`). After the page was hidden, what comes in the first second and a half counts as missed (`WAKE_MS`).
 
 **Unread from a message on** (`src/chat/unreadFrom.ts`). Matrix has a mark for a whole room (`m.marked_unread`), which other apps show and take away too. achat puts the message's id into it, so all of a person's devices with achat open the room there. Like any mark, it goes as soon as something is read there: how far somebody got after that isn't kept. The server's own marker (`m.fully_read`) can't do that: Synapse answers that it was moved back, and leaves it where it was (tried with 1.167.1). A room that's open somewhere when the mark comes goes to the message there too, unless it isn't at its end, and doesn't count as read until somebody does something in it.
 

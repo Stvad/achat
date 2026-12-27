@@ -196,6 +196,15 @@ describe('what an extension may have of a chat', () => {
     Object.entries(access).flatMap(([name, how]) => (typeof how === 'object' ? functionsOf(how as object, wanted, [...path, name]) : how === wanted ? [[...path, name]] : []))
   const at = (chat: unknown, path: readonly string[]) => path.reduce((part, name) => (part as Record<string, unknown>)[name], chat)
 
+  it('is kept away from the keys, from who is who, from other extensions, and from what goes on without a tap', () => {
+    // Written out, because a test that reads this from `ACCESS` itself can't notice when one is opened.
+    expect(functionsOf(ACCESS, 'closed').map(path => path.join('.')).sort()).toEqual([
+      'answers.send', 'arrivals', 'changes.onDeleteRefused', 'devices', 'drafts', 'identities.acceptChange', 'notifications', 'ownExtensions', 'reactionNotifications', 'reminders.dropUnreadable', 'reminders.prepare', 'reminders.version',
+      'roomExtensions', 'verification', 'verifyPerson',
+    ])
+    expect(functionsOf(ACCESS, 'message').map(path => path.join('.')).sort()).toEqual(['answers.sentBy', 'attachments.preview', 'media', 'replies.load', 'shared.trustIssue'])
+  })
+
   it('doesn’t have what nobody has opened', () => {
     const {chat} = whole()
     const limited = onlyByTap(chat, act => act()) as unknown as Parts

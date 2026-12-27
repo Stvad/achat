@@ -351,18 +351,19 @@ export interface ExtensionCode {
   trustIssue: TrustIssue | null
 }
 
-/** Something from someone else that has just been sent: nearly always a message. Nothing here is confirmed, as a
- *  `trustIssue` would say, so it's no ground for deciding anything that matters. */
+/** Something from someone else that has just been sent: nearly always a message. */
 export interface Arrival {
   roomId: string
   /** The server's id for it. */
   eventId: string
   senderId: string
-  /** What a notification would say. Only that something came, if the key to it wasn't there yet. It's plain text, so it can have
-   *  words that the sender hid behind a spoiler. Don't show it where others may look. */
+  /** What a notification would say, in plain text. So it can have words that the sender hid behind a spoiler. Don't show it where
+   *  others may look. */
   text: string
   /** It's meant for this person in particular. */
   mention: boolean
+  /** Why it isn't certain who wrote this, or that anybody did: the server could have made it up. */
+  trustIssue: TrustIssue | null
 }
 
 export interface FoundMessage {
@@ -822,6 +823,8 @@ export interface ChatApi {
     mayMentionEveryone(roomId: string, personId?: string): Promise<boolean>
     /** Whether someone new can read what was written before they came. Inviting them gives them the keys. */
     newcomersReadHistory(roomId: string): Promise<boolean>
+    /** Whether people may be able to come in without an invitation. Null while that isn't known. */
+    isOpenToAll(roomId: string): boolean | null
     rename(roomId: string, name: string): Promise<void>
     setTopic(roomId: string, topic: string): Promise<void>
     /** Null removes it. */
@@ -861,9 +864,18 @@ export interface ChatApi {
   }
   /** Messages as they come in, in every room (src/chat/arrivals.ts). */
   arrivals: {
-    /** Tells of each once while achat is open. Not of what this person's settings keep quiet, or of what was sent more
-     *  than a minute ago, such as while there was no connection. Returns how to stop. */
-    watch(listener: (arrival: Arrival) => void): () => void
+    /** Tells of each once while achat is open. Not of what this person's settings keep quiet, of what was sent more
+     *  than a minute ago, such as while there was no connection, or of what couldn't be read when it came. Without `isHeard`, of all rooms. Returns how to stop. */
+    watch(listener: (arrival: Arrival) => void, isHeard?: (roomId: string) => boolean): () => void
+  }
+  /** What an extension answers by itself (src/chat/answers.ts). Everyone's achat can tell it from what a person sent. */
+  answers: {
+    /** `by` is the extension's name. In the thread, if the message is in one. Rejects if a program sent that message, if it
+     *  can't be read or has a `trustIssue`, or if it's about another message, as an edit is. `check` runs right before it
+     *  goes out, and throws if that isn't allowed any more. */
+    send(to: Arrival, text: string, by: string, check: () => void): Promise<void>
+    /** The name of the extension that sent a message by itself, as its sender's achat says. Null if a person sent it. */
+    sentBy(message: Pick<Message, 'kind' | 'roomId' | 'eventId'>): Promise<string | null>
   }
   /** Looks through messages on this device, encrypted ones too (src/chat/search.ts). */
   search: {

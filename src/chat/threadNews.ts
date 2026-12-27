@@ -17,15 +17,18 @@ export interface News {
 }
 const NONE: News = {unread: 0, notifying: 0, mentions: 0, mayBeFewer: false}
 
-/** Someone else's message in a thread. */
+/** A message in a thread. */
 interface Reply {
   threadId: string
   eventId: string
   at: number
   notifying: boolean
   mention: boolean
-  /** Null if nobody says. */
+  /** Said in passing by a program (`m.notice`), such as each step of what @Claude does. Nobody has to have read it, so it isn't new. Null
+   *  if nobody says. */
   inPassing: boolean | null
+  /** An extension may have sent it by itself, which nobody has to have read the thread for. So it says only that the thread is there. */
+  mine: boolean
 }
 
 const SINCE_KEY = 'achat.threads'
@@ -87,10 +90,10 @@ const LISTS_AT_ONCE = 3
 const LIST_MS = 30_000
 
 const fromInbox = ({thread_root, event_id, ts, highlight}: InboxItemView): Reply[] =>
-  thread_root === null ? [] : [{threadId: thread_root, eventId: event_id, at: ts, notifying: true, mention: highlight, inPassing: false}]
+  thread_root === null ? [] : [{threadId: thread_root, eventId: event_id, at: ts, notifying: true, mention: highlight, inPassing: false, mine: false}]
 const fromItem = (item: TimelineItemView): Reply[] => {
   const threadId = repliesTo(item)
-  return threadId === null || item.event_id === null || item.is_own || !isMessage(item) ? [] : [{threadId, eventId: item.event_id, at: item.timestamp, notifying: false, mention: false, inPassing: item.content.kind === 'unable_to_decrypt' ? null : isInPassing(item)}]
+  return threadId === null || item.event_id === null || item.is_own || !isMessage(item) ? [] : [{threadId, eventId: item.event_id, at: item.timestamp, notifying: false, mention: false, inPassing: item.content.kind === 'unable_to_decrypt' ? null : isInPassing(item), mine: false}]
 }
 
 /** Whether a room has loaded all of a thread that came after something, and all of it can be read. */
@@ -103,7 +106,7 @@ const hasAllAfter = (items: readonly TimelineItemView[], threadId: string, {even
 }
 
 const fromSummary = (me: string) => ({event_id: threadId, thread_summary: summary}: TimelineItemView): Reply[] =>
-  threadId === null || !summary?.latest_event_id || !summary.latest_timestamp || summary.latest_sender === me ? [] : [{threadId, eventId: summary.latest_event_id, at: summary.latest_timestamp, notifying: false, mention: false, inPassing: null}]
+  threadId === null || !summary?.latest_event_id || !summary.latest_timestamp ? [] : [{threadId, eventId: summary.latest_event_id, at: summary.latest_timestamp, notifying: false, mention: false, inPassing: null, mine: summary.latest_sender === me}]
 
 type Known = Map<string, Reply>
 const byId = (replies: readonly Reply[]): Known => new Map(replies.map(reply => [reply.eventId, reply]))
@@ -229,7 +232,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
         // Further back there can be a reply that we don't know of. A mark too many is better than none for that.
         const isAllLoaded = hasAllAfter(items, threadId, after)
         // What's from before the beginning stays old, also if it turns out to come after what was read here.
-        const later = replies.filter(reply => reply.eventId !== after.eventId && comesAfter(reply, after) && (receipt !== null || reply.at > beginning) && !(isAllLoaded && reply.inPassing))
+        const later = replies.filter(reply => !reply.mine && reply.eventId !== after.eventId && comesAfter(reply, after) && (receipt !== null || reply.at > beginning) && !(isAllLoaded && reply.inPassing))
         return {unread: later.length, mayBeFewer: later.some(({eventId, inPassing}) => inPassing !== false || unreadable.has(eventId)), notifying: later.filter(({notifying}) => notifying).length, mentions: later.filter(({mention}) => mention).length}
       }
       const counted: News = answer && receipt !== null ? {...unreadIn(roomId, answer, items), notifying: answer.notifying, mentions: answer.highlight} : tally({eventId: null, at: beginning})

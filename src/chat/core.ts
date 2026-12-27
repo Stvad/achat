@@ -21,6 +21,12 @@ export interface ChatCore {
   onDispose(act: () => void): void
 }
 
+export const fields = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? value as Record<string, unknown> : {})
+/** What the sender put into an event, decrypted, also one that isn't loaded. */
+export const contentOf = async (engine: Engine, roomId: string, eventId: string): Promise<Record<string, unknown>> => {
+  const {source} = await engine.rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
+  return fields(fields(JSON.parse(source)).content)
+}
 /** Whether a room was closed for a newer one (src/chat/replaced.ts), so that nobody reads what's written there. */
 export const isClosed = ({rooms}: Pick<ChatCore, 'rooms'>, roomId: string): boolean => rooms().some(room => room.room_id === roomId && room.is_tombstoned)
 
