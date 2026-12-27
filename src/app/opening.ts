@@ -22,6 +22,13 @@ const SEARCHING: Opening = {showing: false, searching: true, unreadFrom: null, s
 const DONE: Opening = {showing: true, searching: false, unreadFrom: null, sure: true, view: 'theirs'}
 
 const TOUCHES = ['pointerdown', 'wheel', 'keydown'] as const
+/** Tells when the person does something, anywhere on the page: they may be writing, or following a quote from
+ *  the thread beside it. */
+export const useTouched = (listens: boolean, tell: () => void) => useEffect(() => {
+  if (!listens) return
+  TOUCHES.forEach(type => addEventListener(type, tell, {capture: true, passive: true}))
+  return () => TOUCHES.forEach(type => removeEventListener(type, tell, {capture: true}))
+}, [listens, tell])
 
 const isInView = (row: Element, scroller: Element) => {
   const [{top, bottom}, frame] = [row.getBoundingClientRect(), scroller.getBoundingClientRect()]
@@ -86,14 +93,8 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     if (failed) setOpening(SEARCHING)
   }, [forJump, jumping, failed])
 
-  // Anywhere on the page: they may be writing, or following a quote from the thread beside it.
   const mayGo = view === 'ahead' || (view === 'there' && (searching || behind))
-  useEffect(() => {
-    if (!showing || !mayGo) return
-    const stay = () => change({view: 'theirs'})
-    TOUCHES.forEach(type => addEventListener(type, stay, {capture: true, passive: true}))
-    return () => TOUCHES.forEach(type => removeEventListener(type, stay, {capture: true}))
-  }, [showing, mayGo, change])
+  useTouched(showing && mayGo, useCallback(() => change({view: 'theirs'}), [change]))
 
   useLayoutEffect(() => {
     const row = unreadFrom && view !== 'there' && scroller.current!.querySelector<HTMLElement>('.unread-line')
