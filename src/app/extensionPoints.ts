@@ -249,8 +249,8 @@ export const actionsFacet = point<Action & Fixed>('actions', 'room', (value, gua
   const checked = ACTIONS[about].check(value, guard, before && {applies: () => true, ...before}) as AppAction & Fixed
   // What achat says about its keys goes with achat's words.
   const {label, listedAs} = (before ?? {}) as Partial<AppAction>
-  const isOutdated = typeof label === 'string' && checked.label !== label && checked.listedAs === listedAs
-  return isOutdated ? {...checked, listedAs: undefined} : checked
+  if (typeof label === 'string' && checked.label !== label && checked.listedAs === listedAs) delete checked.listedAs
+  return checked
 }, {byAbout: ACTIONS, toHand: handed => ({...handed, label: asWords(handed.label)})})
 
 const isMessage: Check<Message> = value => {

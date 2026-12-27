@@ -1,8 +1,6 @@
 interface Findable {
   label: string
-  /** Other words for it. */
-  words?: string
-  destructive?: boolean
+  action: {searchWords?: string; destructive?: boolean}
 }
 const MOST = 6
 const wordsIn = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}’']+/gu) ?? []
@@ -13,10 +11,10 @@ export const findActions = <One extends Findable>(offered: readonly One[], query
   if (!wanted.length) return []
   const startsWith = ({label}: One) => label.toLowerCase().startsWith(query.trim().toLowerCase())
   return offered
-    .filter(({label, words = ''}) => {
-      const its = wordsIn(`${label} ${words}`)
+    .filter(({label, action: {searchWords = ''}}) => {
+      const its = wordsIn(`${label} ${searchWords}`)
       return wanted.every(word => its.some(one => one.startsWith(word)))
     })
-    .toSorted((a, b) => Number(!!a.destructive) - Number(!!b.destructive) || Number(startsWith(b)) - Number(startsWith(a)))
+    .toSorted((a, b) => Number(!!a.action.destructive) - Number(!!b.action.destructive) || Number(startsWith(b)) - Number(startsWith(a)))
     .slice(0, MOST)
 }

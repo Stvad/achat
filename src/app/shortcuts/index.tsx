@@ -1,4 +1,5 @@
 import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
+import {GONE} from '../actions'
 import {useApart, useSheets, useShownRooms, useViewIn, useWholeChat} from '../context'
 import {actionsFacet, keyOf, shortcutKeysFacet, type About} from '../extensionPoints'
 import {readRoute, RECOVERY, useRoute} from '../route'
@@ -7,7 +8,7 @@ import {mayInterrupt} from '../stayOpen'
 import {bind, pick, pressed, type Bound, type KeyAction} from './bind'
 import {expectFocus, letGoOfRows, noteUse, takeFocus} from './focus'
 import {isComposing, isMac} from './keys'
-import {GONE, hereAt, labelHere, runHere, type Here} from './place'
+import {hereAt, labelHere, runHere, type Here} from './place'
 import './shortcuts.css'
 
 export type {Bound, KeyAction} from './bind'
@@ -67,7 +68,7 @@ export const Shortcuts = () => {
     if (action.about === 'message' && location.hash === from) takeFocus()
   }, [sheets])
   const reached = useMemo((): Reached | null => {
-    const here = shown?.here
+    const here = shown?.by?.here
     return here ? {here, run: (action, label, event) => {
       if (!event.isTrusted) return
       const isStillThere = now.current.some(bound => bound.action === action) && labelHere(action, here) === label
@@ -94,7 +95,7 @@ export const Shortcuts = () => {
       // The one it was pressed in may have closed over it, and that press was for it.
       const dialog = (event.target instanceof Element && event.target.closest('dialog')) || document.querySelector<HTMLDialogElement>('dialog[open]')
       if (dialog) {
-        if (keyOf(action) !== sheets.shown()?.by) return
+        if (keyOf(action) !== sheets.shown()?.by?.id) return
         event.preventDefault()
         if (!event.repeat) dialog.close()
         return

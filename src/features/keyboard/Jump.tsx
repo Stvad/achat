@@ -2,10 +2,10 @@ import {useEffect, useMemo, useRef, useState, type KeyboardEvent} from 'react'
 import {arrangeRooms} from '@/app/arrangeRooms'
 import {Contributions} from '@/app/Boundary'
 import {useFacet, useWholeChat} from '@/app/context'
-import {searchSectionsFacet} from '@/app/extensionPoints'
+import {keyOf, searchSectionsFacet} from '@/app/extensionPoints'
 import {Picture, RoomPicture} from '@/app/Picture'
 import {readRoute, roomHref, screenHref} from '@/app/route'
-import {goTo, isComposing, labelHere, showCombination, useReached, useShortcuts, type KeyAction} from '@/app/shortcuts'
+import {goTo, isComposing, labelHere, showCombination, useReached, useShortcuts, type Bound, type KeyAction} from '@/app/shortcuts'
 import type {ChatApi, Person, RoomSummary} from '@/chat/api'
 import {findActions} from './findActions'
 import {visitedIn} from './visited'
@@ -38,21 +38,16 @@ const useOthers = (query: string, rooms: readonly RoomSummary[]) => {
   return found.for !== query ? [] : found.people.filter(({id, me}) => !me && !rooms.some(({personId}) => personId === id))
 }
 
-interface Offered {
-  action: KeyAction
+interface Offered extends Bound {
   label: string
-  words?: string
-  destructive?: boolean
-  keys?: string
-  ofRoom: boolean
 }
 /** What can be done where the person was. Asked once, when it opens: an extension can take its time to answer. */
 const useOffered = (): readonly Offered[] => {
   const reached = useReached()
   const shortcuts = useShortcuts()
-  const [offered] = useState(() => (reached ? shortcuts.toReversed().flatMap(({action, combinations: [first], ofRoom}): Offered[] => {
-    const label = action.notIn?.includes('jump') ? null : labelHere(action, reached.here)
-    return !label?.trim() ? [] : [{action, label, words: action.searchWords, destructive: action.destructive, keys: first && showCombination(first), ofRoom}]
+  const [offered] = useState(() => (reached ? shortcuts.toReversed().flatMap((bound): Offered[] => {
+    const label = bound.action.notIn?.includes('jump') ? null : labelHere(bound.action, reached.here)
+    return !label?.trim() ? [] : [{...bound, label}]
   }) : []))
   return offered
 }
@@ -60,8 +55,8 @@ const useOffered = (): readonly Offered[] => {
 const ABOUT: Partial<Record<KeyAction['about'], string>> = {message: 'The message', room: 'This conversation', openRoom: 'This conversation'}
 /** `asks` keeps Enter in the text box from taking them: they have to be gone to first. */
 const Actions = ({offered, asks, onPick}: {offered: readonly Offered[]; asks?: boolean; onPick: (one: Offered, event: Event) => void}) => offered.map(one => (
-  <li key={`action-${one.action.id}`}><button className={one.destructive ? 'jump-to destructive' : 'jump-to'} data-action={one.action.id} data-asks={asks} onClick={({nativeEvent}) => onPick(one, nativeEvent)}>
-    <span className="room-name">{one.label}</span><small className="quiet">{ABOUT[one.action.about]}</small>{one.keys && <kbd aria-hidden>{one.keys}</kbd>}
+  <li key={keyOf(one.action)}><button className={one.action.destructive ? 'jump-to destructive' : 'jump-to'} data-action={keyOf(one.action)} data-asks={asks} onClick={({nativeEvent}) => onPick(one, nativeEvent)}>
+    <span className="room-name">{one.label}</span><small className="quiet">{ABOUT[one.action.about]}</small>{one.combinations[0] && <kbd aria-hidden>{showCombination(one.combinations[0])}</kbd>}
   </button></li>
 ))
 
@@ -83,7 +78,7 @@ export const Jump = ({close}: {close: () => void}) => {
   const actions = useOffered()
   // Those of a room's extension can call themselves anything, so they don't stand among achat's own.
   const [ours, theirs] = [findActions(actions.filter(({ofRoom}) => !ofRoom), query), findActions(actions.filter(({ofRoom}) => ofRoom), query)]
-  const [usual, forGood] = [ours.filter(({destructive}) => !destructive), ours.filter(({destructive}) => destructive)]
+  const [usual, forGood] = [ours.filter(({action}) => !action.destructive), ours.filter(({action}) => action.destructive)]
   const pick = ({action, label}: Offered, event: Event) => {
     close() // first, because nothing outside can take the focus while it's open
     reached!.run(action, label, event)
@@ -107,7 +102,7 @@ export const Jump = ({close}: {close: () => void}) => {
       else all[next].focus()
     } else if (event.key === 'Enter' && at < 0) {
       event.preventDefault()
-      const action = usual.find(({action: {id}}) => first?.dataset.action === id)
+      const action = usual.find(one => first?.dataset.action === keyOf(one.action))
       // A click that code makes isn't the person's, and an extension could send nothing.
       if (action) pick(action, event.nativeEvent)
       else first?.click()

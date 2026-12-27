@@ -36,7 +36,6 @@ export const writeIn = (box: HTMLTextAreaElement | null, words: string, composer
   change(box, {text: value.slice(0, start) + words + value.slice(end), start: cursor, end: cursor})
 }
 
-export {GONE}
 interface Around {
   target: Element | null
   route: Route
@@ -115,5 +114,5 @@ export const labelHere = (action: Action, here: Here): string | null => {
 export const runHere = async (action: Action, here: Here, sheets: Sheets): Promise<void> => {
   const subject = SUBJECTS[action.about](here)
   if (!subject) throw new Error(GONE)
-  await runAction(asAny(action), {...subject, ...here.means, show: sheets.openerFor(keyOf(action), here)})
+  await runAction(asAny(action), {...subject, ...here.means, show: sheets.openerFor({id: keyOf(action), here})})
 }
