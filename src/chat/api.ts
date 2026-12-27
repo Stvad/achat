@@ -725,8 +725,8 @@ export interface ChatApi {
   }
   /** Messages as they come in, in every room (src/chat/arrivals.ts). */
   arrivals: {
-    /** Tells of each once while achat is open. Not of what this person's settings keep quiet, of what they've read
-     *  elsewhere, or of what was sent more than a minute ago, such as while there was no connection. Returns how to stop. */
+    /** Tells of each once while achat is open. Not of what this person's settings keep quiet, or of what was sent more
+     *  than a minute ago, such as while there was no connection. Returns how to stop. */
     watch(listener: (arrival: Arrival) => void): () => void
   }
   /** Looks through messages on this device, encrypted ones too (src/chat/search.ts). */

@@ -38,13 +38,24 @@ export const run = async ({page, app, alice, bob, roomId: secret, signIn, unlock
   await bob.sendTextMessage(other, 'not here')
   await bob.sendTextMessage(secret, 'two')
   await until('the second', async () => (await heard()).includes('two'))
+  // The engine asks the server about each. By the time that's answered, someone who is looking has read it.
+  const held = []
+  await page.route(url => url.pathname.includes('/context/'), route => { held.push(route) })
+  let slowly
+  const isRead = page.waitForResponse(async answer => slowly && answer.url().includes('simplified_msc3575') && /"m\.receipt".*"m\.read/s.test(await answer.text()) && (await answer.text()).includes(slowly))
+  slowly = (await bob.sendTextMessage(secret, 'slowly')).event_id
+  await isRead
+  await until('the engine to ask', () => held.length > 0)
+  await page.unroute(url => url.pathname.includes('/context/'))
+  await Promise.all(held.map(route => route.continue()))
+  await until('one that’s read before the engine knows enough about it', async () => (await heard()).includes('slowly'))
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await bob.sendTextMessage(secret, 'three')
   await page.getByRole('link', {name: /Secret plans/}).getByText('three').waitFor()
   await openRoom(page, /Secret plans/)
   await page.locator('.message', {hasText: 'three'}).waitFor()
   await until('the third', async () => (await heard()).includes('three'))
-  assert.equal(await heard(), 'Heard: one, two, three')
+  assert.equal(await heard(), 'Heard: one, two, slowly, three')
   await shot('heard')
   await page.reload()
   await openRoom(page, /Secret plans/)
