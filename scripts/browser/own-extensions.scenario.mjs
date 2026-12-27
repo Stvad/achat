@@ -92,6 +92,10 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   await until('it to be everywhere again', async () => await linksOn(tablet) === 1)
   step('it can be limited to one conversation, which the other device follows')
 
+  await openWorkshop(page)
+  const box = page.getByLabel('Message', {exact: true})
+  await box.fill('half a thought')
+  await page.goto(`${app}/#/screen/extensions`)
   await mine(page).getByRole('button', {name: 'Send it to somebody'}).click()
   const sending = page.getByRole('dialog', {name: 'Send “GitHub issue links” to somebody'})
   await sending.getByRole('button', {name: /Workshop/}).click()
@@ -99,7 +103,12 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   await shot('sending')
   await sending.getByRole('button', {name: 'Send', exact: true}).scrollIntoViewIfNeeded()
   await shot('sending-end')
-  await sending.getByRole('button', {name: 'Send', exact: true}).click()
+  await sending.locator('[data-settling]').waitFor({state: 'detached'}) // nobody has read it before that
+  const {x, y, width, height} = await sending.getByRole('button', {name: 'Send', exact: true}).boundingBox()
+  const hit = [x + width - 40, y + height / 2]
+  await page.mouse.click(...hit)
+  await page.waitForTimeout(150) // as somebody taps twice
+  await page.mouse.click(...hit)
   await page.locator('.message.mine', {hasText: 'An extension for achat'}).getByRole('button', {name: 'Look at this extension'}).waitFor()
   await sending.waitFor({state: 'detached'})
   await shot('sent')
@@ -109,6 +118,8 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   })
   assert.equal(theirs, handedOn, 'exactly what was shown')
   assert.ok(theirs.includes(CODE.trim()))
+  assert.equal(await box.inputValue(), 'half a thought', 'the second tap didn’t send what waits there')
+  await box.fill('')
   step('it can be sent to somebody, who gets exactly what was shown')
 
   const {room_id: party} = await alice.createRoom({name: 'Party'})

@@ -45,12 +45,15 @@ export const useSettled = <Holder extends HTMLElement>() => ({
   },
 })
 
-const TAPS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'contextmenu', 'click'] as const
+const TAPS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'contextmenu', 'click'] as const
+/** Nobody hits the same point twice. Farther off it's a tap on something else, however soon. */
+const NEAR_PX = 40
 /** After a tap on something that goes away, or leads elsewhere: whatever lies there then doesn't get the second half of a double tap. */
-export const dropSecondTap = ({timeStamp}: Pick<MouseEvent, 'timeStamp'>) => {
-  const drop = (event: Event) => {
+export const dropSecondTap = ({timeStamp, clientX, clientY}: Pick<MouseEvent, 'timeStamp' | 'clientX' | 'clientY'>) => {
+  const drop = (event: PointerEvent | globalThis.MouseEvent) => {
     const since = event.timeStamp - timeStamp
-    if (since <= 0 || since >= SECOND_TAP_MS) return
+    const isNear = Math.max(Math.abs(event.clientX - clientX), Math.abs(event.clientY - clientY)) < NEAR_PX
+    if (!isNear || since <= 0 || since >= SECOND_TAP_MS) return
     event.stopImmediatePropagation()
     if (event.type === 'click') event.preventDefault() // or a link would still lead away
   }
