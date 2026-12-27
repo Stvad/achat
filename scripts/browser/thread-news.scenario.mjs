@@ -30,6 +30,11 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   const news = page.getByRole('link', {name: /^Threads, /})
   const rowIn = (where, text) => where.locator('.message', {has: page.locator('.text', {hasText: text})})
   const room = page.locator('.conversation')
+  /** Only what's near the screen is drawn, so what's further up has to be scrolled to. */
+  const farUp = (where, text) => until(`“${text}” further up`, async () => {
+    await where.locator('.timeline').evaluate(element => { element.scrollTop = 0 })
+    return rowIn(where, text).count()
+  })
   const back = where => where.getByRole('button', {name: 'Back to the conversation'}).click()
   const toList = () => page.getByRole('link', {name: 'Back to rooms'}).click()
   const badge = name => page.getByRole('link', {name}).locator('.badge')
@@ -223,7 +228,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
 
   await page.setViewportSize({width: 1280, height: 800})
   await start.click()
-  await rowIn(thread, 'I bring the salad').waitFor()
+  await rowIn(thread, 'and some bread').waitFor()
   assert.ok(await rowIn(room, 'white bread?').isVisible(), 'the room must still be there')
   await shot('beside')
   await page.emulateMedia({colorScheme: 'dark'})
@@ -260,7 +265,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   assert.ok(await rowIn(room, 'white bread?').isVisible(), 'closing one must not lead to the one before')
   for (const text of ['who brings what?', 'said in the room', 'who brings what?']) {
     await (await pressLong(page, rowIn(room, text).locator('.bubble'))).getByRole('button', {name: 'Reply in a thread'}).click()
-    await rowIn(thread, text).waitFor()
+    await farUp(thread, text)
   }
   await back(thread)
   await thread.waitFor({state: 'detached'})
@@ -268,8 +273,8 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
 
   await bob.redactEvent(roomId, rootId)
   await rowIn(room, 'This message was deleted').getByRole('link', {name: /replies/}).click()
+  await farUp(thread, 'This message was deleted')
   await rowIn(thread, 'I bring the salad').waitFor()
-  await rowIn(thread, 'This message was deleted').waitFor()
   await shot('deleted')
   step('a thread stays when the message it’s about is deleted')
 
