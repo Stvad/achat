@@ -2,7 +2,7 @@ import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Message} from './api'
 import type {ChatCore} from './core'
 import {didFail, type OwnMessage} from './message'
-import type {RefusedChanges} from './refusedChanges'
+import type {KeptChanges} from './keptChanges'
 
 /** Why a message won't be sent, in words for the person. Null when there's nothing useful to say. */
 export const reasonNotSent = ({send_state: state}: TimelineItemView): string | null => {
@@ -20,10 +20,10 @@ const holdsUp = ({send_state: state}: TimelineItemView) => state?.status === 'fa
 const isPending = ({send_state: state}: TimelineItemView) => state?.status === 'sending' || (state?.status === 'failed' && state.recoverable)
 
 /** `itemsIn` gives what a room has loaded, threads included, and `read` what one of those says. */
-export const createOutbox = (core: ChatCore, {itemsIn, read, refused, changes}: {
+export const createOutbox = (core: ChatCore, {itemsIn, read, kept, changes}: {
   itemsIn: (roomId: string) => readonly TimelineItemView[]
   read: (roomId: string, item: TimelineItemView) => OwnMessage | null
-  refused: RefusedChanges
+  kept: KeptChanges
   changes: Pick<ChatApi['changes'], 'edit' | 'setCaption'>
 }): ChatApi['outbox'] => {
   const {messages} = core.engine.rpc
@@ -36,22 +36,23 @@ export const createOutbox = (core: ChatCore, {itemsIn, read, refused, changes}: 
     failed: roomId => [...itemsIn(roomId).filter(didFail).flatMap(item => {
       const own = read(roomId, item)
       return own ? [{...own, replyTo: null, thread: null, seenBy: [], isChanging: false}] : []
-    }), ...refused.in(roomId)],
-    refusedText: message => refused.of(message)?.text ?? null,
+    }), ...kept.failedIn(roomId)],
+    refusedText: message => kept.refusedOf(message)?.text ?? null,
     isHeldUp: roomId => {
       const items = itemsIn(roomId)
       return items.some(holdsUp) && items.some(isPending)
     },
     canRetry: message => message.status === 'failed',
     retry: async message => {
-      const change = refused.of(message)
+      const change = kept.refusedOf(message)
       if (!change) return void await messages.retrySend(target(message))
       await changes[message.attachment ? 'setCaption' : 'edit'](message, change.text)
-      if (refused.of(message) === change) refused.forget(message.eventId!) // or it was refused again already
+      kept.drop(change)
     },
     canDrop: message => message.status !== 'sent',
     drop: async message => {
-      if (refused.of(message)) return refused.forget(message.eventId!)
+      const change = kept.refusedOf(message)
+      if (change) return kept.drop(change)
       if (!(await messages.cancelSend(target(message)))) throw new Error('Too late, it has just been sent.')
     },
   }

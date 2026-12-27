@@ -21,7 +21,7 @@ Everything in achat that lives in memory was looked through. This is what holds 
 | Your own name, from changing it until it's saved | Yes | The same place in Settings |
 | The device's name for the notification test | Yes | The same place in Settings |
 | Messages, files, voice messages, changes and reactions the engine has, also from a time without a connection | By the engine | They go out by themselves once achat is open and has a connection, each room's in order. Refused ones stay, to try again |
-| A change to a message that the server refused | Yes, until it's sent again or thrown away, or a newer one got through | The line above the text box, and "Not sent" in the room list |
+| A change to a message, from when the engine has it, because it doesn't give back the words of one that the server refuses | Yes, until the server has it. A refused one until it's sent again or thrown away, or a newer one got through | The line above the text box, and "Not sent" in the room list |
 | Something shared from another app | Until it's in a chat, then like text and files. Each by itself, so that sharing something else doesn't replace it | A notice above the room list |
 | The switches in Settings | What others see: at once. Notifications and automatic transcription: when it has worked, because it takes the browser's permission or a download | Until then the switch says that it's off |
 | Where you are, before sending it | No, on purpose: by then it may be wrong | It's looked up again |

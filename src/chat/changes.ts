@@ -45,6 +45,7 @@ export const createChanges = ({engine, item}: ChatCore, {begin}: Pick<NewestEdit
       const ready = await params
       edit.handedOver()
       await messages.edit(ready)
+      edit.taken()
     } catch (error) {
       edit.failed()
       throw error

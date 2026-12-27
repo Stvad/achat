@@ -8,7 +8,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await unlock()
   await openRoom(page, /Secret plans/)
   const box = page.getByLabel('Message', {exact: true})
-  const send = page.getByRole('button', {name: 'Send'})
+  const send = page.getByRole('button', {name: 'Send', exact: true})
   const own = text => page.locator('.message[data-status=sent] .text').getByText(text, {exact: true})
   const edit = async (from, to) => {
     await (await menuOf(page, from)).getByRole('button', {name: 'Edit'}).click()
@@ -90,4 +90,35 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await send.click()
   await until('Bob to have the message after it', () => bob.getRoom(roomId).getLiveTimeline().getEvents().some(event => event.getContent().body === 'see you there'))
   step('doesn’t hold up what’s written after it')
+
+  // One is on its way and one waits when achat is closed. After the start the engine sends both, and the second is refused.
+  let letGo
+  const held = new Promise(resolve => { letGo = resolve })
+  let puts = 0
+  let hasRestarted = false
+  gate.meddle = async ({method, path}) => {
+    if (method !== 'PUT' || !/\/send\//.test(path)) return
+    if (!hasRestarted) return void await held
+    if (++puts === 2) return {status: 400, json: {errcode: 'M_BAD_JSON', error: 'Not allowed'}}
+  }
+  await edit('dinner at 10', 'dinner at 12')
+  await own('dinner at 12').waitFor()
+  await edit('dinner at 12', 'dinner at 13')
+  await own('dinner at 13').waitFor()
+  await until('both to be kept', () => page.evaluate(() => Object.entries(localStorage).some(([key, value]) => key.includes(' changes ') && JSON.parse(value).length === 2)))
+  await page.goto(`${app}/push/key`) // so nothing goes out in between
+  hasRestarted = true
+  letGo()
+  await page.goto(app)
+  await openRoom(page, /Secret plans/)
+  await refused.getByText('dinner at 13').waitFor()
+  await own('dinner at 12').waitFor()
+  await bobHas('dinner at 12')
+  await box.fill('bring a jacket')
+  await send.click()
+  await until('Bob to have the message after it', () => bob.getRoom(roomId).getLiveTimeline().getEvents().some(event => event.getContent().body === 'bring a jacket'))
+  await press('Don’t send')
+  await refused.waitFor({state: 'detached'})
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(key => key.includes(' changes ')).length), 0)
+  step('all of that is so after a restart too')
 }
