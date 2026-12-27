@@ -13,9 +13,9 @@ const anything = fc.oneof(fc.anything(), word)
 const HOMESERVER = 'https://matrix.example'
 const SERVER: AuthServer = {authorization_endpoint: 'https://auth.example/authorize?x=1', token_endpoint: 'https://auth.example/token', registration_endpoint: 'https://auth.example/register'}
 
-fuzz('reads what the server put into the address, and nothing else', 300, fc.property(some, some, fc.boolean(), word, (state, value, refused, noise) => {
+fuzz('reads what the server put into the address, and nothing else', 300, fc.property(fc.oneof(fc.constant(''), some), fc.oneof(fc.constant(''), some), fc.boolean(), word, (state, value, refused, noise) => {
   const params = new URLSearchParams(refused ? {state, error: value} : {state, code: value})
-  expect(parseOAuthCallback(`#${params}`)).toEqual(refused ? {state, error: value} : {state, code: value})
+  expect(parseOAuthCallback(`#${params}`)).toEqual(!state || !value ? null : refused ? {state, error: value} : {state, code: value})
   const found = parseOAuthCallback(noise)
   if (found) expect(found.state).not.toBe('')
 }))
@@ -29,9 +29,9 @@ fuzz('takes only servers it can reach safely', 200, fc.property(fc.oneof(anythin
 /** Any JSON, but often almost what's expected. */
 const json = (fields: Record<string, fc.Arbitrary<unknown>>) => fc.oneof({weight: 4, arbitrary: fc.record(fields, {requiredKeys: []})}, fc.jsonValue()) as fc.Arbitrary<unknown>
 const answer = (fields: Record<string, fc.Arbitrary<unknown>>) => fc.record({status: fc.constantFrom(200, 200, 200, 400, 500), body: json(fields), broken: fc.integer({min: 0, max: 9}).map(n => n === 0)})
-const text = fc.oneof({weight: 5, arbitrary: some}, fc.jsonValue())
+const text = fc.oneof({weight: 5, arbitrary: some}, fc.constant(''), fc.jsonValue())
 const tokens = answer({access_token: text, refresh_token: text, error: text, error_description: text})
-const whoami = answer({user_id: fc.oneof({weight: 5, arbitrary: fc.constant('@me:matrix.example')}, fc.jsonValue()), device_id: text})
+const whoami = answer({user_id: fc.oneof({weight: 5, arbitrary: fc.constant('@me:matrix.example')}, fc.jsonValue()), device_id: fc.oneof({weight: 2, arbitrary: text}, fc.constant(''))})
 
 fuzz('ends in a complete session or an error in words, and tells nobody else the code or the token', 250, fc.asyncProperty(
   tokens, whoami, fc.constantFrom('right', 'right', 'right', 'refused', 'someone else’s'), async (tokenAnswer, whoamiAnswer, kind) => {
@@ -54,6 +54,7 @@ fuzz('ends in a complete session or an error in words, and tells nobody else the
       } else {
         expect(kind).toBe('right')
         expect(result.user_id).toMatch(/^@[^:]+:/)
+        expect([result.access_token, result.device_id]).toEqual([expect.stringMatching(/./su), expect.stringMatching(/./su)])
         // What the servers said, or what stands in for it.
         const [token, who] = [tokenAnswer.body, whoamiAnswer.body] as Record<string, unknown>[]
         const text = (value: unknown) => (typeof value === 'string' && value ? value : null)
