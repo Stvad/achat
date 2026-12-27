@@ -591,6 +591,20 @@ it('doesn’t ask more often for one that fails because there’s much news for 
   await done
 })
 
+it('asks at once when the device has a connection again, however long it would have waited', async () => {
+  const {sent, server, sync, again} = setUp()
+  server.isReachable = false
+  await again(12)
+  server.isReachable = true
+  const before = sent.length
+  const answer = sync(1)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(sent.length).toBe(before)
+  dispatchEvent(new Event('online'))
+  await vi.advanceTimersByTimeAsync(server.takes)
+  expect((await answer).status).toBe(200)
+})
+
 it('doesn’t hold back a request that the engine gave up', async () => {
   const {sent, sync, again, next} = setUp()
   await again(6)
