@@ -3,8 +3,9 @@ import type {Composers} from '../composers'
 import {doesApply, GONE, labelOf, runAction} from '../actions'
 import {keyOf, type About, type Action, type ActionOn, type Means, type Subjects, type Writing} from '../extensionPoints'
 import type {Route} from '../route'
-import type {Sheets} from '../sheets'
+import type {Sheets, Shown} from '../sheets'
 import {conversationAt, focusedRow, goTo, textBoxIn} from './focus'
+import {sinceNow} from './typing'
 
 /** Changes the text box as typing would, so that undo takes it back. It may be that something else has the focus by now. */
 const change = (box: HTMLTextAreaElement, {text, start, end}: {text: string; start: number; end: number}) => {
@@ -36,15 +37,18 @@ export const writeIn = (box: HTMLTextAreaElement | null, words: string, composer
   change(box, {text: value.slice(0, start) + words + value.slice(end), start: cursor, end: cursor})
 }
 
-/** Someone can go elsewhere while an action goes on. Then it doesn't lead them away from there, and opens nothing over it. */
-export const whileHere = <Some extends Means['app']>(means: Some): Some => {
+/** With `open` and `show` for one thing that someone does. If that takes a moment, they can have gone elsewhere, opened something or
+ *  begun to write. Then neither does anything: the next key would be for what they don't expect. */
+export const whileHere = <Some extends Omit<Means['app'], 'show'>>(means: Some, sheets: Sheets, by: Shown['by'] = null): Some & Means['app'] => {
   let at = location.hash
+  const [showNow, isWriting] = [sheets.openerFor(by), sinceNow()]
+  const isOver = () => document.querySelector('dialog[open]') !== null && !showNow.isShown()
   const whileThere = <Given,>(act: (given: Given) => void) => (given: Given) => {
-    if (location.hash !== at) return
+    if (location.hash !== at || isOver() || (isWriting() && !showNow.isShown())) return
     act(given)
     at = location.hash // it can have led there itself
   }
-  return {...means, open: whileThere(means.open), show: whileThere(means.show)}
+  return {...means, open: whileThere(means.open), show: whileThere(showNow)}
 }
 
 interface Around {
@@ -125,5 +129,5 @@ export const labelHere = (action: Action, here: Here): string | null => {
 export const runHere = async (action: Action, here: Here, sheets: Sheets): Promise<void> => {
   const subject = SUBJECTS[action.about](here)
   if (!subject) throw new Error(GONE)
-  await runAction(asAny(action), {...subject, ...whileHere({...here.means, show: sheets.openerFor({id: keyOf(action), here})})})
+  await runAction(asAny(action), {...subject, ...whileHere(here.means, sheets, {id: keyOf(action), here})})
 }

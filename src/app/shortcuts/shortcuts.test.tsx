@@ -12,6 +12,7 @@ import {Sheet} from '../Sheet'
 import {stayOpen} from '../stayOpen'
 import {Shortcuts} from '.'
 import {hereAt} from './place'
+import {isSecondEnter} from './typing'
 import {shellShortcuts} from './shell'
 
 // What keys do in a page that has the shell's landmarks, without a real conversation.
@@ -328,4 +329,44 @@ it('leads nobody away, and opens nothing, where they have gone since', async () 
   await act(async () => ready.resolve())
   expect(readRoute(location.hash).roomId).toBe(NEXT)
   expect(document.querySelector('dialog')).toBeNull()
+})
+
+it('opens nothing late over something else that’s open, or while someone writes', async () => {
+  const labels = () => [...document.querySelectorAll('dialog')].map(sheet => sheet.getAttribute('aria-label'))
+  await press('l', {ctrlKey: true})
+  await press('u', {ctrlKey: true})
+  await press('k', {ctrlKey: true})
+  await act(async () => ready.resolve())
+  expect(labels(), 'another sheet').toEqual(['Sheet'])
+  await press('k', {ctrlKey: true})
+  ready = Promise.withResolvers()
+  await press('l', {ctrlKey: true})
+  await render(true)
+  await act(async () => ready.resolve())
+  expect(labels(), 'a menu').toEqual(['Open'])
+  await render()
+  ready = Promise.withResolvers()
+  box().focus()
+  await press('l', {ctrlKey: true})
+  await press('w')
+  await act(async () => ready.resolve())
+  expect(labels(), 'writing').toEqual([])
+})
+
+it('takes no Enter for the text box that comes right after one for a sheet', async () => {
+  await press('k', {ctrlKey: true})
+  const dialog = document.querySelector('dialog')!
+  const enter = (at: number, target: Element, key = 'Enter') => {
+    const event = Object.defineProperties(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}), {isTrusted: {value: true}, timeStamp: {value: at}})
+    const wasSecond = isSecondEnter(event)
+    target.dispatchEvent(event)
+    return wasSecond
+  }
+  await act(async () => void enter(1000, dialog))
+  expect(enter(1200, box())).toBe(true)
+  await act(async () => void enter(2000, dialog))
+  expect(enter(2500, box()), 'a moment later').toBe(false)
+  await act(async () => void enter(3000, dialog))
+  enter(3050, box(), 'k')
+  expect(enter(3100, box()), 'after writing something').toBe(false)
 })

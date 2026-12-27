@@ -180,12 +180,51 @@ it('doesn’t do the opposite of what it says if that changed meanwhile', async 
   expect(document.querySelector('[role=alert]')!.textContent).toBe('That isn’t possible any more.')
 })
 
-it('leaves Enter to a message that was found where what can’t be undone has the same word', async () => {
+const shownNames = () => [...document.querySelectorAll('.jump-results :is(a, button)')].map(({textContent}) => textContent)
+it('leaves Enter to a message that was found, and puts that after what can’t be undone, so that nothing moves when it comes', async () => {
   await openOnMessage()
   await type('hello')
-  expect([...document.querySelectorAll('.jump-results :is(a, button)')].map(({textContent}) => textContent)).toEqual(['Found', 'hello, all goneThe message'])
+  expect(shownNames()).toEqual(['hello, all goneThe message, can’t be undone', 'Found'])
   await press('Enter')
   expect(location.hash).toBe('#/room/found')
+})
+
+it('goes with the arrows to all of them, from the top', async () => {
+  await openOnMessage()
+  await type('hello')
+  await press('ArrowDown')
+  expect(document.activeElement!.textContent).toContain('all gone')
+  await press('ArrowDown')
+  expect(document.activeElement!.textContent).toBe('Found')
+  await press('ArrowUp')
+  await press('ArrowUp')
+  expect(document.activeElement!.tagName).toBe('INPUT')
+})
+
+it('does nothing for an Enter that belongs to an input method', async () => {
+  await openOnMessage()
+  await type('quot')
+  await press('Enter', {isComposing: true})
+  expect(done).not.toHaveBeenCalled()
+  expect(document.querySelector('dialog')).not.toBeNull()
+})
+
+it('is closed by the time it does something, or nothing outside could take the focus', async () => {
+  await openOnMessage()
+  await type('quot')
+  let wasOpen: boolean | undefined
+  done.mockImplementationOnce(() => { wasOpen = document.querySelector('dialog[open]') !== null })
+  await press('Enter')
+  expect(wasOpen).toBe(false)
+})
+
+it('says in words what Enter doesn’t take, and why', async () => {
+  await openOnMessage()
+  await type('hello')
+  const hint = document.getElementById(document.querySelector('input')!.getAttribute('aria-describedby')!)
+  expect(hint!.textContent).toContain('arrow')
+  await type('quot')
+  expect(document.querySelector('input')!.hasAttribute('aria-describedby')).toBe(false)
 })
 
 const withExtension = () => {
@@ -193,7 +232,7 @@ const withExtension = () => {
   const guard = createGuard({onlyIn: ROOM, watched: run => run(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
   layers.set('theirs', {kind: 'room', rooms: [ROOM]}, bring(({actionsFacet: actions}) => [
     actions.of({about: 'openRoom', id: 'x/greet', label: 'Greet', searchWords: 'hello turn', run: () => done('greeted')}),
-    actions.of({about: 'openRoom', id: 'x/blank', label: ' ', searchWords: 'hello', run: () => done('blank')}),
+    actions.of({about: 'openRoom', id: 'x/blank', label: ' \u200b\u3164', searchWords: 'hello', run: () => done('blank')}),
   ], 'room', guard, () => {}))
   return {layers, extensions: {layers} as unknown as Extensions}
 }
@@ -202,7 +241,7 @@ it('puts what a room’s extension adds last, under a heading of its own, and le
   await type('hello')
   const theirs = document.querySelector('[aria-label="From extensions of this conversation"]')!
   expect([...theirs.querySelectorAll('button')].map(({textContent}) => textContent)).toEqual(['GreetThis conversation'])
-  expect(document.querySelector('.jump-results')!.lastElementChild).toBe(theirs)
+  expect(shownNames()).toEqual(['hello, all goneThe message, can’t be undone', 'GreetThis conversation', 'Found'])
   await type('greet')
   await press('Enter')
   expect(done).not.toHaveBeenCalled()
@@ -220,4 +259,31 @@ it('does nothing of an extension that was switched off meanwhile', async () => {
   await act(async () => void document.querySelector('button.jump-to')!.dispatchEvent(real(new MouseEvent('click', {bubbles: true}))))
   expect(done).not.toHaveBeenCalled()
   expect(document.querySelector('[role=alert]')!.textContent).toBe('That isn’t possible any more.')
+})
+
+it('puts a person’s own after achat’s, under a heading of their own, and keeps the order also with other keys', async () => {
+  const layers = createLayers(base)
+  const guard = createGuard({onlyIn: null, watched: run => run(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+  layers.set('mine', {kind: 'person', rooms: null}, bring(({actionsFacet: actions, shortcutKeysFacet: keys, change}) => [
+    actions.of({about: 'app', id: 'toys', label: 'Keyboard toys', run: () => done('toys')}),
+    change(actions, 'Quote it', original => ({...original, label: 'Keyboard quote'})),
+    keys.of({id: 'Quote it', keys: 'j'}),
+  ], 'person', guard, () => {}))
+  await openOnMessage({layers} as unknown as Extensions)
+  await type('keyboard')
+  expect(shownNames()).toEqual(['Keyboard shortcutsCtrl+/', 'Keyboard quoteThe messageJ', 'Keyboard toys'])
+  expect(document.querySelector('[aria-label="From your extensions"] button')!.textContent).toBe('Keyboard toys')
+})
+
+it('switches off an extension that takes long for all of its actions together', async () => {
+  const onSlow = vi.fn()
+  let now = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
+  const layers = createLayers(base)
+  const guard = createGuard({onlyIn: ROOM, watched: run => run(), tell: () => {}, onSlow, onBroken: () => {}})
+  const applies = vi.fn(() => { now += 150; return true })
+  layers.set('theirs', {kind: 'room', rooms: [ROOM]}, bring(({actionsFacet: actions}) => Array.from({length: 20}, (_, i) => actions.of({about: 'openRoom', id: `x/${i}`, label: 'Slow', applies, run: () => {}})), 'room', guard, () => {}))
+  await openOnMessage({layers} as unknown as Extensions)
+  expect(onSlow).toHaveBeenCalledOnce()
+  expect(applies.mock.calls.length).toBeLessThan(6)
 })

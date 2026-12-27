@@ -1,4 +1,5 @@
 import type {SheetAction} from './ActionSheet'
+import type {ComposerMode} from './composers'
 import {useComposers, useFacet, useRoomFacet, useSheets} from './context'
 import {actionsFacet, judge, type About, type Action, type ActionOn, type Means, type Place, type Subjects} from './extensionPoints'
 import {inOrder} from './inOrder'
@@ -34,11 +35,10 @@ export const useMeans = (roomId: string): (() => Means['message']) => {
   return () => {
     const box = textBoxIn(conversationAt(null))
     return whileHere({
-      open: href => { location.hash = href },
-      show: sheets.openerFor(null),
-      compose: mode => composers.start(roomId, mode),
-      write: words => writeIn(box, words, composers, roomId),
-    })
+      open: (href: string) => { location.hash = href },
+      compose: (mode: ComposerMode) => composers.start(roomId, mode),
+      write: (words: string) => writeIn(box, words, composers, roomId),
+    }, sheets)
   }
 }
 
