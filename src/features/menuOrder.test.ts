@@ -12,7 +12,7 @@ const all = actionsAbout(resolveFacetRuntimeSync(features).read(actionsFacet), '
 const isSent = ({status}: Message) => status === 'sent'
 const own = (message: Message) => message.mine && isSent(message)
 const chat = {
-  replies: {canReply: isSent}, threads: {here: null}, reminders: {canRemind: isSent}, identities: {mayWrite: () => true},
+  replies: {canReply: isSent}, threads: {here: null}, reminders: {canRemind: isSent}, pins: {canPin: isSent, mayChange: () => true, isPinned: () => false}, identities: {mayWrite: () => true},
   places: {of: ({kind}: Message) => (kind === 'm.location' ? {place: {}} : null)},
   changes: {canEdit: (message: Message) => own(message) && message.kind === 'm.text', canCaption: (message: Message) => own(message) && !!message.attachment, canDelete: own},
   outbox: {canRetry: ({status}: Message) => status === 'failed', canDrop: (message: Message) => !isSent(message)},
@@ -26,11 +26,11 @@ const menu = (message: Message, actions: readonly MessageAction[] = all) => {
 }
 
 it.each<[string, Message, string[]]>([
-  ['somebody’s words', words, ['Reply', 'Reply in a thread', 'Copy text', 'Forward', 'Copy link', 'Remind me', 'Mark as unread from here']],
-  ['somebody’s photo', photo, ['Reply', 'Reply in a thread', 'Forward', 'Save', 'Copy link', 'Remind me', 'Mark as unread from here']],
-  ['one’s own words', {...words, mine: true}, ['Reply', 'Reply in a thread', 'Edit', 'Copy text', 'Forward', 'Copy link', 'Remind me', 'Mark as unread from here', 'Delete for everyone']],
-  ['one’s own photo with words', {...photo, mine: true, caption: 'the lake'}, ['Reply', 'Reply in a thread', 'Edit text', 'Copy text', 'Forward', 'Save', 'Copy link', 'Remind me', 'Mark as unread from here', 'Remove text', 'Delete for everyone']],
-  ['a place', {...words, kind: 'm.location'}, ['Reply', 'Reply in a thread', 'Copy coordinates', 'Copy link', 'Remind me', 'Mark as unread from here']],
+  ['somebody’s words', words, ['Reply', 'Reply in a thread', 'Copy text', 'Forward', 'Copy link', 'Remind me', 'Pin for everyone', 'Mark as unread from here']],
+  ['somebody’s photo', photo, ['Reply', 'Reply in a thread', 'Forward', 'Save', 'Copy link', 'Remind me', 'Pin for everyone', 'Mark as unread from here']],
+  ['one’s own words', {...words, mine: true}, ['Reply', 'Reply in a thread', 'Edit', 'Copy text', 'Forward', 'Copy link', 'Remind me', 'Pin for everyone', 'Mark as unread from here', 'Delete for everyone']],
+  ['one’s own photo with words', {...photo, mine: true, caption: 'the lake'}, ['Reply', 'Reply in a thread', 'Edit text', 'Copy text', 'Forward', 'Save', 'Copy link', 'Remind me', 'Pin for everyone', 'Mark as unread from here', 'Remove text', 'Delete for everyone']],
+  ['a place', {...words, kind: 'm.location'}, ['Reply', 'Reply in a thread', 'Copy coordinates', 'Copy link', 'Remind me', 'Pin for everyone', 'Mark as unread from here']],
   ['what wasn’t sent', {...words, mine: true, status: 'failed', eventId: null}, ['Try again', 'Copy text', 'Don’t send']],
 ])('offers for %s: %s', (_, message, expected) => {
   expect(menu(message)).toEqual(expected)

@@ -1,7 +1,7 @@
 // A lost recovery key: with another device still signed in, and without one, approved on the
 // server's own page as on matrix.org. The test server has no such page, so the gate plays its part.
 import assert from 'node:assert/strict'
-import {inConversation, isBesideRooms, menuOf, openRoom, openSettings, PASSWORD, post} from './fixture.mjs'
+import {inConversation, isBesideRooms, menuOf, openRoom, openSettings, PASSWORD, post, until} from './fixture.mjs'
 import {confirmSaved, isUnlocked, isUpload, keysOnServer, newDevice, openRecovery, shownKey, unlockWith} from './newcomer.mjs'
 
 const APPROVE = 'https://account.example/?action=org.matrix.cross_signing_reset'
@@ -50,9 +50,11 @@ export const run = async world => {
 
   const last = await newDevice(world, me)
   let approved = false
+  const asked = [] // the identities that achat wanted to upload, in the order of asking
   gate.meddle = async request => {
     if (!isUpload(request)) return
     const {path, body, token} = request
+    asked.push(JSON.stringify(JSON.parse(body).master_key.keys))
     if (!approved) return {status: 401, json: {session: 'dummy', flows: [{stages: ['m.oauth']}], params: {'m.oauth': {url: APPROVE}}}}
     const auth = {type: 'm.login.password', identifier: {type: 'm.id.user', user: me}, password: PASSWORD}
     const answer = await post(`${homeserver}${path}`, token, {...JSON.parse(body), auth})
@@ -77,7 +79,11 @@ export const run = async world => {
   assert.deepEqual(await keysOnServer(homeserver, id, last.token), after, 'nothing may change before the approval')
   step('starting over changes nothing until it’s approved, and can be called off')
 
+  const calledOff = asked.at(-1)
   const approval = await startOver()
+  // An attempt that was called off can ask once more, up to half a second later. Approved then, it would go on
+  // beside this one. Once this one asks again after its own half second, that is over.
+  await until('it to ask again', () => asked.filter(identity => identity !== calledOff).length > 2)
   approved = true
   await approval.close()
   await last.page.getByText('Save your recovery key').waitFor()

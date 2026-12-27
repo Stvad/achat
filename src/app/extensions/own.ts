@@ -20,7 +20,8 @@ interface Kept extends OwnExtension {
 interface Copy {
   /** This device's name among the person's devices, for what's switched off here. */
   device: string
-  /** The account's list that the person agreed to follow on this device, as it was last seen. */
+  /** The account's list that the person agreed to follow on this device, or that this device made, as it was last seen. The revision
+   *  is 0 until the account is known to have it. */
   follows: Pick<OwnExtensionList, 'id' | 'revision'> | null
   /** One that they don't want to be asked about. */
   notNow: string | null
@@ -334,6 +335,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       if (extension.unseen) return {kind: 'new'}
       return safe ? {kind: 'safe'} : runner.state(keyOf(id))
     },
+    /** By which what it brings is known (`Layers.broughtBy`). */
+    keyOf,
     /** For one of the account's list, which may not run here yet. */
     isOn,
     hasRun: (id: string) => runner.hasRun(keyOf(id)),

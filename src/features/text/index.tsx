@@ -42,10 +42,8 @@ const Undecryptable = () => (
 
 const Deleted = () => <p className="text quiet" data-ends-in-words>This message was deleted.</p>
 
-const NAMES: Partial<Record<string, string>> = {poll: 'A poll', call_invite: 'A call'}
-
 const Unsupported = ({message}: {message: Message}) =>
-  <p className="text quiet" data-ends-in-words>{NAMES[message.body] ?? 'Something'} achat can’t show yet.</p>
+  <p className="text quiet" data-ends-in-words>{message.body === 'poll' ? 'A poll' : 'Something'} achat can’t show yet.</p>
 
 const Caption = ({message}: {message: Message}) => message.caption && (
   <div className="text" data-ends-in-words={endsInWords(message) || undefined}><Words message={message} plain={message.caption} /></div>

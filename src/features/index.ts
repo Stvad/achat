@@ -16,6 +16,7 @@ import {messageNotificationsFeature} from './messageNotifications'
 import {ownProfileFeature} from './ownProfile'
 import {peopleFeature} from './people'
 import {personFeature} from './person'
+import {pinsFeature} from './pins'
 import {placesFeature} from './places'
 import {pullRequestsFeature} from './pullRequests'
 import {pushTestFeature} from './pushTest'
@@ -64,6 +65,7 @@ export const features: AppExtension[] = [
   ownProfileFeature,
   peopleFeature,
   personFeature,
+  pinsFeature,
   placesFeature,
   pullRequestsFeature,
   pushTestFeature,
