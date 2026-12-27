@@ -143,6 +143,8 @@ export interface Message {
   roomId: string
   senderId: string
   senderName: string
+  /** Like `Person.picture`. */
+  senderPicture: string | null
   mine: boolean
   sentAt: number
   /** Matrix msgtype (`m.text`, `m.image`, `m.audio`…), `m.sticker`, `live-location`, `gallery`, `undecryptable`,
@@ -602,6 +604,8 @@ export interface ChatApi {
     look(personId: string): Promise<Identity>
     /** Keeps `of` up to date for the people in a room, until the returned function is called. */
     watch(roomId: string): () => void
+    /** Who else is in a watched room, as far as that was heard. Null until it's known. Nothing about trust can go by this. */
+    others(roomId: string): readonly Person[] | null
     /** Whether a watched room has nobody else in it. Which rooms are chats with someone is up to the server, so that
      *  alone doesn't say who is there. */
     isAloneWith(roomId: string, personId: string): boolean

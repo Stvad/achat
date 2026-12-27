@@ -26,6 +26,8 @@ interface Watched {
   isStale: boolean
   /** Counts those moments, so that an answer from before the last one isn't taken for the current one. */
   changes: number
+  /** `people` is an answer, if perhaps an old one. */
+  isRead: boolean
   /** Everyone here was looked at once. */
   isSettled: boolean
   watchers: number
@@ -85,6 +87,10 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
     if (watched.get(roomId) !== room || room.changes !== changes) return
     room.isStale = !room.isFollowed
     room.people = others
+    if (!room.isRead) {
+      room.isRead = true
+      void changed()
+    }
     await lookAt(toLookAt(room.people, room.isSettled ? 'all' : 'opening'))
     room.isSettled = true
     void changed()
@@ -161,7 +167,7 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
     watch: roomId => {
       let room = watched.get(roomId)
       if (!room) {
-        room = {people: [], members: null, isFollowed: false, isStale: true, changes: 0, isSettled: false, watchers: 0}
+        room = {people: [], members: null, isFollowed: false, isStale: true, changes: 0, isRead: false, isSettled: false, watchers: 0}
         watched.set(roomId, room)
         followRoom(roomId, room)
         void read(roomId)
@@ -175,6 +181,10 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
         room.members?.stop()
         watched.delete(roomId)
       }
+    },
+    others: roomId => {
+      const room = watched.get(roomId)
+      return room?.isRead ? room.people : null
     },
     isAloneWith: (roomId, personId) => {
       const room = watched.get(roomId)

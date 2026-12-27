@@ -1,22 +1,31 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {ChatApi, Message, RoomSummary} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {groupingFeature} from '@/features/grouping'
 import {AppProvider} from './context'
+import {messageExtrasFacet} from './extensionPoints'
+import {createGuard} from './extensions/guard'
+import {createLayers} from './extensions/layers'
+import {bring} from './extensions/offer'
+import {createExtensions} from './extensions/running'
 import {MessageList} from './MessageList'
 
 beforeEach(() => void vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true))
 afterEach(() => void vi.unstubAllGlobals())
 
+/** How many others are there, if that's known. */
+let there: number | null = 2
+beforeEach(() => { there = 2 })
 const from = (who: string, i: number) => ({id: `${i}`, eventId: `$${i}`, roomId: '!a:x', senderId: `@${who}:x`, senderName: who, mine: who === 'me', sentAt: i, body: `from ${who}`, status: 'sent'}) as Message
 
 const show = async (room: Partial<RoomSummary>, ...senders: string[]) => showFrom(0, room, ...senders)
 /** Without drawing those before `first`. */
 const showFrom = async (first: number, room: Partial<RoomSummary>, ...senders: string[]) => {
   const all = senders.map(from)
-  const chat = {subscribe: () => () => {}, version: () => 0, room: () => room, drafts: createDevice().reopen()} as unknown as ChatApi
+  const chat = {subscribe: () => () => {}, version: () => 0, room: () => room, drafts: createDevice().reopen(), identities: {others: () => (there === null ? null : Array.from({length: there}))}} as unknown as ChatApi
   const page = document.createElement('div')
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><MessageList roomId="!a:x" messages={all.slice(first)} rest={all.slice(0, first)} /></AppProvider>))
@@ -39,4 +48,53 @@ it('says who everyone is once a third person wrote there', async () => {
 
 it('also if that person’s messages are too far back to be drawn', async () => {
   expect(await showFrom(2, {personId: '@mika:x'}, 'theo', 'me', 'mika')).toEqual(['mika'])
+})
+
+describe('groups', () => {
+  const rows = async (room: Partial<RoomSummary>, messages: readonly Message[], runtime = resolveFacetRuntimeSync([groupingFeature, messageExtrasFacet.of({id: 'x', place: 'beside', Component: ({message}) => <i>{message.id}</i>})]), layers = createLayers(runtime), unreadFrom: string | null = null) => {
+    const chat = {subscribe: () => () => {}, version: () => 0, room: () => room, drafts: createDevice().reopen(), identities: {others: () => (there === null ? null : Array.from({length: there}))}} as unknown as ChatApi
+    const extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: () => []})})
+    const page = document.createElement('div')
+    const root = createRoot(page)
+    await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={{...extensions, layers}}><MessageList roomId="!a:x" messages={messages} unreadFrom={unreadFrom} /></AppProvider>))
+    const found = [...page.querySelectorAll('.message')].map(row => `${row.classList.contains('starts') ? 'starts' : '-'}${row.classList.contains('has-beside') ? ', moved' : ''}${row.querySelector('.beside') ? `, beside: ${row.querySelector('.beside')!.textContent}` : ''}`)
+    await act(async () => root.unmount())
+    extensions.dispose()
+    return found
+  }
+  const at = (who: string, minute: number) => ({...from(who, minute), sentAt: minute * 60_000})
+
+  it('have what stands beside them once, at their first message, and all of theirs make room for it', async () => {
+    expect(await rows({personId: null}, [at('mika', 1), at('mika', 2), at('me', 3), at('mika', 4)])).toEqual(['starts, moved, beside: 1', '-, moved', 'starts', 'starts, moved, beside: 4'])
+  })
+
+  it('have nothing beside them between two people, nor where nothing is there', async () => {
+    expect(await rows({personId: '@mika:x'}, [at('mika', 1), at('me', 2)])).toEqual(['starts', 'starts'])
+    expect(await rows({personId: null}, [at('mika', 1)], resolveFacetRuntimeSync([]))).toEqual(['starts'])
+  })
+
+  it('have nothing beside them where just one other person is there, or while that isn’t known, though the chat isn’t marked as one', async () => {
+    for (there of [1, null]) {
+      expect(await rows({personId: null}, [at('mika', 1), at('me', 2)])).toEqual(['starts', 'starts'])
+      expect(await rows({personId: null}, [at('mika', 1), at('jonas', 2)]), 'somebody has left').toEqual(['starts, moved, beside: 1', 'starts, moved, beside: 2'])
+    }
+  })
+
+  it('begin anew after a pause, and an extension can say when, but nobody’s words get under somebody else’s name', async () => {
+    const all = [at('mika', 1), at('mika', 7), at('jonas', 8), at('mika', 8 + 24 * 60), at('mika', 9 + 24 * 60)]
+    const runtime = resolveFacetRuntimeSync([groupingFeature])
+    expect(await rows({personId: null}, all, runtime)).toEqual(['starts', 'starts', 'starts', 'starts', '-'])
+    const layers = createLayers(runtime)
+    const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+    layers.set('calm', {kind: 'person', rooms: null}, bring(({change, messageGroupsFacet: groups}) => change(groups, 'after-a-pause', () => null), 'person', guard, () => {}))
+    expect(await rows({personId: null}, all, runtime, layers)).toEqual(['starts', '-', 'starts', 'starts', '-'])
+    const overNight = [at('mika', 1), at('mika', 1 + 24 * 60), at('mika', 2 + 24 * 60)]
+    expect(await rows({personId: null}, overNight, runtime, layers), 'another day').toEqual(['starts', 'starts', '-'])
+    expect(await rows({personId: null}, overNight.slice(1), runtime, layers, `$${2 + 24 * 60}`), 'the line above new messages').toEqual(['starts', 'starts'])
+    layers.set('calm', {kind: 'person', rooms: null}, bring(({messageGroupsFacet: groups}) => groups.of({id: 'each', begins: () => true}), 'person', guard, () => {}))
+    expect(await rows({personId: null}, all, runtime, layers)).toEqual(all.map(() => 'starts'))
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    layers.set('calm', {kind: 'person', rooms: null}, bring(({messageGroupsFacet: groups}) => groups.of({id: 'fails', begins: () => { throw new Error('no') }}), 'person', guard, () => {}))
+    expect(await rows({personId: null}, all, runtime, layers), 'one that fails changes nothing').toEqual(['starts', 'starts', 'starts', 'starts', '-'])
+  })
 })

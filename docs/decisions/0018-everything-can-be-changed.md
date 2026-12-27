@@ -45,7 +45,7 @@ From Knowledge Medium come the single description, the one function that runs al
 
 | | Today, for our own features | To add |
 |---|---|---|
-| How a message looks, and what's with it | Yes | |
+| How a message looks, what's with it and beside it, and how messages are grouped | Yes | |
 | What people can do: menus, swiping, shortcuts, ⌘K | Yes | |
 | Panels, screens, banners, notices, settings | Yes | |
 | Text box | Controls, modes, suggestions, the plus | The box itself; changing what is about to be sent |

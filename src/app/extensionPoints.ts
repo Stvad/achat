@@ -81,13 +81,26 @@ export interface TextLinks {
 export const textLinksFacet = listFacet<TextLinks>('text-links', 'room', {find: asks(list(shape<TextLink>({start: number, end: number, href: text})), [])})
 
 /** Something shown with every message it applies to, such as what it replies to. Return null when
- *  there's nothing to show. `top` and `bottom` are inside the bubble, `below` is under it. */
+ *  there's nothing to show. `top` and `bottom` are inside the bubble, `below` is under it.
+ *
+ *  `beside` is left of what others wrote, only where there's more than one of them: once for each group of messages, at its
+ *  first. It's 30 px wide, and as long as anything is there, all messages of others keep that free.
+ *  Extensions can put anything there, so only the name above the message is achat's own word on who wrote it. */
 export interface MessageExtra {
   id: string
-  place: 'top' | 'bottom' | 'below'
+  place: 'top' | 'bottom' | 'below' | 'beside'
   Component: ComponentType<{message: Message}>
 }
-export const messageExtrasFacet = listFacet<MessageExtra>('message-extras', 'room', {place: word('top', 'bottom', 'below'), Component: component})
+export const messageExtrasFacet = listFacet<MessageExtra>('message-extras', 'room', {place: word('top', 'bottom', 'below', 'beside'), Component: component})
+
+/** A reason to begin a new group of messages, with a space above it and the name again. Another person or day always does,
+ *  and so does the line above new messages: nobody's words may stand under somebody else's name. */
+export interface MessageGroups {
+  id: string
+  /** `previous` is by the same person, on the same day. */
+  begins(previous: Message, message: Message): boolean
+}
+export const messageGroupsFacet = listFacet<MessageGroups>('message-groups', 'room', {begins: asks(yes, false)})
 
 /** One or several, copied, so that they stay what they were. */
 const keys: Check<readonly Keys[]> = value => (Array.isArray(value) ? value as unknown[] : [value]).map(each => {

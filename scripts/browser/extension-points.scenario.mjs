@@ -91,7 +91,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await turnOn('From before', 'messageActionsFacet is now actionsFacet')
   await page.reload()
   await page.getByText('Questions so far: 2').waitFor()
-  assert.equal(await page.getByText('Still here').count(), 0)
+  assert.equal(await page.getByText('Still here', {exact: true}).count(), 0)
   await (await menuOf(page, 'here I am!')).getByRole('button', {name: 'Say it slowly'}).waitFor()
   await page.keyboard.press('Escape')
   step('one that uses an old name says what to write instead, and all else goes on, also after a restart')
