@@ -86,13 +86,15 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
   let heard: boolean | null = null
   let toldStuckAt = -Infinity
   let nonsenseAt = -Infinity
-  /** How many answers in a row the engine couldn't read. */
-  const unreadable = {[ROOMS]: 0, [KEYS]: 0}
+  /** When each of the answers was that the engine couldn't read, in a row. */
+  const unreadable: Record<string, number[]> = {[ROOMS]: [], [KEYS]: []}
   let asked: number[] = []
+  /** Opening a room ends what the server is asked for, and nobody can know that it wouldn't have answered. */
+  const reopened = 60_000 * opens.length
   const look = setInterval(() => {
     const waitsFor = Date.now() - news[ROOMS].next
     if (told === 'failing') toldAt = Date.now()
-    if (waitsFor > TOLD_MS && toldAt < Date.now() - 150_000) wrong.add('a message doesnâ€™t arrive, and nobody says so')
+    if (waitsFor > TOLD_MS + reopened && toldAt < Date.now() - 150_000 - reopened) wrong.add('a message doesnâ€™t arrive, and nobody says so')
     if (!hasWorked('rooms')) return
     if (told === 'failing') wrong.add('the server works, and it says that messages donâ€™t arrive')
     if (waitsFor > SOON_MS) wrong.add('the server works, and a message doesnâ€™t arrive')
@@ -141,8 +143,8 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     const [name, position, reach, timeout, since] = ['of', 'pos', 'reach', 'timeout', 'since'].map(key => query.get(key)!)
     if (hasWorked('rooms', 'keys') && Date.now() > Number(since)) wrong.add('all works, and a request is held up')
     asked = [...asked.filter(at => at > Date.now() - 60_000), Date.now()]
-    // The first few go at once, and each time down the list takes one for every 100 rooms.
-    if (asked.length > 60 + 10 * lastRoom / 100) wrong.add('the server is asked again and again for nothing')
+    // The first few go at once, and each time down the list takes one for every 100 rooms. A proxy can cause that ten times a minute.
+    if (asked.length > 60 + 15 * lastRoom / 100) wrong.add('the server is asked again and again for nothing')
     return serve(name as typeof ROOMS, Number(reach), timeout !== '0', position, signal)
   }, state => {
     if (state !== 'stuck') return void (told = state)
@@ -164,12 +166,12 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     const {reason} = abort.signal as {reason?: unknown}
     if (reason) return reason === OPENED ? 'opened' : 'stopped'
     if (name === ROOMS && !response?.ok && heard !== false) wrong.add('the server didnâ€™t answer about rooms, and it says that it did')
-    if (!response?.ok) unreadable[name] = 0
+    if (!response?.ok) unreadable[name] = []
     if (response?.status === 400) return 'expired'
     if (!response?.ok) return 'failed'
     const said = await response.json() as Said
-    unreadable[name] = said === 'unreadable' ? unreadable[name] + 1 : 0
-    if (unreadable[name] >= 10 && toldStuckAt < Date.now() - 300_000) wrong.add('the engine is stuck, and nobody says so')
+    unreadable[name] = said === 'unreadable' ? [...unreadable[name], Date.now()] : []
+    if (unreadable[name].length >= 10 && toldStuckAt < unreadable[name][0]) wrong.add('the engine is stuck, and nobody says so')
     if (said === 'news') positions[name]++
     return said === 'unreadable' ? 'failed' : 'answered'
   }
