@@ -4,6 +4,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {ActionSheet} from '@/app/ActionSheet'
 import {AppProvider} from '@/app/context'
 import {actionsFacet, overlaysFacet, plusMenuFacet, screensFacet} from '@/app/extensionPoints'
+import {stopClock} from '@/app/settled.testing'
 import {Sheet} from '@/app/Sheet'
 import {standIn} from '@/chat/chat.testing'
 import type {Extensions} from '@/app/extensions/running'
@@ -18,6 +19,7 @@ import {claudesRoom} from './room'
 let page: HTMLElement
 let root: Root
 beforeEach(() => {
+  stopClock()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   localStorage.clear()
   sent.mockClear()
