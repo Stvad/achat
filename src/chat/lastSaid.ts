@@ -1,38 +1,49 @@
 import type {LatestEventView, RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import type {RoomSummary} from './api'
-import type {ChatCore} from './core'
-import {loadBackTo} from './history'
+import {remembered, type ChatCore} from './core'
 import {isInPassing} from './message'
-import {toPreview} from './rooms'
 import {nameOf} from './names'
+import {inTime} from './people'
+import {toPreview} from './rooms'
 import {possibleTime} from './time'
 import {openTimeline} from './timeline'
+import {wordsFor} from './words'
 
 /** What a room shows in the list about the last thing said there. */
 type Shown = Pick<RoomSummary, 'preview' | 'lastActivity'>
 interface Found {
-  /** The engine's view of the room, a new one whenever anything in it changes. */
+  /** The engine's view of the room that this was found out for, a new one whenever anything in it changes. */
   view: RoomListItemView
-  latestId: string
-  /** What was said before it. Null if it was itself said, or nothing else was found. */
-  before: {eventId: string; shown: Shown} | null
+  isStep: boolean
+  /** The last thing said, which is the latest message itself unless that's a step. `id` is that of its last edit. Null if it couldn't be found. */
+  said: {id: string; shown: Shown} | null
 }
 
 const NEARBY = 50
+const [PAGE, MOST_PAGES] = [100, 5]
+/** The engine sets no limit. */
+const [ONE_MS, PAGES_MS] = [10_000, 60_000]
 
 const fieldsOf = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? value as Record<string, unknown> : {})
 /** An event as it's stored, so everything in it may be anything. */
 const readRaw = (event: unknown, me: string) => {
-  const {event_id: id, sender, content} = fieldsOf(event)
+  const {event_id: id, sender, content, origin_server_ts: at} = fieldsOf(event)
   const {msgtype, 'm.relates_to': relation} = fieldsOf(content)
-  const {rel_type: related} = fieldsOf(relation)
-  const inPassing = msgtype === 'm.notice' && related === 'm.thread' && sender !== me
-  return {id, inPassing, isSaid: !inPassing && typeof msgtype === 'string' && msgtype !== 'm.key.verification.request' && related !== 'm.replace'}
+  const {rel_type: related, event_id: about} = fieldsOf(relation)
+  const isEdit = related === 'm.replace'
+  const isStep = msgtype === 'm.notice' && related === 'm.thread' && sender !== me
+  return {
+    id: String(id), sender, at: Number(at) || 0, isStep,
+    edits: isEdit ? about : null,
+    isSaid: !isStep && !isEdit && typeof msgtype === 'string' && msgtype !== 'm.key.verification.request',
+  }
 }
 
 const partsOf = ({content}: TimelineItemView): Pick<LatestEventView, 'kind' | 'body'> | null => {
   switch (content.kind) {
-    case 'message': return {kind: 'text', body: content.body}
+    case 'message': return {kind: 'text', body: wordsFor({kind: 'm.text', body: content.body, caption: null, voice: false, html: content.html || null})}
+    case 'gallery':
+    case 'cute': return {kind: 'text', body: content.body}
     case 'image':
     case 'video':
     case 'file': return {kind: content.kind, body: content.caption ?? ''}
@@ -44,18 +55,24 @@ const partsOf = ({content}: TimelineItemView): Pick<LatestEventView, 'kind' | 'b
   }
 }
 
+const shownIn = ({preview, lastActivity}: RoomSummary): Shown => ({preview, lastActivity})
+const withShown = remembered((room: RoomSummary) => remembered((shown: Shown): RoomSummary => ({...room, ...shown})))
+/** What to show in place of the engine's latest message. */
+const insteadIn = (found: Found | undefined): Shown | null => (found?.isStep && found.said?.shown) || null
+
 /**
  * What a program says in passing in a thread, such as each step of @Claude's, neither moves its room up in the list
- * nor becomes its preview (decision 13). The engine's latest message doesn't say whether it's one, so that's looked up:
- * one stored message when a room has a new one, and more only if that was said in passing.
+ * nor becomes its preview (decision 13). The engine's latest message doesn't say whether it's one, so that's looked up
+ * among the stored messages: one of them when a room has a new one, and more only for a step.
  */
-export const createLastSaid = ({engine, userId}: ChatCore, changed: () => void) => {
+export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: () => void) => {
   const {timeline} = engine.rpc
   const found = new Map<string, Found>()
-  /** Rooms where it's being looked up, and whether the interface has to hear when that's over. */
-  const looking = new Map<string, boolean>()
+  /** What's being looked up. Only the newest counts, so that nothing slow keeps back what was said after it. */
+  const looking = new Map<string, RoomListItemView>()
+  const loading = new Map<string, Promise<Found['said']>>()
+  /** Rooms where it couldn't be found out. That's tried again once there's a connection. */
   const failed = new Set<string>()
-  const lastShown = new Map<string, Shown>()
 
   /** One after the other, because after a start there's one for each room, and the engine has more important things to do. */
   let line: Promise<unknown> = Promise.resolve()
@@ -65,91 +82,101 @@ export const createLastSaid = ({engine, userId}: ChatCore, changed: () => void) 
     line = read.catch(() => {})
     return read.then(events => events.map(event => readRaw(event, userId)))
   }
-  /** From the server if it isn't on this device. */
-  const itemOf = async (roomId: string, eventId: string): Promise<TimelineItemView | undefined> => (await timeline.eventItems({room_id: roomId, event_ids: [eventId]}))[0]
-  const isSaid = (item: TimelineItemView) => item.event_id !== null && !isInPassing(item) && partsOf(item) !== null
-  const further = async (roomId: string): Promise<TimelineItemView | undefined> => {
+  /** Asks the server for its edits each time, also if it's stored. So not for every room, nor for each step. */
+  const itemOf = async (roomId: string, eventId: string): Promise<TimelineItemView> => {
+    const [item] = await inTime(timeline.eventItems({room_id: roomId, event_ids: [eventId]}), [], ONE_MS)
+    if (!item) throw new Error('The message couldn’t be loaded')
+    return item
+  }
+  const toSaid = (item: TimelineItemView, withNames: boolean, id = item.event_id!, at = item.timestamp): Found['said'] => {
+    const parts = partsOf(item)
+    const sender_label = withNames ? nameOf(item.sender ?? '', item.sender_name, item.sender_name_ambiguous) : null
+    return parts && {id, shown: {preview: toPreview({...parts, own: item.is_own, sender_label}), lastActivity: possibleTime(at)}}
+  }
+
+  const loadOlder = async (roomId: string, withNames: boolean): Promise<Found['said']> => {
     const all = openTimeline(engine, roomId, async () => {})
+    const last = () => all.items.findLast(item => item.event_id !== null && !isInPassing(item) && partsOf(item))
     try {
-      const last = () => all.items.findLast(isSaid)
-      await loadBackTo(all, () => last() !== undefined)
-      return last()
+      await all.opened
+      for (let page = 0; page < MOST_PAGES && !last() && !all.reachedStart; page++) await all.loadOlder(PAGE)
+      const item = last()
+      if (!item) throw new Error('There are only steps')
+      return toSaid(item, withNames)
     } finally {
       all.close()
     }
   }
-  const look = async (roomId: string, latestId: string, withNames: boolean): Promise<Found['before']> => {
-    const isLatest = ({id}: {id: unknown}) => id === latestId
-    const newest = (await stored(roomId, 1)).find(isLatest)
-    if (newest && !newest.inPassing) return null
-    const events = await stored(roomId, NEARBY)
-    let isStep = (newest ?? events.find(isLatest))?.inPassing
-    if (isStep === undefined) {
-      // After missing some, the device can have only what came after it, such as an edit of something else.
-      const latest = await itemOf(roomId, latestId)
-      isStep = latest !== undefined && isInPassing(latest)
-    }
-    if (!isStep) return null
-    const known = found.get(roomId)
-    // With the one from the last time still there, nothing is missing in between.
-    const id = events.find(event => event.isSaid)?.id ?? (events.some(event => event.id === known?.latestId) ? known?.before?.eventId : undefined)
-    const near = typeof id === 'string' ? await itemOf(roomId, id) : undefined
-    const item = near && isSaid(near) ? near : await further(roomId)
-    if (!item) return null
-    const sender_label = withNames ? nameOf(item.sender ?? '', item.sender_name, item.sender_name_ambiguous) : null
-    return {eventId: item.event_id!, shown: {preview: toPreview({...partsOf(item)!, own: item.is_own, sender_label}), lastActivity: possibleTime(item.timestamp)}}
+  /** Once for all the steps that come meanwhile. */
+  const older = (roomId: string, withNames: boolean): Promise<Found['said']> => {
+    const running = loading.get(roomId) ?? inTime(loadOlder(roomId, withNames), null, PAGES_MS).finally(() => loading.delete(roomId))
+    loading.set(roomId, running)
+    return running
   }
 
-  const startLooking = (view: RoomListItemView, {event_id: latestId, sender_label: label}: LatestEventView) => {
-    const {room_id: roomId} = view
-    if (looking.has(roomId)) return
-    looking.set(roomId, false)
-    const end = (before: Found['before']) => {
-      const isAwaited = looking.get(roomId)
-      looking.delete(roomId)
-      found.set(roomId, {view, latestId: latestId!, before})
-      if (before || isAwaited) changed()
+  const look = async (view: RoomListItemView, latestId: string, room: RoomSummary): Promise<Found> => {
+    const itself: Found = {view, isStep: false, said: {id: latestId, shown: shownIn(room)}}
+    const isLatest = ({id}: {id: string}) => id === latestId
+    if ((await stored(room.id, 1)).find(isLatest)?.isStep === false) return itself
+    const events = await stored(room.id, NEARBY)
+    // After missing some, the device can have only what came after it, such as an edit of something else.
+    if (!(events.find(isLatest)?.isStep ?? isInPassing(await itemOf(room.id, latestId)))) return itself
+    const before = found.get(room.id)
+    const withNames = view.latest_event?.sender_label != null
+    const message = events.find(({isSaid}) => isSaid)
+    if (!message) {
+      // With the one from the last time still there, nothing is missing in between. What's edited or deleted further back goes unnoticed.
+      const isHere = (id: string | null | undefined) => events.some(event => event.id === id)
+      // If what was said is here too, it's deleted.
+      if (before?.said && isHere(before.view.latest_event?.event_id) && !isHere(before.said.id)) return {view, isStep: true, said: before.said}
+      return {view, isStep: true, said: failed.has(room.id) ? null : await older(room.id, withNames)}
     }
-    look(roomId, latestId!, label !== null).then(end, error => {
+    const {id, at} = events.find(({edits, sender}) => edits === message.id && sender === message.sender) ?? message
+    if (before?.said?.id === id) return {view, isStep: true, said: before.said}
+    return {view, isStep: true, said: toSaid(await itemOf(room.id, message.id), withNames, id, at) ?? await older(room.id, withNames)} // it can be deleted by now
+  }
+
+  const startLooking = (view: RoomListItemView, latestId: string, room: RoomSummary) => {
+    if (looking.get(room.id) === view) return
+    looking.set(room.id, view)
+    const end = (result: Found) => {
+      if (looking.get(room.id) !== view) return
+      looking.delete(room.id)
+      if (result.said) failed.delete(room.id)
+      else failed.add(room.id)
+      const before = insteadIn(found.get(room.id))
+      found.set(room.id, result)
+      if (insteadIn(result) !== before) changed()
+    }
+    look(view, latestId, room).then(end, error => {
       console.warn('Couldn’t find the last thing said in a room', error)
-      failed.add(roomId)
-      end(null)
+      end({view, isStep: true, said: null})
     })
   }
-  const stopListening = engine.onEvent(event => {
+  onDispose(engine.onEvent(event => {
     if (event.type !== 'sync_status' || event.state !== 'live' || !failed.size) return
     failed.forEach(roomId => found.delete(roomId))
     failed.clear()
     changed()
-  })
+  }))
 
-  const summaries = new WeakMap<RoomSummary, {shown: Shown; summary: RoomSummary}>()
-  const withShown = (room: RoomSummary, shown: Shown): RoomSummary => {
-    const known = summaries.get(room)
-    if (known?.shown === shown) return known.summary
-    const summary = {...room, ...shown}
-    summaries.set(room, {shown, summary})
-    return summary
-  }
   return {
     /** The same summary, with what was said last. The same object as long as nothing changes. */
     addTo: (view: RoomListItemView, room: RoomSummary): RoomSummary => {
-      const [latest, known, before] = [view.latest_event, found.get(room.id), lastShown.get(room.id)]
-      let instead: Shown | null = null
-      if (latest && latest.event_id !== null && view.state === 'joined' && latest.kind === 'text' && !latest.own && !latest.sending) {
-        const isKnown = known?.latestId === latest.event_id
-        // What was said before it can be changed or deleted meanwhile.
-        if (!isKnown || (known.before && known.view !== view)) startLooking(view, latest)
-        // Not a step while that's being found out, or the room would go up in the list for a moment each time.
-        if (!isKnown && before) {
-          looking.set(room.id, true)
-          return withShown(room, before)
-        }
-        instead = isKnown ? known.before?.shown ?? null : null
+      const latest = view.latest_event
+      if (view.state !== 'joined' || !latest || latest.event_id === null) return room
+      const known = found.get(room.id)
+      // The engine has no text for a call, for example.
+      if (latest.own || latest.kind !== 'text' || !latest.body) {
+        if (known?.view !== view) found.set(room.id, {view, isStep: false, said: {id: latest.event_id, shown: shownIn(room)}})
+        return room
       }
-      lastShown.set(room.id, instead ?? {preview: room.preview, lastActivity: room.lastActivity})
-      return instead ? withShown(room, instead) : room
+      const isKnown = known?.view.latest_event?.event_id === latest.event_id
+      // What was said before a step can be changed or deleted meanwhile.
+      if (!isKnown || (known.isStep && known.view !== view)) startLooking(view, latest.event_id, room)
+      // Also while the next one is being looked at, or the room would go up in the list for a moment with each step.
+      const instead = insteadIn(known)
+      return instead ? withShown(room)(instead) : room
     },
-    stop: stopListening,
   }
 }
