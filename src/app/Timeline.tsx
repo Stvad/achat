@@ -83,7 +83,8 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
     if (!ready || isLost() || document.visibilityState !== 'visible') return
     const all = latest.current
     const most = readable(all, seen.get())
-    if (atBottom.current && most === all.length) {
+    const isAllDrawn = chat.messages(roomId).at(-1)?.id === all.at(-1)?.id
+    if (atBottom.current && most === all.length && isAllDrawn) { // or it would be told of what nobody has seen
       readTo.current = all.findLast(isSent)?.sentAt ?? null
       return void chat.reading.markRead(roomId).catch(() => setFailures(n => n + 1))
     }
