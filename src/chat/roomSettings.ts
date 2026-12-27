@@ -2,9 +2,11 @@ import type {ChatApi, Power, Role, RoomPerson} from './api'
 import type {ChatCore} from './core'
 import {LEVEL} from './people'
 import {toSquarePicture} from './shrink'
-import {until} from './until'
+import {until, within} from './until'
 
 const KNOWN_WITHIN_MS = 10_000
+/** The next change in the same room waits for the answer, so there has to be an end to that. */
+const ANSWERED_WITHIN_MS = 30_000
 
 /** Whoever made a room of a newer kind may do everything there, for good. The engine says so with a level that's higher than any real one. */
 const isForGood = ({level}: RoomPerson) => level > Number.MAX_SAFE_INTEGER
@@ -55,10 +57,11 @@ export const createRoomSettings = ({engine}: ChatCore): ChatApi['roomSettings'] 
     },
     setRole: async (roomId, {id: personId, name, level}, role) => {
       const change = (lastRole.get(roomId) ?? Promise.resolve()).catch(() => {}).then(async () => {
-        const now = await levelsIn(roomId)
+        const now = await within(ANSWERED_WITHIN_MS, levelsIn(roomId), 'The server doesn’t answer, so nothing was changed. Try again later.')
         // Old rooms may have numbers as text.
         if (Number(now.users[personId] ?? now.users_default ?? 0) !== level) throw new Error(`The role of ${name} has changed meanwhile. Look at it again.`)
-        await rpc.room_state.sendEvent({room_id: roomId, event_type: POWER_LEVELS, state_key: '', content: {...now, users: {...now.users, [personId]: LEVEL[role]}}})
+        const sent = rpc.room_state.sendEvent({room_id: roomId, event_type: POWER_LEVELS, state_key: '', content: {...now, users: {...now.users, [personId]: LEVEL[role]}}})
+        await within(ANSWERED_WITHIN_MS, sent, `The server doesn’t answer, so it isn’t known whether the role of ${name} was changed. Look again later.`)
         await until(() => rpc.members.member({room_id: roomId, user_id: personId}).then(member => member?.power_level === LEVEL[role], () => false), KNOWN_WITHIN_MS)
       })
       lastRole.set(roomId, change)

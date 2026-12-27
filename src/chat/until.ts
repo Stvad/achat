@@ -9,3 +9,10 @@ export const until = async (holds: () => boolean | Promise<boolean>, ms: number)
   }
   return true
 }
+
+/** Rejects with `message` if that takes longer. The work itself isn't stopped. */
+export const within = async <T>(ms: number, work: Promise<T>, message: string): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout>
+  const tooLong = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms) })
+  return Promise.race([work, tooLong]).finally(() => clearTimeout(timer))
+}
