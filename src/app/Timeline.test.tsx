@@ -1,10 +1,11 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi, Message} from '@/chat/api'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import type {ChatApi, Happening, Message} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from './context'
+import {happeningWordsFacet} from './extensionPoints'
 import {PATIENCE_MS} from './opening'
 import {Timeline} from './Timeline'
 
@@ -14,6 +15,7 @@ const line = (i: number) => ({
 }) as unknown as Message
 const lines = (from: number, to: number) => Array.from({length: to - from}, (_, i) => line(from + i))
 let messages: Message[]
+let happenings: Happening[]
 let version = 0
 let missed: PromiseWithResolvers<boolean> | null
 let markedUnread = false
@@ -33,7 +35,7 @@ const chat = {
   },
   version: () => version, identities: {others: () => null},
   messages: () => messages,
-  happenings: () => [],
+  happenings: () => happenings,
   room: () => ({unread: 0, markedUnread}),
   replaced: {before: () => null},
   history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: () => place.promise},
@@ -46,13 +48,15 @@ const chat = {
 const open = () => act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Timeline roomId="!r" covered={false} /></AppProvider>))
 const firstUnread = () => page.querySelector('.unread-line')?.nextElementSibling?.getAttribute('data-event')
 
-const runtime = resolveFacetRuntimeSync([])
+const runtime = resolveFacetRuntimeSync([happeningWordsFacet.of({id: 'named', say: () => ['Ada named the chat']})])
 let page: HTMLElement
 let root: Root
+const tell = (type: string) => act(async () => void page.querySelector('.timeline')?.dispatchEvent(new Event(type, {bubbles: true})))
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   for (const name of ['IntersectionObserver', 'ResizeObserver']) vi.stubGlobal(name, class { observe() {} disconnect() {} })
   messages = lines(0, 500)
+  happenings = []
   missed = null
   markedUnread = false
   firstUnreadId = '$200'
@@ -61,6 +65,7 @@ beforeEach(() => {
   root = createRoot(page)
 })
 afterEach(async () => {
+  await tell('pointercancel')
   await act(async () => root.unmount())
   page.remove()
   vi.useRealTimers()
@@ -126,7 +131,7 @@ it.each([false, true])('goes back to a place that’s found late, unless somethi
   else expect(whereItIs()).toBe(before)
 })
 
-const touch = () => act(async () => page.querySelector('.timeline')!.dispatchEvent(new Event('pointerdown', {bubbles: true})))
+const touch = () => tell('pointerdown')
 /** Together with a message, as when a phone that was away hears of both. */
 const mark = () => {
   markRead.mockClear()
@@ -175,4 +180,47 @@ it('counts what’s on the screen at the mark, although all of it was read befor
   expect(markRead).not.toHaveBeenCalled()
   await touch()
   expect(markRead.mock.calls.map(([, upTo]) => upTo?.eventId)).toEqual(['$207'])
+})
+
+describe('while a finger or the mouse is down', () => {
+  const open500 = async () => {
+    vi.useFakeTimers()
+    firstUnreadId = null
+    const sizes = layOut()
+    await open()
+    return sizes
+  }
+  const news: [string, () => Promise<void>][] = [
+    ['a message', () => load(lines(0, 501))],
+    ['news about the chat', () => {
+      happenings = [{id: 'h', kind: 'named', at: 499, after: '499', by: {id: '@a', name: 'Ada'}} as unknown as Happening]
+      return load(messages)
+    }],
+  ]
+  it.each(news)('nothing moves when %s comes, so that the tap isn’t lost, and then it shows', async (_, come) => {
+    await open500()
+    const end = () => [...page.querySelectorAll('.timeline li')].slice(-2).map(({textContent}) => textContent)
+    const before = end()
+    await touch()
+    await come()
+    expect(end()).toEqual(before)
+    await tell('pointerup')
+    await tell('click')
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(end()).not.toEqual(before)
+  })
+
+  it('what comes counts as read only once it shows, at the end', async () => {
+    const {rows, topOf, view, height} = await open500()
+    markRead.mockClear()
+    await touch()
+    await load(lines(0, 501))
+    await tell('scroll')
+    await act(() => vi.advanceTimersByTimeAsync(700))
+    expect(markRead).not.toHaveBeenCalled()
+    await tell('pointercancel')
+    expect(topOf(rows().at(-1)!)).toBe(view - height)
+    expect(rows().at(-1)!.getAttribute('data-event')).toBe('$500')
+    expect(markRead).toHaveBeenCalled()
+  })
 })

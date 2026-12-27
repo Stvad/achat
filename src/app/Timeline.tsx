@@ -12,6 +12,7 @@ import {hrefNow, roomHref, routeNow} from './route'
 import {Undrawn} from './Undrawn'
 import {placeIn, rowsAt, useSteadyScroll, type Place} from './steadyScroll'
 import {GO_TO_NEWEST} from './shortcuts/focus'
+import {useStill} from './still'
 import {TimelineButtons} from './TimelineButtons'
 import {readable, readingFrom} from './seen'
 import {useSeen, type SeenTracker} from './useSeen'
@@ -23,6 +24,8 @@ const AHEAD_PX = 600
 /** Loads another page whenever `marker`, above the first message or below the last, comes near the visible part. */
 export const usePages = (scroller: RefObject<Element | null>, marker: RefObject<Element | null>, more: boolean, load: () => Promise<void>) => {
   const [pages, setPages] = useState(0)
+  /** What a page brought shows only after a tap (`useStill`), and the marker stays in sight until then. */
+  const shown = useStill(pages)
   const [error, setError] = useState('')
   const latest = useRef(load)
   useEffect(() => { latest.current = load })
@@ -44,7 +47,7 @@ export const usePages = (scroller: RefObject<Element | null>, marker: RefObject<
     return () => observer.disconnect()
     // An observer reports only changes, so each page needs a new one: a page of joins and
     // leaves adds nothing visible and leaves the marker where it was.
-  }, [scroller, marker, more, error, pages])
+  }, [scroller, marker, more, error, shown])
 
   useEffect(() => {
     if (!error) return
@@ -273,7 +276,7 @@ const useWayToNewest = (roomId: string) => {
 export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) => {
   const chat = useChat()
   const wholeChat = useWholeChat()
-  const messages = useChatData(c => c.messages(roomId), [roomId])
+  const messages = useStill(useChatData(c => c.messages(roomId), [roomId]))
   const older = useChatData(c => c.history.hasOlder(roomId), [roomId])
   const newer = useChatData(c => c.history.hasNewer(roomId), [roomId])
   const isOld = chat.around.here !== null
