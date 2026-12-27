@@ -9,14 +9,15 @@ import {brakeSyncs, type SyncState} from './syncBrake'
 // the list, each time without having the server wait. Only after that it asks to wait for news.
 
 const ROOMS = 'room-list'
-type Mode = {kind: 'works' | 'drops' | 'silent' | 'useless'} | {kind: 'refuses'; after: number} | {kind: 'breaks off waiting'; after: number} | {kind: 'refuses more'; than: number; after: number}
+type Mode = {kind: 'works' | 'drops' | 'silent' | 'useless' | 'unreadable'} | {kind: 'refuses'; after: number} | {kind: 'breaks off waiting'; after: number} | {kind: 'refuses more'; than: number; after: number}
 const kindOf = <K extends string>(kind: K) => fc.constant(kind)
-const takes = fc.oneof(fc.integer({min: 1, max: 900}), fc.integer({min: 5000, max: 60_000}))
+const takes = fc.oneof(fc.integer({min: 1, max: 900}), fc.integer({min: 5100, max: 60_000}))
 const mode: fc.Arbitrary<Mode> = fc.oneof(
   {weight: 3, arbitrary: fc.record({kind: kindOf('works')})},
   fc.record({kind: kindOf('drops')}),
   fc.record({kind: kindOf('silent')}), // the connection is dead, and nobody says so
-  fc.record({kind: kindOf('useless')}), // accepted, but the engine can't do anything with it
+  fc.record({kind: kindOf('useless')}), // accepted, but the engine doesn't get any further with it
+  fc.record({kind: kindOf('unreadable')}), // for the engine that's a failure
   {weight: 2, arbitrary: fc.record({kind: kindOf('refuses'), after: takes})},
   fc.record({kind: kindOf('breaks off waiting'), after: fc.integer({min: 6000, max: 25_000})}), // as some proxies do
   fc.record({kind: kindOf('refuses more'), than: fc.constantFrom(19, 99, 199), after: takes}),
@@ -50,9 +51,11 @@ interface Doing {
   times: number[]
   /** How many answers in a row were for nothing more than before, and brought nothing. */
   useless: number
+  /** How far down the list those went, where waiting for news is the last step. */
+  furthest: number
   /** When the server has something new for it. */
   newsAt: number
-  last: {reach: number; waits: boolean; brought: 'news' | 'nothing' | 'waited'} | null
+  last: 'news' | 'nothing' | 'waited' | 'unreadable' | null
 }
 
 fuzz('says that messages aren’t arriving exactly while they aren’t, whatever becomes of the keys, and holds up nobody who gets on', 60, fc.asyncProperty(story, async ({phases, lastRoom, quiet, checks, opens}) => {
@@ -70,7 +73,7 @@ fuzz('says that messages aren’t arriving exactly while they aren’t, whatever
   let told: SyncState = 'fine'
   let calledStuck = 0
   let heard: boolean | null = null
-  const [rooms, keys] = Array.from({length: 2}, (): Doing => ({position: 0, inVain: 0, gotOnAt: began, times: [], newsAt: began + nextQuiet(), useless: 0, last: null}))
+  const [rooms, keys] = Array.from({length: 2}, (): Doing => ({position: 0, inVain: 0, gotOnAt: began, times: [], newsAt: began + nextQuiet(), useless: 0, furthest: 0, last: null}))
   const doing = (name: string) => (name === ROOMS ? rooms : keys)
   const check = () => {
     if (told === 'failing' && rooms.inVain < 4 && Date.now() > rooms.gotOnAt + 10) wrong.add('messages arrive, and it says that they don’t')
@@ -79,7 +82,7 @@ fuzz('says that messages aren’t arriving exactly while they aren’t, whatever
   const getsOn = (state: Doing) => {
     // Then the server works again, and the other may ask at once.
     if (state.inVain > 2) (state === rooms ? keys : rooms).times = []
-    Object.assign(state, {inVain: 0, useless: 0, gotOnAt: Date.now(), times: []})
+    Object.assign(state, {inVain: 0, useless: 0, furthest: 0, gotOnAt: Date.now(), times: []})
   }
 
   const serve = async (name: string, reach: number, waits: boolean, signal: AbortSignal): Promise<Response> => {
@@ -100,6 +103,10 @@ fuzz('says that messages aren’t arriving exactly while they aren’t, whatever
       await wait(now.after)
       return new Response('{}', {status: 504})
     }
+    if (now.kind === 'unreadable') {
+      await wait(20)
+      return Response.json('unreadable')
+    }
     const state = doing(name)
     await wait(now.kind === 'useless' || !waits ? 20 : Math.max(20, Math.min(state.newsAt - Date.now(), 30_000)))
     if (now.kind === 'useless' || state.newsAt > Date.now()) return Response.json(now.kind !== 'useless' && waits ? 'waited' : 'nothing')
@@ -115,7 +122,7 @@ fuzz('says that messages aren’t arriving exactly while they aren’t, whatever
     if (state.inVain === 0 && Date.now() > Number(since)) wrong.add('held up, although it gets on')
     gotAt.set(name, Date.now())
     // While the server waits for news, it would bring some.
-    const held = name === ROOMS && timeout !== '0' ? setTimeout(getsOn, 4999, state) : undefined
+    const held = timeout !== '0' ? setTimeout(getsOn, 4999, state) : undefined
     return serve(name, Number(reach), timeout !== '0', signal).finally(() => clearTimeout(held))
   }, state => {
     if (state === 'stuck') {
@@ -137,8 +144,11 @@ fuzz('says that messages aren’t arriving exactly while they aren’t, whatever
   const inFlight = new Map<string, AbortController>()
   const ask = async (name: string, reach: number, waits: boolean): Promise<'answered' | 'failed' | 'opened' | 'stopped'> => {
     const state = doing(name)
-    if (state.last?.brought === 'news' || state.last?.brought === 'waited') getsOn(state)
-    else if (state.last && (reach > state.last.reach || (waits && !state.last.waits))) state.useless = 0
+    const gotOn = state.last === 'news' || state.last === 'waited'
+    const step = reach + (waits ? 0.5 : 0)
+    const isFurther = state.useless > 0 && step > state.furthest
+    if (gotOn) getsOn(state)
+    else if (isFurther) Object.assign(state, {useless: 0, furthest: 0})
     else if (state.last) failsToGetOn(state)
     const [mustBeStuck, before] = [state.useless >= 4, calledStuck]
     const abort = new AbortController()
@@ -151,17 +161,20 @@ fuzz('says that messages aren’t arriving exactly while they aren’t, whatever
     clearTimeout(stalled)
     if (mustBeStuck && calledStuck === before) wrong.add('stuck, and nobody says so')
     if (response?.ok) {
-      const brought = await response.json() as 'news' | 'nothing' | 'waited'
+      const brought = await response.json() as NonNullable<Doing['last']>
       if (brought === 'news') state.position++
-      else if (brought === 'nothing') state.useless++
-      state.last = {reach, waits, brought}
-      return 'answered'
+      else if (brought !== 'waited') Object.assign(state, {useless: state.useless + 1, furthest: Math.max(state.furthest, step)})
+      state.last = brought
+      return brought === 'unreadable' ? 'failed' : 'answered'
     }
-    Object.assign(state, {useless: 0, last: null})
+    state.last = null
     const {reason} = abort.signal as {reason?: unknown}
     const isGivenUp = reason === OPENED || reason === OTHER_FAILED
     // No server takes a minute to say that there's no news.
-    if (!isGivenUp || Date.now() - (gotAt.get(name) ?? Infinity) >= 60_000) failsToGetOn(state)
+    if (!isGivenUp || Date.now() - (gotAt.get(name) ?? Infinity) >= 60_000) {
+      Object.assign(state, {useless: 0, furthest: 0})
+      failsToGetOn(state)
+    }
     if (name === ROOMS && !response && !abort.signal.aborted && heard !== false) wrong.add('there was no answer, and it says that there was one')
     return reason === OPENED ? 'opened' : isGivenUp ? 'stopped' : 'failed'
   }

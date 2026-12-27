@@ -442,6 +442,20 @@ it('calls it neither failing nor stuck when the sync for keys fails and rooms on
   expect(told).toEqual([])
 })
 
+it('finds out that the engine is stuck also when each answer that it can’t read makes it give up the other sync', async () => {
+  const {told, server, sync, again} = setUp()
+  for (let i = 0; i < 5; i++) {
+    await again(1, 'room-list', 19)
+    const abort = new AbortController()
+    const given = sync(1, 'room-list', abort.signal, 19).catch(() => {})
+    await vi.advanceTimersByTimeAsync(server.takes / 2)
+    abort.abort()
+    await given
+    await vi.advanceTimersByTimeAsync(6000) // and it asks whether the server is there
+  }
+  expect(told).toContain('stuck')
+})
+
 it('counts a refusal that had arrived when the engine gave that one up', async () => {
   const told: SyncState[] = []
   let abort = new AbortController()

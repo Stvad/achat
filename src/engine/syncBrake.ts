@@ -4,11 +4,11 @@
 export type SyncState = 'stuck' | 'failing' | 'fine'
 
 /** An engine that got on asks from a new position, or for more rooms: at a start it goes down the list in steps,
- *  and while nothing is new the position stays the same. One that waited for news in vain asks for the same, but
- *  only after half a minute. */
+ *  and while nothing is new the position stays the same. One that didn't asks for the same again. That can take a
+ *  while, because first it may ask whether the server is there at all. */
+const ASKS_AGAIN_MS = 30_000
+/** What the server keeps open for longer waits for news. */
 const AT_ONCE_MS = 5000
-/** After a failure it may first ask whether the server is there at all, and that can take a while. */
-const TRIES_AGAIN_MS = 30_000
 /** No server takes that long to say that there's no news. The engine gives up a connection that died after 90 seconds. */
 const NO_ANSWER_MS = 60_000
 /** What was open for longer and got no answer broke off because the device was asleep. */
@@ -101,14 +101,13 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     const reach = lastRoom + (waits ? 0.5 : 0) // waiting for news is the last step
     const before = last.get(connection)
     const since = before?.ended == null ? Infinity : Date.now() - before.ended
-    const isRepeated = before?.position === position && !before.waited
-      && since < (before.answers > 0 ? AT_ONCE_MS : TRIES_AGAIN_MS)
+    const isRepeated = before?.position === position && !before.waited && since < ASKS_AGAIN_MS
     /** Further down the list, after what was answered. Neither trouble nor proof that it's over. */
     const isStep = isRepeated && before.answers > 0 && reach > before.answered
     const now: Asked = {
       position, tries: isRepeated ? before.tries + (isStep || before.wasLeft ? 0 : 1) : 0,
       ended: null, waited: false, wasLeft: false,
-      answers: isRepeated && !isStep ? before.answers : 0, answered: isRepeated ? before.answered : 0, unheard: false,
+      answers: isRepeated && !isStep ? before.answers : 0, answered: isRepeated && !isStep ? before.answered : 0, unheard: false,
     }
     last.set(connection, now)
     if (now.answers >= STUCK_AFTER && !sending) report('stuck')
@@ -128,7 +127,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     // One that the server keeps open until there's news has been accepted.
     const heldOpen = waits ? setTimeout(() => {
       getsOn(connection, now)
-      now.tries = 0
+      now.tries = now.answers = now.answered = 0
     }, AT_ONCE_MS) : undefined
     try {
       const response = await send(request)
@@ -146,15 +145,16 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     } finally {
       clearTimeout(heldOpen)
       now.ended = Date.now()
-      now.answers = accepted ? now.answers + 1 : 0
-      now.answered = accepted ? Math.max(now.answered, reach) : 0
       const tookMs = now.ended - began
       // One that the engine gave up says nothing: it does so to ask for another room too, and when the
       // other connection failed. Nor does one that broke off while the device was asleep.
       if ((request.signal.aborted && !isAnswered && tookMs < NO_ANSWER_MS) || (!accepted && tookMs > ASLEEP_MS)) {
-        // Without its answers, or a new position would count as getting on each time that it's asked for.
-        if (before) last.set(connection, {...before, tries: now.tries, answers: 0, answered: 0, ended: isRepeated ? now.ended : before.ended, wasLeft: true})
+        const {tries, answers, answered} = now
+        if (before) last.set(connection, {...before, tries, answers, answered, ended: isRepeated ? now.ended : before.ended, wasLeft: true})
         else last.delete(connection)
+      } else {
+        now.answers = accepted ? now.answers + 1 : 0
+        now.answered = accepted ? Math.max(now.answered, reach) : 0
       }
     }
   }
