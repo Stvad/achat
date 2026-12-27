@@ -2,7 +2,7 @@ import type {ComponentType} from 'react'
 import type {ChatApi, Mention, Message, OutgoingText, RoomPerson, RoomSummary} from '@/chat/api'
 import {dedupById, defineFacet, type Facet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
-import {acts, asks, component, either, exactly, finds, flag, ignored, list, maybe, number, onlyOurs, pattern, shape, text, word, yes, type Check, type Shape} from './extensions/shapes'
+import {acts, asks, component, either, exactly, finds, flag, ignored, list, maybe, number, onlyOurs, orNothing, pattern, shape, text, word, yes, type Check, type Shape} from './extensions/shapes'
 import {parseKeys, type Keys} from './shortcuts/keys'
 
 /** Who may contribute, besides achat: extensions of rooms and personal ones, only personal ones, or none. */
@@ -219,6 +219,15 @@ export interface HeaderControl {
   Component: ComponentType<{roomId: string}>
 }
 export const roomActionsFacet = listFacet<HeaderControl>('room-actions', 'room', {Component: component})
+
+/** Something short on the way back from a chat to the list, where the list isn't in sight, such as how much waits there. Of several
+ *  that have something to say, the last one shows. It's for what's outside of the chat, so a chat's own extensions can't use it. */
+export interface BackSign {
+  id: string
+  /** Asked again after every change. `text` has room for three characters, and `label` says it to a screen reader. */
+  sign(roomId: string, chat: ChatApi): {text: string; label: string} | null
+}
+export const backSignsFacet = listFacet<BackSign>('back-signs', 'person', {sign: asks(orNothing(shape<{text: string; label: string}>({text, label: text})), null)})
 
 /** Something under the room's header. It may lie over the conversation, but not push it down. */
 export interface RoomBanner {
