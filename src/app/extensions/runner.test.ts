@@ -2,7 +2,7 @@ import {isValidElement, type ReactElement} from 'react'
 import {beforeEach, describe, expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
-import {actionsFacet, composerModesFacet, messageExtrasFacet, type Action, type ActionOn, type MessageAction, type OpenRoomAction, type Place} from '../extensionPoints'
+import {actionsFacet, composerModesFacet, composerSuggestersFacet, messageExtrasFacet, textLinksFacet, type Action, type ActionOn, type MessageAction, type OpenRoomAction, type Place} from '../extensionPoints'
 import type {Reach} from './layers'
 import type {Extension} from './offer'
 import {createRunner} from './runner'
@@ -82,6 +82,29 @@ describe('one that’s only for some conversations', () => {
     const drawn = Changed!({message: {roomId: HERE}})
     expect(isValidElement(drawn) && (drawn as ReactElement).type).toBe(Extra)
     expect(() => Changed!({message: {roomId: OTHER}})).toThrow('another conversation')
+    runner.dispose()
+  })
+
+  it.each(REACHES)('has them say nothing of another one either, and takes no words for one: %s', async (_, reach) => {
+    warn()
+    const asked = vi.fn()
+    let to = HERE
+    const {runner} = await running(({change, composerSuggestersFacet: suggesters, textLinksFacet: links}) => [
+      change(suggesters, 'names', names => ({...names, suggest: (match: RegExpExecArray, __: string, its: ChatApi) => names.suggest(match, to, its)})),
+      change(links, 'links', original => ({...original, find: (text: string) => original.find(text)})),
+    ], reach, [
+      composerSuggestersFacet.of({id: 'names', trigger: /@/, suggest: async (__, roomId) => { asked(roomId); return [] }}),
+      textLinksFacet.of({id: 'links', find: text => { asked(text); return [] }}),
+    ])
+    const [names] = runner.layers.read(composerSuggestersFacet, HERE)
+    const match = /@/.exec('@')!
+    expect(await names.suggest(match, HERE, chat)).toEqual([])
+    to = OTHER
+    await expect(names.suggest(match, HERE, chat)).rejects.toThrow('another conversation')
+    runner.layers.read(textLinksFacet, HERE)[0].find('!important')
+    expect(asked.mock.calls).toEqual([[HERE], ['!important']])
+    await vi.waitFor(() => expect(runner.state('one')).toEqual({kind: 'on', problems: ['This extension can’t reach another conversation.']}))
+    expect(console.warn, 'only for the other conversation').toHaveBeenCalledTimes(1)
     runner.dispose()
   })
 
