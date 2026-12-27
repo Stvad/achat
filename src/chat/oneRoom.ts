@@ -113,10 +113,16 @@ const refusing = (isKnown: (value: unknown) => boolean, act: Act): Act => async 
 const allowedOf = (given: Record<string, unknown>, access: Accesses, pass: Pass, path = 'chat'): Record<string, unknown> => {
   const allowed: Record<string, unknown> = {}
   for (const [name, how] of Object.entries(access)) {
-    const [value, where] = [given[name], `${path}.${name}`]
+    const where = `${path}.${name}`
+    if (!(name in given)) continue
+    // Before it's read: what's given can be limited already, for another extension.
+    if (how === 'closed') {
+      Object.defineProperty(allowed, name, {get: () => { throw new Error(`No extension can use ${where}.`) }})
+      continue
+    }
+    const value = given[name]
     if (value === undefined) continue
-    if (how === 'closed') Object.defineProperty(allowed, name, {get: () => { throw new Error(`No extension can use ${where}.`) }})
-    else if (how === 'message') allowed[name] = refusing(isHandedOut, value as Act)
+    if (how === 'message') allowed[name] = refusing(isHandedOut, value as Act)
     else if (how === 'picture') allowed[name] = refusing(isKnownPicture, value as Act)
     else if (how === 'tap') allowed[name] = async (...sent: unknown[]) => handOut(await pass(async () => (value as Act)(...sent)))
     else allowed[name] = how === 'open' ? typeof value === 'function' ? asGiven(value as Act) : value : allowedOf(value as Record<string, unknown>, how, pass, where)

@@ -5,7 +5,7 @@ import {Boundary, Contributions} from './Boundary'
 import type {ComposerMode} from './composers'
 import {useChat, useChatData, useComposers, useFacet} from './context'
 import {formatTime} from './dates'
-import {messageExtrasFacet, messageMenuTopFacet, messageRenderersFacet, pickActions, pickRenderer, type MessageExtra} from './extensionPoints'
+import {messageExtrasFacet, messageMenuTopFacet, messageRenderersFacet, judge, pickRenderer, type MessageExtra} from './extensionPoints'
 import {useHold, useSwipe} from './gestures'
 import {MessageMenu} from './MessageMenu'
 import {TrustNote} from './TrustNote'
@@ -23,7 +23,7 @@ const MessageRow = memo(({message, startsGroup, isNamed}: {message: Message; sta
   const renderer = pickRenderer(useFacet(messageRenderersFacet), message)
   const at = {message, chat, compose: (mode: ComposerMode) => composers.start(message.roomId, mode)}
   const actions = useActions('message').filter(action => doesApply(action, at))
-  const tops = pickActions(useFacet(messageMenuTopFacet), message, chat)
+  const tops = useFacet(messageMenuTopFacet).filter(top => judge(() => top.applies?.(message, chat) ?? true))
   const hasMenu = actions.length > 0 || tops.length > 0
   const [menu, setMenu] = useState(false)
   const hold = useHold(hasMenu ? () => setMenu(true) : null)

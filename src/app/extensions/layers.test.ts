@@ -264,13 +264,19 @@ it('counts only an extension’s own time against it, not that of what it change
   vi.spyOn(performance, 'now').mockImplementation(() => now)
   const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow, onBroken: () => {}})
   const layers = createLayers(resolveFacetRuntimeSync([actionsFacet.of({...action('copy'), applies: () => { now += 500; return true }})]))
-  let own = 0
-  const around = (original: object) => ({...original, applies: (at: Subjects['message']) => { now += own; return (original as MessageAction).applies!(at) }})
+  let [own, ownAfter] = [0, 0]
+  const around = (original: object) => ({...original, applies: (at: Subjects['message']) => {
+    now += own
+    const answer = (original as MessageAction).applies!(at)
+    now += ownAfter
+    return answer
+  }})
   layers.set('one', yours, {contributions: [], changes: [change('copy', around, guard), change('copy', around, guard)]})
   const ask = () => (layers.read(actionsFacet, ROOM)[0] as MessageAction).applies!({} as never)
   for (let i = 0; i < 3; i++) expect(ask()).toBe(true)
   expect(onSlow).not.toHaveBeenCalled()
-  own = 150 // twice, because it’s around itself
+  own = 75 // twice, because it’s around itself
+  ownAfter = 75
   for (let i = 0; i < 2; i++) ask()
   expect(onSlow).toHaveBeenCalledOnce()
   vi.restoreAllMocks()

@@ -6,7 +6,7 @@ import {useChatData} from '../context'
 import * as extensionPoints from '../extensionPoints'
 import {openToOf, wishesFacet, type OpenTo, type Point, type Which, type Wish} from '../extensionPoints'
 import {panelHref} from '../route'
-import {isOpen, type Brought, type Change, type Kind} from './layers'
+import {isFor, type Brought, type Change, type Kind} from './layers'
 import type {ExtensionGuard} from './guard'
 
 export type Extension = (achat: ReturnType<typeof offer>) => AppExtension
@@ -59,13 +59,13 @@ const offer = (kind: Kind, guard: ExtensionGuard) => {
   }
   return {
     ...Object.fromEntries(Object.entries(MOVED).map(([name, instead]) => [name, moved(name, instead)])),
-    ...Object.fromEntries(Object.entries(POINTS).map(([name, point]) => [name, isOpen(point, kind) ? point : {...point, of: closed(name)}])) as unknown as OfferedPoints,
+    ...Object.fromEntries(Object.entries(POINTS).map(([name, point]) => [name, isFor(point.openTo, kind) ? point : {...point, of: closed(name)}])) as unknown as OfferedPoints,
     /** Changes what's there under this id, or with `'*'` all of it, or with `{about: 'message'}` all of a kind. `how` gets one
      *  and returns what should be there instead, or null for nothing. */
     change: <All extends {id: string}, Item extends All = All>(point: Point<All>, which: Which, how: (original: Item) => unknown) => {
       const found = Object.entries(POINTS).find(([, each]) => each.id === point?.id)
       if (!found) throw new Error(`There’s nothing to change “${typeof which === 'string' ? which : 'about'}” in.`)
-      if (!isOpen(found[1], kind)) closed(found[0])()
+      if (!isFor(found[1].openTo, kind)) closed(found[0])()
       const isWhich = typeof which === 'string' || typeof (which as {about?: unknown} | null)?.about === 'string'
       if (!isWhich || typeof how !== 'function') throw new Error('A change needs an id and a function.')
       return wishesFacet.of({point: found[1], which: typeof which === 'string' ? which : {about: which.about}, how: how as Wish['how']})
@@ -82,15 +82,15 @@ const offer = (kind: Kind, guard: ExtensionGuard) => {
 export const bring = (extension: Extension, kind: Kind, guard: ExtensionGuard, tell: Change['tell'], rooms: readonly string[] | null = null): Brought => {
   if (typeof extension !== 'function') throw new Error('Its default export isn’t a function.')
   const found = resolveAppRuntimeSync(extension(offer(kind, guard)), {overrides: new Map()})
-  const contributions = Object.entries(POINTS).filter(([, point]) => isOpen(point, kind)).flatMap(([name, point]) => found.contributions(point).map(contribution => {
-    let value: {id: string}
+  const contributions = Object.entries(POINTS).filter(([, point]) => isFor(point.openTo, kind)).flatMap(([name, point]) => found.contributions(point).map(contribution => {
+    let value: {id: string; about?: string}
     try {
       value = point.check(contribution.value, guard)
     } catch (error) {
       throw new Error(`${name}: ${(error as Error).message}`, {cause: error})
     }
-    const what = point.kinds ? `${name} about: '${point.kinds.of(value)}'` : name
-    if (!isOpen(point, kind, value)) throw new Error(notFor(what, openToOf(point, value)))
+    const what = value.about ? `${name} about: '${value.about}'` : name
+    if (!isFor(openToOf(point, value), kind)) throw new Error(notFor(what, openToOf(point, value)))
     // Those aren't read for a room.
     if (kind === 'person' && rooms && point.openTo === 'person') tell(`${what} has an effect only in all of achat, not in one conversation.`)
     return {...contribution, tell, value}

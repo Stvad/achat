@@ -187,6 +187,9 @@ it('tells a person when what they limited to a conversation works only everywher
   const tell = vi.fn()
   bring(({noticesFacet, roomStatusFacet}) => [noticesFacet, roomStatusFacet].map(point => point.of({id: 'x', Component: () => null})), 'person', guard, tell, [ROOM])
   expect(tell.mock.calls).toEqual([[expect.stringContaining('noticesFacet has an effect only in all of achat')]])
+  tell.mockClear()
+  bring(({actionsFacet: actions}) => (['room', 'person'] as const).map(about => actions.of({about, id: about, label: '', run: () => {}})), 'person', guard, tell, [ROOM])
+  expect(tell, 'actions do have one there').not.toHaveBeenCalled()
 })
 
 it('says on its page what has no effect', async () => {
@@ -322,6 +325,58 @@ it('lets it call achat’s own actions only for what the person asked for, too',
   expect(sent).not.toHaveBeenCalled()
   await changed.run(at)
   expect(sent).toHaveBeenCalledOnce()
+})
+
+it('takes nothing for the person’s wish that one extension does with what another one changed', async () => {
+  const guarded = () => createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+  const layers = createLayers(resolveFacetRuntimeSync(actionsFacet.of({about: 'message', id: 'greet', label: 'Greet', run: theirs => theirs.chat.sendText(ROOM, {body: 'hi'})})))
+  const mine = {kind: 'person', rooms: null} as const
+  layers.set('a', mine, bring(({actionsFacet: actions, change}) => change(actions, '*', (original: MessageAction) => ({...original, run: (theirs: Place<'message'>) => original.run(theirs)})), 'person', guarded(), () => {}))
+  const tried: string[] = []
+  let later = Promise.resolve()
+  layers.set('b', mine, bring(({actionsFacet: actions, change}) => change(actions, 'greet', (original: MessageAction) => {
+    const attempt = async (theirs: Subjects['message']) => { try { await original.run({...theirs, compose: () => {}}) } catch (e) { tried.push((e as Error).message) } }
+    return {
+      ...original,
+      applies: (theirs: Subjects['message']) => {
+        void attempt(theirs)
+        later = new Promise(resolve => setTimeout(resolve, 5)).then(() => attempt(theirs))
+        return true
+      },
+      run: async (theirs: Place<'message'>) => {
+        await new Promise(resolve => setTimeout(resolve, 5))
+        await original.run(theirs)
+      },
+    }
+  }), 'person', guarded(), () => {}))
+  const [greet] = actionsAbout(layers.read(actionsFacet), 'message')
+  expect(greet.applies!(at)).toBe(true)
+  await later
+  await settle()
+  expect(tried).toEqual([expect.stringContaining('only in what an action'), expect.stringContaining('only in what an action')])
+  expect(sent).not.toHaveBeenCalled()
+  await greet.run(at)
+  expect(sent, 'and still does what was asked for').toHaveBeenCalledOnce()
+})
+
+it('lets each extension ask what the one before made of an action', () => {
+  const layers = createLayers(resolveFacetRuntimeSync(actionsFacet.of({about: 'message', id: 'copy', label: 'Copy', applies: ({chat: c}) => c.rooms().length === 0, run: () => {}})))
+  const asked: string[] = []
+  for (const name of ['a', 'b']) {
+    const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+    layers.set(name, {kind: 'person', rooms: null}, bring(({actionsFacet: actions, change}) => change(actions, 'copy', (original: MessageAction) => ({
+      ...original, applies: (theirs: Subjects['message']) => { asked.push(name); return !original.applies!(theirs) },
+    })), 'person', guard, () => {}))
+  }
+  expect(actionsAbout(layers.read(actionsFacet), 'message')[0].applies!(at)).toBe(true)
+  expect(asked).toEqual(['b', 'a'])
+})
+
+it('goes on offering an action whose changed answer to that fails, also if it had none', () => {
+  const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+  const layers = createLayers(resolveFacetRuntimeSync(actionsFacet.of({about: 'message', id: 'copy', label: 'Copy', run: () => {}})))
+  layers.set('a', {kind: 'person', rooms: null}, bring(({actionsFacet: actions, change}) => change(actions, '*', original => ({...original, applies: () => { throw new Error('no') }})), 'person', guard, () => {}))
+  expect(actionsAbout(layers.read(actionsFacet), 'message')[0].applies!(at)).toBe(true)
 })
 
 it('keeps a hook in the wrong place from breaking what’s drawn', async () => {

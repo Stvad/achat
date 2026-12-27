@@ -11,11 +11,7 @@ type Item = {id: string} & Fixed & Record<string, unknown>
 /** `tell` only where an extension brought it. */
 type Contribution = FacetContribution<Item> & {tell?: Change['tell']}
 
-/** Whether an extension of this kind may use the point, and there what's of the same kind as `item`. */
-export const isOpen = (point: Pick<Point, 'openTo' | 'kinds'>, kind: Kind, item?: {id: string}) => {
-  const openTo = item ? openToOf(point, item) : point.openTo
-  return openTo === 'room' || openTo === kind
-}
+export const isFor = (openTo: OpenTo, kind: Kind) => openTo === 'room' || openTo === kind
 
 /** Takes what's there and gives what should be there instead, or null for nothing. */
 export interface Change extends Wish {
@@ -35,14 +31,12 @@ export interface Reach {
   rooms: readonly string[] | null
 }
 
-const about = ({contributions, changes}: Brought) => new Set([...contributions.map(({facet}) => facet.id), ...changes.map(({point}) => point.id)])
+const pointsOf = ({contributions, changes}: Brought) => new Set([...contributions.map(({facet}) => facet.id), ...changes.map(({point}) => point.id)])
 
 const pointOf = ({facet}: Contribution) => facet as unknown as Point
 /** An extension of this kind may replace, change and switch off what's there. */
-const mayTouch = (point: Pick<Point, 'openTo' | 'kinds'>, kind: Kind, there: Item) => !there.fixed && isOpen(point, kind, there)
-const isSameKind = ({kinds}: Pick<Point, 'kinds'>, one: Item, other: Item) => kinds?.of(one) === kinds?.of(other)
-const isMeant = (which: Which, {kinds}: Pick<Point, 'kinds'>, item: Item) =>
-  (typeof which === 'string' ? which === ALL || which === item.id : kinds?.of(item) === which.about)
+const mayTouch = (point: Change['point'], kind: Kind, there: Item) => !there.fixed && isFor(openToOf(point, there), kind)
+const isMeant = (which: Which, {id, about}: Item) => (typeof which === 'string' ? which === ALL || which === id : which.about === about)
 const nameOf = (which: Which) => (typeof which === 'string' ? which : `about: ${which.about}`)
 
 /** Of two with the same id, the later one takes the place of the earlier, but never of one that's fixed,
@@ -50,7 +44,7 @@ const nameOf = (which: Which) => (typeof which === 'string' ? which : `about: ${
 const add = (kind: Kind) => (all: readonly Contribution[], one: Contribution): readonly Contribution[] => {
   const at = all.findIndex(({value}) => value.id === one.value.id)
   if (at < 0) return [...all, {...one, precedence: undefined}]
-  if (!mayTouch(pointOf(one), kind, all[at].value) || !isSameKind(pointOf(one), all[at].value, one.value)) {
+  if (!mayTouch(pointOf(one), kind, all[at].value) || all[at].value.about !== one.value.about) {
     one.tell?.(`“${one.value.id}” can’t be replaced.`)
     return all
   }
@@ -71,7 +65,7 @@ export const createLayers = (base: FacetRuntime) => {
   const cache = new Map<string, Map<string | null, unknown>>()
   /** So that a change is made once, and what it gives stays the same: React would draw another component anew. */
   const made = new WeakMap<Wish, WeakMap<object, object | null>>()
-  const ownWishes = base.contributions(wishesFacet).toSorted((a, b) => (a.precedence ?? 0) - (b.precedence ?? 0)).map(({value}) => value)
+  const ownWishes = base.read(wishesFacet)
 
   const make = ({how, guard, point, tell}: Change, original: Item): Item | null => {
     try {
@@ -81,7 +75,7 @@ export const createLayers = (base: FacetRuntime) => {
       if (wanted === original) return original
       if (wanted === null) return null
       const checked = point.check({...wanted, id: original.id, fixed: original.fixed}, guard, original) as Item
-      if (!isSameKind(point, original, checked)) throw new Error('it can’t become something else')
+      if (original.about !== checked.about) throw new Error('it can’t become something else')
       const same = Object.keys(checked).filter(part => part !== 'id' && wanted[part] === untouched[part])
       return {...checked, ...Object.fromEntries(same.map(part => [part, original[part]]))}
     } catch (error) {
@@ -101,20 +95,20 @@ export const createLayers = (base: FacetRuntime) => {
     if (!results.has(original)) results.set(original, makeIt(change, original))
     return results.get(original) as Item | null
   }
-  /** Changes those that it's meant for, and leaves out what becomes nothing. */
-  const each = (all: readonly Contribution[], isMeantFor: (item: Item) => boolean, how: (item: Item) => Item | null) =>
+  /** Changes those that it's meant for and may have, and leaves out what becomes nothing. */
+  const apply = <One extends Wish>(all: readonly Contribution[], change: One, may: (item: Item) => boolean, makeIt: (change: One, original: Item) => Item | null) =>
     all.flatMap(one => {
-      const value = isMeantFor(one.value) ? how(one.value) : one.value
+      if (!isMeant(change.which, one.value) || !may(one.value)) return [one]
+      const value = once(change, one.value, makeIt)
       return value ? [value === one.value ? one : {...one, value}] : []
     })
-  const applyOwn = (all: readonly Contribution[], wish: Wish) => each(all, item => isMeant(wish.which, wish.point, item), item => once(wish, item, makeOwn))
-  const apply = (kind: Kind) => (all: readonly Contribution[], change: Change) => {
+  const applyTheirs = (kind: Kind) => (all: readonly Contribution[], change: Change) => {
     const {which, point, tell} = change
-    const meant = all.filter(({value}) => isMeant(which, point, value))
-    const may = (item: Item) => isMeant(which, point, item) && mayTouch(point, kind, item)
+    const may = (item: Item) => mayTouch(point, kind, item)
+    const meant = all.filter(({value}) => isMeant(which, value))
     // One that's for many doesn't mean those it can't have.
     if (!meant.some(({value}) => may(value))) tell(meant.length ? `“${nameOf(which)}” can’t be changed.` : `There’s no “${nameOf(which)}” that it could change.`)
-    return each(all, may, item => once(change, item, make))
+    return apply(all, change, may, make)
   }
 
   const collect = (facetId: string, all: readonly Contribution[], roomId: string | null) => {
@@ -125,12 +119,12 @@ export const createLayers = (base: FacetRuntime) => {
       const those = here.filter(layer => layer.kind === kind)
       // All that they add first, so that one can change what another adds.
       const added = those.flatMap(({contributions}) => contributions as readonly Contribution[]).filter(({facet}) => facet.id === facetId).reduce(add(kind), before)
-      return those.flatMap(({changes}) => changes).filter(({point}) => point.id === facetId).reduce(apply(kind), added)
-    }, ownWishes.filter(({point}) => point.id === facetId).reduce(applyOwn, all))
+      return those.flatMap(({changes}) => changes).filter(({point}) => point.id === facetId).reduce(applyTheirs(kind), added)
+    }, ownWishes.filter(({point}) => point.id === facetId).reduce((before, wish) => apply(before, wish, () => true, makeOwn), all))
   }
 
   const change = (brought: readonly Brought[]) => {
-    for (const each of brought) about(each).forEach(facetId => cache.delete(facetId))
+    for (const each of brought) pointsOf(each).forEach(facetId => cache.delete(facetId))
     listeners.forEach(listener => listener())
   }
 

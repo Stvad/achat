@@ -11,6 +11,17 @@ const reasonOf = (error: unknown) => (error instanceof Error ? error.message : S
 /** False while something goes on that code made happen, such as with `button.click()`. The browser knows. Without an event
  *  going on, achat itself is what calls, some time after a tap. */
 const isRealEvent = () => window.event?.isTrusted !== false
+/** True while an extension by itself calls what it changed. That can be another one's, which would take the call for achat's. */
+let isByCode = false
+const byCode = <Answer,>(is: boolean, act: () => Answer): Answer => {
+  const before = isByCode
+  isByCode ||= is
+  try {
+    return act()
+  } finally {
+    isByCode = before
+  }
+}
 
 /** For one answer, such as the links in a line of a message. Anything sensible takes far less. */
 const SLOWEST_MS = 200
@@ -138,7 +149,7 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
       }
     },
     act: async (act, asked) => {
-      const byPerson = asked && isRealEvent()
+      const byPerson = asked && !isByCode && isRealEvent()
       const sent: Promise<unknown>[] = []
       if (byPerson) {
         acting++
@@ -164,7 +175,8 @@ export const createGuard = ({onlyIn, isOn = () => true, watched, tell, onSlow, o
     // achat's own code gets the whole chat back, but it's still the extension that calls it, so nothing more without a tap.
     hand: original => Object.fromEntries(Object.entries(original).map(([part, value]) => {
       const isAct = typeof value === 'function' && !/^[A-Z]/.test(part)
-      return [part, isAct ? (...given: unknown[]) => running(false, () => (value as (...given: unknown[]) => unknown)(...withChat(given.map(each => wholes.get(each as object) ?? each), chat => (acting > 0 ? wholeOf(chat) : byTap(wholeOf(chat)))))) : value]
+      return [part, isAct ? (...given: unknown[]) => running(false, () => byCode(acting === 0, () =>
+        (value as (...given: unknown[]) => unknown)(...withChat(given.map(each => wholes.get(each as object) ?? each), chat => (acting > 0 ? wholeOf(chat) : byTap(wholeOf(chat))))))) : value]
     })) as typeof original,
   }
   return {

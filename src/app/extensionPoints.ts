@@ -17,16 +17,17 @@ export type OpenTo = 'room' | 'person' | 'none'
 export interface Point<Item extends {id: string} = {id: string}> extends Facet<Item> {
   openTo: OpenTo
   check: Check<Item>
-  /** Where contributions are of several kinds, and who may use one depends on that. Then `openTo` is for the most open kind. */
-  kinds?: {of(item: Item): string; openTo: Readonly<Record<string, OpenTo>>}
+  /** Where who may use a contribution depends on what it's about. Then `openTo` is for the most open ones. */
+  byAbout?: Readonly<Record<string, {openTo: OpenTo}>>
 }
-export const openToOf = <Item extends {id: string}>({openTo, kinds}: Pick<Point<Item>, 'openTo' | 'kinds'>, item: Item): OpenTo => kinds?.openTo[kinds.of(item)] ?? openTo
+export const openToOf = ({openTo, byAbout}: Pick<Point, 'openTo' | 'byAbout'>, {about}: {id: string; about?: unknown}): OpenTo =>
+  (byAbout ? byAbout[about as string]?.openTo ?? 'none' : openTo)
 
 /** One contribution, by its id, or all of them, or all of a kind. */
 export type Which = string | {about: string}
 export const ALL = '*'
 export interface Wish {
-  point: Pick<Point, 'id' | 'check' | 'openTo' | 'kinds'>
+  point: Pick<Point, 'id' | 'check' | 'openTo' | 'byAbout'>
   which: Which
   how: (original: object) => unknown
 }
@@ -37,10 +38,10 @@ export const wishesFacet = defineFacet<Wish>({id: 'wishes'})
  *  asked once for each, so it should depend on nothing else. It can say which kind it gets, such as `MessageAction`. */
 export const change = <All extends {id: string}, Item extends All = All>(point: Point<All>, which: Which, how: (original: Item) => Item | null, options?: {precedence?: number}) =>
   wishesFacet.of({point: point as unknown as Point, which, how: how as unknown as Wish['how']}, options)
-const point = <Item extends {id: string}>(id: string, openTo: OpenTo, check: Check<Item>, kinds?: Point<Item>['kinds']): Point<Item> => {
+const point = <Item extends {id: string}>(id: string, openTo: OpenTo, check: Check<Item>, byAbout?: Point<Item>['byAbout']): Point<Item> => {
   const facet = defineFacet<Item>({id, combine: dedupById(id)})
   // A contribution has the whole point, or nobody could tell from it who may use that.
-  const made: Point<Item> = {...facet, openTo, check, kinds, of: (value, options) => ({...facet.of(value, options), facet: made})}
+  const made: Point<Item> = {...facet, openTo, check, byAbout, of: (value, options) => ({...facet.of(value, options), facet: made})}
   return made
 }
 /** Extensions can't replace, change or switch off a contribution with this. For what keeps someone's keys or account
@@ -153,33 +154,25 @@ const words = <At extends object>(parts: readonly string[]): Check<string | ((at
   const otherwise = typeof before === 'string' ? before : 'Something an extension adds'
   return withOnly<At, string>(parts, asks(text, otherwise))(value, guard, typeof before === 'function' ? before : undefined)
 }
-/** What an extension's action gets, by name. A new part of `Subjects` or `Means` isn't theirs before it's here. */
-const PARTS = {
-  message: {asked: ['message', 'chat'], chosen: ['compose']},
-  room: {asked: ['room', 'chat'], chosen: []},
-  person: {asked: ['person', 'room', 'allowed', 'chat'], chosen: []},
-} as const satisfies {[Of in About]: {asked: readonly (keyof Subjects[Of])[]; chosen: readonly (keyof Means[Of])[]}}
-const ACTIONS_OPEN_TO: Record<About, OpenTo> = {message: 'room', room: 'person', person: 'person'}
-
-const actionOn = <Of extends About>(about: Of) => {
-  const {asked, chosen}: {asked: readonly string[]; chosen: readonly string[]} = PARTS[about]
-  return {
-    id: text, fixed: onlyOurs, about: word(about), label: words<Subjects[Of]>(asked), destructive: maybe(flag), before: maybe(text), after: maybe(text),
-    applies: maybe(withOnly<Subjects[Of], boolean>(asked, asks(yes, false))),
-    run: withOnly([...asked, ...chosen], acts as Check<(at: Place<Of>) => Promise<void>>),
-  } as Shape<ActionOn<Of> & Fixed>
+/** `asked` and `chosen` name what an extension's action gets. A new part of `Subjects` or `Means` isn't theirs before it's named. */
+const actionOn = <Of extends About>(about: Of, asked: readonly (keyof Subjects[Of] & string)[], chosen: readonly (keyof Means[Of] & string)[] = []) => ({
+  id: text, fixed: onlyOurs, about: word(about), label: words<Subjects[Of]>(asked), destructive: maybe(flag), before: maybe(text), after: maybe(text),
+  applies: maybe(withOnly<Subjects[Of], boolean>(asked, asks(yes, false))),
+  run: withOnly([...asked, ...chosen], acts as Check<(at: Place<Of>) => Promise<void>>),
+} as Shape<ActionOn<Of> & Fixed>)
+/** Who may use an action, and what it has to be, by what it's about. */
+const ACTIONS: {readonly [Of in About]: {openTo: OpenTo; check: Check<Extract<Action, {about: Of}> & Fixed>}} = {
+  message: {openTo: 'room', check: exactly<MessageAction & Fixed>({...actionOn('message', ['message', 'chat'], ['compose']), label: text, swipeIcon: maybe(text), keys: maybe(keys)})},
+  room: {openTo: 'person', check: exactly<RoomAction & Fixed>(actionOn('room', ['room', 'chat']))},
+  person: {openTo: 'person', check: exactly<PersonAction & Fixed>(actionOn('person', ['person', 'room', 'allowed', 'chat']))},
 }
-const ACTION_CHECKS = {
-  message: exactly<MessageAction & Fixed>({...actionOn('message'), label: text, swipeIcon: maybe(text), keys: maybe(keys)}),
-  room: exactly<RoomAction & Fixed>(actionOn('room')),
-  person: exactly<PersonAction & Fixed>(actionOn('person')),
-} satisfies {[Of in About]: Check<Extract<Action, {about: Of}> & Fixed>}
-const isAbout = word(...Object.keys(ACTION_CHECKS) as About[])
+const isAbout = word(...Object.keys(ACTIONS) as About[])
 
 export const actionsFacet = point<Action & Fixed>('actions', 'room', (value, guard, before) => {
   const {about} = shape<{about: About}>({about: isAbout})(value, guard)
-  return ACTION_CHECKS[about](value, guard, before)
-}, {of: ({about}) => about, openTo: ACTIONS_OPEN_TO})
+  // Without `applies` it always did, so that's what counts if the changed one can't answer.
+  return ACTIONS[about].check(value, guard, before && {applies: () => true, ...before})
+}, ACTIONS)
 
 const isMessage: Check<Message> = value => {
   const {roomId, eventId, senderId} = (value ?? {}) as Partial<Record<keyof Message, unknown>>
@@ -424,12 +417,10 @@ export interface Shortcut<Place extends ShortcutPlace = ShortcutPlace> {
 }
 /** For what an extension brings: only what it may have, and what it opens is guarded too. */
 const atPlace = <Answer>(check: Check<(place: ShortcutPlace) => Answer>): Check<(place: ShortcutPlace) => Answer> => (value, guard, before) => {
-  const ask = check(value, guard, before)
-  return ({chat, roomId, threadId, message, writing, open, show, compose, write}) => ask({
-    chat, roomId, threadId, message, writing, open, compose, write,
-    show: sheet => show(sheetToShow(sheet, guard)),
-  })
+  const ask = withOnly(SHORTCUT_PARTS, check)(value, guard, before)
+  return place => ask({...place, show: sheet => place.show(sheetToShow(sheet, guard))})
 }
+const SHORTCUT_PARTS = ['chat', 'roomId', 'threadId', 'message', 'writing', 'open', 'show', 'compose', 'write'] as const satisfies readonly (keyof ShortcutPlace)[]
 const sheetToShow = shape<Parameters<ShortcutPlace['show']>[0]>({label: text, wide: maybe(flag), Component: component})
 const shortcutParts = {
   label: text, group: maybe(word(...SHORTCUT_GROUPS)), keys, where: maybe(word('conversation', 'writing', 'message')), repeats: maybe(flag),
@@ -466,8 +457,3 @@ export const pickRenderer = (renderers: readonly (MessageRenderer & Fixed)[], me
   const matching = renderers.filter(renderer => judge(() => renderer.matches(message)))
   return matching.findLast(({fixed}) => fixed) ?? matching.at(-1)
 }
-
-/** Those that apply to a message. */
-export const pickActions = <Subject, Where, Action extends {applies?(subject: Subject, where: Where): boolean}>(
-  actions: readonly Action[], subject: Subject, where: Where,
-): readonly Action[] => actions.filter(action => judge(() => action.applies?.(subject, where) ?? true))
