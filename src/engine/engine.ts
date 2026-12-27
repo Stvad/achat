@@ -54,6 +54,8 @@ export interface Engine {
   onRoomsAnswered(listener: (answered: boolean) => void): () => void
   /** Calls back when an edit of a message is sent, and when the server has taken it, or won't ever. */
   onEditNews(listener: (news: EditNews) => void): () => void
+  /** Calls back with how much of the engine has arrived, in percent, when it comes over the network. */
+  onLoaded(listener: (percent: number) => void): () => void
   /** Calls back once if the engine crashes. It can't be used after that. */
   onCrash(listener: (message: string) => void): () => void
   /** Finishes writing, then ends the engine. Another one must not start before this resolves.
@@ -92,6 +94,7 @@ export const startEngine = (): Engine => {
   const editListeners = new Set<(news: EditNews) => void>()
   /** The engine sends what it still has as soon as it runs, and the chat is there a moment later. */
   const earlyNews: EditNews[] = []
+  const loadedListeners = new Set<(percent: number) => void>()
   let roomsAnswered = false
   let lastId = 0
   let ended: string | null = null
@@ -114,6 +117,7 @@ export const startEngine = (): Engine => {
     if ('events' in data) return data.events.forEach(event => eventListeners.forEach(listener => listener(event)))
     if ('crashed' in data) return crash(data.crashed)
     if ('log' in data) return console.warn(data.log)
+    if ('loaded' in data) return loadedListeners.forEach(listener => listener(data.loaded))
     if ('sync' in data) return syncListeners.forEach(listener => listener(data.sync))
     if ('editNews' in data) {
       if (!editListeners.size) earlyNews.push(data.editNews)
@@ -163,6 +167,7 @@ export const startEngine = (): Engine => {
       earlyNews.splice(0).forEach(listener)
       return listen(editListeners, listener)
     },
+    onLoaded: listener => listen(loadedListeners, listener),
     onCrash: listener => listen(crashListeners, listener),
     stop: async (atOnce = false) => {
       if (ended) return
