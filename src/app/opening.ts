@@ -151,6 +151,8 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   }, [unreadFrom, view, change])
 
   return {
+    /** Opened for a jump that still looks. Nobody has seen yet what's unread there. */
+    isForJump: forJump && jumping,
     showing, unreadFrom, isCurrent, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind,
     doubt: useCallback(() => setOpening({...DONE, sure: false}), []),
     vouch: useCallback(() => setOpening(now => ((now.sure && !now.marked) || !now.showing ? now : {...now, sure: true, marked: false})), []),
