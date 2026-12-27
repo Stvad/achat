@@ -18,6 +18,8 @@ const VIEW = 400
 let view = VIEW
 /** How far below the window's top the conversation begins, as other things above it take space. */
 let edge = 0
+/** Where each row was at the end of the last `after`. */
+let places: {id?: string; top: number; bottom: number}[] = []
 
 /** jsdom has no layout, so this is one: rows below each other. */
 const layOut = (scroller: HTMLElement) => {
@@ -38,7 +40,7 @@ const layOut = (scroller: HTMLElement) => {
 }
 
 /** Where the view is after these steps, and whether it offers to go to the newest message. */
-const after = async (steps: readonly Step[], {atOnce, follows, lines = false}: {atOnce: boolean; follows?: boolean; lines?: boolean}) => {
+const after = async (steps: readonly Step[], {atOnce, follows, lines = false, endsWithLine = false}: {atOnce: boolean; follows?: boolean; lines?: boolean; endsWithLine?: boolean}) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class {
     constructor(told: () => void) { settle = told }
@@ -58,7 +60,7 @@ const after = async (steps: readonly Step[], {atOnce, follows, lines = false}: {
       scroller.current = found
       if (found && !element) layOut(element = found)
     }
-    return <div ref={place}><ol>{rows.map(({id, height}) => <li key={id} {...(lines ? {className: 'happened'} : {className: 'message', 'data-event': `$${id}`})} data-height={height} />)}</ol></div>
+    return <div ref={place}><ol>{rows.map(({id, height}) => <li key={id} {...(lines ? {className: 'happened'} : {className: 'message', 'data-event': `$${id}`})} data-height={height} />)}{endsWithLine && <li key="end" className="happened" data-height={100} />}</ol></div>
   }
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   const draw = (next: Row[]) => act(async () => root.render(<Rows rows={rows = next} />))
@@ -97,8 +99,8 @@ const after = async (steps: readonly Step[], {atOnce, follows, lines = false}: {
     await tell()
     const {scrollHeight, clientHeight, scrollTop} = element!
     const topOf = (id: number) => element!.querySelector(`[data-event="$${id}"]`)?.getBoundingClientRect().top
-    const onScreen = [...element!.querySelectorAll<HTMLElement>('li')].map(row => ({id: row.dataset.event, ...row.getBoundingClientRect().toJSON() as {top: number; bottom: number}})).filter(({top, bottom}) => bottom > edge && top < edge + view)
-    return {onScreen, isAtStart: scrollTop < 1, below: scrollHeight - clientHeight - scrollTop, away: steady.away, lost: steady.lost, topOf20: topOf(20), topOfFound: topOf(1020)}
+    places = [...element!.querySelectorAll<HTMLElement>('li')].map(row => ({id: row.dataset.event, ...row.getBoundingClientRect().toJSON() as {top: number; bottom: number}}))
+    return {isAtStart: scrollTop < 1, below: scrollHeight - clientHeight - scrollTop, away: steady.away, lost: steady.lost, topOf20: topOf(20), topOfFound: topOf(1020)}
   } finally {
     await act(async () => root.unmount())
     document.body.replaceChildren()
@@ -182,6 +184,11 @@ it('goes back to the same place when messages are deleted near the start, and ol
   const {below} = await after(steps, {atOnce: true})
   expect(await after([...steps, {act: 'remove', ids: [6]}], {atOnce: true})).toMatchObject({lost: null, below})
 })
+it('notices that the list started over also when a line that came into sight outlives it', async () => {
+  // 34 to 38 are on the screen, and the line only once two of them are gone.
+  const steps: Step[] = [{act: 'scroll', by: -250}, {act: 'tell'}, {act: 'remove', ids: [35, 36]}]
+  expect((await after([...steps, {act: 'startOver'}], {atOnce: true, endsWithLine: true})).lost).not.toBeNull()
+})
 it('lets an iPhone move the whole page to make room for its keyboard', async () => {
   const start: Step[] = [{act: 'scroll', by: -300}, {act: 'tell'}]
   const {below} = await after(start, {atOnce: true})
@@ -219,13 +226,14 @@ const happening: fc.Arbitrary<Step> = fc.oneof(
 fuzz('keeps something of what’s on the screen where it is, whatever is deleted, comes or changes its height around it', 200, fc.asyncProperty(fc.integer({min: 0, max: 350}), fc.array(happening, {minLength: 1, maxLength: 12}), async (by, steps) => {
   const start: Step[] = [{act: 'goTo', id: 18}, {act: 'scroll', by}, {act: 'tell'}]
   const seen = await after([...start, ...steps.slice(0, -1)], {atOnce: true})
+  const onScreen = places.filter(({top, bottom}) => bottom > edge && top < edge + view)
   const now = await after([...start, ...steps], {atOnce: true})
   const last = steps.at(-1)!
   const isStill = ({id}: {id?: string}) => !(last.act === 'remove' && last.ids.some(gone => id === `$${gone}`))
-  const kept = seen.onScreen.filter(isStill)
+  const kept = onScreen.filter(isStill)
   // Without any of them the list has started over. At either end there may be too little to keep the place.
   if (seen.lost || !kept.length || [seen, now].some(({isAtStart, below}) => isAtStart || below < 1)) return
   expect(now.lost).toBeNull()
   // When one between two others goes, one of them has to move.
-  expect(kept.filter(({id, top}) => now.onScreen.find(row => row.id === id)?.top === top), 'all of it moved').not.toEqual([])
+  expect(kept.filter(({id, top}) => places.find(row => row.id === id)?.top === top), 'all of it moved').not.toEqual([])
 }))
