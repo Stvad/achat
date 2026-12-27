@@ -613,23 +613,27 @@ it('erases a login although the note about it gets lost, whenever that is', asyn
   expect(lost).toBeGreaterThan(5)
 })
 
-it('goes on erasing when this tab finds only then that it can’t draw, although the note about it gets lost', async () => {
-  let erasing = 0
-  for (let when = 0; when < 30; when++) await inWorld(async world => {
+it.each(['before', 'after'])('doesn’t stop halfway when somebody signs out just %s this tab finds that it can’t draw, although the note about it gets lost', async order => {
+  let stopped = 0
+  for (let when = 0; when < 12; when++) for (let lost = 0; lost < 6; lost++) await inWorld(async world => {
     const usual = outside.canStillDraw
     let answer: (() => void) | null = null
     outside.canStillDraw = () => new Promise(resolve => { answer = () => resolve(false) })
     const {page, button} = (await visit(world, 0))!
     outside.canStillDraw = usual
-    await world.click(page, button)
+    const acts = [() => world.click(page, button), () => world.browser.as(page, answer!)]
+    const [first, second] = order === 'before' ? acts : acts.reverse()
+    await first()
     for (let i = 0; i < when; i++) await world.step(0)
-    if (isErasing()) erasing++
+    if (page.ended) return
+    stopped++
+    await second()
+    for (let i = 0; i < lost; i++) await world.step(0)
     world.loseNote()
-    await world.browser.as(page, answer!)
     for (let i = 0; i < 200; i++) await world.step(0)
     if (world.unwanted.size) expect([...world.browser.stores.values()].map(({content}) => content)).toEqual([undefined, undefined])
   })
-  expect(erasing).toBeGreaterThan(5)
+  expect(stopped).toBeGreaterThan(5)
 })
 
 const says = (world: World, page: Page) => world.views.get(page)!.element.textContent

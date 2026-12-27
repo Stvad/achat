@@ -261,6 +261,8 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   const restartedAt = useRef(-Infinity)
   /** The note about erasing doesn't do for this: Safari can lose it. */
   const erasing = useRef(false)
+  /** The page is about to be loaded again, which would cut off erasing. */
+  const leaving = useRef(false)
 
   useEffect(() => {
     let engine: Engine | null = null
@@ -280,6 +282,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       show(next)
       if (await draws) window.name = ''
       else if (!stopped && !erasing.current && mayLoadAgain()) {
+        leaving.current = true
         await stop() // the login may be being saved
         location.reload()
       }
@@ -343,7 +346,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
 
   const startOver = async (erase: typeof signOut, engine: Engine) => {
     const isMine = async () => !!(await claim.current?.isHeld())
-    if (erasing.current) return // asked twice
+    if (erasing.current || leaving.current) return // the former if asked twice
     erasing.current = true
     const done = stayOpen()
     try {
