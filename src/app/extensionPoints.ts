@@ -66,23 +66,47 @@ const keys: Check<readonly Keys[]> = value => (Array.isArray(value) ? value as u
   return each
 })
 
-/** Something to do with one message, in the menu it opens. */
-export interface MessageAction {
+/** What an action on a message is asked about. */
+export interface OnMessage {
+  message: Message
+  /** In a thread, it's the thread's. */
+  chat: ChatApi
+}
+/** What it can use once someone chose it. */
+export interface MessagePlace extends OnMessage {
+  /** Puts the text box in a mode, such as replying. */
+  compose(mode: ComposerMode): void
+}
+/** Something people can do. It's described once, and menus, swiping and keys are ways to it. */
+export interface Action {
   id: string
+  /** What it's done to, which says what it gets. */
+  about: 'message'
   label: string
-  /** Shown in the colour for things that can't be undone. */
+  /** Shown in the colour for things that can't be undone, and after all others. What it asks first is part of `run`. */
   destructive?: boolean
+  /** Its place in a menu: right before or after the one with this id. Otherwise they're in the order they were contributed. */
+  before?: string
+  after?: string
   /** Makes swiping the message to the right do this too, showing this character meanwhile. With
    *  several, the last one that applies wins. */
   swipeIcon?: string
   /** Do this to the message that has the focus. As with a `Shortcut` of the same id, `shortcutKeysFacet` can change them. */
   keys?: Keys | readonly Keys[]
-  applies?(message: Message, chat: ChatApi): boolean
-  /** If it rejects, the menu shows the reason. */
-  run(message: Message, app: {chat: ChatApi; compose(mode: ComposerMode): void}): void | Promise<void>
+  /** Asked while messages are drawn, so it gets nothing that does something. */
+  applies?(at: OnMessage): boolean
+  /** Call it with `runAction`. If it rejects, the person sees the reason, except after a swipe. */
+  run(at: MessagePlace): void | Promise<void>
 }
-export const messageActionsFacet = listFacet<MessageAction>('message-actions', 'room', {
-  label: text, destructive: maybe(flag), swipeIcon: maybe(text), keys: maybe(keys), applies: maybe(asks(yes, false)), run: acts,
+/** Calls what an extension brings with only these parts, whatever else is there. */
+const withOnly = <At extends object, Answer>(parts: readonly (keyof At)[], check: Check<(at: At) => Answer>): Check<(at: At) => Answer> => (value, guard, before) => {
+  const call = check(value, guard, before)
+  return at => call(Object.fromEntries(parts.map(part => [part, at[part]])) as At)
+}
+export const actionsFacet = listFacet<Action>('actions', 'room', {
+  about: word('message'), label: text, destructive: maybe(flag), before: maybe(text), after: maybe(text), swipeIcon: maybe(text), keys: maybe(keys),
+  applies: maybe(withOnly(['message', 'chat'], asks<[OnMessage], boolean>(yes, false))),
+  run: withOnly(['message', 'chat', 'compose'], acts as Check<(at: MessagePlace) => Promise<void>>),
 })
 
 const isMessage: Check<Message> = value => {
@@ -396,7 +420,7 @@ export interface ShortcutKeys {
 export const shortcutKeysFacet = listFacet<ShortcutKeys>('shortcut-keys', 'room', {keys})
 
 /** Messages are written by others, so a feature can meet content it didn't expect. */
-const judge = (check: () => boolean): boolean => {
+export const judge = (check: () => boolean): boolean => {
   try {
     return check()
   } catch (error) {

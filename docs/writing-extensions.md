@@ -7,9 +7,10 @@ An extension is one plain JavaScript file that changes achat for one person, or 
  * @name Short name
  * @description One sentence on what it does, for whoever decides about turning it on.
  */
-export default ({messageExtrasFacet, change, messageActionsFacet, React: {createElement: h}}) => [
+export default ({messageExtrasFacet, actionsFacet, change, React: {createElement: h}}) => [
   messageExtrasFacet.of({id: 'short-name/what', place: 'below', Component: ({message}) => h('small', null, message.body.length)}),
-  change(messageActionsFacet, 'forward', action => ({...action, label: 'Pass on'})),
+  actionsFacet.of({about: 'message', id: 'short-name/wave', label: 'Wave', run: ({message, chat}) => chat.sendText(message.roomId, {body: '👋'})}),
+  change(actionsFacet, 'forward', action => ({...action, label: 'Pass on'})),
 ]
 ```
 

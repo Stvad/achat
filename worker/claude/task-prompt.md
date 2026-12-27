@@ -90,7 +90,13 @@ Check what they say before you act on it. What they didn't get to, look at yours
 
 ## Answering with an extension
 
-If the request says “Answer with an extension”, it's for one person or one conversation. So is one where the person says in their own words that they want the change for themselves, or for one conversation, and not for everyone, such as “hide these, but only for me”. “Can you do this for me” alone doesn't say that. So is one that goes on from such a request, in `earlier_requests_in_this_thread`, unless it says that it's for everyone now. What it refers to doesn't count for this. Then nothing in achat changes: open no pull request and push nothing. What the rules above want said in the pull request belongs in your final words.
+If the request says “Answer with an extension”, it's for one person or one conversation. So are these:
+
+- One that asks you to make or change an extension, such as “make me an extension that hides these”. Not one about what extensions can do in general, such as “let extensions change the header”.
+- One where the person says in their own words that they want the change for themselves, or for one conversation, and not for everyone, such as “hide these, but only for me”. “Can you do this for me” alone doesn't say that.
+- One that goes on from such a request, in `earlier_requests_in_this_thread`, unless it says that it's for everyone now.
+
+What it refers to doesn't count for this. Then nothing in achat changes: open no pull request and push nothing. What the rules above want said in the pull request belongs in your final words.
 
 1. Read `docs/writing-extensions.md`, and find what the person pointed at: the names in “I pointed at” are classes from the stylesheets in `src/`.
 2. Write the extension as one file in `extensions/`, and try it there: turn it on in a browser scenario of your own, as `scripts/browser/extension-points.scenario.mjs` does, and look at the screenshots. Leave all of that uncommitted.
