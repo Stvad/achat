@@ -318,17 +318,19 @@ export interface ComposerAction {
 export const composerActionsFacet = listFacet<ComposerAction>('composer-actions', 'room', {Component: component})
 
 /** Something to send that isn't text, in the menu of the plus beside the text box. It either asks the
- *  device for files, or opens something in place of the menu. */
+ *  device for files, or opens something in place of the menu, or does an action. */
 export type PlusItem = {id: string; label: string; Icon: ComponentType} & (
   /** `accept` is that of a file input. `chat` is the room's or the thread's, wherever the plus is. */
   | {accept: string; onFiles(files: readonly File[], roomId: string, chat: ChatApi): void | Promise<void>}
   | {Component: ComponentType<{roomId: string; onClose: () => void}>}
+  /** The id of an action about `openRoom`. */
+  | {does: string}
 )
 type FixedItem<Part extends string> = Extract<PlusItem, Record<Part, unknown>> & Fixed
 const plusItem = {id: text, label: text, Icon: component, fixed: onlyOurs}
 export const plusMenuFacet = point<PlusItem & Fixed>('plus-menu', 'room', either('accept',
   exactly<FixedItem<'accept'>>({...plusItem, accept: text, onFiles: acts}),
-  exactly<FixedItem<'Component'>>({...plusItem, Component: component})))
+  either('does', exactly<FixedItem<'does'>>({...plusItem, does: text}), exactly<FixedItem<'Component'>>({...plusItem, Component: component}))))
 
 /** Something to offer while writing, such as people's names after an @. */
 export interface ComposerSuggestion {

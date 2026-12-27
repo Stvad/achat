@@ -3,7 +3,7 @@ import {coordinates} from './maps'
 import {PinIcon} from './PinIcon'
 import {PlaceMessage} from './PlaceMessage'
 import './places.css'
-import {SharePlace, WhereaboutsIn} from './SharePlace'
+import {SharePlace} from './SharePlace'
 
 export const placesFeature = [
   messageRenderersFacet.of({id: 'place', matches: ({kind}) => kind === 'm.location' || kind === 'live-location', Component: PlaceMessage}),
@@ -15,8 +15,8 @@ export const placesFeature = [
     about: 'openRoom', id: 'share-place', label: 'Send your location', searchWords: 'place where share',
     run: ({roomId, threadId, chat, show}) => {
       if (!chat.identities.mayWrite(roomId)) throw new Error('Your location can’t be sent from here until you answer that warning.')
-      show({label: 'Send your location', Component: ({close}) => <WhereaboutsIn roomId={roomId} threadId={threadId} close={close} />})
+      show({label: 'Send your location', Component: ({close}) => <SharePlace roomId={roomId} threadId={threadId} close={close} />})
     },
   }),
-  plusMenuFacet.of({id: 'share-place', label: 'Your location', Icon: PinIcon, Component: SharePlace}),
+  plusMenuFacet.of({id: 'share-place', label: 'Your location', Icon: PinIcon, does: 'share-place'}),
 ]

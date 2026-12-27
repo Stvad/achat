@@ -5,6 +5,7 @@ import {actionsFacet, newChatRowsFacet, roomListButtonsFacet, screensFacet, type
 import {Picture} from '@/app/Picture'
 import {goInstead, messageHref, roomHref, roomListHref, screenHref} from '@/app/route'
 import type {Person, RoomAddress, RoomPreview} from '@/chat/api'
+import {onPlainClick} from './onPlainClick'
 import {PersonSearch} from './PersonSearch'
 import {useAttempt} from './useAttempt'
 import './startChat.css'
@@ -24,15 +25,11 @@ const useOpening = () => {
 
 const Problem = ({text}: {text: string}) => text && <p className="error pad" role="alert">{text}</p>
 
-const Start = ({id, href, Icon, hue}: NewChatRow & {hue: number}) => {
+const Start = ({id, href, Icon, hue, onError}: NewChatRow & {hue: number; onError: (why: string) => void}) => {
   const at = {chat: useChat(), roomId: null, threadId: null, rooms: [], ...useMeans()}
   const action = useActions('app').find(each => each.id === id)
   return action && doesApply(action, at) && (
-    <li><a className="person-row" href={href} onClick={event => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey) return
-      event.preventDefault()
-      void runAction(action, at)
-    }}><span className="picture group" data-hue={hue} aria-hidden="true"><Icon /></span><span className="name">{action.label}</span></a></li>
+    <li><a className="person-row" href={href} onClick={onPlainClick(() => void runAction(action, at).catch((e: Error) => onError(e.message)))}><span className="picture group" data-hue={hue} aria-hidden="true"><Icon /></span><span className="name">{action.label}</span></a></li>
   )
 }
 
@@ -40,13 +37,14 @@ const NewChat = () => {
   const chat = useChat()
   const rows = useFacet(newChatRowsFacet)
   const {busy, open, error} = useOpening()
+  const [problem, setProblem] = useState('')
   return (
     <div>
-      <Problem text={error} />
+      <Problem text={problem || error} />
       {busy && <p className="quiet pad">Opening…</p>}
       <PersonSearch disabled={busy} onPick={person => void open(() => chat.joining.direct(person.id))}>
         <ul className="people">
-          {rows.map((row, i) => <Start key={row.id} {...row} hue={3 + i % 3} />)}
+          {rows.map((row, i) => <Start key={row.id} {...row} hue={3 + i % 3} onError={setProblem} />)}
         </ul>
       </PersonSearch>
     </div>

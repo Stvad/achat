@@ -99,9 +99,9 @@ const Zoomable = ({url, alt, onSwipe, onClose, onError}: {url: string; alt: stri
 export const pictureId = ({eventId, transactionId}: Message) => eventId ?? transactionId ?? ''
 const isPicture = (message: Message) => message.kind === 'm.image'
 
-const ForwardButton = ({message}: {message: Message}) => {
+const ForwardButton = ({message, onError}: {message: Message; onError: (why: string) => void}) => {
   const forward = useAction('message', 'forward', usePlaceOf(message))
-  return forward && <button className="chip" onClick={() => void forward()}>Forward</button>
+  return forward && <button className="chip" onClick={() => void forward().catch((e: Error) => onError(e.message))}>Forward</button>
 }
 
 /** A panel, so the phone's back button closes it. */
@@ -114,6 +114,7 @@ export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: s
   const full = useBlobUrl(message ? message.id : null, () => chat.media(message!), {online: true})
   /** Whose full picture this device can't show, such as a HEIC photo on Android. */
   const [unreadable, setUnreadable] = useState<string | null>(null)
+  const [problem, setProblem] = useState('')
   const go = (by: number) => {
     const next = pictures[at + by]
     // In place of this one, so that going back closes the viewer whatever was looked at.
@@ -142,7 +143,8 @@ export const Viewer = ({roomId, argument, onClose}: {roomId: string; argument: s
           {message.trustIssue && message.trustIssue.level !== 'sign' && <span className={`trust ${message.trustIssue.level}`}>{message.trustIssue.text}</span>}
           <small className="quiet">{message.senderName}, {new Date(message.sentAt).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}</small>
         </span>
-        <ForwardButton message={message} />
+        {problem && <p className="error" role="alert">{problem}</p>}
+        <ForwardButton message={message} onError={setProblem} />
         {/* Not the action, which loads the file first: a phone opens its share sheet only right after a tap. */}
         <button className="chip" disabled={!full.blob} onClick={() => void save(full.blob!, message.attachment!.filename)}>Save</button>
       </footer>

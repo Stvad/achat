@@ -14,7 +14,7 @@ export const SaveFile = ({message}: {message: Message}) => {
       setState({error: (error as Error).message})
     }
   }
-  if (!save) return null
+  if (!save) return <span>{message.body}</span> // it's the only place that has the name
   return (
     <>
       <button className="file" onClick={() => void run()} disabled={state.busy}>{state.busy ? 'Loading…' : `Save ${message.body}`}</button>

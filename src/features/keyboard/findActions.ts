@@ -3,7 +3,8 @@ interface Findable {
   action: {searchWords?: string; destructive?: boolean}
 }
 const MOST = 6
-const wordsIn = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}’']+/gu) ?? []
+/** As a keyboard has them, however an apostrophe or an accent was written. */
+const wordsIn = (text: string) => text.normalize('NFC').toLowerCase().replaceAll('’', '\'').match(/[\p{L}\p{N}']+/gu) ?? []
 
 /** Those with a word that begins with each word of `query`. What can't be undone comes last. */
 export const findActions = <One extends Findable>(offered: readonly One[], query: string): readonly One[] => {

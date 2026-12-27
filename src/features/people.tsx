@@ -1,5 +1,5 @@
 import {useEffect, useState, useSyncExternalStore} from 'react'
-import {menuOf, useAction, useActions} from '@/app/actions'
+import {menuOf, useAction, useActions, usePlaceIn} from '@/app/actions'
 import {ActionSheet} from '@/app/ActionSheet'
 import {useChat, useChatData, useFacet, useKept} from '@/app/context'
 import {actionsFacet, panelsFacet, type Subjects} from '@/app/extensionPoints'
@@ -7,6 +7,7 @@ import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref, roomListHref} from '@/app/route'
 import {plainName, TrustSign} from '@/app/TrustSign'
 import type {ChatApi, NotifyMode, Person, RoomPerson, RoomSummary} from '@/chat/api'
+import {onPlainClick} from './onPlainClick'
 import {openDirect} from './openDirect'
 import {PersonRow, PersonSearch} from './PersonSearch'
 import {roomPicturesOf, type Chosen} from './roomPicture'
@@ -134,9 +135,10 @@ export const Edit = ({room, isSpace = false, details, onChange, chosen, onChoose
 
 const ROLE = {admin: 'Admin', moderator: 'Moderator'}
 
-const RoomPeople = ({room, people, banned, allowed}: {room: RoomSummary; people: readonly RoomPerson[]; banned: readonly RoomPerson[]; allowed: Allowed}) => {
+const RoomPeople = ({room, people, banned, allowed, onError}: {onError: (why: string) => void; room: RoomSummary; people: readonly RoomPerson[]; banned: readonly RoomPerson[]; allowed: Allowed}) => {
   const chat = useChat()
   const actions = useActions('person')
+  const invite = useAction('openRoom', 'invite', usePlaceIn(room.id))
   const [chosen, setChosen] = useState<RoomPerson | null>(null)
   const actionsFor = (person: RoomPerson) => {
     const at = {person, room, allowed, chat}
@@ -153,7 +155,7 @@ const RoomPeople = ({room, people, banned, allowed}: {room: RoomSummary; people:
     <section aria-label="People">
       <h3>{people.filter(({invited}) => !invited).length} in this room</h3>
       <ul className="people">
-        {allowed.invite && <li><a className="person-row" href={panelHref(room.id, 'invite')}><span className="picture person" data-hue="3" aria-hidden="true">+</span><span className="name">Add people</span></a></li>}
+        {allowed.invite && invite && <li><a className="person-row" href={panelHref(room.id, 'invite')} onClick={onPlainClick(() => void invite().catch((e: Error) => onError(e.message)))}><span className="picture person" data-hue="3" aria-hidden="true">+</span><span className="name">Add people</span></a></li>}
         {people.map(rowOf)}
       </ul>
       {canReturn.length > 0 && <><h3>Banned</h3><ul className="people" aria-label="Banned">{canReturn.map(rowOf)}</ul></>}
@@ -197,7 +199,7 @@ const About = ({roomId}: {roomId: string}) => {
       )}
       <Notifications room={room} />
       {error && <p className="error pad" role="alert">{error}</p>}
-      {loaded ? <RoomPeople room={room} {...loaded} /> : !error && <p className="quiet pad">Loading…</p>}
+      {loaded ? <RoomPeople room={room} {...loaded} onError={setError} /> : !error && <p className="quiet pad">Loading…</p>}
       <Leave room={room} onError={setError} />
     </div>
   )

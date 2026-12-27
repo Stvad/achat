@@ -2,7 +2,7 @@ import {act, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider, RoomProvider} from '@/app/context'
-import {actionsFacet, change, panelsFacet, roomStatusFacet, shortcutKeysFacet, type Action, type MessageAction, type RoomAction} from '@/app/extensionPoints'
+import {actionsFacet, change, panelsFacet, roomStatusFacet, screensFacet, shortcutKeysFacet, type Action, type MessageAction, type RoomAction} from '@/app/extensionPoints'
 import {createGuard} from '@/app/extensions/guard'
 import {createLayers} from '@/app/extensions/layers'
 import type {Extensions} from '@/app/extensions/running'
@@ -14,8 +14,11 @@ import {focusRow} from '@/app/shortcuts/focus'
 import type {ChatApi, Message, RoomSummary} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {mediaFeature} from './media'
 import {Upload} from './media/Picture'
+import {SaveFile} from './media/SaveFile'
 import {peopleFeature} from './people'
+import {startChatFeature} from './startChat'
 import {unsentFeature} from './unsent'
 
 // Whoever changes an action changes it wherever it's reached. So nothing may hold on to the one from before.
@@ -26,8 +29,8 @@ const room = {id: ROOM, name: 'Lake', lastActivity: 1, unread: 0, mentions: 0, p
 const done = vi.fn<(what: string) => void>()
 const nobody = () => false
 const chat = {
-  subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => [room], room: () => room, messages: () => [message], outbox: {failed: () => []},
-  drafts: createDevice().reopen(), joining: {leave: async () => done('left')},
+  threads: {here: null}, subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => [room], room: () => room, messages: () => [message], outbox: {failed: () => []},
+  drafts: createDevice().reopen(), joining: {addressIn: () => null, leave: async () => done('left')},
   people: {inRoom: async () => [], banned: async () => [], watch: () => () => {}}, roomSettings: {allowed: async () => ({unban: nobody}), powers: async () => () => []},
 } as unknown as ChatApi
 const all = [
@@ -180,4 +183,25 @@ it('with the buttons beside a message that wasn’t sent, and under a file on it
   await press('Don’t send')
   await press('Cancel')
   expect(done.mock.calls.flat()).toEqual(['before', 'retried', 'before', 'dropped', 'before', 'dropped'])
+})
+
+it('with the rows and links that lead to what an action does, and says why it didn’t work', async () => {
+  vi.stubGlobal('matchMedia', () => ({matches: false}))
+  const no = () => { throw new Error('Not today.') }
+  const refusing = resolveFacetRuntimeSync([peopleFeature, startChatFeature, change(actionsFacet, '*', (action: Action) => ({...action, run: no}) as Action)])
+  const [Page, NewChat] = [refusing.read(panelsFacet).find(({id}) => id === 'about')!.Component, refusing.read(screensFacet).find(({id}) => id === 'new')!.Component]
+  const allowing = {...chat, roomSettings: {...chat.roomSettings, allowed: async () => ({invite: true, unban: nobody})}, people: {...chat.people, known: async () => [], met: async () => []}} as unknown as ChatApi
+  const follow = async (what: ReactNode, name: string) => {
+    await act(async () => root.render(<AppProvider chat={allowing} runtime={refusing}>{what}</AppProvider>))
+    await act(async () => [...document.querySelectorAll('a')].find(({textContent}) => textContent.endsWith(name))!.click())
+    return document.querySelector('[role=alert]')?.textContent
+  }
+  expect(await follow(<Page roomId={ROOM} argument={null} onClose={() => {}} />, 'Add people')).toBe('Not today.')
+  expect(await follow(<NewChat argument={null} />, 'New group')).toBe('Not today.')
+})
+
+it('names a file also where nobody can save it', async () => {
+  const off = resolveFacetRuntimeSync([mediaFeature, change(actionsFacet, 'save-file', () => null)])
+  await act(async () => root.render(<AppProvider chat={chat} runtime={off}><SaveFile message={{...message, body: 'plan.pdf'}} /></AppProvider>))
+  expect(document.body.textContent).toBe('plan.pdf')
 })

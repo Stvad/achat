@@ -40,15 +40,21 @@ export const useMeans = (): Means['app'] => {
   const sheets = useSheets()
   return {open: href => { location.hash = href }, show: sheet => sheets.openerFor(null)(sheet)}
 }
-/** The same for one on this message, with what it's about. */
-export const usePlaceOf = (message: Message): Place<'message'> => {
-  const {roomId} = message
+/** The same in a conversation. */
+export const useMeansIn = (roomId: string): Means['openRoom'] => {
   const composers = useComposers()
   return {
-    message, chat: useChat(), ...useMeans(),
+    ...useMeans(),
     compose: mode => composers.start(roomId, mode),
     write: words => writeIn(textBoxIn(conversationAt(null)), words, composers, roomId),
   }
+}
+/** For an action on this message. */
+export const usePlaceOf = (message: Message): Place<'message'> => ({message, chat: useChat(), ...useMeansIn(message.roomId)})
+/** For one about the conversation that this is drawn in. */
+export const usePlaceIn = (roomId: string): Place<'openRoom'> => {
+  const chat = useChat()
+  return {roomId, threadId: chat.threads.here, chat, ...useMeansIn(roomId)}
 }
 
 /** For an `ActionSheet`: those that apply, in their order. `placeOf` gives what they can use, which can include closing it. */

@@ -29,4 +29,6 @@ it('takes signs for what they are', () => {
   expect(found('edit (')).toEqual(['Edit'])
   expect(found('don’t', [{label: 'Don’t send', action: {}}])).toEqual(['Don’t send'])
   expect(found('(')).toEqual([])
+  expect(found('don\'t', [{action: {}, label: 'Don’t send'}]), 'as a keyboard has it').toEqual(['Don’t send'])
+  expect(found('e\u0301', [{action: {}, label: '\u00e9diter'}]), 'however an accent is written').toEqual(['\u00e9diter'])
 })
