@@ -179,6 +179,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   const answer = await until('the answer', () => eventsIn(bob, roomId).find(event => event.getContent().body === 'I can bring plates'))
   assert.equal(answer.getWireContent()['m.relates_to'].rel_type, 'm.thread')
   assert.equal(answer.getContent().filename, 'a.txt', 'the words that were in the thread’s text box go with the file')
+  await kept(0)
   await chooseFiles(page, files[0])
   await staging().waitFor()
   await kept(1)

@@ -10,14 +10,14 @@ import {plainName, TrustSign} from './TrustSign'
 import {arrivedIn, goInstead, messageIn, panelHref, roomListHref, threadHref} from './route'
 import {useKeyboardFocus} from './shortcuts/focus'
 
-/** A page over the conversation, with a button that goes back. */
-const Over = ({title, className = '', leave = '‹', onBack, children}: {title: string | undefined; className?: string; leave?: string; onBack: () => void; children: ReactNode}) => {
+/** A page over the conversation, with a button that goes back. `of` says which conversation, where that isn't on the screen. */
+const Over = ({title, of, className = '', leave = '‹', onBack, children}: {title: string | undefined; of?: string | false; className?: string; leave?: string; onBack: () => void; children: ReactNode}) => {
   const section = useKeyboardFocus()
   return (
     <section className={`panel ${className}`} aria-label={title} ref={section}>
       <header className="bar">
         <button className="icon-button back" aria-label="Back to the conversation" onClick={onBack}>{leave}</button>
-        <h2>{title ?? 'Nothing here'}</h2>
+        <h2>{title ?? 'Nothing here'}{of && <small className="quiet">{of}</small>}</h2>
       </header>
       <Boundary fallback={<p className="error pad">This didn’t work. Go back and try again.</p>}>{children}</Boundary>
     </section>
@@ -76,7 +76,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
       </section>
       {threadId === null ? panelView : (
         <ThreadProvider key={threadId} roomId={roomId} threadId={threadId}>
-          <Over title="Thread" className="thread" leave={beside ? '×' : '‹'} onBack={way.fromThread}>
+          <Over title="Thread" of={isUnder && room.name} className="thread" leave={beside ? '×' : '‹'} onBack={way.fromThread}>
             {isUnder && roomBanners}
             <Conversation roomId={roomId} covered={!!panel} />
           </Over>
