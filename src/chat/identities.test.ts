@@ -300,3 +300,36 @@ it('no longer holds anything back because of someone whose change was accepted',
   answers['@bea:x'] = new Error('broken')
   await identities.checkBeforeSending(ROOM)
 })
+
+it('doesn’t trust an old list of who is here after a change that couldn’t be read', async () => {
+  const {identities, answers, others, list, emit} = start({'@bea:x': VERIFIED})
+  await identities.look('@new:x').then(() => { answers['@new:x'] = VERIFIED })
+  await identities.look('@new:x')
+  identities.watch(ROOM)
+  await settle()
+  others.push('@new:x')
+  answers['@new:x'] = CHANGED
+  list.mockRejectedValueOnce(new Error('offline'))
+  emit({type: 'members_changed', subscription: 1})
+  await settle()
+  await expect(identities.checkBeforeSending(ROOM)).rejects.toThrow(/isn’t who you verified/)
+  await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS)
+  expect(identities.mayWrite(ROOM)).toBe(false)
+})
+
+it('goes by the last change of who is here, however late an earlier answer comes', async () => {
+  const {identities, answers, others, list, emit} = start({'@bea:x': VERIFIED})
+  identities.watch(ROOM)
+  await settle()
+  let answer!: (people: {user_id: string; display_name: string}[]) => void
+  list.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
+  emit({type: 'members_changed', subscription: 1})
+  await settle()
+  others.push('@new:x')
+  answers['@new:x'] = CHANGED
+  emit({type: 'members_changed', subscription: 1})
+  await settle()
+  answer([{user_id: '@bea:x', display_name: 'bea'}])
+  await settle()
+  expect(identities.doubts(ROOM).map(({person}) => person.id)).toEqual(['@new:x'])
+})
