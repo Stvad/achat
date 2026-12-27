@@ -8,6 +8,7 @@ import {timelineButtonsFeature} from '@/features/timelineButtons'
 import {AppProvider, RoomProvider, useJump} from './context'
 import {Conversation} from './Conversation'
 import {aroundHref, panelHref, roomHref, routeNow, threadHref, useRoute} from './route'
+import {HALF_TO_HALF_MS, passTime, stopClock} from './settled.testing'
 import {GO_TO_NEWEST} from './shortcuts/focus'
 
 // The room's two lists: the newest messages, and those around an old one, with its address.
@@ -89,6 +90,7 @@ const toNewest = () => button('Go to the newest message')
 const old = (eventId: string) => aroundHref(roomHref(ROOM), eventId)
 
 beforeEach(() => {
+  stopClock()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   watching.clear()
@@ -222,6 +224,7 @@ it('stays at the first unread message for a double tap on the button', async () 
     scroller.scrollTop = 500
     scroller.dispatchEvent(new Event('scroll'))
   })
+  passTime(HALF_TO_HALF_MS)
   await act(async () => toNewest()!.click())
   expect(scroller.scrollTop).toBe(500)
 })
@@ -487,6 +490,7 @@ it('after a quote, the button leads from there back to the same place, and doesn
   await act(async () => wayBack()!.click())
   expect([location.hash, isOld(), topOf('$125')]).toEqual([roomHref(ROOM), false, before])
   expect(Element.prototype.animate).not.toHaveBeenCalled()
+  passTime(HALF_TO_HALF_MS)
   await act(async () => toNewest()!.click())
   expect(topOf('$125'), 'that was the second half of a double tap').toBe(before)
 })
