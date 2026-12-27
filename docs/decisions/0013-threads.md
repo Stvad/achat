@@ -14,10 +14,10 @@ What's said in a thread shows only in the thread, apart from the start of its la
 | It was deleted | "This message was deleted" stays, with its replies | The same |
 | A reply that didn't send | "Not sent" on the message it's about, in the header and in the list | In the thread |
 | Something half written in a thread | Stays in that thread. "Draft" on the message it's about, in the header, in the list and in the room list | "Drafts" in the sidebar |
-| The room list's preview and order | Go by the newest message, in a thread or not. Only what a program says in passing in a thread is left out, see below | Doesn't have them |
+| The room list's preview and order | Go by the newest message, in a thread or not | Doesn't have them |
 | "Mark as read" in the room list | Threads too. Only reading a room doesn't | The same |
 | @Claude's answers in the group chat | In the thread of the request, as before, so they're counted like any reply | |
-| What a program says in passing there (`m.notice`), such as each step of @Claude's | Isn't counted as new, because it notifies nobody. It is counted where achat can't be sure that no answer is among it: when the messages back to the last one you read aren't loaded or can't be decrypted, or, after a restart, when the last thing you read was a reaction. It neither becomes the room's preview nor moves it up (decided 27 December 2026): it's for whoever has the thread open, and while a session worked, the chat stood above rooms where people had written. The result and questions to a person are ordinary messages, so they do. In the thread, the line "New messages" is above it if it came after you last looked | |
+| What a program says in passing there (`m.notice`), such as each step of @Claude's | Isn't counted as new, because it notifies nobody. It is counted where achat can't be sure that no answer is among it: when the messages back to the last one you read aren't loaded or can't be decrypted, or, after a restart, when the last thing you read was a reaction. It does become the room's preview and moves it up, like any message. In the thread, the line "New messages" is above it if it came after you last looked | |
 
 **Rejected:** showing replies in the room too, marked. That was the first version. Nobody could miss a reply, but every thread filled the room as if it weren't one.
 

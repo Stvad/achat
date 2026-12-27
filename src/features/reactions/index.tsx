@@ -4,6 +4,7 @@ import {backgroundFacet, messageExtrasFacet, messageMenuTopFacet, actionsFacet} 
 import {useHold} from '@/app/gestures'
 import {Sheet} from '@/app/Sheet'
 import type {ChatApi, Message, Reaction} from '@/chat/api'
+import {loadEarly} from '../loadEarly'
 import {useKnownNames, useNames} from '../names'
 import {asSent, pickToned, quickReactions, yours} from './quick'
 import './reactions.css'
@@ -13,12 +14,6 @@ const NotLoaded = () => <p className="pad">The other emoji couldn’t be loaded.
 // The list of all emoji is most of this feature's size, so it has a file of its own.
 const loadPicker = () => import('./EmojiPicker')
 const EmojiPicker = lazy(() => loadPicker().catch(() => ({default: NotLoaded})))
-/** A deploy takes the files of the version before off the server, so an achat that is open has to have it by then. */
-const LOAD_AFTER_MS = 5000
-const loadEarly = () => {
-  const timer = setTimeout(() => void loadPicker().catch(() => {}), LOAD_AFTER_MS)
-  return () => clearTimeout(timer)
-}
 
 const warn = (error: unknown) => console.warn('The reaction wasn’t sent', error)
 const toggle = (chat: ChatApi, message: Message, key: string) => void chat.reactions.toggle(message, key).catch(warn)
@@ -109,7 +104,7 @@ export const reactionsFeature = [
       Component: ({close}) => <AllEmoji byKeyboard message={message} chat={chat} close={close} />,
     }),
   }),
-  backgroundFacet.of({id: 'load-emoji', start: loadEarly}),
+  backgroundFacet.of({id: 'load-emoji', start: loadEarly(loadPicker)}),
   messageExtrasFacet.of({id: 'reactions', place: 'below', Component: Reactions}),
   messageMenuTopFacet.of({id: 'quick-reactions', applies: (message, chat) => chat.reactions.canReact(message), Component: QuickReactions}),
 ]

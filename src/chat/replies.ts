@@ -6,7 +6,7 @@ import {tellApart} from './lookalike'
 import type {OwnMessage} from './message'
 import {LIVE_NAME, placeName} from './places'
 import {toTrustIssue, trustIssueOfSource} from './trust'
-import {inWords} from './words'
+import {inWords, parseFormatted, wordsFor} from './words'
 
 type Original = Omit<Quote, 'id'>
 
@@ -32,7 +32,7 @@ export const answerTo = ({replyTo, threadId = null}: Pick<OutgoingText, 'replyTo
 const LIVE_LOCATION = /^(m|org\.matrix\.msc3672)\.beacon_info$/
 
 type Unknown<T extends string> = {[key in T]?: unknown} | null | undefined
-type Content = Unknown<'msgtype' | 'body' | 'formatted_body' | 'filename' | 'org.matrix.msc3245.voice' | 'm.new_content' | 'm.relates_to'>
+type Content = Unknown<'msgtype' | 'body' | 'filename' | 'format' | 'formatted_body' | 'org.matrix.msc3245.voice' | 'm.new_content' | 'm.relates_to'>
 /** An event that's looked up by itself. Somebody else wrote it, so nothing about its shape is certain. */
 interface Source {
   type?: unknown
@@ -44,27 +44,37 @@ interface Source {
 }
 const parse = (source: string) => JSON.parse(source) as Source
 
-type Relation = Unknown<'rel_type' | 'event_id' | 'm.in_reply_to'>
-const relationOf = ({content}: Pick<Source, 'content'>) => content?.['m.relates_to'] as Relation
-
 const FILES = ['m.image', 'm.video', 'm.audio', 'm.file']
-const wordsOf = ({type, content}: Source): string | null => {
-  if (typeof type === 'string' && LIVE_LOCATION.test(type)) return LIVE_NAME
-  if (typeof content?.body !== 'string') return null
-  const {msgtype, body, filename} = content
-  if (msgtype === 'm.location') return placeName(body)
-  const said = {kind: type === 'm.sticker' ? type : String(msgtype), content: {html: content.formatted_body}}
-  if (!FILES.includes(said.kind)) return inWords({...said, body: relationOf({content})?.['m.in_reply_to'] ? withoutFallback(body) : body, caption: null, attachment: null})
-  const attachment = {voice: said.kind === 'm.audio' && content['org.matrix.msc3245.voice'] != null}
-  // Without a `filename`, the body is that.
-  return inWords({...said, ...(typeof filename === 'string' && filename !== body ? {body: filename, caption: body} : {body, caption: null}), attachment})
+const GALLERY = 'dm.filament.gallery'
+const text = (value: unknown) => (typeof value === 'string' ? value : null)
+/** As the engine takes it: any format counts, and HTML with nothing in it to show doesn't. */
+const htmlOf = (content: Content): string | null => {
+  const html = text(content?.format) === null ? null : text(content?.formatted_body)
+  return html !== null && parseFormatted(html).textContent.trim() ? html : null
 }
+/** The same words as `inWords` has for it once it's loaded, so with the engine's rules for what's a caption. */
+const wordsOf = ({type, content}: Source, isAnswer = false): string | null => {
+  if (typeof type === 'string' && LIVE_LOCATION.test(type)) return LIVE_NAME
+  const [body, filename, msgtype] = [text(content?.body), text(content?.filename), text(content?.msgtype) ?? '']
+  if (body === null) return null
+  const said = {body, caption: null, voice: false, html: null}
+  if (type === 'm.sticker') return wordsFor({...said, kind: type})
+  if (msgtype === 'm.location') return placeName(body)
+  if (msgtype === GALLERY) return wordsFor({...said, kind: 'gallery', caption: body, html: htmlOf(content)})
+  if (!FILES.includes(msgtype)) return wordsFor({...said, kind: 'm.text', body: isAnswer ? withoutFallback(body) : body, html: htmlOf(content)})
+  const isCaption = filename !== null && filename !== body
+  return wordsFor({
+    kind: msgtype, body: filename ?? body, caption: isCaption ? body : null, html: isCaption ? htmlOf(content) : null,
+    voice: msgtype === 'm.audio' && !!content?.['org.matrix.msc3245.voice'],
+  })
+}
+type Relation = Unknown<'rel_type' | 'event_id' | 'm.in_reply_to'>
+const relationOf = ({content}: Source) => content?.['m.relates_to'] as Relation
 
 export const readSource = (source: string): {sender: string; text: string} | null => {
   const event = parse(source)
-  const text = wordsOf(event)
-  if (typeof event.sender !== 'string' || text === null) return null
-  return {sender: event.sender, text}
+  const words = wordsOf(event, !!relationOf(event)?.['m.in_reply_to'])
+  return typeof event.sender === 'string' && words !== null ? {sender: event.sender, text: words} : null
 }
 
 /** Its latest edit, as the server says. Null without one. */
@@ -98,8 +108,7 @@ const editedWords = (original: Found, edit: Found): string | null => {
   const isEdit = about?.rel_type === 'm.replace' && about.event_id === before.event_id && relationOf(before)?.rel_type !== 'm.replace'
     && after.sender === before.sender && after.type === before.type && after.state_key === undefined && before.state_key === undefined
     && (edit.encrypted || !original.encrypted)
-  // The new words never have those of another message in front.
-  return isEdit ? wordsOf({type: after.type, content: {...after.content?.['m.new_content'] as Content, 'm.relates_to': undefined}}) : null
+  return isEdit ? wordsOf({type: after.type, content: after.content?.['m.new_content'] as Content}) : null
 }
 
 /** A message can have as many links as fit in it, and each of these may have to be fetched. */

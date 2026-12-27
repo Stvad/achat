@@ -60,41 +60,6 @@ it('doesn’t quote the coordinates of a place that isn’t loaded', async () =>
   expect(live.quote()).toMatchObject({state: 'known', text: 'Live location'})
 })
 
-const NAME = 'IMG_2041.png'
-const VOICE = {'org.matrix.msc3245.voice': {}}
-it.each([
-  ['Photo', {kind: 'image'}, {msgtype: 'm.image'}],
-  ['Video', {kind: 'video'}, {msgtype: 'm.video'}],
-  ['Sound', {kind: 'audio'}, {msgtype: 'm.audio'}],
-  ['Voice message', {kind: 'audio', voice: true}, {msgtype: 'm.audio', ...VOICE}],
-  [NAME, {kind: 'file'}, {msgtype: 'm.file'}],
-])('calls one without words “%s”, whether it’s loaded or not, and otherwise says those', async (what, content, raw) => {
-  const loaded = (caption: string | null) => setUp().quote([item('q', {content: {filename: NAME, caption, ...content}})])?.text
-  const lookedUp = async (words: object) => {
-    const {quote, load} = setUp({source: {type: 'm.room.message', sender: '@b:x', content: {...raw, ...words}}})
-    await load()
-    return quote()?.text
-  }
-  expect([loaded(null), await lookedUp({body: NAME}), await lookedUp({body: NAME, filename: NAME}), await lookedUp({body: NAME, filename: 3})]).toEqual([what, what, what, what])
-  const words = 'look at this'
-  expect([loaded(words), await lookedUp({body: words, filename: NAME})]).toEqual([words, words])
-  const [quoting, answering] = ['> really?\n\nyes', {'m.relates_to': {'m.in_reply_to': {event_id: '$z'}}}]
-  expect([loaded(quoting), await lookedUp({body: quoting, filename: NAME, ...answering})]).toEqual([quoting, quoting])
-})
-
-it('calls no sound a voice message only because it says that it isn’t one', async () => {
-  const {quote, load} = setUp({source: {sender: '@b:x', content: {msgtype: 'm.audio', body: 'song.mp3', 'org.matrix.msc3245.voice': null}}})
-  await load()
-  expect(quote()?.text).toBe('Sound')
-})
-
-it('calls a sticker one', async () => {
-  const {quote, load} = setUp({source: {type: 'm.sticker', sender: '@b:x', content: {body: 'A cat waving'}}})
-  await load()
-  const loaded = setUp().quote([item('q', {content: {kind: 'sticker', body: 'A cat waving'}})])
-  expect([quote()?.text, loaded?.text]).toEqual(['Sticker', 'Sticker'])
-})
-
 it('leaves out what the original answered itself, and copes with deleted or odd ones', async () => {
   const inReply = setUp({source: {sender: '@b:x', content: {body: '> <@c:x> one\n> two\n\n> mine', 'm.relates_to': {'m.in_reply_to': {}}}}})
   await inReply.load()
@@ -104,7 +69,7 @@ it('leaves out what the original answered itself, and copes with deleted or odd 
   expect(emote.quote()?.text).toBe('waves')
   const quoting = setUp({source: {sender: '@b:x', content: {body: '> to be\n\nwho said that?', 'm.relates_to': {'m.in_reply_to': {}}}}})
   await quoting.load()
-  expect(quoting.quote()?.text).toBe('> to be\n\nwho said that?')
+  expect(quoting.quote()?.text).toBe('> to be who said that?')
   for (const content of [{}, null, {body: 3}]) {
     const odd = setUp({source: {sender: '@b:x', content}})
     await odd.load()
@@ -329,7 +294,7 @@ describe('an edited original that isn’t loaded', () => {
 
   it('leaves what looks like a quote in the new words', async () => {
     const content = {'m.new_content': {body: '> really?\n\nyes', 'm.relates_to': {'m.in_reply_to': {}}}, 'm.relates_to': {rel_type: 'm.replace', event_id: '$q'}}
-    expect((await look(original(), edit({content}))).quote?.text).toBe('> really?\n\nyes')
+    expect((await look(original(), edit({content}))).quote?.text).toBe('> really? yes')
   })
 
   it.each([
@@ -389,24 +354,36 @@ describe('messages that one links to', () => {
   })
 })
 
-it('doesn’t quote words that the sender hid, loaded or not', async () => {
-  const html = 'who: <span data-mx-spoiler><b>the butler</b></span>!'
-  const {quote, load} = setUp({source: {sender: '@b:x', content: {body: 'who: the butler!', formatted_body: html}}})
+const HTML = 'org.matrix.custom.html'
+const secret = '<SPAN DATA-MX-SPOILER><b>the butler</b></SPAN>'
+/** What the engine makes of text without formatting. */
+const plain = (body: string) => (body && `<span data-plain-body="">${body}</span>`)
+const said = (body: string, html = plain(body)) => ({kind: 'message', msgtype: 'text', body, html})
+const file = (kind: string, filename: string, caption: string | null = null, over: object = {}) => ({kind, filename, caption, html: caption && plain(caption), ...over})
+it.each<[string, object, object, string]>([
+  ['plain text on one line', {msgtype: 'm.text', body: 'milk\neggs'}, said('milk\neggs'), 'milk eggs'],
+  ['three dots', {msgtype: 'm.text', body: '…'}, said('…'), '…'],
+  ['words that the sender hid', {msgtype: 'm.text', body: 'who: the butler!', format: HTML, formatted_body: `who: ${secret}!`}, said('who: the butler!', `who: ${secret}!`), 'who: …!'],
+  ['nothing but such words', {msgtype: 'm.text', body: 'the butler', format: HTML, formatted_body: secret}, said('the butler', secret), 'Hidden words'],
+  ['hidden words in a format with another name', {msgtype: 'm.text', body: 'the butler', format: 'x', formatted_body: secret}, said('the butler', secret), 'Hidden words'],
+  ['HTML without a format', {msgtype: 'm.text', body: 'at 8', formatted_body: 'at <b>9</b>'}, said('at 8'), 'at 8'],
+  ['HTML with nothing to show', {msgtype: 'm.text', body: 'hello', format: HTML, formatted_body: '<mx-reply>x</mx-reply>'}, said('hello'), 'hello'],
+  ['a photo', {msgtype: 'm.image', body: 'IMG_1.jpg'}, file('image', 'IMG_1.jpg'), 'Photo'],
+  ['a photo with its name in both places', {msgtype: 'm.image', body: 'IMG_1.jpg', filename: 'IMG_1.jpg', format: HTML, formatted_body: '<b>IMG_1.jpg</b>'}, file('image', 'IMG_1.jpg'), 'Photo'],
+  ['a video', {msgtype: 'm.video', body: 'MOV_1.mp4'}, file('video', 'MOV_1.mp4'), 'Video'],
+  ['what was written with a photo', {msgtype: 'm.image', body: 'the lake', filename: 'IMG_1.jpg'}, file('image', 'IMG_1.jpg', 'the lake'), 'Photo: the lake'],
+  ['a file', {msgtype: 'm.file', body: 'plan.pdf'}, file('file', 'plan.pdf'), 'File'],
+  ['a file whose words are hidden', {msgtype: 'm.file', body: 'the butler', filename: 'plan.pdf', format: HTML, formatted_body: secret}, file('file', 'plan.pdf', 'the butler', {html: secret}), 'File'],
+  ['a voice message', {msgtype: 'm.audio', body: 'voice.ogg', 'org.matrix.msc3245.voice': {}}, file('audio', 'voice.ogg', null, {voice: true}), 'Voice message'],
+  ['a sound', {msgtype: 'm.audio', body: 'song.mp3', 'org.matrix.msc3245.voice': null}, file('audio', 'song.mp3'), 'Audio'],
+  ['text that claims to be one', {msgtype: 'm.text', body: 'hello', 'org.matrix.msc3245.voice': {}}, said('hello'), 'hello'],
+  ['a photo that claims to be one', {msgtype: 'm.image', body: 'IMG_1.jpg', 'org.matrix.msc3245.voice': {}}, file('image', 'IMG_1.jpg'), 'Photo'],
+  ['a sticker', {type: 'm.sticker', body: 'a cat'}, {kind: 'sticker', body: 'a cat'}, 'Sticker'],
+  ['several files', {msgtype: 'dm.filament.gallery', body: ''}, {kind: 'gallery', body: '', html: ''}, 'Several files'],
+  ['what was written with several files', {msgtype: 'dm.filament.gallery', body: 'our trip'}, {kind: 'gallery', body: 'our trip', html: plain('our trip')}, 'our trip'],
+])('quotes %s in the same words, loaded or not', async (_, {type = 'm.room.message', ...content}: {type?: string}, loaded, words) => {
+  const {quote, load} = setUp({source: {type, sender: '@b:x', content}})
   await load()
-  expect(quote()?.text).toBe('who: …!')
-  expect(quote([item('q', {content: {kind: 'message', msgtype: 'text', body: 'who: the butler!', html}})])?.text).toBe('who: …!')
-  const shouted = setUp({source: {sender: '@b:x', content: {body: 'who: the butler!', formatted_body: html.replace('data-mx-spoiler', 'DATA-MX-SPOILER')}}})
-  await shouted.load()
-  expect(shouted.quote()?.text).toBe('who: …!')
-  const photo = setUp({source: {sender: '@b:x', content: {msgtype: 'm.image', filename: NAME, body: 'who: the butler!', formatted_body: html}}})
-  await photo.load()
-  expect(photo.quote()?.text).toBe('who: …!')
-  expect(quote([item('q', {content: {kind: 'image', filename: NAME, caption: 'who: the butler!', html}})])?.text).toBe('who: …!')
-  const all = {body: 'the butler', formatted_body: '<span data-mx-spoiler>the butler</span>'}
-  const file = setUp({source: {sender: '@b:x', content: {msgtype: 'm.file', filename: 'plan.pdf', ...all}}})
-  await file.load()
-  expect(file.quote()?.text).toBe('plan.pdf')
-  const beside = setUp({source: {sender: '@b:x', content: {body: 'see you at eight', formatted_body: 'send the <b>money</b>'}}})
-  await beside.load()
-  expect(beside.quote()?.text, 'as the chat shows it, not what stands beside it').toBe('send the money')
+  expect(quote()?.text, 'looked up').toBe(words)
+  expect(quote([item('q', {content: loaded})])?.text, 'loaded').toBe(words)
 })

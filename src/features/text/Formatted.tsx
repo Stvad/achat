@@ -205,6 +205,9 @@ const drawText = (text: string, parts: readonly Part[]): ReactNode => {
 
 const drawAll = (parent: Node, look: Look, depth: number): ReactNode[] => [...parent.childNodes].map((node, i) => <Fragment key={i}>{draw(node, look, depth + 1)}</Fragment>)
 
+/** There a mention would look like a button, and lead where the link does. A parser takes a link within a link, in a table for example. */
+const isInLink = (node: Element) => !!node.parentElement?.closest('a')
+
 const draw = (node: Node, look: Look, depth: number): ReactNode => {
   if (node.nodeType === Node.TEXT_NODE) return drawText(node.textContent ?? '', look.parts.get(node) ?? [])
   if (depth > DEEPEST) return node.textContent
@@ -220,12 +223,13 @@ const draw = (node: Node, look: Look, depth: number): ReactNode => {
     case 'table': return <div className="wide"><table>{children()}</table></div>
     case 'span':
       // The engine marks the word, whoever wrote it. Without the right to it, or in a quote, it told nobody.
-      if (look.isLoud && node.hasAttribute('data-mx-room-mention') && !node.closest('blockquote')) return <span className="mention me">{children()}</span>
+      if (look.isLoud && node.hasAttribute('data-mx-room-mention') && !node.closest('blockquote') && !isInLink(node)) return <span className="mention me">{children()}</span>
       if (node.hasAttribute('data-mx-spoiler')) return <Spoiler>{children()}</Spoiler>
       return node.hasAttribute('data-plain-body') ? <span className="as-typed">{children()}</span> : children()
     case 'a': {
       const href = node.getAttribute('href') ?? ''
       const user = mentionedUser(href)
+      if (user && isInLink(node)) return node.textContent || user
       if (user) return <span className={user === look.me ? 'mention me' : 'mention'} title={user}>{node.textContent || user}</span>
       const url = safeLink(href)
       if (!url) return children()

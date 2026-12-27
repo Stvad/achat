@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {openRoom, plainText} from './fixture.mjs'
 
-const MERGE = 'https://merge.example/7'
+const MERGE = 'https://achat-merge.vlad-ccc.workers.dev/7'
 const GITHUB = 'https://github.com/Stvad/achat/pull/7'
 
 export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) => {
@@ -27,7 +27,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await shot('ready')
   step('a pull request that’s ready is a card with its title, description and state')
 
-  const button = card.getByRole('link', {name: 'Approve and merge on merge.example', exact: true})
+  const button = card.getByRole('link', {name: 'Approve and merge on achat-merge.vlad-ccc.workers.dev', exact: true})
   assert.deepEqual([await button.getAttribute('href'), await button.getAttribute('target')], [MERGE, '_blank'])
   await button.click({trial: true}) // fails if something is over it
   step('its button leads to the page for merging')
