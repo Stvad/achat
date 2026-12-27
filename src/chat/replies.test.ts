@@ -59,6 +59,35 @@ it('doesn’t quote the coordinates of a place that isn’t loaded', async () =>
   expect(live.quote()).toMatchObject({state: 'known', text: 'Live location'})
 })
 
+const NAME = 'IMG_2041.png'
+const VOICE = {'org.matrix.msc3245.voice': {}}
+it.each([
+  ['Photo', {kind: 'image'}, {msgtype: 'm.image'}],
+  ['Video', {kind: 'video'}, {msgtype: 'm.video'}],
+  ['Audio', {kind: 'audio'}, {msgtype: 'm.audio'}],
+  ['Voice message', {kind: 'audio', voice: true}, {msgtype: 'm.audio', ...VOICE}],
+  ['File', {kind: 'file'}, {msgtype: 'm.file'}],
+])('calls it “%s” instead of by its file name, whether it’s loaded or not, and says the words sent with it', async (what, content, raw) => {
+  const loaded = (caption: string | null) => setUp().quote([item('q', {content: {filename: NAME, caption, ...content}})])?.text
+  const lookedUp = async (words: object) => {
+    const {quote, load} = setUp({source: {type: 'm.room.message', sender: '@b:x', content: {...raw, ...words}}})
+    await load()
+    return quote()?.text
+  }
+  expect([loaded(null), await lookedUp({body: NAME}), await lookedUp({body: NAME, filename: NAME}), await lookedUp({body: NAME, filename: 3})]).toEqual([what, what, what, what])
+  const both = `${what}: look at this`
+  expect([loaded('look at this'), await lookedUp({body: 'look at this', filename: NAME})]).toEqual([both, both])
+  const answering = {'m.relates_to': {'m.in_reply_to': {event_id: '$z'}}}
+  expect(await lookedUp({body: '> <@c:x> one\n\nlook at this', filename: NAME, ...answering})).toBe(both)
+})
+
+it('calls a sticker one, with what it shows', async () => {
+  const {quote, load} = setUp({source: {type: 'm.sticker', sender: '@b:x', content: {body: 'A cat waving'}}})
+  await load()
+  const loaded = setUp().quote([item('q', {content: {kind: 'sticker', body: 'A cat waving'}})])
+  expect([quote()?.text, loaded?.text]).toEqual(['Sticker: A cat waving', 'Sticker: A cat waving'])
+})
+
 it('leaves out what the original answered itself, and copes with deleted or odd ones', async () => {
   const inReply = setUp({source: {sender: '@b:x', content: {body: '> <@c:x> one\n> two\n\n> mine', 'm.relates_to': {'m.in_reply_to': {}}}}})
   await inReply.load()

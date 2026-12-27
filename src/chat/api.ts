@@ -465,6 +465,8 @@ export interface ChatApi {
   /** src/chat/replies.ts */
   replies: {
     canReply(message: Message): boolean
+    /** What a quote of it says: its words, or for a photo that it's one. */
+    inWords(message: Message): string
     /** Fetches what a message replies to, unless it's loaded. Call it each time a quote is shown,
      *  because the original may have been deleted since. */
     load(message: Message): Promise<void>

@@ -7,7 +7,7 @@
   /** Of all. Android cuts what's longer than 1024, and that would be the newest. */
   const [MESSAGES, ALL_LINES, ALL_CHARS] = [6, 10, 900]
   const INDENT = '\u2002\u2002'
-  // The words of the room list (src/chat/rooms.ts).
+  // The words of the room list (src/chat/kinds.ts).
   const KIND = {'m.image': 'Photo', 'm.video': 'Video', 'm.audio': 'Audio', 'm.file': 'File', 'm.location': 'Location'}
 
   /** Looks like a space, but isn't one to JavaScript. */

@@ -1,6 +1,7 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, OutgoingText, Quote, TrustIssue} from './api'
 import {eventIdOf, type ChatCore} from './core'
+import {fileKind, inWords, named} from './kinds'
 import {tellApart} from './lookalike'
 import type {OwnMessage} from './message'
 import {LIVE_NAME, placeName} from './places'
@@ -29,7 +30,7 @@ export const answerTo = ({replyTo, threadId = null}: Pick<OutgoingText, 'replyTo
 const LIVE_LOCATION = /^(m|org\.matrix\.msc3672)\.beacon_info$/
 
 type Unknown<T extends string> = {[key in T]?: unknown} | null | undefined
-type Content = Unknown<'msgtype' | 'body' | 'm.new_content' | 'm.relates_to'>
+type Content = Unknown<'msgtype' | 'body' | 'filename' | 'org.matrix.msc3245.voice' | 'm.new_content' | 'm.relates_to'>
 /** An event that's looked up by itself. Somebody else wrote it, so nothing about its shape is certain. */
 interface Source {
   type?: unknown
@@ -41,19 +42,26 @@ interface Source {
 }
 const parse = (source: string) => JSON.parse(source) as Source
 
+type Relation = Unknown<'rel_type' | 'event_id' | 'm.in_reply_to'>
+const relationOf = ({content}: Pick<Source, 'content'>) => content?.['m.relates_to'] as Relation
+
 const wordsOf = ({type, content}: Source): string | null => {
   if (typeof type === 'string' && LIVE_LOCATION.test(type)) return LIVE_NAME
   if (typeof content?.body !== 'string') return null
-  return content.msgtype === 'm.location' ? placeName(content.body) : content.body
+  const {msgtype, body, filename} = content
+  const words = relationOf({content})?.['m.in_reply_to'] ? withoutFallback(body) : body
+  if (type === 'm.sticker') return named('sticker', words)
+  const file = fileKind(msgtype, 'org.matrix.msc3245.voice' in content)
+  // Without a `filename`, the body is that.
+  if (file) return named(file, typeof filename === 'string' && filename !== body ? words : null)
+  return msgtype === 'm.location' ? placeName(words) : words
 }
-type Relation = Unknown<'rel_type' | 'event_id' | 'm.in_reply_to'>
-const relationOf = ({content}: Source) => content?.['m.relates_to'] as Relation
 
 export const readSource = (source: string): {sender: string; text: string} | null => {
   const event = parse(source)
   const text = wordsOf(event)
   if (typeof event.sender !== 'string' || text === null) return null
-  return {sender: event.sender, text: relationOf(event)?.['m.in_reply_to'] ? withoutFallback(text) : text}
+  return {sender: event.sender, text}
 }
 
 /** Its latest edit, as the server says. Null without one. */
@@ -79,7 +87,7 @@ const inTime = <T>(work: Promise<T>): Promise<T> =>
 
 type Found = Awaited<ReturnType<ChatCore['engine']['rpc']['timeline']['eventSource']>>
 
-/** The new words, if that is an edit of the original. The same rules as the engine has for loaded messages
+/** The new words, which never have those of another message in front, if that is an edit of the original. The same rules as the engine has for loaded messages
  *  (`check_validity_of_replacement_events`): the server says which event it is, so it could be any. */
 const editedWords = (original: Found, edit: Found): string | null => {
   const [before, after] = [parse(original.source), parse(edit.source)]
@@ -87,7 +95,7 @@ const editedWords = (original: Found, edit: Found): string | null => {
   const isEdit = about?.rel_type === 'm.replace' && about.event_id === before.event_id && relationOf(before)?.rel_type !== 'm.replace'
     && after.sender === before.sender && after.type === before.type && after.state_key === undefined && before.state_key === undefined
     && (edit.encrypted || !original.encrypted)
-  return isEdit ? wordsOf({type: after.type, content: after.content?.['m.new_content'] as Content}) : null
+  return isEdit ? wordsOf({type: after.type, content: {...after.content?.['m.new_content'] as Content, 'm.relates_to': undefined}}) : null
 }
 
 const SEVEREST = ['warning', 'note', 'sign'] as const
@@ -115,7 +123,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   const ofLoaded = (roomId: string, item: TimelineItemView): Original => {
     const message = read(roomId, item)
     if (!message || message.kind === 'undecryptable' || message.kind === 'unsupported') return GONE
-    return {state: 'known', senderName: message.senderName, text: message.caption ?? message.body, trustIssue: toTrustIssue(item.shield)}
+    return {state: 'known', senderName: message.senderName, text: inWords(message), trustIssue: toTrustIssue(item.shield)}
   }
 
   const nameIn = async (roomId: string, id: string): Promise<string> => {
@@ -178,6 +186,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
 
   const api: ChatApi['replies'] = {
     canReply: message => message.status === 'sent' && message.kind !== 'deleted',
+    inWords,
     load: async ({roomId, replyTo}) => {
       if (!replyTo || isLoaded(roomId, replyTo.id)) return
       await look(roomId, replyTo.id)

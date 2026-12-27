@@ -1,19 +1,15 @@
-import type {LatestEventKind, LatestEventView, NotificationModeView, RoomListItemView} from '@/engine/generated/protocol'
+import type {LatestEventView, NotificationModeView, RoomListItemView} from '@/engine/generated/protocol'
 import type {ChatApi, NotifyMode, RoomSummary} from './api'
 import type {ChatCore} from './core'
+import {named} from './kinds'
 import {placeWords} from './places'
 import {possibleTime} from './time'
 
 const NOTIFY: Record<NotificationModeView, NotifyMode> = {all: 'all', mentions: 'mentions', mute: 'none'}
 const ENGINE_MODE: Record<NotifyMode, NotificationModeView> = {all: 'all', mentions: 'mentions', none: 'mute'}
 
-const KIND_NAME: Record<Exclude<LatestEventKind, 'text'>, string> = {
-  image: 'Photo', video: 'Video', audio: 'Audio', voice: 'Voice message', file: 'File', sticker: 'Sticker', location: 'Location', poll: 'Poll',
-}
-
 const toPreview = ({kind, body, own, sender_label}: LatestEventView): string => {
-  const words = kind === 'location' ? placeWords(body) : body
-  const what = kind === 'text' ? body : [KIND_NAME[kind], words].filter(Boolean).join(': ')
+  const what = kind === 'text' ? body : named(kind, kind === 'location' ? placeWords(body) : body)
   const who = own ? 'You' : sender_label
   return who && what ? `${who}: ${what}` : what
 }
