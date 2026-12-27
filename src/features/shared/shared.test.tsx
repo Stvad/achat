@@ -4,7 +4,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import type {ChatApi, SharedItem} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
-import {byMonth} from '.'
+import {byMonth, List} from '.'
 import {useShared} from './pages'
 
 const photo = (id: number) => ({id: `$${id}`, sentAt: 0}) as SharedItem
@@ -20,11 +20,11 @@ const changed = () => listeners.forEach(listener => listener())
 let chat: ChatApi
 let shown: ReturnType<typeof useShared>
 let root: Root
-const List = () => {
+const Reads = () => {
   shown = useShared('!r:x', 'photos')
   return null
 }
-const show = () => act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><List /></AppProvider>))
+const show = () => act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Reads /></AppProvider>))
 const learn = (items: SharedItem[]) => act(async () => {
   known = items
   version++
@@ -131,4 +131,22 @@ it('says why it can’t be read, keeps what was, and tries again when asked', as
 it('puts those of one month together, and the same month of another year apart', () => {
   const at = (id: string, year: number, month: number) => ({id, sentAt: new Date(year, month, 15).getTime()}) as SharedItem
   expect(byMonth([at('a', 2026, 11), at('b', 2026, 11), at('c', 2026, 10), at('d', 2025, 11)]).map(({items}) => items.map(({id}) => id))).toEqual([['a', 'b'], ['c'], ['d']])
+})
+
+it('says more of a link than its site only while the chat shows it', async () => {
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} })
+  const href = 'https://example.org/they-marry'
+  const link = `<a href="${href}">there</a>`
+  known = [{...photo(1), eventId: '$1', roomId: '!r:x', senderName: 'Bea', attachment: null, links: [href]} as unknown as SharedItem]
+  const names = async (html: unknown, eventId = '$1') => {
+    messages = [{eventId, content: {html}}]
+    version++
+    await act(async () => changed())
+    return [...document.querySelectorAll('.what')].map(({textContent}) => textContent)
+  }
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><List roomId="!r:x" kind="links" /></AppProvider>))
+  expect(await names(link, '$another')).toEqual(['example.org'])
+  expect(await names(link)).toEqual(['example.org/they-marry'])
+  expect(await names(`<span data-mx-spoiler>${link}</span>`)).toEqual(['example.org'])
+  expect(await names('never mind')).toEqual(['example.org']) // edited, and the engine still lists it
 })

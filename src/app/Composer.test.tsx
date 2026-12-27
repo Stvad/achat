@@ -161,6 +161,20 @@ describe('words that something changes before they’re sent', () => {
     expect(page.querySelector('.timeline-frame')!.hasAttribute('data-settling'), 'for the second half of a double tap').toBe(true)
   })
 
+  it('don’t go with the second half of a double tap on “Cancel”, which brings them back under the finger', async () => {
+    const press = (name: string, time: number) => act(async () => void [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)!
+      .dispatchEvent(at(time, new MouseEvent('click', {bubbles: true, detail: 1}))))
+    await show()
+    await type('a -> b')
+    await act(async () => composers.start('b', {...about(), id: 'edit', text: 'c'}))
+    await press('Cancel', performance.now())
+    expect(shown()).toBe('a → b')
+    await press('Send as typed', performance.now() + 100)
+    expect([went, box().value]).toEqual([[], 'a -> b'])
+    await press('Send as typed', performance.now() + 1000)
+    expect(went).toEqual(['a -> b'])
+  })
+
   it('are never others for whoever is mentioned, picked or not', async () => {
     await show(typed => `${typed.replace('...', '…')} @room`)
     await type('a...')

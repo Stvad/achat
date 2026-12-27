@@ -1,6 +1,6 @@
 import {expect, it} from 'vitest'
 import type {Message} from './api'
-import {hidesWords, inWords} from './words'
+import {inWords, linksShownIn} from './words'
 
 const say = (of: Partial<Message>) => inWords({kind: 'm.text', body: '', caption: null, attachment: null, content: {}, ...of} as Message)
 
@@ -26,9 +26,11 @@ it.each<[string, Partial<Message>, string]>([
 })
 
 it.each([
-  ['see <a href="https://example.com">there</a>', false],
-  ['see <span data-mx-spoiler="the end"><a href="https://example.com">there</a></span>', true],
-  [undefined, false], // plain text
-])('knows whether the sender hid something in %s', (html, isHidden) => {
-  expect(hidesWords({content: {html}} as unknown as Message)).toBe(isHidden)
+  ['as they were written', 'see <a href="https://example.com">there</a> and <a href="HTTPS://Example.org/a b">here</a>', ['https://example.com/', 'https://example.org/a%20b']],
+  ['but none behind a spoiler', '<a href="https://example.com/a">a</a> <span data-mx-spoiler="the end">so <b><a href="https://example.com/b">b</a></b></span>', ['https://example.com/a']],
+  ['nor in what isn’t shown', '<mx-reply><a href="https://example.com/a">a</a></mx-reply><template><a href="https://example.com/b">b</a></template>no', []],
+  ['nor what’s no address', '<a href="there">a</a> <a href="https://">b</a> <a>c</a>', []],
+  ['and none of a deleted message', undefined, []],
+])('knows the links that a message shows, %s', (_, html, links) => {
+  expect([...linksShownIn({content: {html}} as unknown as Message)]).toEqual(links)
 })

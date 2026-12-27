@@ -6,6 +6,7 @@ import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {peopleFeature} from '@/features/people'
 import {AppProvider} from './context'
+import {panelsFacet, roomLinesFacet} from './extensionPoints'
 import type {Extensions} from './extensions/running'
 import {RoomView} from './RoomView'
 import {panelHref} from './route'
@@ -29,6 +30,8 @@ afterEach(async () => {
 })
 
 const nothing = () => () => {}
+/** One under another, and two under each other, which could never be closed. */
+const PAGES = [['photo', 'list'], ['list'], ['one', 'other'], ['other', 'one']].map(([id, under]) => panelsFacet.of({id, title: `The ${id}`, under, Component: () => null}))
 const extensions = {subscribe: nothing, version: () => 0, follow: nothing} as unknown as Extensions
 const show = async (of: Partial<RoomSummary>, {threadId = null, panel = null}: {threadId?: string | null; panel?: string | null} = {}) => {
   const room = {id: '!r', name: 'Garden', topic: '', picture: null, personId: null, invited: false, notify: 'all', ...of} as RoomSummary
@@ -40,7 +43,7 @@ const show = async (of: Partial<RoomSummary>, {threadId = null, panel = null}: {
     replaced: {by: () => null, before: () => null},
     joining: {invitation: async () => null}, attachments: {thumbnail: nothing},
   } as unknown as ChatApi
-  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(peopleFeature)} extensions={extensions}><RoomView roomId="!r" threadId={threadId} panel={panel} argument={null} /></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...peopleFeature, roomLinesFacet.of({id: 'line', Component: () => <p>a line</p>}), ...PAGES])} extensions={extensions}><RoomView roomId="!r" threadId={threadId} panel={panel} argument={null} /></AppProvider>))
 }
 const headers = () => [...page.querySelectorAll('header')].map(header => header.textContent)
 const linkWith = (words: string, within: Element) => [...within.querySelectorAll('header a')].find(({textContent}) => textContent?.includes(words))?.getAttribute('href')
@@ -110,4 +113,15 @@ it('puts a page about the room beside the conversation where there’s space, in
   expect(layout()).toEqual({covered: [false, true], isBeside: true, isThreadInert: true})
   await show({}, {panel: 'photo', threadId: '$t'})
   expect(layout(), 'what doesn’t ask for it covers both').toEqual({covered: [true, true], isBeside: false, isThreadInert: false})
+})
+it('has lines under the header, but not for an invitation', async () => {
+  await show({})
+  expect(page.querySelector('.conversation header + p')?.textContent).toBe('a line')
+  await show({invited: true})
+  expect(page.textContent).not.toContain('a line')
+})
+
+it.each([['photo', 'Back to The list'], ['list', 'Back to the conversation'], ['one', 'Back to the conversation']])('says where the button of %s leads: %s', async (panel, label) => {
+  await show({}, {panel})
+  expect(page.querySelector('.panel .back')!.getAttribute('aria-label')).toBe(label)
 })

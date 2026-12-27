@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react'
 import {useChat, useChatData, useWholeChat} from '@/app/context'
-import type {ChatApi, SharedItem, SharedKind} from '@/chat/api'
+import type {ChatApi, Message, SharedItem, SharedKind} from '@/chat/api'
 
 const FIRST = 60
 /** The engine lists a new message, or drops a deleted one, a moment after the chat shows it, and doesn't say when. */
@@ -8,6 +8,8 @@ const LISTED_MS = 1000
 
 interface Page {
   items: readonly SharedItem[]
+  /** What the chat has loaded. */
+  messages: readonly Message[]
   /** Whether this device has more, further back. */
   more: boolean
   /** Goes up with each reading that goes further back. */
@@ -73,5 +75,5 @@ export const useShared = (roomId: string, kind: SharedKind): Page | null => {
   // Twice as many, because each time it reads all of them.
   const grow = useCallback(() => setLimit(depth * 2), [depth])
   if (!read && error === null) return null
-  return {items: read?.items ?? [], more: read?.more ?? false, depth, grow, error, retry}
+  return {items: read?.items ?? [], messages, more: read?.more ?? false, depth, grow, error, retry}
 }

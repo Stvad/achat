@@ -6,7 +6,12 @@ const ROOM = '!r:x'
 const back = vi.spyOn(history, 'back').mockImplementation(() => {})
 /** The address that's open, and the one it was opened from. */
 const at = (href: string, before?: string) => history.replaceState(before === undefined ? {} : {before}, '', href)
-beforeEach(() => back.mockClear())
+let now = 0
+vi.spyOn(performance, 'now').mockImplementation(() => now)
+beforeEach(() => {
+  back.mockClear()
+  now += 1000
+})
 
 it.each([
   ['a page', panelHref(ROOM, 'list', 'files'), 1],
@@ -29,4 +34,16 @@ it('leads from any other page to the conversation, whatever it was opened from',
   at(panelHref(ROOM, 'list'), roomHref(ROOM))
   wayBack(ROOM, null).fromPanel()
   expect(back).toHaveBeenCalledTimes(1)
+})
+
+it('doesn’t close the page that it led back to with the second half of a double tap', () => {
+  const list = panelHref(ROOM, 'list')
+  at(panelHref(ROOM, 'photo', '$1'))
+  wayBack(ROOM, null).fromPanel('list')
+  now += 300
+  expect(wayBack(ROOM, null).fromPanel()).toMatchObject({panel: 'list'})
+  expect(location.hash).toBe(list)
+  now += 300
+  wayBack(ROOM, null).fromPanel()
+  expect(location.hash).toBe(roomHref(ROOM))
 })

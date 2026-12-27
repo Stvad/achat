@@ -12,7 +12,11 @@ export const takeFocus = () => {
 }
 
 const FIRST_CHOICE = ':is(input:not([hidden], [type=file]), textarea, button, a[href]):not(.back, :disabled)'
-/** For a panel or screen: the focus goes to the first thing to write in or choose, if keys opened it. For a thread: to its
+const isInSightOf = (section: HTMLElement) => (choice: HTMLElement) => {
+  const [{top, bottom}, around] = [choice.getBoundingClientRect(), section.getBoundingClientRect()]
+  return top >= (section.querySelector(':scope > .bar')?.getBoundingClientRect().bottom ?? around.top) && bottom <= around.bottom
+}
+/** For a panel or screen: the focus goes to the first thing in sight to write in or choose, if keys opened it. For a thread: to its
  *  text box, if keys closed what covered it. */
 export const useKeyboardFocus = (isCovered = false) => {
   const section = useRef<HTMLElement>(null)
@@ -24,8 +28,9 @@ export const useKeyboardFocus = (isCovered = false) => {
   useEffect(() => {
     const element = section.current!
     if (element.matches(CONVERSATION) || !takeFocus() || element.contains(document.activeElement)) return
-    // Without going there: a list that someone comes back to is where they left it.
-    ;(element.querySelector<HTMLElement>(FIRST_CHOICE) ?? element.querySelector<HTMLElement>('.back'))?.focus({preventScroll: true})
+    const choices = [...element.querySelectorAll<HTMLElement>(FIRST_CHOICE)]
+    // A list that someone comes back to is where they left it, and its first button can be far above.
+    ;(choices.find(isInSightOf(element)) ?? choices[0] ?? element.querySelector<HTMLElement>('.back'))?.focus()
   }, [])
   return section
 }

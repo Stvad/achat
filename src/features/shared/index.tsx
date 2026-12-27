@@ -1,9 +1,9 @@
-import {useEffect, useRef, useState, type ReactNode} from 'react'
-import {useChat, useChatData} from '@/app/context'
+import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
+import {useChat} from '@/app/context'
 import {panelsFacet} from '@/app/extensionPoints'
 import {goInstead, messageHref, panelHref} from '@/app/route'
-import type {SharedItem, SharedKind, TrustIssue} from '@/chat/api'
-import {hidesWords} from '@/chat/words'
+import type {Message, SharedItem, SharedKind, TrustIssue} from '@/chat/api'
+import {linksShownIn} from '@/chat/words'
 import {formatSize} from '../format'
 import {useBlobUrl} from '../media/useBlobUrl'
 import {PictureViewer} from '../media/Viewer'
@@ -56,11 +56,12 @@ const Preview = ({item}: {item: SharedItem}) => {
 }
 
 const Tile = ({item}: {item: SharedItem}) => {
+  const {threads: {here}} = useChat()
   const [ref, near] = useNearView<HTMLAnchorElement>({leaves: true})
   const isVideo = item.kind === 'm.video'
   return (
     <li>
-      <a ref={ref} href={isVideo ? messageHref(item.roomId, item.eventId) : panelHref(item.roomId, PHOTO, item.id)} aria-label={`${isVideo ? 'Video' : 'Photo'} from ${item.senderName}, ${day.format(item.sentAt)}`}>
+      <a ref={ref} href={isVideo ? messageHref(item.roomId, item.eventId) : panelHref(item.roomId, PHOTO, item.id, here)} aria-label={`${isVideo ? 'Video' : 'Photo'} from ${item.senderName}, ${day.format(item.sentAt)}`}>
         {near && <Preview item={item} />}
         {isVideo && <span className="video-play"><svg viewBox="0 0 24 24" aria-hidden><path d="M8 4.8v14.4L19.5 12z" /></svg></span>}
       </a>
@@ -69,13 +70,10 @@ const Tile = ({item}: {item: SharedItem}) => {
 }
 
 /** Leads to the message, where one can save the file or follow the link, and where it stands if it can't be trusted. */
-const Row = ({item: {roomId, eventId, body, links, attachment, senderName, sentAt}}: {item: SharedItem}) => {
+const Row = ({item: {roomId, eventId, body, links, attachment, senderName, sentAt}, message}: {item: SharedItem; message: Message | undefined}) => {
   // The engine lists a link behind a spoiler like any other. Only the message says, if it's loaded.
-  const isOpen = useChatData(c => {
-    const message = c.messages(roomId).find(one => one.eventId === eventId)
-    return !!message && !hidesWords(message)
-  }, [roomId, eventId])
-  const names = attachment ? [body] : [...new Set(links.map(link => linkName(link, isOpen)))]
+  const shown = message && linksShownIn(message)
+  const names = attachment ? [body] : [...new Set(links.map(link => linkName(link, !!shown?.has(link))))]
   return (
     <li>
       <a href={messageHref(roomId, eventId)}>
@@ -97,8 +95,10 @@ const Failed = ({error, retry}: {error: string; retry: () => void}) => (
   <p className="error pad" role="alert">{error} <button className="chip" onClick={retry}>Try again</button></p>
 )
 
-const List = ({roomId, kind}: {roomId: string; kind: SharedKind}) => {
+export const List = ({roomId, kind}: {roomId: string; kind: SharedKind}) => {
   const page = useShared(roomId, kind)
+  const messages = page?.messages
+  const byId = useMemo(() => new Map(messages?.map(message => [message.eventId, message])), [messages])
   if (!page) return <p className="quiet pad">Loading…</p>
   const {items, more, depth, grow, error, retry} = page
   return (
@@ -106,7 +106,7 @@ const List = ({roomId, kind}: {roomId: string; kind: SharedKind}) => {
       {byMonth(items).map(({name, items: those}) => (
         <section key={name}>
           <h3>{name}</h3>
-          <ul className={kind === 'photos' ? 'tiles' : 'rows'}>{those.map(item => (kind === 'photos' ? <Tile key={item.id} item={item} /> : <Row key={item.id} item={item} />))}</ul>
+          <ul className={kind === 'photos' ? 'tiles' : 'rows'}>{those.map(item => (kind === 'photos' ? <Tile key={item.id} item={item} /> : <Row key={item.id} item={item} message={byId.get(item.eventId)} />))}</ul>
         </section>
       ))}
       {!items.length && !more && !error && <p className="quiet pad">{KINDS[kind].none}</p>}

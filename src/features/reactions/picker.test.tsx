@@ -52,7 +52,7 @@ it('gets the list soon after the start, before anyone asks for it', async () => 
   })
   const {backgroundFacet, runtime} = await open()
   vi.useFakeTimers()
-  const endings = runtime.read(backgroundFacet).map(({start}) => start(chat))
+  const endings = runtime.read(backgroundFacet).map(({start}) => start(chat, {read: facet => runtime.read(facet), subscribe: () => () => {}, broughtBy: () => [], waiting: () => []}))
   await vi.advanceTimersByTimeAsync(10_000)
   vi.useRealTimers()
   await vi.waitFor(() => expect(loaded).toHaveBeenCalled())

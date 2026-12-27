@@ -4,7 +4,7 @@ import {useRoomBeside} from './beside'
 import {Boundary, Contributions} from './Boundary'
 import {ThreadProvider, useChat, useChatData, useExtensions, useFacet, useJump} from './context'
 import {Conversation} from './Conversation'
-import {panelsFacet, roomActionsFacet, roomBannersFacet, type Panel} from './extensionPoints'
+import {panelsFacet, roomActionsFacet, roomBannersFacet, roomLinesFacet, type Panel} from './extensionPoints'
 import {Invitation} from './Invitation'
 import {wayBack} from './leave'
 import {NotEncrypted} from './NotEncrypted'
@@ -37,6 +37,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
   const chat = useChat()
   const roomActions = useFacet(roomActionsFacet)
   const banners = useFacet(roomBannersFacet)
+  const lines = useFacet(roomLinesFacet)
   const settled = useSettled<HTMLDivElement>()
   const panels = useFacet(panelsFacet)
   const about = panels.findLast(({aboutRoom}) => aboutRoom)
@@ -66,7 +67,8 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
   if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href={roomListHref}>All rooms</a></p>
   const aboutFrom = (thread: string | null) => (about && !room.invited ? panelHref(roomId, about.id, undefined, thread) : undefined)
   const found = panels.find(({id}) => id === panel)
-  const under = panels.find(({id}) => id === found?.under)
+  // Not one that's under another itself: two that name each other could never be closed.
+  const under = panels.find(one => one.id === found?.under && !one.under)
   const isPanelBeside = beside && !!found?.beside
   const panelView = panel && !isPassing && <PanelView roomId={roomId} id={panel} found={found} under={under} beside={isPanelBeside} argument={argument} onBack={() => void way.fromPanel(under?.id)} />
   const roomBanners = <div className="room-banners" {...settled}><Contributions items={banners} props={{roomId}} /></div>
@@ -79,6 +81,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
           {room.personId && isWithPerson && <TrustSign personId={room.personId} link />}
           <Contributions items={roomActions} props={{roomId}} />
         </header>
+        {isIn && <Contributions items={lines} props={{roomId}} />}
         {roomBanners}
         {/* The conversation has to know where to open before it does. */}
         {room.invited ? <Invitation room={room} /> : isPassing ? <div className="timeline-frame"><p className="toast waiting" role="status">Loading messages…</p></div>

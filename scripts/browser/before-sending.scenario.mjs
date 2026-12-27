@@ -1,20 +1,13 @@
 // An extension of one's own that changes what's sent: it's shown before, and what was typed can go instead.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {chooseFiles, inConversation, openRoom, until} from './fixture.mjs'
+import {addExtension, chooseFiles, inConversation, openRoom, until} from './fixture.mjs'
 
 export const run = async ({page, app, signIn, unlock, step, shot}) => {
   await page.goto(app)
   await signIn()
   await unlock()
-  await page.goto(`${app}/#/screen/extensions`)
-  const mine = page.getByRole('region', {name: 'Your extensions'})
-  await mine.getByRole('button', {name: 'Add an extension'}).click()
-  await mine.getByLabel('Its code').fill(readFileSync('extensions/arrows.js', 'utf8'))
-  await mine.getByRole('button', {name: 'Next'}).click()
-  await mine.getByRole('button', {name: 'Turn on'}).click()
-  await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
-  await mine.getByRole('link', {name: 'Back to rooms'}).click()
+  await addExtension(page, app, readFileSync('extensions/arrows.js', 'utf8'))
   await openRoom(page, /Secret plans/)
   const box = page.getByLabel('Message', {exact: true})
   const instead = page.locator('.instead q')

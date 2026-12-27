@@ -1,0 +1,18 @@
+.pin { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.pinned-line { display: flex; align-items: center; gap: .6rem; flex: none; padding-right: 1rem; border-bottom: 1px solid var(--line); background: var(--panel); font-size: .9rem; }
+.pinned-line > :is(button, p) { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 .5rem; min-height: 44px; padding: .2rem 0 .2rem 1rem; border: 0; background: none; text-align: left; }
+.pinned-line .pin { color: var(--accent); }
+.pinned-words { flex: 1; min-width: 0; display: flex; gap: .4rem; }
+.pinned-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pinned-words > b { flex: none; max-width: 45%; font-weight: 600; }
+/* On a line of its own, under the words, because it can be long and has to be readable. */
+.pinned-line .trust { flex: 1 1 100%; padding-left: calc(16px + .5rem); }
+.pinned-line .quote-sign { flex: none; }
+.pinned-mark { display: flex; align-items: center; gap: .25rem; padding: .1rem .75rem 0; color: var(--quiet); font-size: .8rem; }
+.pinned-mark .pin { width: 13px; height: 13px; }
+.pinned-messages li { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .75rem; padding: .4rem 1rem; border-bottom: 1px solid var(--line); }
+.pinned-messages li > :first-child { flex: 1; min-width: 0; }
+.pinned-messages li > :is([role=alert], [role=status]) { flex: 1 1 100%; }
+.pinned-message { display: grid; gap: .1rem; min-height: 44px; padding: .2rem 0; border: 0; background: none; text-align: left; overflow-wrap: anywhere; }
+.pinned-message > b { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .4rem; font-weight: 600; }
+.pinned-message > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }

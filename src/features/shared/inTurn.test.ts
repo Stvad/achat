@@ -1,5 +1,5 @@
 import {expect, it, vi} from 'vitest'
-import {createTurns} from './inTurn'
+import {createTurns, LONGEST_MS} from './inTurn'
 
 const settle = () => new Promise(resolve => setTimeout(resolve))
 
@@ -25,4 +25,20 @@ it('begins only so many at once, and none that nobody waits for any more', async
   expect([await answers[1], await answers[3]]).toEqual(['one', 'three'])
   await settle()
   expect(begun()).toEqual([0, 1, 3, 4])
+})
+
+it('doesn’t wait for ever for one that’s stuck, and counts it only once', async () => {
+  vi.useFakeTimers()
+  const inTurn = createTurns(1)
+  const stuck = Promise.withResolvers<string>()
+  const answer = inTurn(() => stuck.promise, () => true)
+  const others = [vi.fn(() => new Promise(() => {})), vi.fn(() => new Promise(() => {}))]
+  for (const load of others) void inTurn(load, () => true)
+  await vi.advanceTimersByTimeAsync(LONGEST_MS)
+  expect(others.map(({mock}) => mock.calls.length)).toEqual([1, 0])
+  stuck.resolve('late')
+  expect(await answer).toBe('late')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(others.map(({mock}) => mock.calls.length)).toEqual([1, 0])
+  vi.useRealTimers()
 })

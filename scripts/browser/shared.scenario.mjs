@@ -86,6 +86,10 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
     await close()
     await until(`the same place after ${how}`, async () => await viewer.count() === 0 && Math.abs(await list.locator('.shared-files').evaluate(element => element.scrollTop) - top) < 2)
   }
+  await tiles.last().click()
+  await opened.waitFor()
+  await page.keyboard.press('Escape')
+  await until('the focus on what’s in sight', () => list.locator('.tiles a:focus').evaluateAll(([tile]) => !!tile && tile.getBoundingClientRect().top >= 0 && tile.getBoundingClientRect().bottom <= innerHeight + 200))
   step('one opens large, leads to the ones around it, and back to the same place')
 
   await list.locator('.shared-files').evaluate(element => { element.scrollTop = 0 })
@@ -147,7 +151,10 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   assert.equal((await viewer.boundingBox()).width, 1280, 'a photo covers everything')
   await page.keyboard.press('Escape')
   await tiles.first().waitFor()
-  await page.getByRole('button', {name: 'Back to the conversation'}).click()
-  await until('only the chat', async () => await list.count() === 0)
+  await until('only the chat', async () => {
+    // The first may count as the second half of a double tap.
+    if (await list.count()) await page.getByRole('button', {name: 'Back to the conversation'}).click()
+    return await list.count() === 0
+  })
   step('on a wide screen the list is beside the chat, and a photo covers both')
 }

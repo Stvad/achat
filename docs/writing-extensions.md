@@ -14,7 +14,7 @@ export default ({messageExtrasFacet, actionsFacet, change, React: {createElement
 ]
 ```
 
-`extensions/example.js` shows each way, `shortcuts.js` keys, `github-issues.js` links, `evening.js` colours, and `arrows.js` words that are changed before they're sent.
+`extensions/example.js` shows each way, `shortcuts.js` keys, `github-issues.js` links, `evening.js` colours, `arrows.js` words that are changed before they're sent, and `quiet-groups.js` notifications.
 
 1. **Find the point.** They're all in `src/app/extensionPoints.ts`, with what each part has to be. `'room'` behind a point's name means that extensions of conversations and personal ones can use it, `'person'` only personal ones.
 2. **For an action, say what it's `about`:** that decides what its functions get and who may use it ([the table](architecture.md#actions)). With `after: 'copy'` or `before: 'copy'` it stands right there in the menu.
