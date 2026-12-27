@@ -5,7 +5,7 @@ import type {ChatApi, Message} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {mediaFeature} from '.'
-import {addHere, carryFiles} from './addHere'
+import {addHere, carryFiles, takeAllBack} from './addHere'
 import {stagingOf} from './staging'
 
 const setUp = ({mayWrite = true, replaced = false, device = createDevice()} = {}) => {
@@ -89,4 +89,16 @@ it('takes along what’s left of files that couldn’t be kept: the words that w
   stagingOf(chat).setCaption('!a', 'about the lake')
   await carryFiles({chat, roomId: '!a'}, {chat, roomId: '!new'})
   expect([composers.read('!a').text, composers.read('!new').text, stagingOf(chat).of('!a').caption]).toEqual(['', 'about the lake', ''])
+})
+
+it('puts words whose files weren’t kept back in the text box at the start, without anyone opening the room', async () => {
+  const device = createDevice()
+  const before = setUp({device})
+  before.chat.drafts.save('caption', '!a', 'about the lake')
+  before.chat.drafts.save('caption', '!a $thread', 'in a thread')
+  const {chat, composers} = setUp({device})
+  takeAllBack(chat)
+  await vi.waitFor(() => expect(composers.read('!a').text).toBe('about the lake'))
+  expect([...composers.rooms()]).toEqual(['!a'])
+  expect([...chat.drafts.saved('caption')]).toEqual([['!a $thread', 'in a thread']])
 })

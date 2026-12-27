@@ -248,8 +248,8 @@ export interface Replacement {
   by: Person
   /** Whether you're in the new one already. */
   joined: boolean
-  /** Whether the new one says that it replaces this one. Only known once you're in it. */
-  confirmed: boolean
+  /** Whether the new one says that it replaces this one. Null while you're in it and that isn't known yet. */
+  confirmed: boolean | null
 }
 
 /** A small program that a room carries for everyone in it. */

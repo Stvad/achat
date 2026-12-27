@@ -37,11 +37,15 @@ const CLOSED: Replacement = {next: NEXT, by: BEA, joined: false, confirmed: fals
 const FOUND: RoomPreview = {id: '!new', name: 'Garden 2', topic: '', picture: null, people: 3, encrypted: true, space: false, access: 'open'}
 const NEW = {id: '!new', name: 'Garden 2', picture: null, encrypted: true, invited: false}
 /** `arrives` is whether the new room is in the list once it was joined. */
-const show = async (closed: Replacement | null, {look = async () => FOUND, join = async () => '!new', arrives = true, room = NEW}: {look?: () => Promise<RoomPreview>; join?: () => Promise<string>; arrives?: boolean; room?: typeof NEW} = {}) => {
+const show = async (closed: Replacement | null, {look = async () => FOUND, join = async () => '!new', arrives = true, room = NEW, isLive = {now: true}}: {look?: () => Promise<RoomPreview>; join?: () => Promise<string>; arrives?: boolean; room?: typeof NEW; isLive?: {now: boolean}} = {}) => {
   let [version, now] = [0, closed]
   const listeners = new Set<() => void>()
   const come = () => act(async () => {
     now = {...closed!, joined: true}
+    version++
+    listeners.forEach(listener => listener())
+  })
+  const say = () => act(async () => {
     version++
     listeners.forEach(listener => listener())
   })
@@ -50,7 +54,7 @@ const show = async (closed: Replacement | null, {look = async () => FOUND, join 
     subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version,
     room: (id: string) => (id === '!old' ? {id, replaced: closed !== null} : id === '!new' && now?.joined ? room : null),
     rooms: () => [], drafts: createDevice().reopen(), threads: {here: null},
-    identities: {mayWrite: () => true, doubts: () => []}, replaced: {by: () => now, before: () => null}, joining,
+    live: () => isLive.now, identities: {mayWrite: () => true, doubts: () => []}, replaced: {by: () => now, before: () => null}, joining,
   } as unknown as ChatApi
   const carry = vi.fn(async () => {})
   const composers = composersOf(chat)
@@ -61,7 +65,7 @@ const show = async (closed: Replacement | null, {look = async () => FOUND, join 
     await clock.tap(button(name))
     if (name === 'Join' && arrives) await come()
   }
-  return {joining, carry, composers, press, come}
+  return {joining, carry, composers, press, come, say}
 }
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
 const isLeft = () => location.hash !== roomHref('!old')
@@ -141,4 +145,18 @@ it('leads nowhere when the one who closed it named no room, and still shows the 
   expect(page.textContent).toContain('didn’t say where it goes on')
   expect(page.textContent).toContain('half a thought')
   expect([page.querySelectorAll('button').length, joining.look.mock.calls.length]).toEqual([0, 0])
+})
+
+it('looks again where it leads once there’s a connection', async () => {
+  const isLive = {now: false}
+  const {say} = await show(CLOSED, {isLive, look: async () => { if (!isLive.now) throw new Error('offline'); return FOUND }})
+  expect(page.textContent).toContain('Without a connection')
+  isLive.now = true
+  await say()
+  expect(page.textContent).toContain('Garden 2')
+})
+
+it('warns that the new room doesn’t belong to this one only once that’s known', async () => {
+  await show({...CLOSED, joined: true, confirmed: null})
+  expect(page.textContent).not.toContain('doesn’t say that it belongs')
 })

@@ -149,3 +149,23 @@ it('offers nothing in a closed room that would only be refused', async () => {
   expect(await offeredIn()).toEqual([true, true, true, true])
   expect(await offeredIn(goesOnIn(NEW))).toEqual([false, false, false, false])
 })
+
+it('tries again when it couldn’t be read, and doesn’t call that a no', async () => {
+  const [closings, starts] = [vi.fn(async () => [{sender: '@bea:away.org', content: goesOnIn(NEW)}]), vi.fn(async () => ({predecessor: after(OLD)}))]
+  closings.mockRejectedValueOnce(new Error('busy'))
+  starts.mockRejectedValueOnce(new Error('busy'))
+  const {chat} = await start({[OLD]: {closed: goesOnIn(NEW)}, [NEW]: {}}, {room_state: {eventsRaw: closings, event: starts}})
+  await vi.waitFor(() => expect(chat.replaced.by(OLD)).toMatchObject({joined: true, confirmed: null}), 3000)
+  await vi.waitFor(() => expect(chat.replaced.by(OLD)?.confirmed).toBe(true), 3000)
+  chat.dispose()
+})
+
+it('keeps the name of who closed it when that can’t be looked up any more', async () => {
+  const member = vi.fn(async ({user_id}: {user_id: string}) => ({user_id, display_name: 'Bea'}) as object | null)
+  const {chat, now} = await start({[OLD]: {closed: goesOnIn(NEW)}}, {members: {member}})
+  await vi.waitFor(() => expect(chat.replaced.by(OLD)?.by.name).toBe('Bea'))
+  member.mockResolvedValue(null)
+  now({[OLD]: {closed: goesOnIn('!newer')}})
+  await vi.waitFor(() => expect(chat.replaced.by(OLD)).toMatchObject({next: {address: '!newer'}, by: {name: 'Bea'}}))
+  chat.dispose()
+})

@@ -70,7 +70,7 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await until('only the new room in the list', async () => await row(/Secret plans/).count() === 1)
   await page.getByLabel('Search', {exact: true}).fill('secret')
   await until('the old one in a search', async () => await row(/Secret plans/).count() === 2)
-  await row(/Goes on in a new room/).waitFor()
+  await row(/This chat is closed/).waitFor()
   await shot('search')
   await page.getByLabel('Search', {exact: true}).fill('')
   await row(/Secret plans/).click()
@@ -112,7 +112,7 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await sheet.getByRole('button', {name: 'Send', exact: true}).click()
   await until('Bob to get it', () => bob.getRoom(party).getLiveTimeline().getEvents().some(event => event.getContent().body === 'look at this'))
   await toList()
-  await row(/Garden.*Goes on in a new room/s).waitFor()
+  await row(/Garden.*This chat is closed/s).waitFor()
   step('files that were picked go along, and a room that only one side speaks of stays in the list')
 
   // Without the old room's people in it, the server says who is let in only when asked to join.

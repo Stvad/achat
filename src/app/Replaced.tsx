@@ -40,6 +40,7 @@ const Which = ({id, name = id, picture = null, encrypted, children}: {id: string
 /** Where it leads, before anyone joins. Whoever closed the old room can have named any other. */
 const NewRoom = ({next, onJoined}: {next: NonNullable<Replacement['next']>; onJoined: () => void}) => {
   const chat = useChat()
+  const isLive = useChatData(({live}) => live(), [])
   /** Null if the server doesn't say. */
   const [room, setRoom] = useState<RoomPreview | null>()
   const [busy, setBusy] = useState(false)
@@ -47,7 +48,7 @@ const NewRoom = ({next, onJoined}: {next: NonNullable<Replacement['next']>; onJo
   const look = useCallback(() => chat.joining.look({kind: 'room', ...next, messageId: null}).catch(() => null), [chat, next])
   useEffect(() => {
     let gone = false
-    const show = (found: RoomPreview | null) => !gone && setRoom(found)
+    const show = (found: RoomPreview | null) => !gone && setRoom(before => found ?? before ?? null)
     const timer = setTimeout(show, LOOK_MS, null)
     void look().then(found => {
       clearTimeout(timer)
@@ -57,7 +58,7 @@ const NewRoom = ({next, onJoined}: {next: NonNullable<Replacement['next']>; onJo
       gone = true
       clearTimeout(timer)
     }
-  }, [look])
+  }, [look, isLive]) // what couldn't be asked without a connection is asked once there is one
   const join = async () => {
     setBusy(true)
     setError('')
@@ -73,7 +74,7 @@ const NewRoom = ({next, onJoined}: {next: NonNullable<Replacement['next']>; onJo
   if (room === undefined) return <p className="quiet">Looking…</p>
   return (
     <>
-      <Which id={next.address} name={room?.name} picture={room?.picture} encrypted={room?.encrypted}>{room ? whatIsKnown(room) : 'The server says nothing about this room.'}</Which>
+      <Which id={next.address} name={room?.name} picture={room?.picture} encrypted={room?.encrypted}>{room ? whatIsKnown(room) : isLive ? 'The server says nothing about this room.' : 'Without a connection, there’s no more to say about this room.'}</Which>
       {room?.space ? <p>That’s a space, not a chat, so nobody can write there.</p> : (
         <>
           {(!room || room.access === 'maybe') && !error && <p className="quiet">You may need an invitation.</p>}
@@ -122,7 +123,7 @@ export const Replaced = ({roomId}: {roomId: string}) => {
       <b>{next ? 'This chat goes on in a new room.' : 'This chat is closed.'}</b>
       <p>{who} this one{next ? '.' : ', and didn’t say where it goes on.'}</p>
       <Unsent roomId={roomId} goesAlong={!!next && (joined || here === null)} />
-      {next && joined && !confirmed && <p>You’re in the new room already, but it doesn’t say that it belongs to this one. If that surprises you, ask first.</p>}
+      {next && joined && confirmed === false && <p>You’re in the new room already, but it doesn’t say that it belongs to this one. If that surprises you, ask first.</p>}
       {next && nextRoom && <Which id={next.address} name={nextRoom.name} picture={nextRoom.picture} encrypted={nextRoom.encrypted} />}
       {next && (joined ? <button key={next.address} className="primary" onClick={() => goOn(next.address)}>Open</button>
         // Beside a thread, or behind it, the room says all of this.

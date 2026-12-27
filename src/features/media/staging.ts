@@ -56,7 +56,8 @@ export interface Staging {
 }
 
 const EMPTY: Stage = {items: [], caption: '', mentions: [], sending: false, checking: false, error: ''}
-const [FILES, CAPTION, MENTIONS] = ['files', 'caption', 'caption-mentions']
+export const CAPTION = 'caption'
+const [FILES, MENTIONS] = ['files', 'caption-mentions']
 /** Reading a larger one into memory could end achat on a phone, and few servers would take it. */
 const MOST_KEPT = 100_000_000
 

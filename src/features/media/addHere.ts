@@ -1,7 +1,7 @@
 import {composersOf} from '@/app/context'
 import type {TextBox} from '@/app/extensionPoints'
 import type {ChatApi} from '@/chat/api'
-import {stagingOf} from './staging'
+import {CAPTION, stagingOf} from './staging'
 
 /** Adds files that someone picked for this chat. What they typed already goes along as the caption, unless it's a change to a message. */
 export const addHere = (chat: ChatApi, roomId: string, files: readonly File[]): void => {
@@ -20,6 +20,15 @@ export const takeBack = (chat: ChatApi, roomId: string, to: TextBox = {chat, roo
   if (items.length > 0 || !caption) return
   composersOf(to.chat).restore(to.roomId, {body: caption, mentions}, null)
   staging.setCaption(roomId, '')
+}
+
+/** At the start, for words whose files weren't kept: only the text box and the drafts show them, and in a room that was closed
+ *  there's no text box to take them back. Those of a thread come back there. */
+export const takeAllBack = (chat: ChatApi): () => void => {
+  let ended = false
+  const rooms = [...chat.drafts.saved(CAPTION).keys()].filter(place => !place.includes(' ')) // a thread's has a second part
+  if (rooms.length) void stagingOf(chat).loaded.then(() => ended || rooms.forEach(roomId => takeBack(chat, roomId)))
+  return () => { ended = true }
 }
 
 /** Those that are on their way there. */
