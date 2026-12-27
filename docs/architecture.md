@@ -297,7 +297,7 @@ A reminder is an entry in an encrypted list in the account's data (`src/chat/rem
 
 ## Installing achat
 
-Where the browser allows it (Chrome, Edge and others with `beforeinstallprompt`), a line above the room list and a section of Settings bring up the browser's own question (`src/features/installOffer.ts`). An iPhone or iPad has no such event, so the line says how it's done by hand, and it's the only one there that does. The line waits until the question about notifications is answered, and stays away after any answer. The pictures in the browser's question come from `scripts/manifest-pictures.mjs`, with invented people.
+Where the browser allows it (Chrome, Edge and others with `beforeinstallprompt`), a line above the room list and a section of Settings bring up the browser's own question (`src/features/installOffer.ts`). An iPhone or iPad has no such event, so the line says how it's done by hand, and it's the only one there that does. There the app on the home screen also has storage of its own, apart from the browser's, so the sign-in screen says that the home screen comes first. Not to somebody whom the server signed out, because their keys are in that browser. The line waits until the question about notifications is answered, and stays away after any answer. The pictures in the browser's question come from `scripts/manifest-pictures.mjs`, with invented people.
 
 ## Sharing into achat
 

@@ -25,7 +25,7 @@ vi.mock('@/chat/engineChat', () => ({
   }),
 }))
 /** Says how syncing goes, as each engine that was started would. */
-const account = vi.hoisted(() => ({signedIn: true, backedUp: true, others: [] as {account_id: string; user_id: string}[]}))
+const account = vi.hoisted(() => ({signedIn: true, wasSignedOut: true, backedUp: true, others: [] as {account_id: string; user_id: string}[]}))
 const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>; tell: Set<(event: object) => void>; crash?: (message: string) => void}[])
 /** Another tab wants its place. */
 const takeOver = vi.hoisted(() => ({now: () => {}}))
@@ -41,7 +41,7 @@ vi.mock('@/engine/engine', () => ({
         if (!broken.reason) return account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null
         own.crash!(broken.reason) // as the real one: it says so, and the call fails too
         throw new Error(broken.reason)
-      }, listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}, ...account.others]},
+      }, listAccounts: async () => [...(account.wasSignedOut ? [{user_id: '@me:x', needs_reauth: true}] : []), ...account.others]},
       encryption: {
         status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true}),
         signOutSafety: async () => ({encryption: {recovery: 'enabled', verification: 'verified', backup_unlocked: true}, backup_uploaded: account.backedUp, has_encrypted_rooms: true}),
@@ -565,6 +565,46 @@ describe('erasing this device in a browser whose storage process ends over it, s
     await start()
     await vi.waitFor(() => expect(page.querySelector('.shell')).not.toBeNull(), 3000)
     expect(reload).not.toHaveBeenCalled()
+  })
+})
+
+describe('before signing in', () => {
+  beforeEach(() => { [account.signedIn, account.wasSignedOut] = [false, false] })
+  afterEach(() => { [account.signedIn, account.wasSignedOut] = [true, true] })
+  const start = async () => {
+    vi.resetModules()
+    const {App} = await import('./App')
+    await act(async () => root.render(<App callback={null} />))
+    await settle()
+  }
+  const homeScreenFirst = () => page.querySelector('.gate')!.textContent.includes('Add to Home Screen')
+
+  it('says on an iPhone that the home screen comes first', async () => {
+    useBrowser({userAgent: 'iPhone'})
+    await start()
+    expect([homeScreenFirst(), page.querySelector('form')]).toEqual([true, expect.anything()])
+  })
+
+  it.each([['on Android', {}], ['in the app on the home screen', {userAgent: 'iPhone', standalone: true}]])('says nothing of it %s', async (_, browser) => {
+    useBrowser(browser)
+    await start()
+    expect([homeScreenFirst(), page.querySelector('form')]).toEqual([false, expect.anything()])
+  })
+
+  it('says nothing of it to somebody whose keys are in this browser', async () => {
+    account.wasSignedOut = true
+    useBrowser({userAgent: 'iPhone'})
+    await start()
+    await press('Sign in again')
+    expect([homeScreenFirst(), page.querySelector('form')]).toEqual([false, expect.anything()])
+  })
+
+  it('nor when the page was loaded again for that', async () => {
+    account.wasSignedOut = true
+    sessionStorage.setItem('achat.sign-in-again', 'yes')
+    useBrowser({userAgent: 'iPhone'})
+    await start()
+    expect([homeScreenFirst(), page.querySelector('form')]).toEqual([false, expect.anything()])
   })
 })
 

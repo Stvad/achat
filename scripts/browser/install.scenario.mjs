@@ -1,6 +1,6 @@
 // Offering to install achat. The browser's event is made up: neither browser sends it here, and WebKit never does.
 import assert from 'node:assert/strict'
-import {openSettings} from './fixture.mjs'
+import {openSettings, signOut} from './fixture.mjs'
 
 /** The browser is ready before React has drawn anything. */
 export const prepare = context => context.addInitScript(() => {
@@ -57,4 +57,9 @@ export const run = async ({page, app, signIn, unlock, step, shot}) => {
   await byHand.getByRole('button', {name: 'OK'}).click()
   await byHand.waitFor({state: 'detached'})
   step('an iPhone is told how to do it by hand, in one line')
+
+  await signOut(page)
+  await page.locator('.gate').getByText('Add to Home Screen').waitFor()
+  await shot('sign-in')
+  step('and before signing in, that the home screen comes first')
 }
