@@ -109,10 +109,11 @@ export const useJump = () => {
     // The room shows what a thread is about too, but someone who's in the thread stays there.
     const threadId = eventId === here ? here : await wholeChat.threads.of(roomId, eventId)
     if (mine !== newestJump || location.hash !== from) return // gone elsewhere meanwhile
-    viewIn(wholeChat, roomId, threadId).jumps.ask({roomId, eventId})
     const to = threadHref(roomId, threadId)
     const isBeside = threadId === null && here !== null && hasRoomBeside()
-    if (from === to || isBeside) return
+    const isShown = from === to || isBeside
+    viewIn(wholeChat, roomId, threadId).jumps.ask({roomId, eventId, fromHere: isShown})
+    if (isShown) return
     if (replace) goInstead(to)
     else location.hash = to
   }, [wholeChat, here])

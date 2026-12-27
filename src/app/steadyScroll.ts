@@ -17,7 +17,7 @@ export const rowsAt = (scroller: Element, y: number) => {
 }
 
 /** Where an element is on the page. Not in the conversation, which itself moves when a notice above it comes or goes. */
-const topOf = (element: Element) => element.getBoundingClientRect().top + window.scrollY
+export const topOf = (element: Element) => element.getBoundingClientRect().top + window.scrollY
 
 /** A message that was on screen, and where, as `topOf` has it. */
 export interface Place {
@@ -26,6 +26,11 @@ export interface Place {
 }
 
 const HELD_ROWS = 20
+/** A row that was on screen, and where. */
+export interface Held {
+  element: HTMLElement
+  top: number
+}
 
 /** Where the view was sent, until somebody scrolls. */
 interface Goal {
@@ -46,7 +51,7 @@ const lastRow = (el: Element) => el.firstElementChild!.lastElementChild
  *  back to, until `goTo` or `goToBottom`. */
 export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, content: unknown) => {
   const atBottom = useRef(true)
-  const held = useRef<{element: HTMLElement; top: number}[]>([])
+  const held = useRef<readonly Held[]>([])
   /** True at once, while `lost` takes until the next drawing. */
   const isLost = useCallback(() => !atBottom.current && held.current.length > 0 && held.current.every(({element}) => !element.isConnected), [])
   const [lost, setLost] = useState<Place | null>(null)
@@ -67,11 +72,12 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     atBottom.current = belowOf(el) < NEAR_BOTTOM_PX
     const {top: edge, bottom} = el.getBoundingClientRect()
     const {rows, first} = rowsAt(el, edge)
-    held.current = []
+    const onScreen: Held[] = []
     for (let i = first; i < Math.min(rows.length, first + HELD_ROWS); i++) {
       if (rows[i].getBoundingClientRect().top > bottom) break
-      held.current.push({element: rows[i], top: topOf(rows[i])})
+      onScreen.push({element: rows[i], top: topOf(rows[i])})
     }
+    held.current = onScreen
     rest()
     setAway(!atBottom.current)
   }, [scroller, isLost, rest])
@@ -157,5 +163,8 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     settle()
   }, [settle, letGo])
 
-  return {atBottom, away, lost, isLost, onScroll, goTo, goToBottom}
+  /** The rows on screen. */
+  const here = useCallback(() => held.current, [])
+
+  return {atBottom, away, lost, isLost, onScroll, goTo, goToBottom, here}
 }
