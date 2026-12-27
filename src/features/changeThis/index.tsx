@@ -1,31 +1,19 @@
-import {useCallback, useEffect, useState, useSyncExternalStore, type MouseEvent} from 'react'
+import {useCallback, useEffect, useState, useSyncExternalStore} from 'react'
 import {useChatData, useFacet, useIsOfPerson, useKept, useWholeChat} from '@/app/context'
 import {actionsFacet, keyOf, overlaysFacet, panelsFacet, plusMenuFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {RoomPicker} from '@/app/RoomPicker'
 import {readRoute, roomHref, roomListHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
-import {SECOND_TAP_MS, useSettled} from '@/app/settled'
+import {dropSecondTap, useSettled} from '@/app/settled'
 import {closeSheets, OverSheets, Sheet} from '@/app/Sheet'
 import {useAttempt} from '../useAttempt'
+import {WhoReads} from '../WhoReads'
 import './changeThis.css'
 import {pointing} from './pointing'
 import {ownNames, pageOf, placeOf, requestFor, type For} from './request'
 import {claudesRoom} from './room'
 
 const EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'contextmenu', 'click'] as const
-
-/** After a tap on something that goes away, whatever lies under it would get the second half of a double tap. */
-const dropSecondTap = ({timeStamp}: MouseEvent) => {
-  const drop = (event: Event) => {
-    const since = event.timeStamp - timeStamp
-    if (since < 0 || since >= SECOND_TAP_MS) return
-    event.stopImmediatePropagation()
-    if (event.type === 'click') event.preventDefault() // or a link would still lead away
-  }
-  EVENTS.forEach(name => addEventListener(name, drop, true))
-  // Later than it has to be: a slow device gets to a tap late.
-  setTimeout(() => EVENTS.forEach(name => removeEventListener(name, drop, true)), 5 * SECOND_TAP_MS)
-}
 
 /** The next tap or Enter picks something, and does nothing else. */
 const usePick = (isOn: boolean, onPick: (element: Element) => void, onCancel: () => void) => {
@@ -117,13 +105,13 @@ const Ask = ({picked, onClose}: {picked: Picked; onClose: () => void}) => {
         ))}
       </fieldset>
       <figure>
-        <figcaption>This is sent to “{room.name}”, and nothing else. {room.encrypted ? 'Everyone there can read it.' : 'It isn’t encrypted: everyone there, its server and Claude can read it.'}</figcaption>
+        <figcaption><WhoReads room={room} isForClaude /></figcaption>
         <pre>{request}</pre>
       </figure>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
         <button type="button" className="chip" onClick={() => setRoomId(null)}>Another conversation</button>
-        <button className="primary" disabled={busy || !words.trim()}>{busy ? 'Sending…' : 'Send'}</button>
+        <button className="primary" onClick={dropSecondTap} disabled={busy || !words.trim()}>{busy ? 'Sending…' : 'Send'}</button>
       </div>
     </form>
   )

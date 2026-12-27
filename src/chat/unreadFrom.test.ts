@@ -27,14 +27,16 @@ const setUp = ({marked = null, stored = all, loaded = stored.length, receipt = '
   })
   const timeline = () => room as unknown as Timeline
   const inside = (threadId: string | null) => createReading({engine, changed: async () => {}} as unknown as ChatCore, timeline, timeline,
-    {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, missedIn: () => null}).inside(() => threadId)
+    {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, isBefore: () => false, missedIn: () => null}).inside(() => threadId)
   return {engine, reading: inside(null), inThread: inside('$one'), setAccountData, markRead, room}
 }
 
 it('begins at the message somebody marked as unread, also at their own', async () => {
   const {engine, reading} = setUp()
   expect(await reading.firstUnread(ROOM)).toBeNull()
+  const before = await reading.position(ROOM)
   await markUnreadFrom(engine, ROOM, '$two')
+  expect(await reading.position(ROOM), 'which is another place').not.toBe(before)
   expect(await reading.firstUnread(ROOM)).toBe('$two')
   await markUnreadFrom(engine, ROOM, '$mine')
   expect(await reading.firstUnread(ROOM)).toBe('$mine')

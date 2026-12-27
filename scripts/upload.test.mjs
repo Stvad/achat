@@ -51,13 +51,17 @@ const upload = () => new Promise(done => {
   child.stderr.on('data', text => (said += text))
   child.on('close', code => done({code, said}))
 })
+const expectToSucceed = async () => {
+  const {code, said} = await upload()
+  expect(code, said).toBe(0)
+}
 const live = path => readFileSync(join(folder, 'live', path), 'utf8')
 
 describe('uploading a release', () => {
   it('adds the large files, from the live app where it has them', async () => {
     release(file('speech/x/a.bin', 'aaa'), file('speech/x/b.bin', 'bbb'))
     Object.assign(pages, {'/speech/x/a.bin': 'aaa', '/source/speech/x/b.bin': 'bbb'})
-    expect(await upload()).toMatchObject({code: 0})
+    await expectToSucceed()
     expect([live('speech/x/a.bin'), live('speech/x/b.bin'), live('version.txt')]).toEqual(['aaa', 'bbb', 'new\n'])
     expect(asked).not.toContain('GET /source/speech/x/a.bin')
     expect(readFileSync(join(folder, 'arguments'), 'utf8')).toBe('d1 migrations apply DB --remote --config wrangler.jsonc\ndeploy out/index.js --no-bundle --config wrangler.jsonc\n')
@@ -72,7 +76,7 @@ describe('uploading a release', () => {
       return both.promise.then(() => text)
     }
     Object.assign(pages, {'/speech/a.bin': onceBothAreAskedFor('aaa'), '/speech/b.bin': onceBothAreAskedFor('bbb')})
-    expect(await upload()).toMatchObject({code: 0})
+    await expectToSucceed()
     expect([live('speech/a.bin'), live('speech/b.bin')]).toEqual(['aaa', 'bbb'])
   })
 
@@ -80,7 +84,7 @@ describe('uploading a release', () => {
   it('gives Wrangler nothing but what it has to upload', async () => {
     release()
     for (const path of ['.env', '.env.local', '.dev.vars', '.wrangler/deploy/config.json', 'worker/.env', 'out/.env', 'cloudflare.config.ts', 'package.json']) put(path, 'CLOUDFLARE_API_BASE_URL=https://elsewhere.example')
-    expect((await upload()).code).toBe(0)
+    await expectToSucceed()
     expect(readFileSync(join(folder, 'given'), 'utf8').trim().split('\n')).toEqual(['./dist/version.txt', './out/index.js', './worker/migrations/0001_first.sql', './wrangler.jsonc'])
   })
 
@@ -112,7 +116,7 @@ describe('uploading a release', () => {
   it('knows all settings that we have', async () => {
     release()
     put('wrangler.jsonc', readFileSync('wrangler.jsonc'))
-    expect((await upload()).code).toBe(0)
+    await expectToSucceed()
   })
 
   it('says what each address answered when nobody has a file', async () => {
@@ -126,7 +130,7 @@ describe('uploading a release', () => {
   it('doesn’t download what’s here already', async () => {
     release(file('speech/a.bin', 'aaa'))
     put('.local/speech/a.bin', 'aaa')
-    expect((await upload()).code).toBe(0)
+    await expectToSucceed()
     expect(asked.filter(request => request.startsWith('GET /s'))).toEqual([])
   })
 })

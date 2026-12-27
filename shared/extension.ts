@@ -38,6 +38,16 @@ export const extensionsIn = (text: string): string[] => {
   return found
 }
 
+/** The other way round: a message with this one in it, which says nothing else. Null if it has no name, because nobody could turn it on then. */
+export const messageWith = (source: string): string | null => {
+  if (readClaims(source).name === null) return null
+  const code = source.trimEnd()
+  const whole = END.test(code.slice(code.lastIndexOf('\n') + 1)) ? code : `${code}\n// End`
+  // Longer than all of them in any line, wherever in there: what's between them can go on the way (`clean` in markdown.ts).
+  const fence = '`'.repeat(Math.max(3, ...code.split('\n').map(line => line.split('`').length)))
+  return `An extension for achat:\n\n${fence}\n${whole}\n${fence}`
+}
+
 /** The same text, but whatever is in it, achat offers nobody to turn it on. For code that isn't an answer to them. */
 export const notToTurnOn = (text: string): string => (extensionsIn(text).length ? text.replace(ENDS, '$1 of what’s only shown here') : text)
 
