@@ -1,4 +1,4 @@
-import type {Engine} from '@/engine/engine'
+import {EngineError, type Engine} from '@/engine/engine'
 import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import type {Message} from './api'
 
@@ -42,3 +42,6 @@ export const remembered = <From extends object, To>(convert: (from: From) => To)
     return known.get(from)!
   }
 }
+
+/** The Matrix server itself says that something isn't there, or isn't for this person. */
+export const isRefused = (error: unknown) => error instanceof EngineError && ['M_FORBIDDEN', 'M_NOT_FOUND'].includes(error.errcode ?? '')

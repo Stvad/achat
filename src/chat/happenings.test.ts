@@ -35,6 +35,11 @@ it('says nothing of invitations, new names and pictures of people, or the topic'
   ])).toEqual([])
 })
 
+it('says who called, also while a chat is being set up', () => {
+  const setUp = [state('0', 'm.room.create', {}, 'ann'), named('1', 'Lake', null, 'ann'), event('2', {kind: 'call_invite'}, by('ann')), member('3', 'invited', 'bea', 'ann')]
+  expect(read(setUp).map(({kind, person}) => [kind, person.name])).toEqual([['called', 'ann']])
+})
+
 it('doesn’t lose somebody who deleted that they joined', () => {
   expect(read([member('1', 'other', 'bea', 'bea', null)]).map(({kind, person}) => [kind, person.name])).toEqual([['unclear', '@bea:x']])
 })

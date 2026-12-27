@@ -71,6 +71,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `roomActionsFacet` | A control in the room's header |
 | `backSignsFacet` | Something short beside ‹ in a chat, where the list isn't in sight, such as how much is unread elsewhere |
 | `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing. A thread that covers its room shows it too |
+| `roomLinesFacet` | A line under the room's header that stays and takes room from the conversation, such as what's pinned |
 | `panelsFacet` | A screen over the room with its own address, so the back button closes it. One can say it's what the room's name opens (`aboutRoom`), and that on a wide screen it shows beside the conversation, in the place of a thread (`beside`) |
 | `screensFacet` | The same over the room list, such as starting a chat |
 | `roomFiltersFacet` | Ways to narrow the room list, such as unread or one space. One can put some of its rooms last, and lead to more about it |
@@ -95,13 +96,14 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 
 ### What happens in a conversation
 
-Who joined, left, was removed or banned, a new name, and encryption being turned on are not messages. `chat.happenings` has them, apart from `chat.messages`, so that nothing that counts, answers or quotes messages can meet one: they're never unread, and never the last message. Each says which message it came after. The shell draws a line there (`src/app/Happened.tsx`), one for all in a row on the same day.
+Who joined, left, was removed or banned, a new name, encryption being turned on, and calls from other apps are not messages. `chat.happenings` has them, apart from `chat.messages`, so that nothing that counts, answers or quotes messages can meet one: they're never the first unread message, and never the last one. Each says which message it came after. The shell draws a line there (`src/app/Happened.tsx`), one for all in a row on the same day.
 
 - **What it says** comes from `happeningWordsFacet`, as data: achat's words, and apart from them what others chose (`theirs`). Without words for a kind, it isn't shown. Those for joining and for encryption are `fixed`, because they're about who can read along. Of many in a row, the older ones wait behind a button, but never these.
 - **Names** could be made to read like one of achat's warnings. So all that others chose is in quotes, which the shell puts there, on a single line, cut short, and in a stronger colour than achat's words. The colour is for signs that look like a quote and that nobody thought of. Where two people could be mixed up, the name has the Matrix id. So has that of everybody who's gone, because the event is all that still says it (`src/chat/happenings.ts`).
 - **Left out:** how a conversation was set up, until somebody else is there or something is written. People's new names and pictures, invitations and the topic, which would mostly be noise.
 - **Deleted:** everybody can delete the event that says they joined. What's left is that something changed about them, and the line says so.
 - They come from the server, which can keep one back or make one up, as with the list of people.
+- **Calls:** achat can't take any, and says so. The engine lists those between two people (`m.call.invite`) but no notice of Element Call, whatever it's asked for, so `src/chat/calls.ts` looks these up in what's on the device and puts them in by their time. One that wasn't encrypted looks no different, so the server can make one up in an encrypted chat too. Only the engine's count for the list of rooms takes a call between two people for something unread, until somebody looks.
 
 ### Actions
 
@@ -231,6 +233,8 @@ The engine's list for a room does have the messages of its threads. achat takes 
 
 “Copy link” gives a matrix.to address, which other Matrix apps understand too. Where a message links to others of the same room, they show under it (`Message.linked`), looked up and checked like what a reply quotes (`src/chat/replies.ts`). Of a link to another room nothing shows, because not everyone who reads it there may see that message. If the linked one isn't loaded, the app asks the server for it, which so learns that somebody linked to it.
 
+What's pinned in a room (`src/chat/pins.ts`) is a list of ids that anyone with the right can write, and it's never encrypted. So each is shown as a quote, with its own warning, never as something achat vouches for. There can be thousands, and of messages that don't exist. So only the newest few are tried for the line under the header, the rest only when somebody scrolls to them in the list, a few at a time, and none again that turned out to be gone. Every change sends the whole list. The engine asks the server for it right before (`setPinned`), so only somebody else's change between those two requests can be lost. Going to a message counts what's above it as read, so a pin with unread messages above it isn't gone to (`src/features/pins/goTo.ts`).
+
 Reading a room tells the server that you've read everything up to there, threads included, because the engine has no way to say "only the room". achat doesn't go by that for threads. Other apps, such as Element, may then show replies as read that you haven't seen.
 
 **Going back** from a thread or a panel has to close it, also when someone came in through a link. The browser doesn't say where back leads, so each entry in its history remembers that (`routeBefore`). To replace an address, use `goInstead`, which keeps it.
@@ -240,7 +244,7 @@ Reading a room tells the server that you've read everything up to there, threads
 ## Notifications
 
 1. The app subscribes to Web Push and registers a pusher on the homeserver (`src/features/messagePush.ts`). The subscription travels in the pusher's own `data`.
-2. For each new message, the homeserver calls the gateway (`worker/matrixPush.ts`) with who wrote, in which room, and the message as the homeserver has it: readable in an unencrypted room, encrypted in others. The gateway takes the parts that a notification needs, encrypts them for the device and hands them to its push service.
+2. For each new message, the homeserver calls the gateway (`worker/matrixPush.ts`) with who wrote, in which room, and the message as the homeserver has it: readable in an unencrypted room, encrypted in others. The gateway takes the parts that a notification needs, encrypts them for the device and hands them to its push service. What doesn't fit in a push goes without its content, and then the notification says only that something new came. That can be an encrypted video call between two people, whose invitation is long.
 3. The service worker (`public/sw.js`) reads an encrypted message with a key already on the device (`public/sw/decrypt.js`), and shows who wrote what (`public/sw/words.js`) under the room's name, with up to five messages before it, as long as they fit in about ten lines. In a direct chat it doesn't repeat the name that is already the title, unless a third person's message is shown too. To show all this, the app keeps on the device each room's name, the other person in a direct chat, whether the room is encrypted, and what the person chose to show. Signing out deletes it.
 
 A phone shows a notification's text as it is, without bold names, so where a line begins says who wrote it (`public/sw/words.js`): a name stands at the margin, once for several messages in a row, and everything else that people wrote is indented. Each line of a quotation begins with a quotation mark. Line breaks stay, and the marks of Markdown go.
