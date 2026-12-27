@@ -175,16 +175,16 @@ const showPanel = async () => {
 
 it('turns off what’s on there by then, also a newer version, and no other one', async () => {
   await roomHas(one('b', '$1'), one('c', '$3'))
-  await act(async () => extensions.turnOn(ROOM, one('b', '$1'), sources.$1))
-  await act(async () => extensions.turnOn(ROOM, one('c', '$3'), sources.$3))
   await act(async () => extensions.turnOn('!else:x', one('b', '$1'), sources.$1))
+  await act(async () => extensions.turnOn(ROOM, one('c', '$3'), sources.$3))
+  await act(async () => extensions.turnOn(ROOM, one('b', '$1'), sources.$1))
   await press('Make it yours')
   await act(async () => extensions.turnOn(ROOM, one('b', '$2'), sources.$2))
   await goToOwn()
   await press('Next')
   expect(page.textContent).toContain('is turned off for you then')
   await press('Turn on')
-  expect([extensions.state(ROOM, one('b', '$2')).kind, extensions.own.ofRooms.on().map(({roomId, id}) => [roomId, id])]).toEqual(['off', [[ROOM, 'c'], ['!else:x', 'b']]])
+  expect([extensions.state(ROOM, one('b', '$2')).kind, extensions.own.ofRooms.on().map(({roomId, id}) => [roomId, id])]).toEqual(['off', [['!else:x', 'b'], [ROOM, 'c']]])
 })
 
 it('turns nothing off once there’s other code in its place', async () => {
