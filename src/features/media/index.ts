@@ -19,11 +19,11 @@ export const mediaFeature = [
   messageRenderersFacet.of({id: 'video', matches: kind('m.video'), Component: Video}),
   messageRenderersFacet.of({id: 'file', matches: kind('m.file'), Component: FileMessage}),
   messageExtrasFacet.of({id: 'upload', place: 'bottom', Component: Upload}),
+  actionsFacet.of({about: 'message', id: 'forward', before: 'copy-link', after: 'copy-place', label: 'Forward', keys: 'f', applies: ({message}) => canForward(message), run: ({message}) => openForward(message)}),
   actionsFacet.of({
-    about: 'message', id: 'save-file', label: 'Save', applies: ({message}) => !!message.attachment,
+    about: 'message', id: 'save-file', before: 'copy-link', after: 'forward', label: 'Save', applies: ({message}) => !!message.attachment,
     run: async ({message, chat}) => void await save(await chat.media(message), message.attachment!.filename),
   }),
-  actionsFacet.of({about: 'message', id: 'forward', label: 'Forward', keys: 'f', applies: ({message}) => canForward(message), run: ({message}) => openForward(message)}),
   panelsFacet.of({id: FORWARD, title: 'Forward to', Component: Forward}),
   panelsFacet.of({fixed: true, id: 'photo', title: 'Photo', Component: Viewer}),
   // Android may show its own pictures at once for these, and then leave out where they were taken.

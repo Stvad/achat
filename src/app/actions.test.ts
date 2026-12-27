@@ -14,8 +14,8 @@ it('keeps the order they came in, unless one says where it goes', () => {
   expect(orderOf(action('a'), action('b'), action('c', {before: 'a'}))).toBe('c a b')
 })
 
-it('puts several at the same place in the order they came in, each with what follows it', () => {
-  expect(orderOf(action('a'), action('z'), action('b', {after: 'a'}), action('c', {after: 'a'}), action('d', {after: 'b'}))).toBe('a b d c z')
+it('puts the one that came last nearest to what several go by, each with what follows it', () => {
+  expect(orderOf(action('a'), action('z'), action('b', {after: 'a'}), action('c', {after: 'a'}), action('d', {after: 'b'}))).toBe('a c b d z')
   expect(orderOf(action('z'), action('a'), action('b', {before: 'a'}), action('c', {before: 'a'}))).toBe('z b c a')
 })
 
