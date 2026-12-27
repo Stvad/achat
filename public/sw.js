@@ -102,8 +102,9 @@ const settle = async (entry, engine) => {
     else if (kept && kept === newest) void tell({here: entryIn(kept)})
   }
   // An older version mustn't open what a newer engine has written. Until the new one is kept, none does. The kept one is
-  // older if it doesn't know this engine: each knows those before it.
-  if (kept && !kept.includes(entry) && metaIn(kept, 'engine') !== engine && !olderIn(kept).has(engine)) await cache.delete('/')
+  // older if it doesn't know this engine: each knows those before it. But one that came while this one was starting stays.
+  // It's newer, also if it doesn't know this engine, because that was taken back or this version doesn't name it.
+  if (kept && (own || kept !== newest) && !kept.includes(entry) && metaIn(kept, 'engine') !== engine && !olderIn(kept).has(engine)) await cache.delete('/')
   if (!(await keptPage())) await keepWhole(own ?? await fetch('/', {cache: 'no-cache'}), ++starts)
   if (beingKept) return // it may need what would be deleted
   await (tidying = tidying.then(() => tidy(entry)).catch(error => console.warn('Older versions are still here', error)))
@@ -158,7 +159,7 @@ const load = path => {
   const heard = () => { both.heardAt = Date.now() }
   const answer = fetch(path, {cache: 'no-cache'}).then(response => {
     heard()
-    both.isWhole = follow(response.clone(), heard).then(() => true, () => false)
+    follow(response.clone(), heard).catch(() => {}) // whoever waits for the answer hears that it broke off
     return response
   })
   const kept = answer.then(async response => {
@@ -166,7 +167,7 @@ const load = path => {
     if (isPage || response.status === 404) void tell('part-missing')
     if (isPage || !response.ok) throw new Error(`${path} isn’t there`)
     await (await caches.open(CACHE)).put(path, response.clone()).catch(async error => {
-      if (await both.isWhole) await noteNoRoom(path)
+      if (error.name === 'QuotaExceededError') await noteNoRoom(path)
       throw error
     })
   })

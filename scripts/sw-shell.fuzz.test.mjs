@@ -28,7 +28,7 @@ const setUp = () => {
     put: async (request, response) => {
       const [body, headers] = [await response.arrayBuffer(), new Headers(response.headers)]
       await works()
-      if (world.isFullFor && pathOf(request).includes(world.isFullFor)) throw new Error('the device is full')
+      if (world.isFullFor && pathOf(request).includes(world.isFullFor)) throw world.trouble ?? new DOMException('the device is full', 'QuotaExceededError')
       stored.set(pathOf(request), new Response(body, {headers}))
     },
     keys: async () => {
@@ -239,6 +239,50 @@ it('keeps a version from before engines were named, which doesn’t say its own 
   world.isOnline = false
   await sayTo({started: '/assets/index-1.js'})
   expect(await open()).toBe(1)
+})
+
+describe('keeps a new version that came whole while the one before was starting', () => {
+  it('when that one doesn’t name its engine, as those before this was added', async () => {
+    const {world, ask, open, stored, sayTo} = setUp()
+    await ask('/', 'navigate')
+    await turns(30)
+    for (const path of ['/', '/newest']) stored.set(path, new Response((await stored.get(path).clone().text()).replace(/<meta name="(engine|older-engines)"[^>]*>/g, '')))
+    Object.assign(world, {version: 2, engine: 2, fate: ['crawls']})
+    expect(await ask('/', 'navigate'), 'it’s slow').toMatch(/^page 1/)
+    await turns(60)
+    world.isOnline = false
+    await sayTo({started: '/assets/index-1.js'}).catch(() => {})
+    expect(await open()).toBe(2)
+  })
+
+  it('when yet a newer one is on its way', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const {world, ask, open, sayStarted, sayTo} = setUp()
+    expect(await open()).toBe(1)
+    await turns(30)
+    Object.assign(world, {version: 2, engine: 2, fate: ['crawls']})
+    expect(await ask('/', 'navigate'), 'it’s slow').toMatch(/^page 1/)
+    await turns(60)
+    Object.assign(world, {version: 3, engine: 3, fate: ['works', 'fails', 'fails', 'fails']})
+    await sayTo('keep-newest')
+    world.isOnline = false
+    await sayStarted(1).catch(() => {})
+    expect(await open()).toBe(2)
+    vi.restoreAllMocks()
+  })
+
+  it('when that one’s engine was taken back', async () => {
+    const {world, ask, open, sayStarted} = setUp()
+    Object.assign(world, {version: 2, engine: 2})
+    expect(await open()).toBe(2)
+    await turns(30)
+    Object.assign(world, {version: 3, engine: 1, fate: ['crawls']})
+    expect(await ask('/', 'navigate'), 'it’s slow').toMatch(/^page 2/)
+    await turns(60)
+    world.isOnline = false
+    await sayStarted(2).catch(() => {})
+    expect(await open()).toBe(3)
+  })
 })
 
 it('opens without a connection after the very first visit, when nothing came through here yet', async () => {
@@ -627,6 +671,17 @@ describe('while a new engine is on its way', () => {
     phone.world.now += DAY
     await phone.sayTo('keep-newest')
     expect([asked.length, await isKept(phone)]).toEqual([1, true])
+  })
+
+  it('tries again at the next start when the engine couldn’t be written for another reason than a full device', async () => {
+    const phone = await begin()
+    Object.assign(phone.world, {isFullFor: 'wasm', trouble: new DOMException('something else', 'UnknownError')})
+    expect(await phone.open()).toBe(1)
+    await turns(30)
+    phone.world.isFullFor = null
+    await phone.open()
+    await turns(30)
+    expect([phone.told.includes('no-room'), await isKept(phone)]).toEqual([false, true])
   })
 
   it('never opens the older engine after the newer one ran, also if yet another version came before that was noted', async () => {
