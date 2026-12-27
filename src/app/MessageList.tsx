@@ -6,6 +6,7 @@ import {useChat, useChatData, useFacet} from './context'
 import {formatTime} from './dates'
 import {messageExtrasFacet, messageGroupsFacet, messageMenuTopFacet, messageRenderersFacet, judge, pickRenderer, type MessageExtra} from './extensionPoints'
 import {useHold, useSwipe} from './gestures'
+import {MessageBar} from './MessageBar'
 import {MessageMenu} from './MessageMenu'
 import {personHref, useRoute} from './route'
 import {TrustNote} from './TrustNote'
@@ -29,11 +30,14 @@ const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: M
   const tops = useFacet(messageMenuTopFacet).filter(top => judge(() => top.applies?.(message, chat) ?? true))
   const hasMenu = actions.some(isInMenu) || tops.length > 0
   const [menu, setMenu] = useState(false)
+  /** With a mouse, and not while it's selecting text. */
+  const [isPointedAt, setPointedAt] = useState(false)
   const hold = useHold(hasMenu ? () => setMenu(true) : null)
   const swiped = actions.findLast(action => action.swipeIcon)
   const swipe = useSwipe(swiped ? () => void runAction(swiped, start()) : null)
   return (
-    <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}${hasBeside ? ' has-beside' : ''}`} data-id={message.id} data-sender={message.mine ? 'You' : message.senderName} data-event={message.eventId ?? undefined} data-status={message.status} data-trust={message.trustIssue?.level} data-swipe-icon={swiped?.swipeIcon} {...swipe}>
+    <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}${hasBeside ? ' has-beside' : ''}`} data-id={message.id} data-sender={message.mine ? 'You' : message.senderName} data-event={message.eventId ?? undefined} data-status={message.status} data-trust={message.trustIssue?.level} data-swipe-icon={swiped?.swipeIcon} {...swipe}
+      onPointerEnter={({pointerType, buttons}) => { if (pointerType === 'mouse' && buttons === 0) setPointedAt(true) }} onPointerLeave={() => setPointedAt(false)}>
       {startsGroup && !message.mine && (isNamed ? <Sender {...message} /> : <span className="sender unseen">{message.senderName}</span>)}
       {startsGroup && hasBeside && <div className="beside"><Extras message={message} place="beside" /></div>}
       <div className="bubble" data-menu={hasMenu || undefined} style={{'--when': JSON.stringify(whenOf(message))} as CSSProperties} {...hold}>
@@ -48,7 +52,10 @@ const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: M
             ? <button className="not-sent" onClick={() => setMenu(true)}><b>Not sent</b>{message.notSentBecause && `: ${message.notSentBecause}`} ›</button>
             : whenOf(message)}
         </span>
-        {hasMenu && <button className="more" aria-label="Message options" onClick={() => setMenu(true)}>⋯</button>}
+        {hasMenu && <div className={isPointedAt ? 'message-bar' : undefined}>
+          {isPointedAt && <MessageBar message={message} />}
+          <button className="more" aria-label="Message options" onClick={() => setMenu(true)}>⋯</button>
+        </div>}
       </div>
       {menu && <MessageMenu message={message} tops={tops} onClose={() => setMenu(false)} />}
       <Extras message={message} place="below" />

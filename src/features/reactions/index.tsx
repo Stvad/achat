@@ -1,6 +1,6 @@
 import {lazy, Suspense, useState} from 'react'
 import {useChat} from '@/app/context'
-import {backgroundFacet, messageExtrasFacet, messageMenuTopFacet, actionsFacet} from '@/app/extensionPoints'
+import {backgroundFacet, messageBarFacet, messageExtrasFacet, messageMenuTopFacet, actionsFacet} from '@/app/extensionPoints'
 import {useHold} from '@/app/gestures'
 import {Sheet} from '@/app/Sheet'
 import type {ChatApi, Message, Reaction} from '@/chat/api'
@@ -82,9 +82,21 @@ const QuickReactions = ({message, close}: {message: Message; close: () => void})
   )
 }
 
+/** As many as somebody can hit without looking. The rest are one more click away. */
+const IN_BAR = 3
+const BarReactions = ({message}: {message: Message}) => {
+  const chat = useChat()
+  const [quick] = useState(() => quickReactions(chat.reactions.recent()).slice(0, IN_BAR))
+  const mine = yours(message)
+  return chat.reactions.canReact(message) && quick.map(key => (
+    <button key={key} tabIndex={-1} aria-pressed={asSent(mine, key) !== undefined} aria-label={`React with ${key}`} title={`React with ${key}`} onClick={() => void pickToned(chat, message, asSent(mine, key) ?? key).catch(warn)}>{key}</button>
+  ))
+}
+
 export const reactionsFeature = [
+  messageBarFacet.of({id: 'quick-reactions', Component: BarReactions}),
   actionsFacet.of({
-    about: 'message', notIn: ['menu'], id: 'react', label: 'React', keys: 'r', applies: ({message, chat}) => chat.reactions.canReact(message),
+    about: 'message', notIn: ['menu'], id: 'react', label: 'React', keys: 'r', inBar: '☺', before: 'reply', applies: ({message, chat}) => chat.reactions.canReact(message),
     run: ({message, chat, show}) => show({
       label: 'React',
       Component: ({close}) => <AllEmoji byKeyboard message={message} chat={chat} close={close} />,
