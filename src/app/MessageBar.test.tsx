@@ -9,6 +9,7 @@ import {actionsFacet, messageBarFacet, messageExtrasFacet, type MessageAction} f
 import {MessageList} from './MessageList'
 import {roomHref} from './route'
 import {SECOND_TAP_MS} from './settled'
+import {HALF_TO_HALF_MS, passTime, stopClock} from './settled.testing'
 import {Shortcuts} from './shortcuts'
 import {focusRow} from './shortcuts/focus'
 import {shellShortcuts} from './shortcuts/shell'
@@ -27,15 +28,10 @@ const runtime = resolveFacetRuntimeSync([
   messageExtrasFacet.of({id: 'below', place: 'below', Component: () => <i className="reaction" />}),
 ])
 
-/** How far the clock is ahead. It never goes back, because the page remembers when something was pressed last. */
-let ahead = 0
-const realNow = performance.now.bind(performance)
-vi.spyOn(performance, 'now').mockImplementation(() => realNow() + ahead)
-
 let page: HTMLElement
 let root: Root
 beforeEach(async () => {
-  ahead += SECOND_TAP_MS
+  stopClock()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   location.hash = roomHref('!r')
   page = document.body.appendChild(document.createElement('div'))
@@ -91,13 +87,14 @@ it('doesn’t come up while a hand trembles between two clicks', async () => {
   const click = () => act(async () => void page.querySelector('.timeline')!.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'mouse', clientX: at})))
   await point('.timeline')
   await click()
+  passTime(HALF_TO_HALF_MS)
   await point('[data-id=two] .bubble')
   expect(inBar()).toEqual([])
   await point('[data-id=two] .bubble', {clientX: at += 20})
   expect(inBar()[0], 'on its way elsewhere').toBe('two')
   await leave('two')
   await click()
-  ahead += SECOND_TAP_MS
+  passTime(SECOND_TAP_MS)
   await point('[data-id=two] .bubble')
   expect(inBar()[0], 'later').toBe('two')
 })

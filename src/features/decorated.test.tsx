@@ -10,6 +10,7 @@ import {MessageList} from '@/app/MessageList'
 import {PlusMenu} from '@/app/PlusMenu'
 import {RoomList} from '@/app/RoomList'
 import {roomHref} from '@/app/route'
+import {HALF_TO_HALF_MS, passTime, stopClock} from '@/app/settled.testing'
 import {Shortcuts} from '@/app/shortcuts'
 import {focusRow} from '@/app/shortcuts/focus'
 import type {ChatApi, Message, RoomSummary} from '@/chat/api'
@@ -45,6 +46,7 @@ const About = runtime.read(panelsFacet).find(({id}) => id === 'about')!.Componen
 
 let root: Root
 beforeEach(() => {
+  stopClock()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('confirm', () => true)
   done.mockClear()
@@ -294,6 +296,7 @@ it('takes no second Enter for the entry that a menu begins with', async () => {
   await enterOn(named('Photos, files and more'))
   const first = document.activeElement!
   expect(first.textContent).toBe('First')
+  passTime(HALF_TO_HALF_MS)
   await enterOn(first)
   expect(open()).toEqual(['Send'])
 })

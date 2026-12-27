@@ -8,6 +8,7 @@ import {createLayers} from '@/app/extensions/layers'
 import {bring} from '@/app/extensions/offer'
 import type {Extensions} from '@/app/extensions/running'
 import {roomHref} from '@/app/route'
+import {HALF_TO_HALF_MS, passTime, stopClock} from '@/app/settled.testing'
 import {Shortcuts} from '@/app/shortcuts'
 import {focusRow} from '@/app/shortcuts/focus'
 import type {ChatApi} from '@/chat/api'
@@ -38,6 +39,7 @@ const open = async (busy: boolean) => {
 }
 
 beforeEach(() => {
+  stopClock()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   close.mockClear()
   root = createRoot(document.body.appendChild(document.createElement('div')))
@@ -287,6 +289,7 @@ it('shows few of those that Enter leaves out, so that what it takes stays in sig
     const click = Object.defineProperty(real(new MouseEvent('click', {bubbles: true, cancelable: true})), 'timeStamp', {value: performance.now() + afterMs})
     document.activeElement!.dispatchEvent(click)
   })
+  passTime(HALF_TO_HALF_MS)
   await tapFocused(0)
   expect(done, 'the second half of a double tap was for the button').not.toHaveBeenCalled()
   const more = [...document.querySelectorAll<HTMLElement>('button.jump-to')].at(-1)!
