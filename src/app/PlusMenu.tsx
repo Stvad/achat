@@ -43,7 +43,7 @@ export const PlusMenu = ({roomId, onError}: {roomId: string; onError: (words: st
             {items.map(item => {
               const {id, label, Icon} = item
               return (
-                <li key={id}><button className="plus-item" onClick={() => {
+                <li key={id}><button className="plus-item" data-action={id} onClick={() => {
                   close() // first, so that the plus gets the focus back when whatever comes next is done
                   const input = inputs.current.get(id)
                   if ('does' in item) runAction(actionOf(item.does)!, start()).catch((error: Error) => onError(error.message))

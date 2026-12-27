@@ -5,13 +5,16 @@ export const ownNames = (sheets: Iterable<CSSStyleSheet> = document.styleSheets)
   new Set([...sheets].flatMap(sheet => [...sheet.cssRules].flatMap(rule => [...rule.cssText.matchAll(/\.([a-z][a-z0-9-]*)/g)].map(([, name]) => name))))
 const MOST_STEPS = 9
 
-/** What someone pointed at, by the names of the elements around it. Nothing that's written there, not even in labels. */
-export const placeOf = (element: Element, known: ReadonlySet<string>): string => {
+/** What someone pointed at, by the names of the elements around it, and the ids of `actions`: in a menu, one looks like the other. Nothing
+ *  that's written there, not even in labels. */
+export const placeOf = (element: Element, known: ReadonlySet<string>, actions: ReadonlySet<string> = new Set()): string => {
   const steps: string[] = []
   for (let at: Element | null = element.closest('svg') ?? element; at && at !== document.body && steps.length < MOST_STEPS; at = at.parentElement) {
     const names = [...at.classList].filter(name => known.has(name)).map(name => `.${name}`).join('')
+    const action = at.getAttribute('data-action')
+    const id = action !== null && actions.has(action) ? `[data-action=${action}]` : ''
     // Those without a name say little, except for what it is.
-    if (names || !steps.length) steps.unshift(`${at.localName}${names}`)
+    if (names || id || !steps.length) steps.unshift(`${at.localName}${names}${id}`)
   }
   return steps.join(' > ')
 }

@@ -1,4 +1,5 @@
-import {useEffect, useRef, type CSSProperties, type ReactNode} from 'react'
+import {useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react'
+import {createPortal} from 'react-dom'
 import {isEnterFromBefore} from './shortcuts/typing'
 
 /** Comes up from the bottom on a phone, and sits in the middle of a big screen, or `above` something
@@ -37,3 +38,23 @@ export const Sheet = ({label, describedBy, above, wide, onClose, children}: {lab
     </dialog>
   )
 }
+
+/** Draws something in whichever sheet was opened last, or in its own place while there's none: outside of an open sheet nothing can be
+ *  tapped, whatever lies on top. It's drawn anew when that changes. */
+export const OverSheets = ({children}: {children: ReactNode}) => {
+  const [top, setTop] = useState<Element | null>(null)
+  useEffect(() => {
+    let inOrder: readonly Element[] = []
+    const look = () => {
+      const open = [...document.querySelectorAll('dialog[open]')]
+      inOrder = [...inOrder.filter(sheet => open.includes(sheet)), ...open.filter(sheet => !inOrder.includes(sheet))]
+      setTop(inOrder.at(-1) ?? null)
+    }
+    look()
+    const watching = new MutationObserver(look)
+    watching.observe(document.body, {subtree: true, childList: true, attributeFilter: ['open']})
+    return () => watching.disconnect()
+  }, [])
+  return top ? createPortal(children, top) : children
+}
+export const closeSheets = () => document.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach(sheet => sheet.close())

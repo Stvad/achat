@@ -99,7 +99,7 @@ Given 2026-12-27.
 
 ## "Change this"
 
-You switch it on, tap something, and achat says what that is ("Reactions, under a message"). You say what should be different and for whom. It shows exactly what will be sent: your words, the names of the points under your finger, and achat's version. Never a message, a name or a picture, unless you add one. It also says who can read it: the group chat isn't encrypted, and a change for everyone becomes public with its pull request.
+You switch it on, tap something, and achat says what that is ("Reactions, under a message"). You say what should be different and for whom. It shows exactly what will be sent: your words, the names of the points under your finger, and achat's version. Never a message, a name or a picture, unless you add one. In a menu it names the action by achat's id for it, because all of a menu's lines look the same. It also says who can read it: the group chat isn't encrypted, and a change for everyone becomes public with its pull request.
 
 The smallest version uses what's there: the request goes into the group chat, a cloud session works on it, and the answer comes back in its thread. For "everyone" that's a pull request, as today. For "me" or "this conversation" it's an extension, with a button to look at it and turn it on.
 

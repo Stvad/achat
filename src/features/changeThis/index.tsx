@@ -1,10 +1,10 @@
 import {useCallback, useEffect, useState, useSyncExternalStore} from 'react'
 import {useChatData, useFacet, useKept, useWholeChat} from '@/app/context'
-import {overlaysFacet, panelsFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
+import {actionsFacet, overlaysFacet, panelsFacet, plusMenuFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {RoomPicker} from '@/app/RoomPicker'
 import {readRoute, roomHref, roomListHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
-import {Sheet} from '@/app/Sheet'
+import {closeSheets, OverSheets, Sheet} from '@/app/Sheet'
 import {useAttempt} from '../useAttempt'
 import './changeThis.css'
 import {pointing} from './pointing'
@@ -76,6 +76,7 @@ const Ask = ({picked, onClose}: {picked: Picked; onClose: () => void}) => {
     await chat.sendText(room.id, {body: request})
     setUnsent(null)
     onClose()
+    closeSheets() // the one they pointed into would lie over what was sent
     location.hash = roomHref(room.id)
   })
   return (
@@ -106,31 +107,31 @@ const Ask = ({picked, onClose}: {picked: Picked; onClose: () => void}) => {
 const ChangeThis = () => {
   const now = useSyncExternalStore(pointing.subscribe, pointing.read)
   const [picked, setPicked] = useState<Picked | null>(null)
-  const [panels, screens] = [useFacet(panelsFacet), useFacet(screensFacet)]
+  const [panels, screens, actions, plus] = [useFacet(panelsFacet), useFacet(screensFacet), useFacet(actionsFacet), useFacet(plusMenuFacet)]
   const pick = useCallback((element: Element) => {
     const pages = new Set([...panels, ...screens, {id: 'settings'}].map(({id}) => id))
-    setPicked({place: placeOf(element, ownNames()), page: pageOf(readRoute(location.hash), pages)})
+    setPicked({place: placeOf(element, ownNames(), new Set([...actions, ...plus].map(({id}) => id))), page: pageOf(readRoute(location.hash), pages)})
     pointing.set('off')
-  }, [panels, screens])
+  }, [panels, screens, actions, plus])
   useEffect(() => () => pointing.set('off'), []) // whoever signs in next didn't ask for it
   const over = usePick(now === 'pointing', pick)
   if (picked) return <Sheet label="Change this" wide onClose={() => setPicked(null)}>{close => <div className="change-this-ask"><Ask picked={picked} onClose={close} /></div>}</Sheet>
   if (now === 'off') return null
   return (
-    <>
+    <OverSheets>
       {over && <div className="change-this-frame" style={{left: over.left, top: over.top, width: over.width, height: over.height}} />}
       <aside className="change-this" role="status">
         <span>{now === 'ready' ? 'Go to what you’d like to change.' : 'Now tap it.'}</span>
         {now === 'ready' && <button className="primary" onClick={() => pointing.set('pointing')}>I’m there</button>}
         <button className="chip" onClick={() => pointing.set('off')}>Cancel</button>
       </aside>
-    </>
+    </OverSheets>
   )
 }
 
 const Start = () => (
   <SettingsSection title="Change achat">
-    <p>Tap something in achat and tell Claude what should be different, for you, for one conversation or for everyone. For now Claude does that only for achat’s owner and the people they invited. What’s in a menu can’t be tapped: describe it instead.</p>
+    <p>Tap something in achat and tell Claude what should be different, for you, for one conversation or for everyone. For now Claude does that only for achat’s owner and the people they invited.</p>
     <button className="chip" onClick={() => {
       pointing.set('ready')
       location.hash = roomListHref

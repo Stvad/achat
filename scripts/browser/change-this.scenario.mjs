@@ -1,6 +1,6 @@
 // "Change this": point at something, ask Claude, get an extension back, turn it on, and offer it to a conversation.
 import assert from 'node:assert/strict'
-import {openRoom, until} from './fixture.mjs'
+import {menuOf, openRoom, until} from './fixture.mjs'
 
 const CODE = `/**
  * @name No reactions
@@ -46,6 +46,33 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await until('the request to arrive', async () => bob.getRoom(requests).getLiveTimeline().getEvents().some(sent => sent.getContent().body === request))
   await page.locator('.message.mine', {hasText: '@Claude Please'}).waitFor()
   step('pointing at something and asking sends exactly what was shown, and nothing that was said')
+
+  await page.goto(`${app}/#/screen/settings`)
+  await page.getByRole('button', {name: 'Change something'}).click()
+  await openRoom(page, /Requests/)
+  const {width, height} = page.viewportSize()
+  for (const [name, ...size] of [['wide', 1200, 760], ['narrow', 390, 844]]) {
+    await page.setViewportSize({width: size[0], height: size[1]})
+    await page.getByRole('button', {name: 'Photos, files and more'}).click()
+    await page.getByRole('dialog', {name: 'Send', exact: true}).getByRole('button', {name: 'I’m there'}).waitFor()
+    await shot(`in-a-menu-${name}`)
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog').waitFor({state: 'detached'})
+  }
+  await menuOf(page, '@Claude Please')
+  const menu = page.getByRole('dialog', {name: 'Message options'})
+  await menu.getByRole('button', {name: 'I’m there'}).click()
+  const remind = menu.getByRole('button', {name: 'Remind me'})
+  await remind.hover()
+  await shot('pointing-into-a-menu')
+  await remind.click()
+  assert.match(await sheet.locator('pre').innerText(), /^I pointed at `.*button\[data-action=remind\]` in a conversation,/m)
+  await sheet.getByLabel('What should be different?').fill('higher up')
+  await sheet.getByRole('button', {name: 'Send'}).click()
+  await page.locator('.message.mine', {hasText: 'higher up'}).waitFor()
+  await until('all sheets to close', async () => await page.locator('dialog[open]').count() === 0)
+  await page.setViewportSize({width, height})
+  step('and so does pointing at something in a menu, which is gone after that')
 
   await bob.sendTextMessage(requests, `${quoted(`It hides them.\n\n\`\`\`js\n${CODE}\n\`\`\``)}\n@alice:x asked for this extension. The request brings in somebody else’s words.`)
   await page.getByRole('button', {name: 'Look at this extension'}).click()

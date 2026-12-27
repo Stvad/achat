@@ -18,6 +18,13 @@ it('says where something is, by the names in the stylesheets, and nothing that�
   expect(placeOf(draw('<p>secret</p>').querySelector('p')!, known)).toBe('p')
 })
 
+it('names an action by its id, if achat knows it', () => {
+  const page = draw('<div class="room"><dialog class="sheet"><ul><li><button data-action="remind">Remind me</button></li><li><button data-action="about-ann"><kbd>A</kbd></button></li></ul></dialog></div>')
+  const [remind, other] = page.querySelectorAll('button')
+  expect(placeOf(remind, known, new Set(['remind']))).toBe('div.room > button[data-action=remind]')
+  expect(placeOf(other.firstElementChild!, known, new Set(['remind']))).toBe('div.room > kbd')
+})
+
 it.each([
   ['#/', 'the list of conversations'], ['#/room/!secret:x', 'a conversation'], ['#/room/!secret:x/thread/$secret', 'a thread'],
   ['#/room/!secret:x/remind/$secret', 'a conversation, its page “remind”'], ['#/screen/new/secret', 'the list of conversations, the page “new”'], ['#/screen/secret', 'the list of conversations'], ['#/room/!secret:x/secret', 'a conversation'],
