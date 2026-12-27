@@ -73,7 +73,7 @@ export const ACCESS = {
   threads: {here: 'open', in: 'open', of: 'open', unread: 'open', news: 'open', settled: 'open', failed: 'open', list: 'open', markAllRead: 'tap'},
   drafts: 'closed',
   replies: {canReply: 'open', load: 'message'},
-  outbox: {failed: 'open', isHeldUp: 'open', canRetry: 'open', canDrop: 'open', retry: 'tap', drop: 'tap'},
+  outbox: {failed: 'open', refusedText: 'open', isHeldUp: 'open', canRetry: 'open', canDrop: 'open', retry: 'tap', drop: 'tap'},
   reactions: {canReact: 'open', recent: 'open', frequent: 'open', toggle: 'tap'},
   reminders: {list: 'open', canRemind: 'open', set: 'tap', move: 'tap', remove: 'tap', version: 'closed', prepare: 'closed', dropUnreadable: 'closed'},
   changes: {canEdit: 'open', losesFormatting: 'open', canCaption: 'open', canDelete: 'open', edit: 'tap', setCaption: 'tap', addCaption: 'tap', delete: 'tap'},

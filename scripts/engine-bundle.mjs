@@ -37,6 +37,12 @@ export const currentLock = () => {
     'Run `pnpm engine:build`, then `pnpm engine:publish`, and commit the lock.')
 }
 
+const OLDER_FOR_DAYS = 10
+/** The lock of a new engine, with those before it and until when each may still open (engine/README.md). The one that's
+ *  live gets its day, and the others keep theirs. */
+export const withOlder = (lock, live, now) => (live.hash === lock.hash || lock.older?.[live.hash] ? lock
+  : {...lock, older: {...live.older, [live.hash]: new Date(now + OLDER_FOR_DAYS * 24 * 60 * 60_000).toISOString().slice(0, 10)}})
+
 export const assetName = hash => `engine-${hash}.tar.gz`
 export const cachedArchive = hash => join(LOCAL, 'bundles', hash, assetName(hash))
 

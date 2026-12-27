@@ -33,6 +33,7 @@ import {RecoveryScreen} from './recovery/RecoveryScreen'
 import {RoomList} from './RoomList'
 import {RoomView} from './RoomView'
 import {goInstead, RECOVERY, roomListHref, SETTINGS, useRoute} from './route'
+import {Settled} from './settled'
 import {ScreenView} from './ScreenView'
 import {Settings, SettingsLink} from './Settings'
 import {SignIn, type PasswordSignIn} from './SignIn'
@@ -42,7 +43,8 @@ import {Shortcuts} from './shortcuts'
 import {shellShortcuts} from './shortcuts/shell'
 import {SyncNotice} from './SyncNotice'
 import {UnkeptNotice} from './UnkeptNotice'
-import {noteStarted, useUpdateReady} from './updates'
+import {Waiting} from './Waiting'
+import {noteStarted, useUpdate} from './updates'
 
 const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
@@ -124,7 +126,7 @@ const Rejected = ({engine, account, onSignIn, onErase}: {engine: Engine; account
 
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
   const {screen, roomId: selected, threadId, panel, argument} = useRoute()
-  const updateReady = useStill(useUpdateReady())
+  const update = useStill(useUpdate())
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
   const me = useMemo(() => ({engine, session}), [engine, session])
   const runtime = useMemo(() => resolveAppRuntimeSync([features, shellShortcuts], {overrides: new Map()}), [])
@@ -158,10 +160,13 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
           <Boundary fallback={<Broken />}>
           <div className="under-screen" inert={!!screen && !own}>
             <header className="bar"><h1>achat</h1><SettingsLink open={screen === SETTINGS} /></header>
-            {updateReady && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
-            {screen !== RECOVERY && <RecoveryBanner me={me} />}
-            <OldVersionBanner engine={engine} userId={session.user_id} />
-            <Notices />
+            <Settled>
+              {update === 'no-room' && <aside className="banner"><span>There isn’t enough room on this device for the new version of achat.</span></aside>}
+            {update === 'ready' && <aside className="banner"><span>A new version is ready.</span><button className="chip" onClick={() => location.reload()}>Reload</button></aside>}
+              {screen !== RECOVERY && <RecoveryBanner me={me} />}
+              <OldVersionBanner engine={engine} userId={session.user_id} />
+              <Notices />
+            </Settled>
             <Rooms selected={selected} />
           </div>
           {screen && !own && <ScreenView key={screen} screen={screen} argument={argument} />}
@@ -180,24 +185,8 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   )
 }
 
-const SLOW_MS = 15_000
 /** If a fresh engine gets stuck too, starting one after the other would only be in the way. */
 const RESTART_AGAIN_MS = 10 * 60_000
-
-/** For what depends on the browser's storage, which can hang. Then only a fresh page helps. */
-const Waiting = ({what}: {what: string}) => {
-  const [slow, setSlow] = useState(false)
-  useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), SLOW_MS)
-    return () => clearTimeout(timer)
-  }, [])
-  return (
-    <main className="gate">
-      <p className="quiet">{what}</p>
-      {slow && <><p>This is taking longer than it should.</p><button className="primary" onClick={() => location.reload()}>Try again</button></>}
-    </main>
-  )
-}
 
 /** Forgets what features keep outside the engine's databases. */
 const outsideEngine = [forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUploadLimit]
@@ -245,6 +234,8 @@ const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
 
 export const App = ({callback}: {callback: OAuthCallback | null}) => {
   const [phase, setPhase] = useState<Phase>({kind: 'starting'})
+  /** How much of the engine is here, in percent, if that takes a while. */
+  const [loaded, setLoaded] = useState<number | null>(null)
   const [wanted, setWanted] = useState(false)
   /** Goes up to start over with a fresh engine, after signing out or when it's stuck. */
   const [round, setRound] = useState(0)
@@ -297,6 +288,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
         show({kind: 'starting'})
       }
       const started = engine = startEngine()
+      started.onLoaded(setLoaded)
       started.onCrash(message => show({kind: 'failed', message}))
       // As reloading the page would do. What's stored is fine, but the engine lost track of it.
       started.onSyncState(state => {
@@ -351,7 +343,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
 
   switch (phase.kind) {
     case 'starting':
-      return <Waiting key="starting" what="Starting…" />
+      return <Waiting key="starting" what="Starting…" loaded={loaded} />
     case 'erasing':
       return <Waiting key="erasing" what="Erasing this device’s messages and keys…" />
     case 'elsewhere':

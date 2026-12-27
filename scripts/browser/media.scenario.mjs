@@ -48,6 +48,13 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await shot('staging')
   await staging.getByRole('button', {name: 'Send 2'}).click()
   await staging.waitFor({state: 'hidden'})
+  assert.deepEqual(await page.locator('.composer').evaluate(composer => {
+    composer.setAttribute('data-settling', '')
+    const takesTaps = element => getComputedStyle(element).pointerEvents !== 'none'
+    const now = [composer.querySelector('textarea'), composer.querySelector('dialog.staging'), composer.querySelector('dialog.staging textarea'), composer.querySelector(':scope > button')].map(takesTaps)
+    composer.removeAttribute('data-settling')
+    return now
+  }), [true, true, true, false], 'right after a sheet closed, only the controls beside the text box wait')
   const [first, second] = await until('Bob to get both', () => received('m.image').length === 2 && received('m.image'))
   assert.deepEqual([first.info.w, first.info.h, second.info.w, second.info.h], [1600, 1200, 900, 1600])
   assert.ok(first.info['xyz.amorgan.blurhash'] ?? first.info.blurhash)

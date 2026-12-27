@@ -5,12 +5,12 @@ import {useChat, useComposers, useDraft, useFacet} from './context'
 import {composerActionsFacet, composerModesFacet} from './extensionPoints'
 import {ExtensionError} from './extensions/shapes'
 import {PlusMenu} from './PlusMenu'
+import {isTooSoon, SECOND_TAP_MS, settle} from './settled'
 import {takeFocus} from './shortcuts/focus'
 import {isComposing} from './shortcuts/keys'
 import {useSuggestions} from './useSuggestions'
 
 const touch = matchMedia('(pointer: coarse)')
-const SECOND_TAP_MS = 400
 
 /** The text box, with the controls beside it and what's offered above it. */
 export const Composer = ({roomId, covered = false}: {roomId: string; covered?: boolean}) => {
@@ -21,6 +21,13 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   const {text, mode} = useDraft(roomId)
   const [error, setError] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
+  const controls = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const holder = controls.current!
+    const onClose = () => settle(holder)
+    holder.addEventListener('close', onClose, true) // it doesn't bubble
+    return () => holder.removeEventListener('close', onClose, true)
+  }, [])
   /** `typed` is whether anything was written since. */
   const sent = useRef<{time: number; spot?: DOMRect; typed?: boolean}>({time: -Infinity})
   const inThread = chat.threads.here !== null
@@ -60,6 +67,9 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
    *  come into the box. A finger that taps twice must not use the one or send the other. What was typed
    *  since is meant to go, and a dialog is there only if it was opened since. */
   const dropSecondTap = (event: MouseEvent) => {
+    // Or it was meant for a sheet that has just closed, such as the one for sending files. A key isn't over anything.
+    const byKey = event.type === 'click' && event.detail === 0
+    if (!byKey && isTooSoon(event.currentTarget, event) && !(event.target as Element).closest('dialog, textarea')) return event.stopPropagation()
     const {time, spot, typed} = sent.current
     if ((text && typed) || (event.target as Element).closest('dialog')) return
     const isThere = !!spot && event.clientX >= spot.left && event.clientX <= spot.right && event.clientY >= spot.top && event.clientY <= spot.bottom
@@ -81,7 +91,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
     send()
   }
   return (
-    <footer className="composer" data-editing={(mode && !mode.replyTo) || undefined} onPointerDownCapture={dropSecondTap} onClickCapture={dropSecondTap}>
+    <footer className="composer" ref={controls} data-editing={(mode && !mode.replyTo) || undefined} onPointerDownCapture={dropSecondTap} onClickCapture={dropSecondTap}>
       {error && <p className="error" role="alert">{error}</p>}
       {suggestions.list}
       {mode && <p className="mode"><span>{mode.label}{mode.quote && <q>{mode.quote}</q>}</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>}

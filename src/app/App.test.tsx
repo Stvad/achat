@@ -31,7 +31,7 @@ vi.mock('@/engine/engine', () => ({
   startEngine: () => {
     const own = {ended: false, ending: Promise.resolve(), sync: new Set<(state: string) => void>()}
     engines.push(own)
-    return {onCrash: () => {}, onEvent: () => {}, stop: () => { own.ended = true; return own.ending },
+    return {onCrash: () => {}, onLoaded: () => {}, onEvent: () => {}, stop: () => { own.ended = true; return own.ending },
       onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
       session: {restore: async () => (account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null), listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}, ...account.others]},
       encryption: {
@@ -91,7 +91,11 @@ const open = async (hash = '') => {
     expect(page.querySelector('.shell')).not.toBeNull()
   })
 }
-const press = (name: string) => act(async () => [...page.querySelectorAll('button')].find(button => button.textContent === name)!.click())
+/** As a person does: what has just come can't be pressed yet (settled.tsx). */
+const press = async (name: string) => {
+  await vi.waitFor(() => expect(page.querySelector('[data-settling]')).toBeNull())
+  await act(async () => [...page.querySelectorAll('button')].find(button => button.textContent === name)!.click())
+}
 const banners = () => [...page.querySelectorAll('.banner > span:first-child')].map(({textContent}) => textContent)
 const headings = () => [...page.querySelectorAll('h3')].map(({textContent}) => textContent)
 const section = (title: string) => page.querySelector(`[aria-label="${title}"]`)?.textContent
