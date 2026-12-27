@@ -137,7 +137,10 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       const threadId = threadIn(roomId)
       const room = timelineOf(roomId, threadId)
       const counts = countsIn(threadId)
+      const all = () => room.items.find(item => !item.is_own && counts(item))
       await room.opened
+      // As in a new one, which has only the message it's about.
+      if (threadId !== null && room.reachedStart && !all()) return null
       const {receipt, here} = await lastRead(roomId, threadId)
       const from = receipt ?? here
       if (!from) return null
@@ -146,7 +149,6 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       // If nobody knows when it was sent, what was read here is all there is to go by.
       const timed = read.at === null && read.eventId !== null ? sentAt(core.engine, roomId, read.eventId).then(at => { read.at = at }, () => { read = here ?? read }) : null
       const latest = () => (here?.at && read.at !== null && here.at > read.at ? here : read)
-      const all = () => room.items.find(item => !item.is_own && counts(item))
       const search = () => {
         const found = firstUnread(room.items, latest(), counts)
         // With a thread's first message come all the others, so nothing is left to wait for.

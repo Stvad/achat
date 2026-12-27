@@ -1,6 +1,6 @@
 import {lazy, Suspense, useState} from 'react'
 import {useChat} from '@/app/context'
-import {backgroundFacet, messageExtrasFacet, messageMenuTopFacet, actionsFacet} from '@/app/extensionPoints'
+import {backgroundFacet, messageBarFacet, messageExtrasFacet, messageMenuTopFacet, actionsFacet} from '@/app/extensionPoints'
 import {useHold} from '@/app/gestures'
 import {Sheet} from '@/app/Sheet'
 import type {ChatApi, Message, Reaction} from '@/chat/api'
@@ -16,6 +16,7 @@ const loadPicker = () => import('./EmojiPicker')
 const EmojiPicker = lazy(() => loadPicker().catch(() => ({default: NotLoaded})))
 
 const warn = (error: unknown) => console.warn('The reaction wasn’t sent', error)
+const pick = (chat: ChatApi, message: Message, key: string) => void pickToned(chat, message, key).catch(warn)
 const toggle = (chat: ChatApi, message: Message, key: string) => void chat.reactions.toggle(message, key).catch(warn)
 
 const WhoReacted = ({message}: {message: Message}) => {
@@ -46,7 +47,7 @@ const Chip = ({message, reaction: {key, count, mine, by}, onHold}: {message: Mes
   const [under, setUnder] = useState<DOMRect | null>(null)
   return (
     <>
-      <button className={mine ? 'chip mine' : 'chip'} aria-pressed={mine} aria-label={`${key} ${count}`} onClick={() => toggle(chat, message, key)} {...hold}
+      <button className={mine ? 'chip mine' : 'chip'} aria-pressed={mine} aria-label={`${key} ${count}`} onClick={() => (chat.reactions.canReact(message) ? toggle(chat, message, key) : onHold())} {...hold}
         onPointerEnter={({pointerType, currentTarget}) => { if (pointerType === 'mouse') setUnder(currentTarget.getBoundingClientRect()) }}
         onPointerLeave={() => setUnder(null)}>{key} {count}</button>
       {under && <WhoTip roomId={message.roomId} by={by} chip={under} />}
@@ -68,27 +69,36 @@ const Reactions = ({message}: {message: Message}) => {
 const AllEmoji = ({message, chat, byKeyboard, close}: {message: Message; chat: ChatApi; byKeyboard?: boolean; close: () => void}) => (
   <Suspense fallback={<p className="quiet pad">Loading…</p>}>
     <EmojiPicker byKeyboard={byKeyboard} frequent={chat.reactions.frequent} onPick={key => {
-      void pickToned(chat, message, key).catch(warn)
+      pick(chat, message, key)
       close()
     }} />
   </Suspense>
 )
 
+const QuickButtons = ({message, most, tabIndex, onPicked}: {message: Message; most?: number; tabIndex?: number; onPicked?: () => void}) => {
+  const chat = useChat()
+  // Not again while they're shown: a button must not change under the thumb.
+  const [quick] = useState(() => quickReactions(chat.reactions.recent()).slice(0, most))
+  const mine = yours(message)
+  return quick.map(key => {
+    const sent = asSent(mine, key)
+    return (
+      <button key={key} tabIndex={tabIndex} aria-pressed={sent !== undefined} aria-label={`React with ${key}`} onClick={() => {
+        pick(chat, message, sent ?? key)
+        onPicked?.()
+      }}>{key}</button>
+    )
+  })
+}
+
 const QuickReactions = ({message, close}: {message: Message; close: () => void}) => {
   const chat = useChat()
   const [all, setAll] = useState(false)
-  // Not again while the menu is open: a button must not change under the thumb.
-  const [quick] = useState(() => quickReactions(chat.reactions.recent()))
-  const pick = (key: string) => {
-    void pickToned(chat, message, key).catch(warn)
-    close()
-  }
-  const mine = yours(message)
   if (all) return <AllEmoji message={message} chat={chat} close={close} />
   return (
     <>
       <div className="quick-reactions">
-        {quick.map(key => <button key={key} aria-pressed={asSent(mine, key) !== undefined} aria-label={`React with ${key}`} onClick={() => pick(asSent(mine, key) ?? key)}>{key}</button>)}
+        <QuickButtons message={message} onPicked={close} />
         <button aria-label="More emoji" onClick={() => setAll(true)}>＋</button>
       </div>
       {message.reactions.length > 0 && <WhoReacted message={message} />}
@@ -96,9 +106,14 @@ const QuickReactions = ({message, close}: {message: Message; close: () => void})
   )
 }
 
+/** As many as somebody can hit without looking. The rest are one more click away. */
+const IN_BAR = 3
+const BarReactions = ({message}: {message: Message}) => useChat().reactions.canReact(message) && <QuickButtons message={message} most={IN_BAR} tabIndex={-1} />
+
 export const reactionsFeature = [
+  messageBarFacet.of({id: 'quick-reactions', Component: BarReactions}),
   actionsFacet.of({
-    about: 'message', notIn: ['menu'], id: 'react', label: 'React', keys: 'r', applies: ({message, chat}) => chat.reactions.canReact(message),
+    about: 'message', notIn: ['menu'], id: 'react', label: 'React', keys: 'r', inBar: '☺', before: 'reply', applies: ({message, chat}) => chat.reactions.canReact(message),
     run: ({message, chat, show}) => show({
       label: 'React',
       Component: ({close}) => <AllEmoji byKeyboard message={message} chat={chat} close={close} />,

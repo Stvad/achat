@@ -9,7 +9,7 @@ import {Invitation} from './Invitation'
 import {wayBack} from './leave'
 import {NotEncrypted} from './NotEncrypted'
 import {plainName, TrustSign} from './TrustSign'
-import {arrivedIn, goInstead, messageIn, panelHref, roomListHref, threadHref} from './route'
+import {arrivedIn, goInstead, leadsOn, messageIn, panelHref, roomListHref, threadHref} from './route'
 import {useSettled} from './settled'
 import {useKeyboardFocus} from './shortcuts/focus'
 import {hasColours, useTheme} from './theme'
@@ -59,13 +59,13 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
     void chat.threads.of(roomId, arrived).then(thread => left || goInstead(threadHref(roomId, thread)))
     return () => { left = true }
   }, [chat, jump, roomId, asked, arrived])
-  const leadsOn = asked !== null || arrived !== null
+  const isPassing = leadsOn({panel, argument})
   const way = wayBack(roomId, threadId)
   const beside = useRoomBeside()
   const isUnder = threadId !== null && !beside
   if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href={roomListHref}>All rooms</a></p>
   const aboutFrom = (thread: string | null) => (about && !room.invited ? panelHref(roomId, about.id, undefined, thread) : undefined)
-  const panelView = panel && !leadsOn && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={way.fromPanel} />
+  const panelView = panel && !isPassing && <PanelView roomId={roomId} panel={panel} argument={argument} onBack={way.fromPanel} />
   const roomBanners = <div className="room-banners" {...settled}><Contributions items={banners} props={{roomId}} /></div>
   return (
     <div className="room" style={theme} data-themed={hasColours(theme) || undefined} data-beside={(beside && threadId !== null) || undefined}>
@@ -78,7 +78,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
         </header>
         {roomBanners}
         {/* The conversation has to know where to open before it does. */}
-        {room.invited ? <Invitation room={room} /> : leadsOn ? <div className="timeline-frame"><p className="toast waiting" role="status">Loading messages…</p></div>
+        {room.invited ? <Invitation room={room} /> : isPassing ? <div className="timeline-frame"><p className="toast waiting" role="status">Loading messages…</p></div>
           : <Conversation roomId={roomId} covered={!!panel || isUnder} textBox={!isUnder} />}
       </section>
       {threadId === null ? panelView : (

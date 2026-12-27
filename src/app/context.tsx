@@ -1,6 +1,6 @@
 import {createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode} from 'react'
 import type {ChatApi, Message} from '@/chat/api'
-import {placeOf} from '@/chat/timeline'
+import {placeOf, roomOf} from '@/chat/timeline'
 import type {Facet, FacetRuntime} from '@/facets/facet.js'
 import {hasRoomBeside} from './beside'
 import {createComposers, type Composers, type Draft} from './composers'
@@ -93,29 +93,38 @@ export const useThreadDrafts = (roomId: string): ReadonlyMap<string, string> => 
     return new Map([...texts, ...withFiles.filter(threadId => !texts.has(threadId)).map(threadId => [threadId, ''] as const)])
   }, [roomId, texts, places])
 }
-/** Whether files or a recording wait unsent in a room itself. */
-export const useWaitingFiles = (roomId: string): boolean => {
+/** Whether files or a recording wait unsent in a room itself, or in one of its threads. */
+export const useWaitingFiles = (roomId: string, threadId: string | null = null): boolean => {
   const {files} = useWholeChat().drafts
-  return useSyncExternalStore(files.subscribe, () => files.places().has(roomId))
+  return useSyncExternalStore(files.subscribe, () => files.places().has(placeOf(roomId, threadId)))
+}
+/** The rooms where something waits unsent, also in their threads. */
+export const useRoomsWithDrafts = (): ReadonlySet<string> => {
+  const whole = useWholeChat()
+  const {composers} = viewOf(whole)
+  const withWords = useSyncExternalStore(composers.subscribe, composers.rooms)
+  const places = useSyncExternalStore(whole.drafts.files.subscribe, whole.drafts.files.places)
+  return useMemo(() => new Set([...withWords, ...[...places].map(roomOf)]), [withWords, places])
 }
 /** Returns a function that shows a message, given the server's id, in its room or in the thread it's in.
  *  `messageHref` is the link for it. */
 export const useJump = () => {
   const {wholeChat, chat} = useApp()
   const {here} = chat.threads
+  const room = useContext(Room)
   return useCallback(async (roomId: string, eventId: string, {replace = false} = {}) => {
     const mine = ++newestJump
     const from = location.hash
     // The room shows what a thread is about too, but someone who's in the thread stays there.
     const threadId = eventId === here ? here : await wholeChat.threads.of(roomId, eventId)
     if (mine !== newestJump || location.hash !== from) return // gone elsewhere meanwhile
-    viewIn(wholeChat, roomId, threadId).jumps.ask({roomId, eventId})
     const to = threadHref(roomId, threadId)
     const isBeside = threadId === null && here !== null && hasRoomBeside()
+    viewIn(wholeChat, roomId, threadId).jumps.ask({roomId, eventId, fromHere: !replace && roomId === room && (threadId === here || isBeside)})
     if (from === to || isBeside) return
     if (replace) goInstead(to)
     else location.hash = to
-  }, [wholeChat, here])
+  }, [wholeChat, here, room])
 }
 /** For the room's view: where someone asked to go, what to call once there, and to go to a message that's in this
  *  view for certain. Elsewhere it's `useJump`. */

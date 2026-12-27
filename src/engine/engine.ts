@@ -99,9 +99,12 @@ export const startEngine = (): Engine => {
   let lastId = 0
   let ended: string | null = null
 
+  const sayOnline = () => void ask('online', {kind: 'online'}).catch(() => {})
+  addEventListener('online', sayOnline)
   const end = (reason: string) => {
     if (ended) return
     ended = reason
+    removeEventListener('online', sayOnline)
     worker.terminate()
     waiting.forEach(({method, reject}) => reject(new EngineError(method, reason)))
     waiting.clear()

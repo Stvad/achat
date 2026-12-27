@@ -88,7 +88,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await rowIn(thread, 'and the dressing').waitFor()
   await back(thread)
   await salad.getByText('New', {exact: true}).waitFor({state: 'detached'})
-  assert.equal(await meeting.getByText('New', {exact: true}).count(), 1)
+  await meeting.getByText('New', {exact: true}).waitFor() // the list can take a moment to be there again
   await back(list)
   await page.getByRole('link', {name: 'Thread, 1 new', exact: true}).click()
   await rowIn(thread, 'at noon').waitFor()
@@ -99,10 +99,16 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   step('with news in more than one thread it leads to their list, until only one is left')
 
   const sayInPassing = body => bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.notice', body, 'm.relates_to': {rel_type: 'm.thread', event_id: rootId}})
+  const row = name => page.locator('.rooms > li', {has: page.getByRole('link', {name})})
+  await plainText(bob, longRoom, 'still reading.')
+  await row(/Long read/).getByText('still reading.').waitFor()
   await sayInPassing('looking for a bowl')
-  await page.getByRole('link', {name: /Secret plans/}).getByText('looking for a bowl').waitFor()
   await openRoom(page, /Secret plans/)
   await start.getByText('looking for a bowl').waitFor()
+  await toList()
+  await row(/Secret plans/).getByText('at noon').waitFor()
+  await until('the other room to be above it still', async () => /Long read/.test(await page.locator('.rooms a').first().innerText()))
+  await openRoom(page, /Secret plans/)
   await sendInThread(bob, roomId, rootId, 'I bring a bowl')
   await sayInPassing('looking for spoons')
   await start.getByText('looking for spoons').waitFor()
@@ -123,15 +129,21 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await back(thread)
   await toList()
   await until('the badge to go', async () => !(await badge(/Secret plans/).count()))
-  step('what a program says in passing in a thread shows there, and isn’t counted as new')
+  step('what a program says in passing in a thread shows there, isn’t counted as new, and changes nothing in the room list')
 
   // More than one answer of the server holds, after which the engine counts only the newest ones.
   await page.context().setOffline(true)
   await sendInThread(bob, roomId, rootId, 'said while you were away')
   for (let sent = 0; sent < 60; sent += 10) await Promise.all(Array.from({length: 10}, (_, i) => sayInPassing(`step ${sent + i}`)))
   const {event_id: lastStepId} = await sayInPassing('the last step')
+  // The request that was open already can bring the reply before the steps. So older messages wait until the steps are there.
+  const older = Promise.withResolvers()
+  gate.meddle = ({path}) => (/\/messages\?/.test(path) ? {before: () => older.promise} : undefined)
   await page.context().setOffline(false)
-  await page.getByRole('link', {name: /Secret plans/}).getByText('1 new in threads').waitFor() // rather than the last step
+  await row(/Secret plans/).getByText('1 new in threads').waitFor() // rather than the last step
+  gate.meddle = null
+  older.resolve()
+  await row(/Secret plans/).getByText('said while you were away').waitFor()
   await openRoom(page, /Secret plans/)
   await start.getByText('1 new').click()
   await rowIn(thread, 'said while you were away').waitFor()
@@ -195,6 +207,11 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   assert.equal(answer.status, 200)
   await until('what was read elsewhere to be read here', async () => !(await badge(/Long read/).count()))
   await shows('its notification to go as well')
+  const {event_id: slipId} = await (await plainText(bob, longRoom, 'a slip')).json()
+  await bob.sendEvent(longRoom, 'm.room.message', {msgtype: 'm.notice', body: 'looking around', 'm.relates_to': {rel_type: 'm.thread', event_id: farId}})
+  await row(/Long read/).getByText('a slip').waitFor()
+  await bob.redactEvent(longRoom, slipId)
+  await row(/Long read/).getByText('read on the other device').waitFor()
   step('threads can be marked as read from outside, and those read on another device are read here')
 
   const {event_id: secondId} = await sendInThread(bob, roomId, rootId, 'and some bread')

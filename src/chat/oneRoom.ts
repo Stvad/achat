@@ -3,7 +3,7 @@ import {handOut, isHandedOut, isKnownPicture} from './handedOut'
 
 /** What an extension of a room gets of the chat. The names and arguments are those of `ChatApi`, so the same
  *  code works for a person's own extension, which has all of it. */
-export type RoomChat = Pick<ChatApi, 'subscribe' | 'version' | 'ready' | 'rooms' | 'room' | 'messages' | 'sendText' | 'media'> & {
+export type RoomChat = Pick<ChatApi, 'subscribe' | 'version' | 'ready' | 'rooms' | 'room' | 'messages' | 'happenings' | 'sendText' | 'media'> & {
   reactions: Pick<ChatApi['reactions'], 'canReact' | 'toggle'>
   people: Pick<ChatApi['people'], 'me' | 'inRoom' | 'watch'>
 }
@@ -24,8 +24,8 @@ export const onlyRoom = (chat: ChatApi, roomId: string): RoomChat => {
   const all = onlyRooms(chat, [roomId])
   const known = roomChats.get(all)
   if (known) return known
-  const {subscribe, version, ready, rooms, room, messages, sendText, media, reactions: {canReact, toggle}, people: {me, inRoom, watch}} = all
-  const only: RoomChat = {subscribe, version, ready, rooms, room, messages, sendText, media, reactions: {canReact, toggle}, people: {me, inRoom, watch}}
+  const {subscribe, version, ready, rooms, room, messages, happenings, sendText, media, reactions: {canReact, toggle}, people: {me, inRoom, watch}} = all
+  const only: RoomChat = {subscribe, version, ready, rooms, room, messages, happenings, sendText, media, reactions: {canReact, toggle}, people: {me, inRoom, watch}}
   roomChats.set(all, only)
   wholes.set(only, chat)
   return only
@@ -45,7 +45,7 @@ type AccessTo<Part> = Access | (Part extends (...given: never[]) => unknown ? ne
  * address needs a tap. Closed is what could lead around that or around the keys: extensions, notifications, verifying, devices, and what isn't sent.
  */
 export const ACCESS = {
-  subscribe: 'open', version: 'open', live: 'open', ready: 'open', rooms: 'open', room: 'open', messages: 'open', media: 'message', sendText: 'tap',
+  subscribe: 'open', version: 'open', live: 'open', ready: 'open', rooms: 'open', room: 'open', messages: 'open', happenings: 'open', media: 'message', sendText: 'tap',
   attachments: {location: {look: 'open', isKept: 'open', keep: 'tap'}, refusal: 'open', send: 'tap', preview: 'message', blur: 'open'},
   places: {of: 'open', send: 'tap'},
   history: {hasOlder: 'open', isCutOff: 'open', isHeldUp: 'open', isBehind: 'open', loadOlder: 'open', loadBackTo: 'open'},
@@ -63,6 +63,7 @@ export const ACCESS = {
   devices: 'closed', verification: 'closed', verifyPerson: 'closed',
   identities: {of: 'open', others: 'open', isAloneWith: 'open', doubts: 'open', mayWrite: 'open', look: 'tap', watch: 'open', acceptChange: 'closed'},
   joining: {addressIn: 'open', linkTo: 'open', invitation: 'open', look: 'tap', direct: 'tap', group: 'tap', join: 'tap', leave: 'tap'},
+  replaced: {by: 'open', before: 'open'},
   ownProfile: {current: 'open', load: 'open', saving: 'open', rename: 'tap', setPicture: 'tap'},
   roomSettings: {
     allowed: 'open', powers: 'open', mentionsEveryone: 'open', mayMentionEveryone: 'open', newcomersReadHistory: 'open',
@@ -121,7 +122,7 @@ const NO: {readonly not: false} = {not: false}
 const NOTHING: {readonly not: readonly []} = {not: []}
 /** Like `ACCESS`, whole: what's new has to be decided about here, too. */
 export const SCOPE = {
-  subscribe: 'any', version: 'any', live: 'any', ready: 'any', rooms: itsRooms, room: {not: null}, messages: NOTHING, media: 'later', sendText: 'later',
+  subscribe: 'any', version: 'any', live: 'any', ready: 'any', rooms: itsRooms, room: {not: null}, messages: NOTHING, happenings: NOTHING, media: 'later', sendText: 'later',
   attachments: {location: {look: 'any', isKept: 'later', keep: 'later'}, refusal: 'any', send: 'later', preview: 'later', blur: {not: null}},
   places: {of: {not: null}, send: 'later'},
   history: {hasOlder: NO, isCutOff: NO, isHeldUp: NO, isBehind: NO, loadOlder: 'later', loadBackTo: 'later'},
@@ -142,6 +143,7 @@ export const SCOPE = {
   devices: 'never', verification: 'never', verifyPerson: 'never',
   identities: {of: 'any', others: {not: null}, isAloneWith: NO, doubts: NOTHING, mayWrite: NO, look: 'any', watch: {not: () => () => {}}, acceptChange: 'neverLater'},
   joining: {addressIn: 'any', linkTo: itsLink, invitation: 'later', leave: 'later', look: 'neverLater', direct: 'neverLater', group: 'neverLater', join: 'neverLater'},
+  replaced: {by: {not: null}, before: {not: null}},
   ownProfile: {current: 'any', load: 'any', saving: 'any', rename: 'any', setPicture: 'any'},
   roomSettings: {
     allowed: 'later', powers: 'later', mentionsEveryone: 'any', mayMentionEveryone: 'later', newcomersReadHistory: 'later',

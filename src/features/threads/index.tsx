@@ -1,6 +1,7 @@
 import {useChat, useChatData, useThreadDrafts} from '@/app/context'
 import {actionsFacet, messageExtrasFacet, panelsFacet, roomActionsFacet} from '@/app/extensionPoints'
 import {panelHref, threadHref, useRoute} from '@/app/route'
+import {goTo} from '@/app/shortcuts'
 import {When} from '@/app/When'
 import type {Message, ThreadSummary} from '@/chat/api'
 import {LastReply, Participants} from './Preview'
@@ -57,7 +58,7 @@ export const threadsFeature = [
   messageExtrasFacet.of({fixed: true, id: 'thread-replies', place: 'below', Component: Replies}),
   actionsFacet.of({
     about: 'message', id: 'reply-in-thread', after: 'reply', label: 'Reply in a thread', keys: ['t', 'ArrowRight'], applies: ({message, chat}) => chat.threads.here === null && chat.replies.canReply(message),
-    run: ({message: {roomId, eventId}}) => { location.hash = threadHref(roomId, eventId!) },
+    run: ({message: {roomId, eventId}}) => goTo(threadHref(roomId, eventId!)),
   }),
   roomActionsFacet.of({id: 'thread-news', Component: News}),
   actionsFacet.of({
