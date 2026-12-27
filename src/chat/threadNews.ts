@@ -323,6 +323,13 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
   const inRoom = (roomId: string): News => [...(news.get(roomId)?.values() ?? [])].reduce((sum, one) =>
     ({unread: sum.unread + one.unread, notifying: sum.notifying + one.notifying, mentions: sum.mentions + one.mentions}), NONE)
 
+  /** For the newest message of a room. Nothing comes after it, so in a thread with something new it's the last of that. */
+  const isNewReply = (roomId: string, newest: string | null | undefined): boolean => {
+    const counted = repliesIn(roomId).find(({eventId}) => eventId === newest)
+    if (counted) return !counted.inPassing && news.get(roomId)!.has(counted.threadId)
+    // The room can have it a moment before it's counted.
+    return itemsIn(roomId).filter(({event_id}) => event_id === newest).flatMap(fromItem).some(({inPassing}) => !inPassing)
+  }
   const summaries = new WeakMap<RoomSummary, {news: ReadonlyMap<string, News>; summary: RoomSummary}>()
   return {
     of, inRoom, refresh,
@@ -342,14 +349,14 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
       return [...Map.groupBy(repliesIn(roomId), ({threadId}) => threadId)].filter(([threadId]) => threads.has(threadId))
         .map(([threadId, replies]) => ({...mayBeLast(replies, readHere(roomId, threadId)).reduce((last, reply) => (comesAfter(last, reply) ? last : reply)), notifying: threads.get(threadId)!.notifying}))
     },
-    /** The same summary with what's new in its threads. The same object as long as nothing changes. */
-    addTo: (room: RoomSummary): RoomSummary => {
+    /** The same summary with what's new in its threads. The same object as long as nothing changes. `newest` is the message that its preview shows. */
+    addTo: (room: RoomSummary, newest: string | null | undefined): RoomSummary => {
       const threads = news.get(room.id)
       if (!threads?.size) return room
       const before = summaries.get(room)
       if (before?.news === threads) return before.summary
       const {unread, notifying, mentions} = inRoom(room.id)
-      const summary = {...room, unread: room.unread + notifying, mentions: room.mentions + mentions, quietNews: room.quietNews || unread > 0}
+      const summary = {...room, unread: room.unread + notifying, mentions: room.mentions + mentions, quietNews: room.quietNews || unread > 0, newInThreads: unread, previewIsNew: room.previewIsNew || isNewReply(room.id, newest)}
       summaries.set(room, {news: threads, summary})
       return summary
     },

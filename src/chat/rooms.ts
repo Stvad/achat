@@ -42,12 +42,14 @@ export const toRoom = (room: RoomListItemView): RoomSummary => ({
   unreadInRoom: room.counts.notifying, // src/chat/threadNews.ts adds the others to `unread`
   mentions: room.counts.highlight,
   quietNews: room.unread > 0, // `counts` leaves out what the room's setting silences
+  newInThreads: 0, // src/chat/threadNews.ts knows them
   markedUnread: room.counts.marked,
   notify: NOTIFY[room.notification.room ?? room.notification.default],
   favourite: room.tags.includes('favourite'),
   lowPriority: room.tags.includes('low_priority'),
   lastActivity: possibleTime(room.latest_event?.timestamp ?? 0),
   preview: room.latest_event ? toPreview(room.latest_event) : '',
+  previewIsNew: room.unread > 0 && room.latest_event?.own === false, // and what's new in threads, as above
   unsent: room.latest_event?.sending === true,
 })
 

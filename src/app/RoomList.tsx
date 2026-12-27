@@ -9,6 +9,7 @@ import {roomFiltersFacet, roomListButtonsFacet, searchSectionsFacet} from './ext
 import {useHoldLink} from './holdLink'
 import {RoomPicture} from './Picture'
 import './roomList.css'
+import {lineOf} from './roomLines'
 import {roomHref} from './route'
 import {PlaceKeys} from './shortcuts/PlaceKeys'
 import {MOST_PLACES} from './shortcuts/shell'
@@ -36,6 +37,7 @@ const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selec
   const [draftInThread] = useThreadDrafts(room.id).values()
   const failed = useChatData(({outbox}) => outbox.failed(room.id)[0]?.body, [room.id])
   const waits = useLasting(room.unsent, PATIENCE_MS)
+  const {mark, text} = lineOf({room, draft, filesWait, draftInThread, failed, waits, selected})
   return (
     <li className={room.unread > 0 || room.markedUnread ? 'unread' : undefined}>
       <a href={roomHref(room.id)} aria-current={selected ? 'page' : undefined} draggable={false} {...hold}>
@@ -46,7 +48,7 @@ const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selec
           {room.notify === 'none' && <span role="img" aria-label="Notifications off"><MutedIcon /></span>}
           <When at={room.lastActivity} />
         </span>
-        <span className="preview">{room.invited ? 'You’re invited' : failed !== undefined ? <><b>Not sent:</b> {failed}</> : (draft || filesWait) && !selected ? <><b>Draft{draft && ':'}</b> {draft}</> : draftInThread !== undefined && !selected ? <><b>Draft in a thread{draftInThread && ':'}</b> {draftInThread}</> : waits ? <><b>Not sent yet:</b> {room.preview}</> : room.preview}</span>
+        <span className="preview">{mark && <><b>{mark}{text && ':'}</b> </>}{text}</span>
         {room.invited ? <span className="badge">New</span> : <Badge room={room} />}
       </a>
       {place !== undefined && <PlaceKeys place={place} />}

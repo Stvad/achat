@@ -135,6 +135,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await toList()
   await badge(/Secret plans/).getByText('1', {exact: true}).waitFor()
   await shows('only what is about the room itself to go', anywhere, inItsThread)
+  await page.getByRole('link', {name: /Secret plans/}).getByText('1 new in threads').waitFor() // not what was read
   await openRoom(page, /Secret plans/)
   await start.getByText('1 new').click()
   await rowIn(thread, 'I bring the knives').waitFor()
@@ -142,7 +143,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await toList()
   await until('the badge to go', async () => !(await badge(/Secret plans/).count()))
   await shows('the thread’s to go once it’s read')
-  step('reading the room leaves what’s in a thread marked as new, and its notification')
+  step('reading the room leaves what’s in a thread marked as new, and its notification, and the list says that it’s in a thread')
 
   await openRoom(page, /Long read/)
   await rowIn(room, 'filler 119.').waitFor()
