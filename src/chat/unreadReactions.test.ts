@@ -53,7 +53,7 @@ const start = (reactions: unknown[], {quiet = [], calls = [], notify = 'all'}: {
     await vi.advanceTimersByTimeAsync(0)
     return [first, numbers(read())]
   }
-  return {shows, list, numbers, state, events, changed, emit}
+  return {shows, list, numbers, state, events, changed, emit, isSettled: () => unread.isSettled(ROOM)}
 }
 
 it('takes reactions to one’s messages out of what’s unread, once it knows of them', async () => {
@@ -96,13 +96,15 @@ it('goes only by those to this person that are still there', async () => {
 
 it('says which messages they’re to, once that’s known', async () => {
   const to = (at: number, about: unknown) => reaction(at, {content: {'m.relates_to': {event_id: about}, 'dev.achat.reacts_to': '@me:x'}})
-  const {list} = start([to(5, '$old'), to(11, '$a'), to(12, '$b'), to(13, '$a'), to(14, 7)])
+  const {list, isSettled} = start([to(5, '$old'), to(11, '$a'), to(12, '$b'), to(13, '$a'), to(14, 7)])
   const read = list(0, 4)
-  expect(read().unreadReactions).toBeNull()
+  read()
+  expect(isSettled()).toBe(false)
   await vi.advanceTimersByTimeAsync(0)
-  expect(read().unreadReactions).toEqual(['$a', '$b'])
-  expect(list(1, 5)().unreadReactions, 'there can be another').toBeNull()
-  expect(list(0, 0)().unreadReactions).toEqual([])
+  expect([read().unreadReactions, isSettled()]).toEqual([['$a', '$b'], true])
+  list(1, 5)()
+  expect(isSettled(), 'there can be another').toBe(false)
+  expect([list(0, 0)().unreadReactions, isSettled()]).toEqual([[], true])
 })
 
 it('keeps the number while it looks again, but not where that would hide a message', async () => {
@@ -132,6 +134,20 @@ it('gives the same object until something changes, and forgets once all is read'
   expect(numbers(list(0, 1)())).toBe(1)
 })
 
+it('has nothing drawn again for messages alone, unless somebody waits to hear that it’s sure', async () => {
+  const {list, changed, isSettled} = start([])
+  const read = list(1, 1)
+  const before = read()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(read()).toBe(before)
+  expect(changed).not.toHaveBeenCalled()
+  const next = list(2, 2)
+  next()
+  expect(isSettled()).toBe(false)
+  await vi.advanceTimersByTimeAsync(0)
+  expect([changed.mock.calls.length, isSettled()]).toEqual([1, true])
+})
+
 it('hears of what the engine notes later', async () => {
   const {list, numbers, state, emit} = start([reaction(11)])
   const {noted} = state
@@ -148,12 +164,12 @@ it('hears of what the engine notes later', async () => {
 
 it('shows what the engine says if it can’t look, or only gets an answer that’s too old', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const {shows, list, numbers, state, events} = start([reaction(11)])
+  const {shows, list, numbers, state, events, isSettled} = start([reaction(11)])
   events.mockRejectedValueOnce(new Error('closed'))
   const failed = list(0, 1)
   failed()
   await vi.advanceTimersByTimeAsync(0)
-  expect([numbers(failed()), failed().unreadReactions], 'and doesn’t claim that there’s none').toEqual([1, null])
+  expect([numbers(failed()), isSettled()], 'and doesn’t claim to know').toEqual([1, false])
   expect((await shows(0, 1))[1]).toBe(0)
   const slow = Promise.withResolvers<void>()
   state.wait = () => slow.promise

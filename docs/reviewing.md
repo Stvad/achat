@@ -17,7 +17,7 @@ For whoever wrote a change, and for whoever reviews it. Only what came up again 
 - Nothing counts as read that wasn't on the screen, and what was read in private is told to nobody.
 - What a sender hid stays hidden wherever a message is repeated: `inWords` or `wordsFor` (`src/chat/words.ts`), never `message.body` or `calledBy`.
 - Names, titles and file names can pass for achat's own words. `plainLine` cleans them, but sets no length limit.
-- A second tap or a held key can hit what has just appeared (`src/app/settled.tsx`). `aria-disabled` alone stops nothing.
+- A second tap or a held key can hit what has just appeared (`src/app/settled.tsx`).
 
 **Around it**
 - What a feature keeps on the device is deleted on signing out only if its `forget…` is in `outsideEngine` (`src/app/App.tsx`).
@@ -28,6 +28,5 @@ For whoever wrote a change, and for whoever reviews it. Only what came up again 
 - In most reviews, one guard could be taken out and no test failed (`pnpm mutate`).
 - A random test that repeats the code's own conditions repeats its faults. Put the old fault back: it has to find it.
 - Our stand-ins have been kinder than GitHub and the engine. What a call really does is in its source.
-- `untilHeard` (`scripts/browser/fixture.mjs`) wakes the server, which can hide a real fault.
 
 **Reviewing** happens in a worktree of your own, removed with `git worktree remove --force`. `rm -rf` follows links into what others use. All worktrees share git's stash and its memory of solved conflicts, so no `git stash`, and trial merges with `git -c rerere.enabled=false merge`.

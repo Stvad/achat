@@ -52,7 +52,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
       if (done === these) void pictures.follow(known.map(room => ({...room, sign: room.look?.sign})), opened) // or there's newer to draw, or nothing any more
       return closeWhatSaysTooMuch(known)
     }).catch(e => console.warn('Rooms not saved for notifications', e))
-    const rooms = done.map(room => ({...room, threads: chat.threads.news(room.id).flatMap(({threadId, notifying}) => (notifying > 0 ? [threadId] : []))}))
+    const rooms = done.map(room => ({...room, unreadReactions: chat.reactionNotifications.isSettled(room.id) ? room.unreadReactions : null, threads: chat.threads.news(room.id).flatMap(({threadId, notifying}) => (notifying > 0 ? [threadId] : []))}))
     const before = unread
     unread = unreadPlaces(rooms)
     onOpened()

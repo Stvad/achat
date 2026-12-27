@@ -33,8 +33,9 @@ export interface RoomSummary {
   unread: number
   /** Of those, the ones that aren't in a thread. */
   unreadInRoom: number
-  /** The server's ids of your messages with reactions that notified and that you haven't seen. No number has them. Null until it's known. */
-  unreadReactions: readonly string[] | null
+  /** The server's ids of your messages with reactions that notified and that you haven't seen. No number has them. `reactionNotifications.isSettled`
+   *  says whether that's sure. */
+  unreadReactions: readonly string[]
   mentions: number
   /** Something new was said, including what `notify` keeps quiet. */
   quietNews: boolean
@@ -904,6 +905,8 @@ export interface ChatApi {
   reactionNotifications: {
     /** Null until it's known, or while nobody has chosen and no device has asked for them. */
     isOn(): boolean | null
+    /** Whether it's known which of what's new in a room are reactions and which are messages. The interface hears when it is. */
+    isSettled(roomId: string): boolean
     /** They can't be turned on: that would put other rules of the account in another order, and change what those do. */
     isBlocked(): boolean
     set(on: boolean): Promise<void>

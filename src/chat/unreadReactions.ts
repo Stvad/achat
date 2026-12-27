@@ -19,8 +19,8 @@ interface Found {
   count: number
   /** How many are left then, of all that the engine knew. The list of rooms can lack some of those. */
   left: number
-  /** The messages that they're about. Null until it's known. */
-  about: readonly string[] | null
+  /** The messages that they're about. */
+  about: readonly string[]
 }
 const NOTHING: Found = {count: 0, left: 0, about: []}
 
@@ -36,8 +36,10 @@ const besides = ({unread, notifying, highlight}: {unread: number; notifying: num
  */
 export const createUnreadReactions = ({engine, userId, onDispose}: ChatCore, changed: () => void) => {
   const {timeline, notifications} = engine.rpc
-  /** By room, as the engine listed it last. While that's being looked at, `count` is from before. */
-  const rooms = new Map<string, {view: RoomListItemView; found: Found}>()
+  /** By room, as the engine listed it last. While that's being looked at, `found` is from before. */
+  const rooms = new Map<string, {view: RoomListItemView; found: Found; isSettled: boolean}>()
+  /** Somebody asked about these, and wasn't told for sure. */
+  const awaited = new Set<string>()
   const isThere = (event: unknown) => fieldsOf(event).sender !== userId && !fieldsOf(fieldsOf(event).unsigned).redacted_because
   /** The newest ones of others, as far as this device has them. */
   const eventsIn = async (roomId: string, type: string) =>
@@ -63,22 +65,27 @@ export const createUnreadReactions = ({engine, userId, onDispose}: ChatCore, cha
     const messages = items.filter(({event_id: id, thread_root: thread, ts}) => ts > readAt && thread === null && !noMessages.has(id)).length
     const count = Math.max(0, Math.min(Math.min(besides(main, room), main.notifying - messages) - calls.length, unread.length))
     return {
-      count, left: main.notifying - count,
+      count, left: count && main.notifying - count,
       about: [...new Set(unread.map(({content}) => fieldsOf(fieldsOf(content)['m.relates_to']).event_id).filter(id => typeof id === 'string'))],
     }
   }
   const isSame = (one: Found, other: Found) => JSON.stringify(one) === JSON.stringify(other)
   const lookAt = (view: RoomListItemView) => {
-    // Or a number would come and go with every message.
-    const count = Math.min(rooms.get(view.room_id)?.found.count ?? 0, besides(view.counts, view))
-    const mine: {view: RoomListItemView; found: Found} = {view, found: {count, left: 0, about: null}}
-    rooms.set(view.room_id, mine)
-    within(ANSWER_MS, look(view), 'The engine didn’t answer').catch((error): Found => {
+    const {room_id: roomId, counts} = view
+    const before = rooms.get(roomId)?.found ?? NOTHING
+    // The number stays, or it would come and go with every message.
+    const mine = {view, found: before === NOTHING ? NOTHING : {...before, count: Math.min(before.count, besides(counts, view)), left: 0}, isSettled: false}
+    rooms.set(roomId, mine)
+    within(ANSWER_MS, look(view), 'The engine didn’t answer').then(found => {
+      if (rooms.get(roomId) !== mine) return
+      // Every change draws the open conversation anew, so only if there is one.
+      const isNews = !isSame(mine.found, found)
+      Object.assign(mine, {isSettled: true}, isNews && {found})
+      if (awaited.delete(roomId) || isNews) changed()
+    }, error => {
       console.warn('Couldn’t tell unread reactions from messages', error)
-      return {count: 0, left: 0, about: null}
-    }).then(found => {
-      if (rooms.get(view.room_id) !== mine || isSame(mine.found, found)) return
-      mine.found = found
+      if (rooms.get(roomId) !== mine || isSame(mine.found, NOTHING)) return
+      mine.found = NOTHING
       changed()
     })
     return mine
@@ -89,9 +96,16 @@ export const createUnreadReactions = ({engine, userId, onDispose}: ChatCore, cha
   /** The same object each time, or everything would be drawn again. */
   const summaries = new WeakMap<RoomSummary, {found: Found; without: RoomSummary}>()
   return {
+    /** False while something that's new there may be a reaction, or a message, without anybody knowing. The interface hears when that's over. */
+    isSettled: (roomId: string): boolean => {
+      const isSettled = rooms.get(roomId)?.isSettled ?? true
+      if (!isSettled) awaited.add(roomId)
+      return isSettled
+    },
     addTo: (view: RoomListItemView, summary: RoomSummary): RoomSummary => {
       if (!view.counts.notifying) {
         rooms.delete(view.room_id)
+        awaited.delete(view.room_id) // the interface hears of that anyway
         return summary
       }
       const known = rooms.get(view.room_id)

@@ -84,7 +84,7 @@ fuzz('while things happen and answers come late, a number is too low only as lon
     const check = () => {
       const shown = reactions.addTo(view, summary)
       expect(shown.unread).toBeGreaterThanOrEqual(0)
-      if (shown.unreadReactions !== null) expect(shown.unread).toBeGreaterThanOrEqual(Math.min(listed, toRead()))
+      if (reactions.isSettled('!r:x')) expect(shown.unread).toBeGreaterThanOrEqual(Math.min(listed, toRead()))
     }
     list()
     for (const one of steps) {
@@ -102,5 +102,5 @@ fuzz('while things happen and answers come late, a number is too low only as lon
     check()
     await scheduler.waitIdle()
     check()
-    expect(reactions.addTo(view, summary).unreadReactions).not.toBeNull()
+    expect(reactions.isSettled('!r:x')).toBe(true)
   }))
