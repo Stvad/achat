@@ -22,16 +22,13 @@ let encrypted: boolean
 let trust: Identity['trust'] | null
 const settle = () => act(() => new Promise(resolve => setTimeout(resolve)))
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
+/** Until what it does is done: a button can't be pressed meanwhile. */
 const press = async (name: string) => {
-  await act(async () => button(name)!.click())
-  await settle()
-}
-/** The hash of the code is made on another thread, so nobody knows how many turns that takes. */
-const turnOn = async () => {
-  await press('Turn on')
+  const pressed = button(name)!
+  await act(async () => pressed.click())
   await vi.waitFor(async () => {
     await settle()
-    expect(button('Turn on')).toBeUndefined()
+    expect(pressed.isConnected && pressed.disabled).toBe(false)
   })
 }
 beforeEach(() => {
@@ -100,13 +97,13 @@ it('has the sender’s id on a line of its own, where no name can pass for it', 
 it('goes on saying whose it was once it’s added', async () => {
   keepCopies()
   await show(block(CODE), {senderName: 'Ann', senderId: '@ann:x'})
-  await turnOn()
+  await press('Turn on')
   const ofOne = () => [...button('Send it to somebody')!.closest('section')!.querySelectorAll('figure.claim')].map(({textContent}) => textContent).filter(words => words!.includes('message of'))
   expect(ofOne()).toEqual(['From a message ofAnn@ann:x'])
   expect(page.textContent).not.toContain('couldn’t tell whether they really sent it')
   encrypted = false
   await show(block(CODE), {senderName: 'Ann', senderId: '@ann:x'})
-  await turnOn()
+  await press('Turn on')
   expect(page.textContent).toContain('couldn’t tell whether they really sent it')
   await act(async () => extensions.own.put({name: 'Quiet', source: CODE, rooms: null}, extensions.own.list()[0].id))
   await settle()
@@ -121,7 +118,7 @@ it.each<[string, Identity['trust'] | null, Partial<Message>, boolean]>([
   keepCopies()
   trust = now
   await show(block(CODE), over)
-  await turnOn()
+  await press('Turn on')
   expect(button('Send it to somebody')).toBeDefined()
   expect(page.textContent!.includes('couldn’t tell whether they really sent it')).toBe(isInDoubt)
 })
@@ -129,20 +126,20 @@ it.each<[string, Identity['trust'] | null, Partial<Message>, boolean]>([
 it('remembers whether the code was changed, and no half of a character in a long name, which the engine wouldn’t save', async () => {
   keepCopies()
   await show(block(CODE), {senderName: `${'a'.repeat(59)}👍👍`})
-  await turnOn()
+  await press('Turn on')
   expect(extensions.own.list()[0].from).toEqual({id: '@claude:x', name: `${'a'.repeat(59)}👍`, isChanged: false, isSure: true})
   await show(block(CODE))
   await press('Back')
   await type(`${CODE}\n// mine`)
   await press('Next')
-  await turnOn()
+  await press('Turn on')
   expect(extensions.own.list()[0].from).toMatchObject({name: 'Claude', isChanged: true})
 })
 
 it('says that a new version is from somebody else than the one it’s for, but not that it’s from the same person', async () => {
   keepCopies()
   await show(block(CODE), {senderName: 'Ann', senderId: '@ann:x'})
-  await turnOn()
+  await press('Turn on')
   await show(block(CODE.replace('[]', '[1]')), {senderName: 'Ann (new phone)', senderId: '@ann:x'})
   expect(page.textContent).toContain('This takes the place of “Quiet”')
   expect(page.textContent).not.toContain('from somebody else')
@@ -168,7 +165,7 @@ it.each([
   await type(changed)
   await press('Next')
   expect(page.textContent!.includes('You changed what was in a message of')).toBe(isTheirs)
-  await turnOn()
+  await press('Turn on')
   expect(extensions.own.list()[0].from).toEqual(isTheirs ? {id: '@ann:x', name: 'Ann', isChanged: true, isSure: true} : null)
 })
 

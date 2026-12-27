@@ -1,5 +1,6 @@
 // The requests and what became of them. The tables are in worker/migrations/000*_claude*.sql.
 import type {Database} from '../database'
+import {endsInQuestion} from './words'
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -9,6 +10,8 @@ export interface Run {
   thread_id: string
   asker: string
   request: string
+  /** The last words of the session before, which end in a question, if this was written as an answer to them. */
+  question: string | null
   state: 'starting' | 'working' | 'failed' | 'merged' | 'closed'
   problem: string | null
   session_url: string | null
@@ -57,6 +60,9 @@ export const A_PICTURE = 'a picture came with the request, and somebody else’s
 /** SQL: whether a session of the request `c` may have read what an automatic review found, also if we don't know that it did. */
 const REVIEWED = "EXISTS (SELECT 1 FROM claude_repairs r JOIN claude_proposals p ON p.number = r.number WHERE p.run_id = c.id AND r.key LIKE 'review %' AND r.problem IS NULL)"
 
+/** SQL: the latest request in a thread that didn't fail to start. */
+const latestIn = (thread: string) => `(SELECT id FROM claude_runs WHERE thread_id = ${thread} AND state != 'failed' ORDER BY created_at DESC, rowid DESC LIMIT 1)`
+
 export const connectRuns = (db: Database) => {
   type Value = string | number | null
   const first = <Row = Run>(sql: string, ...values: Value[]) => db.prepare(sql).bind(...values).first<Row>()
@@ -85,13 +91,16 @@ export const connectRuns = (db: Database) => {
     wereReviewed: async (ids: string[]) => await first(`SELECT 1 AS found FROM claude_requests c WHERE id IN (SELECT value FROM json_each(?)) AND ${REVIEWED}`, JSON.stringify(ids)) !== null,
 
     /** Null if that message already has a run, or its author has no requests left today. One statement,
-     *  so two pushes for one message can't both get a run, nor two messages the last place. */
-    claim: ({event_id: event, thread_id: thread, asker, request, asked_at: askedAt, look_because: because}: Pick<Run, 'event_id' | 'thread_id' | 'asker' | 'request' | 'asked_at' | 'look_because'>, dailyLimit: number, now: number) => first(`
-      INSERT INTO claude_runs (id, event_id, thread_id, asker, request, state, created_at, look_because, asked_at)
-      SELECT ?1, ?2, ?3, ?4, ?5, 'starting', ?6, ?9, ?10
+     *  so two pushes for one message can't both get a run, nor two messages the last place. If it
+     *  answers a question, it's also null once the run that asked is no longer the thread's latest, or was told to
+     *  stop: of several answers, one starts a session. */
+    claim: ({event_id: event, thread_id: thread, asker, request, asked_at: askedAt, look_because: because}: Pick<Run, 'event_id' | 'thread_id' | 'asker' | 'request' | 'asked_at' | 'look_because'>, answered: {run_id: string; text: string} | null, dailyLimit: number, now: number) => first(`
+      INSERT INTO claude_runs (id, event_id, thread_id, asker, request, state, created_at, look_because, asked_at, question)
+      SELECT ?1, ?2, ?3, ?4, ?5, 'starting', ?6, ?9, ?10, ?12
       WHERE (SELECT COUNT(*) FROM claude_runs WHERE asker = ?4 AND created_at > ?7 AND state != 'failed') < ?8
+      AND (?11 IS NULL OR EXISTS (SELECT 1 FROM claude_runs WHERE id = ?11 AND stop_at IS NULL AND id = ${latestIn('?3')}))
       ON CONFLICT (event_id) DO NOTHING RETURNING *
-    `, newId(), event, thread, asker, request, now, now - DAY, dailyLimit, because, askedAt),
+    `, newId(), event, thread, asker, request, now, now - DAY, dailyLimit, because, askedAt, answered?.run_id ?? null, answered?.text ?? null),
 
     update: async (old: Run, given: Partial<Omit<Run, 'id' | 'pull_number' | 'is_draft'>>): Promise<Run> => {
       const change = {...given, active_at: Date.now()}
@@ -122,7 +131,7 @@ export const connectRuns = (db: Database) => {
       UPDATE claude_runs SET ended_at = ?1 WHERE id = ?2
       AND NOT EXISTS (SELECT 1 FROM claude_follow_ups WHERE run_id = ?2 AND settled_at IS NULL) RETURNING id
     `, now, id) !== null,
-    askToStop: async ({id}: Run, now: number): Promise<void> => {
+    askToStop: async ({id}: Pick<Run, 'id'>, now: number): Promise<void> => {
       await run('UPDATE claude_runs SET stop_at = coalesce(stop_at, ?) WHERE id = ?', now, id)
       // Written before the stop, and overtaken by it.
       await run('UPDATE claude_follow_ups SET settled_at = ?, was_lost = 1 WHERE run_id = ? AND settled_at IS NULL', now, id)
@@ -138,8 +147,9 @@ export const connectRuns = (db: Database) => {
       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE EXISTS (SELECT 1 FROM claude_runs WHERE id = ?1 AND ended_at IS NULL AND stop_at IS NULL)
       ON CONFLICT (event_id) DO UPDATE SET run_id = run_id RETURNING id
     `, id, event, sender, text, others, at, fromAchat) !== null,
-    keepWords: ({id}: Run, saidId: string, text: string, now: number) => run(
-      'INSERT INTO claude_said (run_id, said_id, text, said_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', id, saidId, text, now),
+    /** `inPassing`: nobody was notified of them, and they ask nothing. */
+    keepWords: ({id}: Run, saidId: string, text: string, inPassing: boolean, now: number) => run(
+      'INSERT INTO claude_said (run_id, said_id, text, in_passing, said_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', id, saidId, text, inPassing ? 1 : 0, now),
     /** What was said between a session and whoever wrote to it, also what it no longer got. `asker` is who “they” are. */
     conversation: async ({id}: Run, asker: string) => (await all<{who: 'they' | 'somebody else' | 'session' | 'achat'; text: string; refers_to: string; pictures: string}>(`
       SELECT who, text, refers_to, pictures FROM (SELECT CASE WHEN from_achat THEN 'achat' WHEN sender = ?2 THEN 'they' ELSE 'somebody else' END AS who, text, CASE WHEN from_achat THEN '[]' ELSE refers_to END AS refers_to, written_at AS at,
@@ -147,6 +157,20 @@ export const connectRuns = (db: Database) => {
         UNION ALL SELECT 'session', text, '[]', said_at, '[]' FROM claude_said WHERE run_id = ?1) ORDER BY at
     `, id, asker)).map(({who, text, refers_to: others, pictures}) =>
       ({who, text, ...(others !== '[]' && {refers_to: JSON.parse(others) as string[]}), ...(pictures !== '[]' && {pictures: JSON.parse(pictures) as number[]})})),
+    /** What the last session in this thread asked at the end, before `at`, if that's still open: it's at most three days old, nobody has told it to stop,
+     *  and nothing that a person wrote after that has reached it. What it said in passing after that doesn't count. */
+    openQuestion: async (thread: string, at: number): Promise<{run_id: string; text: string} | null> => {
+      const last = await first<{run_id: string; text: string}>(`
+        SELECT s.run_id, s.text FROM claude_said s JOIN claude_runs r ON r.id = s.run_id
+        WHERE r.id = ${latestIn('?1')} AND r.stop_at IS NULL AND s.said_at <= ?2 AND s.said_at > ?2 - ${3 * DAY}
+        AND s.rowid = (SELECT rowid FROM claude_said WHERE run_id = r.id AND NOT in_passing ORDER BY said_at DESC, rowid DESC LIMIT 1)
+        AND NOT EXISTS (SELECT 1 FROM claude_follow_ups f WHERE f.run_id = r.id AND NOT f.from_achat AND NOT f.was_lost
+          AND f.written_at > s.said_at AND coalesce(f.settled_at, ?2) > s.said_at) -- by both clocks, because the writer's may be ahead
+      `, thread, at)
+      return last && endsInQuestion(last.text) ? last : null
+    },
+    /** The latest one in a thread that didn't fail to start. */
+    latest: (thread: string) => first(`SELECT * FROM claude_requests WHERE id = ${latestIn('?1')}`, thread),
     waiting: ({id}: Run) => all<FollowUp>('SELECT * FROM claude_follow_ups WHERE run_id = ? AND settled_at IS NULL ORDER BY id', id),
     /** The session has all up to `seen`. Returns those that are news. */
     taken: ({id}: Run, seen: number, now: number) => all<FollowUp>(

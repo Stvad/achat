@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {mayInterrupt} from '@/app/stayOpen'
+import {mayInterrupt, unsentHere} from '@/app/stayOpen'
 import type {OutgoingAttachment} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import type {Microphone} from './microphone'
@@ -279,6 +279,39 @@ it.each(['sent', 'thrown away'])('says so when a recording isn’t on the device
   await vi.advanceTimersByTimeAsync(100)
   expect(recorder.of('!a')).toMatchObject({phase: 'recording', unkept: false})
   recorder.discard('!a')
+})
+
+it('hands over a recording that isn’t on the device, and stops one that still runs for that', async () => {
+  const {recorder, hear, device, microphone} = setUp()
+  await recorder.start('!a')
+  device.fill()
+  hear(chrome)
+  await vi.advanceTimersByTimeAsync(100)
+  const [handOver] = unsentHere.now()
+  const both = Promise.all([handOver(), handOver()]) // the text box goes at the same time
+  await vi.advanceTimersByTimeAsync(0)
+  const [first, second] = await both
+  expect(microphone.stop).toHaveBeenCalledOnce()
+  expect([first?.name, first?.file.type, second?.file]).toEqual(['Voice message', 'audio/ogg', first?.file])
+  recorder.discard('!a')
+  expect(await handOver()).toBeNull()
+  expect(unsentHere.now()).toEqual([])
+})
+
+it('hands over one that is just being sent, which may never get out', async () => {
+  let sent = () => {}
+  const {recorder, hear, device} = setUp({send: () => new Promise<void>(resolve => { sent = resolve })})
+  await recorder.start('!a')
+  device.fill()
+  hear(chrome)
+  await vi.advanceTimersByTimeAsync(100)
+  const [handOver] = unsentHere.now()
+  const sending = recorder.send('!a')
+  await vi.waitFor(() => expect(recorder.of('!a').phase).toBe('sending'))
+  expect((await handOver())?.name).toBe('Voice message')
+  sent()
+  await sending
+  expect([await handOver(), unsentHere.now()]).toEqual([null, []])
 })
 
 it('says so when a piece can’t be read, until the recording is thrown away or can’t be finished', async () => {

@@ -19,6 +19,16 @@ export const withoutQuotes = (text: string): string => text.split('\n').filter(l
 /** Only the lines that `quote` marked. */
 export const quotedIn = (text: string): string => text.split('\n').filter(line => line.startsWith(MARK)).join('\n')
 
+/** Not part of a sentence, though it can come after its end. */
+const AFTERWARDS = /[*_!)\s\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\p{Variation_Selector}\p{Join_Control}]/u
+/** Whether Markdown ends by asking something: with a question mark after its last sentence. One in a quotation, in
+ *  quotation marks or in code isn't asked by whoever wrote it. */
+export const endsInQuestion = (text: string): boolean => {
+  const last = text.trimEnd().split(/\n[ \t]*\n/).at(-1)!
+  const isQuoted = last.split('\n').some(line => /^[\s\d.)*+-]*>/.test(line)) // what's below such a line counts as quoted, too
+  return !isQuoted && ['?', '？', '؟'].includes([...last].findLast(char => !AFTERWARDS.test(char)) ?? '')
+}
+
 const FENCE = /^([ \t]*`{3,})([\w+#-]*)[ \t]*$/gm
 /** Somebody else's Markdown, so that it reads the same with and without formatting. Formatting
  *  hides the language of a block of code, so it becomes the first line of it. And a block that was cut off ends here. */
