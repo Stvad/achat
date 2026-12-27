@@ -60,15 +60,19 @@ const CHECKS = '**Checks:**'
 export const withChecks = (body, says) => body.replace(new RegExp(`^${CHECKS.replaceAll('*', '\\*')}.*$`, 'm'), () => `${CHECKS} ${says}`)
 
 const web = repository => repository.replace(/\.git$/, '')
-const sayPart = (title, {from, to, files, commits, paths}, repository, name) => {
+const IS_RUST = /\.(?:rs|toml)$/
+const sayPart = (title, {from, to, files, commits, paths, outside}, repository, name) => {
   if (from === to) return `**${title}** didn’t change.`
   return `**${title}:** ${some(commits.length, 'commit')}, ${some(files, 'file')} ([on their server](${web(repository)}/compare/${from}..${to}), with all the rest).
 
 \`\`\`bash
-git -C .local/engine/update/${name}.git diff ${from} ${to} -- ${paths.join(' ')}
+git -C .local/engine/update/${name}.git diff ${from} ${to} -- ${paths.map(path => `'${path}'`).join(' ')}
+git -C .local/engine/update/${name}.git diff --stat=200 ${from} ${to} -- . ${paths.map(path => `':(exclude)${path}'`).join(' ')}
 \`\`\`
 
-${listed(several(commits, line => quote(line), 20))}`
+${listed(several(commits, line => quote(line), 20))}
+
+${outside.length ? `The second command lists ${some(outside.length, 'more file')} that changed outside of what’s compared here. If the engine is made of one of them, this comparison is wrong. In Rust: ${several(outside.filter(path => IS_RUST.test(path)), path => quote(path), 60).join(', ') || 'none'}.` : 'Nothing else changed there.'}`
 }
 
 /** `built`: whether there's a bundle; nothing if there was nothing to build. */

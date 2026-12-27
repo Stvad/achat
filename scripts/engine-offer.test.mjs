@@ -7,8 +7,8 @@ const before = JSON.parse(readFileSync('engine/upstream.json', 'utf8'))
 const patch = (name, outcome = 'fits', more = {}) => ({path: `engine/patches/${name}.patch`, outcome, text: 'diff --git a/crates/x/src/rooms.rs b/crates/x/src/rooms.rs\n', ...more})
 const planOf = ({core, library, ...more} = {}) => ({
   pins: {before, after: {...before, commit: 'a'.repeat(40)}}, packages: [], byHand: null, isBackwards: false, state: 'build',
-  core: {from: before.commit, to: 'a'.repeat(40), paths: ['crates/x'], files: 3, running: [], stores: [], versions: [], commits: ['1234567 fix: something'], patches: [patch('0001-one')], ...core},
-  library: {from: before.library.commit, to: before.library.commit, paths: ['crates'], files: 0, running: [], stores: [], versions: [], commits: [], patches: [], ...library}, ...more,
+  core: {from: before.commit, to: 'a'.repeat(40), paths: ['crates/x'], files: 3, outside: [], running: [], stores: [], versions: [], commits: ['1234567 fix: something'], patches: [patch('0001-one')], ...core},
+  library: {from: before.library.commit, to: before.library.commit, paths: ['crates'], files: 0, outside: [], running: [], stores: [], versions: [], commits: [], patches: [], ...library}, ...more,
 })
 const options = {testsStoredLogin: true}
 const about = {built: true, run: 'https://github.com/Stvad/achat/actions/runs/1', until: '2027-01-06', ...options}
@@ -73,14 +73,17 @@ group('the pull request', () => {
   })
 
   it('says how to compare what was built, without their server', () => {
-    expect(describe(planOf(), about)).toContain(`\ngit -C .local/engine/update/core.git diff ${before.commit} ${'a'.repeat(40)} -- crates/x\n`)
+    expect(describe(planOf(), about)).toContain(`\ngit -C .local/engine/update/core.git diff ${before.commit} ${'a'.repeat(40)} -- 'crates/x'\n`)
+    const body = describe(planOf({core: {outside: ['src/app.ts', 'crates/decoy/src/lib.rs']}}), about)
+    expect(body).toContain('2 more files that changed outside of what’s compared here')
+    expect(body).toContain('In Rust: `crates/decoy/src/lib.rs`.')
     expect(describe(planOf(), about)).toContain(`https://git.sable.moe/SableClient/sable-next/compare/${before.commit}..${'a'.repeat(40)}`)
   })
 
   it('writes what others wrote only as code', () => {
     const odd = '`@stranger` [x](https://example.org)\n# title #12'
     const body = describe(planOf({
-      core: {stores: [odd], versions: [{name: odd, from: odd, to: odd}], commits: [odd], patches: [patch('0001-one', 'conflict', {files: [odd]})]}, packages: ['new', 'version'].map(how => ({name: odd, version: odd, place: odd, how})),
+      core: {outside: [`${odd}.rs`], stores: [odd], versions: [{name: odd, from: odd, to: odd}], commits: [odd], patches: [patch('0001-one', 'conflict', {files: [odd]})]}, packages: ['new', 'version'].map(how => ({name: odd, version: odd, place: odd, how})),
     }), {...about, built: undefined})
     expect(body).toContain('stranger')
     expect(body.replace(/^```bash\n.*\n```$/gm, '').replace(/`[^`\n]*`/g, '')).not.toMatch(/stranger|example|#12/)
