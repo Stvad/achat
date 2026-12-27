@@ -45,13 +45,14 @@ export const messageIn = ({panel, argument}: Pick<Route, 'panel' | 'argument'>) 
 const ARRIVED = 'arrived'
 export const arrivedHref = (roomId: string, eventId: string) => panelHref(roomId, ARRIVED, eventId)
 export const arrivedIn = ({panel, argument}: Pick<Route, 'panel' | 'argument'>) => (panel === ARRIVED ? argument : null)
-/** The same with the cursor in the text box there, for answering. `threadId` is the thread it's in, if that's known already. */
+/** The same with the cursor in the text box there, for answering. `threadId` is undefined if it isn't known where the message is. */
 const WRITE = 'write'
-export const writeHref = (roomId: string, eventId: string, threadId: string | null = null) => panelHref(roomId, WRITE, eventId, threadId)
-export const writeIn = ({panel, argument}: Pick<Route, 'panel' | 'argument'>) => (panel === WRITE ? argument : null)
+export const writeHref = (roomId: string, threadId: string | null | undefined, eventId: string) =>
+  (threadId === undefined ? panelHref(roomId, WRITE, eventId) : panelHref(roomId, WRITE, undefined, threadId))
+export const isToWrite = ({panel}: Pick<Route, 'panel'>) => panel === WRITE
 
 /** Whether an address goes on to another one by itself, as those above do. */
-export const leadsOn = (route: Pick<Route, 'panel' | 'argument'>) => [messageIn, arrivedIn, writeIn].some(within => within(route) !== null)
+export const leadsOn = (route: Pick<Route, 'panel' | 'argument'>) => messageIn(route) !== null || arrivedIn(route) !== null || isToWrite(route)
 
 export interface Route {
   /** Set only when there's no room. */
@@ -133,8 +134,15 @@ export const followNotificationTaps = () =>
   navigator.serviceWorker?.addEventListener('message', ({data}: MessageEvent<{openRoom?: unknown; atMessage?: unknown; inThread?: unknown; arrived?: unknown; toWrite?: unknown} | null>) => {
     if (typeof data?.openRoom !== 'string') return
     const {openRoom: roomId, atMessage, inThread, arrived, toWrite} = data
-    location.hash = toWrite === true && typeof arrived === 'string' ? writeHref(roomId, arrived, typeof inThread === 'string' ? inThread : null)
-      : typeof atMessage === 'string' ? messageHref(roomId, atMessage) : typeof inThread === 'string' ? threadHref(roomId, inThread) : typeof arrived === 'string' ? arrivedHref(roomId, arrived) : roomHref(roomId)
+    if (toWrite === true && typeof arrived === 'string') {
+      const threadId = typeof inThread === 'string' || inThread === null ? inThread : undefined
+      const to = writeHref(roomId, threadId, arrived)
+      // It leads on in place of itself, and going back should lead neither to another such address nor to the same place.
+      if (leadsOn(routeNow()) || (threadId !== undefined && hrefNow() === threadHref(roomId, threadId))) goExactly(to)
+      else location.hash = to
+      return
+    }
+    location.hash = typeof atMessage === 'string' ? messageHref(roomId, atMessage) : typeof inThread === 'string' ? threadHref(roomId, inThread) : typeof arrived === 'string' ? arrivedHref(roomId, arrived) : roomHref(roomId)
   })
 
 /** Links to rooms and people open here instead of on matrix.to, wherever they are shown. */

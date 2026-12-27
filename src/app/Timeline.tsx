@@ -189,7 +189,7 @@ const useJumping = (roomId: string, scroller: Scroller, messages: readonly Messa
       if (stale) return
       if (eventId === here) return move(roomId, null, jump) // without it there's no older place
       // The server may have been too slow to say that it's in a thread. By now it's here.
-      const threadId = chat.threads.here === null && !isWayBack(jump) ? await chat.threads.of(roomId, eventId) : null
+      const threadId = chat.threads.here === null && !isWayBack(jump) ? await chat.threads.of(roomId, eventId) ?? null : null
       if (stale) return
       setFailed({jump, isQuiet: threadId !== null})
       if (threadId === null) return

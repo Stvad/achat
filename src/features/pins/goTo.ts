@@ -6,7 +6,7 @@ const ANSWER_MS = 3000
 
 /** Whether something before a message is still unread, in the room or in the thread that it's in. Also true while nobody knows. */
 export const hasUnreadBefore = async (chat: ChatApi, roomId: string, eventId: string): Promise<boolean> => {
-  const threadId = await chat.threads.of(roomId, eventId)
+  const threadId = await chat.threads.of(roomId, eventId) ?? null
   const place = threadId === null ? chat : chat.threads.in(roomId, threadId)
   const unread = await place.reading.firstUnread(roomId)
   if (unread === null) return false

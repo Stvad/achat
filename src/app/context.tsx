@@ -129,7 +129,7 @@ export const useJump = () => {
     // Someone may be at an old message already, and what's asked for is near it.
     const around = route.roomId === roomId ? route.around : null
     // The room shows what a thread is about too, but someone who's in the thread stays there.
-    const threadId = eventId === here ? here : await wholeChat.threads.of(roomId, eventId)
+    const threadId = eventId === here ? here : await wholeChat.threads.of(roomId, eventId) ?? null
     if (mine !== newestJump || hrefNow() !== from) return // gone elsewhere meanwhile
     const to = aroundHref(threadHref(roomId, threadId), around)
     const isBeside = threadId === null && here !== null && hasRoomBeside()
