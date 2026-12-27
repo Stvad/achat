@@ -14,7 +14,7 @@ vi.mock('./beside', () => ({hasRoomBeside: () => beside.is, useRoomBeside: () =>
 
 const line = (i: number, original?: number) => ({
   id: `${i}`, eventId: `$${i}`, roomId: '!r', senderId: '@a', senderName: 'Ada', sentAt: i, mine: false, kind: 'm.text', body: `line ${i}`,
-  caption: null, content: {}, status: 'sent', reactions: [], seenBy: [], threadId: null, trustIssue: null,
+  caption: null, content: {}, linked: [], status: 'sent', reactions: [], seenBy: [], threadId: null, trustIssue: null,
   replyTo: original === undefined ? null : {id: `$${original}`, state: 'known', senderName: 'Ada', text: `line ${original}`, trustIssue: null},
 }) as unknown as Message
 /** 490 answers 460, and so on. */
@@ -35,6 +35,7 @@ const chat = {
     return () => listeners.delete(listener)
   },
   version: () => version,
+  live: () => true,
   messages: () => messages,
   room: () => null,
   history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadBackTo: async (_: string, eventId: string) => {
