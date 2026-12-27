@@ -61,8 +61,12 @@ export const run = async ({page, app, homeserver, browserName, alice, bob, signI
   assert.equal(await page.locator('.unread-line').count(), 0)
   step('they aren’t unread, nor the last message in the list, and a name can’t pass for a warning')
 
+  /** What others wrote must look different from achat's words, whatever is in it. */
+  const areDifferent = () => page.locator('.happened .theirs').first().evaluate(name => getComputedStyle(name).color !== getComputedStyle(name.closest('.happened')).color)
+  assert.equal(await areDifferent(), true)
   await shot('narrow')
   await page.emulateMedia({colorScheme: 'dark'})
+  assert.equal(await areDifferent(), true)
   await shot('narrow-dark')
   await page.setViewportSize({width: 1280, height: 800})
   await row.first().waitFor()

@@ -1,3 +1,5 @@
 /* As quiet as the day. */
 .happened { align-self: center; max-width: min(36rem, 100%); padding: .7rem 1rem .3rem; color: var(--quiet); font-size: .8rem; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+/* Never as quiet as achat's words: a name can look as if its quotes ended in it. */
+.happened .theirs { color: var(--ink); }
 .happened button { padding: .3rem; border: 0; background: none; text-decoration: underline; }

@@ -10,7 +10,7 @@ import {createHappenings} from './happenings'
 const [ME, IDS] = ['@me:x', ['@me:x', '@a:x', '@b:x', '@c:x']]
 const name = fc.option(fc.oneof(
   fc.string({unit: 'binary', maxLength: 60}),
-  fc.string({unit: fc.constantFrom('A', 'n', ' ', '\n', '“', '”', '❞', '.', '\u2800', '\u200B', '\u202E', '👍'), maxLength: 60}),
+  fc.string({unit: fc.constantFrom('A', 'n', ' ', '\n', '“', '”', '❞', 'ˮ', '״', '’', '\'', '.', '\u2800', '\u200B', '\u202E', '👍'), maxLength: 60}),
   fc.constantFrom('You', 'Ann', 'ANN'),
 ))
 const person = fc.constantFrom(...IDS)
@@ -45,7 +45,7 @@ fuzz('names people on one short line, and nobody as you or as somebody else', 40
     for (const line of [person.name, by.name, name ?? '']) {
       expect(line).not.toMatch(/[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069\u2800]/u)
       expect([...line].length).toBeLessThan(75)
-      expect(line).not.toMatch(/[“”„‟«»❝❞"]/)
+      expect(line).not.toMatch(/[“”„‟«»❝❞"ˮ״]|['’‘]\p{Default_Ignorable_Code_Point}*['’‘]/u)
     }
   }
 }))
