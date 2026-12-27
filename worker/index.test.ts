@@ -57,6 +57,16 @@ describe('requests', () => {
     expect([missing.status, missing.headers.get('cache-control'), missing.headers.get('content-type')]).toEqual([404, 'no-store', 'text/plain; charset=utf-8'])
   })
 
+  it('lets no window at any of its addresses ask for a passkey', async () => {
+    const gone = {...env(), ASSETS: {fetch: async () => new Response(null, {status: 404})}}
+    for (const path of ['/none', '/merge', '/merge/7', '/push/key', '/push/none', '/claude/none', '/claude/room']) {
+      const {headers} = await worker.fetch(new Request(`${APP}${path}`), gone)
+      expect([path, headers.get('permissions-policy')]).toEqual([path, expect.stringContaining('publickey-credentials-get=(), publickey-credentials-create=()')])
+      expect([path, headers.get('content-security-policy')]).toEqual([path, expect.stringMatching(/frame-ancestors 'none'.*sandbox/)])
+      expect([path, headers.get('cross-origin-opener-policy')]).toEqual([path, 'same-origin'])
+    }
+  })
+
   it('hands out the public key only', async () => {
     const text = await (await worker.fetch(new Request(`${APP}/push/key`), env())).text()
     expect(JSON.parse(text)).toEqual({publicKey: vapidPublicKey(vapid)})
