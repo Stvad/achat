@@ -131,12 +131,20 @@ export const useExtensions = (): Extensions => {
   return extensions
 }
 
-/** Reads from the chat and re-reads after every change. `select` must depend only on `deps`. */
+/** Reads from the chat and re-reads after every change. `select` must depend only on `deps`. Draws again only
+ *  when it gives something else, because every message in a long chat has some of these. */
 export const useChatData = <T,>(select: (chat: ChatApi) => T, deps: readonly unknown[]): T => {
   const chat = useChat()
-  const version = useSyncExternalStore(chat.subscribe, chat.version)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => select(chat), [chat, version, ...deps])
+  const read = useMemo(() => {
+    let last: {version: number; value: T} | null = null
+    return () => {
+      const version = chat.version()
+      if (last?.version !== version) last = {version, value: select(chat)}
+      return last.value
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat, ...deps])
+  return useSyncExternalStore(chat.subscribe, read)
 }
 
 /** Like `useState`, for what someone fills in: it's still there after achat was closed. Null when there's
@@ -153,6 +161,9 @@ export const useKept = <T,>(part: string, place: string, isWorth: (value: Partia
     drafts.save(part, place, next && isWorth(next) ? next : null)
   }, [drafts, part, place, isWorth])]
 }
+
+/** For features too. */
+export {useStill} from './still'
 
 /** Keeps achat from starting itself again while `busy`, for what that would cut off. */
 export const useStayOpen = (busy: boolean): void => {

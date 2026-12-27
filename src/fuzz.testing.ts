@@ -39,6 +39,21 @@ export const share = fc.nat(9999).map(n => n / 10_000)
 /** True, but now and then false: whether something works out. */
 export const mostly = fc.integer({min: 0, max: 5}).map(n => n > 0)
 
+/** For what's expected where the code under test catches everything. `rethrow` fails with the first that wasn't so. */
+export const createCatcher = () => {
+  const wrong: unknown[] = []
+  return {
+    expecting: (act: () => void) => {
+      try {
+        act()
+      } catch (error) {
+        wrong.push(error)
+      }
+    },
+    rethrow: () => { if (wrong.length) throw wrong[0] },
+  }
+}
+
 /** What a browser or server still has to answer, for tests that choose in which order it does. */
 export const createAnswers = () => {
   const open: ((ok: boolean) => void)[] = []
