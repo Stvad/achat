@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 // Runs the Rust engine off the main thread. Knows nothing about chat: it passes calls in and
 // results and events out.
+import {watchEdits} from './editWatch'
 import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable_wasm.js'
 import type {EngineReply, EngineRequest} from './messages'
 import {createSavedSession} from './savedSession'
@@ -12,7 +13,7 @@ const STORE_ID = 'achat'
 
 const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMessage(reply, {transfer})
 
-self.fetch = brakeSyncs(self.fetch.bind(self), sync => send({sync}), roomsAnswered => send({roomsAnswered})) // the engine looks it up each time
+self.fetch = brakeSyncs(watchEdits(self.fetch.bind(self), editAnswered => send({editAnswered})), sync => send({sync}), roomsAnswered => send({roomsAnswered})) // the engine looks it up each time
 
 const session = replaceWorker(() => self.close()).then(createSavedSession)
 const engine = session.then(async saved => {

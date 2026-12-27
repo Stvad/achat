@@ -5,10 +5,11 @@ import {createChanges} from './changes'
 import type {ChatCore} from './core'
 
 const message = {id: '1', eventId: '$x', roomId: '!r:x', mine: true, status: 'sent', attachment: {}, kind: 'm.audio'} as Message
+const unseen = {begin: () => () => {}}
 const withItem = (content: object | null) => {
   const edit = vi.fn(async () => null)
   const core = {engine: {rpc: {messages: {edit}}}, item: () => content && ({content} as TimelineItemView)} as unknown as ChatCore
-  return {edit, changes: createChanges(core)}
+  return {edit, changes: createChanges(core, unseen)}
 }
 
 it('adds text to a file that has none', async () => {
@@ -61,7 +62,7 @@ describe('@room in an edit', () => {
     const edit = vi.fn<(params: object) => Promise<null>>(async () => null)
     const eventSource = vi.fn(async () => ({source: JSON.stringify(original)}))
     const content = isCaption ? {kind: 'image', caption: before} : {kind: 'message', body: before}
-    const changes = createChanges({engine: {rpc: {messages: {edit}, timeline: {eventSource}}}, item: () => ({content})} as unknown as ChatCore)
+    const changes = createChanges({engine: {rpc: {messages: {edit}, timeline: {eventSource}}}, item: () => ({content})} as unknown as ChatCore, unseen)
     await (isCaption ? changes.setCaption : changes.edit)(message, {body: after})
     return (edit.mock.calls[0][0] as {mentions_room: boolean}).mentions_room
   }
@@ -94,7 +95,7 @@ describe('edits of one message, one right after the other', () => {
     })
     let answer = () => {}
     const eventSource = vi.fn(() => new Promise(resolve => { answer = () => resolve({source: '{}'}) }))
-    const changes = createChanges({engine: {rpc: {messages: {edit}, timeline: {eventSource}}}, item: () => ({content: {kind: 'message', body}})} as unknown as ChatCore)
+    const changes = createChanges({engine: {rpc: {messages: {edit}, timeline: {eventSource}}}, item: () => ({content: {kind: 'message', body}})} as unknown as ChatCore, unseen)
     return {changes, sent, edit, eventSource, answer: () => answer()}
   }
 
