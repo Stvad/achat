@@ -144,12 +144,13 @@ const settle = async (entry, engine) => {
     const next = own ?? await fetch('/', {cache: 'no-cache'})
     const text = await next.clone().text()
     // Older ones don't open any more, and a device can have no room for two engines.
+    const start = ++starts // for both tries, or the second one would count as newer than what has run meanwhile
     const keep = async () => {
       if (!beingKept) await keepOnly(entry, () => text)
-      await keepWhole(next.clone(), ++starts)
+      await keepWhole(next.clone(), start)
     }
     await keep().catch(async error => {
-      if (await keptPage()) throw error
+      if (error.name !== 'QuotaExceededError' || await keptPage()) throw error
       await keep() // it had to wait for what was being kept, before it could make room
     })
   }
@@ -214,7 +215,7 @@ const store = async (path, response, size) => {
   sound.delete(path)
   const here = await sizeKept(path)
   // From another download, which has ended meanwhile. One of them can have ended too early without an error.
-  if (here >= size) return
+  if (here && here >= size) return
   const cache = await caches.open(CACHE)
   if (here) await cache.delete(path)
   await cache.put(path, response.clone()).catch(async error => {
@@ -272,7 +273,7 @@ const isSound = async path => await sizeKept(path) > 0
 const keepPart = async path => {
   if (await isSound(path)) return
   // One that's there but broken did fit.
-  if (!hasMadeRoom && !await isHere(path) && await hadNoRoom(path)) throw new Error(`There was no room for ${path}`)
+  if (!hasMadeRoom && !await isHere(path) && await hadNoRoom(path)) throw new DOMException(`There was no room for ${path}`, 'QuotaExceededError')
   await load(path).kept
 }
 

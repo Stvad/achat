@@ -429,6 +429,60 @@ it('deletes nothing of a version that has been kept while a newer one broke off'
   vi.restoreAllMocks()
 })
 
+it('deletes nothing of a version that has been kept while a newer one turned out not to fit', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {world, open, ask, sayStarted, lacks, stored} = setUp()
+  world.searchTakes = 20
+  await ask('/', 'navigate')
+  await turns(10)
+  Object.assign(world, {version: 2, isFullFor: 'worker-2'})
+  const settled = sayStarted(2)
+  await turns(10)
+  await settled
+  world.isOnline = false
+  expect([/^page 1/.test(await stored.get('/').clone().text()), await lacks(), await open()]).toEqual([true, [], 1])
+  vi.restoreAllMocks()
+})
+
+it('keeps no older engine after a newer one ran, when the connection goes while the older one is still being kept', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {world, open, ask, sayStarted} = setUp()
+  world.searchTakes = 60
+  const older = sayStarted(1) // on the very first visit, so the page didn't come through here
+  await turns(15)
+  Object.assign(world, {version: 2, engine: 2})
+  // In another tab.
+  await ask('/', 'navigate')
+  for (const part of ['index-2.js', 'worker-2.js', 'sable_wasm_bg-2.wasm']) await ask(`/assets/${part}`)
+  const newer = sayStarted(2)
+  await turns(5)
+  world.isOnline = false
+  await Promise.all([older, newer])
+  await turns(100)
+  expect(await open()).toBe(2)
+  vi.restoreAllMocks()
+})
+
+it('loads the engine no third time when it can’t be stored for another reason than a full device', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {world, open} = setUp()
+  Object.assign(world, {isFullFor: 'wasm', trouble: new Error('the storage is broken'), asked: vi.fn()})
+  await open()
+  await turns(100)
+  expect(world.asked.mock.calls.filter(([path]) => path.endsWith('.wasm')).length).toBe(2)
+  vi.restoreAllMocks()
+})
+
+it('names no part that isn’t here, also when one is empty', async () => {
+  const {world, ask, stored, lacks} = setUp()
+  world.fate = ['works', 'works', 'works', 'in pieces']
+  await ask('/', 'navigate')
+  await turns(10)
+  world.send(null)
+  await turns(30)
+  expect([stored.has('/'), await lacks()]).toEqual([true, []])
+})
+
 it('leaves the engine alone that came while achat was in the background, though it asked for it again on coming back', async () => {
   const {world, open, stored, writtenOver} = setUp()
   world.fate = ['works', 'works', 'works', 'stalls']
