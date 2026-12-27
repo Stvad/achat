@@ -15,7 +15,8 @@ export type Recording =
   | {phase: 'none'; error?: string}
   | {phase: 'asking'}
   | {phase: 'recording'; levels: readonly number[]}
-  | {phase: 'finishing' | 'sending'}
+  | {phase: 'finishing'; kept: number}
+  | {phase: 'sending'}
   | {phase: 'review'; recorded: Recorded; error?: string}
 
 export interface Recorder {
@@ -26,7 +27,7 @@ export interface Recorder {
   finish(roomId: string): Promise<void>
   /** Ends it if need be. If it can't be sent, it's still there. `answered` is called once it's in line. */
   send(roomId: string, replyTo?: Message, answered?: () => void): Promise<void>
-  /** `because` is shown to the person. */
+  /** Not what is being sent already. `because` is shown to the person. */
   discard(roomId: string, because?: string): void
 }
 
@@ -148,6 +149,12 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     states.set(roomId, state)
     listeners.forEach(listener => listener())
   }
+  /** The recording there that can be sent or thrown away. */
+  const keptAt = (roomId: string): number | null => {
+    if (active?.roomId === roomId) return active.kept
+    const state = of(roomId)
+    return state.phase === 'review' ? state.recorded.kept : state.phase === 'finishing' ? state.kept : null
+  }
   const takeActive = (roomId: string) => {
     if (active?.roomId !== roomId) return null
     const taken = active
@@ -171,7 +178,7 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     void drafts.files.drop(PART, roomId, kept)
   }
 
-  const review = (webm: ArrayBuffer, levels: readonly number[], kept: number): Recording => ({phase: 'review', recorded: {
+  const review = (webm: ArrayBuffer, levels: readonly number[], kept: number, error?: string): Recording => ({phase: 'review', error, recorded: {
     id: `recording-${kept}`, kept, ...toFile(webm, levels.length * LEVEL_MS), waveform: toBars(levels, Math.min(MAX_LEVELS, Math.max(1, levels.length))),
   }})
 
@@ -182,7 +189,7 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
       const webm = await new Blob(whole.map(({sound}) => sound)).arrayBuffer()
       if (!webm.byteLength) forget(roomId, kept)
       // Someone who has just pressed the button must not send this one instead. It waits until achat opens again.
-      else if (of(roomId).phase === 'none') set(roomId, review(webm, levels, kept))
+      else if (of(roomId).phase === 'none') set(roomId, review(webm, levels, kept, whole.length < pieces.length ? 'Part of this recording is missing, because it couldn’t be kept.' : undefined))
     }
   }).catch(error => console.warn('A recording that wasn’t sent couldn’t be brought back', error))
 
@@ -191,7 +198,7 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     if (phase === 'asking') return set(roomId, NONE)
     const taken = takeActive(roomId)
     if (!taken) return
-    const finishing: Recording = {phase: 'finishing'}
+    const finishing: Recording = {phase: 'finishing', kept: taken.kept}
     set(roomId, finishing)
     let state: Recording
     try {
@@ -201,8 +208,7 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     } catch (error) {
       state = {phase: 'none', error: explain(error)}
     }
-    if (of(roomId) === finishing) set(roomId, state)
-    else forget(roomId, taken.kept) // it was thrown away meanwhile
+    if (of(roomId) === finishing) set(roomId, state) // or it was thrown away meanwhile
   }
 
   const stop = () => {
@@ -245,9 +251,10 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     },
     finish,
     send: async (roomId, replyTo, answered) => {
+      const asked = keptAt(roomId)
       await finish(roomId)
       const state = of(roomId)
-      if (state.phase !== 'review') return
+      if (state.phase !== 'review' || state.recorded.kept !== asked) return
       const {file, durationMs, waveform, kept} = state.recorded
       set(roomId, {phase: 'sending'})
       try {
@@ -260,9 +267,9 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
       }
     },
     discard: (roomId, because) => {
-      const [taken, state] = [takeActive(roomId), of(roomId)]
-      taken?.capture.cancel()
-      const kept = taken?.kept ?? (state.phase === 'review' ? state.recorded.kept : null)
+      if (of(roomId).phase === 'sending') return // it may be there already
+      const kept = keptAt(roomId)
+      takeActive(roomId)?.capture.cancel()
       if (kept !== null) forget(roomId, kept)
       set(roomId, because ? {phase: 'none', error: because} : NONE)
     },

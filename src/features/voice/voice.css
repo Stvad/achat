@@ -53,10 +53,11 @@
 /* After the text box, where the send button is: there's either something to send or something to say. */
 .microphone { order: 1; touch-action: none; transition: scale .15s; }
 .microphone[data-held=true] { scale: 1.5; background: var(--accent); color: var(--on-accent); z-index: 1; }
-.composer:has(> .microphone):has(> textarea:placeholder-shown):not(:has(> .mode:not([data-replying]))) > .primary,
+.composer:not([data-editing]):has(> .microphone):has(> textarea:placeholder-shown) > .primary,
 .composer:has(> textarea:not(:placeholder-shown)) > .microphone,
-.composer:has(> .mode:not([data-replying])) > .microphone,
-.composer:has(> .recorder):not(:has(> .mode:not([data-replying]))) > :not(.recorder, .microphone, .error, .mode, dialog) { display: none; }
+.composer[data-editing] > .microphone { display: none; }
+/* Without `:has`: Chromium would then work out the styles of all messages again on each key press, because this can be about any element. */
+.composer[data-recording]:not([data-editing]) > :not(.recorder, .microphone, .error, .mode, dialog) { display: none; }
 /* A recording can answer a message, but only wait beside an edit. */
-.composer:has(> .mode:not([data-replying])) > .recorder { order: -1; flex-basis: 100%; }
+.composer[data-editing] > .recorder { order: -1; flex-basis: 100%; }
 @media (prefers-reduced-motion: reduce) { .recorder-dot, .play { animation: none !important; } }
