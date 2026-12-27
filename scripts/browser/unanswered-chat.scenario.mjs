@@ -1,4 +1,5 @@
-// Writing to somebody for the first time fails although the server has made the room. Trying again goes on with that one.
+// Writing to somebody for the first time, without making a chat too many: when they've invited us, and when it fails although
+// the server has made the room.
 import assert from 'node:assert/strict'
 import {until} from './fixture.mjs'
 
@@ -16,6 +17,24 @@ export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlo
   await signIn()
   await unlock()
   const before = await joined()
+  const bobId = bob.getUserId()
+
+  await bob.createRoom({preset: 'trusted_private_chat', is_direct: true, invite: [alice.getUserId()]})
+  // It takes a moment longer until achat knows that it's to a direct chat.
+  await page.getByRole('button', {name: 'People', exact: true}).click()
+  await page.getByText('You’re invited').waitFor()
+  await write(bobId)
+  await page.getByText(/invited you\./).waitFor()
+  await page.goto(`${app}/#/screen/verify/${encodeURIComponent(bobId)}`)
+  await page.getByRole('button', {name: /^Ask/}).click()
+  await page.getByText('They’ve invited you to a chat. Accept that first.').waitFor()
+  await toList()
+  await page.getByText('You’re invited').click()
+  await page.getByRole('button', {name: 'Decline'}).click()
+  await page.getByText('You’re invited').waitFor({state: 'detached'})
+  await page.getByRole('button', {name: 'People', exact: true}).click()
+  assert.equal(await joined(), before)
+  step('writing to somebody who has invited us, or asking to verify them, leads to their invitation')
 
   const nobody = '@nobody:nowhere.invalid'
   for (let tries = 1; tries <= 3; tries++) {
@@ -29,7 +48,6 @@ export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlo
   await shot('list')
   step('trying again to write to somebody whose server doesn’t answer makes no more chats')
 
-  const bobId = bob.getUserId()
   // The room gets made, but he can't be invited just then.
   gate.meddle = async ({path, body, token}) => {
     if (!/\/createRoom/.test(path)) return

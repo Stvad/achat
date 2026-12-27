@@ -1,6 +1,6 @@
 // Mentions and formatted text, both ways.
 import assert from 'node:assert/strict'
-import {menuOf, openRoom, until} from './fixture.mjs'
+import {menuOf, openRoom, until, pressLong} from './fixture.mjs'
 
 export const run = async ({context, page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
   await bob.setDisplayName('Bob Stone')
@@ -40,6 +40,18 @@ export const run = async ({context, page, app, alice, bob, roomId, signIn, unloc
   const edit = await until('the edit', () => bob.getRoom(roomId).getLiveTimeline().getEvents().map(e => e.replacingEvent()?.getContent()['m.new_content'] ?? e.getContent()).find(c => c.body === 'hey @Bob Stone dinner?'))
   assert.deepEqual(edit['m.mentions'], {user_ids: [bob.getUserId()]}, 'editing must keep the mention')
   step('editing keeps mentions')
+
+  const mention = row('dinner').locator('.mention', {hasText: '@Bob Stone'})
+  await (await pressLong(page, mention)).getByRole('button', {name: 'Reply', exact: true}).waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({state: 'detached'})
+  await mention.tap()
+  const about = page.getByRole('region', {name: 'Person'})
+  await about.getByRole('heading', {name: 'Bob Stone'}).waitFor()
+  await shot('mentioned-person')
+  await about.getByRole('button', {name: 'Back to the conversation'}).click()
+  await mention.waitFor()
+  step('a tap on a mention opens that person, and holding it the menu of the message')
 
   if (context.browser()?.browserType().name() === 'chromium') { // only there can a test be a phone's keyboard
     const keyboard = await context.newCDPSession(page)
