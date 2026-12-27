@@ -1,0 +1,441 @@
+Look once more before a room’s key is sent.
+
+Ours, and belongs to 0005.
+
+diff --git a/crates/matrix-sdk-crypto/src/identities/manager.rs b/crates/matrix-sdk-crypto/src/identities/manager.rs
+index a4741d5..267fbf4 100644
+--- a/crates/matrix-sdk-crypto/src/identities/manager.rs
++++ b/crates/matrix-sdk-crypto/src/identities/manager.rs
+@@ -28,7 +28,7 @@ use ruma::{
+     OwnedDeviceId, OwnedServerName, OwnedTransactionId, OwnedUserId, ServerName, TransactionId,
+     UserId, api::client::keys::get_keys::v3::Response as KeysQueryResponse, serde::Raw,
+ };
+-use tokio::sync::Mutex;
++use tokio::sync::{Mutex, OwnedRwLockReadGuard, RwLock};
+ use tracing::{Level, debug, enabled, info, instrument, trace, warn};
+ 
+ #[cfg(feature = "experimental-msc4350")]
+@@ -116,6 +116,10 @@ pub(crate) struct IdentityManager {
+     /// Details of the current "in-flight" key query request, if any
+     keys_query_request_details: Arc<Mutex<Option<KeysQueryRequestDetails>>>,
+ 
++    /// Held for writing while identities and devices are being stored. See
++    /// [`Self::keep_as_they_are`].
++    changing: Arc<RwLock<()>>,
++
+     /// The current X.509 signature re-upload request, if any.
+     ///
+     /// We check whether we need to re-sign when
+@@ -172,6 +176,7 @@ impl IdentityManager {
+             impersonatable,
+             failures: Default::default(),
+             keys_query_request_details: keys_query_request_details.into(),
++            changing: Default::default(),
+             #[cfg(feature = "experimental-x509-identity-verification")]
+             x509_signature_upload_request: Arc::new(Mutex::new(
+                 X509SignatureUploadRequest::Unknown,
+@@ -179,6 +184,12 @@ impl IdentityManager {
+         }
+     }
+ 
++    /// For as long as this is held, identities and devices stay as they are, so
++    /// what's read meanwhile is from one moment.
++    pub async fn keep_as_they_are(&self) -> OwnedRwLockReadGuard<()> {
++        self.changing.clone().read_owned().await
++    }
++
+     fn user_id(&self) -> &UserId {
+         &self.store.static_account().user_id
+     }
+@@ -239,7 +250,10 @@ impl IdentityManager {
+             ..Default::default()
+         };
+ 
+-        self.store.save_changes(changes).await?;
++        {
++            let _changing = self.changing.write().await;
++            self.store.save_changes(changes).await?;
++        }
+ 
+         // Update the sender data on any existing inbound group sessions based
+         // on the changes in this response.
+diff --git a/crates/matrix-sdk-crypto/src/machine/mod.rs b/crates/matrix-sdk-crypto/src/machine/mod.rs
+index 63bc49f..ef2bcff 100644
+--- a/crates/matrix-sdk-crypto/src/machine/mod.rs
++++ b/crates/matrix-sdk-crypto/src/machine/mod.rs
+@@ -17,7 +17,7 @@ use std::borrow::Borrow;
+ #[cfg(feature = "experimental-msc4350")]
+ use std::ops::Deref;
+ use std::{
+-    collections::{BTreeMap, HashMap, HashSet},
++    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+     sync::Arc,
+     time::Duration,
+ };
+@@ -59,7 +59,7 @@ use ruma::{
+ };
+ use serde::Serialize;
+ use serde_json::{Value, value::to_raw_value};
+-use tokio::sync::Mutex;
++use tokio::sync::{Mutex, OwnedRwLockReadGuard};
+ use tracing::{
+     Span, debug, enabled, error,
+     field::{debug, display},
+@@ -1369,6 +1369,29 @@ impl OlmMachine {
+         self.inner.group_session_manager.invalidate_group_session(room_id).await
+     }
+ 
++    /// Whether the room key with this ID isn't the one to use with these
++    /// `members`. Without an ID, it's about the current one. The next time that
++    /// a key is shared, there will be a new one.
++    ///
++    /// Doesn't look at the devices of those in `never_verified`.
++    pub async fn is_room_key_elsewhere(
++        &self,
++        room_id: &RoomId,
++        session_id: Option<&str>,
++        members: &BTreeSet<OwnedUserId>,
++        never_verified: &BTreeSet<OwnedUserId>,
++    ) -> StoreResult<bool> {
++        self.inner
++            .group_session_manager
++            .is_room_key_elsewhere(room_id, session_id, members, never_verified)
++            .await
++    }
++
++    /// For as long as this is held, identities and devices stay as they are.
++    pub async fn keep_identities(&self) -> OwnedRwLockReadGuard<()> {
++        self.inner.identity_manager.keep_as_they_are().await
++    }
++
+     /// Get to-device requests to share a room key with users in a room.
+     ///
+     /// # Arguments
+diff --git a/crates/matrix-sdk-crypto/src/session_manager/group_sessions/mod.rs b/crates/matrix-sdk-crypto/src/session_manager/group_sessions/mod.rs
+index 8543547..0902ecb 100644
+--- a/crates/matrix-sdk-crypto/src/session_manager/group_sessions/mod.rs
++++ b/crates/matrix-sdk-crypto/src/session_manager/group_sessions/mod.rs
+@@ -207,6 +207,33 @@ impl GroupSessionManager {
+         self.sessions.get(room_id)
+     }
+ 
++    /// See [`OlmMachine::is_room_key_elsewhere`].
++    pub async fn is_room_key_elsewhere(
++        &self,
++        room_id: &RoomId,
++        session_id: Option<&str>,
++        members: &BTreeSet<OwnedUserId>,
++        never_verified: &BTreeSet<OwnedUserId>,
++    ) -> StoreResult<bool> {
++        let Some(session) = self.sessions.get_or_load(room_id).await else { return Ok(true) };
++        if session.invalidated() || session_id.is_some_and(|id| id != session.session_id()) {
++            return Ok(true);
++        }
++        let holders: BTreeSet<OwnedUserId> =
++            session.sharing_view().shared_with_users().map(ToOwned::to_owned).collect();
++        if !holders.is_subset(members) {
++            return Ok(true);
++        }
++        for user_id in holders.difference(never_verified) {
++            let devices = self.store.get_device_data_for_user_filtered(user_id).await?;
++            let devices: Vec<_> = devices.into_values().collect();
++            if share_strategy::is_session_overshared_for_user(&session, user_id, &devices) {
++                return Ok(true);
++            }
++        }
++        Ok(false)
++    }
++
+     pub async fn encrypt(
+         &self,
+         room_id: &RoomId,
+diff --git a/crates/matrix-sdk-crypto/src/session_manager/group_sessions/share_strategy.rs b/crates/matrix-sdk-crypto/src/session_manager/group_sessions/share_strategy.rs
+index 84ab071..c6ccdab 100644
+--- a/crates/matrix-sdk-crypto/src/session_manager/group_sessions/share_strategy.rs
++++ b/crates/matrix-sdk-crypto/src/session_manager/group_sessions/share_strategy.rs
+@@ -456,14 +456,14 @@ fn update_recipients_for_user(
+ ///
+ /// `true` if the session has been shared with any devices belonging to
+ /// `user_id` that are not in `recipient_devices`. Otherwise, `false`.
+-fn is_session_overshared_for_user(
++pub(super) fn is_session_overshared_for_user(
+     outbound_session: &OutboundGroupSession,
+     user_id: &UserId,
+     recipient_devices: &[DeviceData],
+ ) -> bool {
+-    // Device IDs that should receive this session
+-    let recipient_device_ids: BTreeSet<&DeviceId> =
+-        recipient_devices.iter().map(|d| d.device_id()).collect();
++    // Devices that should receive this session.
++    let recipients: BTreeMap<&DeviceId, _> =
++        recipient_devices.iter().map(|d| (d.device_id(), d.curve25519_key())).collect();
+ 
+     let view = outbound_session.sharing_view();
+     let newly_deleted_or_blacklisted: BTreeSet<&DeviceId> = view
+@@ -472,7 +472,8 @@ fn is_session_overshared_for_user(
+             // If a devices who we've shared the session with before is not in
+             // the list of devices that should receive the session, we need to
+             // rotate. We also collect all of those device IDs to log them out.
+-            if matches!(info, ShareInfo::Shared(_)) && !recipient_device_ids.contains(device_id) {
++            if matches!(info, ShareInfo::Shared(with) if recipients.get(device_id) != Some(&Some(with.sender_key)))
++            {
+                 Some(device_id)
+             } else {
+                 None
+diff --git a/crates/matrix-sdk/src/room/futures.rs b/crates/matrix-sdk/src/room/futures.rs
+index 030fa14..3615d08 100644
+--- a/crates/matrix-sdk/src/room/futures.rs
++++ b/crates/matrix-sdk/src/room/futures.rs
+@@ -49,7 +49,7 @@ use ruma::{
+     events::{AnyMessageLikeEventContent, AnyStateEventContent, MessageLikeEventContent},
+     serde::Raw,
+ };
+-use tracing::{Instrument, Span, info, trace};
++use tracing::{Instrument, Span, info, trace, warn};
+ 
+ use super::Room;
+ use crate::{
+@@ -90,7 +90,7 @@ impl Room {
+             let machine = machine.as_ref().ok_or(crate::Error::InsufficientData)?;
+             machine.encrypt_room_event_raw(self.room_id(), event_type, content).await?.content
+         };
+-        refuse_if_changed_since(self, never_verified).await?;
++        refuse_if_changed_since(self, &never_verified, Some(&key_of(&encrypted))).await?;
+         Ok(encrypted.cast_unchecked())
+     }
+ }
+@@ -454,7 +454,7 @@ async fn prepare_message_like_event<'a>(
+                 let olm = olm.as_ref().expect("Olm machine wasn't started");
+                 olm.encrypt_room_event_raw(room.room_id(), event_type, &content).await?
+             };
+-            refuse_if_changed_since(room, never_verified).await?;
++            refuse_if_changed_since(room, &never_verified, Some(&key_of(&result.content))).await?;
+             content = result.content.cast();
+             encryption_info = Some(result.encryption_info);
+             event_type = "m.room.encrypted";
+@@ -768,14 +768,13 @@ async fn prepare_state_event<'a>(
+ 
+         let never_verified = ensure_room_encryption_ready(room, false).await?;
+ 
+-        content = {
++        let encrypted = {
+             let olm = room.client.olm_machine().await;
+             let olm = olm.as_ref().expect("Olm machine wasn't started");
+-            olm.encrypt_state_event_raw(room.room_id(), event_type, &state_key, &content)
+-                .await?
+-                .cast_unchecked()
++            olm.encrypt_state_event_raw(room.room_id(), event_type, &state_key, &content).await?
+         };
+-        refuse_if_changed_since(room, never_verified).await?;
++        refuse_if_changed_since(room, &never_verified, Some(&key_of(&encrypted))).await?;
++        content = encrypted.cast_unchecked();
+ 
+         state_key = format!("{event_type}:{state_key}");
+         event_type = "m.room.encrypted";
+@@ -859,10 +858,10 @@ pub(super) async fn ensure_room_encryption_ready(
+     let never_verified = if is_for_verification {
+         None
+     } else {
+-        Some(refuse_changed_identities(room, &BTreeSet::new()).await?)
++        Some(refuse_changed_identities(room, &members_of(room).await?, &BTreeSet::new()).await?)
+     };
+ 
+-    room.preshare_room_key().await?;
++    room.preshare_room_key(&never_verified).await?;
+ 
+     Ok(never_verified)
+ }
+@@ -870,58 +869,79 @@ pub(super) async fn ensure_room_encryption_ready(
+ /// The members whom nobody here has verified, so that they needn't be looked
+ /// at again. None if it doesn't matter who has changed.
+ #[cfg(feature = "e2e-encryption")]
+-type NeverVerified = Option<BTreeSet<OwnedUserId>>;
++pub(super) type NeverVerified = Option<BTreeSet<OwnedUserId>>;
+ 
+-/// To be called between encrypting an event and sending it.
+-///
+-/// An identity can change after the first look, or someone can join, and by
+-/// then the room key can have been shared with them: by us, or by whoever else
+-/// sends to this room at the same time. The key is shared from the current
+-/// message on, so what was encrypted before this look can't be read with
+-/// anything shared after it.
++/// The room key that an event was encrypted with.
++#[cfg(feature = "e2e-encryption")]
++fn key_of<T>(encrypted: &Raw<T>) -> String {
++    encrypted.get_field("session_id").ok().flatten().unwrap_or_default()
++}
++
++/// Looks once more, before the room key or an event with the given `key` is
++/// sent. Whoever is refused because of the key gets a new one with the next
++/// try.
+ #[cfg(feature = "e2e-encryption")]
+-async fn refuse_if_changed_since(room: &Room, never_verified: NeverVerified) -> Result<()> {
+-    if let Some(never_verified) = never_verified {
+-        refuse_changed_identities(room, &never_verified).await?;
++pub(super) async fn refuse_if_changed_since(
++    room: &Room,
++    never_verified: &NeverVerified,
++    key: Option<&str>,
++) -> Result<()> {
++    let Some(never_verified) = never_verified else { return Ok(()) };
++    let machine = async || room.client.olm_machine().await;
++    // All of it from one moment.
++    let _kept = machine().await.as_ref().expect("Olm machine wasn't started").keep_identities().await;
++
++    let members = members_of(room).await?;
++    refuse_changed_identities(room, &members, never_verified).await?;
++
++    let olm = machine().await;
++    let olm = olm.as_ref().expect("Olm machine wasn't started");
++    if olm.is_room_key_elsewhere(room.room_id(), key, &members, never_verified).await? {
++        warn!("this message needs a new room key");
++        return Err(crate::Error::ConcurrentRequestFailed);
+     }
+     Ok(())
+ }
+ 
+-/// An error if someone in the room whom we verified has another identity
++#[cfg(feature = "e2e-encryption")]
++async fn members_of(room: &Room) -> Result<BTreeSet<OwnedUserId>> {
++    let store = room.client.state_store();
++    Ok(store.get_user_ids(room.room_id(), RoomMemberships::ACTIVE).await?.into_iter().collect())
++}
++
++/// An error if one of the members whom we verified has another identity
+ /// since, which nobody has accepted yet. Unlike
+ /// `CollectStrategy::ErrorOnVerifiedUserProblem`, it isn't one that somebody
+ /// has a device they haven't confirmed.
+ ///
+-/// Doesn't look at those in `never_verified`, and returns the others of that
+-/// kind.
++/// Doesn't look at those in `never_verified`, and returns who else belongs
++/// there.
+ #[cfg(feature = "e2e-encryption")]
+ async fn refuse_changed_identities(
+     room: &Room,
++    members: &BTreeSet<OwnedUserId>,
+     never_verified: &BTreeSet<OwnedUserId>,
+ ) -> Result<BTreeSet<OwnedUserId>> {
+-    let members =
+-        room.client.state_store().get_user_ids(room.room_id(), RoomMemberships::ACTIVE).await?;
+     let olm = room.client.olm_machine().await;
+     let olm = olm.as_ref().expect("Olm machine wasn't started");
+ 
+-    let mut others = BTreeSet::new();
++    let mut found = BTreeSet::new();
+     let mut changed = Vec::new();
+ 
+-    for user_id in members {
+-        if user_id == olm.user_id() || never_verified.contains(&user_id) {
+-            continue;
+-        }
+-        match olm.get_identity(&user_id, None).await? {
+-            Some(identity) if identity.has_verification_violation() => changed.push(user_id),
++    for user_id in members.difference(never_verified).filter(|id| *id != olm.user_id()) {
++        match olm.get_identity(user_id, None).await? {
++            Some(identity) if identity.has_verification_violation() => {
++                changed.push(user_id.to_owned());
++            }
+             Some(identity) if identity.was_previously_verified() => {}
+             _ => {
+-                others.insert(user_id);
++                found.insert(user_id.to_owned());
+             }
+         }
+     }
+ 
+     if changed.is_empty() {
+-        Ok(others)
++        Ok(found)
+     } else {
+         Err(OlmError::SessionRecipientCollectionError(
+             SessionRecipientCollectionError::VerifiedUserChangedIdentity(changed),
+diff --git a/crates/matrix-sdk/src/room/mod.rs b/crates/matrix-sdk/src/room/mod.rs
+index bc62ea0..66f1c48 100644
+--- a/crates/matrix-sdk/src/room/mod.rs
++++ b/crates/matrix-sdk/src/room/mod.rs
+@@ -19,7 +19,10 @@ use std::{
+     collections::{BTreeMap, HashMap},
+     future::Future,
+     ops::Deref,
+-    sync::Arc,
++    sync::{
++        Arc,
++        atomic::{AtomicBool, Ordering},
++    },
+     time::Duration,
+ };
+ 
+@@ -2649,16 +2652,16 @@ impl Room {
+     /// Does nothing if no room key needs to be shared.
+     #[cfg(feature = "e2e-encryption")]
+     #[instrument(skip_all, fields(room_id = ?self.room_id()))]
+-    async fn preshare_room_key(&self) -> Result<()> {
++    async fn preshare_room_key(&self, never_verified: &futures::NeverVerified) -> Result<()> {
+         self.ensure_room_joined()?;
+ 
+         // Take and release the lock on the store, if needs be.
+         let _guard = self.client.encryption().spin_lock_store(Some(60000)).await?;
+ 
+-        self.client
+-            .locks()
+-            .group_session_deduplicated_handler
+-            .run(self.room_id().to_owned(), async move {
++        loop {
++            let is_own_turn = &AtomicBool::new(false);
++            let share = async move {
++                is_own_turn.store(true, Ordering::Relaxed);
+                 {
+                     let members = self
+                         .client
+@@ -2668,7 +2671,7 @@ impl Room {
+                     self.client.claim_one_time_keys(members.iter().map(Deref::deref)).await?;
+                 };
+ 
+-                let response = self.share_room_key().await;
++                let response = self.share_room_key(never_verified).await;
+ 
+                 // If one of the responses failed invalidate the group session
+                 // as using it would end up in undecryptable messages.
+@@ -2681,8 +2684,15 @@ impl Room {
+                 }
+ 
+                 Ok(())
+-            })
+-            .await
++            };
++            let handler = &self.client.locks().group_session_deduplicated_handler;
++            handler.run(self.room_id().to_owned(), share).await?;
++
++            // Each looks for itself.
++            if is_own_turn.load(Ordering::Relaxed) || never_verified.is_none() {
++                return Ok(());
++            }
++        }
+     }
+ 
+     /// Share a group session for a room.
+@@ -2692,11 +2702,13 @@ impl Room {
+     /// Panics if the client isn't logged in.
+     #[cfg(feature = "e2e-encryption")]
+     #[instrument(skip_all)]
+-    async fn share_room_key(&self) -> Result<()> {
++    async fn share_room_key(&self, never_verified: &futures::NeverVerified) -> Result<()> {
+         self.ensure_room_joined()?;
+ 
+         let requests = self.client.base_client().share_room_key(self.room_id()).await?;
+ 
++        futures::refuse_if_changed_since(self, never_verified, None).await?;
++
+         for request in requests {
+             let response = self.client.send_to_device(&request).await?;
+             self.client.mark_request_as_sent(&request.txn_id, &response).await?;
+@@ -5330,7 +5342,7 @@ mod tests {
+         };
+ 
+         // Step 1, preshare the room keys.
+-        room.preshare_room_key().await.unwrap();
++        room.preshare_room_key(&None).await.unwrap();
+ 
+         // Step 2, force lock invalidation by pretending another client obtained
+         // the lock.
