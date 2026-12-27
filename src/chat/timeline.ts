@@ -110,6 +110,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   const request = async <Answer>(ask: () => Promise<Answer>, onRefused = () => {}): Promise<Answer> => {
     if (refusal && Date.now() < refusal.until) throw refusal.error
     for (let repeats = 0; ; repeats++) {
+      if (!isOpen) throw new Error('The conversation was closed.')
       try {
         return await ask()
       } catch (error) {
@@ -121,7 +122,6 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
         }
         onRefused()
         await new Promise(resolve => setTimeout(resolve, wait))
-        if (!isOpen) throw error
       }
     }
   }

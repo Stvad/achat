@@ -161,6 +161,14 @@ it('asks no more once it’s closed', async () => {
   expect(paginate).toHaveBeenCalledTimes(1)
 })
 
+it('asks for nothing when it’s closed before it has opened', async () => {
+  const {paginate, timeline} = failing()
+  const failed = expect(timeline.loadOlder()).rejects.toThrow()
+  timeline.close()
+  await failed
+  expect(paginate).not.toHaveBeenCalled()
+})
+
 it('says that a page is held up while the server refuses it, and tells whoever listens', async () => {
   const {timeline, changed} = failing(refusal(700), {code: 'unavailable'})
   const failed = expect(timeline.loadOlder()).rejects.toThrow()
@@ -314,6 +322,16 @@ describe('a thread', () => {
     const whole = timeline.whole()
     if (how === 'is closed') timeline.close()
     await expect(whole).rejects.toThrow('closed')
+  })
+
+  it('doesn’t go on with the next page after it’s closed', async () => {
+    const answer = Promise.withResolvers<object>()
+    const {timeline, paginate, refreshThread} = open(() => answer.promise)
+    await vi.waitFor(() => expect(refreshThread).toHaveBeenCalled())
+    timeline.close()
+    answer.resolve({added_reply: null, complete: false})
+    await timeline.caughtUp()
+    expect(paginate).not.toHaveBeenCalled()
   })
 
   it('is behind again when its list starts over, before anybody hears of what’s in it', async () => {
