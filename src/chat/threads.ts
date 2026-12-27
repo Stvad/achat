@@ -113,7 +113,7 @@ export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {
   const pageFrom = async (roomId: string, from: string | null): Promise<ThreadPage> => {
     const {roots, next_batch: next} = await timeline.listThreads({room_id: roomId, from})
     news.learnListed(roomId, roots, from === null && next === null)
-    return {threads: roots.flatMap(item => toStart(roomId, item)), more: next === null ? null : () => pageFrom(roomId, next)}
+    return {threads: roots.flatMap(item => toStart(roomId, item)), more: next === null || next === from ? null : () => pageFrom(roomId, next)}
   }
   /** Until somebody asks which thread a message is in that can't be decrypted, it shows in the room. So whoever marks all of the
    *  room as read means those at its end too, though none of them has been counted. Not if another reply may come before it that

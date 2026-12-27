@@ -1,11 +1,12 @@
 // A room with more threads that have something new than the server lists at once, and far back, so that the room
 // hasn't loaded what they're about either.
 import assert from 'node:assert/strict'
-import {openRoom, plainText, sendInThread, until} from './fixture.mjs'
+import {openRoom, plainText, post, sendInThread, until} from './fixture.mjs'
 
-/** The engine asks for 50 at a time. */
+/** As many as the engine asks for at a time. */
+const A_PAGE = 50
 const FURTHER = 10
-const THREADS = 50 + FURTHER
+const THREADS = A_PAGE + FURTHER
 const MORE_THAN_THE_ROOM_LOADS = 300
 
 const tenAtOnce = async (count, send) => {
@@ -21,9 +22,7 @@ export const run = async ({page, app, gate, alice, bob, signIn, unlock, step, sh
   /** Or the room would load all of it, to show where the new messages begin. */
   const readAll = async lastWords => {
     const {event_id: last} = await (await plainText(bob, roomId, lastWords)).json()
-    await fetch(`${alice.baseUrl}/_matrix/client/v3/rooms/${roomId}/receipt/m.read/${encodeURIComponent(last)}`, {
-      method: 'POST', headers: {Authorization: `Bearer ${alice.getAccessToken()}`}, body: '{"thread_id":"main"}',
-    })
+    await post(`${alice.baseUrl}/_matrix/client/v3/rooms/${roomId}/receipt/m.read/${encodeURIComponent(last)}`, alice.getAccessToken(), {thread_id: 'main'})
   }
   await readAll('so far.')
   await page.goto(app)
@@ -32,10 +31,10 @@ export const run = async ({page, app, gate, alice, bob, signIn, unlock, step, sh
   const answer = i => sendInThread(bob, roomId, roots[i], `answer ${i}.`)
   await tenAtOnce(FURTHER, answer)
   await page.getByRole('link', {name: /Busy/}).getByText(`${FURTHER}`, {exact: true}).waitFor() // a sync that skips some would never tell of them
-  await tenAtOnce(THREADS - FURTHER, i => answer(FURTHER + i))
+  await tenAtOnce(A_PAGE, i => answer(FURTHER + i))
   await tenAtOnce(40, i => plainText(bob, roomId, `more filler ${i}.`))
   await readAll('the end.')
-  await page.getByRole('link', {name: /Busy.*New in threads/s}).waitFor()
+  await page.getByRole('link', {name: /Busy.*new in threads/is}).waitFor()
 
   let isHeld = true
   gate.meddle = ({path}) => isHeld && /\/threads\?.*from=/.test(path) && {status: 500}
@@ -45,7 +44,7 @@ export const run = async ({page, app, gate, alice, bob, signIn, unlock, step, sh
   const rows = async () => (await list.locator('li').allInnerTexts()).map(text => /topic \d+\./.exec(text)?.[0] ?? text)
   await list.getByRole('alert').waitFor()
   const before = await rows()
-  assert.ok(before.length > 50 && before.slice(0, 50).every(text => text.startsWith('topic')) && before.slice(50).every(text => text.startsWith('Another thread')), before.join('\n'))
+  assert.ok(before.length > A_PAGE && before.slice(0, A_PAGE).every(text => text.startsWith('topic')) && before.slice(A_PAGE).every(text => text.startsWith('Another thread')), before.join('\n'))
   await shot('refused')
   step('older threads that can’t be fetched come after the newer ones')
 

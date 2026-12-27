@@ -18,28 +18,37 @@ const start = (id: string, lastAt: number) => ({
   thread: {replies: 1, lastAt, unread: 0, mayBeFewer: false, failed: false, people: [], last: null},
 }) as unknown as Message
 
-/** The names in the list, and how often the server was asked for more. `pages` are its answers, and null for one that fails. */
-const open = async (pages: (Message[] | null)[], news: Record<string, number>, drafts: string[] = []) => {
+/** The names in the list, and how often the server was asked for more. `pages` are its answers, null for one that fails. */
+const open = async (pages: (Message[] | null | 'never')[], news: Record<string, number>, drafts: string[] = []) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const further = vi.fn()
   const left = [...pages]
   const next = async (): Promise<ThreadPage> => {
     const threads = left.shift()
+    if (threads === 'never') return new Promise(() => {})
     if (!threads) throw new Error('busy')
     return {threads, more: left.length ? () => { further(); return next() } : null}
   }
+  const first = vi.fn(next)
   const kept = createDevice().reopen()
   drafts.forEach(id => kept.save('text', `${ROOM} ${id}`, {text: 'half'}))
+  let version = 0
+  const listeners = new Set<() => void>()
   const chat = {
-    subscribe: () => () => {}, version: () => 0, messages: () => [], drafts: kept,
-    threads: {here: null, list: next, unread: (_: string, id?: string) => (id === undefined ? 1 : Number(id in news)), news: () => Object.entries(news).map(([threadId, at]) => ({threadId, at, notifying: 0}))},
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version, messages: () => [], drafts: kept,
+    threads: {here: null, list: first, unread: (_: string, id?: string) => (id === undefined ? Object.keys(news).length : Number(id in news)), news: () => Object.entries(news).map(([threadId, at]) => ({threadId, at, notifying: 0}))},
   } as unknown as ChatApi
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
   onTestFinished(() => act(async () => root.unmount()))
   const names = () => [...page.querySelectorAll('.thread-sender')].map(({textContent}) => textContent)
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><ThreadList roomId={ROOM} /></AppProvider>))
-  return {page, names, further}
+  const hear = (id: string, at: number) => act(async () => {
+    news[id] = at
+    version++
+    listeners.forEach(listener => listener())
+  })
+  return {page, names, further, first, hear}
 }
 
 it('gets older threads until each with something new is there, and no further', async () => {
@@ -67,7 +76,24 @@ it('stops at a failure, and the button goes on', async () => {
   await vi.waitFor(() => expect(names()).toEqual(['By $new', 'By $old']))
 })
 
-it('has a draft without news first, if the server doesn’t list its thread', async () => {
-  const {names} = await open([[start('$new', 9)]], {}, ['$drafted'])
-  await vi.waitFor(() => expect(names()).toEqual(['Another thread', 'By $new']))
+it('has drafts without news first, and looks no further for them', async () => {
+  const {names, further} = await open([[start('$new', 9)], [start('$old', 1)]], {$new: 9}, ['$one', '$two'])
+  await vi.waitFor(() => expect(names()).toEqual(['Another thread', 'Another thread', 'By $new']))
+  expect(further).not.toHaveBeenCalled()
+})
+
+it('says that it’s loading what a thread is about', async () => {
+  const {names} = await open([[start('$new', 9)], 'never'], {$old: 5}, ['$drafted'])
+  await vi.waitFor(() => expect(names()).toEqual(['Another thread', 'By $new', 'Loading…']))
+})
+
+it.each([
+  ['came', async () => ({threads: [start('$late', 12)], more: null}), ['By $late', 'By $new']],
+  ['failed', async () => { throw new Error('busy') }, ['Another thread', 'By $new']],
+])('asks for no older ones when a reply comes and the first page %s', async (_, answer, shown) => {
+  const {names, further, first, hear} = await open([[start('$new', 9)], [start('$old', 1)]], {$new: 9})
+  first.mockImplementationOnce(answer)
+  await hear('$late', 12)
+  await vi.waitFor(() => expect(names()).toEqual(shown))
+  expect([first.mock.calls.length, further.mock.calls.length]).toEqual([2, 0])
 })
