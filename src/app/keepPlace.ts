@@ -14,18 +14,15 @@ export const rowOf = (scroller: Scroller, id: string) => scroller.current!.query
  * those instead, and still goes back when the place is found, unless the person has done anything by then.
  */
 export const useKeepPlace = (roomId: string, scroller: Scroller, messages: readonly Message[],
-  {lost, goTo, letGo}: Pick<ReturnType<typeof useSteadyScroll>, 'lost' | 'goTo' | 'letGo'>,
+  {lost, atBottom, goTo, goToBottom}: Pick<ReturnType<typeof useSteadyScroll>, 'lost' | 'atBottom' | 'goTo' | 'goToBottom'>,
   {drawBackTo, doubt, jumping}: {drawBackTo: (id: string) => void; doubt: () => void; jumping: boolean}) => {
   const chat = useChat()
-  /** What was lost, once something else is shown. */
+  /** What was lost, while the newest messages are shown instead. */
   const [late, setLate] = useState<Place | null>(null)
-  const [found, setFound] = useState<{place: Place; id: string} | null>(null)
+  const [found, setFound] = useState<{place: Place; id: string | null} | null>(null)
   const place = lost ?? late
-  const showWithout = useCallback(() => {
-    setLate(lost)
-    doubt()
-    letGo()
-  }, [lost, doubt, letGo])
+  const id = place && found?.place === place ? found.id : undefined
+  const isGone = id === null
   const forget = useCallback(() => setLate(null), [])
 
   useEffect(() => {
@@ -35,29 +32,31 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
       if (stale) return
       drawBackTo(id)
       setFound({place, id})
-    }, () => {
-      if (stale) return
-      forget()
-      doubt()
-      letGo()
-    })
+    }, () => !stale && setFound({place, id: null}))
     return () => { stale = true }
-  }, [chat, roomId, place, drawBackTo, doubt, letGo, forget])
+  }, [chat, roomId, place, drawBackTo])
 
   const isHeldUp = useChatData(c => c.history.isHeldUp(roomId), [roomId])
   useEffect(() => {
     if (!lost) return
-    if (isHeldUp) return showWithout()
-    const timer = setTimeout(showWithout, PATIENCE_MS)
+    const showNewest = () => {
+      setLate(isGone ? null : lost)
+      doubt()
+      goToBottom()
+    }
+    if (isGone || isHeldUp) return showNewest()
+    const timer = setTimeout(showNewest, PATIENCE_MS)
     return () => clearTimeout(timer)
-  }, [lost, isHeldUp, showWithout])
+  }, [lost, isGone, isHeldUp, doubt, goToBottom])
+
   useTouched(late !== null, forget)
-  useEffect(() => { if (jumping) forget() }, [jumping, forget])
+  // Also a jump that began before.
+  useEffect(() => { if (late && (lost || jumping || isGone)) forget() }, [late, lost, jumping, isGone, forget])
 
   useLayoutEffect(() => {
-    const row = place && found?.place === place && rowOf(scroller, found.id)
+    const row = place && id && rowOf(scroller, id)
     if (!row) return
-    goTo(row, place.top)
+    if (lost || atBottom.current) goTo(row, place.top) // otherwise moved without a touch, as by a screen reader
     forget()
-  }, [scroller, place, found, messages, goTo, forget])
+  }, [scroller, lost, place, id, messages, atBottom, goTo, forget])
 }

@@ -14,10 +14,14 @@ vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typ
 const [goTo, drawBackTo, doubt] = [vi.fn(), vi.fn(), vi.fn()]
 let lost: Place | null
 let root: Root
-const letGo = () => { lost = null }
+const atBottom = {current: false}
+const goToBottom = vi.fn(() => {
+  lost = null
+  atBottom.current = true
+})
 const Room = ({drawn = true, jumping = false}) => {
   const scroller = useRef<HTMLDivElement>(null)
-  useKeepPlace('!r', scroller, [], {lost, goTo, letGo}, {drawBackTo, doubt, jumping})
+  useKeepPlace('!r', scroller, [], {lost, atBottom, goTo, goToBottom}, {drawBackTo, doubt, jumping})
   return <div ref={scroller}>{drawn && <p data-id="7" />}</div>
 }
 const draw = (props: Parameters<typeof Room>[0] = {}) => act(async () => root.render(<Room {...props} />))
@@ -33,6 +37,7 @@ beforeEach(async () => {
   vi.useFakeTimers()
   vi.clearAllMocks()
   isHeldUp = false
+  atBottom.current = false
   search = Promise.withResolvers()
   lost = {eventId: '$7', top: 120}
   root = createRoot(document.body.appendChild(document.createElement('div')))
@@ -84,10 +89,22 @@ it.each(['pointerdown', 'wheel', 'keydown'])('leaves somebody alone who has done
   expect(drawBackTo).not.toHaveBeenCalled()
 })
 
-it('leaves somebody alone who goes to another message', async () => {
+it('leaves somebody alone who has moved without a touch', async () => {
   await draw()
   await pass(PATIENCE_MS)
+  atBottom.current = false
+  await find()
+  expect(goTo).not.toHaveBeenCalled()
+  atBottom.current = true
+  await draw()
+  expect(goTo).not.toHaveBeenCalled()
+})
+
+it.each([[0, PATIENCE_MS], [PATIENCE_MS, 0]])('leaves somebody alone who goes to another message, %i ms after the start', async (before, after) => {
+  await draw()
+  await pass(before)
   await draw({jumping: true})
+  await pass(after)
   await draw()
   await find()
   expect(goTo).not.toHaveBeenCalled()
@@ -98,4 +115,26 @@ it('gives up when the message is gone', async () => {
   await act(async () => search.reject(new Error('gone')))
   expect(lost).toBeNull()
   expect(doubt).toHaveBeenCalledOnce()
+  await pass(PATIENCE_MS)
+  expect(goToBottom).toHaveBeenCalledOnce()
+})
+
+it('changes nothing any more when that shows late', async () => {
+  await draw()
+  await pass(PATIENCE_MS)
+  await act(async () => search.reject(new Error('gone')))
+  expect(doubt).toHaveBeenCalledOnce()
+  expect(goToBottom).toHaveBeenCalledOnce()
+})
+
+it('forgets a place when another one is lost', async () => {
+  await draw()
+  await pass(PATIENCE_MS)
+  lost = {eventId: '$9', top: 50}
+  search = Promise.withResolvers()
+  await draw()
+  lost = null // let go by something else
+  await draw()
+  await find()
+  expect(goTo).not.toHaveBeenCalled()
 })

@@ -43,7 +43,7 @@ const lastRow = (el: Element) => el.firstElementChild!.lastElementChild
 /** Follows new messages at the bottom. Anywhere else, keeps what's being read in place when messages
  *  are added above or below it, images above finish loading, or a notice above it all comes or goes.
  *  When all rows on screen are gone at once, because the list started over, `lost` is the place to go
- *  back to, until `goTo` or `letGo`. */
+ *  back to, until `goTo` or `goToBottom`. */
 export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, content: unknown) => {
   const atBottom = useRef(true)
   const held = useRef<{element: HTMLElement; top: number}[]>([])
@@ -157,5 +157,5 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     settle()
   }, [settle, letGo])
 
-  return {atBottom, away, lost, isLost, onScroll, goTo, goToBottom, letGo}
+  return {atBottom, away, lost, isLost, onScroll, goTo, goToBottom}
 }

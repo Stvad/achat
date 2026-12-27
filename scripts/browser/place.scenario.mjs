@@ -1,6 +1,6 @@
 // Keeping your place when a lot was missed, so that the room starts over with its newest messages.
 import assert from 'node:assert/strict'
-import {openRoom, plainText, until} from './fixture.mjs'
+import {onScreen, openRoom, plainText, until} from './fixture.mjs'
 
 export const run = async ({page, gate, app, context, alice, bob, signIn, unlock, step, shot}) => {
   const {room_id: roomId} = await alice.createRoom({name: 'Busy room', invite: [bob.getUserId()]})
@@ -32,7 +32,12 @@ export const run = async ({page, gate, app, context, alice, bob, signIn, unlock,
   }
   const isShown = async () => !(await page.locator('.timeline[data-opening]').count())
   // On a slow machine the newest messages are shown first.
-  const isBackAt = y => until('what was being read to be where it was', async () => await isShown() && await reading.count() && Math.abs((await reading.boundingBox()).y - y) < 3)
+  const isBackAt = async y => {
+    const isThere = async () => Math.abs((await reading.boundingBox()).y - y) < 3
+    await until('what was being read to be where it was', async () => await isShown() && await reading.count() && isThere())
+    await settled()
+    assert.ok(await isThere(), 'and it stays there')
+  }
 
   const before = await read()
   await miss(0, 70)
@@ -59,6 +64,7 @@ export const run = async ({page, gate, app, context, alice, bob, signIn, unlock,
   await miss(70, 110)
   await until('the newest messages to be shown meanwhile', isShown)
   assert.equal(await reading.count(), 0)
+  await onScreen(text('later 109.'))
   answer.resolve()
   await isBackAt(again)
   step('when finding the place takes long, the newest messages show first, and it still goes back')
