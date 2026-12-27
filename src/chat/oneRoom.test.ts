@@ -8,7 +8,7 @@ const message = (roomId: string) => ({id: '1', roomId}) as Message
 const whole = () => {
   const everything = {
     subscribe: vi.fn(), version: () => 3, ready: () => true,
-    rooms: () => [{id: HERE}, {id: OTHER}], room: (id: string) => ({id}), messages: (id: string) => [message(id)],
+    rooms: () => [{id: HERE}, {id: OTHER}], room: (id: string) => ({id}), messages: (id: string) => [message(id)], happenings: (id: string) => [{id}],
     sendText: vi.fn(async () => {}), media: vi.fn(async () => new Blob()),
     reactions: {canReact: () => true, toggle: vi.fn(async () => {}), recent: () => ['👍']},
     people: {me: '@ann:x', inRoom: vi.fn(async () => []), watch: vi.fn(), find: vi.fn()},
@@ -23,6 +23,7 @@ describe('a chat that has only one room', () => {
     expect(chat.rooms()).toEqual([{id: HERE}])
     expect(chat.room(HERE)).toEqual({id: HERE})
     expect(chat.messages(HERE)).toHaveLength(1)
+    expect(chat.happenings(HERE)).toHaveLength(1)
     await chat.sendText(HERE, {body: 'hi'})
     expect(everything.sendText).toHaveBeenCalledWith(HERE, {body: 'hi'})
     await chat.reactions.toggle(message(HERE), '👍')
@@ -33,6 +34,7 @@ describe('a chat that has only one room', () => {
     const {chat, everything} = whole()
     expect(chat.room(OTHER)).toBeNull()
     expect(chat.messages(OTHER)).toEqual([])
+    expect(chat.happenings(OTHER)).toEqual([])
     expect(chat.reactions.canReact(message(OTHER))).toBe(false)
     await expect(chat.sendText(OTHER, {body: 'hi'})).rejects.toThrow('another conversation')
     await expect(chat.media(message(OTHER))).rejects.toThrow('another conversation')
@@ -45,7 +47,7 @@ describe('a chat that has only one room', () => {
 
   it('has nothing that isn’t about a room', () => {
     const {chat} = whole()
-    expect(Object.keys(chat).sort()).toEqual(['media', 'messages', 'people', 'reactions', 'ready', 'room', 'rooms', 'sendText', 'subscribe', 'version'])
+    expect(Object.keys(chat).sort()).toEqual(['happenings', 'media', 'messages', 'people', 'reactions', 'ready', 'room', 'rooms', 'sendText', 'subscribe', 'version'])
     expect(Object.keys(chat.people).sort()).toEqual(['inRoom', 'me', 'watch'])
   })
 

@@ -1,5 +1,5 @@
 import type {ComponentType} from 'react'
-import type {ChatApi, Mention, Message, OutgoingText, RoomPerson, RoomSummary} from '@/chat/api'
+import type {ChatApi, Happening, Mention, Message, OutgoingText, RoomPerson, RoomSummary} from '@/chat/api'
 import {dedupById, defineFacet, type Facet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
 import {acts, asks, component, either, exactly, finds, flag, ignored, list, maybe, number, onlyOurs, pattern, shape, text, word, yes, type Check, type Shape} from './extensions/shapes'
@@ -87,6 +87,24 @@ export interface MessageExtra {
   Component: ComponentType<{message: Message}>
 }
 export const messageExtrasFacet = listFacet<MessageExtra>('message-extras', 'room', {place: word('top', 'bottom', 'below'), Component: component})
+
+/** A stretch of a line that achat says. What others chose, such as a name, is apart: it's shown so that nobody takes it
+ *  for achat's own words. */
+export type LinePart = string | {theirs: string}
+/** What the quiet line between messages says of one kind of thing that happened. Without any for it, that kind isn't shown.
+ *  The last one counts, unless one is `fixed`. */
+export interface HappeningWords {
+  id: string
+  kind: Happening['kind']
+  /** Gets several if they were in a row and one sentence can say them: people who joined, or whom the same person removed. */
+  say(happened: readonly Happening[]): readonly LinePart[]
+}
+const linePart: Check<LinePart> = (value, guard) => (typeof value === 'string' ? value : shape<{theirs: string}>({theirs: text})(value, guard))
+export const happeningWordsFacet = listFacet<HappeningWords>('happening-words', 'room', {
+  kind: word('joined', 'left', 'removed', 'banned', 'named', 'encrypted'), say: asks(list(linePart), []),
+})
+export const pickWords = (words: readonly (HappeningWords & Fixed)[], kind: Happening['kind']): HappeningWords | undefined =>
+  words.findLast(each => each.fixed && each.kind === kind) ?? words.findLast(each => each.kind === kind)
 
 /** One or several, copied, so that they stay what they were. */
 const keys: Check<readonly Keys[]> = value => (Array.isArray(value) ? value as unknown[] : [value]).map(each => {

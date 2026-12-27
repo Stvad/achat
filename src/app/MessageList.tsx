@@ -1,11 +1,12 @@
 import {memo, useState, type CSSProperties} from 'react'
-import type {Message} from '@/chat/api'
+import type {Happening, Message} from '@/chat/api'
 import {doesApply, isInMenu, runAction, useActions, useMeans} from './actions'
 import {Boundary, Contributions} from './Boundary'
 import {useChat, useChatData, useFacet} from './context'
 import {formatTime} from './dates'
-import {messageExtrasFacet, messageMenuTopFacet, messageRenderersFacet, judge, pickRenderer, type MessageExtra} from './extensionPoints'
+import {happeningWordsFacet, messageExtrasFacet, messageMenuTopFacet, messageRenderersFacet, judge, pickRenderer, type MessageExtra} from './extensionPoints'
 import {useHold, useSwipe} from './gestures'
+import {dayOf, Happened, weave} from './Happened'
 import {MessageMenu} from './MessageMenu'
 import {TrustNote} from './TrustNote'
 import {Day} from './When'
@@ -52,30 +53,39 @@ const MessageRow = memo(({message, startsGroup, isNamed}: {message: Message; sta
 })
 
 const GROUP_GAP_MS = 5 * 60_000
-const dayOf = (message: Message) => new Date(message.sentAt).toDateString()
 
 /** Whether it says who it's from. */
 export const startsGroup = (previous: Message | undefined, message: Message) =>
-  !previous || dayOf(previous) !== dayOf(message) || previous.senderId !== message.senderId || message.sentAt - previous.sentAt > GROUP_GAP_MS
+  !previous || dayOf(previous.sentAt) !== dayOf(message.sentAt) || previous.senderId !== message.senderId || message.sentAt - previous.sentAt > GROUP_GAP_MS
 
-/** Rows for messages, with a heading for each day, and a line above `unreadFrom`, the server's
- *  id of the first unread one. `rest` are those before them that aren't drawn. Goes inside a list. */
+const NOTHING: readonly Happening[] = []
+/** Only the kinds that a line says something of. */
+const useHappenings = (roomId: string) => {
+  const said = new Set(useFacet(happeningWordsFacet).map(({kind}) => kind))
+  const all = useChatData(chat => (said.size > 0 ? chat.happenings(roomId) : NOTHING), [roomId, said.size])
+  return all.filter(({kind}) => said.has(kind))
+}
+
+/** Rows for messages and what happened between them, with a heading for each day, and a line above `unreadFrom`, the
+ *  server's id of the first unread one. `rest` are those before them that aren't drawn. Goes inside a list. */
 export const MessageList = ({roomId, messages, rest = [], unreadFrom = null}: {roomId: string; messages: readonly Message[]; rest?: readonly Message[]; unreadFrom?: string | null}) => {
   const person = useChatData(chat => chat.room(roomId)?.personId, [roomId])
+  const happenings = useHappenings(roomId)
   const isOther = ({mine, senderId}: Message) => !mine && senderId !== person
   /** Not in a chat with one person, unless somebody else wrote there too: one can join, or be a bot. */
   const isNamed = messages.some(isOther) || rest.some(isOther)
   // Flat, so each row keeps its own key: nested arrays are keyed by position, and older
   // messages arriving would rebuild every row.
-  return messages.flatMap((message, i) => {
-    const previous = messages[i - 1]
-    const unread = unreadFrom !== null && message.eventId === unreadFrom
-    const newDay = !previous || dayOf(previous) !== dayOf(message)
+  return weave(messages, rest.at(-1), happenings).flatMap(({at, message, happened}, i, rows) => {
+    const previous = rows.at(i - 1)
+    const newDay = i === 0 || dayOf(previous!.at) !== dayOf(at)
+    const {id} = message ?? happened[0]
+    const unread = !!message && unreadFrom !== null && message.eventId === unreadFrom
     return [
-      newDay && <li key={`day-${message.id}`} className="day"><Day at={message.sentAt} /></li>,
+      newDay && <li key={`day-${id}`} className="day"><Day at={at} /></li>,
       unread && <li key="unread" className="unread-line">New messages</li>,
-      <MessageRow key={message.id} message={message} isNamed={isNamed}
-        startsGroup={unread || startsGroup(previous ?? rest.at(-1), message)} />,
+      message ? <MessageRow key={id} message={message} isNamed={isNamed}
+        startsGroup={unread || startsGroup(i === 0 ? rest.at(-1) : previous!.message, message)} /> : <Happened key={id} happened={happened} />,
     ]
   })
 }

@@ -1,0 +1,5 @@
+/* As quiet as the day. What's `theirs` was chosen by others, so it's set apart, but never louder than the rest: it could
+   be made to read like a warning. */
+.happened { align-self: center; max-width: min(36rem, 100%); padding: .7rem 1rem .3rem; color: var(--quiet); font-size: .8rem; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+.happened .theirs { font-weight: 600; }
+.happened button { padding: .3rem; border: 0; background: none; text-decoration: underline; }

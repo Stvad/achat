@@ -13,7 +13,7 @@ export type ThreadIn = (roomId: string) => string | null
 export const NO_THREAD: ThreadIn = () => null
 
 /** What differs between a room and one of its threads. */
-type View = Pick<ChatApi, 'messages' | 'history' | 'reading'>
+type View = Pick<ChatApi, 'messages' | 'happenings' | 'history' | 'reading'>
 type Limited = Pick<ChatApi['threads'], 'here' | 'in'>
 
 /** The same, where each place is that place in a thread. */

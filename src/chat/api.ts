@@ -179,6 +179,25 @@ export interface Message {
   content: Readonly<Record<string, unknown>>
 }
 
+/** Something that happened in a room and that nobody wrote. It isn't a `Message`: it's never unread, and never the last one. */
+export interface Happening {
+  /** For telling them apart in this list, like a message's. */
+  id: string
+  /** `named` is for the chat. `encrypted`: encryption was turned on. How the chat was set up isn't in here. */
+  kind: 'joined' | 'left' | 'removed' | 'banned' | 'named' | 'encrypted'
+  at: number
+  /** Whom it's about. The same as `by` where nobody else had a hand in it. */
+  person: HappeningPerson
+  by: HappeningPerson
+  /** The chat's new name, on one line and cut short. Null when it was taken away, and for all other kinds. */
+  name: string | null
+  /** The `id` of the message in `messages` before it, null if there's none. */
+  after: string | null
+}
+/** The name is on one line and cut short, in quotes if it reads like more than a name, and with the id where they could be
+ *  mistaken for someone else. */
+export type HappeningPerson = Pick<Person, 'id' | 'name' | 'me'>
+
 export interface Person {
   id: string
   /** With the id where they could be mistaken for someone else. */
@@ -393,6 +412,8 @@ export interface ChatApi {
   room(roomId: string): RoomSummary | null
   /** Without what was written in threads, which `threads.in` has. */
   messages(roomId: string): readonly Message[]
+  /** Who came and went, and the like, among what `messages` has loaded (src/chat/happenings.ts). Nothing in a thread. */
+  happenings(roomId: string): readonly Happening[]
   /** Sends basic Markdown as formatted text too. */
   sendText(roomId: string, text: OutgoingText): Promise<void>
   media(message: Message): Promise<Blob>
