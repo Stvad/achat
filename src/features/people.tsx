@@ -162,6 +162,13 @@ const RoomPeople = ({room, people, banned, allowed}: {room: RoomSummary; people:
   )
 }
 
+/** The header only warns, so this is the one place that says it of every chat. */
+const whoCanRead = ({encrypted}: RoomSummary) => {
+  if (encrypted === null) return 'It isn’t known yet whether this chat is encrypted.'
+  return encrypted ? 'Encrypted: only the people in this chat can read its messages. The servers that pass them on can’t.'
+    : 'Not encrypted: whoever runs the servers can read what’s written here.'
+}
+
 const About = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const room = useChatData(c => c.room(roomId), [roomId])
@@ -184,7 +191,7 @@ const About = ({roomId}: {roomId: string}) => {
           <RoomPicture room={room} size="large" />
           <h3>{room.name}</h3>
           {room.topic && <p>{room.topic}</p>}
-          {room.encrypted !== null && <p className="quiet">{room.encrypted ? 'Messages are end-to-end encrypted.' : 'Not encrypted: the servers can read what’s written here.'}</p>}
+          <p className={room.encrypted === false ? 'error' : 'quiet'}>{whoCanRead(room)}</p>
           <div className="choices">
             {panels.filter(({fromAbout}) => fromAbout).map(({id, title}) => <a key={id} className="chip" href={panelHref(roomId, id)}>{title}</a>)}
             {loaded?.allowed.change && <button className="chip" onClick={edit}>Edit</button>}
