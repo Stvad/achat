@@ -85,7 +85,8 @@ label input { color: var(--ink); font-size: 1rem; }
 /* Or they'd lie over the first thing in a panel, too. */
 .room:has(> .panel:not(.thread)) .room-banners { display: none; }
 .timeline-frame { position: relative; flex: 1; min-height: 0; display: flex; }
-.timeline { container-type: inline-size; isolation: isolate; flex: 1; min-width: 0; overflow-y: auto; overflow-anchor: none; }
+/* No `container-type` here or anywhere around the messages: Safari then loses the end of a conversation that starts over (`opening`). */
+.timeline { isolation: isolate; flex: 1; min-width: 0; overflow-y: auto; overflow-anchor: none; }
 .timeline > ol { display: flex; flex-direction: column; gap: 2px; min-height: 100%; justify-content: flex-end; padding: 1rem 1rem 1.4rem; }
 .edge, .day { align-self: center; padding: .6rem; color: var(--quiet); font-size: .8rem; }
 /* Stays in sight while its messages are, or nobody could tell the day of anything in a long one. As wide as
@@ -126,7 +127,7 @@ label input { color: var(--ink); font-size: 1rem; }
 .bubble .more:not(:focus-visible) { pointer-events: none; }
 /* From near the bubble's right end to the conversation's. The bar begins at the left of it, so that it covers few words, or goes over it to
    the left if it's wider. */
-.message-bar-place { --most: calc(100cqw - 2rem - var(--beside, 0px)); position: absolute; z-index: 2; top: -1.55rem; left: calc(100% - 2.5rem); right: calc(100% - var(--most)); display: flex; flex-direction: row-reverse; pointer-events: none; }
+.message-bar-place { --most: calc(var(--conversation, 100vw) - 2rem - var(--beside, 0px)); position: absolute; z-index: 2; top: -1.55rem; left: calc(100% - 2.5rem); right: calc(100% - var(--most)); display: flex; flex-direction: row-reverse; pointer-events: none; }
 .mine .message-bar-place { left: calc(100% - var(--most)); right: .3rem; }
 .message-bar { flex: none; display: flex; align-items: center; max-width: var(--most); margin-right: auto; padding: 1px 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 1px 4px rgb(0 0 0 / .15); pointer-events: auto; -webkit-user-select: none; user-select: none; }
 .mine .message-bar { margin-right: 0; }
