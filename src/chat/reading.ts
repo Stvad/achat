@@ -22,6 +22,10 @@ const MARK_MS = 30_000
 /** For what may never work. */
 const MOST_TRIES = 5
 
+/** The clocks of two devices rarely agree. */
+const CLOCKS_DIFFER_MS = 5 * 60_000
+const isFarAhead = (at: number) => at > Date.now() + CLOCKS_DIFFER_MS
+
 const readSharing = (): Sharing => {
   try {
     const saved = JSON.parse(localStorage.getItem(SHARING_KEY) ?? '{}') as Partial<Sharing>
@@ -49,6 +53,8 @@ interface Mark extends ReadUpTo, KeptMark {
    *  can't be told any more. */
   isPrivate: boolean
   failures: number
+  /** From before achat was started. Much can have happened since. */
+  isOld?: boolean
 }
 export type MarkRead = (roomId: string, threadId: string | null, upTo: {eventId: string; at: number}) => Promise<void>
 
@@ -121,9 +127,11 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
 
   /** What was read here, by room and thread. The server's answer to it takes a while to come back, or longer when offline. */
   const kept = createKeptMarks(core.userId)
-  const readHere = new Map<string, Mark>(kept.all().map(([place, mark]) => [place, {...mark, told: 'later', failures: 0}]))
+  /** A message can say that it's from much later. Until then, it would hide whatever is new after it. */
+  const toMark = ({eventId, at, isPrivate}: KeptMark): Mark => ({eventId, at: isFarAhead(at) ? Date.now() : at, isPrivate, failures: 0})
+  const readHere = new Map<string, Mark>(kept.all().map(([place, mark]) => [place, {...toMark(mark), told: 'later', isOld: true}]))
   /** There's nothing more to tell of it. */
-  const setDone = (place: string, mine: Mark) => { if (readHere.get(place) === mine) kept.forget(place) }
+  const setDone = (place: string, mine: Mark) => { if (readHere.get(place) === mine) kept.forget(place, mine.eventId) }
 
   /** The server keeps how far you've read apart for each thread. */
   const lastRead = async (roomId: string, threadId: string | null): Promise<{receipt?: ReadUpTo; here?: ReadUpTo}> => {
@@ -136,7 +144,21 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
   /** The server wants to be left alone until then. */
   let pause: {until: number; error: EngineError} | null = null
   const inLine = fewAtOnce(MARKS_AT_ONCE, MARK_MS)
+  /** Somebody has left the room since, or read further on another device. */
+  const isOver = async (roomId: string, threadId: string, {eventId, at}: Mark): Promise<boolean> => {
+    if (core.rooms().some(({room_id, state}) => room_id === roomId && state !== 'joined')) return true
+    const {threads} = await timeline.unreadDiagnostics({room_id: roomId, thread_roots: [threadId]})
+    const {receipt_event_id: receipt = null, receipt_timestamp: time} = threads.find(({root_event_id}) => root_event_id === threadId) ?? {}
+    return receipt !== null && (receipt === eventId || (time != null && time > at && !isFarAhead(time)))
+  }
   const tellOfThread = async (roomId: string, threadId: string, mine: Mark) => {
+    if (mine.isOld) {
+      if (await isOver(roomId, threadId, mine)) {
+        mine.told = 'yes'
+        return setDone(placeOf(roomId, threadId), mine)
+      }
+      mine.isOld = false
+    }
     // While it waited, somebody can have read further, here or elsewhere.
     if (mine.told === 'yes' || readHere.get(placeOf(roomId, threadId)) !== mine) return
     if (pause && Date.now() < pause.until) throw pause.error
@@ -175,7 +197,7 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       // What's marked can have been found out before somebody read further, and would lead back.
       const here = readHere.get(placeOf(roomId, threadId))
       if (threadId !== null && here && isBefore(eventId, here.eventId)) return
-      const mine: Mark = {eventId, at, isPrivate, failures: 0}
+      const mine = toMark({eventId, at, isPrivate})
       readHere.set(placeOf(roomId, threadId), mine)
       if (threadId !== null) {
         kept.keep(placeOf(roomId, threadId), mine)

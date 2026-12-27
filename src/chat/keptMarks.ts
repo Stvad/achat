@@ -38,6 +38,7 @@ export const createKeptMarks = (userId: string) => {
         console.warn('What was read isn’t kept', error)
       }
     },
-    forget: (place: string) => localStorage.removeItem(mine + place),
+    /** Unless another tab has kept a later one there. */
+    forget: (place: string, eventId: string) => { if (read(mine + place)?.eventId === eventId) localStorage.removeItem(mine + place) },
   }
 }

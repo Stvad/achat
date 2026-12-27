@@ -1018,6 +1018,19 @@ it('tells the server again by itself that a thread was read, when that failed fo
   expect(markRead, 'once it worked, no more').toHaveBeenCalledTimes(2)
 })
 
+it('shows a new reply after one that says it’s from an hour ahead was read, though the server hasn’t heard of that', async () => {
+  const ahead = Date.now() + 3_600_000
+  const inbox = [notified('$ahead', ahead)]
+  const {chat, markRead, emit} = await setUp({inbox}, false)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+  markRead.mockReturnValue(new Promise(() => {}))
+  void chat.threads.markAllRead(ROOM)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM), 'nor is that one itself new again').toBe(0))
+  inbox.push(notified('$new', Date.now() + 1000))
+  emit({type: 'inbox_changed'})
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+})
+
 it('goes on showing a thread as read after achat was closed before the server heard of it', async () => {
   const closed = await setUp(both)
   await vi.waitFor(() => expect(closed.chat.threads.unread(ROOM)).toBe(1))
