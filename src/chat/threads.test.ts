@@ -391,6 +391,68 @@ describe('after a while', () => {
     chat.dispose()
   })
 
+  it('marks a thread read by pressing as often as there are replies with wrong clocks, in a room that wasn’t opened', async () => {
+    // The server has them in this order.
+    const order = ['$ahead', '$further', '$last']
+    const given: Given = {inbox: [notified('$ahead', 8), notified('$further', 9), notified('$last', 4)], receipts: {}, counted: {unread: 0, notifying: 0, highlight: 0}}
+    const {chat, markRead} = await setUp(given, false)
+    const times: Record<string, number> = {$ahead: 8, $further: 9, $last: 4}
+    /** The server never goes back. */
+    const hear = () => {
+      const marked = (markRead.mock.calls as unknown as [{event_id: string}][]).at(-1)![0].event_id
+      const read = Math.max(order.indexOf(marked), order.indexOf(given.receipts!.thread ?? ''))
+      Object.assign(given.receipts!, {thread: order[read], threadAt: times[order[read]]})
+      Object.assign(given.counted!, {unread: 2 - read, notifying: 2 - read})
+    }
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(3))
+    await chat.threads.markAllRead(ROOM)
+    hear()
+    later()
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+    for (let i = 0; i < 2; i++) { // one of them is from before what was read, which only the server knows
+      await chat.threads.markAllRead(ROOM)
+      hear()
+      later()
+      await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+    }
+    expect((markRead.mock.calls as unknown as [{event_id: string}][]).map(([{event_id}]) => event_id)).toEqual(['$further', '$ahead', '$last'])
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(0))
+    chat.dispose()
+  })
+
+  it('marks older replies too once the server can say where reading began, though nothing new comes', async () => {
+    let failures = 4
+    const source = {get origin_server_ts() { if (failures-- > 0) throw new Error('busy'); return 1 }}
+    const {chat, eventSource} = await setUp({room: [root, one, aside], thread: [root, one], receipts: {main: '$seen'}, source})
+    await vi.waitFor(() => expect(eventSource).toHaveBeenCalled())
+    expect(chat.threads.unread(ROOM)).toBe(0)
+    for (let i = 0; i < 20; i++) {
+      later()
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+    chat.dispose()
+  })
+
+  it('asks where reading began until the server can say, but less and less often', async () => {
+    let broken = true
+    const source = {get origin_server_ts() { if (broken) throw new Error('busy'); return 1 }}
+    const {chat, eventSource} = await setUp({...both, receipts: {main: '$seen'}, source})
+    const wait = async () => {
+      later()
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+    for (let i = 0; i < 130; i++) await wait()
+    const before = eventSource.mock.calls.length
+    expect(before).toBeLessThan(12)
+    broken = false
+    for (let i = 0; i < 31; i++) await wait()
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(2))
+    expect(eventSource).toHaveBeenCalledTimes(before + 1)
+    chat.dispose()
+  })
+
   it('asks again for older threads with something new when the server couldn’t say', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const summed = item('0', {...root, thread_summary: {num_replies: 1, latest_event_id: '$two', latest_timestamp: 4, latest_sender: '@b:x'}})
@@ -658,6 +720,14 @@ it('marks a thread read up to its last reply, though an earlier one says that it
   await chat.threads.markAllRead(ROOM)
   expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$two', thread_root: ROOT}]])
   await vi.waitFor(() => expect(chat.threads.unread(ROOM), 'nor does it wait for the server').toBe(0))
+})
+
+it('marks a thread read up to a reply that the room hasn’t shown, not one from before what was read', async () => {
+  const ahead = item('1', {...one, timestamp: 9})
+  const {chat, markRead} = await setUp({room: [root, ahead, two], thread: [root, ahead, two], receipts: {thread: '$two', threadAt: 4}, counted: {unread: 1, notifying: 1, highlight: 0}, inbox: [notified('$new', 5)]})
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+  await chat.threads.markAllRead(ROOM)
+  expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$new', thread_root: ROOT}]])
 })
 
 it('still counts the replies before one that was deleted, though nothing here shows them', async () => {

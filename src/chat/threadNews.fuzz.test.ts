@@ -87,7 +87,6 @@ const createWorld = (mainRead: Record<Room, string | null>) => {
   const skipped = new Set<string>()
   /** Everything a room has shown at some time, what of it could be read, what was a step the last time, and what it has shown as deleted. */
   const drawn = {ever: new Set<string>(), readable: new Set<string>(), steps: new Set<string>(), deleted: new Set<string>()}
-  const failedOnce = new Set<string>()
   /** Replies that were marked read as if they were in the room. The server takes that for reading their threads, unless they're
    *  deleted: then nothing says any more that they were in one. */
   const readInRoom: string[] = []
@@ -178,15 +177,10 @@ const createWorld = (mainRead: Record<Room, string | null>) => {
         })
         return {roots, next_batch: null}
       }),
-      // Fails at most once, because achat asks a second time and then not before something new comes.
       eventSource: ({event_id}: {event_id: string}) => {
         const {at, threadId} = all[indexOf(event_id)]
-        const say = () => ({source: JSON.stringify({origin_server_ts: at, content: threadId ? {'m.relates_to': {rel_type: 'm.thread', event_id: threadId}} : {}})})
-        return later(say).catch(() => {
-          if (failedOnce.has(event_id)) return say()
-          failedOnce.add(event_id)
-          throw new EngineError('timeline.event_source', '{"code":"unavailable"}')
-        })
+        return later(() => ({source: JSON.stringify({origin_server_ts: at, content: threadId ? {'m.relates_to': {rel_type: 'm.thread', event_id: threadId}} : {}})}))
+          .catch(() => { throw new EngineError('timeline.event_source', '{"code":"unavailable"}') })
       },
       // What was read last in the room itself stays where it was, so that it's still known where reading in threads began.
       markRead: ({event_id, thread_root}: {event_id?: string; thread_root?: string}) => {
@@ -235,7 +229,7 @@ const createWorld = (mainRead: Record<Room, string | null>) => {
     sync()
   }
   return {
-    engine, emit, answer, answerAll, all, readUpTo, deleted, engineHas, drawn, readInRoom, read, sync, inThread, indexOf,
+    engine, emit, answer, answerAll, all, readUpTo, deleted, engineHas, engineReadUpTo, drawn, readInRoom, read, sync, inThread, indexOf,
     draw: (room: Room) => feeds.get(room)?.items.forEach(({event_id: id, content}) => {
       drawn.ever.add(id!)
       if (content.kind === 'message') {
@@ -304,6 +298,13 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
     const readHere = new Map<string, string>()
     /** Until the server has heard what was read here, nothing else tells the order of what the room hasn't shown, and some are wrong. */
     const hasOnlyTimes = (threadId: string) => readHere.has(threadId) && world.inThread(threadId).some(({wrong}) => wrong) && !world.inThread(threadId).every(({id}) => world.drawn.ever.has(id))
+    /** Whether the engine's word for how far it was read can be told from one that's older than what was read here. If it's another
+     *  message, only the times say so, and one that was wrong hides what came after (issue #107). */
+    const isHeard = (threadId: string) => {
+      const here = world.all[world.indexOf(readHere.get(threadId))]
+      const receipt = world.inThread(threadId).findLast(({id, mine}) => world.engineHas.has(id) && (mine || id === world.engineReadUpTo.get(threadId)))
+      return !!receipt && (receipt.id === here.id || (receipt.at > here.at && world.indexOf(receipt.id) > world.indexOf(here.id)))
+    }
     /** What was read or written last on another device isn't here, so the engine can't tell what came before it. */
     const isReadBeyond = (threadId: string) => {
       const last = world.inThread(threadId).findLast(({id, mine}) => mine || id === world.readUpTo.get(threadId))
@@ -416,7 +417,7 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
         if (listWasOpened ? gone.some(({id}) => world.drawn.ever.has(id)) : gone.length) continue
         const serverReadUpTo = said.findLastIndex(({id, mine}) => mine || id === world.readUpTo.get(threadId))
         const lastRead = Math.max(serverReadUpTo, said.findIndex(({id}) => id === readHere.get(threadId)))
-        if (hasOnlyTimes(threadId) || isReadBeyond(threadId)) continue
+        if ((hasOnlyTimes(threadId) && !isHeard(threadId)) || isReadBeyond(threadId)) continue
         const beginning = world.all[world.indexOf(readIn[room] ?? undefined)]
         const since = Math.min(SINCE, beginning?.at ?? SINCE)
         const fresh = said.filter(({id, mine, at}, i) => !mine && !world.deleted.has(id) && i > lastRead && (serverReadUpTo >= 0 || at > since))
@@ -428,7 +429,8 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
         const isKnown = (one: Said) => {
           if (notifies(one)) return true
           if (!looks && !loaded.length) return false // nobody tells what else comes in a room that isn't open
-          if (serverReadUpTo >= 0) return world.engineHas.has(one.id) && !one.locked // nothing says yet that it's in this thread
+          // After what was read only here, the engine doesn't count.
+          if (serverReadUpTo >= 0 && lastRead === serverReadUpTo) return world.engineHas.has(one.id) && !one.locked // nothing says yet that it's in this thread
           return world.drawn.readable.has(one.id) || (one === last && (listWasOpened || !world.drawn.ever.has(one.id)))
         }
         const known = fresh.filter(isKnown)
@@ -461,6 +463,20 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
     for (const room of ROOMS) chat.threads.list(room).catch(() => {})
     await world.answerAll(settle)
     check(true)
+    // Somebody marks all of it as read, more than once if the clocks are wrong and the room hasn't shown the replies.
+    world.receiptsArrive(true)
+    const threads = ROOMS.flatMap(room => THREADS[room].map(threadId => ({room, threadId})))
+    const isUnread = ({room, threadId}: {room: Room; threadId: string}) => chat.threads.unread(room, threadId) > 0
+    // Nothing tells which thread one belongs to that can't be decrypted, so it can't be marked.
+    const canBeMarked = threads.filter(({threadId}) => !isReadBeyond(threadId) && !world.inThread(threadId).some(({id, locked}) => locked && !world.deleted.has(id)))
+    const most = Math.max(...threads.map(({threadId}) => world.inThread(threadId).length))
+    for (let i = 0; i < most && canBeMarked.some(isUnread); i++) {
+      for (const room of ROOMS) chat.threads.markAllRead(room).catch(() => {})
+      await world.answerAll(settle)
+      await recount()
+      await world.answerAll(settle)
+    }
+    expect(canBeMarked.filter(isUnread), 'stay new, however often they’re marked as read').toEqual([])
     chat.dispose()
   } finally {
     warn.mockRestore()
@@ -487,3 +503,18 @@ fuzz('no answer is hidden behind what a program says in passing', 200, fc.asyncP
     {weight: 1, arbitrary: fc.record({act: fc.constant('receipts' as const), arrive: fc.boolean()})},
   ), {maxLength: 10}), looks: fc.boolean(),
 }), story => play(story, true)))
+
+/** In the thread of a room that nobody opens. What's known of it notifies, or is the last that the server lists. */
+const unseen = fc.record({
+  ...sayingParts, room: fc.constant('b' as const), thread: fc.constantFrom(0, 1, 1, 1), kind: fc.constant('answer' as const), locked: fc.constant(false),
+  notifies: fc.constantFrom(true, true, true, false), wrong: fc.constantFrom(0, 25, -25),
+})
+const inB = fc.constant('b' as const)
+fuzz('a room can be marked as read without opening it, whatever the clocks say', 100, fc.asyncProperty(fc.record({
+  before: fc.array(unseen, {maxLength: 4}), signedInNow: fc.boolean(), mainRead: fc.record({a: fc.constant(null), b: readUpTo}),
+  steps: fc.array(fc.oneof(
+    {weight: 5, arbitrary: unseen}, {weight: 1, arbitrary: fc.record({act: fc.constant('markAllRead' as const), room: inB})},
+    {weight: 1, arbitrary: fc.record({act: fc.constant('readElsewhere' as const), room: inB, thread: fc.constant(1)})},
+    {weight: 1, arbitrary: fc.record({act: fc.constant('answer' as const), pick: fc.nat(5), ok: fc.boolean()})}, {weight: 1, arbitrary: wait},
+  ), {maxLength: 8}), looks: fc.constant(false),
+}), story => play(story, false)))
