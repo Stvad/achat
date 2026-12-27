@@ -24,7 +24,7 @@ export const toTrustIssue = (shield: MessageShieldView | null): TrustIssue | nul
   return {text, level: shield.critical ? 'warning' : 'note'}
 }
 
-const UNCHECKED: TrustIssue = {text: 'Couldn’t check who sent this', level: 'warning'}
+export const UNCHECKED: TrustIssue = {text: 'Couldn’t check who sent this', level: 'warning'}
 
 const CODES: Record<string, MessageShieldView['code']> = {
   UnverifiedIdentity: 'unverified_identity',

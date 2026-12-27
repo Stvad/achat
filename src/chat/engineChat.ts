@@ -43,6 +43,7 @@ import {createRoomExtensions} from './roomExtensions'
 import {createOwnProfile} from './ownProfile'
 import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
+import {createShared} from './shared'
 import {createSpaces} from './spaces'
 import {createThreadNews, createThreadsSince} from './threadNews'
 import {withStart} from './threadStart'
@@ -331,6 +332,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     ownProfile: createOwnProfile(core),
     roomSettings: createRoomSettings(core),
     search: createSearch(core),
+    shared: createShared(core),
     spaces: createSpaces(core),
     notifications: createNotifications(core),
   }

@@ -1,6 +1,7 @@
 import {EngineError, type Engine} from '@/engine/engine'
 import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import type {Message} from './api'
+import {tellApart} from './lookalike'
 
 /** What the parts of the chat API, one file each, get from `createEngineChat`. */
 export interface ChatCore {
@@ -27,6 +28,12 @@ export const isClosed = ({rooms}: Pick<ChatCore, 'rooms'>, roomId: string): bool
 export const sentAt = async (engine: Engine, roomId: string, eventId: string): Promise<number> => {
   const {source} = await engine.rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
   return Number((JSON.parse(source) as {origin_server_ts?: unknown}).origin_server_ts) || 0
+}
+
+/** What to call each person in a room. Those who left are missing, and go by their ids. */
+export const namesIn = async (engine: Engine, roomId: string): Promise<ReadonlyMap<string, string>> => {
+  const members = await engine.rpc.members.list({room_id: roomId}).catch(() => [])
+  return tellApart(members.map(({user_id: id, display_name: name}) => ({id, name})))
 }
 
 export const eventIdOf = ({eventId}: Message): string => {

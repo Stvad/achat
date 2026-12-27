@@ -11,13 +11,13 @@ import './searchMessages.css'
 const TYPING_MS = 250
 
 const LIMITS: Record<Exclude<SearchReach, 'everything'>, string> = {
-  'still-reading': 'Older messages are still being added to the search on this device, so some may be missing.',
-  'some-unreadable': 'Part of the history couldn’t be read, so some messages may be missing.',
-  full: 'Only the newest messages are searched. This device has reached the limit it keeps.',
+  'still-reading': 'Older messages are still being read on this device, so some may be missing.',
+  'some-unreadable': 'Part of the history couldn’t be read, so some may be missing.',
+  full: 'Only the newest messages count here. This device has reached the limit it keeps.',
 }
 
 /** `answered` once a search is done. If how far the index got still isn't known by then, something may be missing. */
-const Reach = ({answered}: {answered: boolean}) => {
+export const Reach = ({answered}: {answered: boolean}) => {
   const reach = useChatData(chat => chat.search.index()?.reach, []) ?? (answered && 'still-reading')
   return reach && reach !== 'everything' ? <p className="reach quiet">{LIMITS[reach]}</p> : null
 }

@@ -241,6 +241,16 @@ export const sendVoice = async (client, roomId, file = readFileSync(new URL('ton
   })
 }
 
+/** What a message has as its `file`. By hand, as in https://spec.matrix.org/latest/client-server-api/#sending-encrypted-attachments */
+export const uploadEncrypted = async (client, bytes) => {
+  const secret = await crypto.subtle.generateKey({name: 'AES-CTR', length: 256}, true, ['encrypt', 'decrypt'])
+  const iv = new Uint8Array(16)
+  const encrypted = await crypto.subtle.encrypt({name: 'AES-CTR', counter: iv, length: 64}, secret, bytes)
+  const base64 = data => Buffer.from(data).toString('base64').replace(/=+$/, '')
+  const {content_uri: url} = await client.uploadContent(new Blob([encrypted]), {type: 'application/octet-stream'})
+  return {v: 'v2', url, key: await crypto.subtle.exportKey('jwk', secret), iv: base64(iv), hashes: {sha256: base64(await crypto.subtle.digest('SHA-256', encrypted))}}
+}
+
 export const encryption = {type: 'm.room.encryption', state_key: '', content: {algorithm: 'm.megolm.v1.aes-sha2'}}
 
 /** Asked over HTTP because the SDK answers from a cache. It waits up to 10s before uploading. */

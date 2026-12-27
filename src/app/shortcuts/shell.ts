@@ -3,7 +3,7 @@ import {hasNews} from '../arrangeRooms'
 import {actionsFacet, type AppAction, type Place} from '../extensionPoints'
 import {hasJustLeft, leaveScreen, wayBack} from '../leave'
 import {roomHref, routeNow, settingsHref} from '../route'
-import {conversationAt, focusAt, focusedRow, focusRow, focusSection, GO_TO_NEWEST, isPageBeside, letGoOfRows, roomLinks, rowsIn, textBoxIn} from './focus'
+import {conversationAt, focusAt, focusedRow, focusRow, focusSection, GO_TO_NEWEST, isPageBeside, letGoOfRows, pageUnder, roomLinks, rowsIn, textBoxIn} from './focus'
 
 /** How many of the first conversations have keys. */
 export const MOST_PLACES = 9
@@ -63,7 +63,7 @@ const leave = () => {
   const from = routeNow()
   const {roomId, around, threadId, panel, screen} = from
   if (screen !== null) focusAt(leaveScreen(), from)
-  else if (roomId !== null) focusAt(panel === null ? wayBack(roomId, threadId, around).fromThread() : wayBack(roomId, threadId, around).fromPanel(), from)
+  else if (roomId !== null) focusAt(panel === null ? wayBack(roomId, threadId, around).fromThread() : wayBack(roomId, threadId, around).fromPanel(pageUnder()), from)
 }
 
 const MOVING = 'Getting around'

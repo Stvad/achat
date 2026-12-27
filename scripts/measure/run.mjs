@@ -98,7 +98,7 @@ const signedIn = async (browserName, account) => {
     await hurrySearch(page)
     await page.getByLabel('Search', {exact: true}).fill('canoe')
     await page.locator('.found:not([aria-busy=true])').waitFor()
-    await page.waitForFunction(() => !document.querySelector('.reach')?.textContent.includes('still being added'), null, {timeout: 30 * 60_000, polling: 1000})
+    await page.waitForFunction(() => !document.querySelector('.reach')?.textContent.includes('still being read'), null, {timeout: 30 * 60_000, polling: 1000})
     log(`${browserName} has read them: ${await page.locator('.reach').innerText({timeout: 100}).catch(() => 'all')}`)
     await world.closeBrowser()
     world.homeserver.save(join(own, 'server'))

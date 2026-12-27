@@ -36,6 +36,13 @@ export const shownIn = (html: string, instead = ''): string => {
   return body.textContent ?? ''
 }
 
+/** The addresses that a message shows before anybody taps something in it. None for one that's deleted or can't be read. */
+export const linksShownIn = remembered(({content: {html}}: Pick<Message, 'content'>): ReadonlySet<string> => {
+  if (typeof html !== 'string') return new Set()
+  const links = [...parseFormatted(html).querySelectorAll('a[href]')].filter(link => !link.closest('[data-mx-spoiler]'))
+  return new Set(links.map(link => link.getAttribute('href')!).flatMap(href => (URL.canParse(href) ? [new URL(href).href] : [])))
+})
+
 /** What the list of chats, a quote and a message's menu call it. `public/sw/words.js` has the same for notifications. */
 export const KIND_NAME: Record<Exclude<LatestEventKind, 'text'>, string> = {
   image: 'Photo', video: 'Video', audio: 'Audio', voice: 'Voice message', file: 'File', sticker: 'Sticker', location: 'Location', poll: 'Poll',

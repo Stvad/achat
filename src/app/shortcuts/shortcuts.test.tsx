@@ -569,6 +569,90 @@ it('doesn’t stay longer for an action that goes on and on, and a second tap do
   expect(line()).toBeNull()
 })
 
+it('goes when somebody does the same again and sees it that way', async () => {
+  await press('l', {ctrlKey: true})
+  await write()
+  await act(async () => ready.resolve())
+  await isOffered()
+  await press('k', {ctrlKey: true})
+  expect(label()).toBe('Sheet')
+  await press('k', {ctrlKey: true})
+  await isOffered() // still, after something else
+  await press('l', {ctrlKey: true})
+  expect(label()).toBe('Later')
+  await press('l', {ctrlKey: true})
+  expect(label()).toBeUndefined()
+  await act(() => new Promise(resolve => setTimeout(resolve, 300))) // it isn't there under a sheet anyway
+  expect(line()).toBeNull()
+})
+
+it('isn’t offered again by an action that goes on showing the same', async () => {
+  vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']})
+  onTestFinished(() => void vi.useRealTimers())
+  const means = whileHere(placeHere().means, sheets)
+  await write()
+  const offer = (name: string) => act(async () => means.show({label: name, Component: () => <p>…</p>}))
+  const wait = (ms: number) => act(async () => vi.advanceTimersByTime(ms))
+  await offer('Same')
+  await wait(9000)
+  const first = line()
+  await offer('Same')
+  expect(line(), 'nor said again').toBe(first)
+  await wait(2000)
+  await offer('Same')
+  await wait(1000)
+  expect(line()).toBeNull()
+  await offer('Another')
+  await wait(1000)
+  expect(line()!.textContent).toContain('Another')
+})
+
+it.each(['nothing', 'the closed sheet'])('gives the focus to the text box after a sheet, if what had it is gone and %s has it', async what => {
+  const isThere = told()
+  await press('o', {ctrlKey: true}) // goes to another conversation, and shows a sheet there
+  await isThere()
+  const dialog = document.querySelector('dialog')!
+  dialog.tabIndex = -1
+  if (what === 'nothing') (document.activeElement as HTMLElement).blur()
+  else dialog.focus()
+  expect(document.activeElement).toBe(what === 'nothing' ? document.body : dialog)
+  await act(async () => document.querySelector('dialog')!.close())
+  expect(document.activeElement).toBe(box())
+})
+
+it.each([
+  ['the thread beside it', threadHref(ROOM, '$t')], ['a panel over it', panelHref(ROOM, 'about')],
+])('takes the focus to no other place than where somebody was: %s', async (_, href) => {
+  await goTo(href)
+  box().focus()
+  box().blur() // a click on a message
+  await press('k', {ctrlKey: true})
+  await press('k', {ctrlKey: true})
+  expect(label()).toBeUndefined()
+  expect(document.activeElement).toBe(href.includes('about') ? document.body : box())
+})
+
+it('offers the next place, too, when an action leads to two', async () => {
+  const means = whileHere(placeHere().means, sheets)
+  await write()
+  await act(async () => means.open(roomHref(NEXT)))
+  await act(async () => sheets.dismiss())
+  await act(async () => means.open(settingsHref))
+  await isOffered()
+  await pressLine()
+  expect(readRoute(location.hash).screen).toBe('settings')
+})
+
+it('leaves an offer alone when another action shows a sheet of the same name', async () => {
+  const [one, other] = ['one', 'other'].map(id => whileHere(placeHere().means, sheets, {id, here: placeHere()}))
+  const sheet = {label: 'Translation', Component: () => <p>…</p>}
+  await write()
+  await act(async () => one.show(sheet))
+  box().blur()
+  await act(async () => other.show(sheet))
+  expect(sheets.missed()?.words).toContain('Translation')
+})
+
 it('goes back to the conversation that a sheet is about before it shows that', async () => {
   await press('l', {ctrlKey: true})
   await goTo(roomHref(NEXT))

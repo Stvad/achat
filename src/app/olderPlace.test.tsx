@@ -48,7 +48,7 @@ const chatAt = (here: string | null): ChatApi => {
     version: () => version, live: () => true, room: () => ({unreadInRoom: unread, quietNews}), messages: () => (here === null ? newest : places[here] ?? []),
     history: {hasOlder: () => true, hasNewer: () => here !== null && hasNewer, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadOlder, loadNewer,
       loadBackTo: async (_: string, eventId: string) => { if (!has(newest, eventId)) throw new Error('gone') }, find: (_: string, eventId: string) => find(here, eventId)},
-    reading: {firstUnread: async () => firstUnread, missed: () => null, markRead},
+    reading: {position: async () => null, firstUnread: async () => firstUnread, missed: () => null, markRead},
     threads: {here: null, of: async () => threadId(), in: () => thread},
     identities: {mayWrite: () => true, others: () => null},
     around: {here, in: (_: string, eventId: string) => chatAt(eventId)},
