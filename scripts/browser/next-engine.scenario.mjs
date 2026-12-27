@@ -1,17 +1,11 @@
 // A new engine takes a while to load. Meanwhile the version before runs on, and on a first visit achat says how far it is.
 import assert from 'node:assert/strict'
-import {mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import * as playwright from 'playwright'
 import {until} from './fixture.mjs'
-
-const files = readdirSync('dist/assets')
-const [entry, engine] = [/^index-.+\.js$/, /^sable_wasm_bg-.+\.wasm$/].map(name => files.find(file => name.test(file)))
-const [nextEntry, nextEngine] = ['index-nextnext.js', 'sable_wasm_bg-nextnext.wasm']
-/** The page of a next version. It names another script, which is the same, and another engine. */
-const nextPage = () => readFileSync('dist/index.html', 'utf8').replaceAll(entry, nextEntry).replaceAll(engine, nextEngine)
-  .replace(/<meta name="engine" content="(\w+)">\s*<meta name="older-engines" content="/, '<meta name="engine" content="next"><meta name="older-engines" content="$1=2099-01-01 ')
+import {engine, entry, nextEngine, nextEntry, nextPage, serveNext} from './nextVersion.mjs'
 
 export const run = async ({page, browserName, app, gate, answers, signIn, unlock, step, shot}) => {
   const rooms = on => on.getByRole('link', {name: /Secret plans/}).waitFor()
@@ -44,9 +38,9 @@ export const run = async ({page, browserName, app, gate, answers, signIn, unlock
   const device = gate.token
 
   const slow = inHalves()
-  answers.set(`/assets/${nextEntry}`, response => response.writeHead(200, {'content-type': 'text/javascript'}).end(readFileSync(`dist/assets/${entry}`)))
+  serveNext(answers)
   answers.set(`/assets/${nextEngine}`, slow.send)
-  answers.set('/', nextPage())
+  answers.set('/', nextPage('2099-01-01'))
   await page.goto('about:blank')
   await page.goto(`${app}/#/`)
   await rooms(page)
