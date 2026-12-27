@@ -77,6 +77,17 @@ it('says whether a file is too large without reading it, also when it would have
   expect(await setUp().attachments.refusal(file(5_000_001)), 'when the server doesn’t say').toBeNull()
 })
 
+it('asks for the limit once for each sending when nobody answers, and again for the next', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {attachments, engine} = setUp()
+  const mediaConfig = vi.spyOn(engine.rpc.messages, 'mediaConfig').mockRejectedValue(new Error('offline'))
+  for (const times of [1, 2]) {
+    await attachments.send('!r:x', {file: new File([jpeg], 'a.jpg', {type: 'image/jpeg'})}) // its place is taken out, so there are two sizes to check
+    expect(engine.sendAttachment).toHaveBeenCalledTimes(times)
+    expect(mediaConfig).toHaveBeenCalledTimes(times)
+  }
+})
+
 it('looks through a file once, when it’s picked, and goes by the newest choice about places when it’s sent', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const movie = () => watched(new File([uint32(16), 'ftypisom\0\0\0\0', uint32(26), 'free+48.8582+002.2945/'], 'a.mp4', {type: 'application/x-any'}))
