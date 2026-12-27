@@ -9,6 +9,7 @@ import {AppProvider, useSheets, useShownRooms} from '../context'
 import {actionsFacet} from '../extensionPoints'
 import {leaveOlderPlace} from '../leave'
 import {aroundHref, goInstead, messageHref, panelHref, readRoute, recoveryHref, roomHref, settingsHref, threadHref, useRoute} from '../route'
+import {HALF_TO_HALF_MS, passTime, stopClock} from '../settled.testing'
 import {Sheet} from '../Sheet'
 import {createSheets, type Sheets} from '../sheets'
 import {stayOpen} from '../stayOpen'
@@ -120,6 +121,7 @@ const write = (isReal = true) => act(async () => {
 })
 
 beforeEach(async () => {
+  stopClock()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -185,6 +187,7 @@ it('Escape leaves older messages, and marks nothing as read there', async () => 
   await press('Escape')
   expect(done.mock.calls).toEqual([['newest']])
   leaveOlderPlace()
+  passTime(HALF_TO_HALF_MS)
   await press('Escape')
   expect(done.mock.calls, 'the second half of a double press').toEqual([['newest']])
 })
@@ -560,8 +563,7 @@ it('doesn’t stay longer for an action that goes on and on, and a second tap do
   const offer = (name: string) => act(async () => means.show({label: name, Component: () => <p>…</p>}))
   await offer('First')
   await later(8000)
-  const now = performance.now()
-  vi.spyOn(performance, 'now').mockImplementation(() => now + 8000)
+  passTime(8000)
   await offer('Second')
   expect(line()!.textContent).toContain('Second')
   await pressLine(0)
