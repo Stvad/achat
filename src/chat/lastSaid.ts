@@ -48,17 +48,15 @@ const readRaw = (event: unknown, me: string) => {
   }
 }
 
-/** What was written, without what its writer hid. */
-const written = (text: string | null, html: string | null) => (text ? wordsFor({kind: 'm.text', body: text, caption: null, voice: false, html: html || null}) : '')
 const partsOf = ({content}: TimelineItemView): Pick<LatestEventView, 'kind' | 'body'> | null => {
   switch (content.kind) {
     case 'message':
-    case 'gallery': return {kind: 'text', body: written(content.body, content.html)}
+    case 'gallery': return {kind: 'text', body: wordsFor({kind: 'm.text', body: content.body, caption: null, voice: false, html: content.html || null})}
     case 'cute': return {kind: 'text', body: content.body}
     case 'image':
     case 'video':
-    case 'file': return {kind: content.kind, body: written(content.caption, content.html)}
-    case 'audio': return {kind: content.voice ? 'voice' : 'audio', body: written(content.caption, content.html)}
+    case 'audio':
+    case 'file': return {kind: 'text', body: wordsFor({kind: `m.${content.kind}`, body: content.filename, caption: content.caption, voice: content.kind === 'audio' && content.voice, html: content.html})}
     case 'location': return {kind: 'location', body: content.body}
     case 'sticker': return {kind: 'sticker', body: ''}
     case 'poll': return {kind: 'poll', body: content.poll.question}
