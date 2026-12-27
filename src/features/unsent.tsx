@@ -25,7 +25,9 @@ const NotSent = ({message, more, roomId}: {message: Message; more: number; roomI
   const goOn = () => {
     const composers = threadId === null ? composersOf(whole) : composersOf(whole).in(threadId)
     // Its own text is none, so the words count as typed, and starting something else keeps them.
-    composers.start(roomId, {id: message.attachment ? 'edit-caption' : 'edit', message, label: 'Editing your message', text: ''}, refused!)
+    composers.start(roomId, {id: message.attachment ? 'edit-caption' : 'edit', message, label: 'Editing your message', text: ''})
+    composers.setText(roomId, refused!.body)
+    refused!.mentions?.forEach(mention => composers.mention(roomId, mention))
     run(outbox.drop)
     if (threadId !== here) void jump(roomId, eventId!)
   }

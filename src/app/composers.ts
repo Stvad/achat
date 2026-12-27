@@ -49,8 +49,9 @@ export interface Composers {
   mention(roomId: string, mention: Mention): void
   /** A mode with its own text replaces what's in the box, and any mode replaces a changed text of another one's.
    *  Those come back afterwards. Otherwise what's in the box is for this message from now on, with what was waiting for it.
-   *  Going back to a change that was begun goes on with it, unless there are `words` for it: those then come before. */
-  start(roomId: string, mode: ComposerMode, words?: OutgoingText): void
+   *  Going back to a change that was begun goes on with it. Not if the mode's own text is empty, because that's for
+   *  who puts words in the box next. */
+  start(roomId: string, mode: ComposerMode): void
   /** Ends the mode. Its own text is thrown away, and words typed for a reply are kept, for no message. */
   finish(roomId: string): void
   /** Empties the text box, ends the mode, and lets `act` send what was there. If that fails or achat closes
@@ -160,20 +161,18 @@ export const createComposers = (drafts?: Drafts): Composers => {
     setText: (roomId, text) => set(roomId, {text}),
     clear: roomId => set(roomId, NOTHING),
     mention: (roomId, mention) => set(roomId, {mentions: both(get(roomId).mentions, [mention])}),
-    start: (roomId, mode, words) => {
+    start: (roomId, mode) => {
       const {text, mentions, mode: before, aside, waiting} = get(roomId)
-      const goesOn = hasOwnText(mode) && !words
-      if (goesOn && before && isSame(before, mode) && isChanged({text, mentions, mode: before})) return set(roomId, {mode})
-      const begun = goesOn ? waiting.find(one => isSame(one.mode!, mode)) : undefined
       const isForThis = (one: Draft) => isSameReply(one.mode!, mode)
-      const others = waiting.filter(one => one !== begun && !isForThis(one))
-      if (!hasOwnText(mode) && !hasOwnText(before)) set(roomId, {mode, waiting: others})
+      if (!hasOwnText(mode) && !hasOwnText(before)) set(roomId, {mode, waiting: waiting.filter(one => !isForThis(one))})
       else {
-        const written = before && isChanged({text, mentions, mode: before}) ? [{text, mentions, mode: before}] : []
+        const inBox = {text, mentions, mode: before}
+        const written = before && isChanged(inBox) ? [inBox, ...waiting] : waiting
+        const begun = mode.text ? written.find(one => isSame(one.mode!, mode)) : undefined
+        const own = begun ?? {text: mode.text!, mentions: mode.mentions ?? []}
         const draft = before ? aside : {text, mentions}
-        const own = begun ?? {text: words?.body ?? mode.text!, mentions: (words ?? mode).mentions ?? []}
         const box = hasOwnText(mode) ? {text: own.text, mentions: own.mentions, aside: draft} : {...draft, aside: NOTHING}
-        set(roomId, {...box, mode, waiting: [...written, ...others]})
+        set(roomId, {...box, mode, waiting: written.filter(one => one !== begun && !isForThis(one))})
       }
       // The last first, because each goes above what's there.
       waiting.filter(isForThis).toReversed().forEach(one => restore(roomId, {body: one.text, mentions: one.mentions}, mode))
@@ -207,7 +206,7 @@ export const createComposers = (drafts?: Drafts): Composers => {
         setText: (roomId, text) => all.setText(at(roomId), text),
         clear: roomId => all.clear(at(roomId)),
         mention: (roomId, mention) => all.mention(at(roomId), mention),
-        start: (roomId, mode, words) => all.start(at(roomId), mode, words),
+        start: (roomId, mode) => all.start(at(roomId), mode),
         finish: roomId => all.finish(at(roomId)),
         send: (roomId, act) => all.send(at(roomId), act),
         restore: (roomId, text, mode) => all.restore(at(roomId), text, mode),

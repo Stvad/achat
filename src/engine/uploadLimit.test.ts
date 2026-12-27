@@ -126,8 +126,7 @@ it('prefers the kept answer to one of the server that says no limit, however lat
   answer = () => limit(100)
   await sizeFrom()
   const {open} = globalThis.caches
-  let goOn = () => {}
-  const late = new Promise<void>(resolve => { goOn = resolve })
+  const {promise: late, resolve: goOn} = Promise.withResolvers<void>()
   vi.stubGlobal('caches', {open: async (name: string) => { await late; return open(name) }})
   answer = () => Response.json({errcode: 'M_ANY'}, {status: 502})
   const size = sizeFrom()

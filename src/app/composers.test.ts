@@ -140,10 +140,11 @@ describe('a change that was begun', () => {
     expect(composers.read('a')).toMatchObject({text: 'my draft', mode: reply})
   })
 
-  it('makes room for words that are given for the same message, and comes back', () => {
+  it('makes room for words that somebody else puts in for the same message, and comes back', () => {
     const composers = begin()
-    composers.start('a', {...edit, text: ''}, {body: 'refused words'})
-    expect(composers.read('a').text).toBe('refused words')
+    composers.start('a', {...edit, text: ''})
+    expect(composers.read('a').text).toBe('')
+    composers.setText('a', 'refused words')
     composers.finish('a')
     expect(composers.read('a')).toMatchObject({text: 'new words', mode: edit})
   })
