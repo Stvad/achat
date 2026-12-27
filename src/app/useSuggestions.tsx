@@ -26,21 +26,26 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
   const [offer, setOffer] = useState<Offer | null>(null)
   const [marked, setMarked] = useState(0)
 
+  /** Not a reason to look again: after Escape, that would offer the same again. */
+  const isTyped = useRef(false)
+  /** The text once something in it was replaced, if somebody had typed on by then. What they typed still counts as typed. */
+  const typedOn = useRef<string | null>(null)
+  useEffect(() => { isTyped.current = typed === text || typedOn.current === text })
+
   /** The text before the cursor in which a suggestion took the place of something. */
   const taken = useRef('')
   const take = useCallback(({before, from}: Offer, {text: words, mention}: ComposerSuggestion) => {
     if (!box.current?.value.startsWith(before)) return
     if (mention) composers.mention(roomId, mention)
     taken.current = before
+    const {value, selectionStart} = box.current
+    const more = Math.max(selectionStart - before.length, 0) // someone can have typed on
+    typedOn.current = more && isTyped.current ? before.slice(0, from) + words + value.slice(before.length) : null
+    const cursor = from + words.length + more
     // All of it, even where it starts the same: a phone's keyboard can still be writing that part, and would go on in the middle of the new one.
-    const cursor = Math.max(box.current.selectionStart - before.length, 0) + from + words.length // someone can have typed on
     replace(box.current, from, before.length, words)
     box.current.setSelectionRange(cursor, cursor)
   }, [box, composers, roomId])
-
-  /** Not a reason to look again: after Escape, that would offer the same again. */
-  const isTyped = useRef(false)
-  useEffect(() => { isTyped.current = typed === text })
 
   useEffect(() => {
     let stale = false

@@ -74,6 +74,25 @@ it('does it also for someone who types on at once, and leaves the cursor where t
   expect(box().selectionStart).toBe('a PARTY b'.length)
 })
 
+it('takes both of two that somebody wrote before the first was taken, and undo gives back the second for good', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await input('a :party:')
+  await input('a :party: :party:')
+  for (let i = 0; i < 3; i++) await act(async () => void vi.runAllTimers())
+  expect(box().value).toBe('a PARTY PARTY')
+  await input('a PARTY :party:', '', 'historyUndo')
+  await act(async () => void vi.runAllTimers())
+  expect(box().value).toBe('a PARTY :party:')
+})
+
+it('leaves the second alone if it was pasted by then', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  await input('a :party:')
+  await input('a :party: :party:', '', 'insertFromPaste')
+  for (let i = 0; i < 3; i++) await act(async () => void vi.runAllTimers())
+  expect(box().value).toBe('a PARTY :party:')
+})
+
 it('doesn’t once the text is gone, for example sent', async () => {
   vi.useFakeTimers({toFake: ['setTimeout']})
   await input('a :party:')
