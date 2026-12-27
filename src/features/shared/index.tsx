@@ -35,16 +35,22 @@ export const byMonth = (items: readonly SharedItem[]): readonly {name: string; i
   return months
 }
 
-const Tile = ({item}: {item: SharedItem}) => {
+/** Only there while it's near, because it holds the whole file. */
+const Preview = ({item}: {item: SharedItem}) => {
   const chat = useChat()
-  const [ref, near] = useNearView<HTMLAnchorElement>({leaves: true})
-  const {url, error} = useBlobUrl(near ? item.id : null, () => chat.attachments.preview(item), {online: true})
+  const {url, error} = useBlobUrl(item.id, () => chat.attachments.preview(item), {online: true})
   const [broken, setBroken] = useState(false)
+  if (url && !broken) return <img src={url} alt="" draggable={false} onError={() => setBroken(true)} />
+  return (broken || error) && <span className="quiet">{item.body}</span>
+}
+
+const Tile = ({item}: {item: SharedItem}) => {
+  const [ref, near] = useNearView<HTMLAnchorElement>({leaves: true})
   const isVideo = item.kind === 'm.video'
   return (
     <li>
       <a ref={ref} href={isVideo ? messageHref(item.roomId, item.eventId) : panelHref(item.roomId, PHOTO, item.id)} aria-label={`${isVideo ? 'Video' : 'Photo'} from ${item.senderName}, ${day.format(item.sentAt)}`}>
-        {url && !broken ? <img src={url} alt="" draggable={false} onError={() => setBroken(true)} /> : (broken || error) && <span className="quiet">{item.body}</span>}
+        {near && <Preview item={item} />}
         {isVideo && <span className="video-play"><svg viewBox="0 0 24 24" aria-hidden><path d="M8 4.8v14.4L19.5 12z" /></svg></span>}
       </a>
     </li>
