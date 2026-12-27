@@ -130,9 +130,12 @@ describe('an answer to the last question', () => {
 
   it('counts also when something that was written before the question reached the session', async () => {
     await add(OWNER, 'and in bold')
-    await world.session()
     pass(1)
-    await endWith(QUESTION)
+    await world.session({said: {id: 'x', text: QUESTION}})
+    pass(1)
+    await world.session({seen: 1})
+    pass(20)
+    await leave()
     await add(OWNER, 'short')
     expect(world.briefs).toHaveLength(2)
   })
@@ -288,6 +291,13 @@ describe('nothing starts', () => {
     expect(world.last().body).toContain(HINT)
   })
 
+  it('and nothing is said to a friend in a thread that they never asked anything in', async () => {
+    await endWith(QUESTION)
+    const {length} = world.sent
+    await nothing(() => add(FRIEND, 'short'))
+    expect(world.sent).toHaveLength(length)
+  })
+
   it.each<[string, () => Promise<unknown>]>([
     ['an edit', () => world.write(OWNER, '* short', {'m.new_content': {msgtype: 'm.text', body: 'short'}, 'm.relates_to': {rel_type: 'm.replace', event_id: thread}})],
     ['a reaction', () => world.react(OWNER, world.last().id)],
@@ -313,6 +323,9 @@ describe('nothing starts', () => {
     await endWith(QUESTION)
     await add(OWNER, 'stop')
     expect(world.last().body).toBe('Then I’ll leave it at that.')
+    const {length} = world.sent
+    await add(OWNER, 'stop')
+    expect(world.sent).toHaveLength(length)
     await nothing(() => add(OWNER, 'thanks'))
   })
 

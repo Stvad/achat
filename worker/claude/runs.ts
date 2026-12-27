@@ -162,8 +162,8 @@ export const connectRuns = (db: Database) => {
     openQuestion: async (thread: string, at: number): Promise<{run_id: string; text: string} | null> => {
       const last = await first<{run_id: string; text: string}>(`
         SELECT s.run_id, s.text FROM claude_said s JOIN claude_runs r ON r.id = s.run_id
-        WHERE r.id = ${latestIn('?1')} AND r.stop_at IS NULL AND s.said_at <= ?2 AND NOT s.in_passing
-        AND NOT EXISTS (SELECT 1 FROM claude_said l WHERE l.run_id = r.id AND NOT l.in_passing AND (l.said_at > s.said_at OR (l.said_at = s.said_at AND l.rowid > s.rowid)))
+        WHERE r.id = ${latestIn('?1')} AND r.stop_at IS NULL AND s.said_at <= ?2
+        AND s.rowid = (SELECT rowid FROM claude_said WHERE run_id = r.id AND NOT in_passing ORDER BY said_at DESC, rowid DESC LIMIT 1)
         AND NOT EXISTS (SELECT 1 FROM claude_follow_ups f WHERE f.run_id = r.id AND NOT f.from_achat AND NOT f.was_lost
           AND f.written_at > s.said_at AND coalesce(f.settled_at, ?2) > s.said_at) -- by both clocks, because the writer's may be ahead
       `, thread, at)
