@@ -61,6 +61,9 @@ export interface Engine {
   stop(atOnce?: boolean): Promise<void>
 }
 
+/** For a message that the engine was to send again or let go of: it has sent it, or let go of it before. */
+export const isNotWaiting = (error: unknown) => error instanceof EngineError && error.code === 'unknown_local_echo'
+
 /** The engine first ends its tasks (up to 5 seconds) and its syncing (up to 10), and then saves its login.
  *  The next start is signed out if that's cut off. Less than `ENDS_WITHIN_MS` in soleTab.ts. */
 const STOP_MS = 20_000
@@ -87,6 +90,8 @@ export const startEngine = (): Engine => {
   const syncListeners = new Set<(state: SyncState) => void>()
   const answerListeners = new Set<(answered: boolean) => void>()
   const editListeners = new Set<(news: EditNews) => void>()
+  /** The engine sends what it still has as soon as it runs, and the chat is there a moment later. */
+  const earlyNews: EditNews[] = []
   let roomsAnswered = false
   let lastId = 0
   let ended: string | null = null
@@ -110,7 +115,10 @@ export const startEngine = (): Engine => {
     if ('crashed' in data) return crash(data.crashed)
     if ('log' in data) return console.warn(data.log)
     if ('sync' in data) return syncListeners.forEach(listener => listener(data.sync))
-    if ('editNews' in data) return editListeners.forEach(listener => listener(data.editNews))
+    if ('editNews' in data) {
+      if (!editListeners.size) earlyNews.push(data.editNews)
+      return editListeners.forEach(listener => listener(data.editNews))
+    }
     if ('roomsAnswered' in data) {
       roomsAnswered = data.roomsAnswered
       return answerListeners.forEach(listener => listener(roomsAnswered))
@@ -151,7 +159,10 @@ export const startEngine = (): Engine => {
       if (roomsAnswered) listener(true)
       return listen(answerListeners, listener)
     },
-    onEditNews: listener => listen(editListeners, listener),
+    onEditNews: listener => {
+      earlyNews.splice(0).forEach(listener)
+      return listen(editListeners, listener)
+    },
     onCrash: listener => listen(crashListeners, listener),
     stop: async (atOnce = false) => {
       if (ended) return

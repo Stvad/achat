@@ -25,7 +25,7 @@ afterEach(async () => {
 const message = (body: string, status: Message['status'], over: Partial<Message> = {}) => ({id: body, roomId: '!r', threadId: null, body, status, notSentBecause: null, ...over}) as Message
 const show = async (messages: readonly Message[], outbox: object = {}, here: string | null = null) => {
   const chat = {
-    subscribe: () => () => {}, version: () => 0, messages: () => messages, identities: {mayWrite: () => true}, threads: {here},
+    subscribe: () => () => {}, version: () => 0, messages: () => messages, identities: {mayWrite: () => true}, threads: {here, of: vi.fn(async () => null)},
     outbox: {failed: () => messages.filter(({status}) => status === 'failed'), isHeldUp: () => messages.some(({status}) => status === 'sending'), canRetry: () => true, canDrop: () => true, refusedText: () => null, retry: vi.fn(async () => {}), drop: vi.fn(async () => {}), ...outbox},
   } as unknown as ChatApi
   const runtime = resolveFacetRuntimeSync(unsentFeature)
@@ -106,6 +106,33 @@ describe('a change that the server refused', () => {
     expect(composers.read('!r').text, 'nor does beginning something else lose it').toBe('at 8')
     composers.finish('!r')
     expect(composers.read('!r')).toMatchObject({text: 'see you th', mode: null})
+  })
+
+  it('goes to where the message is', async () => {
+    const {threads} = await show([{...change, threadId: '$t'}], {refusedText})
+    await press('Edit')
+    expect(threads.of).toHaveBeenCalledWith('!r', '$x')
+    vi.mocked(threads.of).mockClear()
+    await show([change], {refusedText})
+    await press('Edit')
+    expect(threads.of).not.toHaveBeenCalled()
+  })
+
+  it('goes into the box also when that’s for another message, or for a newer change to the same one, which comes back', async () => {
+    const chat = await show([change], {refusedText: () => ({body: 'at 8', mentions: [{userId: '@bea:x', text: 'Bea'}]})})
+    const composers = composersOf(chat)
+    const reply = {id: 'reply', message: message('b', 'sent', {eventId: '$b'}), label: ''}
+    const newer = {id: 'edit', message: change, label: '', text: 'at 7'}
+    for (const mode of [reply, newer]) {
+      composers.start('!r', mode)
+      composers.setText('!r', 'half a sent')
+      await press('Edit')
+      expect(composers.read('!r')).toMatchObject({text: 'at 8', mode: {id: 'edit', message: change}, mentions: [{userId: '@bea:x', text: 'Bea'}]})
+      composers.finish('!r')
+      expect(composers.read('!r')).toMatchObject({text: 'half a sent', mode: {id: mode.id}})
+      composers.clear('!r')
+      composers.finish('!r')
+    }
   })
 
   it('goes into the box of its thread, as the text of a file if it is that', async () => {

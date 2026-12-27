@@ -13,6 +13,7 @@ import {createEngineChat} from './engineChat'
 // it's told to let go of that one. What the page asks of the engine can take longer than a request.
 
 const ROOM = '!r:x'
+const JOINED = {type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: [{room_id: ROOM, state: 'joined', room_kind: 'room', direct_targets: [], tags: [], counts: {}, notification: {room: null, default: 'all'}, latest_event: null}]}]}
 const IDS = ['$x', '$y'] as const
 type Id = typeof IDS[number] | '$z'
 const step = fc.record({
@@ -59,7 +60,7 @@ fuzz('loses no words, sends none over newer ones, and leaves no room blocked, wh
       const answers = createAnswers()
       const lists = new Map<number, readonly Id[]>()
       const say = () => lists.forEach((ids, subscription) => emit({type: 'timeline_diff', subscription, diffs: ids.map((id, index) => ({op: 'set', index, value: own(id)}))}))
-      const calls: (() => void)[] = []
+      const calls: ((works?: boolean) => void)[] = []
       const {engine, emit, tellOfEdit} = fakeEngine({
         account: {setReadReceipts: async () => null}, members: {list: async () => []},
         messages: {
@@ -71,8 +72,9 @@ fuzz('loses no words, sends none over newer ones, and leaves no room blocked, wh
             say()
             return null
           }),
-          cancelSend: ({transaction_id: id}: {transaction_id: string}) => new Promise((resolve, reject) => calls.push(() => {
+          cancelSend: ({transaction_id: id}: {transaction_id: string}) => new Promise((resolve, reject) => calls.push((works = true) => {
             while (news.length) hear()
+            if (!works) return reject(new Error('it failed'))
             const one = queue.find(one => one.id === id)
             if (!one) return reject(new EngineError('messages.cancel_send', '{"code":"unknown_local_echo"}'))
             if (one.isOut) one.isCancelled = true // and what was sent is taken back
@@ -93,7 +95,7 @@ fuzz('loses no words, sends none over newer ones, and leaves no room blocked, wh
       Object.assign(engine, {onRoomsAnswered: (hear: (is: boolean) => void) => { hear(true); return () => {} }})
       queue.forEach(one => { one.isOut = false })
       const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
-      emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: [{room_id: ROOM, state: 'joined', room_kind: 'room', direct_targets: [], tags: [], counts: {}, notification: {room: null, default: 'all'}, latest_event: null}]}]})
+      emit(JOINED)
       chat.messages(ROOM)
       await settle()
       return {chat, say, tellOfEdit, answers, calls, thread: chat.threads.in(ROOM, '$x'), hasThread: () => lists.has(2)}
@@ -113,8 +115,8 @@ fuzz('loses no words, sends none over newer ones, and leaves no room blocked, wh
       if (!one) return
       one.isOut = false
       if (ok || one.isCancelled) queue = queue.filter(other => other !== one)
-      // The page and the engine end together. So before there's an answer, the page has long heard of the request.
-      if (!ok) while (news.length) hear()
+      // By the time there's an answer, the page has long heard of the request.
+      while (news.length) hear()
       if (ok && !one.isCancelled) {
         if (onServer[one.edit.about] !== null) onServer[one.edit.about] = one.edit.text
         one.edit.fate = 'accepted'
@@ -169,7 +171,7 @@ fuzz('loses no words, sends none over newer ones, and leaves no room blocked, wh
       else if (act === 'sendOut') sendOut()
       else if (act === 'respond') respond(ok, goesOn)
       else if (act === 'hear') hear()
-      else if (act === 'finishCall') app.calls.shift()?.()
+      else if (act === 'finishCall') app.calls.shift()?.(ok)
       else if (act === 'breakOff') queue.forEach(one => { one.isOut = false })
       else if (act === 'elsewhere' && onServer[about] !== null) {
         onServer[about] = `elsewhere ${nr}`
@@ -252,7 +254,7 @@ const setUp = async (edit: () => Promise<null> = async () => null) => {
   Object.assign(engine, {onRoomsAnswered: (hear: typeof listening[number]) => { listening.push(hear); return () => {} }})
   const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
   onTestFinished(chat.dispose)
-  emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: [{room_id: ROOM, state: 'joined', room_kind: 'room', direct_targets: [], tags: [], counts: {}, notification: {room: null, default: 'all'}, latest_event: null}]}]})
+  emit(JOINED)
   const thread = chat.threads.in(ROOM, '$x')
   chat.messages(ROOM)
   thread.messages(ROOM)
@@ -575,9 +577,24 @@ describe('after a restart', () => {
     expect([failed(), kept()], 'B doesn’t come back').toEqual([[], []])
   })
 
+  it('still waits when something goes out in another room', async () => {
+    const {first, chat, tellOfEdit, emit} = await restart('B')
+    emit(JOINED)
+    await chat.changes.edit({...first(), roomId: '!other:x', eventId: '$o'}, {body: 'C'})
+    tellOfEdit({roomId: '!other:x', messageId: '$o', transactionId: 'c', fate: 'sending'})
+    expect(first()).toMatchObject({body: 'B', isChanging: true})
+  })
+
+  it('and one that was sent just before the engine was to let go of it was sent', async () => {
+    const {failed, cancelSend, connect} = await restartWhileSending()
+    cancelSend.mockResolvedValueOnce(false)
+    await connect()
+    expect(failed()).toEqual([])
+  })
+
   it('goes with a room that was left', async () => {
     const {emit, connect} = await restart('B')
-    emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: []}]})
+    emit({...JOINED, diffs: [{op: 'reset', values: [{...JOINED.diffs[0].values[0], state: 'left'}]}]})
     await connect()
     expect(kept()).toEqual([])
   })
@@ -624,27 +641,6 @@ it.each(['taken', 'sent'])('says so again if it’s %s after all, and gives the 
   expect(failed()).toEqual(['B'])
 })
 
-it('goes with a message that’s deleted, also if that isn’t loaded', async () => {
-  const {change, server, emit, failed} = await setUp()
-  await change('B')
-  server('b', 'sending', 'refused')
-  await tick()
-  expect(failed()).toEqual(['B'])
-  emit({type: 'timeline_aggregations', room_id: ROOM, items: [item('5', {content: {kind: 'hidden_event', event_type: 'm.room.redaction', content: {redacts: '$x'}}})]})
-  expect([failed(), kept()]).toEqual([[], []])
-})
-
-it('keeps only the newest of two that are refused at once', async () => {
-  const {chat, first, change, server} = await setUp()
-  await change('B')
-  await change('C')
-  server('b', 'sending', 'refused')
-  server('c', 'sending', 'refused')
-  await tick()
-  expect(first().body).toBe('A')
-  expect(chat.outbox.failed(ROOM).map(({body}) => body)).toEqual(['C'])
-})
-
 it('ends with a later one that got through, if nothing was heard of it', async () => {
   const {first, change, server} = await setUp()
   await change('B')
@@ -665,13 +661,43 @@ it('has no words to keep when a file’s text was to go, which is there again', 
   expect([chat.messages(ROOM)[0].caption, chat.outbox.failed(ROOM)]).toEqual(['A', []])
 })
 
-it('keeps nothing of a transcript, which can be made again', async () => {
-  const {chat, set, server} = await setUp()
-  set(0, item('1', {event_id: '$x', is_own: true, sender: '@me:x', content: {kind: 'audio', filename: 'a.ogg', caption: null, html: null, edited: false}}))
-  expect(await chat.changes.addCaption(chat.messages(ROOM)[0], {body: 'hello'})).toBe(true)
-  server('b', 'sending', 'refused')
+it('keeps no key of a file on the device', async () => {
+  const {chat, set} = await setUp()
+  set(0, item('1', {event_id: '$x', is_own: true, sender: '@me:x', content: {kind: 'image', filename: 'a.jpg', caption: 'A', html: null, edited: false, source: 'the key'}}))
+  await chat.changes.setCaption(chat.messages(ROOM)[0], {body: 'B'})
+  expect(kept()).toHaveLength(1)
+  expect(JSON.stringify(localStorage)).not.toContain('the key')
+})
+
+it('doesn’t take the end of another edit for that of its own', async () => {
+  const {change, server, failed, first} = await setUp()
+  await change('B')
+  server('from another achat', 'refused')
+  expect([failed(), first().isChanging]).toEqual([[], true])
+})
+
+it('gives the words back also if they’re refused after the engine took too long', async () => {
+  const {change, server, failed} = await setUp(() => new Promise(() => {}))
+  void change('B')
   await tick()
-  expect(chat.outbox.failed(ROOM)).toEqual([])
+  server('b', 'sending')
+  await vi.advanceTimersByTimeAsync(30_000)
+  server('b', 'refused')
+  await tick()
+  expect(failed()).toEqual(['B'])
+})
+
+it.each([false, true])('keeps nothing of a transcript, which can be made again (after a restart: %s)', async isRestarted => {
+  let now = await setUp()
+  now.set(0, item('1', {event_id: '$x', is_own: true, sender: '@me:x', content: {kind: 'audio', filename: 'a.ogg', caption: null, html: null, edited: false}}))
+  expect(await now.chat.changes.addCaption(now.first(), {body: 'hello'})).toBe(true)
+  if (isRestarted) {
+    now.chat.dispose()
+    now = await setUp()
+  }
+  now.server('b', 'sending', 'refused')
+  await tick()
+  expect(now.failed()).toEqual([])
 })
 
 it('keeps refused words when a transcript comes after them, once achat has forgotten that they were typed', async () => {

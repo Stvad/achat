@@ -9,14 +9,25 @@
  * - `dropped`: the same, but nobody needs the words any more.
  * - `free`: refused, and the engine has let go. The words wait for the person.
  */
-export type ChangeState = 'waiting' | 'sending' | 'doubtful' | 'refused' | 'dropped' | 'free'
+export type KeptState = 'waiting' | 'sending' | 'doubtful' | 'refused' | 'dropped' | 'free'
+/**
+ * The others aren't kept on the device. Until the engine has it for sure:
+ * - `typed`: it can still have something to look up.
+ * - `handed over`: the engine may send it.
+ * - `late`: that takes too long to say that it will be sent. It still can be.
+ *
+ * And after that:
+ * - `through`: the server has it, and the engine is about to show it.
+ */
+export type ChangeState = KeptState | 'typed' | 'handed over' | 'late' | 'through'
 
 export type ChangeEvent =
   | 'goes out' | 'accepted' | 'refused'
   /** What `cancelSend` says: it had it until now, or it doesn't have it. */
   | 'let go' | 'not there'
   | 'start'
-  /** The engine sends in order. So this is over once it sends a later change of the message, or one that was typed in the room since the start. */
+  /** The engine sends in order. So this is over once it sends a later change of the message, or a change that was typed in the room
+   *  since the start. */
   | 'passed'
   /** One that was sent before comes first after a start. This one didn't, though the server answers. */
   | 'silent'
@@ -30,19 +41,21 @@ export type ChangeEvent =
 
 type Next = Partial<Record<ChangeEvent, ChangeState | 'gone'>>
 /** Whatever isn't here changes nothing. It goes only when it was sent, or when the engine doesn't have it and nobody needs the words. */
-const NEXT: Record<ChangeState, Next> = {
+const NEXT: Record<KeptState, Next> = {
   waiting: {'goes out': 'sending', passed: 'gone', 'newer answered': 'gone', 'room left': 'gone'},
   // It can go out while the engine is asked to let go, which then takes it back.
-  sending: {accepted: 'gone', refused: 'refused', 'let go': 'free', passed: 'doubtful', silent: 'doubtful', 'newer answered': 'dropped', 'room left': 'gone'},
-  // Nobody has let go of it before, so if it isn't there it was sent.
-  doubtful: {'goes out': 'sending', accepted: 'gone', refused: 'refused', 'let go': 'free', 'not there': 'gone', start: 'sending', 'newer answered': 'dropped', 'room left': 'gone'},
+  sending: {accepted: 'through', refused: 'refused', 'let go': 'free', passed: 'doubtful', silent: 'doubtful', 'newer answered': 'dropped', 'room left': 'gone'},
+  // If it isn't there it was sent, unless achat ended just when the engine had let go.
+  doubtful: {'goes out': 'sending', accepted: 'through', refused: 'refused', 'let go': 'free', 'not there': 'gone', start: 'sending', 'newer answered': 'dropped', 'room left': 'gone'},
   refused: {accepted: 'gone', 'let go': 'free', 'not there': 'free', 'newer answered': 'dropped', decided: 'dropped', deleted: 'dropped', 'room left': 'gone'},
   dropped: {accepted: 'gone', 'let go': 'gone', 'not there': 'gone', 'room left': 'gone'},
   free: {'newer answered': 'gone', decided: 'gone', deleted: 'gone', said: 'gone', 'room left': 'gone'},
 }
 
+export const isKeptState = (state: unknown): state is KeptState => typeof state === 'string' && Object.hasOwn(NEXT, state)
+
 /** `hasWords` is false for what nobody typed, such as a transcript, and for a file's text that was taken away. */
-export const nextState = (state: ChangeState, event: ChangeEvent, hasWords: boolean): ChangeState | 'gone' => {
+export const nextState = (state: KeptState, event: ChangeEvent, hasWords: boolean): ChangeState | 'gone' => {
   const next = NEXT[state][event] ?? state
   if (hasWords) return next
   return next === 'refused' ? 'dropped' : next === 'free' ? 'gone' : next

@@ -39,7 +39,8 @@ export const createChanges = ({engine, item}: ChatCore, {begin}: Pick<NewestEdit
     const isNew = !before.some(body => body && toOutgoing({body}).mentions_room)
     return {...outgoing, mentions_room: isNew || await inTime(toldEveryone(message), false, LOOK_UP_MS)}
   }
-  const handOver = async (edit: ReturnType<NewestEdits['begin']>, params: Promise<Parameters<typeof messages.edit>[0]>) => {
+  type EditParams = Parameters<typeof messages.edit>[0]
+  const handOver = async (edit: ReturnType<NewestEdits['begin']>, params: EditParams | Promise<EditParams>) => {
     const tooLong = setTimeout(edit.tooLong, SENT_WITHIN_MS)
     try {
       const ready = await params
@@ -75,7 +76,7 @@ export const createChanges = ({engine, item}: ChatCore, {begin}: Pick<NewestEdit
       await inTurn(message, async typed => {
         const now = item(message)?.content
         if (typed || !now || !('caption' in now) || now.caption !== null) return typed
-        await handOver(begin(message, {body, mentions}, true), Promise.resolve({room_id: message.roomId, event_id: eventIdOf(message), body, media_caption: true, ...(mentions && {mentions: mentions.map(({userId}) => userId)})}))
+        await handOver(begin(message, {body, mentions}, true), {room_id: message.roomId, event_id: eventIdOf(message), body, media_caption: true, ...(mentions && {mentions: mentions.map(({userId}) => userId)})})
         isAdded = true
         return body
       })

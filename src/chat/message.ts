@@ -41,10 +41,6 @@ export const repliesTo = ({thread_root, event_id}: TimelineItemView) => (thread_
 /** It can't be decrypted, and the engine doesn't say whether it's in a thread. */
 export const isLocked = ({content, thread_root}: TimelineItemView) => content.kind === 'unable_to_decrypt' && thread_root === null
 
-/** The message that an event deletes, which the engine passes on also for one that isn't loaded. Others wrote it, so it can be anything. */
-export const deletedBy = ({content}: TimelineItemView): unknown =>
-  content.kind === 'hidden_event' && content.event_type === 'm.room.redaction' ? content.redacts ?? (content.content as {redacts?: unknown} | null | undefined)?.redacts : null
-
 /** The engine counts items from the start again in every list, and a room and its threads show the same messages. */
 export const messageId = ({id}: TimelineItemView, threadId: string | null) => (threadId === null ? id : `${threadId} ${id}`)
 

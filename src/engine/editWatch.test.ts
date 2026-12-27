@@ -57,6 +57,7 @@ it('waits until the engine has read the answer, which then ends the request', as
   await vi.advanceTimersByTimeAsync(500)
   expect(tell).toHaveBeenCalledOnce()
   ending.abort()
+  expect(tell, 'the engine is still at it').toHaveBeenCalledOnce()
   await vi.advanceTimersByTimeAsync(0)
   expect(tell).toHaveBeenLastCalledWith(expect.objectContaining({fate: 'accepted'}))
 })

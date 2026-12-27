@@ -1,4 +1,4 @@
-import {EngineError} from '@/engine/engine'
+import {isNotWaiting} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Message} from './api'
 import type {ChatCore} from './core'
@@ -32,7 +32,7 @@ export const createOutbox = (core: ChatCore, {itemsIn, read, edits}: {
   const act = async <T>(call: (target: {room_id: string; transaction_id: string}) => Promise<T>, {roomId, transactionId}: Message): Promise<T> => {
     if (transactionId === null) throw new Error(GONE)
     return call({room_id: roomId, transaction_id: transactionId}).catch((error: unknown) => {
-      throw error instanceof EngineError && error.code === 'unknown_local_echo' ? new Error(GONE) : error
+      throw isNotWaiting(error) ? new Error(GONE) : error
     })
   }
   return {
