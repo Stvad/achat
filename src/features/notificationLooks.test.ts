@@ -46,6 +46,12 @@ it.each<[string, () => unknown]>([['fails', () => { throw new Error('no') }], ['
   vi.restoreAllMocks()
 })
 
+it.each([null, undefined])('takes %s for wanting nothing any more, so that nothing goes on unsaid', answer => {
+  const {looksOf, add} = start()
+  add('one', ({notificationLooksFacet: looks}) => looks.of({id: 'one', look: () => answer}))
+  expect(settleLooks(looksOf([A]).get(A.id)!, {one: {silent: true}})).toEqual({look: null, looks: {}})
+})
+
 it('goes on with the rest where one part is no use, and hides rather too much', () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const {looksOf, add} = start()
