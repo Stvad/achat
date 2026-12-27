@@ -34,6 +34,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await header.locator('.chip').evaluate(chip => { for (let i = 0; i < 3; i++) chip.after(Object.assign(chip.cloneNode(true), {id: 'more'})) })
   await page.setViewportSize({width: 320, height: 844})
   assert.ok(await isWhole(warning, header), 'other controls in the header must leave the warning whole')
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320, 'nor may they make the page wider than the screen')
   await shot('crowded')
   await page.evaluate(() => document.querySelectorAll('#more').forEach(chip => chip.remove()))
   await page.setViewportSize({width: 390, height: 844})
