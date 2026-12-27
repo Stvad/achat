@@ -1,0 +1,2 @@
+.unsent { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; padding: .35rem 1.25rem; font-size: .85rem; }
+.unsent p { flex: 1 0 100%; overflow-wrap: anywhere; color: var(--error); }

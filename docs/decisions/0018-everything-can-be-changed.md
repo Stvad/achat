@@ -59,7 +59,7 @@ What it gets and when it may send are rules for honest code, like the closed poi
 
 **Your yes or no to a room's extension** is in the same list, by the room, the message with the code, and the code's hash. The code itself stays in the room, and what comes from there runs only if it has that hash. So the server learns nothing of your decision and can't make one, and new code asks again on all devices until one of them has your answer. A no to code that you never agreed to has no hash, so it can't become a yes when two devices bring their lists together.
 
-The server can hold back a change, such as switching one off, or bring back an older list. So each device keeps a copy, of the list and of the code, and merges it with what the account has. Each extension counts its changes, and nothing older counts. A new device can't know, so it shows what it would run and asks once. If all you ever said was no, there's nothing to ask about.
+The server can hold back a change, such as switching one off, or bring back an older list. So each device keeps a copy, of the list and of the code, and merges it with what the account has. Each extension counts its changes, and nothing older counts. An off holds until someone who knew of it turns the extension on. A new device can't know, so it shows what it would run and asks once. If all you ever said was no, there's nothing to ask about.
 
 From its copy, a device starts extensions at once and without a connection, and switching one off works without one, too. If the account's data is lost, or another app replaced it with something that isn't such a list, a device puts its copy back. A device that was never unlocked has only what was added on it.
 

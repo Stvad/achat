@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
 import {useAnswering, useChat} from '@/app/context'
 import {isComposing} from '@/app/shortcuts'
+import {useLasting} from '@/app/useLasting'
 import {formatSize} from '../format'
 import {TellsEveryone} from '../tellsEveryone'
 import {addHere, takeBack} from './addHere'
@@ -76,19 +77,6 @@ const holdsFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('F
 const touch = matchMedia('(pointer: coarse)')
 const CONVERSATIONS = '.conversation, .thread'
 
-/** Whether something has been so for this long, because what's over in a moment needs no words. */
-const useLasting = (isSo: boolean, ms: number) => {
-  const [lasts, setLasts] = useState(false)
-  useEffect(() => {
-    if (!isSo) return
-    const timer = setTimeout(() => setLasts(true), ms)
-    return () => {
-      clearTimeout(timer)
-      setLasts(false)
-    }
-  }, [isSo, ms])
-  return lasts
-}
 const PATIENCE_MS = 500
 
 /** Files chosen, pasted or dropped are shown first, with room for a caption. */
@@ -164,7 +152,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Enter' || event.shiftKey || isComposing(event.nativeEvent) || touch.matches) return
     event.preventDefault()
-    send()
+    if (!event.repeat) send() // it may have been pressed to choose the file
   }
   return (
     <>

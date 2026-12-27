@@ -44,6 +44,15 @@ it('says a message failed only when nothing will try again', () => {
   expect(status({status: 'failed', recoverable: false})).toBe('failed')
 })
 
+it('says why a file wasn’t sent if it’s too large, whoever noticed', () => {
+  const why = (error: string, over: object = {}) => read({send_state: {status: 'failed', recoverable: false, error, blocked: null, ...over}})?.notSentBecause
+  const TOO_LARGE = 'It’s larger than the server takes'
+  expect(why('the server returned an error: [413 / M_TOO_LARGE] no')).toBe(TOO_LARGE)
+  expect(why('The provided media is too large to upload. Maximum upload length is 5 bytes')).toBe(TOO_LARGE)
+  expect(why('the server returned an error: [403 / M_FORBIDDEN] no')).toBeNull()
+  expect(why('M_TOO_LARGE', {recoverable: true})).toBeNull()
+})
+
 it('warns about what one message is, and not about what nearly every message is', () => {
   const issue = (code: MessageShieldView['code'], critical = false) => toTrustIssue({code, critical})
   expect(toTrustIssue(null)).toBeNull()

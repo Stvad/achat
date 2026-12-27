@@ -8,6 +8,11 @@ const room = (over: object = {}) => toRoom({
   counts: {unread: 0, notifying: 0, highlight: 0, marked: false}, notification: {room: null, default: 'all'}, latest_event: null, unread: 0, ...over,
 } as unknown as RoomListItemView)
 const counts = (over: object) => ({unread: 0, notifying: 0, highlight: 0, marked: false, ...over})
+it('knows that the newest message there is still on its way', () => {
+  const newest = {own: true, kind: 'text', body: 'hi', timestamp: 5}
+  expect([room({latest_event: {...newest, sending: true}}).unsent, room({latest_event: {...newest, sending: false}}).unsent, room().unsent]).toEqual([true, false, false])
+})
+
 const latest = (over: object) => room({latest_event: {sender: '@b:x', own: false, sender_label: null, kind: 'text', body: 'hi', timestamp: 5, ...over}}).preview
 
 it('tells a mention from other unread messages, and those from what makes no noise', () => {

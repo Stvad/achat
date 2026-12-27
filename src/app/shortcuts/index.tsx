@@ -69,6 +69,9 @@ export const Shortcuts = () => {
     const onKeyDown = (event: KeyboardEvent) => {
       // AltGr writes signs, and counts as Ctrl with Alt. Firefox says the same of a Mac's ⌥.
       if (event.defaultPrevented || isComposing(event) || (!isMac() && event.getModifierState('AltGraph'))) return
+      // Browsers press a button again and again while it's held, and by then the focus can be on another one: that of what the
+      // first press opened. The space bar presses only when it's let go.
+      if (event.repeat && event.key === 'Enter' && event.target instanceof Element && !event.target.matches('textarea')) return event.preventDefault()
       const {shortcuts, shown} = now.current
       const having = pressed(shortcuts, event)
       if (!having.length) return

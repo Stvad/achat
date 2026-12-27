@@ -8,6 +8,8 @@ export interface Bound extends MainShortcut {
   main: boolean
   /** It comes from an extension of the room, which can call it anything. */
   ofRoom: boolean
+  /** Its keys do, though it may be one of achat's. */
+  hasRoomsKeys: boolean
 }
 
 interface Contributed {
@@ -18,16 +20,24 @@ interface Contributed {
 const listOf = (keys: Shortcut['keys']) => (typeof keys === 'string' ? [keys] : keys)
 const nameOf = (combination: Combination) => JSON.stringify(combination)
 
+/** For the browser, and for any text. With ⌘V or ⌘R, nobody expects to do something in a room. */
+const KEPT_FREE = [
+  ...['A', 'C', 'V', 'X', 'Y', 'Z', 'Shift+V', 'Shift+Z', 'L', 'N', 'Q', 'R', 'T', 'W', 'Shift+N', 'Shift+R', 'Shift+T', 'Shift+W', '[', ']'].map(keys => `Mod+${keys}`),
+  'F5', 'Alt+ArrowLeft', 'Alt+ArrowRight',
+]
+const isKeptFree = (combination: Combination, where: Shortcut['where'], mac: boolean) =>
+  !(where === 'message' && combination.key === 'c') && KEPT_FREE.some(keys => nameOf(parseKeys(keys, mac)!) === nameOf(combination))
+
 /** A letter alone may do something only on a message that has the focus. Anywhere else, someone may be writing. And a room
  *  can't take what a page can't be used without, such as Enter and the arrows. */
-const isAllowed = (combination: Combination, where: Shortcut['where'], byRoom: boolean) =>
-  combination.key !== 'Tab' && (where === 'message' || !needsModifier(combination, byRoom))
+const isAllowed = (combination: Combination, where: Shortcut['where'], byRoom: boolean, mac: boolean) =>
+  combination.key !== 'Tab' && (where === 'message' || !needsModifier(combination, byRoom)) && !(byRoom && isKeptFree(combination, where, mac))
 
 const combinationsOf = ({id, where}: MainShortcut, keys: Shortcut['keys'], byRoom: boolean, mac: boolean) => {
   const found = new Map<string, Combination>()
   for (const each of listOf(keys)) {
     const combination = parseKeys(each, mac)
-    if (combination && isAllowed(combination, where, byRoom)) found.set(nameOf(combination), combination)
+    if (combination && isAllowed(combination, where, byRoom, mac)) found.set(nameOf(combination), combination)
     else console.warn(`“${each}” can’t be the keys of the shortcut “${id}”`)
   }
   return [...found.values()]
@@ -46,7 +56,10 @@ export const bind = (main: readonly MainShortcut[], own: Contributed, room: Cont
   const others = own.shortcuts.filter(({id}) => !ofRoom.some(shortcut => shortcut.id === id))
   const inOrder = (shortcuts: readonly MainShortcut[], is: Pick<Bound, 'main' | 'ofRoom'>): Bound[] => shortcuts.toReversed()
     .sort((a, b) => Number(!!chosenKeys(b.id)) - Number(!!chosenKeys(a.id)))
-    .map(shortcut => ({...shortcut, ...is, combinations: combinationsOf(shortcut, chosenKeys(shortcut.id) ?? shortcut.keys, is.ofRoom || !!roomsKeys(shortcut.id), mac)}))
+    .map(shortcut => {
+      const hasRoomsKeys = is.ofRoom || !!roomsKeys(shortcut.id)
+      return {...shortcut, ...is, hasRoomsKeys, combinations: combinationsOf(shortcut, chosenKeys(shortcut.id) ?? shortcut.keys, hasRoomsKeys, mac)}
+    })
   const first = inOrder(main, {main: true, ofRoom: false})
   // Those can never do anything.
   const taken = new Set(first.flatMap(({where, applies, combinations}) => (where || applies ? [] : combinations.map(nameOf))))
@@ -75,8 +88,10 @@ const applies = (shortcut: MainShortcut, place: MainShortcutPlace) => {
 /** Those that have these keys, the ones that go first at the beginning. */
 export const pressed = (shortcuts: readonly Bound[], press: Press, mac = isMac()): readonly Bound[] => {
   const having = (exactly: boolean) => shortcuts.filter(({combinations}) => combinations.some(wanted => isPressed(wanted, press, {mac, exactly})))
-  // On a German keyboard, ⌘⇧7 is also how ⌘/ is pressed.
-  return [...new Set([...having(true), ...having(false)])]
+  // On a German keyboard, ⌘⇧7 is also how ⌘/ is pressed. There a room's own ⌘⇧7 mustn't take the way out.
+  const [exactly, all] = [having(true), having(false)]
+  const isWayOut = (shortcut: Bound) => shortcut.main && !exactly.includes(shortcut)
+  return [...new Set([...(all.some(isWayOut) ? [...exactly.filter(({hasRoomsKeys}) => !hasRoomsKeys), ...all.filter(isWayOut)] : []), ...exactly, ...all])]
 }
 
 /** Which of them it is there. Null leaves the keys to the browser. */

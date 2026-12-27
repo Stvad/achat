@@ -4,15 +4,15 @@ import {expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
 import {createOverlap, order, overtaking} from './overlapping.testing'
 import {REPOSITORY} from './settings'
-import {ADMIN, createWorld, OWNER} from './world.testing'
+import {createWorld, OWNER} from './world.testing'
 
-// GitHub calls several times when checks end, and a ✅ or the look of every minute can come in between.
+// GitHub calls several times when checks end, and the owner's approval or the look of every minute can come in between.
 
-const ASKS = /put a ✅ on (this|the) message/
+const ASKS = /needs the owner’s approval/
 const about = {pull_request: {number: 12}}
 
-fuzz('merges what has a ✅ once, and then asks for none and says no longer that it’s ready', 35, fc.asyncProperty(
-  fc.constantFrom('asked for', 'asked for', 'not asked for', 'merges by itself'), fc.boolean(), fc.boolean(), fc.array(fc.constantFrom('hint', 'checks', 'minute', 'admin'), {maxLength: 3}), fc.oneof(overtaking, order({minLength: 20, maxLength: 60})),
+fuzz('merges what’s approved once, and then asks for none and says no longer that it’s ready', 35, fc.asyncProperty(
+  fc.constantFrom('asked for', 'asked for', 'not asked for', 'merges by itself'), fc.boolean(), fc.boolean(), fc.array(fc.constantFrom('hint', 'checks', 'minute', 'owner'), {maxLength: 3}), fc.oneof(overtaking, order({minLength: 20, maxLength: 60})),
   async (kind, passedBefore, hasTold, others, picks) => {
     vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -27,19 +27,20 @@ fuzz('merges what has a ✅ once, and then asks for none and says no longer that
         if (hasTold || !isAsked) await world.webhook('pull_request', about)
       }
       const asking = world.sent.findLast(({id}) => ASKS.test(world.shown(id)))
+      const page = await world.openPage()
       world.checks = 'success'
       const calls = {
         hint: () => world.webhook('pull_request', about), checks: () => world.finishChecks('success'), minute: () => world.nextMinute(),
-        admin: async () => (asking ? (await world.react(ADMIN, asking.id)).status : 0),
+        owner: async () => page && world.sign(page),
       }
-      await run([...asking ? [calls.admin] : [], calls.checks, ...others.map(other => calls[other])], picks)
+      await run([calls.owner, calls.checks, ...others.map(other => calls[other])], picks)
       // Afterwards it's quiet, and everything answers.
       await world.nextMinute()
       vi.setSystemTime(Date.now() + 60 * 60 * 1000)
       await world.checkUp()
       const said = world.sent.map(({id}) => world.shown(id))
       const end = said.findIndex(text => text.startsWith('Merged'))
-      expect([world.merges.length, end >= 0], said.join('\n---\n')).toEqual([asking || kind === 'merges by itself' ? 1 : 0, world.merges.length === 1])
+      expect([world.merges.length, end >= 0], said.join('\n---\n')).toEqual([page || kind === 'merges by itself' ? 1 : 0, world.merges.length === 1])
       if (end < 0) return
       expect(said.slice(end + 1).filter(text => ASKS.test(text) || /\bready\b|newer/.test(text)), said.join('\n---\n')).toEqual([])
       if (!isAsked) expect(world.shown(asking!.id), said.join('\n---\n')).toContain('It’s merged.')
@@ -50,9 +51,9 @@ fuzz('merges what has a ✅ once, and then asks for none and says no longer that
     }
   }))
 
-fuzz('merges on a ✅ on any message that still asks for one, though the checks passed while it was being written', 25, fc.asyncProperty(
-  fc.nat(16), fc.boolean(), fc.nat(5), fc.oneof(fc.constant([0, ...Array<number>(60).fill(-1)]), order({minLength: 20, maxLength: 60})),
-  async (steps, looksTwice, pick, picks) => {
+fuzz('asks for an approval, and merges on one, though the checks passed while the message was being written', 25, fc.asyncProperty(
+  fc.nat(16), fc.boolean(), fc.oneof(fc.constant([0, ...Array<number>(60).fill(-1)]), order({minLength: 20, maxLength: 60})),
+  async (steps, looksTwice, picks) => {
     vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-25')})
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const world = createWorld()
@@ -71,8 +72,8 @@ fuzz('merges on a ✅ on any message that still asks for one, though the checks 
       const said = world.sent.map(({id}) => world.shown(id))
       const asking = world.sent.filter(({id}) => ASKS.test(world.shown(id)))
       expect(asking.length, said.join('\n---\n')).toBeGreaterThan(0)
-      await world.react(ADMIN, asking[pick % asking.length].id)
-      expect(world.merges, `${said.join('\n---\n')}\n--- then a ✅ on\n${world.shown(asking[pick % asking.length].id)}\n${world.last().body}`).toHaveLength(1)
+      await world.sign()
+      expect(world.merges, said.join('\n---\n')).toHaveLength(1)
     } finally {
       vi.restoreAllMocks()
       vi.unstubAllGlobals()

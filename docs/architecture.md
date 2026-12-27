@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Picture`, `pictureText`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign` and `When` in `src/app` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, and `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Picture`, `pictureText`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When` and `useLasting` in `src/app` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -123,7 +123,7 @@ The same kind of file, for one person on all of their devices ("Your extensions"
 
 1. **In the account** (`src/chat/ownExtensions.ts`). A list, encrypted like the reminders (`src/chat/sealedList.ts`), says which there are, whether each is on, in which rooms, and the hash of its code. Each code is an entry of its own, by its hash. The server can't read or add any, so agreeing on one device counts for all.
 2. **On the device** (`src/app/extensions/own.ts`). A copy of the list and the code. It starts from that, and what's decided there counts there at once, both also without a connection. The other devices hear of it when they can.
-3. **Two devices that don't know of each other's changes** both keep them (`src/app/extensions/merge.ts`): each extension counts its changes, and apart from those how often it was switched on or off. The one that switched more often counts, and after as many on both, it's off. A removed one stays in the list as removed, so that nobody brings it back.
+3. **Two devices that don't know of each other's changes** both keep them (`src/app/extensions/merge.ts`): each extension counts its changes, and the one with more counts. Apart from those, each device marks its offs. Turning it on takes back the marks that are known there, and it's on when none is left. So an off holds until someone who knew of it turns it on, however late it arrives. A removed one stays in the list as removed, so that nobody brings it back.
 4. **A list that's older or gone** changes nothing: the device merges what it has with what's there, and saves the result. What it doesn't know from an older list stays off until the person has looked at it.
 5. **A new device** can't tell an old list from the newest, so it shows what it would run and asks once. It never follows a list without that, not even one without any code. From such a one it only takes over what was said no to.
 6. **It can use more points** than one of a room, and gets the whole `ChatApi`. Work in the background starts and ends with it (`src/app/background.ts`).
@@ -148,6 +148,8 @@ The engine misses changes to a room's extensions in a gap in syncing, for exampl
 
 `chat.drafts` keeps it on the device ([decision 12](decisions/0012-keeping-what-isnt-sent.md) says what and why), and `useKept` does that for a form. Text is in `localStorage`, files and recordings in the database `achat-drafts`, both by account. Only the tab that signed in or started last may write there.
 
+The engine keeps an edit of a message until it's sent, but doesn't say what became of it, and of several it shows only the first. So its worker watches the requests that carry edits (`src/engine/editWatch.ts`), and until the server has answered the last one, achat shows what was typed last (`src/chat/newestEdits.ts`).
+
 ## Reading a conversation
 
 `chat.messages` returns one list, from wherever loading has got to up to the newest message. `useJump` goes to any message, given the server's id, from anywhere in the app: `history.loadBackTo` loads older pages until it's there. The engine can also show only the messages around one, but not those from there to the newest, so achat doesn't use that. Going back thousands of messages takes a while, and it gives up after 5,000.
@@ -164,7 +166,7 @@ As in Slack ([decision 13](decisions/0013-threads.md)): what's said in a thread 
 
 Inside a thread, `useChat` gives a chat object that is limited to it (`chat.threads.in`, `src/chat/threads.ts`): for that room, `messages`, `history` and `reading` are about the thread, what's sent goes into it, and what isn't sent yet is kept apart from the room's (`drafts`). So the timeline, the text box, panels and whatever features put beside them are the ones from the room. A new way to send something has to be added to that object, or it would go to the room. A panel about a message needs the message's `threadId` in its address (`panelHref`). `useWholeChat` always gives the usual one, for what exists once for each sign-in, such as the voice player.
 
-The engine's list for a room does have the messages of its threads. achat takes them out (`messagesIn`), and counts replies from them. When the message a thread is about is deleted, the engine tells the room, but not always the thread, so the thread goes by the room.
+The engine's list for a room does have the messages of its threads. achat takes them out (`messagesIn`), and counts replies from them. As long as one can't be decrypted, the engine doesn't say that it's in a thread. So achat asks the server before such a message counts as read (`src/chat/lockedReplies.ts`). Until then, or if the server can't say, it's treated as one in the room. When the message a thread is about is deleted, the engine tells the room, but not always the thread, so the thread goes by the room.
 
 **What's new in threads** (`src/chat/threadNews.ts`) is counted here, because the engine's count for a room leaves threads out, and it counts in a thread only once the server knows how far you've read there. That's so after you've opened it or written in it. In any other thread, everything counts as new that came after what you'd last read in the room, by the time this device began to show threads apart, or signed in. It hears of replies from the engine's list of notifications, from what a room has loaded, and from the server's list of threads, which it asks for when a room opens and after a gap in syncing. The cost: in a room you don't open, a reply that doesn't notify you isn't marked. Replies you'd be notified about add to the number in the room list. In the room, a chip in the header leads to a list of its threads, because the message a thread is about can be far back.
 

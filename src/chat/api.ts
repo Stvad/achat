@@ -41,6 +41,8 @@ export interface RoomSummary {
   lowPriority: boolean
   lastActivity: number
   preview: string
+  /** What `preview` shows is yours and hasn't been sent: it's on its way, waits, or was refused. */
+  unsent: boolean
 }
 
 export type NotifyMode = 'all' | 'mentions' | 'none'
@@ -458,6 +460,11 @@ export interface ChatApi {
   }
   /** Your messages that haven't been sent (src/chat/outbox.ts). */
   outbox: {
+    /** What won't be sent there unless someone tries again, threads included, the oldest first. Nothing for a room that wasn't
+     *  opened lately. */
+    failed(roomId: string): readonly Message[]
+    /** Whether something else there waits for one of those. */
+    isHeldUp(roomId: string): boolean
     canRetry(message: Message): boolean
     retry(message: Message): Promise<void>
     canDrop(message: Message): boolean
