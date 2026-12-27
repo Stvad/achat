@@ -112,6 +112,17 @@ const seenFirst = (action, title, warnings) => {
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 
+const SECRETS = 'Such a file can get at the secrets that achat is deployed with.'
+/** What has to be in view at the button, the longest first: with all names, or for some only how many there are. */
+const warningsFor = (parts, workflows) => {
+  if (!parts.length) return []
+  const listed = (names, words, word) => [words, `${plural(names.length, word)}, listed at the top`]
+  const [all, few] = listed(parts, parts.join('; '), 'sensitive part').map(what => `Look closely: it changes ${what}.`)
+  if (!workflows.length) return [all, few]
+  const [named, counted] = listed(workflows, workflows.join(', '), 'file').map(which => `Careful: this changes what GitHub runs (${which}). ${SECRETS}`)
+  return [`${named} ${all}`, `${named} ${few}`, `${counted} ${few}`]
+}
+
 const showPull = async number => {
   let [seen, openedAt] = [null, 0]
   // Also when the page is opened again, from the chat or after reading on GitHub. Code in achat can open it too, and so
@@ -146,11 +157,13 @@ const showPull = async number => {
     if (!change) return show(make('h1', {}, `#${number}`), make('p', {}, {
       merged: 'This is merged.', closed: 'This was closed without merging.', open: 'There’s nothing to merge here now: its checks haven’t passed, or it doesn’t fit with other changes made since.',
     }[state]), link)
-    const {title, what, notTested, hasMore, files, parts, review, problem, since, isRunning, isApproved} = change
+    const {title, what, notTested, hasMore, files, parts, workflows = [], review, problem, since, isRunning, isApproved} = change
     const count = key => files.reduce((sum, file) => sum + file[key], 0)
     show(
       make('h1', {}, `#${number}: ${title}`),
       make('p', {}, `Its code last changed on ${new Date(since).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}.`),
+      workflows.length ? make('section', {className: 'warning'}, make('h2', {}, 'Careful: this changes what GitHub runs'), ...workflows.map(path => make('p', {}, path)),
+        make('p', {}, `${SECRETS} It also decides what is checked, so that its checks passed says less. Merge it only if you’ve read these files on GitHub.`)) : null,
       parts.length ? make('section', {className: 'warning'}, make('h2', {}, 'Look closely: it changes'), ...parts.map(part => make('p', {}, part))) : null,
       make('section', {}, make('h2', {}, 'What changed, in its own words'), make('p', {}, what)),
       make('section', {}, make('h2', {}, 'Not tested'), make('p', {}, notTested)),
@@ -163,7 +176,7 @@ const showPull = async number => {
       problem ? make('p', {}, problem) : isApproved ? null : seenFirst(button(isRunning ? `Merge #${number} once they pass` : `Merge #${number}`, merge),
         // As it is at the top, but without gaps that could push the words out of sight.
         make('h2', {}, `#${number}: ${title.replace(BLANKS, ' ')}`),
-        parts.length ? [parts.join('; '), `${plural(parts.length, 'sensitive part')}, listed at the top`].map(what => `Look closely: it changes ${what}.`) : []),
+        warningsFor(parts, workflows)),
     )
   }
   await load()

@@ -112,7 +112,7 @@ const run = async () => {
     const form = await (await fetch(page)).text()
     const [, state] = /state=(\w+)/.exec(form)
     const manifest = JSON.parse(/value="([^"]+)"/.exec(form)[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'))
-    assert.deepEqual([manifest.hook_attributes.url, manifest.default_permissions], [`${app}/claude/github`, {contents: 'write', pull_requests: 'read', actions: 'read'}])
+    assert.deepEqual([manifest.hook_attributes.url, manifest.default_permissions], [`${app}/claude/github`, {contents: 'write', pull_requests: 'read', actions: 'read', workflows: 'write'}])
     await fetch(`${manifest.redirect_url}?code=wrong&state=someone-elses`)
     await fetch(`${manifest.redirect_url}?code=the-code&state=${state}`)
   }

@@ -426,11 +426,29 @@ const run = async () => {
   await phone.reads('Note that there is 1 finding that nobody has looked into.')
   step('it says what a review has found that nobody has dealt with')
 
-  world.change = {...CHANGE, problem: 'It changes how checks and deploys run, and GitHub doesn’t let me merge that. It needs the owner’s computer.'}
+  world.change = {...CHANGE, problem: 'It changes something in .github/ other than a workflow. That needs the owner’s computer.'}
   await phone.tab.goto(`${page}7`)
-  await phone.reads('It needs the owner’s computer')
+  await phone.reads('That needs the owner’s computer')
   assert.equal(await phone.tab.getByRole('main').getByRole('button').count(), 0)
   step('there’s no button for what it can’t merge')
+
+  const WORKFLOWS = ['.github/workflows/check.yml', '.github/workflows/deploy.yml']
+  world.change = {...CHANGE, workflows: WORKFLOWS, parts: ['how checks and deploys run', ...CHANGE.parts]}
+  await phone.tab.goto(`${page}7`)
+  const [careful, box] = [phone.tab.locator('section', {has: phone.tab.getByRole('heading', {name: 'Careful: this changes what GitHub runs'})}), phone.tab.locator('.act')]
+  assert.match(await careful.innerText(), /check\.yml\n+\.github\/workflows\/deploy\.yml\n+Such a file can get at the secrets that achat is deployed with\. It also decides what is checked/)
+  assert.match(await box.innerText(), /Careful: this changes what GitHub runs \(\.github\/workflows\/check\.yml, \.github\/workflows\/deploy\.yml\)\. Such a file can get at the secrets that achat is deployed with\. Look closely: it changes how checks and deploys run; the server part/)
+  await shoot(phone, 'workflow')
+  world.change = {...world.change, workflows: Array.from({length: 120}, (_, i) => `.github/workflows/a-rather-long-name-${i}.yml`)}
+  await phone.tab.goto(`${page}7`)
+  await box.getByText('Careful: this changes what GitHub runs (120 files, listed at the top). Such a file can get at the secrets that achat is deployed with. Look closely: it changes 2 sensitive parts, listed at the top.', {exact: true}).waitFor()
+  assert.match(await careful.innerText(), /name-0\.yml[^]*name-119\.yml/)
+  // What an older version noted says nothing of workflows.
+  world.change = CHANGE
+  await phone.tab.goto(`${page}7`)
+  await box.waitFor()
+  assert.equal(await careful.count(), 0)
+  step('at the button it says that a change is to what GitHub runs, which files, and what they can get at')
 
   Object.assign(world, {change: {...CHANGE, isRunning: true}, state: 'open'})
   const merged = world.merged.length

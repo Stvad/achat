@@ -588,7 +588,7 @@ describe('approving', () => {
   })
 
   it.each<[string, World['files']]>([
-    ['.github/workflows/check.yml', [{filename: '.github/workflows/check.yml', additions: 1, deletions: 1}]],
+    ['.github/CODEOWNERS', [{filename: '.github/CODEOWNERS', additions: 1, deletions: 1}]],
     ['more files than GitHub lists', Array.from({length: 300}, (_, i) => ({filename: `src/${i}.ts`, additions: 1, deletions: 0}))],
   ])('leaves a change to %s to the owner’s computer', async (_, files) => {
     world.files = files
@@ -667,7 +667,7 @@ describe('merging by itself', () => {
     await goThrough(PLAIN)
     expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
     expect(world.bodies().slice(-2)).toEqual([expect.stringContaining('merges by itself'), expect.stringContaining('Merged.')])
-    expect(world.tokens).toBeGreaterThan(0)
+    expect(world.tokens.length).toBeGreaterThan(0)
   })
 
   it('waits for the owner all the same unless that was turned on, and says what else to look at', async () => {

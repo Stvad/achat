@@ -103,8 +103,10 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     strangers: [] as object[],
     /** Other pull requests, all like `pull`. */
     others: [] as {number?: number}[],
-    /** How often the app asked for a token. */
-    tokens: 0,
+    /** What each token that the Worker asked for may do. */
+    tokens: [] as Record<string, string>[],
+    /** Whether the owner has let our app change workflows. */
+    mayChangeWorkflows: true,
     /** What's live: a commit, and all those it contains. */
     live: '' as string,
     contained: [] as string[],
@@ -266,6 +268,10 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     const [, number, action] = /^pulls\/(\d+)(\/merge)?$/.exec(path) ?? []
     if (method === 'PUT' && action) {
       const {sha, merge_method: method_, commit_title: title} = JSON.parse(String(init.body)) as {sha: string; merge_method: string; commit_title: string}
+      const isWide = (init.headers as Record<string, string>).Authorization === 'Bearer installation-workflows'
+      const workflow = world.files.find(({filename, previous_filename: before}) => [filename, before].some(name => name?.startsWith('.github/workflows/')))
+      if (workflow && !isWide) return json({message: `refusing to allow a GitHub App to create or update workflow \`${workflow.filename}\` without \`workflows\` permission`}, 403)
+      if (!workflow && isWide) throw new Error('This needs no such token')
       if (method_ !== 'squash') throw new Error('A session’s own commits must not get into the main branch')
       world.titles.push(title)
       if (world.mergedBefore) Object.assign(pull!, MERGED)
@@ -295,8 +301,11 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (url === 'https://api.github.com/app/installations/7/access_tokens') {
       const [head, claim, signature] = String((init.headers as Record<string, string>).Authorization).replace('Bearer ', '').split('.')
       const isApp = createVerify('RSA-SHA256').update(`${head}.${claim}`).verify(APP_KEY.publicKey, signature, 'base64url')
-      world.tokens++
-      return isApp && JSON.parse(Buffer.from(claim, 'base64url').toString()).iss === 5 ? json({token: 'installation'}, 201) : json({}, 401)
+      if (!isApp || JSON.parse(Buffer.from(claim, 'base64url').toString()).iss !== 5) return json({}, 401)
+      const {permissions} = JSON.parse(String(init.body)) as {permissions: Record<string, string>}
+      if (permissions.workflows && !world.mayChangeWorkflows) return json({message: 'The permissions requested are not granted to this installation.'}, 422)
+      world.tokens.push(permissions)
+      return json({token: permissions.workflows ? 'installation-workflows' : 'installation'}, 201)
     }
     if (url.startsWith('https://api.github.com/') && (init.headers as Record<string, string>).Authorization !== 'Bearer installation') return json({}, 401)
     if (url === 'https://api.github.com/graphql') {

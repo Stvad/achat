@@ -36,7 +36,16 @@ What code in achat can still do is show a page that looks like this one, or open
 
 ## What it may merge
 
-Whatever passed its checks, except how checks and deploys run (`.github/`): GitHub refuses that to our app. The owner agreed on 2026-12-26 to give the app that permission once the button has merged something. `whyNoButton` in `worker/claude/touched.ts` is the line to change then.
+Whatever passed its checks, except what's in `.github/` beside the workflows, such as the steps that they share, and more files than GitHub lists. Those need the owner's Mac (`whyNoButton` in `worker/claude/touched.ts`).
+
+**Workflows too, since 2026-12-27.** Those are the files that GitHub runs (`.github/workflows/`). The owner gave our app the permission for them, and said "go for it" to merging them with the button. What holds for them:
+
+- **Only with the passkey**, whatever else may merge by itself one day. `sensitiveParts` makes any change in `.github/` wait, and `merge` in `worker/claude/github.ts` doesn't even try one without the owner's approval.
+- **The Worker can't do it by mistake.** All day it uses a token that leaves the permission out. Only merging an approved change to a workflow asks for one that has it. That doesn't help against somebody who has taken over the Worker, because the app's key can ask for both.
+- **The page says it twice**, at the top and in the box that has to be in view before the button works: that this changes what GitHub runs, which files, and that such a file can get at the secrets for deploying. Only if the names don't fit into the box is their number there instead.
+- **"All checks passed" says less here.** A pull request is checked by the workflow that it brings, so one that changes `check.yml` can make itself pass. The page says that, too. Read such files on GitHub before merging.
+- **Nothing of it runs with a key before it's merged.** The key for deploying opens only for `main` ([decision 8](0008-deploying.md#how-main-goes-live)).
+- **If GitHub refuses after all**, the page says which permission is missing.
 
 ## What's left
 

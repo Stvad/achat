@@ -6,6 +6,7 @@ import {createWorld, FRIEND, MERGED, OWNER, PAGE, ROOM, type World} from './worl
 // What becomes of a signature. That there was one, merge/door.test.ts checks.
 
 const WORKFLOW = [{filename: '.github/workflows/deploy.yml', additions: 1, deletions: 0}]
+const OWNERS = [{filename: '.github/CODEOWNERS', additions: 1, deletions: 0}]
 const SERVER = [{filename: 'scripts/upload.mjs', additions: 1, deletions: 2}]
 const elsewhere = {head: {ref: 'claude/share-location', sha: 'aaa', repo: {full_name: 'Stvad/achat'}}}
 let world: World
@@ -35,7 +36,7 @@ describe('what the page shows', () => {
     expect(await shown()).toEqual({
       view: {state: 'open', change: {
         commit: 'aaa', since: Date.now(), version: `aaa-${approve!.changes}-${approve!.words}`,
-        title: 'Show the weekday', what: 'Dates show the weekday.', notTested: 'A real iPhone.', hasMore: false, review: null, problem: null, isRunning: false, isApproved: false,
+        title: 'Show the weekday', what: 'Dates show the weekday.', notTested: 'A real iPhone.', hasMore: false, review: null, problem: null, workflows: [], isRunning: false, isApproved: false,
         files: [{path: 'scripts/upload.mjs', added: 1, removed: 2}, {path: 'src/app/dates.ts', added: 3, removed: 1}], parts: ['the tools that test, build and deploy'],
       }},
       approve: {pull: 12, sha: 'aaa', changes: expect.stringMatching(/^[0-9a-f]{64}$/), words: expect.stringMatching(/^[0-9a-f]{64}$/)},
@@ -64,10 +65,16 @@ describe('what the page shows', () => {
     }
   })
 
-  it('says why the button can’t merge a workflow, or more files than there’s a list of', async () => {
-    world.files = WORKFLOW
+  it('names the workflows that it changes, also one that’s renamed or goes away', async () => {
+    world.files = [...SERVER, {filename: 'docs/old.yml', previous_filename: '.github/workflows/old.yml', additions: 0, deletions: 0}, ...WORKFLOW]
     await ready()
-    expect(await shown()).toMatchObject({view: {change: {problem: expect.stringContaining('GitHub doesn’t let me')}}, approve: null})
+    expect(await shown()).toMatchObject({view: {change: {problem: null, workflows: ['.github/workflows/old.yml', '.github/workflows/deploy.yml'], parts: expect.arrayContaining(['how checks and deploys run'])}}, approve: {sha: 'aaa'}})
+  })
+
+  it('says why the button can’t merge the rest of .github, or more files than there’s a list of', async () => {
+    world.files = [...OWNERS, ...WORKFLOW]
+    await ready()
+    expect(await shown()).toMatchObject({view: {change: {problem: expect.stringContaining('owner’s computer')}}, approve: null})
     world.files = Array.from({length: 300}, (_, i) => ({filename: `src/app/a${i}.ts`, additions: 1, deletions: 0}))
     world.pull!.head.sha = 'bbb'
     await world.finishChecks('success')
@@ -230,12 +237,12 @@ describe('a signature', () => {
     expect(world.bodies().filter(body => body.startsWith('Merged'))).toEqual([])
   })
 
-  it('merges no workflow, whatever the page showed', async () => {
+  it('merges nothing that has no button, whatever the page showed', async () => {
     await ready()
-    world.files = WORKFLOW
+    world.files = OWNERS
     await world.finishChecks('success')
     const {approve} = JSON.parse((world.rows('SELECT found FROM claude_proposals')[0] as {found: string}).found) as {approve: Approved}
-    expect(await press(approve)).toContain('GitHub doesn’t let me')
+    expect(await press(approve)).toContain('owner’s computer')
     expect(world.merges).toEqual([])
   })
 
@@ -324,6 +331,76 @@ describe('a signature', () => {
 
 })
 
+describe('a change to a workflow', () => {
+  const wide = () => world.tokens.filter(({workflows}) => workflows)
+  beforeEach(() => { world.files = [...WORKFLOW, ...SERVER] })
+
+  it('merges with the owner’s passkey, and only that one step may touch workflows', async () => {
+    await ready()
+    expect([world.merges, wide()]).toEqual([[], []])
+    expect(await press()).toBeNull()
+    expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
+    expect(wide()).toEqual([{contents: 'write', pull_requests: 'read', actions: 'read', workflows: 'write'}])
+  })
+
+  it('merges once its checks have passed, if it was approved before', async () => {
+    await world.openPull()
+    expect(await press()).toBeNull()
+    expect([world.merges, wide()]).toEqual([[], []])
+    await world.finishChecks('success')
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('never merges by itself, where the owner’s plain requests do', async () => {
+    world = createWorld({ownerSkipsApproval: true})
+    vi.stubGlobal('fetch', world.fakeFetch)
+    await world.write(OWNER, '@Claude show the weekday')
+    world.files = WORKFLOW
+    await ready()
+    expect([world.merges, wide()]).toEqual([[], []])
+    expect(world.last().body).toContain('because it changes how checks and deploys run')
+  })
+
+  it('isn’t merged after another commit, or with failed checks', async () => {
+    await ready()
+    const approved = await read()
+    world.checks = 'failure'
+    expect(await press(approved)).toContain('haven’t passed')
+    world.checks = 'success'
+    world.pull!.head.sha = 'bbb'
+    expect(await press(approved)).toContain('has changed')
+    expect([world.merges, wide()]).toEqual([[], []])
+  })
+
+  const MISSING = 'GitHub doesn’t let my app change workflows'
+  it('says so when the app may not do that', async () => {
+    world.mayChangeWorkflows = false
+    await ready()
+    expect(await press()).toMatch(new RegExp(`${MISSING}.*“Workflows”.*Read and write`))
+    expect(world.merges).toEqual([])
+    world.mayChangeWorkflows = true
+    expect(await press()).toBeNull()
+  })
+
+  it('says so, too, when GitHub refuses only the merge itself, but not when that’s about something else', async () => {
+    await ready()
+    let message = 'refusing to allow a GitHub App to create or update workflow `.github/workflows/deploy.yml` without `workflows` permission'
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (url.endsWith('/pulls/12/merge') ? new Response(JSON.stringify({message}), {status: 403}) : world.fakeFetch(url, init)))
+    expect(await press()).toContain(MISSING)
+    message = 'Repository rule violations found'
+    expect(await press()).toContain('GitHub refused to merge it')
+  })
+
+  it('says so in the chat when it was approved before the checks passed', async () => {
+    world.mayChangeWorkflows = false
+    await world.openPull()
+    expect(await press()).toBeNull()
+    await world.finishChecks('success')
+    expect(world.merges).toEqual([])
+    expect(world.bodies()).toContainEqual(expect.stringContaining(`I haven’t merged it, because ${MISSING}`))
+  })
+})
+
 describe('what Claude says about it', () => {
   const finishWith = async (files: World['files'], page: string | undefined = PAGE) => {
     Object.assign(world.env, {MERGE_PAGE: page})
@@ -336,8 +413,8 @@ describe('what Claude says about it', () => {
     expect(world.shown((await finishWith(SERVER)).id)).toMatch(/It needs the owner’s approval, because .*\. The owner merges it with their fingerprint: https:\/\/merge\.example\/12$/)
   })
 
-  it('is the computer for a workflow, or as long as there’s no page', async () => {
-    expect((await finishWith(WORKFLOW)).body).toContain('owner’s computer')
+  it('is the computer for the rest of .github, or as long as there’s no page', async () => {
+    expect((await finishWith(OWNERS)).body).toContain('owner’s computer')
     await world.react(OWNER, world.last().id)
     expect(world.last().body).toContain('owner’s computer')
     expect(world.bodies().join()).not.toContain(PAGE)

@@ -18,7 +18,7 @@ import {around, brief, describe, linkTo, readAndMerge, wordsOf, type Outcome} fr
 import type {Run} from './runs'
 import {REPOSITORY} from './settings'
 import {isListening} from './talk'
-import {sensitiveParts, whyNoButton} from './touched'
+import {sensitiveParts, whyNoButton, workflowsIn} from './touched'
 import {inWords, quotedIn, withoutQuotes} from './words'
 
 const MINUTE = 60 * 1000
@@ -30,6 +30,8 @@ const LATE_REVIEW = 4 * MINUTE
 const LOOKS = 3
 /** Said once that a request's pull request can't go in, after sessions have tried. */
 const GAVE_UP = 'gave-up'
+/** Finishes "because …". */
+const NOT_ALLOWED = 'GitHub doesn’t let my app change workflows'
 const CLOSED = 'The pull request was closed without merging, so this won’t go in.'
 
 /** Goes along in a message: what exactly it describes. Nothing is merged by it. */
@@ -147,7 +149,7 @@ const finish = async (desk: Desk, found: Case, pull: Pull, device: string | null
 /** Merges it, or returns what kept it from that. `found` and `pull` are as they were just looked up.
  *  `device`: whose signature approved it. Null if nobody had to, by `reasonsToWait`. `counts`: whether that
  *  still holds, asked last. Every caller has to say. */
-const merge = async (desk: Desk, found: Case, pull: Pull, device: string | null, counts: () => Promise<boolean>): Promise<'changed' | 'refused' | null> => {
+const merge = async (desk: Desk, found: Case, pull: Pull, changes: Changes, device: string | null, counts: () => Promise<boolean>): Promise<'changed' | 'refused' | 'not allowed' | null> => {
   // Its description can change while we look at what merging does.
   const latest = await desk.github.pull(pull.number)
   if (!latest || latest.state === 'closed') return 'refused'
@@ -159,7 +161,7 @@ const merge = async (desk: Desk, found: Case, pull: Pull, device: string | null,
   if (latest.draft || !latest.isOurs || latest.sha !== pull.sha || wordsOf(latest) !== wordsOf(pull) || !await counts()) return 'changed'
   // Before merging: GitHub's webhook may be faster than the rest of this, and then `finish` there has to say it.
   if (device !== null) await desk.proposals.sign(pull.number, pull.sha, device)
-  const outcome = await desk.github.merge(pull, device === null ? 'Asked for in the group chat.' : 'Approved with the owner’s passkey.')
+  const outcome = await desk.github.merge(pull, {isApproved: device !== null, changesWorkflows: workflowsIn(changes.files).length > 0})
   // Again, because another signature for the same commit can have replaced the note, or taken it back. If the rest
   // fails, whoever looks next has to know.
   if (outcome === 'merged' && device !== null) await desk.proposals.sign(pull.number, pull.sha, device)
@@ -272,7 +274,7 @@ const answer = async (desk: Desk, found: Case & {run: Run}, pull: Pull, changes:
   const late = mergesItself ? await reasonsToWait(desk, found, pull, changes!) : []
   if (late.length)
     await tell(desk, found, `${occasion}-late`, `I haven’t merged it after all, because ${late.join(', and because ')}. ${readAndMerge(buttonFor(desk, number, changes))}`, [owner])
-  else if (mergesItself && pull.isOurs && await merge(desk, found, pull, null, async () => !await isBeingFixed(desk, found.run, number, {sha: pull.sha, description}))) {
+  else if (mergesItself && pull.isOurs && await merge(desk, found, pull, changes!, null, async () => !await isBeingFixed(desk, found.run, number, {sha: pull.sha, description}))) {
     // Usually because something else was merged at the same moment, so everything has to be looked at anew.
     if (!isLastTry) return lookAt(desk, number, {isLastTry: true})
     await tell(desk, found, `${occasion}-refused`, `GitHub didn’t let me merge it. To have me try again: ${readAndMerge(buttonFor(desk, number, changes))}`, [owner])
@@ -358,10 +360,11 @@ export const lookAt = async (desk: Desk, number: number, {isLastTry = false} = {
         if (await github.mainCommit() === changes!.main && await approvalOf(proposals, proposal, now) && await proposals.moveOffer(proposal, proposal.reported)) return true
         throw new Error('Something changed while this one read the room') // so that it's all looked at anew
       }
-      if (!await merge(desk, found, pull, device, counts)) return
+      const kept = await merge(desk, found, pull, changes!, device, counts)
+      if (!kept) return
       // As in `answer`.
       if (!isLastTry) return lookAt(desk, number, {isLastTry: true})
-      found.proposal = await end(desk, run, proposal, 'GitHub refused')
+      found.proposal = await end(desk, run, proposal, kept === 'not allowed' ? NOT_ALLOWED : 'GitHub refused')
     }
     if (!state && changes) await askEarly(desk, found as Case & {run: Run}, pull, changes, now, device)
   }
@@ -484,11 +487,11 @@ export const mergeSigned = async (desk: Desk, approved: Approved, by: By, isLast
     await lookNow() // also merges it if they have passed by now: whoever noticed that may not have seen this
     return isKept ? null : CHANGED
   }
-  const kept = await merge(desk, found, pull, by.name, async () => await desk.github.mainCommit() === changes.main && await desk.proposals.mayMerge(by.id)
+  const kept = await merge(desk, found, pull, changes, by.name, async () => await desk.github.mainCommit() === changes.main && await desk.proposals.mayMerge(by.id)
     && !(found.run && await isBeingFixed(desk, found.run, pull.number, {sha: pull.sha, description})))
   // Usually because something else was merged at the same moment. If merging still does the same, nobody has to press again.
   if (kept === 'changed' && !isLastTry) return mergeSigned(desk, approved, by, true)
-  return kept && (kept === 'changed' ? CHANGED : REFUSED)
+  return kept && {changed: CHANGED, refused: REFUSED, 'not allowed': `I didn’t merge it, because ${NOT_ALLOWED}. On GitHub, its permission “Workflows” has to be “Read and write”, and the owner has to accept that for this repository.`}[kept]
 }
 
 /** Says when a merged change is live, or once that it isn't though it should be. */
