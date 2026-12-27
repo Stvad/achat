@@ -1,4 +1,7 @@
-import {actionsFacet, composerModesFacet, type Place, type Subjects} from '@/app/extensionPoints'
+import {useEffect} from 'react'
+import {useChat, useSheets} from '@/app/context'
+import {actionsFacet, composerModesFacet, overlaysFacet, type Place, type Subjects} from '@/app/extensionPoints'
+import {routeNow} from '@/app/route'
 import {plainName} from '@/app/TrustSign'
 import type {ChatApi, Message} from '@/chat/api'
 import {mentionsOf} from './text/Formatted'
@@ -50,6 +53,16 @@ const whoWrote = ({senderName, senderId}: Message) => {
   return `${letters.slice(0, LONGEST_NAME).join('')}${letters.length > LONGEST_NAME ? '…' : ''} (${plainId(senderId)})`
 }
 
+/** The menu that it was deleted from is long closed. */
+const RefusedDeletion = () => {
+  const [chat, sheets] = [useChat(), useSheets()]
+  useEffect(() => chat.changes.onDeleteRefused(({roomId}) => {
+    const which = routeNow().roomId === roomId ? 'the message' : `a message in “${chat.room(roomId)?.name ?? 'another chat'}”`
+    sheets.failed(new Error(`The server wouldn’t delete ${which}, so everyone can still see it.`))
+  }), [chat, sheets])
+  return null
+}
+
 export const messageActionsFeature = [
   actionsFacet.of({
     about: 'writing', id: 'edit-last', label: 'Edit your last message', listedAs: 'Edit your last message, while the text box is empty', keys: 'ArrowUp',
@@ -74,4 +87,5 @@ export const messageActionsFeature = [
       if (confirm(message.mine ? 'Delete this message for everyone?' : `Delete the message from ${whoWrote(message)} for everyone?`)) await chat.changes.delete(message)
     },
   }),
+  overlaysFacet.of({id: 'refused-deletion', Component: RefusedDeletion}),
 ]

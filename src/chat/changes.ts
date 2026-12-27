@@ -3,6 +3,7 @@ import {eventIdOf, isClosed, type ChatCore} from './core'
 import {losesFormatting} from './formatting'
 import {textOf, type NewestEdits} from './newestEdits'
 import {inTime} from './people'
+import {fieldsOf} from './raw'
 import {toOutgoing} from '../../shared/markdown'
 
 const LOOK_UP_MS = 4000
@@ -62,6 +63,14 @@ export const createChanges = (core: ChatCore, {begin, mayWrite, mayDeleteOthers}
       return text.body
     })
   }
+  /** What was deleted here, by the server's ids. The engine takes back reactions and older edits in the same way, which says nothing.
+   *  What it doesn't have at hand it deletes at once, without keeping it to send, and then it says itself that it failed. */
+  const deletions = new Map<string, {message: Message; isKept: Promise<boolean>}>()
+  /** Somebody else may have, or the server did and its answer got lost. */
+  const isDeleted = async (message: Message): Promise<boolean> => {
+    const {source} = await timeline.eventSource({room_id: message.roomId, event_id: eventIdOf(message), include_original: false})
+    return !!fieldsOf(fieldsOf(JSON.parse(source)).unsigned).redacted_because
+  }
   return {
     canEdit: message => !isClosed(core, message.roomId) && message.mine && message.kind === 'm.text' && message.status === 'sent',
     losesFormatting,
@@ -87,7 +96,13 @@ export const createChanges = (core: ChatCore, {begin, mayWrite, mayDeleteOthers}
     delete: async message => {
       const which = {room_id: message.roomId, event_id: eventIdOf(message)}
       // In the queue it would wait behind what's held back until somebody has decided, and look as if it was done.
-      await (mayWrite(message.roomId) ? messages.redact(which) : messages.sendRedaction(which))
+      const done = mayWrite(message.roomId) ? messages.redact(which) : messages.sendRedaction(which)
+      deletions.set(which.event_id, {message, isKept: done.then(() => true, () => false)})
+      await done
     },
+    onDeleteRefused: listener => engine.onDeletionRefused(eventId => void (async () => {
+      const {message, isKept} = deletions.get(eventId) ?? {}
+      if (message && await isKept && !await isDeleted(message).catch(() => false)) listener(message)
+    })()),
   }
 }

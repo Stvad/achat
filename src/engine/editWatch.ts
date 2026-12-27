@@ -10,12 +10,12 @@ export type EditNews = Edit & {fate: 'sending' | 'accepted' | 'refused'}
 
 const SENDING = /\/rooms\/([^/]+)\/send\/[^/]+\/([^/]+)$/
 /** After these the engine tries again by itself (`from_status_code` in matrix-sdk), after the first with a new login. */
-const FOR_NOW = new Set([401, 408, 429, 500, 502, 503, 504, 507, 520])
+export const FOR_NOW = new Set([401, 408, 429, 500, 502, 503, 504, 507, 520])
 /** By then the engine has worked through an answer. */
 const READ_WITHIN_MS = 1000
 
 /** The engine doesn't encode every character, so not every address can be decoded. */
-const decode = (part: string): string => {
+export const decode = (part: string): string => {
   try {
     return decodeURIComponent(part)
   } catch {
@@ -31,7 +31,7 @@ const editedIn = async (request: Request): Promise<string | null> => {
 }
 
 /** A proxy can answer in place of the server. The engine takes that for a failure, and doesn't try again. */
-const isTaken = (text: string): boolean => {
+export const isTaken = (text: string): boolean => {
   try {
     return typeof (JSON.parse(text) as {event_id?: unknown} | null)?.event_id === 'string'
   } catch {

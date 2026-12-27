@@ -498,7 +498,7 @@ export interface ChatApi {
      *  none. Rejects when that can't be told, which isn't the same. */
     firstUnread(roomId: string): Promise<string | null>
     /** Another text whenever that can have another answer, because more was read, here or on another device, or something was marked
-     *  as unread. It says nothing else. It's here at once, while finding the first unread message can take many requests. */
+     *  as unread. It says nothing else. Usually it takes no request, while finding the first unread message can take many. */
     position(roomId: string): Promise<string>
     /** Null when the room has everything the server knew. Otherwise, such as after starting, it settles once what
      *  others wrote meanwhile has arrived, and says whether there was anything. Without a connection it waits. Fails
@@ -623,8 +623,11 @@ export interface ChatApi {
     addCaption(message: Message, text: Pick<OutgoingText, 'body' | 'mentions'>): Promise<boolean>
     /** Also what others wrote, where this account may and once the room was opened. */
     canDelete(message: Message): boolean
-    /** For everyone, and for good. */
+    /** For everyone, and for good. It's gone here at once, and the server hears of it as soon as it can be reached. */
     delete(message: Message): Promise<void>
+    /** Calls back when the server wouldn't delete a message, which then shows again. Not for one from before achat was started, nor
+     *  if `delete` rejected. */
+    onDeleteRefused(listener: (message: Message) => void): () => void
   }
   /** How this person keeps their own list, on all their devices (src/chat/rooms.ts). */
   marks: {
