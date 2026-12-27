@@ -14,6 +14,7 @@ const inBackground = () => document.visibilityState === 'hidden'
 let current: {chat: ChatApi; transcriber: Transcriber; transcriptions: Transcriptions} | undefined
 const currentOf = (chat: ChatApi) => {
   if (current?.chat !== chat) {
+    void current?.transcriber.stop()
     const transcriber = createTranscriber({open: openParakeet, onLoaded: device.setLoaded, inBackground})
     current = {chat, transcriber, transcriptions: createTranscriptions({chat, transcriber, transcripts: openTranscripts()})}
   }
@@ -21,10 +22,18 @@ const currentOf = (chat: ChatApi) => {
 }
 const useCurrent = () => currentOf(useWholeChat())
 
-/** Someone who starts recording will want the text soon after. While they talk there's time to load the model. */
-export const getReadyWhileRecording = (chat: ChatApi): (() => void) => onRecording(() => {
-  if (device.current().automatic && !inBackground()) void currentOf(chat).transcriber.getReady()
-})
+/** Someone who starts recording will want the text soon after. While they talk there's time to load the model.
+ *  Again when they stop, because a long recording outlasts `IDLE_MS`. */
+export const getReadyWhileRecording = (chat: ChatApi): (() => void) => {
+  const stop = onRecording(() => {
+    if (device.current().automatic && !inBackground()) void currentOf(chat).transcriber.getReady()
+  })
+  return () => {
+    stop()
+    // Another tab that takes over would take a model still loaded here for a crash.
+    if (current?.chat === chat) current.transcriber.rest()
+  }
+}
 
 // A phone soon ends an app that keeps this much memory in the background.
 document.addEventListener('visibilitychange', () => inBackground() && current?.transcriber.rest())

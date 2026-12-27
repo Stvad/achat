@@ -5,8 +5,9 @@ import * as device from './device'
 import {openParakeet} from './parakeet'
 import {getReadyWhileRecording} from './useTranscription'
 
+const dispose = vi.hoisted(() => vi.fn())
 vi.mock('./parakeet', () => ({
-  openParakeet: vi.fn(async () => ({prepare: async () => true, transcribe: async () => '', dispose: () => {}})),
+  openParakeet: vi.fn(async () => ({prepare: async () => true, transcribe: async () => '', dispose})),
 }))
 
 const settle = () => new Promise(resolve => setTimeout(resolve))
@@ -17,6 +18,7 @@ const record = () => {
 let stop: () => void
 beforeEach(() => {
   vi.mocked(openParakeet).mockClear()
+  dispose.mockClear()
   stop = getReadyWhileRecording({} as ChatApi)
 })
 afterEach(() => {
@@ -31,6 +33,21 @@ it('loads the model for a recording only while transcribing automatically is on'
   device.setAutomatic(true)
   await record()
   expect(openParakeet).toHaveBeenCalledOnce()
+})
+
+it('leaves no model behind when the chat goes, or another takes its place', async () => {
+  device.setAutomatic(true)
+  await record()
+  dispose.mockClear()
+  stop()
+  expect(dispose).toHaveBeenCalledOnce()
+  stop = getReadyWhileRecording({} as ChatApi)
+  await record()
+  const second = getReadyWhileRecording({} as ChatApi)
+  stop()
+  stop = second
+  await record()
+  expect(dispose).toHaveBeenCalledTimes(2)
 })
 
 it('doesn’t load it in the background, where a phone would end the app for it', async () => {

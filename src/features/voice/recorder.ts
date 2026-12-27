@@ -159,7 +159,6 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     const taken = active
     active = null
     clearInterval(taken.timer)
-    microphone.onUse?.()
     return taken
   }
 
@@ -208,6 +207,8 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     if (phase === 'asking') return set(roomId, NONE)
     const taken = takeActive(roomId)
     if (!taken) return
+    // Otherwise the page has the only copy, and nothing that needs much memory may start now.
+    if (!onlyHere.has(taken.kept)) microphone.onUse?.()
     const finishing: Recording = {phase: 'finishing', kept: taken.kept}
     set(roomId, finishing)
     let state: Recording

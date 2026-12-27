@@ -13,12 +13,13 @@ const fakeModel = () => ({
   transcribe: vi.fn<SpeechModel['transcribe']>((...given) => hear(...given)),
   dispose: vi.fn(),
 })
-const create = () => createTranscriber({
+const create = (options: Partial<Parameters<typeof createTranscriber>[0]> = {}) => createTranscriber({
   open: async () => {
     models.push(fakeModel())
     return models.at(-1)!
   },
   onLoaded,
+  ...options,
 })
 
 beforeEach(() => {
@@ -41,6 +42,7 @@ it('doesn’t download anything unless told to, and says that it would have to',
   expect(await transcriber.run('a', load)).toBeNull()
   expect(transcriber.of('a')).toEqual({phase: 'needs-download'})
   expect(models[0].transcribe).not.toHaveBeenCalled()
+  expect(onLoaded).toHaveBeenLastCalledWith(false)
   expect(await transcriber.run('a', load, {mayDownload: true})).toBe('Hello there.')
 })
 
@@ -73,25 +75,59 @@ it('loads the model ahead of a recording, and says that it’s getting ready unt
   expect(models).toHaveLength(1)
 })
 
+it('never downloads the model to get ready', async () => {
+  downloaded = false
+  await create().getReady()
+  expect(models[0].prepare.mock.calls.map(([mayDownload]) => mayDownload)).toEqual([false])
+  expect(onLoaded).toHaveBeenLastCalledWith(false)
+})
+
+it('doesn’t take the model away from work that lasts longer than it may be idle', async () => {
+  const transcriber = create()
+  await transcriber.run('a', load)
+  hear = () => new Promise(resolve => setTimeout(resolve, 2 * IDLE_MS, 'long'))
+  const text = transcriber.run('b', load)
+  await vi.advanceTimersByTimeAsync(2 * IDLE_MS)
+  expect(await text).toBe('long')
+  expect(models[0].dispose).not.toHaveBeenCalled()
+})
+
 it('fetches the recording while the model loads', async () => {
   const fetched = vi.fn(load)
-  const transcriber = createTranscriber({open: () => new Promise(() => {}), onLoaded})
+  const transcriber = create({open: () => new Promise(() => {})})
+  void transcriber.getReady()
   void transcriber.run('a', fetched)
   await vi.advanceTimersByTimeAsync(0)
   expect(onLoaded).toHaveBeenLastCalledWith(true)
   expect(fetched).toHaveBeenCalledOnce()
 })
 
-it('keeps the model when a recording can’t be fetched', async () => {
+it('doesn’t load the model for a recording that can’t be fetched, nor lose one', async () => {
   const transcriber = create()
+  await transcriber.run('a', () => Promise.reject(new Error('No connection.')))
+  expect(models).toHaveLength(0)
+  await transcriber.getReady()
   expect(await transcriber.run('a', () => Promise.reject(new Error('No connection.')))).toBeNull()
   expect(transcriber.of('a')).toEqual({phase: 'failed', error: 'No connection.'})
   await transcriber.run('b', load)
   expect(models).toHaveLength(1)
 })
 
+it('frees the memory when told to while a recording is still being fetched, and loads it again for it', async () => {
+  const transcriber = create()
+  await transcriber.getReady()
+  let fetched: (recording: Blob) => void = () => {}
+  const text = transcriber.run('a', () => new Promise(resolve => (fetched = resolve)))
+  await vi.advanceTimersByTimeAsync(0)
+  transcriber.rest()
+  expect(models[0].dispose).toHaveBeenCalledOnce()
+  fetched(recording)
+  expect(await text).toBe('Hello there.')
+  expect(models).toHaveLength(2)
+})
+
 it('frees the memory right after its work in the background', async () => {
-  const transcriber = createTranscriber({open: async () => (models.push(fakeModel()), models.at(-1)!), onLoaded, inBackground: () => true})
+  const transcriber = create({inBackground: () => true})
   await transcriber.getReady()
   await vi.advanceTimersByTimeAsync(0)
   expect(models[0].dispose).toHaveBeenCalledOnce()
@@ -173,7 +209,7 @@ it('says that it was stopped while a recording was still being fetched', async (
   fetched(recording)
   expect(await result).toBeNull()
   expect(transcriber.of('a')).toEqual({phase: 'failed', error: 'Signed out.'})
-  expect(models[0].transcribe).not.toHaveBeenCalled()
+  expect(models).toHaveLength(0)
 })
 
 it('starts nothing after it was stopped', async () => {

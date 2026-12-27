@@ -2,12 +2,12 @@
 export interface Microphone {
   /** Makes whoever asked for it last stop with it. */
   free(): Promise<void> | null
-  /** Told each time a recording starts, and when it stops, whatever happens to it then. */
+  /** Told when a recording starts and when it's finished. Not when it's thrown away, or isn't kept on this device. */
   onUse?(): void
 }
 
 const listeners = new Set<() => void>()
-/** For work that is best done before a recording is sent. Called when one starts and when it stops. */
+/** For work that is best done before a recording is sent. See `Microphone.onUse` for when. */
 export const onRecording = (listener: () => void): (() => void) => {
   listeners.add(listener)
   return () => listeners.delete(listener)

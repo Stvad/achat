@@ -8,7 +8,7 @@
 - It can also happen by itself, for each device: other people's as they come near the screen, and your own if you send them while achat is open there with this on. Your older messages always wait for a tap, because adding text changes them for everyone. achat offers this under the first voice message you send on a device, and doesn't ask again after an answer. Turning it on covers that message too.
 - Text you wrote yourself is never replaced: a transcript is added only if the message still has none (`addCaption`).
 - If you call Claude at the start of your own, and it's in the room, its name becomes a mention, which can start a session ([asking Claude](../asking-claude.md#voice-messages)). Only the mention changes: the rest stays as it was heard.
-- With this on, the model is loaded as soon as you start recording, because loading takes much longer than transcribing. That also holds the memory for recordings that are never sent.
+- With this on, the model is loaded as soon as you start recording, because loading takes longer than transcribing a short message (see the measurements below). That holds the memory during recordings too, also of those never sent. If a phone ends the app for it, the recording is still on the device, up to its last second, unless there was no space to keep it.
 - The first time asks before downloading the model, 405 MB. It can be removed again.
 
 **Why the sender adds the text:** it's their own voice, so nobody else's consent is needed, it's done once, and everyone gets it, on Element too.

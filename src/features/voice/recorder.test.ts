@@ -40,9 +40,12 @@ it('tells when the microphone starts and stops being used, and not when it’s r
   expect(onUse).toHaveBeenCalledTimes(2)
   await recorder.send('!a')
   expect(onUse).toHaveBeenCalledTimes(2)
+  await recorder.start('!a')
+  recorder.discard('!a')
+  expect(onUse, 'thrown away').toHaveBeenCalledTimes(3)
   const refused = setUp({shared: {free: () => null, onUse}, capture: () => Promise.reject(new Error('no'))})
   await refused.recorder.start('!a')
-  expect(onUse).toHaveBeenCalledTimes(2)
+  expect(onUse).toHaveBeenCalledTimes(3)
 })
 
 it('sends straight from recording', async () => {
@@ -255,7 +258,8 @@ it('keeps a recording on the device until it’s sent, also while that fails', a
 })
 
 it.each(['sent', 'thrown away'])('says so when a recording isn’t on the device, until it’s %s', async how => {
-  const {recorder, hear, device} = setUp()
+  const onUse = vi.fn()
+  const {recorder, hear, device} = setUp({shared: {free: () => null, onUse}})
   await recorder.start('!a')
   hear(chrome.slice(0, 500))
   await vi.advanceTimersByTimeAsync(100)
@@ -265,6 +269,7 @@ it.each(['sent', 'thrown away'])('says so when a recording isn’t on the device
   await vi.advanceTimersByTimeAsync(100)
   expect(recorder.of('!a')).toMatchObject({phase: 'recording', unkept: true})
   await recorder.finish('!a')
+  expect(onUse, 'other work must not end the page now').toHaveBeenCalledOnce()
   expect(recorder.of('!a')).toMatchObject({phase: 'review', unkept: true})
   expect(mayInterrupt()).toBe(false)
   if (how === 'sent') await recorder.send('!a')
