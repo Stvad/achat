@@ -5,7 +5,7 @@ import {SettingsSection} from '@/app/SettingsSection'
 import type {RoomSummary} from '@/chat/api'
 import {
   clearReadNotifications, closeWhatSaysTooMuch, declineMessagePush, keepMessagePushWorking, messagePushState, openKept, rememberRooms, showInNotifications, shownInNotifications, showUnreadCount,
-  subscribeToState, turnOffMessagePush, turnOnMessagePush, unreadPlaces, type Shown,
+  subscribeToState, tellUnread, turnOffMessagePush, turnOnMessagePush, unreadPlaces, type Shown, type UnreadPlaces,
 } from './messagePush'
 import {createLooks, settleLooks, type Looks} from './notificationLooks'
 import {createPictureKeeper} from './notificationPictures'
@@ -15,7 +15,9 @@ import './messageNotifications.css'
 /** Names the rooms for the service worker, leaves their pictures and says how extensions want them to look, and takes down notifications for what has been read. */
 const followRooms: BackgroundWork['start'] = (chat, points) => {
   let done: readonly RoomSummary[] | null = null
-  let unread: ReadonlySet<string> = new Set()
+  let unread: UnreadPlaces = new Map()
+  /** What the service worker knows of that. */
+  let told: UnreadPlaces = new Map()
   let wasLive = false
   const pictures = createPictureKeeper(picture => chat.pictures.url(picture))
   const looksOf = createLooks(points)
@@ -40,12 +42,15 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
       if (done === these) void pictures.follow(known.map(room => ({...room, sign: room.look?.sign})), opened) // or there's newer to draw, or nothing any more
       return closeWhatSaysTooMuch(known)
     }).catch(e => console.warn('Rooms not saved for notifications', e))
-    const rooms = done.map(room => ({...room, threads: chat.threads.news(room.id).flatMap(({threadId, notifying}) => (notifying > 0 ? [threadId] : []))}))
+    const rooms = done.map(room => ({...room, threads: chat.threads.news(room.id)}))
     const before = unread
     unread = unreadPlaces(rooms)
     clearReadNotifications(rooms, isLive && isLookedAt() ? undefined : before).catch(e => console.warn('Old notifications not cleared', e))
     // Until then the service worker knows better.
-    if (isLive) showUnreadCount(rooms).catch(e => console.warn('The number of unread messages isn’t on the icon', e))
+    if (!isLive) return
+    tellUnread(unread, told, isLookedAt())
+    told = unread
+    showUnreadCount(rooms).catch(e => console.warn('The number of unread messages isn’t on the icon', e))
   }
   const isLookedAt = () => document.visibilityState === 'visible'
   const followAnew = () => {

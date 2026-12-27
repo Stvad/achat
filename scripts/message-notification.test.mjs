@@ -29,7 +29,7 @@ const device = ({show = 'message', rooms = ROOMS, pictures = {}, windows = [], d
       showNotification: async (title, {body, icon, tag, data, silent, renotify, actions}) => {
         await before(tag)
         history.push({title, body, icon, silent, renotify, actions})
-        const one = {tag, title, body, data, close: () => shown.get(tag) === one && shown.delete(tag)}
+        const one = {tag, title, body, data, actions, close: () => shown.get(tag) === one && shown.delete(tag)}
         shown.set(tag, one)
         await after()
       },
@@ -77,7 +77,14 @@ const device = ({show = 'message', rooms = ROOMS, pictures = {}, windows = [], d
     vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => self.registration}})
     await does()
   }
-  return {push, shown, history, now, choose, read, act, signOut, setAppBadge}
+  /** What the app says is unread, by tag: how many, and whether it's sure to have heard of all. */
+  const tell = async unread => {
+    let done
+    listeners.message({data: {unread}, waitUntil: promise => (done = promise)})
+    await vi.advanceTimersByTimeAsync(0)
+    return done
+  }
+  return {push, shown, history, now, choose, read, tell, act, signOut, setAppBadge}
 }
 const event = (content, type = 'm.room.message') => ({event: {type, content}})
 const text = body => event({msgtype: 'm.text', body})
@@ -106,18 +113,18 @@ describe('a direct chat', () => {
 
   it('doesn’t repeat the name in the title', async () => {
     expect(await after('Bob', [text('Are you coming?')])).toEqual(['Bob', 'Are you coming?'])
-    expect(await after('Bob', [PHOTO, VOICE, text('At 7')])).toEqual(['Bob', 'Photo\nVoice message\nAt 7'])
+    expect(await after('Bob', [PHOTO, VOICE, text('At 7')])).toEqual(['Bob (3)', 'Photo\nVoice message\nAt 7'])
     expect(await after('Bob', [encrypted()])).toEqual(['Bob', 'New message'])
-    expect(await after('Bob', [text('Hi'), encrypted(), encrypted()])).toEqual(['Bob', 'Hi\n2 new messages'])
+    expect(await after('Bob', [text('Hi'), encrypted(), encrypted()])).toEqual(['Bob (3)', 'Hi\n2 new messages'])
   })
 
   it('doesn’t repeat it with “Only who and where” either', async () => {
     expect(await after('Bob', [text('Are you coming?')], 'name')).toEqual(['Bob', 'New message'])
-    expect(await after('Bob', [text('Hi'), PHOTO], 'name')).toEqual(['Bob', '2 new messages'])
+    expect(await after('Bob', [text('Hi'), PHOTO], 'name')).toEqual(['Bob (2)', '2 new messages'])
   })
 
   it('says who wrote if it has a name of its own', async () => {
-    expect(await after('Ski trip', [text('Are you coming?'), PHOTO, encrypted()])).toEqual(['Ski trip', `Bob: Are you coming?\n${IN}Photo\n${IN}New message`])
+    expect(await after('Ski trip', [text('Are you coming?'), PHOTO, encrypted()])).toEqual(['Ski trip (3)', `Bob: Are you coming?\n${IN}Photo\n${IN}New message`])
     expect(await after('Ski trip', [text('Hi')], 'name')).toEqual(['Ski trip', 'New message from Bob'])
   })
 
@@ -125,7 +132,7 @@ describe('a direct chat', () => {
     expect(await after('Bob', [{sender: ANN, ...text('Me too')}])).toEqual(['Bob', 'Ann: Me too'])
     expect(await after('Bob', [{sender: ANN, ...encrypted()}])).toEqual(['Bob', 'New message from Ann'])
     for (const senders of [[BOB, ANN], [ANN, BOB]])
-      expect(await after('Bob', senders.map(sender => ({sender, ...text('Hi')})))).toEqual(['Bob', senders.map(({name}) => `${name}: Hi`).join('\n')])
+      expect(await after('Bob', senders.map(sender => ({sender, ...text('Hi')})))).toEqual(['Bob (2)', senders.map(({name}) => `${name}: Hi`).join('\n')])
   })
 
   it('knows the name in the title by how it looks', async () => {
@@ -203,7 +210,7 @@ it('indents nothing where only one person writes', async () => {
   const {push, now} = device({rooms: {[CHAT]: {...ROOMS[CHAT], encrypted: false}}})
   await push({roomId: CHAT, ...text('Hi\nthere')})
   await push({roomId: CHAT, ...text('Hello?')})
-  expect(now(CHAT)).toEqual(['Bob', 'Hi\nthere\nHello?'])
+  expect(now(CHAT)).toEqual(['Bob (2)', 'Hi\nthere\nHello?'])
 })
 
 it('names each person once until somebody else writes', async () => {
@@ -524,7 +531,7 @@ describe('threads', () => {
     await push({threadId: TWO, sender: ANN, ...text('At 7')})
     await push({threadId: ONE, sender: ANN, ...text('Thanks')})
     expect(now(GROUP)).toEqual(['Dinner', 'Bob: Who cooks?'])
-    expect(now(GROUP, ONE)).toEqual(['Thread in Dinner', 'Bob: I do\nAnn: Thanks'])
+    expect(now(GROUP, ONE)).toEqual(['Thread in Dinner (2)', 'Bob: I do\nAnn: Thanks'])
     expect(now(GROUP, TWO)).toEqual(['Thread in Dinner', 'Ann: At 7'])
   })
 
@@ -548,7 +555,7 @@ describe('threads', () => {
       await push({roomId: SECRET, ...encrypted()})
     }
     await all()
-    await read([{id: GROUP, unread: 1, unreadInRoom: 0, threads: [TWO]}, {id: SECRET, unread: 1, unreadInRoom: 1, threads: []}])
+    await read([{id: GROUP, unread: 1, unreadInRoom: 0, threads: [{threadId: TWO, notifying: 1}]}, {id: SECRET, unread: 1, unreadInRoom: 1, threads: []}])
     expect(left(), 'the room and one thread were read').toEqual([TWO, SECRET])
     await all()
     await read([{id: GROUP, unread: 1, unreadInRoom: 1, threads: []}])
@@ -562,7 +569,7 @@ describe('threads', () => {
     await push({threadId: undefined}) // the version before threads left the same
     await push({threadId: ONE}) // the homeserver may not have heard of the choice yet
     expect([...shown].map(([tag, {title, body}]) => [tag, title, body])).toEqual([[GROUP, 'achat', '2 new messages']])
-    await read([{id: GROUP, unread: 1, unreadInRoom: 0, threads: [ONE]}])
+    await read([{id: GROUP, unread: 1, unreadInRoom: 0, threads: [{threadId: ONE, notifying: 1}]}])
     expect(shown.size).toBe(1)
     await read([{id: GROUP, unread: 0, unreadInRoom: 0, threads: []}])
     expect(shown.size).toBe(0)
@@ -715,6 +722,139 @@ it('sounds again with a message that has to be shown a second time, because taki
   const {push, history} = device({rooms, before: async () => { rooms[GROUP].look = {show: 'name'} }})
   await push(text('hello'))
   expect(history.map(({silent}) => silent)).toEqual([false, false])
+})
+
+describe('the number of messages in the title', () => {
+  const [ROOM, ONE] = [`${GROUP} room`, `${GROUP} $one`]
+  const say = async (push, ...all) => { for (const body of all) await push(text(body)) }
+
+  it('counts those in that place, from two on', async () => {
+    const {push, now} = device()
+    await say(push, 'one')
+    expect(now(GROUP)[0]).toBe('Dinner')
+    await say(push, 'two', 'three')
+    await push({threadId: '$one', ...text('I do')})
+    await push({threadId: '$one', ...text('Or not')})
+    expect([now(GROUP)[0], now(GROUP, '$one')[0]]).toEqual(['Dinner (3)', 'Thread in Dinner (2)'])
+  })
+
+  it('goes on where the text has no room for more, and past what’s remembered', async () => {
+    const {push, now} = device()
+    for (let i = 1; i <= 120; i++) await push(text(`${i}.`))
+    expect(now(GROUP)[0]).toBe('Dinner (120)')
+    expect(now(GROUP)[1]).toContain('120.')
+  })
+
+  it('isn’t there where nothing may be said but that something came', async () => {
+    const {push, now} = device({show: 'nothing'})
+    await say(push, 'one', 'two')
+    expect(now(GROUP)).toEqual(['achat', '2 new messages'])
+  })
+
+  it('is behind the name that an extension gave it', async () => {
+    const {push, now} = device({rooms: {...ROOMS, [GROUP]: {...ROOMS[GROUP], look: {title: 'Dentist', show: 'name'}}}})
+    await say(push, 'one', 'two')
+    expect(now(GROUP)).toEqual(['Dentist (2)', '2 new messages from Bob'])
+  })
+
+  it('counts nothing twice, and nothing that only follows a call', async () => {
+    const {push, now} = device({decryptMessage: async ({content}) => content})
+    const secretly = (type, content = {}) => ({event: {type: 'm.room.encrypted', content: {type, content}}})
+    await push({eventId: '$same', ...text('one')})
+    await push({eventId: '$same', ...text('one')})
+    await push(secretly('m.call.invite'))
+    await push(secretly('m.call.candidates'))
+    await push({sender: ANN, ...secretly('m.call.answer')})
+    expect(now(GROUP)).toEqual(['Dinner (2)', lines('Bob: one', `${IN}Called. achat can’t take calls yet`, 'Ann: achat can’t take calls yet')])
+    await push({roomId: CHAT, ...secretly('m.call.hangup')})
+    expect(now(CHAT)).toEqual(['Bob', 'achat can’t take calls yet'])
+  })
+
+  it('is right again, and so is the text, once achat knows that some were read elsewhere', async () => {
+    const {push, now, tell, history, shown} = device()
+    await say(push, 'one', 'two', 'three')
+    await push({threadId: '$one', ...text('I do')})
+    await tell({[ROOM]: [2, true], [ONE]: [1, true], '!other:x': [1, true]})
+    expect([now(GROUP), now(GROUP, '$one')]).toEqual([['Dinner (2)', `Bob: two\n${IN}three`], ['Thread in Dinner', 'Bob: I do']])
+    expect(history).toHaveLength(5)
+    expect(history.at(-1)).toMatchObject({silent: true, renotify: false, actions: [{action: 'reply', title: 'Reply'}]})
+    expect(shown.get(ROOM).data.arrived).toBe('$2')
+    await say(push, 'four')
+    expect(now(GROUP)).toEqual(['Dinner (3)', from('Bob', 'two', 'three', 'four')])
+    await tell({[ROOM]: [1, true]})
+    expect(now(GROUP)).toEqual(['Dinner', 'Bob: four'])
+    await tell({[ROOM]: [0, true]})
+    expect([now(GROUP), !!now(GROUP, '$one')]).toEqual([undefined, true])
+  })
+
+  it('never says more than were in it, however many are unread', async () => {
+    const {push, now, tell, history} = device()
+    await say(push, 'one', 'two')
+    await tell({[ROOM]: [30, true]})
+    expect(now(GROUP)[0]).toBe('Dinner (2)')
+    expect(history).toHaveLength(2)
+  })
+
+  it('stays while achat may not have heard of all, and takes back what it left out too early', async () => {
+    const {push, now, tell} = device()
+    await say(push, 'one', 'two', 'three')
+    await tell({[ROOM]: [2, false]})
+    expect(now(GROUP)[0]).toBe('Dinner (3)')
+    await tell({[ROOM]: [1, true]})
+    expect(now(GROUP)).toEqual(['Dinner', 'Bob: three'])
+    await tell({[ROOM]: [2, false]})
+    expect(now(GROUP)).toEqual(['Dinner (2)', `Bob: two\n${IN}three`])
+  })
+
+  it('brings no notification back that somebody dismissed, or after signing out', async () => {
+    const {push, tell, shown} = device()
+    await say(push, 'one', 'two')
+    shown.clear()
+    await tell({[ROOM]: [1, true]})
+    expect(shown.size).toBe(0)
+    let made
+    const leaving = async () => { if (made.left) made.signOut() }
+    made = device({before: leaving})
+    await say(made.push, 'one', 'two')
+    made.left = true
+    await made.tell({[ROOM]: [1, true]})
+    expect(made.shown.size).toBe(0)
+  })
+
+  it('doesn’t replace a message that came while it looked', async () => {
+    let wait = 0
+    const {push, now, tell} = device({slowly: () => {
+      const ms = wait
+      wait = 0
+      return ms ? new Promise(resolve => setTimeout(resolve, ms)) : undefined
+    }})
+    await say(push, 'one', 'two')
+    wait = 3000
+    const told = tell({[ROOM]: [1, true]})
+    await push(text('three'), 2500)
+    await vi.advanceTimersByTimeAsync(3000)
+    await told
+    expect(now(GROUP)).toEqual(['Dinner (3)', from('Bob', 'one', 'two', 'three')])
+  })
+
+  it('leaves alone what isn’t about messages, and whatever else it’s told', async () => {
+    const {push, tell, shown, history} = device()
+    await push({type: 'something'})
+    shown.set('reminder:1', {tag: 'reminder:1', data: {roomId: GROUP}, close: () => shown.delete('reminder:1')})
+    await say(push, 'one', 'two')
+    for (const odd of [{'reminder:1': [0, true]}, {[ROOM]: null}, {[ROOM]: ['1', true]}, {[ROOM]: 1}, 'x', []]) await tell(odd)
+    expect([shown.size, history.length]).toEqual([3, 3])
+  })
+
+  it('counts on from a notification of the version before', async () => {
+    const {push, now, shown} = device()
+    await say(push, 'one', 'two')
+    const [{data}] = shown.values()
+    delete data.had
+    delete data.count
+    await say(push, 'three')
+    expect(now(GROUP)[0]).toBe('Dinner (3)')
+  })
 })
 
 describe('how a person’s own extension wants a conversation’s notifications', () => {

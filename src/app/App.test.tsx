@@ -115,7 +115,7 @@ beforeEach(() => {
   chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 1}, {id: '!b:x', name: 'Work', personId: '@w:x', unread: 0}]
   ;[subscription, permission, needsTap, names, testReports, shown] = [null, 'granted', false, null, [], []]
   vi.stubGlobal('PushManager', class {})
-  vi.stubGlobal('Notification', {get permission() { return permission }, requestPermission: async () => permission})
+  vi.stubGlobal('Notification', {get permission() { return permission }, requestPermission: async () => permission, prototype: {renotify: false}})
   vi.stubGlobal('caches', {delete: async () => { names = null; return true }, open: async () => ({put: async (path: string, response: Response) => { if (path === '/rooms') names = await response.text() }})})
   vi.stubGlobal('fetch', async (path: string) => {
     if (path.startsWith('/push/test/')) testReports.push(path.slice('/push/test/'.length))
@@ -358,6 +358,39 @@ describe('without Settings open', () => {
     await changeRooms(chat.rooms)
     await vi.waitFor(() => expect(closed).toContain('!b:x'))
     expect(counts).toEqual([0])
+  })
+
+  it('tells the service worker how many are unread where, and when that’s sure', async () => {
+    const told = vi.fn()
+    vi.stubGlobal('navigator', {...navigator, serviceWorker: {...navigator.serviceWorker, controller: {postMessage: ({unread}: {unread?: object}) => { if (unread) told(unread) }}}})
+    const look = (state: string) => act(async () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state as DocumentVisibilityState)
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    const now = (unread: number) => changeRooms([{id: '!a:x', name: 'Dinner', unread}])
+    chat.live = false
+    chat.threads = {$t: 2}
+    wantNotifications()
+    await look('hidden')
+    await open()
+    await now(4)
+    await settle()
+    expect(told, 'what it had before hearing from the server').not.toHaveBeenCalled()
+    chat.live = true
+    await now(5)
+    expect(told).toHaveBeenLastCalledWith({'!a:x': [5, false], '!a:x $t': [2, false]})
+    chat.threads = {}
+    await now(6)
+    expect(told).toHaveBeenLastCalledWith({'!a:x': [6, false], '!a:x $t': [0, true]})
+    await now(3)
+    expect(told).toHaveBeenLastCalledWith({'!a:x': [3, true]})
+    await look('visible')
+    expect(told).toHaveBeenLastCalledWith({'!a:x': [3, true]})
+    expect(told).toHaveBeenCalledTimes(4)
+    // Elsewhere that would show each of them on the screen again.
+    vi.stubGlobal('Notification', {permission: 'granted', prototype: {}})
+    await now(1)
+    expect(told).toHaveBeenCalledTimes(4)
   })
 
   it('has the number of unread messages again after notifications were off', async () => {

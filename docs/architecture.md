@@ -259,6 +259,8 @@ A phone shows a notification's text as it is, without bold names, so where a lin
 
 The homeserver gives pictures only to who is signed in, and the service worker must not use the login. So the app leaves a small finished picture of each of the 30 newest rooms on the device (`src/features/notificationPictures.ts`), beside the rooms' names. Signing out deletes both.
 
+The title says how many messages are in the notification, from two on: those that the homeserver announced and that nobody has read. The service worker counts them. While achat is open, it hears from the app how many are unread there, also when they were read on another device, and leaves out the others (`countAgain`). While achat is closed, nothing tells the phone what was read elsewhere, so the number can be too high until it's opened. Safari would show a changed notification as a new one, so there the number stays until all is read.
+
 Several quick messages in one conversation, its threads included, make one sound: for a minute after it, others only show. Once all of the conversation's notifications are gone, because someone read or dismissed them, the next one sounds again. An extension's wish for silence comes first, and a notification that made no sound quiets nothing.
 
 Each thread has a notification of its own, beside the one for what's said in the room itself. The app takes each down once that has been read, on this device or another (`clearReadNotifications`). In the background it does so only for what it knew to be unread, because a notification can be there before the app has heard of the message.

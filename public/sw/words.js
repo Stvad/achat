@@ -103,12 +103,26 @@
     return content.body === filename || !text ? kind : `${kind}: ${text}`
   }
 
+  /** Not what only follows a call: nobody would be notified of that if the homeserver could read it. */
+  const isCounted = text => text !== NO_CALLS
   /** With one more. Several in a row from one person that have no text count as one. */
   const addMessage = (messages, {who, text}) => {
     const last = messages.at(-1)
     if (text === NO_CALLS && last?.text?.endsWith(NO_CALLS) && last.who === who) return messages
     if (!text && last && !last.text && last.who === who) return [...messages.slice(0, -1), {who, count: last.count + 1}]
-    return [...messages, {who, ...(text ? {text} : {count: 1})}].slice(-MESSAGES)
+    return [...messages, {who, ...(text ? {text, ...(!isCounted(text) && {count: 0})} : {count: 1})}].slice(-MESSAGES)
+  }
+
+  /** The last `count` of them, at least one line. */
+  const newest = (messages, count) => {
+    const found = []
+    let left = count
+    for (const {who, text, count: together = 1} of messages.toReversed()) {
+      if (left <= 0 && found.length) break
+      found.unshift({who, ...(text ? {text} : {count: Math.min(together, Math.max(left, 1))})})
+      left -= together
+    }
+    return found
   }
 
   // Hebrew, Arabic and others.
@@ -140,5 +154,5 @@
     }
   }
 
-  self.words = {oneLine, describe, addMessage, toBody}
+  self.words = {oneLine, describe, isCounted, addMessage, newest, toBody}
 }

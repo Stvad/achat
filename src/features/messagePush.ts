@@ -217,18 +217,29 @@ export interface ReadRoom {
   id: string
   unread: number
   unreadInRoom: number
-  /** Those with something to be told about. */
-  threads: readonly string[]
+  threads: readonly {threadId: string; notifying: number}[]
 }
-/** Where something is unread, by the tag of its notification. */
-export const unreadPlaces = (rooms: readonly ReadRoom[]): ReadonlySet<string> => new Set(rooms.flatMap(({id, unread, unreadInRoom, threads}) =>
-  [...(unread > 0 ? [id] : []), ...(unreadInRoom > 0 ? [`${id} room`] : []), ...threads.map(threadId => `${id} ${threadId}`)]))
+/** Where there's something unread to be told about, and how much, by the tag of its notification. */
+export type UnreadPlaces = ReadonlyMap<string, number>
+export const unreadPlaces = (rooms: readonly ReadRoom[]): UnreadPlaces => new Map(rooms.flatMap(({id, unread, unreadInRoom, threads}) =>
+  [[id, unread] as const, [`${id} room`, unreadInRoom] as const, ...threads.map(({threadId, notifying}) => [`${id} ${threadId}`, notifying] as const)].filter(([, count]) => count > 0)))
 
 /** Takes down notifications for rooms and threads with nothing left to read, wherever they were read. With
  *  `before`, only where something was unread by then: the app may not have heard yet of what others announce. */
-export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?: ReadonlySet<string>): Promise<void> => {
+export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?: UnreadPlaces): Promise<void> => {
   const unread = unreadPlaces(rooms)
   await closeNotifications(tag => isAboutMessages(tag) && !unread.has(tag) && (!before || before.has(tag)))
+}
+/** For the numbers in the titles of notifications (`countAgain` in public/sw.js). `known` is what it was told last. What has become
+ *  less was read, so that's sure; there can be more than the app has heard of, unless it `isSure`. Only where a browser can change a
+ *  notification without showing it to everyone again. */
+export const tellUnread = (unread: UnreadPlaces, known: UnreadPlaces, isSure: boolean): void => {
+  if (!('renotify' in Notification.prototype)) return
+  const changed = [...new Set([...unread.keys(), ...known.keys()])].flatMap(tag => {
+    const [now, before] = [unread.get(tag) ?? 0, known.get(tag) ?? 0]
+    return isSure || now !== before ? [[tag, [now, isSure || now < before]] as const] : []
+  })
+  if (changed.length) navigator.serviceWorker?.controller?.postMessage({unread: Object.fromEntries(changed)})
 }
 /** On the app's icon. */
 export const showUnreadCount = async (rooms: readonly {unread: number}[]): Promise<void> => {
