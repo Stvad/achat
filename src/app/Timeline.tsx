@@ -211,13 +211,13 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const {canGoBack, leaveFor, goBack, forgetReached} = useWaysBack(steady, part)
   const {jump, failed, goToFound} = useJumping(roomId, scroller, part, goTo, leaveFor, drawBackTo)
   const isMarked = useChatData(c => c.room(roomId)?.markedUnread ?? false, [roomId]) && chat.threads.here === null
-  const {showing, searching, unreadFrom, ahead, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed, isMarked})
+  const {showing, unreadFrom, isCurrent, ahead, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed, isMarked})
   // Again whenever the view is to go there, because the list may have started anew since it was found first.
   useLayoutEffect(() => { if (unreadFrom) drawBackTo(unreadFrom) }, [unreadFrom, ahead, drawBackTo])
   const stay = useKeepPlace(roomId, scroller, part, steady, {drawBackTo, doubt, jumping: jump !== null})
   const settled = showing && !lost
   const ready = settled && sure && !jump && !failed && !covered
-  const {tracker: seen, update: lookAgain, heldAt} = useSeen(roomId, scroller, messages, {ready, unreadFrom, searching})
+  const {tracker: seen, update: lookAgain, heldAt} = useSeen(roomId, scroller, messages, {ready, unreadFrom, isCurrent})
   const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready, unreadFrom, seen, heldAt, isMarked})
 
   const onScroll = () => {

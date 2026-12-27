@@ -47,8 +47,8 @@ export const GIVE_UP_MS = 10_000
 
 /** Follows what somebody hasn't seen yet: what's below, and mentions of them. Only while it's `ready`, so that nothing counts
  *  that nobody looks at. Call `update` when they scroll. `heldAt` is the first message that can't count as read, and
- *  `unreadFrom` the first unread one that the conversation opened at, which may not be right while it's `searching` again. */
-export const useSeen = (roomId: string, scroller: Scroller, messages: readonly Message[], {ready, unreadFrom, searching}: {ready: boolean; unreadFrom: string | null; searching: boolean}) => {
+ *  `unreadFrom` the first unread one that the conversation opened at, if that `isCurrent`. */
+export const useSeen = (roomId: string, scroller: Scroller, messages: readonly Message[], {ready, unreadFrom, isCurrent}: {ready: boolean; unreadFrom: string | null; isCurrent: boolean}) => {
   const chat = useChat()
   const [tracker] = useState(createTracker)
   const [isLost, setIsLost] = useState(false)
@@ -108,6 +108,7 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
         learn(readBefore(chat.messages(roomId), from))
       }, refused)
     }
+    const isLineKnown = isCurrent && unreadFrom !== null
     const refused = () => {
       if (stale) return
       answeredFor.current = null
@@ -116,17 +117,17 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
       const isOver = refusedSince.current !== null && Date.now() - refusedSince.current >= GIVE_UP_MS
       if (!isOver) timer = setTimeout(() => void ask(), ASK_AGAIN_MS)
       // What was known goes on being right, or too careful, also what the conversation opened at.
-      if (!seen.read) learn(unreadFrom !== null || isOver ? readBefore(now, unreadFrom) : null)
+      if (!seen.read) learn(isLineKnown || isOver ? readBefore(now, unreadFrom) : null)
       // If it's before all that's here, all of that is unread.
       else if (isOver && isTooFarBack(now, seen)) learn(allUnread(now))
     }
     // Where it opened is known already. Somebody can go to the end and leave before there's an answer.
-    if (!tracker.get().read && unreadFrom !== null && !searching) learn(readBefore(chat.messages(roomId), unreadFrom))
+    if (!tracker.get().read && isLineKnown) learn(readBefore(chat.messages(roomId), unreadFrom))
     void ask()
     return () => {
       stale = true
       clearTimeout(timer)
     }
-  }, [chat, roomId, tracker, ready, unreadFrom, searching, unread, newest, isLost, turn])
+  }, [chat, roomId, tracker, ready, unreadFrom, isCurrent, unread, newest, isLost, turn])
   return {tracker, update, heldAt}
 }

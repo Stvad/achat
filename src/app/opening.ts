@@ -14,6 +14,8 @@ interface Opening {
   showing: boolean
   searching: boolean
   unreadFrom: string | null
+  /** Whether `unreadFrom` is from the last search. If that failed or isn't done, what was missed can be above it. */
+  isCurrent: boolean
   /** Whether everything above what's on screen is known to have been read. */
   sure: boolean
   /** It was marked as unread while it was open, by another device or in the list. Being in sight here doesn't undo that. */
@@ -22,8 +24,8 @@ interface Opening {
    *  should be, or stays because the person has done something. */
   view: 'ahead' | 'onward' | 'there' | 'theirs'
 }
-const SEARCHING: Opening = {showing: false, searching: true, unreadFrom: null, sure: false, marked: false, view: 'there'}
-const DONE: Opening = {showing: true, searching: false, unreadFrom: null, sure: true, marked: false, view: 'theirs'}
+const SEARCHING: Opening = {showing: false, searching: true, unreadFrom: null, isCurrent: false, sure: false, marked: false, view: 'there'}
+const DONE: Opening = {showing: true, searching: false, unreadFrom: null, isCurrent: true, sure: true, marked: false, view: 'theirs'}
 
 const TOUCHES = ['pointerdown', 'wheel', 'keydown', 'input'] as const // dictating is only `input`
 /** Tells when the person does something, anywhere on the page: they may be writing, or following a quote from
@@ -53,7 +55,6 @@ const isAtLine = (scroller: Element) => {
  *
  * `sure` is false until that's settled, after giving up a lost place (`doubt`), and after such a mark: nothing counts as read
  * then until the person does something in the conversation (`vouch`).
- * While `searching`, `unreadFrom` is still where it began before, and what was missed can be above that.
  * `ahead` is true while the view is still to go to `unreadFrom`, which has to be drawn for that.
  * `jumping` skips the search, unless the message can't be found.
  */
@@ -70,14 +71,14 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     setMissed(more)
     setBehind(true)
   }, [chat, roomId, isBehind, behind])
-  const [{showing, searching, unreadFrom, sure, marked, view}, setOpening] = useState(jumping ? DONE : SEARCHING)
+  const [{showing, searching, unreadFrom, isCurrent, sure, marked, view}, setOpening] = useState(jumping ? DONE : SEARCHING)
   const change = useCallback((part: Partial<Opening>) => setOpening(now => ({...now, ...part})), [])
   const [search, searchAgain] = useState(0)
   const [wasMarked, setWasMarked] = useState(isMarked)
   if (isMarked !== wasMarked) { // while drawing: in an effect, what came with the mark would count as read first
     setWasMarked(isMarked)
     if (isMarked) {
-      change({searching: true, sure: false, marked: true, view: jumping ? 'theirs' : 'there'})
+      change({searching: true, isCurrent: false, sure: false, marked: true, view: jumping ? 'theirs' : 'there'})
       searchAgain(search + 1)
     }
   }
@@ -93,7 +94,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       setBehind(false)
       // What was seen before says nothing about messages that came only then. Without any, what was found stands:
       // another search would begin after what has just been read.
-      if (arrived) change({searching: true, sure: false})
+      if (arrived) change({searching: true, isCurrent: false, sure: false})
     })
     return () => { stale = true }
   }, [chat, roomId, missed, change])
@@ -103,10 +104,10 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     let stale = false
     chat.reading.firstUnread(roomId).then(id => {
       if (stale) return
-      if (id === null) change({showing: true, searching: false, unreadFrom: null, sure: true})
+      if (id === null) change({showing: true, searching: false, unreadFrom: null, isCurrent: true, sure: true})
       else {
         const atLine = isAtLine(scroller.current!)
-        setOpening(now => ({...now, searching: false, unreadFrom: id,
+        setOpening(now => ({...now, searching: false, unreadFrom: id, isCurrent: true,
           view: now.view === 'theirs' ? 'theirs' : atLine && now.unreadFrom !== id ? 'onward' : 'ahead'}))
       }
     }, () => !stale && change({showing: true, searching: behind})) // it can work once there's a connection
@@ -150,7 +151,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   }, [unreadFrom, view, change])
 
   return {
-    showing, searching, unreadFrom, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind,
+    showing, unreadFrom, isCurrent, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind,
     doubt: useCallback(() => setOpening({...DONE, sure: false}), []),
     vouch: useCallback(() => setOpening(now => ((now.sure && !now.marked) || !now.showing ? now : {...now, sure: true, marked: false})), []),
     clear: useCallback(() => setOpening(DONE), []),

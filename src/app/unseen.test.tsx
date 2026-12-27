@@ -309,20 +309,35 @@ it.each([[[], true], [[60], '$59']])('goes by it also before there’s an answer
   expect(told.at(-1)).toBe(upTo)
 })
 
-it('doesn’t go by it while it searches again, because what was missed can be above it', async () => {
-  const [missed, late] = [Promise.withResolvers<boolean>(), Promise.withResolvers<string>()]
+/** The conversation opens at `$40`, and then come messages from above that, with a mention. */
+const openWithMissed = async (then: () => void) => {
+  const missed = Promise.withResolvers<boolean>()
   vi.spyOn(chat.reading, 'missed').mockReturnValueOnce(missed.promise)
-  vi.spyOn(chat.reading, 'firstUnread').mockResolvedValueOnce('$40').mockReturnValue(late.promise)
   const all = lines(100, [30])
   await open([...all.slice(0, 11), ...all.slice(40)])
   await load(all)
+  then()
   await act(async () => missed.resolve(true))
   await act(async () => void dispatchEvent(new Event('pointerdown'))) // or the view would go to where it's found
   await press('↓')
+}
+it.each(['takes its time', 'is refused'])('doesn’t go by it once there’s more above, also when the search for that %s', async how => {
+  const late = Promise.withResolvers<string>()
+  const search = vi.spyOn(chat.reading, 'firstUnread').mockResolvedValue('$40')
+  await openWithMissed(() => {
+    search.mockReturnValue(late.promise)
+    if (how === 'is refused') search.mockRejectedValueOnce(new Error('refused'))
+  })
   expect(told).toEqual([])
   await act(async () => late.resolve('$11'))
   await pause()
-  expect([shown()[0], told.at(-1)]).toEqual(['@', '$29'])
+  expect(shown()[0]).toBe('@')
+  expect(told.filter(upTo => upTo === true || Number(upTo.slice(1)) >= 30)).toEqual([])
+})
+it('doesn’t go by it then either while nobody can say more', async () => {
+  const search = vi.spyOn(chat.reading, 'firstUnread').mockResolvedValue('$40')
+  await openWithMissed(() => search.mockRejectedValue(new Error('refused')))
+  expect(told).toEqual([])
 })
 
 it('asks again before it gives up on what a list that started over lacks', async () => {
