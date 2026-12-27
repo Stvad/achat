@@ -327,7 +327,7 @@ const fromVideo = async (file: Blob): Promise<Cleaned> => {
 
 const PIECE = 2 ** 22
 /** Each is long enough that it isn't among the pictures by chance, as “gps” is about every two megabytes. */
-const PLACE = new RegExp(`${COORDINATES.source}|location|gps ?[(_-]?(?:lat|lon|pos|coord|\\d)|latitude|longt?itude`, 'i')
+const PLACE = new RegExp(`${COORDINATES.source}|location|geo:(?:lat|long)|gps ?[(_-]?(?:lat|lon|pos|coord|\\d)|latitude|longt?itude`, 'i')
 /** Longer than any of these. */
 const OVERLAP = 64
 /** For WebM, which browsers record the screen in. No camera does, but a program that makes one from a phone's video
