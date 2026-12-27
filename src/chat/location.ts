@@ -210,9 +210,9 @@ const blankCanonLists = (bytes: Uint8Array, text: string): boolean =>
     return true
   }).length > 0
 
-/** Tracks of their own in which cameras by GoPro, Sony, DJI and others can write where they were all along, some as
- *  subtitles. Those are among the sound and pictures, so they stay. */
-const TELEMETRY = /\0\0[^]{2}(?:gpmd|camm|rtmd|djmd|tx3g)/
+/** Tracks of their own that can say where the camera was all along: those of GoPro, Sony, DJI and others, any with text,
+ *  and an iPhone's if it's about the place. They are among the sound and pictures, so they stay. */
+const TELEMETRY = /\0\0[^]{2}(?:gpmd|camm|rtmd|djmd)|hdlr[^]{8}(?:text|sbtl|subt|clcp)|keydmdta[\w.-]{0,80}location/
 
 interface Look {
   found: boolean
@@ -292,6 +292,8 @@ const fromPicture = async (file: Blob): Promise<Cleaned> => {
 
 /** The box that holds the pictures and sound, which can be hundreds of megabytes. */
 const CONTENT = 'mdat'
+/** The rest is far smaller, unless the file was cut off or has a lot of unused room. A phone may not have the memory. */
+const MOST_SEARCHED = 2 ** 26
 
 /** Everything but what's in such boxes. What lies between two of them is searched as one, because a wrong size
  *  can end a box in the middle of a place. */
@@ -299,7 +301,13 @@ const fromVideo = async (file: Blob): Promise<Cleaned> => {
   const parts: BlobPart[] = []
   let [found, unclear, searched, at] = [false, false, 0, 0]
   const search = async (end: number) => {
-    const bytes = new Uint8Array(await file.slice(searched, end).arrayBuffer())
+    const part = file.slice(searched, end)
+    if (end - searched > MOST_SEARCHED) {
+      unclear = true
+      parts.push(part)
+      return
+    }
+    const bytes = new Uint8Array(await part.arrayBuffer())
     const look = blankPlaces(bytes)
     found ||= look.found
     unclear ||= look.unclear
@@ -353,10 +361,12 @@ const UNREAD = /^(?:8BPS|FOVb|\0MR[IM]|II[^]\0\0\0HEAP|II[\xbc+]|MM\0\+|\0\0\0[^
 const VIDEO = /^[^]{4}(?:ftyp|moov|moof|mdat|free|skip|wide|pnot|uuid|udta|meta|styp|sidx)/
 /** Those that no other file begins with: “free” can be a word, after its length. */
 const SURELY_VIDEO = new RegExp(String.raw`^(?:[\0-\x1f][^]{3}(?:ftyp|moov|mdat)|\0{3}\x08wide)`)
+/** Kinds of MP4 that hold no photo, whatever the file is called. */
+const NO_PICTURE = /^[^]{4}ftyp(?:iso|mp4|avc1|M4V|3g|qt )/
 const WEBM = /^[^]E\xdf\xa3[^]{0,60}?B[^]{2}webm/
-/** Matroska, AVI, and what camcorders write (MTS), which repeats a mark in each packet of 188 bytes, in some
- *  with four more before it. Text has no zeros. */
-const UNREAD_VIDEO = /^(?:[^]E\xdf\xa3|RIFF[^]{4}AVI |(?=[^]{0,187}\0)(?:[^]{4}(?:G[^]{191}){2}|(?:G[^]{187}){2})G)/
+/** Matroska, AVI, WMV, FLV, MPG, and what camcorders write (MTS), which repeats a mark in each packet of 188 bytes,
+ *  in some with four more before it. Text has no zeros. */
+const UNREAD_VIDEO = new RegExp(String.raw`^(?:[^]E\xdf\xa3|RIFF[^]{4}AVI |0&\xb2u|FLV\x01|\0\0\x01\xba|(?=[^]{0,187}\0)(?:[^]{4}(?:G[^]{191}){2}|(?:G[^]{187}){2})G)`)
 const HEAD = 512
 const PICTURE_NAMES = /\.(?:jpe?g|hei[cf]s?|webp|avif|png|gif|tiff?|dng|cr[23w]|nef|arw|raf|orf|rw[2l]|x3f|mrw|psd|jxl|jp2)$/i
 const VIDEO_NAMES = /\.(?:mp4|mov|m4v|3gp|3g2|wmv|asf|mpe?g|flv|mxf|ogv)$/i
@@ -369,8 +379,9 @@ const lookOnce = async (file: File): Promise<Cleaned> => {
   const is = (kind: string, names: RegExp) => (known ? file.type.startsWith(kind) : names.test(file.name))
   const begins = (...marks: RegExp[]) => marks.some(mark => mark.test(head))
   // How it begins comes first: a photo can be called a video, and a place in it is where a video has its pictures.
-  const isPicture = begins(SURELY_PICTURE, RAW) || is('image/', PICTURE_NAMES)
-  if (!isPicture && (is('video/', VIDEO_NAMES) || begins(SURELY_VIDEO, UNREAD_VIDEO))) {
+  const isPicture = begins(SURELY_PICTURE, RAW) || (is('image/', PICTURE_NAMES) && !begins(NO_PICTURE))
+  const isSound = file.type.startsWith('audio/')
+  if (!isPicture && (is('video/', VIDEO_NAMES) || begins(SURELY_VIDEO) || (!isSound && begins(UNREAD_VIDEO)))) {
     if (begins(WEBM)) return {parts: null, unclear: await mentionsPlace(file)}
     return begins(VIDEO) ? fromVideo(file) : {parts: null, unclear: file.size > 0}
   }
