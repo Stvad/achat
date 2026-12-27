@@ -385,6 +385,26 @@ export const onScreen = row => until(`${row} to be on screen`, async () => await
   return top >= 0 && bottom <= innerHeight && getComputedStyle(element).visibility === 'visible'
 }))
 
+const isAllSent = async () => {
+  const STORES = ['room_send_queue', 'room_dependent_send_queue']
+  const done = request => new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+  for (const {name} of await indexedDB.databases()) {
+    const db = await done(indexedDB.open(name))
+    try {
+      if (!STORES.every(store => db.objectStoreNames.contains(store))) continue
+      const queue = db.transaction(STORES)
+      return (await Promise.all(STORES.map(store => done(queue.objectStore(store).count())))).every(count => count === 0)
+    } finally { db.close() }
+  }
+  throw new Error('The engine’s list of what’s to be sent isn’t where it was.')
+}
+/** Before a start that isn't meant to be in the middle of sending. A message can look sent while the engine still waits for the
+ *  server's answer, and then it's there twice for a moment after a start (#442). */
+export const untilAllSent = page => until('everything to be sent', () => page.evaluate(isAllSent))
+
 /** Keeps every request the gate would hold under `name` waiting until the returned function is called. */
 export const hold = (gate, name) => {
   let release

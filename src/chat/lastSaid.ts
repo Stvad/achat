@@ -47,7 +47,7 @@ const readRaw = (event: unknown, me: string) => {
 }
 
 /** What was written, without what its writer hid. */
-const written = (text: string | null, html: string | null) => (text ? wordsFor({kind: 'm.text', body: text, caption: null, voice: false, html}) : '')
+const written = (text: string | null, html: string | null) => (text ? wordsFor({kind: 'm.text', body: text, caption: null, voice: false, html: html || null}) : '')
 const partsOf = ({content}: TimelineItemView): Pick<LatestEventView, 'kind' | 'body'> | null => {
   switch (content.kind) {
     case 'message':
