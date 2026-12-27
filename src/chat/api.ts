@@ -309,8 +309,23 @@ export type Comparison =
   /** Waits for the other device to say the same. */
   | {step: 'matched'}
   | {step: 'done'}
-  /** Nothing was verified, unless it `failed`, which can be half-way. */
+  /** Nothing was verified, unless it `failed`, which can be half-way. `both`: each asked the other person at the same moment. */
   | {step: 'ended'; why: 'declined' | 'different' | 'stopped' | 'failed'}
+
+/** What's known about who someone is. `verified`: this account compared emoji with them, and nothing has changed
+ *  since. `changed`: it did, and that no longer holds. `none`: they have nothing that could be verified yet. */
+export type Trust = 'verified' | 'unverified' | 'changed' | 'none'
+
+export interface Identity {
+  trust: Trust
+  /** Devices signed in to their account that they haven't confirmed, by name. Those get the keys to new messages too. */
+  unconfirmed: readonly string[]
+}
+
+/** A reason to stop and think before writing in a room. */
+export interface Doubt extends Identity {
+  person: Person
+}
 
 export interface ChatApi {
   /** Calls back after anything visible changed, at most once per frame or so. */
@@ -500,6 +515,43 @@ export interface ChatApi {
     start(deviceId: string): Promise<void>
     /** From a device without them: asks the others, and until `stop` takes up what one of them starts. */
     join(): Promise<void>
+    match(): Promise<void>
+    differ(): Promise<void>
+    /** Leaves it, and calls it off unless it's over. */
+    stop(): void
+    /** Says no to who `asked`. */
+    decline(): void
+  }
+  /** Who people are, as far as this account has checked it (src/chat/identities.ts). It comes from the engine's own
+   *  look at the signatures, never from what the server or another person says. */
+  identities: {
+    /** As of the last look. Null while it isn't known. */
+    of(personId: string): Identity | null
+    look(personId: string): Promise<Identity>
+    /** Keeps `of` up to date for the people in a room, until the returned function is called. */
+    watch(roomId: string): () => void
+    /** Whether a watched room has nobody else in it. Which rooms are chats with someone is up to the server, so that
+     *  alone doesn't say who is there. */
+    isAloneWith(roomId: string, personId: string): boolean
+    /** Those in a watched room whom there's something to warn about. In one that isn't encrypted there's nothing to lose. */
+    doubts(roomId: string): readonly Doubt[]
+    /** False while someone there isn't who was verified, and nobody has decided what to do about it. Nothing is
+     *  sent then anyway: that's looked at once more right before. */
+    mayWrite(roomId: string): boolean
+    /** Takes someone whose identity `changed` for unverified from now on. */
+    acceptChange(personId: string): Promise<void>
+  }
+  /** Comparing emoji with someone else (src/chat/verifyPerson.ts). It gives them nothing: only what this
+   *  device then says about them changes. */
+  verifyPerson: {
+    /** The one that's going on. `done` only once the engine counts them as verified. */
+    current(): {personId: string; now: Comparison} | null
+    /** Whether this device has the account's keys, without which it can't vouch for anyone. Null until it's known. */
+    canVerify(): boolean | null
+    /** Someone you have a chat with wants to compare. */
+    asked(): {id: string; personId: string} | null
+    /** Asks them in the chat you have with them, or takes up what they asked. */
+    start(personId: string): Promise<void>
     match(): Promise<void>
     differ(): Promise<void>
     /** Leaves it, and calls it off unless it's over. */
