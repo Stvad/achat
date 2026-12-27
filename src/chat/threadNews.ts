@@ -65,6 +65,8 @@ export const createThreadsSince = ({engine}: ChatCore, deviceId: string): Thread
 
 const MOST_NOTIFIED = 500
 const RECOUNT_MS = 10_000
+/** Five minutes, in recounts. */
+const LONGEST_WAIT = 30
 
 const fromInbox = ({thread_root, event_id, ts, highlight}: InboxItemView): Reply[] =>
   thread_root === null ? [] : [{threadId: thread_root, eventId: event_id, at: ts, notifying: true, mention: highlight, inPassing: false}]
@@ -154,6 +156,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
   }
 
   const refresh = (roomId: string): void => {
+    if (stopped) return
     const running = busy.get(roomId)
     if (running) return void (running.again = true)
     const mine = {again: false}
@@ -167,7 +170,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
       console.warn('Couldn’t count what’s new in threads', error)
     }).finally(() => {
       busy.delete(roomId)
-      if (mine.again && !stopped) refresh(roomId)
+      if (mine.again) refresh(roomId)
       tellIfSettled()
     })
   }
@@ -187,6 +190,13 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
     listed.set(roomId, after)
     if (!sameKeys(byId([...before.values()]), byId([...after.values()]))) learnt(roomId)
   }
+
+  /** Rooms whose threads the server couldn't list: how often in a row, and after how many recounts it's asked again. Some servers never can. */
+  const unlisted = new Map<string, {failures: number; wait: number}>()
+  const lookFurther = (roomId: string, failures = 0) => void timeline.listThreads({room_id: roomId, from: null}).then(({roots}) => learnListed(roomId, roots), error => {
+    unlisted.set(roomId, {failures: failures + 1, wait: Math.min(2 ** failures, LONGEST_WAIT)})
+    console.warn('Couldn’t look for older threads with something new', error)
+  })
 
   /** The newest message that a room had loaded. */
   const newestSeen = new Map<string, string>()
@@ -209,7 +219,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
     const last = newestSeen.get(roomId)
     newestSeen.set(roomId, newest)
     if (last !== undefined && items.some(({event_id}) => event_id === last)) return
-    timeline.listThreads({room_id: roomId, from: null}).then(({roots}) => learnListed(roomId, roots), error => console.warn('Couldn’t look for older threads with something new', error))
+    lookFurther(roomId)
   }
 
   const readInbox = async () => {
@@ -233,13 +243,19 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
   }
   const hasSteps = (roomId: string) => [...(loaded.get(roomId)?.values() ?? [])].some(({inPassing}) => inPassing)
   /** Another device may have read some. The engine knows, but doesn't say. Nor does anyone say what came in a room that isn't
-   *  drawn, if it doesn't notify. Rooms with something said in passing are always counted: a reply may have joined it. */
+   *  drawn, if it doesn't notify. Rooms with something said in passing are always counted: a reply may have joined it.
+   *  And what didn't work is tried again. */
   const recount = () => {
     if (document.visibilityState !== 'visible') return
     const again = new Set([...unsure, ...[...news.keys()].filter(roomId => news.get(roomId)!.size > 0), ...[...loaded.keys()].filter(hasSteps)])
     unsure.clear() // before looking at what's loaded, which can make a room unsure again
     loaded.forEach((_, roomId) => learnLoaded(roomId, itemsIn(roomId)))
     again.forEach(refresh)
+    unlisted.forEach((room, roomId) => {
+      if (--room.wait > 0) return
+      unlisted.delete(roomId)
+      if (core.rooms().some(({room_id, state}) => room_id === roomId && state === 'joined')) lookFurther(roomId, room.failures)
+    })
   }
   const stopListening = core.engine.onEvent(event => event.type === 'inbox_changed' && refreshInbox())
   const recounting = setInterval(recount, RECOUNT_MS)

@@ -21,7 +21,7 @@ export const mediaFeature = [
   messageExtrasFacet.of({id: 'upload', place: 'bottom', Component: Upload}),
   messageActionsFacet.of({
     id: 'save-file', label: 'Save', applies: ({attachment}) => !!attachment,
-    run: async (message, {chat}) => save(await chat.media(message), message.attachment!.filename),
+    run: async (message, {chat}) => void await save(await chat.media(message), message.attachment!.filename),
   }),
   messageActionsFacet.of({id: 'forward', label: 'Forward', applies: canForward, run: openForward}),
   panelsFacet.of({id: FORWARD, title: 'Forward to', Component: Forward}),
