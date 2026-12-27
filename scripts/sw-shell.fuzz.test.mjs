@@ -111,12 +111,23 @@ const setUp = () => {
     }}]}}
     // Long enough for all that isn't slow.
     const wait = act => void turns(8).then(act)
-    new Function('self', 'caches', 'fetch', 'importScripts', 'setTimeout', 'Date', readFileSync('public/sw.js', 'utf8'))(self, {open: async () => works(cache)}, network, () => {}, wait, {now: () => world.now, parse: Date.parse})
+    /** The browser can stop it at any time: then nothing that it asked for comes any more. After `world.stopsAfter` more questions. */
+    let isStopped = false
+    const alive = act => (...given) => {
+      isStopped ||= world.stopsAfter !== undefined && world.stopsAfter-- <= 0
+      return isStopped ? never() : act(...given)
+    }
+    const itsCache = Object.fromEntries(Object.entries(cache).map(([name, act]) => [name, alive(act)]))
+    new Function('self', 'caches', 'fetch', 'importScripts', 'setTimeout', 'Date', readFileSync('public/sw.js', 'utf8'))(self, {open: async () => works(itsCache)}, alive(network), () => {}, wait, {now: () => world.now, parse: Date.parse})
     return listeners
   }
   /** What its pages have heard. */
   const told = []
   let worker = start()
+  const end = () => {
+    world.stopsAfter = undefined
+    worker = start()
+  }
   const answerTo = (path, mode = 'cors') => {
     let answer
     worker.fetch({request: {method: 'GET', url: `https://achat.example${path}`, mode}, respondWith: promise => (answer = promise), waitUntil: () => {}})
@@ -130,14 +141,22 @@ const setUp = () => {
     worker.message({data: {started: `/assets/index-${version}.js`, engine: `e${engine}`}, waitUntil: promise => waits.push(promise)})
     return Promise.all(waits)
   }
-  /** What the page and the engine's worker ask for, one after the other. Null unless all of it came and fits together. */
-  const open = async () => {
+  /** What the page and the engine's worker ask for, one after the other. Null unless all of it came and fits together.
+   *  With `stopsAfter`, the browser stops the worker after so many of the questions that it asks once achat runs. */
+  const open = async ({stopsAfter} = {}) => {
     world.now += 5000 // it takes a while to close it and come back
     try {
       const [, version, engine] = /^page (\d+) (\d+)/.exec(await ask('/', 'navigate')) ?? []
       if (!version) return null
       for (const part of partsOf(version, engine)) if (!(await ask(part)).startsWith(part)) return null
-      void sayStarted(version, engine)
+      if (stopsAfter === undefined) void sayStarted(version, engine)
+      else {
+        await turns(100) // what else it's at
+        world.stopsAfter = stopsAfter
+        void sayStarted(version, engine)
+        await turns(100)
+        end()
+      }
       return Number(version)
     } catch {
       return null
@@ -146,7 +165,7 @@ const setUp = () => {
   /** Parts of the page that's kept which aren't here. */
   const lacks = async () => ((await stored.get('/')?.clone().text())?.match(/\/assets\/[^"\s]+/g) ?? []).filter(path => !stored.has(path))
   const sayTo = data => new Promise(resolve => worker.message({data, waitUntil: promise => resolve(promise)}))
-  return {world, open, ask, answerTo, stored, lacks, lose, sayStarted, sayTo, told, end: () => { worker = start() }}
+  return {world, open, ask, answerTo, stored, lacks, lose, sayStarted, sayTo, told, end}
 }
 
 const fate = fc.oneof({weight: 5, arbitrary: fc.constant('works')}, {weight: 4, arbitrary: fc.constantFrom('fails', 'hangs', 'crawls', 'breaks off')})
@@ -208,6 +227,9 @@ fuzz('opens with a connection, with what’s new or while a new engine is on its
   vi.restoreAllMocks()
 }))
 
+/** So many questions `settle` asks before it knows which of the two that run and that's kept is newer. */
+const BEFORE_IT_KNOWS = 6
+
 const turnsOut = fc.record({
   act: fc.constantFrom('open', 'open', 'open', 'open', 'open offline', 'reload past us', 'deploy', 'deploy an engine', 'deploy an engine', 'take back', 'take back'),
   isFull: mostly.map(works => !works), dropsAfter: mostly.map(works => !works), keepsNewest: fc.boolean(), isSlow: fc.boolean(),
@@ -262,7 +284,10 @@ fuzz('opens what’s out at the second start, and without a connection no older 
 }))
 
 fuzz('has the newest version in the end on a device with room for one engine, and until then opens without a connection what it could before', 300, fc.asyncProperty(fc.boolean(), fc.array(fc.record({
-  act: fc.constantFrom('open', 'open', 'open', 'open offline', 'keep the newest', 'deploy', 'deploy an engine', 'a new engine takes over', 'take the engine back', 'take the engine back', 'ten days pass', 'end the worker'),
+  act: fc.constantFrom('open', 'open', 'open', 'open offline', 'keep the newest', 'deploy', 'deploy an engine', 'a new engine takes over', 'take the engine back', 'take the engine back', 'ten days pass', 'end the worker', 'a tab from before starts', 'a note from before'),
+  stopsAfter: fc.option(fc.integer({min: BEFORE_IT_KNOWS, max: 50}), {freq: 3, nil: undefined}),
+  /** Which version or engine, and how old the note is. */
+  which: fc.nat(20), hours: fc.nat(40),
   /** Without a connection, right after a start. */
   andAgain: fc.boolean(),
   /** The page, and its parts. */
@@ -270,30 +295,30 @@ fuzz('has the newest version in the end on a device with room for one engine, an
   searchTakes: fc.constantFrom(0, 0, 15, 35, 70),
 }), {maxLength: 14, size: 'max'}), async (isFreeingSlow, steps) => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const {world, open, sayTo, stored, end} = setUp()
+  const {world, open, sayTo, sayStarted, stored, end} = setUp()
   Object.assign(world, {fitsOneEngine: true, isFreeingSlow})
   /** The newest engine there has been, and those that have been live, one after the other. */
   let newest = 1
   const engines = [1]
   /** By version. */
   const engineOf = new Map([[1, 1]])
+  /** The version. */
   let ran = 1
   /** Once a newer engine has run, no older one opens any more, and it can be the next start that keeps the newer one. */
   let mayBeNone = false
-  const start = async (isOnline = true, slow = [], searchTakes = 0) => {
+  const start = async (isOnline = true, slow = [], searchTakes = 0, stopsAfter = undefined) => {
     Object.assign(world, {isOnline, searchTakes, fate: isOnline ? [...slow] : []})
-    const version = await open()
+    const version = await open({stopsAfter})
     await turns(40 + searchTakes) // while a part is still on its way, it can take one more start
     Object.assign(world, {isOnline: true, fate: []})
     if (isOnline) {
-      const now = engineOf.get(version)
-      mayBeNone = searchTakes > 0 && (mayBeNone || now > ran)
-      ran = now
-    }
+      mayBeNone = stopsAfter !== undefined || (searchTakes > 0 && (mayBeNone || engineOf.get(version) > engineOf.get(ran)))
+      ran = version
+    } else if (version !== null) expect(version > ran || engineOf.get(version) >= engineOf.get(ran), `${version} after ${ran}: an older engine opens only if it came back`).toBe(true)
     return version
   }
   await start()
-  for (const {act, andAgain, slow, searchTakes} of steps) {
+  for (const {act, andAgain, slow, searchTakes, stopsAfter, which, hours} of steps) {
     const isNewEngine = act === 'deploy an engine' || act === 'a new engine takes over'
     if (act === 'deploy' || isNewEngine) world.version++
     if (isNewEngine) engines.push(world.engine = ++newest)
@@ -306,7 +331,16 @@ fuzz('has the newest version in the end on a device with room for one engine, an
     if (act === 'end the worker') end()
     if (act === 'a new engine takes over') expect(await start()).not.toBeNull()
     if (act === 'keep the newest') await sayTo('keep-newest').catch(() => {}).then(() => turns(40))
-    if (act === 'open') expect(await start(true, slow, searchTakes)).not.toBeNull()
+    if (act === 'a tab from before starts') {
+      const version = 1 + which % world.version
+      void sayStarted(version, engineOf.get(version)).catch(() => {})
+      await turns(40)
+      // It went past us, and what's noted as the newest can still need the other engine.
+      mayBeNone ||= engineOf.get(version) !== engineOf.get(ran)
+      ran = version
+    }
+    if (act === 'a note from before') stored.set('/no-room', new Response(JSON.stringify({[`/assets/sable_wasm_bg-${1 + which % newest}.wasm`]: world.now - hours * 60 * 60_000})))
+    if (act === 'open') expect(await start(true, slow, searchTakes, stopsAfter)).not.toBeNull()
     if (act === 'open offline' || (act === 'open' && andAgain)) expect(await start(false) !== null || mayBeNone || isFreeingSlow).toBe(true)
     expect([...stored.keys()].filter(path => path.endsWith('.wasm')).length).toBeLessThanOrEqual(1)
   }
@@ -1238,6 +1272,23 @@ describe('while a new engine is on its way', () => {
       expect(await phone.open(), 'rather than none').toBe(2)
     })
 
+    it('lets no older engine open after a newer one ran, wherever the browser stops the worker once that has looked which of the two is kept', async () => {
+      const opened = []
+      for (let questions = 0; questions < 45; questions++) {
+        const phone = await beginFull()
+        phone.world.urgent = 2
+        for (const path of ['/', '/assets/index-2.js', '/assets/worker-2.js', '/assets/sable_wasm_bg-2.wasm']) await phone.ask(path, path === '/' ? 'navigate' : 'cors')
+        await turns(30)
+        phone.world.stopsAfter = questions
+        void phone.sayStarted(2)
+        await turns(60)
+        phone.end()
+        phone.world.isOnline = false
+        opened.push(await phone.open())
+      }
+      expect(opened.slice(BEFORE_IT_KNOWS)).not.toContain(1)
+    })
+
     it('deletes nothing for a page that isn’t achat, such as that of a hotel’s wifi', async () => {
       const phone = await beginFull()
       phone.world.isWifiPage = true
@@ -1279,9 +1330,10 @@ describe('while a new engine is on its way', () => {
     expect(await phone.open()).not.toBe(1)
   })
 
-  it.each(['the connection drops', 'yet another version comes'])('never opens the older engine after somebody reloaded past the service worker into the newer one, and %s', async then => {
+  it.each(['the connection drops', 'the page breaks off', 'yet another version comes'])('never opens the older engine after somebody reloaded past the service worker into the newer one, and %s', async then => {
     const phone = await begin()
     if (then === 'the connection drops') phone.world.isOnline = false
+    else if (then === 'the page breaks off') phone.world.fate = ['breaks off', 'fails']
     else Object.assign(phone.world, {version: 3, engine: 3})
     await phone.sayStarted(2, 2).catch(() => {})
     expect(await phone.open()).not.toBe(1)

@@ -123,7 +123,7 @@ const settle = async (entry, engine) => {
   if (!own && !kept.includes(entry)) {
     // It didn't come through here, as on the very first visit or when somebody reloads past us, or it couldn't be noted.
     const page = await fetch('/', {cache: 'no-cache'}).catch(() => null)
-    if ((await page?.clone().text())?.includes(entry)) own = page
+    if ((await page?.clone().text().catch(() => ''))?.includes(entry)) own = page // it can break off, too
     // Or a newer one came while this one was starting, and nobody heard.
     else if (kept && kept === newest) void tell({here: entryIn(kept)})
   }
@@ -133,10 +133,13 @@ const settle = async (entry, engine) => {
   // newer if it knows this engine, if it took this version's place, or if this version is from before they named engines.
   const isNewer = !engine || olderIn(kept).has(engine) || (await keptText(BEFORE)).includes(entry)
   // Or a newer engine was taken back, and what's out now has no room beside it. Not before that can take its place at once.
-  const lacksRoom = async part => !await isHere(part) && await hadNoRoom(part)
-  const lacking = await Promise.all(own ? partsIn(await own.clone().text()).map(lacksRoom) : [])
-  const makesWay = lacking.some(Boolean) && !beingKept
-  if (kept && metaIn(kept, 'engine') !== engine && (!isNewer || makesWay)) await cache.delete('/')
+  const makesWay = async () => {
+    const lacksRoom = async part => !await isHere(part) && await hadNoRoom(part)
+    const lacking = await Promise.all(own ? partsIn(await own.clone().text()).map(lacksRoom) : [])
+    return lacking.some(Boolean) && !beingKept
+  }
+  // Looks no further for an older one: the browser can stop this at any time, and then that would open.
+  if (kept && metaIn(kept, 'engine') !== engine && (!isNewer || await makesWay())) await cache.delete('/')
   if (!(await keptPage())) {
     const next = own ?? await fetch('/', {cache: 'no-cache'})
     const text = await next.clone().text()
