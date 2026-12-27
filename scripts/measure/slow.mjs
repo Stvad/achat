@@ -45,7 +45,7 @@ import os, signal, subprocess, sys, threading, time
 marker, factor = sys.argv[1], float(sys.argv[2])
 RUN = 0.002
 def family():
-    rows = [line.split(None, 2) for line in subprocess.run(['ps', '-axo', 'pid=,ppid=,args='], capture_output=True, text=True).stdout.splitlines()]
+    rows = [line.split(None, 2) for line in subprocess.run(['ps', '-axww', '-o', 'pid=,ppid=,args='], capture_output=True, text=True).stdout.splitlines()]
     me = str(os.getpid()) # the marker is in our own command too
     rows = [row for row in rows if len(row) == 3 and me not in row[:2]]
     found = {pid for pid, _, args in rows if marker in args}
@@ -78,11 +78,12 @@ try:
         tell(now, signal.SIGCONT)
         time.sleep(RUN)
 finally:
-    tell(family(), signal.SIGCONT)
+    tell({*pids, *family()}, signal.SIGCONT)
 `
 /** `marker` is in the command that started the browser, such as the folder of its profile. Returns a function that ends it. */
 export const slowProcessor = (marker, factor) => {
-  const child = spawn('python3', ['-c', PAUSE, marker, String(factor)], {stdio: ['pipe', 'inherit', 'inherit']})
+  // Detached, so that whatever ends us with all our processes doesn't leave the browser stopped. It ends when its input does.
+  const child = spawn('python3', ['-c', PAUSE, marker, String(factor)], {stdio: ['pipe', 'inherit', 'inherit'], detached: true})
   const ended = new Promise(resolve => child.once('exit', resolve))
   return () => {
     child.stdin.end()

@@ -26,18 +26,62 @@ const keptPage = async () => {
   return kept ? new Response(kept.body, {headers: {...HEADERS, ...(policy && {'Content-Security-Policy': policy})}}) : null
 }
 
+/** The newest page there was, whether all of its parts are here or not. */
+const NEWEST = '/newest'
+
 /** Only with every part it needs to start, which it names itself (vite.config.ts). The connection can drop
  *  before they've all come, or another deploy can take them away. Then the page before still opens. */
 const keepWhole = async (response, start) => {
   const parts = (await response.clone().text()).match(/\/assets\/[^"\s]+/g)
   if (!parts) throw new Error('This isn’t achat') // such as a page for signing in to a wifi
-  await Promise.all(parts.map(keepPart))
-  if (start < newestKept) return
-  newestKept = start
-  await (await caches.open(CACHE)).put('/', response)
+  beingKept++
+  try {
+    await tidying
+    await (await caches.open(CACHE)).put(NEWEST, response.clone())
+    await Promise.all(parts.map(keepPart))
+    if (start < newestKept) return
+    newestKept = start
+    await (await caches.open(CACHE)).put('/', response)
+  } finally {
+    beingKept--
+  }
 }
 /** Counted, because an older version can be complete only after a newer one. */
 let [starts, newestKept] = [0, 0]
+
+/** Every file that `text` names, and those that these name in turn, as far as they're here. */
+const namedIn = async (cache, text, paths = new Set()) => {
+  for (const [, name] of text.matchAll(/(?:\/assets|\.)\/([\w.-]+\.(?:js|css|wasm))/g)) {
+    const path = `/assets/${name}`
+    if (paths.has(path)) continue
+    paths.add(path)
+    if (name.endsWith('.js')) await namedIn(cache, await (await cache.match(path))?.text() ?? '', paths)
+  }
+  return paths
+}
+/** How many versions are on their way here, and the deleting that they have to wait for. */
+let [beingKept, tidying] = [0, Promise.resolve()]
+/** Deletes the files that only older versions used, if the one that's kept runs. */
+const tidy = async entry => {
+  const cache = await caches.open(CACHE)
+  const text = await (await cache.match('/')).text()
+  if (!text.includes(entry)) return
+  const named = await namedIn(cache, text)
+  const isOld = ({url}) => new URL(url).pathname.startsWith('/assets/') && !named.has(new URL(url).pathname)
+  await Promise.all((await cache.keys()).filter(isOld).map(request => cache.delete(request)))
+}
+const engineIn = text => /\bsable_wasm_bg-[\w-]+/.exec(text)?.[0]
+/** achat runs, from the script at `entry`. */
+const settle = async entry => {
+  const cache = await caches.open(CACHE)
+  const [kept, newest] = await Promise.all(['/', NEWEST].map(async path => await (await cache.match(path))?.text() ?? ''))
+  // An older version mustn't open what a newer engine has written. Until the new one is kept, none does.
+  if (kept && newest.includes(entry) && engineIn(kept) !== engineIn(newest)) await cache.delete('/')
+  // On the very first visit none of it came through here.
+  if (!(await keptPage())) await keepWhole(newest.includes(entry) ? await cache.match(NEWEST) : await fetch('/', {cache: 'no-cache'}), ++starts)
+  if (beingKept) return // it may need what would be deleted
+  await (tidying = tidying.then(() => tidy(entry)).catch(error => console.warn('Older versions are still here', error)))
+}
 
 const page = event => {
   const fresh = fetch(event.request)
@@ -317,6 +361,7 @@ self.addEventListener('push', event => event.waitUntil(handlePush(event.data, Da
 
 self.addEventListener('message', event => {
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
+  if (typeof event.data?.started === 'string') event.waitUntil(settle(event.data.started).catch(error => console.warn('This version isn’t kept', error)))
 })
 
 const openApp = async ({roomId, eventId, threadId, arrived} = {}) => {
