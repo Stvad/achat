@@ -191,7 +191,12 @@ export interface RoomPerson extends Person {
   level: number
   /** Asked to join, but hasn't yet. */
   invited: boolean
+  /** Not in the room, and can't come back until that's lifted. */
+  banned: boolean
 }
+export type Role = 'admin' | 'moderator' | 'member'
+/** What only some may do in a room. */
+export type Power = 'remove' | 'ban' | 'delete' | 'change' | 'roles'
 
 export type Address =
   | {kind: 'person'; id: string}
@@ -495,6 +500,12 @@ export interface ChatApi {
     profile(personId: string): Promise<Person>
     invite(roomId: string, personId: string): Promise<void>
     remove(roomId: string, personId: string): Promise<void>
+    /** Who can't come back. They aren't in `inRoom`. */
+    banned(roomId: string): Promise<RoomPerson[]>
+    /** Also removes them. */
+    ban(roomId: string, personId: string): Promise<void>
+    /** They still need an invitation then, or a room that's open to all. */
+    unban(roomId: string, personId: string): Promise<void>
   }
   /** Where your account is signed in (src/chat/devices.ts). */
   devices: {
@@ -588,7 +599,16 @@ export interface ChatApi {
   /** What a room is like for everyone in it (src/chat/roomSettings.ts). */
   roomSettings: {
     /** What this person may do there. */
-    allowed(roomId: string): Promise<{invite: boolean; change: boolean; remove(person: RoomPerson): boolean}>
+    allowed(roomId: string): Promise<{invite: boolean; change: boolean; remove(person: RoomPerson): boolean; ban(person: RoomPerson): boolean; unban(person: RoomPerson): boolean
+      /** Those you may give them, without the one they have. For yourself, only lower ones. */
+      roles(person: RoomPerson): Role[]
+      /** Whether you, or `by`, could take that role away from someone again. */
+      canTakeBack(role: Role, by?: RoomPerson): boolean
+    }>
+    /** What a role, or somebody as they are now, may do there. Each room can have rules of its own. */
+    powers(roomId: string): Promise<(who: Role | RoomPerson) => Power[]>
+    /** Rejects if they no longer have the level that `person` says. Ends once the change has come back too, or after a while. */
+    setRole(roomId: string, person: RoomPerson, role: Role): Promise<void>
     /** Whether someone new can read what was written before they came. Inviting them gives them the keys. */
     newcomersReadHistory(roomId: string): Promise<boolean>
     rename(roomId: string, name: string): Promise<void>

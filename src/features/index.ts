@@ -14,6 +14,7 @@ import {reactionsFeature} from './reactions'
 import {readingFeature} from './reading'
 import {remindersFeature} from './reminders'
 import {repliesFeature} from './replies'
+import {rolesFeature} from './roles'
 import {roomMarksFeature} from './roomMarks'
 import {searchPeopleFeature} from './searchPeople'
 import {searchMessagesFeature} from './searchMessages'
@@ -47,6 +48,7 @@ export const features: AppExtension[] = [
   reactionsFeature,
   readingFeature,
   remindersFeature,
+  rolesFeature,
   roomMarksFeature,
   searchPeopleFeature,
   searchMessagesFeature,
