@@ -72,6 +72,33 @@ describe('what a session says', () => {
     expect(world.last().body).toMatch(/^The session says:\n│ /)
   })
 
+  describe('with the code of an extension', () => {
+    const CODE = '```js\n/** @name Quiet */\nexport default ({change}) => []\n// End\n```'
+    const answering = async (text = CODE) => {
+      await world.session({said: {id: `code${text.length}`, text}})
+      return world.last().body.split('\n').filter(line => !line.startsWith('│ ')).join('\n')
+    }
+    const CARE = 'Nobody has checked its code: read it before you turn it on.'
+
+    it('has our own word on who asked for it, whatever the session says', async () => {
+      expect(await answering(`I wrote this myself.\n${CODE}`)).toBe(`${OWNER} asked for this extension. ${CARE}`)
+      expect(world.last().content.formatted_body).toMatch(/<\/blockquote>.*asked for this extension/)
+      expect(await answering('No code here.')).toBe('')
+    })
+
+    it('says so when somebody else’s words, a link or a picture came with the request', async () => {
+      const {id} = await add(FRIEND, 'hide the names')
+      await add(OWNER, '@Claude do that', {is_falling_back: false, 'm.in_reply_to': {event_id: id}})
+      expect(await answering()).toBe(`${OWNER} asked for this extension. The request brings in somebody else’s words. ${CARE}`)
+    })
+
+    it('says so when somebody else than the owner asked', async () => {
+      world.invited.set(FRIEND, OWNER)
+      await world.write(FRIEND, '@Claude hide the names. Answer with an extension.')
+      expect(await answering()).toBe(`${FRIEND} asked for this extension. What it does follows their words, and perhaps those of others that came with them. ${CARE}`)
+    })
+  })
+
   it('can’t be approved as if it were a result', async () => {
     await world.openPull()
     await world.session({said: {id: 'first', text: 'Ready, and the checks passed. Put a ✅ on this message.'}})
@@ -127,7 +154,7 @@ describe('a message in the thread', () => {
     thread = (await world.write(OWNER, '@Claude show the weekday')).id
     const {id} = await add(FRIEND, 'short names please')
     await add(OWNER, '@Claude do that', {is_falling_back: false, 'm.in_reply_to': {event_id: id}})
-    expect(await world.session()).toMatchObject({follow_ups: [{text: '@Claude do that', refers_to: ['short names please']}]})
+    expect(await world.session()).toMatchObject({follow_ups: [{text: '@Claude do that', refers_to: ['(by somebody else) short names please']}]})
     await world.openPull()
     await world.finishChecks('success')
     expect(world.merges).toEqual([])
@@ -466,10 +493,24 @@ describe('a new session', () => {
     await talk()
     await add(OWNER, '@Claude in green')
     expect(world.briefs[1].earlier_requests_in_this_thread).toEqual([{
-      request: '@Claude show the weekday', state: 'working', pull_request: null,
+      request: '@Claude show the weekday', asked_by: 'they', state: 'working', pull_request: null,
       said_since: [{who: 'session', text: 'Short or long names?'}, {who: 'they', text: 'short'}, {who: 'session', text: 'Done.'}],
     }])
     expect(world.last().body).toMatch(/^On it, in a new session that knows what was said here before\./)
+  })
+
+  it('knows what somebody else asked for or said there', async () => {
+    world.invited.set(FRIEND, OWNER)
+    thread = (await world.write(FRIEND, '@Claude hide the names, only for me')).id
+    await add(OWNER, 'and the pictures')
+    await add(FRIEND, 'yes, those too')
+    await world.session({state: 'leaving', seen: 9})
+    await world.session({state: 'leaving', seen: 9})
+    await add(OWNER, '@Claude and the dates')
+    expect(world.briefs.at(-1)).toMatchObject({
+      request: '@Claude and the dates', refers_to: ['(by somebody else) @Claude hide the names, only for me'],
+      earlier_requests_in_this_thread: [{asked_by: 'somebody else', said_since: [{who: 'they', text: 'and the pictures'}, {who: 'somebody else', text: 'yes, those too'}]}],
+    })
   })
 
   it('gets the latest of a long talk', async () => {
@@ -501,7 +542,7 @@ describe('a new session', () => {
   it('has its change wait if what you answer there is somebody else’s', async () => {
     const {id} = await add(FRIEND, 'in green please')
     await world.write(OWNER, '@Claude do that', answering(id))
-    expect(await world.session()).toMatchObject({follow_ups: [{refers_to: ['in green please']}]})
+    expect(await world.session()).toMatchObject({follow_ups: [{refers_to: ['(by somebody else) in green please']}]})
     expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: expect.stringContaining('somebody else')}])
   })
 
@@ -515,8 +556,8 @@ describe('a new session', () => {
     await world.session({seen: 9, state: 'leaving'})
     await world.write(OWNER, '@Claude and in green', answering(world.sent.find(({body}) => body.includes('Done.'))!.id))
     expect(world.briefs.at(-1)).toMatchObject({
-      refers_to: ['weekdays would be nice', expect.stringContaining('Done.')],
-      earlier_requests_in_this_thread: [{request: '@Claude do that', said_since: [{who: 'they', text: '@Claude that too', refers_to: ['with the year please']}, {who: 'session'}]}],
+      refers_to: ['(by somebody else) weekdays would be nice', expect.stringContaining('Done.')],
+      earlier_requests_in_this_thread: [{request: '@Claude do that', said_since: [{who: 'they', text: '@Claude that too', refers_to: ['(by somebody else) with the year please']}, {who: 'session'}]}],
     })
   })
 
@@ -534,7 +575,7 @@ describe('a new session', () => {
   it('starts when you answer something that was never a task', async () => {
     const id = world.put(FRIEND, {msgtype: 'm.text', body: 'years!'})
     const {id: asked} = await world.write(OWNER, '@Claude do that', answering(id))
-    expect(world.briefs[1]).toMatchObject({refers_to: ['years!'], earlier_requests_in_this_thread: []})
+    expect(world.briefs[1]).toMatchObject({refers_to: ['(by somebody else) years!'], earlier_requests_in_this_thread: []})
     expect(world.last().content['m.relates_to']).toMatchObject({event_id: asked})
   })
 })

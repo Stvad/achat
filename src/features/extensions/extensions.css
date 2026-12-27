@@ -17,6 +17,7 @@
 .extensions figure, .extensions figcaption { display: grid; gap: .4rem; min-width: 0; }
 /* What the author wrote looks like nothing achat says itself. */
 .extensions .claim { padding: .2rem 0 .2rem .8rem; border-left: 3px solid var(--line); }
+.extensions .claim small { display: block; overflow-wrap: anywhere; color: var(--quiet); }
 .extensions blockquote { margin: 0; font-style: italic; }
 .extensions .newer { display: grid; gap: .6rem; padding: .8rem 1rem; border-radius: 10px; background: var(--mine); }
 .extensions textarea, .extensions pre { font: .8rem/1.5 ui-monospace, monospace; }
@@ -28,3 +29,7 @@
 /* The page over the conversation says the same. */
 .room-banners:has(~ .panel) .undecided-extension { display: none; }
 .active-extensions svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.extensions fieldset { display: grid; padding: 0; border: 0; }
+.extensions legend { padding: 0 0 .2rem; color: var(--quiet); font-size: .9rem; }
+.extensions fieldset label { display: flex; align-items: center; gap: .7rem; min-height: 44px; color: var(--ink); font-size: 1rem; }
+.extensions input[type=radio] { flex: none; width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--accent); }

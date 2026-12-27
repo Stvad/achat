@@ -10,9 +10,10 @@
     // Never answer with achat's page instead ("not_found_handling"): browsers would keep it as that file.
     "run_worker_first": ["/push/*", "/_matrix/push/*", "/claude/*", "/merge/*"]
   },
-  // The page on which the owner merges with a passkey (docs/decisions/0015-merging-with-a-passkey.md). The
-  // passkeys belong to this address: with another one, they have to be made again.
-  "vars": {"MERGE_PAGE": "https://achat.vlad-ccc.workers.dev/merge/"},
+  // The page on which the owner merges with a passkey (docs/decisions/0015-merging-with-a-passkey.md), at the
+  // address of a Worker of its own (merge/wrangler.jsonc). The passkeys belong to this address: with another
+  // one, they have to be made again.
+  "vars": {"MERGE_PAGE": "https://achat-merge.vlad-ccc.workers.dev/"},
   "d1_databases": [
     {"binding": "DB", "database_name": "achat", "database_id": "7325f47c-5beb-4ad7-9353-cd08fd4c1340", "migrations_dir": "worker/migrations"}
   ],

@@ -1,5 +1,6 @@
 // App shell cache. Hand-written so it stays easy to reason about: updates must reach
-// phones on the next launch, and the app must still open with no network.
+// phones on the next launch, and the app must still open with no network. The rules it keeps to, to read before changing
+// anything here, are in docs/decisions/0008-deploying.md.
 //
 // Page loads try the network first, so a deploy shows up at once. Only when it brings another engine, which is large, does
 // the version before run on until all of the new one is here (`mayRunOn`). /assets/* names contain
@@ -14,7 +15,7 @@ self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()))
 
 /** As in public/_headers. Extensions can write to the cache, and the browser goes by the headers from there:
- *  with others, a page of theirs could ask for the passkey that merges, or take hold of the window that may
+ *  with others, a page of theirs could ask for the owner's fingerprint, and achat allows no passkeys
  *  (docs/decisions/0015-merging-with-a-passkey.md). So all but one are ours. What that one allows, extensions can do anyway. */
 const HEADERS = {
   'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
@@ -181,7 +182,9 @@ const load = path => {
   })
   const kept = answer.then(async response => {
     // What may still be here is broken. Until the new one has come, who asks for it has to get that from the server.
-    await (await caches.open(CACHE)).delete(path)
+    // Unless an earlier download has ended after all: this one can still break off.
+    sound.delete(path)
+    if (!await isSound(path)) await (await caches.open(CACHE)).delete(path)
     const isPage = response.headers.get('content-type')?.startsWith('text/html')
     if (isPage || response.status === 404) void tell('part-missing')
     if (isPage || !response.ok) throw new Error(`${path} isn’t there`)
@@ -212,7 +215,8 @@ const isSound = path => {
 }
 const keepPart = async path => {
   if (await isSound(path)) return
-  if (await hadNoRoom(path)) throw new Error(`There was no room for ${path}`)
+  // One that's there but broken did fit.
+  if (!await keptPart(path) && await hadNoRoom(path)) throw new Error(`There was no room for ${path}`)
   await load(path).kept
 }
 
@@ -292,8 +296,6 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url)
   if (request.method === 'POST' && url.origin === self.location.origin && url.pathname === '/share') return event.respondWith(keepShared(request))
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/push/')) return
-  // Not part of the app: the owner merges there with a passkey (merge/). Only the server may say what it is.
-  if (url.pathname.startsWith('/merge/')) return
   if (url.pathname.startsWith('/extension/')) event.respondWith(extension(url.pathname))
   else if (request.mode === 'navigate') event.respondWith(page(event))
   else if (url.pathname.startsWith('/assets/')) event.respondWith(asset(event, url.pathname))
@@ -374,9 +376,7 @@ const handleReminder = async ({id}) => {
 
 const READ_MS = 1000
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
-/** Those that show the app. The page for merging is at the same address, but it shows no messages and opens no conversation. */
-const openWindows = async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => []))
-  .filter(({url}) => !new URL(url).pathname.startsWith('/merge/'))
+const openWindows = () => self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => [])
 
 /** What a message says. Undefined, after a second at most, if that can't be told or must not be shown. */
 const readMessage = async ({roomId, sender, event: {type, content} = {}}, encrypted) => {

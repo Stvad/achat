@@ -10,7 +10,8 @@ import {useTranscription, useWhyNot} from './useTranscription'
 
 const describe = (work: Work) => {
   if (work.phase === 'downloading') return describeDownload(work)
-  return work.phase === 'waiting' ? 'Waiting to transcribe…' : 'Transcribing…'
+  if (work.phase === 'waiting') return 'Waiting to transcribe…'
+  return work.phase === 'preparing' ? 'Getting ready to transcribe…' : 'Transcribing…'
 }
 
 const Button = ({onClick, children}: {onClick: () => void; children: ReactNode}) =>

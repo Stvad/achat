@@ -19,6 +19,11 @@ export const invite = (run, page, now) => {
   run(`INSERT INTO merge_invitations (hash, until) VALUES (${text(createHash('sha256').update(code).digest('base64url'))}, ${now + 10 * MINUTE})`)
   return `${page}add#${code}`
 }
+/** Whether the page for merging is at its address. Whatever else is there would get the code. */
+export const isThere = async (page, ask = fetch) => {
+  const response = await ask(`${page}devices`).catch(() => null)
+  return response?.ok === true && (await response.text()).includes('<title>Merge into achat</title>')
+}
 export const list = run => run('SELECT id, name, added_at FROM merge_passkeys ORDER BY added_at, id')
 /** And all invitations: it may have made one. */
 export const remove = (run, id) => void run(`DELETE FROM merge_passkeys WHERE id = ${text(id)}; DELETE FROM merge_invitations`)
@@ -44,6 +49,7 @@ const main = async () => {
   if (parseArgs({options: {remove: {type: 'boolean'}}}).values.remove) return removeOne()
   const page = readConfig({config: 'wrangler.jsonc'}).vars.MERGE_PAGE
   if (!page) throw new Error('There’s no page for merging yet: MERGE_PAGE isn’t set in wrangler.jsonc.')
+  if (!await isThere(page)) throw new Error(`The page for merging isn’t at ${page} yet: docs/asking-claude.md says how to put it there.`)
   const link = invite(atCloudflare, page, Date.now())
   const code = qrCode(link)
   console.log([

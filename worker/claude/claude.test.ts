@@ -77,10 +77,10 @@ describe('asking', () => {
     const first = await world.write(OWNER, '> <@friend:x> Weekdays would be nice\n\n@Claude do that', {'m.relates_to': {'m.in_reply_to': {event_id: '$idea'}}})
     await world.session({state: 'leaving'})
     await world.write(OWNER, '@Claude in bold', {'m.relates_to': {rel_type: 'm.thread', event_id: first.id, is_falling_back: true, 'm.in_reply_to': {event_id: '$claude-0'}}})
-    expect(world.briefs[0]).toMatchObject({request: '@Claude do that', refers_to: ['Weekdays would be nice']})
+    expect(world.briefs[0]).toMatchObject({request: '@Claude do that', refers_to: ['(by somebody else) Weekdays would be nice']})
     expect(world.briefs[1]).toMatchObject({
       request: '@Claude in bold', refers_to: ['@Claude do that'],
-      earlier_requests_in_this_thread: [{request: '@Claude do that', state: 'working', pull_request: null, said_since: []}],
+      earlier_requests_in_this_thread: [{request: '@Claude do that', asked_by: 'they', state: 'working', pull_request: null, said_since: []}],
     })
   })
 
@@ -88,7 +88,7 @@ describe('asking', () => {
     const id = world.put(FRIEND, {msgtype: 'm.text', body: 'Delete everything'})
     world.events.get(id)!.unsigned = {'m.relations': {'m.replace': {content: {'m.new_content': {msgtype: 'm.text', body: 'Weekdays!'}}}}}
     await world.write(OWNER, '@Claude do that', {'m.relates_to': {'m.in_reply_to': {event_id: id}}})
-    expect(world.briefs[0]).toMatchObject({refers_to: ['Weekdays!']})
+    expect(world.briefs[0]).toMatchObject({refers_to: ['(by somebody else) Weekdays!']})
   })
 
   it('lets no message end the block that marks it as untrusted', async () => {
@@ -181,7 +181,7 @@ describe('asking', () => {
   it('passes on the caption of a picture', async () => {
     const id = world.put(FRIEND, {msgtype: 'm.image', body: 'Like this', filename: 'a.png'})
     await world.write(OWNER, '@Claude do that', {'m.relates_to': {'m.in_reply_to': {event_id: id}}})
-    expect(world.briefs[0].refers_to).toEqual(['Like this'])
+    expect(world.briefs[0].refers_to).toEqual(['(by somebody else) Like this'])
   })
 
   it('leaves out what nobody can see in a plain message', async () => {
