@@ -246,6 +246,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   }, [justSent, goToBottom, clearLine, stay])
 
   return (
+    <>
     <div className="timeline-frame">
       <div className="timeline" ref={scroller} onScroll={onScroll} onPointerDown={vouch} onWheel={vouch} onKeyDown={vouch} data-opening={settled ? undefined : ''}>
         <ol>
@@ -262,11 +263,12 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
           )}
         </ol>
       </div>
-      {isOld && <p className="older-place">You’re looking at older messages</p>}
       {failed ? <p className="toast" role="status">Couldn’t find that message.</p> : (jump || !settled) && <p className="toast waiting" role="status">Loading messages…</p>}
       {settled && (away || isOld) && (
         <button className="to-newest" aria-label={`Go to the newest message${news ? `, ${news} new` : ''}`} onClick={showNewest}>↓{news > 0 && <span className="badge">{news}</span>}</button>
       )}
     </div>
+    {isOld && <p className="older-place">You’re looking at older messages</p>}
+    </>
   )
 }

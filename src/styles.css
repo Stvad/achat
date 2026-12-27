@@ -101,6 +101,8 @@ label input { color: var(--ink); font-size: 1rem; }
 .unread-line::before, .unread-line::after { content: ''; flex: 1; border-top: 1px solid var(--accent); }
 /* Both are far enough up for who is typing to stand below them. */
 .to-newest { position: absolute; right: .9rem; bottom: 1.6rem; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--accent); font-size: 1.3rem; box-shadow: 0 1px 4px rgb(0 0 0 / .15); }
+.to-newest .badge { position: absolute; top: -.4rem; right: -.3rem; }
+.older-place { margin: 0; padding: .3rem; border-top: 1px solid var(--line); background: var(--mine); font-size: .8rem; text-align: center; }
 .toast { position: absolute; bottom: 1.6rem; left: 50%; translate: -50%; padding: .4rem .9rem; border-radius: 99px; background: var(--ink); color: var(--bg); font-size: .85rem; white-space: nowrap; }
 /* Up and down scroll the conversation. Sideways is ours, for swiping. */
 .message { position: relative; touch-action: pan-y; }

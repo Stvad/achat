@@ -105,11 +105,13 @@ export const routeNow = (): Route => readRoute(hrefNow())
 /** Where the browser's back button leads from here. */
 export const hrefBefore = (): string => (history.state as Place | null)?.before ?? ''
 export const routeBefore = (): Route => readRoute(hrefBefore())
-/** Goes somewhere in place of where someone is now, so going back leads to what was before that. */
-export const goInstead = (href: string) => {
+/** As `goInstead`, but to the newest messages also where that opens over an older place. */
+export const goExactly = (href: string) => {
   history.replaceState(history.state, '', href)
   dispatchEvent(new HashChangeEvent('hashchange'))
 }
+/** Goes somewhere in place of where someone is now, so going back leads to what was before that. */
+export const goInstead = (href: string) => goExactly(keepAround(hrefNow(), href))
 
 const subscribe = (listener: () => void) => {
   addEventListener('hashchange', listener)

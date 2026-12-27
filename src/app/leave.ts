@@ -1,9 +1,9 @@
-import {aroundHref, goInstead, hrefBefore, hrefNow, readRoute, roomHref, roomListHref, routeBefore, threadHref, type Route} from './route'
+import {aroundHref, goExactly, hrefBefore, hrefNow, readRoute, roomHref, roomListHref, routeBefore, threadHref, type Route} from './route'
 
 /** Answers with where that leads. */
 const leaveTo = (to: string, isBefore: boolean): Route => {
   const before = routeBefore()
-  if (!isBefore) goInstead(to)
+  if (!isBefore) goExactly(to)
   else history.back()
   return isBefore ? before : readRoute(to)
 }
