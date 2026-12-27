@@ -164,6 +164,18 @@ it('drops a model that was still opening when it was stopped, before saying it h
   expect(onLoaded).toHaveBeenLastCalledWith(false)
 })
 
+it('says that it was stopped while a recording was still being fetched', async () => {
+  const transcriber = create()
+  let fetched: (recording: Blob) => void = () => {}
+  const result = transcriber.run('a', () => new Promise(resolve => (fetched = resolve)))
+  await vi.advanceTimersByTimeAsync(0)
+  void transcriber.stop()
+  fetched(recording)
+  expect(await result).toBeNull()
+  expect(transcriber.of('a')).toEqual({phase: 'failed', error: 'Signed out.'})
+  expect(models[0].transcribe).not.toHaveBeenCalled()
+})
+
 it('starts nothing after it was stopped', async () => {
   const transcriber = create()
   const first = transcriber.run('a', load)
