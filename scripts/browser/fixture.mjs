@@ -135,17 +135,18 @@ export const post = (url, token, body = {}) => fetch(url, {method: 'POST', heade
  *  keys go one after the other, so one without an answer holds up the rest. */
 const notingDevices = news => async (url, options) => {
   const [, what] = /\/(sync|keys\/\w+|sendToDevice)/.exec(new URL(url).pathname) ?? []
-  const note = text => news.push(`${new Date().toISOString().slice(14, 23)} ${what} ${text}`)
   if (!what) return fetch(url, options)
-  if (what !== 'sync') note('asked')
+  const note = text => news.push(`${new Date().toISOString().slice(14, 23)} ${what} ${text}`)
+  note('asked')
   try {
     const response = await fetch(url, options)
-    const {device_lists: lists, device_keys: keys} = await response.clone().json().catch(() => ({}))
-    if (what !== 'sync') note(`answered ${response.status} ${Object.values(keys ?? {}).flatMap(Object.keys)}`)
-    else if (lists?.changed) note(`tells of ${lists.changed}`)
+    const about = await response.clone().json().then(
+      answer => what === 'sync' ? answer?.device_lists?.changed ?? '' : Object.values(answer?.device_keys ?? {}).flatMap(Object.keys),
+      error => `, but it can't be read: ${error.message}`)
+    note(`answered ${response.status} ${about}`)
     return response
   } catch (error) {
-    note(`failed: ${error.message}`)
+    note(`failed: ${error.message} ${error.cause?.message ?? ''}`)
     throw error
   }
 }
@@ -291,8 +292,10 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     const [aliceId, deviceId] = [alice.getUserId(), await deviceIdOf(homeserver, gate.token)]
     const known = async () => [...(await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.keys() ?? []]
     await until('Bob’s app to hear of this device', async () => (await known()).includes(deviceId)).catch(async error => {
-      const {device_keys: keys} = await (await post(`${homeserver}/_matrix/client/v3/keys/query`, bob.getAccessToken(), {device_keys: {[aliceId]: []}})).json()
-      throw new Error(`${error.message}: ${deviceId}. His app has ${await known()} and is ${bob.getSyncState()}. The server has keys of ${Object.keys(keys?.[aliceId] ?? {})}. It is ${new Date().toISOString().slice(14, 23)}, and his app had this:\n${newsForBob.slice(-20).join('\n')}`)
+      const inTime = AbortSignal.timeout(5000)
+      const keys = await fetch(`${homeserver}/_matrix/client/v3/keys/query`, {method: 'POST', signal: inTime, headers: {Authorization: `Bearer ${bob.getAccessToken()}`}, body: JSON.stringify({device_keys: {[aliceId]: []}})})
+        .then(async answer => Object.keys((await answer.json()).device_keys[aliceId]), ({message}) => message)
+      throw new Error(`${error.message}: ${deviceId}. His app has ${await known()} and is ${bob.getSyncState()}. The server has keys of ${keys}. It is ${new Date().toISOString().slice(14, 23)}, and his app had this:\n${newsForBob.slice(-40).join('\n')}`)
     })
   }
   const unlock = async () => {
