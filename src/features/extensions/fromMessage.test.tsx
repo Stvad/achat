@@ -20,7 +20,7 @@ let root: Root
 let extensions: ReturnType<typeof createExtensions>
 let encrypted: boolean
 let trust: Identity['trust'] | null
-const settle = () => act(() => new Promise(resolve => setTimeout(resolve, 5)))
+const settle = () => act(() => new Promise(resolve => setTimeout(resolve)))
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
 const press = async (name: string) => {
   await act(async () => button(name)!.click())

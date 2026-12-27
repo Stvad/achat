@@ -1089,6 +1089,8 @@ it('marks the same one when it’s pressed again after a failure, not an earlier
 })
 
 it('doesn’t tell the server of an earlier place once another device has read further', async () => {
+  vi.useFakeTimers({toFake: ['Date', 'setTimeout', 'clearTimeout']})
+  onTestFinished(() => void vi.useRealTimers())
   const receipts: Given['receipts'] = {}
   const three = item('3', {event_id: '$three', timestamp: 5, ...inThread})
   const {chat, markRead, emit} = await setUp({room: [root, two], thread: [root, two], receipts})
@@ -1102,7 +1104,7 @@ it('doesn’t tell the server of an earlier place once another device has read f
   emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'push_back', value: item('4', {event_id: '$four', timestamp: 6, ...inThread})}]})
   chat.messages(ROOM) // that has it counted again
   await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
-  await new Promise(resolve => setTimeout(resolve, 5))
+  await vi.advanceTimersByTimeAsync(5)
   document.dispatchEvent(new Event('visibilitychange'))
   await new Promise(resolve => setImmediate(resolve))
   expect(markRead).toHaveBeenCalledTimes(1)
@@ -1391,15 +1393,17 @@ it('keeps a thread up to date apart from its room', async () => {
 })
 
 it('shows what someone sends at once, though the room has just told of it', async () => {
+  vi.useFakeTimers({toFake: ['Date', 'setTimeout', 'clearTimeout']})
+  onTestFinished(() => void vi.useRealTimers())
   const {chat, only, emit} = await setUp(both)
-  await new Promise(resolve => setTimeout(resolve, 250)) // so that nothing before this is still being told
+  await vi.advanceTimersByTimeAsync(250) // so that nothing before this is still being told
   const seen: (string | undefined)[] = []
   chat.subscribe(() => seen.push(only.messages(ROOM).at(-1)?.status))
   const echo = item('4', {event_id: null, ...mine, ...inThread, send_state: {status: 'sending', progress: null}})
   emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'push_back', value: echo}]})
   await vi.waitFor(() => expect(seen).toHaveLength(1))
   emit({type: 'timeline_diff', subscription: 2, diffs: [{op: 'push_back', value: echo}]})
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await vi.advanceTimersByTimeAsync(20)
   expect(seen).toEqual(['sent', 'sending'])
 })
 
@@ -1707,13 +1711,15 @@ it('keeps what isn’t sent in a thread apart from what isn’t sent in its room
 })
 
 it('asks for missing replies again after a gap in syncing, and once it’s back online', async () => {
+  vi.useFakeTimers({toFake: ['Date', 'setTimeout', 'clearTimeout']})
+  onTestFinished(() => void vi.useRealTimers())
   const {refreshThread, emit} = await setUp(both)
   await vi.waitFor(() => expect(refreshThread).toHaveBeenCalledTimes(1))
   emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'clear'}, {op: 'append', values: [aside]}]})
   await vi.waitFor(() => expect(refreshThread).toHaveBeenCalledTimes(2))
   for (const state of ['live', 'syncing', 'offline', 'syncing', 'live', 'live']) emit({type: 'sync_status', state})
   await vi.waitFor(() => expect(refreshThread).toHaveBeenCalledTimes(3))
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await vi.advanceTimersByTimeAsync(1000)
   expect(refreshThread).toHaveBeenCalledTimes(3)
 })
 
@@ -1734,11 +1740,13 @@ it('waits with what counts as read until a thread has every reply, and says whet
 })
 
 it('finds a message that a sync left out, however long the server takes', async () => {
+  vi.useFakeTimers({toFake: ['Date', 'setTimeout', 'clearTimeout']})
+  onTestFinished(() => void vi.useRealTimers())
   const late = item('3', {event_id: '$late', timestamp: 5, ...inThread})
   const answer = Promise.withResolvers<object>()
   const {only, emit} = await setUp({...both, refresh: () => answer.promise})
   const found = only.history.loadBackTo(ROOM, '$late')
-  await new Promise(resolve => setTimeout(resolve, 1200)) // longer than anything else is waited for
+  await vi.advanceTimersByTimeAsync(20_000) // longer than anything else is waited for
   answer.resolve({added_reply: '$late', complete: true})
   emit({type: 'timeline_diff', subscription: 2, diffs: [{op: 'push_back', value: late}]})
   expect(await found).toBe(`${ROOT} 3`)
