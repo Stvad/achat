@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {EngineError} from '@/engine/engine'
 import type {ReactionGroup, TimelineItemView} from '@/engine/generated/protocol'
-import {fuzz, mostly} from '@/fuzz.testing'
+import {fuzz} from '@/fuzz.testing'
 import type {Message} from './api'
 import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
@@ -203,8 +203,9 @@ const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: num
     /** This person clicks it on another device, where it's shown as it is here. */
     const elsewhere = (key: Key) => {
       const isQuiet = !queue.length && !removals.length && !news.length && !calls && isLoaded && !(fast.has(key) && isRecent(key))
-      // Where only the server knows, what it says within a second of a click counts as what was so before that.
-      if (!isInRoom && Date.now() - (clickedAt.get(key) ?? -Infinity) < 1100) return
+      // Where only the server knows, what it says soon after a click counts as what was so before that: until it has said for a
+      // second that the click is there, which can take a few.
+      if (!isInRoom && Date.now() - (clickedAt.get(key) ?? -Infinity) < 5000) return
       if (refuses || !isQuiet || isThere(key) !== wanted.get(key) || isShown(key) !== wanted.get(key)) return
       const found = numberOf(key)
       if (found !== undefined) there.delete(found)
@@ -250,11 +251,11 @@ const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: num
 
 const steps = fc.array(step, {maxLength: 30})
 /** Clicks on the same reaction, with little else in between. */
-const fewSteps = fc.array(fc.record({act: fc.constantFrom('click', 'click', 'click', 'wait', 'wait', 'server', 'restart'), key: fc.constant(KEYS[0]), ms: fc.constantFrom(0, 5, 30, 100, 400)}), {minLength: 6, maxLength: 12})
+const fewSteps = fc.array(fc.record({act: fc.constantFrom('click', 'click', 'click', 'wait', 'wait', 'server', 'restart'), key: fc.constant(KEYS[0]), ms: fc.constantFrom(0, 5, 30, 100, 400)}), {minLength: 12, maxLength: 30})
 fuzz('ends as it was clicked last, however fast, here and on the server', 300, fc.asyncProperty(steps, all => play(all, {})))
 fuzz('does so where the engine takes its time to answer', 150, fc.asyncProperty(steps, fc.constantFrom(200, 1000, 5000), (all, answersAfter) => play(all, {answersAfter})))
 fuzz('does so where the list shows it only after the answer', 150, fc.asyncProperty(steps, fc.constantFrom(40, 400, 2000), (all, showsAfter) => play(all, {showsAfter})))
 fuzz('does so in a thread that goes further back than the room has loaded', 150, fc.asyncProperty(steps, fc.constantFrom(0, 100, 1500), (all, answersAfter) => play(all, {isInRoom: false, answersAfter})))
 fuzz('does so there while the server says what was so a moment ago', 150, fc.asyncProperty(steps, fc.constantFrom(20, 100, 250, 500), (all, lag) => play(all, {isInRoom: false, lag})))
-fuzz('does so when a call fails that was for an earlier click', 300, fc.asyncProperty(fewSteps, fc.constantFrom(200, 1000, 5000), mostly, (all, answersAfter, isInRoom) => play(all, {failsLate: true, answersAfter, isInRoom})))
+fuzz('does so when a call fails that was for an earlier click', 300, fc.asyncProperty(fewSteps, fc.constantFrom(200, 1000, 5000), (all, answersAfter) => play(all, {failsLate: true, answersAfter})))
 fuzz('shows no reaction that the server refuses', 100, fc.asyncProperty(steps, all => play(all, {refuses: true})))

@@ -151,7 +151,8 @@ export const createOwnReactions = ({engine, userId, rooms, changed, onDispose}: 
         if (again === one.on) one.told++ // or it would go on for ever when every other look-up says something else
         if (again !== !one.on) continue
       }
-      const [before, {lay}] = [inList(one), one]
+      const {lay} = one
+      const before = inList(one)
       let isAnswered = false
       void call(one, tell(one).catch(error => { if (one.lay === lay && !isDuplicate(error)) one.failure = {error} }).then(() => { isAnswered = true }))
       // The answer can come much later than the list has it, because the engine also notes on the server which emoji are used.
