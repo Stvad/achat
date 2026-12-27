@@ -16,7 +16,7 @@ export default ({newMessagesFacet, roomStatusFacet, React: {createElement: h, us
   ]
 }`
 
-export const run = async ({page, app, alice, bob, roomId: secret, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, gate, alice, bob, roomId: secret, signIn, unlock, step, shot}) => {
   const {room_id: other} = await bob.createRoom({name: 'Elsewhere', invite: [alice.getUserId()]})
   await alice.joinRoom(other)
   await page.goto(app)
@@ -39,15 +39,17 @@ export const run = async ({page, app, alice, bob, roomId: secret, signIn, unlock
   await bob.sendTextMessage(secret, 'two')
   await until('the second', async () => (await heard()).includes('two'))
   // The engine asks the server about each. By the time that's answered, someone who is looking has read it.
-  const held = []
-  await page.route(url => url.pathname.includes('/context/'), route => { held.push(route) })
+  let [asked, answer] = [0, () => {}]
+  const answered = new Promise(resolve => { answer = resolve })
+  gate.meddle = ({path}) => path.includes('/context/') && ++asked && {before: () => answered}
   let slowly
   const isRead = page.waitForResponse(async answer => slowly && answer.url().includes('simplified_msc3575') && /"m\.receipt".*"m\.read/s.test(await answer.text()) && (await answer.text()).includes(slowly))
   slowly = (await bob.sendTextMessage(secret, 'slowly')).event_id
   await isRead
-  await until('the engine to ask', () => held.length > 0)
-  await page.unroute(url => url.pathname.includes('/context/'))
-  await Promise.all(held.map(route => route.continue()))
+  await until('the engine to ask', () => asked > 0)
+  assert.equal((await heard()).includes('slowly'), false, 'or this says nothing')
+  gate.meddle = null
+  answer()
   await until('one that’s read before the engine knows enough about it', async () => (await heard()).includes('slowly'))
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await bob.sendTextMessage(secret, 'three')
@@ -60,6 +62,7 @@ export const run = async ({page, app, alice, bob, roomId: secret, signIn, unlock
   await page.reload()
   await openRoom(page, /Secret plans/)
   await page.locator('.message', {hasText: 'three'}).waitFor()
+  await page.getByText('Heard:').waitFor() // it runs again
   await bob.sendTextMessage(secret, 'four')
   await until('the next one after starting again', async () => (await heard()).includes('four'))
   assert.equal(await heard(), 'Heard: four', 'nothing that was there before')
