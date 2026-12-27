@@ -95,6 +95,7 @@ it('goes on showing what the person was reading when a new version comes, and ca
   expect(button('Turn on')).toBeUndefined()
   await press('Show the new version')
   expect(page.querySelector('pre')!.textContent).toBe(sources.$2)
+  expect(page.querySelector('.danger')!.textContent, 'the owner’s words (decision 18)').toContain('Only turn on code by someone you’d trust with all of your chats, and with your name.')
   await press('Turn on')
   expect(await extensions.approved(ROOM, one('b', '$2'))).toBe(sources.$2)
 })
