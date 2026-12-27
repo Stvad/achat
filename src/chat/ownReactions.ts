@@ -146,7 +146,11 @@ export const createOwnReactions = ({engine, userId, rooms, changed, onDispose}: 
       // It may be about to change by itself.
       if (patience && await until(one, () => isClicked() || !!one.failure || inList(one) === one.on, patience) && !one.failure) continue
       if (one.failure) throw one.failure.error
-      if (patience && inList(one) === undefined && await isThere(one) !== !one.on) continue
+      if (patience && inList(one) === undefined) {
+        const again = await isThere(one)
+        if (again === one.on) one.told++ // or it would go on for ever when every other look-up says something else
+        if (again !== !one.on) continue
+      }
       const before = inList(one)
       let isAnswered = false
       void call(one, tell(one).catch(error => { if (!isClicked() && !isDuplicate(error)) one.failure = {error} }).then(() => { isAnswered = true }))

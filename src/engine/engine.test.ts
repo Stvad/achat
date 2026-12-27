@@ -95,5 +95,6 @@ it('says in plain words that the server can’t be reached, and leaves its own a
   const frames = ['media_config', 'error sending request: JsValue(TypeError: Load failed undefined)'].map(message => ({message}))
   const http = {status: null, errcode: null, message: null, body: null, url: 'https://x/config'}
   expect(failure({code: 'unavailable', report: {frames, http}})).toBe('There’s no connection to the server.')
+  expect(failure({code: 'identity_changed', user_ids: ['@bea:x'], report: {frames, http: null}})).toBe('Someone here has a new identity since you verified them, so nothing was sent.')
   expect(failure({code: 'unavailable', report: {frames: [{message: 'too busy'}], http: {...http, status: 502}}})).toBe('attachment: too busy')
 })

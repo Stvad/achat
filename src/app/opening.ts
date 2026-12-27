@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useLayoutEffect, useState, type RefObject} from 'react'
 import {useChat, useChatData} from './context'
+import {afterTaps} from './still'
 import {TOP_GAP_PX, type useSteadyScroll} from './steadyScroll'
 
 /** How long someone may look at an empty screen. */
@@ -147,8 +148,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   }, [scroller, unreadFrom, sure, searching, view, showing, messages, goTo, atBottom, change])
   useEffect(() => {
     if (!unreadFrom || (view !== 'ahead' && view !== 'onward')) return
-    const timer = setTimeout(() => change({showing: true, view: 'there'}), LANDING_MS) // It was deleted just then.
-    return () => clearTimeout(timer)
+    return afterTaps(() => LANDING_MS, () => change({showing: true, view: 'there'})) // It was deleted just then.
   }, [unreadFrom, view, change])
 
   return {

@@ -1,5 +1,6 @@
 import {memo, useMemo, useState, type CSSProperties, type PointerEvent} from 'react'
 import type {Message} from '@/chat/api'
+import {calledBy} from '@/chat/words'
 import {doesApply, isInMenu, runAction, useActions, usePlaceOf} from './actions'
 import {Boundary, Contributions} from './Boundary'
 import {useChat, useChatData, useFacet} from './context'
@@ -44,8 +45,8 @@ const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: M
       {startsGroup && hasBeside && <div className="beside"><Extras message={message} place="beside" /></div>}
       <div className="bubble" data-menu={hasMenu || undefined} style={{'--when': JSON.stringify(whenOf(message))} as CSSProperties} {...hold}>
         <Extras message={message} place="top" />
-        <Boundary key={renderer?.id} fallback={<p className="text">{message.body}</p>}>
-          {renderer ? <renderer.Component message={message} /> : <p className="text">{message.body}</p>}
+        <Boundary key={renderer?.id} fallback={<p className="text">{calledBy(message)}</p>}>
+          {renderer ? <renderer.Component message={message} /> : <p className="text">{calledBy(message)}</p>}
         </Boundary>
         <Extras message={message} place="bottom" />
         {message.trustIssue && <TrustNote issue={message.trustIssue} />}

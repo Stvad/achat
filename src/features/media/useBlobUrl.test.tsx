@@ -54,6 +54,27 @@ it('tries again once the connection is back, or when asked to', async () => {
   vi.unstubAllGlobals()
 })
 
+it('gives no address that’s gone when the same is wanted again', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const load = vi.fn(async () => new Blob(['x']))
+  const seen: (string | undefined)[] = []
+  const Probe = ({name}: {name: string | null}) => {
+    seen.push(useBlobUrl(name, load).url)
+    return null
+  }
+  const root = createRoot(document.createElement('div'))
+  const show = (name: string | null) => act(async () => root.render(<Probe name={name} />))
+  await show('photo')
+  const [first] = seen.splice(0).slice(-1)
+  await show(null)
+  load.mockImplementation(() => new Promise(() => {}))
+  await show('photo')
+  expect(first).toMatch(/^blob:/)
+  expect(seen).not.toContain(first)
+  await act(async () => root.unmount())
+  vi.unstubAllGlobals()
+})
+
 it('never loads by itself what would then play by itself', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const load = vi.fn(async (): Promise<Blob> => { throw new Error('offline') })

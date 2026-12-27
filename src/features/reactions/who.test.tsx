@@ -53,3 +53,15 @@ it('not for a finger, which can hold it', async () => {
   await point('pointerover', 'touch')
   expect(tip()).toBeUndefined()
 })
+
+it('also when the reaction before it is taken back, and this one comes to be under the mouse', async () => {
+  const both = {...message, reactions: [{key: '🎉', count: 1, mine: true, by: ['@a']}, ...message.reactions]} as Message
+  const show = (what: Message) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Component message={what} /></AppProvider>))
+  await show(both)
+  await point('pointerover', 'mouse')
+  expect(tip()).toBe('You')
+  await show(message)
+  // No browser says that the mouse left what isn't there any more. Chromium says that it came from what that was in.
+  await act(async () => void page.querySelector('button')!.dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse', relatedTarget: page.querySelector('.reactions')})))
+  expect(tip()).toBe('Bea, You')
+})

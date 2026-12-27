@@ -12,7 +12,7 @@ import {hrefNow, roomHref, routeNow} from './route'
 import {Undrawn} from './Undrawn'
 import {placeIn, rowsAt, useSteadyScroll, type Place} from './steadyScroll'
 import {GO_TO_NEWEST} from './shortcuts/focus'
-import {useStill} from './still'
+import {afterTaps, useStill} from './still'
 import {TimelineButtons} from './TimelineButtons'
 import {readable, readingFrom} from './seen'
 import {useSeen, type SeenTracker} from './useSeen'
@@ -24,7 +24,7 @@ const AHEAD_PX = 600
 /** Loads another page whenever `marker`, above the first message or below the last, comes near the visible part. */
 export const usePages = (scroller: RefObject<Element | null>, marker: RefObject<Element | null>, more: boolean, load: () => Promise<void>) => {
   const [pages, setPages] = useState(0)
-  /** What a page brought shows only after a tap (`useStill`), and the marker stays in sight until then. */
+  /** What was loaded shows only after a tap (`useStill`), and the marker stays in sight until then. */
   const shown = useStill(pages)
   const [error, setError] = useState('')
   const latest = useRef(load)
@@ -210,8 +210,7 @@ const useJumping = (roomId: string, scroller: Scroller, messages: readonly Messa
   }, [scroller, landing, messages, atBottom, goTo, goToBottom, leaveFor, done])
   useEffect(() => {
     if (!landing) return
-    const timer = setTimeout(() => setFailed({jump: landing.jump}), LANDING_MS)
-    return () => clearTimeout(timer)
+    return afterTaps(() => LANDING_MS, () => setFailed({jump: landing.jump}))
   }, [landing])
   useEffect(() => {
     if (!failed) return
@@ -276,7 +275,9 @@ const useWayToNewest = (roomId: string) => {
 export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) => {
   const chat = useChat()
   const wholeChat = useWholeChat()
-  const messages = useStill(useChatData(c => c.messages(roomId), [roomId]))
+  const loaded = useChatData(c => c.messages(roomId), [roomId])
+  /** Those that are drawn. During a tap, `loaded` can be ahead of it. */
+  const messages = useStill(loaded)
   const older = useChatData(c => c.history.hasOlder(roomId), [roomId])
   const newer = useChatData(c => c.history.hasNewer(roomId), [roomId])
   const isOld = chat.around.here !== null
@@ -341,7 +342,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     },
     goTo: ({eventId}) => {
       vouch()
-      if (eventId !== null && messages.some(known => known.eventId === eventId)) goToFound(eventId)
+      if (eventId !== null && loaded.some(known => known.eventId === eventId)) goToFound(eventId)
     },
   }
   useEffect(() => {
@@ -351,13 +352,26 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   }, [goToNewest])
 
   const last = messages.at(-1)
-  const justSent = last?.mine && last.status === 'sending' ? last.id : null
+  const newest = loaded.at(-1)
+  const sending = newest?.mine && newest.status === 'sending' ? newest.id : null
+  const [wasSending, setWasSending] = useState<string | null>(null)
+  /** What was just sent, until the view goes there. It can have been sent before it's drawn. */
+  const [justSent, setJustSent] = useState<string | null>(null)
+  if (sending !== wasSending) {
+    setWasSending(sending)
+    if (sending) setJustSent(sending)
+  }
+  useLayoutEffect(() => { if (jump) setJustSent(null) }, [jump]) // asked for later than that was sent
+  // Something else could get its id later.
+  useEffect(() => (justSent === null ? undefined : afterTaps(() => LANDING_MS, () => setJustSent(null))), [justSent])
+  const isSentDrawn = justSent !== null && messages.some(({id}) => id === justSent)
   useLayoutEffect(() => {
-    if (!justSent) return
+    if (!isSentDrawn) return
+    setJustSent(null)
     clearLine()
     stay()
     goToBottom()
-  }, [justSent, goToBottom, clearLine, stay])
+  }, [isSentDrawn, goToBottom, clearLine, stay])
 
   return (
     <div className="timeline-frame">

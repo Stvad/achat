@@ -5,6 +5,8 @@ import {goInstead, messageHref, panelHref} from '@/app/route'
 import type {Message, SharedItem, SharedKind, TrustIssue} from '@/chat/api'
 import {linksShownIn} from '@/chat/words'
 import {formatSize} from '../format'
+import {Cover} from '../media/Cover'
+import {useCovered} from '../media/covered'
 import {useBlobUrl} from '../media/useBlobUrl'
 import {PictureViewer} from '../media/Viewer'
 import {Reach} from '../searchMessages'
@@ -59,11 +61,14 @@ const Tile = ({item}: {item: SharedItem}) => {
   const {threads: {here}} = useChat()
   const [ref, near] = useNearView<HTMLAnchorElement>({leaves: true})
   const isVideo = item.kind === 'm.video'
+  // Taking the cover off is for what it leads to: the large photo, or the video's message.
+  const isCovered = useCovered(item, item.id)
+  const what = isVideo ? 'video' : 'photo'
   return (
     <li>
-      <a ref={ref} href={isVideo ? messageHref(item.roomId, item.eventId) : panelHref(item.roomId, PHOTO, item.id, here)} aria-label={`${isVideo ? 'Video' : 'Photo'} from ${item.senderName}, ${day.format(item.sentAt)}`}>
-        {near && <Preview item={item} />}
-        {isVideo && <span className="video-play"><svg viewBox="0 0 24 24" aria-hidden><path d="M8 4.8v14.4L19.5 12z" /></svg></span>}
+      <a ref={ref} href={isVideo ? messageHref(item.roomId, item.eventId) : panelHref(item.roomId, PHOTO, item.id, here)} aria-label={`${isCovered ? `Hidden ${what}` : isVideo ? 'Video' : 'Photo'} from ${item.senderName}, ${day.format(item.sentAt)}`}>
+        {near && (isCovered ? <Cover file={item} /> : <Preview item={item} />)}
+        {isVideo && !isCovered && <span className="video-play"><svg viewBox="0 0 24 24" aria-hidden><path d="M8 4.8v14.4L19.5 12z" /></svg></span>}
       </a>
     </li>
   )
