@@ -6,6 +6,8 @@ import {TOP_GAP_PX, type useSteadyScroll} from './steadyScroll'
 export const PATIENCE_MS = 4000
 /** For a message to be drawn, once it's loaded. */
 export const LANDING_MS = 1000
+/** When a thread couldn’t be opened. */
+export const ASK_AGAIN_MS = 5000
 
 interface Opening {
   /** Once true it stays so, or the conversation would vanish in front of somebody. */
@@ -62,7 +64,11 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
 
   useEffect(() => {
     let stale = false
-    missed?.catch(() => true).then(arrived => {
+    missed?.catch(async () => {
+      // A thread that didn't open is still behind, so what follows would ask again at once.
+      if (chat.history.isBehind(roomId)) await new Promise(resolve => setTimeout(resolve, ASK_AGAIN_MS))
+      return true
+    }).then(arrived => {
       if (stale) return
       setBehind(false)
       // What was seen before says nothing about messages that came only then. Without any, what was found stands:
@@ -70,7 +76,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       if (arrived) change({searching: true, sure: false})
     })
     return () => { stale = true }
-  }, [missed, change])
+  }, [chat, roomId, missed, change])
 
   useEffect(() => {
     if (!searching) return

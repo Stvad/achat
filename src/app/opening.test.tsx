@@ -1,13 +1,14 @@
 import {act, useRef} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {LANDING_MS, PATIENCE_MS, useOpening} from './opening'
+import {ASK_AGAIN_MS, LANDING_MS, PATIENCE_MS, useOpening} from './opening'
 
 let search: PromiseWithResolvers<string | null>
 let missed: PromiseWithResolvers<boolean> | null = null
 let [isHeldUp, isBehind]: boolean[] = []
 const firstUnread = vi.fn(() => search.promise)
-const chat = {reading: {firstUnread: () => firstUnread(), missed: () => missed && missed.promise}, history: {isHeldUp: () => isHeldUp, isBehind: () => isBehind}}
+const asked = vi.fn((): Promise<boolean> | null => missed && missed.promise)
+const chat = {reading: {firstUnread: () => firstUnread(), missed: () => asked()}, history: {isHeldUp: () => isHeldUp, isBehind: () => isBehind}}
 vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typeof chat) => unknown) => read(chat)}))
 
 const [goTo, atBottom] = [vi.fn(), {current: true}]
@@ -50,6 +51,7 @@ afterEach(async () => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  asked.mockReset()
 })
 
 it('waits for the first unread message and goes there', async () => {
@@ -282,6 +284,26 @@ describe('when what was missed hasn’t arrived yet', () => {
     await find(null)
     await act(async () => missed!.reject(new Error('the room didn’t load')))
     isOpen(true)
+  })
+
+  it('asks again only after a while when a thread doesn’t open, and nothing counts as read until it does', async () => {
+    isBehind = true
+    let asks = 0
+    asked.mockImplementation(() => (asks++ < 50 ? Promise.reject(new Error('it didn’t open')) : new Promise(() => {})))
+    await draw()
+    await find(null)
+    asks = 0
+    for (let seconds = 0; seconds < 3 * ASK_AGAIN_MS / 1000 + 1; seconds++) await pass(1000)
+    expect(asks).toBe(3)
+    isOpen(false)
+    // Something else has opened it meanwhile, and it's whole.
+    isBehind = false
+    search = Promise.withResolvers()
+    await draw()
+    isOpen(false)
+    await pass(ASK_AGAIN_MS)
+    await find('$new')
+    isOpen(true, '$new')
   })
 
   it('shows nothing for no longer than usual when it arrives while still searching', async () => {

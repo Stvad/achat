@@ -353,7 +353,8 @@ export interface ChatApi {
      *  none. Rejects when that can't be told, which isn't the same. */
     firstUnread(roomId: string): Promise<string | null>
     /** Null when the room has everything the server knew. Otherwise, such as after starting, it settles once what
-     *  others wrote meanwhile has arrived, and says whether there was anything. Without a connection it waits. */
+     *  others wrote meanwhile has arrived, and says whether there was anything. Without a connection it waits. Fails
+     *  when the conversation couldn't be opened. */
     missed(roomId: string): Promise<boolean> | null
     /** Up to a message, or everything, except in the room's threads (`threads.markAllRead`). */
     markRead(roomId: string, upTo?: Message): Promise<void>

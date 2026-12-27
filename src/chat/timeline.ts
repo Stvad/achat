@@ -34,7 +34,8 @@ export interface Timeline {
   catchUp(): void
   /** Resolves after the next try, whether it worked or not. */
   caughtUp(): Promise<void>
-  /** Resolves once nothing is missing any more, however long that takes, and says whether anything was. */
+  /** Resolves once nothing is missing any more, however long that takes, and says whether anything was. Fails
+   *  when it's closed before, as after it couldn't be opened. */
   whole(): Promise<boolean>
   /** The page being loaded has to wait, because the server refused. */
   readonly isHeldUp: boolean
@@ -50,7 +51,8 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   const {timeline} = engine.rpc
   const items: TimelineItemView[] = []
   let reachedStart = false
-  let diffs = 0
+  /** How many times it has changed other than by a new message at its end, as it does when a page arrives. */
+  let changes = 0
   /** How many times the list has started over. */
   let starts = 0
   let isOpen = true
@@ -81,12 +83,12 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
         reachedStart = false
         starts++
       }
+      if (!items.length || event.diffs.some(({op}) => op !== 'push_back')) changes++
       applyDiffs(items, event.diffs)
       if (isNew) {
         catchUp()
         startedOver()
       }
-      diffs++
       waiting.forEach(resolve => resolve())
     } else if (event.type === 'timeline_pagination') reachedStart = event.reached_start
     else return
@@ -130,14 +132,18 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   }
   const load = async (count: number) => {
     const subscription = await followed.started
-    let [before, start] = [diffs, starts]
+    let [before, start] = [changes, starts]
+    const shown = new Set(items.map(item => item.event_id))
     const {reached_end, added} = await request(() => {
-      [before, start] = [diffs, starts]
+      [before, start] = [changes, starts]
       return timeline.paginate({subscription, direction: 'backward', count})
     }, () => setHeldUp(true)).finally(() => setHeldUp(false))
     // The messages can come after the answer. Whoever asks for more by looking at what's shown would ask again.
-    if (added && diffs === before) await changesWithin(PAGE_ARRIVES_MS)
+    const deadline = Date.now() + PAGE_ARRIVES_MS
+    while (added && changes === before && Date.now() < deadline) await changesWithin(deadline - Date.now())
     if (start === starts) reachedStart = reached_end // or it's about a list that's gone
+    // It may have filled the gap, and then the engine finds nothing missing.
+    if (isBehind && items.some(item => item.event_id && !item.is_own && !shown.has(item.event_id))) gotMissing = true
     await changed()
   }
   const loadOlder = (count = PAGE) => loading ??= load(count).finally(() => { loading = null })
@@ -150,7 +156,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       const deadline = Date.now() + PAGE_ARRIVES_MS
       while (!isShown() && Date.now() < deadline) await changesWithin(deadline - Date.now())
       if (added !== null) gotMissing = true
-      if (complete) return
+      if (complete) return void await loading?.catch(() => {}) // a page that has just filled the gap
       await loadOlder(NEWEST_REPLIES) // fills the gap that's left
     }
     throw new Error('Replies are still missing.')
@@ -182,6 +188,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   const close = () => {
     isOpen = false
     clearTimeout(nextTry)
+    isWhole.resolve()
     followed.stop()
   }
   followed.started.catch(close) // whoever looks again opens another
@@ -192,7 +199,8 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     caughtUp: async () => { while (catchingUp) await catchingUp },
     whole: async () => {
       if (threadId === null) return false
-      while (isBehind) await isWhole.promise
+      while (isBehind && isOpen) await isWhole.promise
+      if (isBehind) throw new Error('It was closed before anybody knew what’s missing.')
       return gotMissing
     },
     get reachedStart() { return reachedStart },

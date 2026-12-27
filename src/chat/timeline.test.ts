@@ -30,6 +30,24 @@ it('has loaded a page only once its messages are there, even when the answer com
   expect(timeline.items).toHaveLength(2)
 })
 
+it('doesn’t take a new message for the page it waits for', async () => {
+  const answer = Promise.withResolvers<object>()
+  const {engine, emit} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: [item('b')]}), paginate: () => answer.promise}})
+  const timeline = openTimeline(engine, '!r:x', async () => {})
+  const loaded = vi.fn()
+  const loading = timeline.loadOlder().then(loaded)
+  await timeline.opened
+  const say = (id: string) => emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'push_back', value: item(id)}]})
+  say('c')
+  answer.resolve({reached_end: false, added: true})
+  await new Promise(resolve => setTimeout(resolve))
+  say('d')
+  await new Promise(resolve => setTimeout(resolve))
+  expect(loaded).not.toHaveBeenCalled()
+  emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'push_front', value: item('a')}]})
+  await loading
+})
+
 it('loads one page at a time, whoever asks', async () => {
   const paginate = vi.fn(async () => ({reached_end: false, added: false}))
   const {engine} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: []}), paginate}})
@@ -255,6 +273,47 @@ describe('a thread', () => {
     expect(whole).toHaveBeenCalledExactlyOnceWith(true)
     timeline.catchUp()
     expect(await timeline.whole(), 'only what was missing since').toBe(false)
+  })
+
+  it('says that something was missing also when that came with an older page, after a reply had arrived meanwhile', async () => {
+    const {timeline, paginate, emit} = open(async () => ({added_reply: null, complete: false}))
+    paginate.mockImplementation(async () => {
+      emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'insert', index: 1, value: item('missed')}]})
+      return {reached_end: false, added: true}
+    })
+    expect(await timeline.whole()).toBe(true)
+  })
+
+  it.each([true, false])('says so also when somebody else’s page brought it, there before the answer: %s', async isThere => {
+    const refreshed = Promise.withResolvers<object>()
+    const {timeline, paginate, emit} = open(() => refreshed.promise)
+    paginate.mockImplementation(async () => ({reached_end: false, added: true}))
+    const arrive = () => emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'insert', index: 1, value: item('missed')}]})
+    const loading = timeline.loadOlder()
+    await vi.waitFor(() => expect(paginate).toHaveBeenCalled())
+    if (isThere) arrive()
+    refreshed.resolve({added_reply: null, complete: true})
+    await new Promise(resolve => setTimeout(resolve))
+    if (!isThere) arrive()
+    await loading
+    expect(await timeline.whole()).toBe(true)
+  })
+
+  it('doesn’t take your own replies for something that was missing', async () => {
+    const {timeline, paginate, emit} = open(async () => ({added_reply: null, complete: false}))
+    paginate.mockImplementation(async () => {
+      emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'push_back', value: item('mine', {is_own: true})}]})
+      return {reached_end: false, added: true}
+    })
+    expect(await timeline.whole()).toBe(false)
+  })
+
+  it.each(['can’t be opened', 'is closed'])('keeps nobody waiting for it to be whole once it %s, and doesn’t say that it is', async how => {
+    const {engine} = fakeEngine({timeline: {subscribe: how === 'is closed' ? async () => ({subscription: 7, items: []}) : fail, unsubscribe: async () => null, refreshThread: () => new Promise(() => {})}})
+    const timeline = openTimeline(engine, '!r:x', async () => {}, '$root')
+    const whole = timeline.whole()
+    if (how === 'is closed') timeline.close()
+    await expect(whole).rejects.toThrow('closed')
   })
 
   it('is behind again when its list starts over, before anybody hears of what’s in it', async () => {
