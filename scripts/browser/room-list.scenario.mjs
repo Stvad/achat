@@ -5,7 +5,7 @@ import {encryption, pressLong, plainText, until} from './fixture.mjs'
 
 const menuOf = (page, name) => pressLong(page, page.getByRole('link', {name}))
 
-export const run = async ({page, context, browserName, app, alice, bob, signIn, unlock, step, shot}) => {
+export const run = async ({page, context, browserName, app, gate, alice, bob, signIn, unlock, step, shot}) => {
   const room = async (name, options = {}) => {
     const {room_id: id} = await bob.createRoom({name, invite: [alice.getUserId()], ...options})
     await alice.joinRoom(id)
@@ -56,10 +56,13 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
   await row(/Bulletin.*news while a menu is open/s).waitFor()
   await plainText(bob, other, 'this moves to the top')
   await until('another room to move past it', async () => /Attic/.test(await page.locator('.rooms a').first().innerText()))
+  // The star comes with the next sync, before the answer that closes the menu.
+  gate.meddle = ({method, path}) => (method === 'PUT' && /m\.favourite/.test(path) ? {before: () => new Promise(resolve => setTimeout(resolve, 1000))} : undefined)
   await menu.getByRole('button', {name: 'Add to favourites'}).click()
   await row(/Book club/).getByLabel('Favourite').waitFor()
   await until('the favourite on top', async () => /Book club/.test(await page.locator('.rooms a').first().innerText()))
   await (await menuOf(page, /Book club/)).getByRole('button', {name: 'Mark as unread'}).click()
+  gate.meddle = null
   await row(/Book club/).getByLabel('Marked unread').waitFor()
   await shot('sorted')
   if (browserName === 'chromium') {
