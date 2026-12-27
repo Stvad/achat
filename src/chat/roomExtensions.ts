@@ -101,6 +101,9 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     if (roomId === onScreen) refresh(roomId)
   })
 
+  /** Ids of those that were added with an error. It may have worked all the same, so trying again takes the same one. */
+  const unfinished = new Map<string, string>()
+
   const point = async (roomId: string, id: string, event: string | null) => {
     await room_state.sendEvent({room_id: roomId, event_type: POINTER, state_key: id, content: event ? {event} : {}})
     // The engine hears of it only later, and until then the old version would still be offered here.
@@ -130,7 +133,9 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
         trustIssue: rooms().find(({room_id}) => room_id === roomId)?.encrypted === false ? null : trustIssueOfSource(found, {strict: true}),
       }
     },
-    put: async (roomId, {name, source}, id = crypto.randomUUID()) => {
+    put: async (roomId, {name, source}, replacing) => {
+      const adding = JSON.stringify([roomId, source])
+      const id = replacing ?? unfinished.get(adding) ?? crypto.randomUUID()
       const isNew = !known.get(roomId)?.list.some(extension => extension.id === id)
       const content = {
         msgtype: 'm.notice', [FIELD]: {source},
@@ -138,7 +143,9 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       }
       const length = new TextEncoder().encode(JSON.stringify(content)).length
       if (length > MOST_BYTES) throw new Error(`This is too long to send as a message: ${Math.ceil(length / 1000)} KB, and ${MOST_BYTES / 1000} KB is the most.`)
+      if (!replacing) unfinished.set(adding, id)
       await point(roomId, id, await messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content}))
+      if (!replacing) unfinished.delete(adding)
     },
     remove: (roomId, id) => point(roomId, id, null),
   }
