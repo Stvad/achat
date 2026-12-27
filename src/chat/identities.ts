@@ -1,4 +1,4 @@
-import type {ChatApi, Doubt, Identity, Person} from './api'
+import type {ChatApi, Doubt, Identity, Person, RoomPerson} from './api'
 import type {ChatCore} from './core'
 import {createEverVerified} from './everVerified'
 import {follow, type Followed} from './follow'
@@ -17,7 +17,7 @@ const isSame = (a: Identity | undefined, b: Identity) => a?.trust === b.trust &&
 const isWatched = (identity: Identity | undefined) => identity?.trust === 'verified' || identity?.trust === 'changed'
 
 interface Watched {
-  people: readonly Person[]
+  people: readonly RoomPerson[]
   /** Null once that failed. The next round tries again. */
   members: Followed | null
   /** Whether achat hears by now when somebody comes or goes. */
@@ -78,7 +78,7 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
     const identity = known.get(id)
     return everVerified.has(id) || (those.length <= MANY && (!identity || who === 'opening' || (who === 'all' && identity.trust === 'unverified')))
   })
-  const othersIn = async (roomId: string): Promise<readonly Person[]> => (await people.inRoom(roomId)).filter(({me}) => !me)
+  const othersIn = async (roomId: string): Promise<readonly RoomPerson[]> => (await people.inRoom(roomId)).filter(({me}) => !me)
   const readRoom = async (roomId: string) => {
     const room = watched.get(roomId)
     if (!room) return

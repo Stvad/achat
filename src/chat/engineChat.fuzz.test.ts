@@ -29,7 +29,7 @@ const itemIn = (threadId?: string) => (id: string, version: number, {hidden, sen
   const state = id.startsWith('r') ? null : given
   const mine = state !== null || sender === 0
   return message(id, {
-    event_id: state === null ? `$${id}` : null, transaction_id: state === null ? null : `sending ${id}`, send_state: state && STATES[state], timestamp: version, is_own: mine, sender: mine ? ME : PEOPLE[sender],
+    event_id: state === null ? `$${id}` : null, transaction_id: state === null ? null : `sending ${id}`, send_state: state && STATES[state], timestamp: version, is_own: mine, sender: mine ? ME : PEOPLE[sender], sender_name: mine ? 'Me' : 'Bea',
     thread_root: hidden ? null : threadId ?? (id.startsWith('r') || thread === 0 ? null : `$r${thread}`), in_reply_to: quotes === null ? null : {event_id: quotes < 3 ? `$r${quotes}` : `$n${quotes}`},
     read_by: PEOPLE.slice(1).filter((_, i) => seenBy & (i + 1)), shield: inClear ? {code: 'sent_in_clear', critical: true} : null,
     content: hidden ? {kind: 'redacted'} : {kind: 'message', msgtype: 'text', body: `${id} ${version}`},
@@ -227,7 +227,10 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
         /** A deleted message is only shown where a thread begins. The engine often tells only the room that it's gone. */
         const isStart = ({event_id}: TimelineItemView) => event_id !== null && (threadId === null ? inRoom.some(one => repliesTo(one) === event_id && isMessage(one)) : event_id === threadId)
         const isDeleted = (item: TimelineItemView) => [item, ...(isStart(item) ? inRoom : [])].some(one => one.event_id === item.event_id && one.content.kind === 'redacted')
-        expect(messages).toMatchObject(items.flatMap(one => (!isDeleted(one) ? toMessage(one, roomId, ME, threadId) ?? [] : isStart(one) ? {eventId: one.event_id, kind: 'deleted'} : [])))
+        /** The two others have the same name, which matters only once both wrote. */
+        const isMixedUp = new Set([...inRoom, ...items].flatMap(({sender}) => (sender === ME ? [] : sender))).size > 1
+        const named = (one: TimelineItemView) => ({...one, sender_name_ambiguous: isMixedUp && one.sender !== ME})
+        expect(messages).toMatchObject(items.flatMap(one => (!isDeleted(one) ? toMessage(named(one), roomId, ME, threadId) ?? [] : isStart(one) ? {eventId: one.event_id, kind: 'deleted'} : [])))
         for (const one of messages.filter(({status}) => status !== 'sent')) {
           await chat.outbox.drop(one)
           expect(cancelSend).toHaveBeenLastCalledWith({room_id: roomId, transaction_id: items.find(item => messageId(item, threadId) === one.id)!.transaction_id})
