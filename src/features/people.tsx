@@ -134,6 +134,7 @@ export const Edit = ({room, isSpace = false, details, onChange, chosen, onChoose
 }
 
 const ROLE = {admin: 'Admin', moderator: 'Moderator'}
+export const standingOf = ({banned, invited, role}: RoomPerson): string | null => (banned ? 'Banned' : invited ? 'Invited' : role && ROLE[role])
 
 const RoomPeople = ({room, people, banned, allowed, onError}: {onError: (why: string) => void; room: RoomSummary; people: readonly RoomPerson[]; banned: readonly RoomPerson[]; allowed: Allowed}) => {
   const chat = useChat()
@@ -146,7 +147,7 @@ const RoomPeople = ({room, people, banned, allowed, onError}: {onError: (why: st
   }
   const rowOf = (person: RoomPerson) => (
     <PersonRow key={person.id} person={person} onPick={() => setChosen(person)}>
-      <span className="role"><TrustSign personId={person.id} />{person.banned ? 'Banned' : person.invited ? 'Invited' : person.role && ROLE[person.role]}</span>
+      <span className="role"><TrustSign personId={person.id} />{standingOf(person)}</span>
     </PersonRow>
   )
   // Of no use to whoever can't let them back in.
@@ -164,6 +165,28 @@ const RoomPeople = ({room, people, banned, allowed, onError}: {onError: (why: st
   )
 }
 
+interface Known {
+  people: readonly RoomPerson[]
+  banned: readonly RoomPerson[]
+  allowed: Allowed
+}
+/** Who is in a room and what you may do there, kept up to date. Null until it's known. */
+export const useRoomPeople = (roomId: string): {known: Known | null; error: string} => {
+  const chat = useChat()
+  const [known, setKnown] = useState<Known | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const load = () => void Promise.all([chat.people.inRoom(roomId), chat.people.banned(roomId), chat.roomSettings.allowed(roomId)])
+      .then(([people, banned, allowed]) => {
+        setKnown({people, banned, allowed})
+        setError('')
+      }, (e: Error) => setError(e.message))
+    load()
+    return chat.people.watch(roomId, load)
+  }, [chat, roomId])
+  return {known, error}
+}
+
 /** The header only warns, so this is the one place that says it of every chat. */
 const whoCanRead = ({encrypted}: RoomSummary) => {
   if (encrypted === null) return 'It isn’t known yet whether this chat is encrypted.'
@@ -178,18 +201,11 @@ const Leave = ({room, onError}: {room: RoomSummary; onError: (why: string) => vo
 }
 
 const About = ({roomId}: {roomId: string}) => {
-  const chat = useChat()
   const room = useChatData(c => c.room(roomId), [roomId])
   const panels = useFacet(panelsFacet)
-  const [loaded, setLoaded] = useState<{people: readonly RoomPerson[]; banned: readonly RoomPerson[]; allowed: Allowed} | null>(null)
-  const [error, setError] = useState('')
+  const {known, error} = useRoomPeople(roomId)
+  const [problem, setProblem] = useState('')
   const {editing, edit} = useEditing(roomId)
-  useEffect(() => {
-    const load = () => void Promise.all([chat.people.inRoom(roomId), chat.people.banned(roomId), chat.roomSettings.allowed(roomId)])
-      .then(([people, banned, allowed]) => setLoaded({people, banned, allowed}), (e: Error) => setError(e.message))
-    load()
-    return chat.people.watch(roomId, load)
-  }, [chat, roomId])
   if (!room) return null
   return (
     <div className="room-details">
@@ -201,14 +217,14 @@ const About = ({roomId}: {roomId: string}) => {
           <p className={room.encrypted === false ? 'error' : 'quiet'}>{whoCanRead(room)}</p>
           <div className="choices">
             {panels.filter(({fromAbout}) => fromAbout).map(({id, title}) => <a key={id} className="chip" href={panelHref(roomId, id)}>{title}</a>)}
-            {loaded?.allowed.change && <button className="chip" onClick={edit}>Edit</button>}
+            {known?.allowed.change && <button className="chip" onClick={edit}>Edit</button>}
           </div>
         </div>
       )}
       <Notifications room={room} />
-      {error && <p className="error pad" role="alert">{error}</p>}
-      {loaded ? <RoomPeople room={room} {...loaded} onError={setError} /> : !error && <p className="quiet pad">Loading…</p>}
-      <Leave room={room} onError={setError} />
+      {(problem || error) && <p className="error pad" role="alert">{problem || error}</p>}
+      {known ? <RoomPeople room={room} {...known} onError={setProblem} /> : !error && <p className="quiet pad">Loading…</p>}
+      <Leave room={room} onError={setProblem} />
     </div>
   )
 }
@@ -238,6 +254,9 @@ export const Invite = ({roomId, isSpace = false}: {roomId: string; isSpace?: boo
   )
 }
 
+/** Also for somebody who isn't in the room any more. */
+export const COPY_ID = 'copy-person-id'
+
 export const peopleFeature = [
   actionsFacet.of({about: 'openRoom', id: 'about', label: 'About the conversation', group: 'Getting around', keys: 'Mod+Shift+I', run: ({roomId, threadId, open}) => open(panelHref(roomId, 'about', undefined, threadId))}),
   panelsFacet.of({fixed: true, id: 'about', title: 'About', aboutRoom: true, Component: About}),
@@ -252,7 +271,7 @@ export const peopleFeature = [
   actionsFacet.of({
     about: 'person', id: 'message', label: 'Send a message', applies: ({person}) => !person.me, run: ({person, chat}) => openDirect(chat, person.id),
   }),
-  actionsFacet.of({about: 'person', id: 'copy-person-id', label: 'Copy Matrix id', run: ({person}) => navigator.clipboard.writeText(person.id)}),
+  actionsFacet.of({about: 'person', id: COPY_ID, label: 'Copy Matrix id', run: ({person}) => navigator.clipboard.writeText(person.id)}),
   actionsFacet.of({
     about: 'person', id: 'remove', label: ({person}) => (person.invited ? 'Take back the invitation' : 'Remove from this room'), destructive: true, applies: ({person, allowed}) => allowed.remove(person),
     run: async ({person, chat, room}) => {
