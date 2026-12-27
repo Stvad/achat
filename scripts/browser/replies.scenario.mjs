@@ -1,7 +1,7 @@
 // Answering a message, and going from the answer to the original.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {chooseFiles, encryption, menuOf, onScreen, openRoom, plainText, pressLong, sendInThread, until} from './fixture.mjs'
+import {chooseFiles, encryption, menuOf, onScreen, openRoom, plainText, pressLong, receiptsIn, sendInThread, until} from './fixture.mjs'
 
 const swipe = async (page, context, browserName, bubble) => {
   const {x, y, width, height} = await bubble.boundingBox()
@@ -31,6 +31,7 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   const {event_id: regrettedId} = await (await plainText(bob, longRoom, 'something regretted')).json()
   await bob.sendEvent(longRoom, 'm.room.message', {msgtype: 'm.text', body: 'about that', 'm.relates_to': {'m.in_reply_to': {event_id: regrettedId}}})
   await bob.sendEvent(longRoom, 'm.room.message', {msgtype: 'm.text', body: 'a late answer', 'm.relates_to': {'m.in_reply_to': {event_id: originalId}}})
+  for (let sent = 0; sent < 4; sent++) await plainText(bob, longRoom, `after that ${sent}.`)
 
   const {room_id: editedRoom} = await alice.createRoom({name: 'Changed plans', invite: [bob.getUserId()], initial_state: [encryption]})
   await bob.joinRoom(editedRoom)
@@ -133,6 +134,11 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   const quote = row('a late answer').locator('.quote', {hasText: 'the original question'})
   await quote.waitFor()
   assert.equal(await row('the original question').count(), 0, 'it must not be loaded yet for this to mean anything')
+  // Until an account has read something in a room, the engine counts nothing as new there.
+  await until('the room to be read', async () => Object.keys(await receiptsIn(alice, longRoom)).length > 0)
+  // Not at the end, where new messages would be followed.
+  await page.locator('.timeline').evaluate(element => { element.scrollTop -= 120 })
+  await page.getByRole('button', {name: 'Go to the newest message'}).waitFor()
   const {y: unloadedFrom} = await quote.boundingBox()
   await quote.click()
   await row('the original question').waitFor()
@@ -142,6 +148,7 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await shot('original')
   step('tapping a quote goes to the original, also when it wasn’t loaded')
 
+  letHistoryThrough()
   const newest = page.getByRole('button', {name: /^Go to the newest message/})
   const back = page.getByRole('button', {name: /^Back to where you were/})
   await back.waitFor()
@@ -154,21 +161,19 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await newest.waitFor()
   await shot('went-back')
   assert.equal(await back.count(), 0)
-  letHistoryThrough()
-  const notASecondTap = () => new Promise(resolve => setTimeout(resolve, 500))
-  await notASecondTap()
+  await new Promise(resolve => setTimeout(resolve, 500)) // or it would be the second half of a double tap
   await newest.click()
   await onScreen(row('meanwhile 11.'))
   await until('the button to go', async () => (await newest.count()) === 0)
   step('after a quote, the button leads back to where you were, and then to the newest message')
 
-  const lateId = bob.getRoom(longRoom).getLiveTimeline().getEvents().find(e => e.getContent().body === 'a late answer').getId()
-  await bob.sendEvent(longRoom, 'm.room.message', {msgtype: 'm.text', body: 'even later', 'm.relates_to': {'m.in_reply_to': {event_id: lateId}}})
+  const earlierId = bob.getRoom(longRoom).getLiveTimeline().getEvents().find(e => e.getContent().body === 'meanwhile 0.').getId()
+  await bob.sendEvent(longRoom, 'm.room.message', {msgtype: 'm.text', body: 'even later', 'm.relates_to': {'m.in_reply_to': {event_id: earlierId}}})
   const nearQuote = row('even later').locator('.quote')
   await onScreen(nearQuote)
   const {y: loadedFrom} = await nearQuote.boundingBox()
   await nearQuote.click()
-  await onScreen(quote)
+  await onScreen(row('meanwhile 0.'))
   await back.waitFor()
   await shot('way-back')
   await back.click()
@@ -180,6 +185,7 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await page.getByRole('button', {name: 'Record a voice message'}).waitFor()
   await chooseFiles(page, 'public/icon-192.png')
   await page.getByRole('dialog', {name: 'Send files'}).getByRole('button', {name: 'Send'}).click()
+  const lateId = bob.getRoom(longRoom).getLiveTimeline().getEvents().find(e => e.getContent().body === 'a late answer').getId()
   const picture = await until('the picture', () => bob.getRoom(longRoom).getLiveTimeline().getEvents().find(e => e.getContent().msgtype === 'm.image'))
   assert.equal(picture.replyEventId, lateId)
   assert.deepEqual(picture.getContent()['m.mentions'], {user_ids: [bob.getUserId()]})

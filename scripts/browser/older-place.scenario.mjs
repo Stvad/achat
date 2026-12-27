@@ -41,6 +41,7 @@ export const run = async ({page, context, gate, app, alice, bob, signIn, unlock,
   const timeline = page.locator('.conversation .timeline')
   const isOld = page.getByText('You’re looking at older messages')
   const toNewest = page.getByRole('button', {name: 'Go to the newest message'})
+  const back = page.getByRole('button', {name: 'Back to where you were'})
   const box = page.getByLabel('Message', {exact: true})
   const send = page.getByRole('button', {name: 'Send'})
   const isAtNewest = async (text = 'remember this?') => {
@@ -86,7 +87,7 @@ export const run = async ({page, context, gate, app, alice, bob, signIn, unlock,
 
   const readBefore = JSON.stringify(await receiptsIn(alice, roomId))
   await say('something new')
-  await until('the number of new ones', async () => /1 new/.test(await toNewest.getAttribute('aria-label')))
+  await until('the number of new ones', async () => /1 new/.test(await back.getAttribute('aria-label')))
   assert.equal(await row('something new').count(), 0)
   await react(bob, ids[OLD + 2], '👀')
   await line(OLD + 2).getByRole('button', {name: /👀/}).waitFor()
@@ -195,7 +196,7 @@ export const run = async ({page, context, gate, app, alice, bob, signIn, unlock,
   await onScreen(line(OLD))
   await context.setOffline(false)
   await line(OLD - 2).waitFor({state: 'detached'})
-  await until('its number', async () => / new/.test(await toNewest.getAttribute('aria-label')))
+  await until('its number', async () => / new/.test(await back.getAttribute('aria-label')))
   step('what happened while offline shows once there’s a connection')
 
   await page.setViewportSize({width: 1400, height: 844})
