@@ -78,14 +78,18 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
   useLayoutEffect(() => { if (isMarked) begun.current = null }, [isMarked]) // it can be the same one again
   const latest = useRef(messages)
   useEffect(() => { latest.current = messages })
+  /** Something has changed that isn't drawn yet. */
+  const waits = useRef(false)
 
   const [failures, setFailures] = useState(0)
   const read = useCallback(() => {
     if (!ready || isLost() || document.visibilityState !== 'visible') return
     const all = latest.current
+    // Or it would be told of what nobody has seen: what was missed can come into the middle, and one can turn into a mention.
+    waits.current = chat.messages(roomId) !== all
+    if (waits.current) return
     const most = readable(all, seen.get())
-    const isAllDrawn = chat.messages(roomId).at(-1)?.id === all.at(-1)?.id
-    if (atBottom.current && most === all.length && isAllDrawn) { // or it would be told of what nobody has seen
+    if (atBottom.current && most === all.length) {
       readTo.current = all.findLast(isSent)?.sentAt ?? null
       return void chat.reading.markRead(roomId).catch(() => setFailures(n => n + 1))
     }
@@ -122,6 +126,8 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
     document.addEventListener('visibilitychange', read)
     return () => document.removeEventListener('visibilitychange', read)
   }, [read, lastId, unread, heldAt]) // a mention that held it can have been deleted
+  // Nothing else has to change with that.
+  useEffect(() => { if (waits.current) read() }, [read, messages])
   // At once, because someone may leave as soon as they've reached the end.
   useEffect(() => { if (!away) read() }, [read, away])
   useEffect(() => () => clearTimeout(timer.current), [])

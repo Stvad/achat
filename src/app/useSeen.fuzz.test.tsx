@@ -1,7 +1,7 @@
 import fc from 'fast-check'
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
-import {expect, vi} from 'vitest'
+import {expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -24,13 +24,17 @@ const step = fc.oneof(
   {weight: 4, arbitrary: fc.record({act: fc.constant('scroll' as const), to: fc.oneof(share, fc.constant(1))})},
   {weight: 2, arbitrary: fc.record({act: fc.constant('readElsewhere' as const), upTo: share, isDrawn: fc.boolean()})},
   {weight: 1, arbitrary: fc.record({act: fc.constant('startOver' as const), keeps: fc.integer({min: 1, max: 10})})},
+  /** What was missed comes into the list, and achat hears later that it's complete. */
+  {weight: 2, arbitrary: fc.record({act: fc.constant('fill' as const), isDrawn: fc.boolean()})},
+  {weight: 3, arbitrary: fc.record({act: fc.constant('arrived' as const)})},
+  {weight: 3, arbitrary: fc.record({act: fc.constant('touch' as const)})},
   {weight: 7, arbitrary: fc.record({act: fc.constant('answer' as const), pick: fc.nat(3), ok: mostly})},
   {weight: 4, arbitrary: fc.record({act: fc.constant('wait' as const), ms: fc.constantFrom(300, 600, 5000)})},
   {weight: 1, arbitrary: fc.record({act: fc.constant('look' as const), isVisible: fc.boolean()})},
 )
 type Step = typeof step extends fc.Arbitrary<infer T> ? T : never
 
-const play = async ({before, readAtFirst, steps}: {before: Kind[]; readAtFirst: number; steps: Step[]}) => {
+const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize]}: {before: Kind[]; readAtFirst: number; steps: Step[]; gap: [number, number]}) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']})
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   for (const name of ['IntersectionObserver', 'ResizeObserver']) vi.stubGlobal(name, class { observe() {} disconnect() {} })
@@ -45,6 +49,12 @@ const play = async ({before, readAtFirst, steps}: {before: Kind[]; readAtFirst: 
     let [loadedFrom, anew, version, count] = [0, 0, 0, 0]
     let visible: DocumentVisibilityState = 'visible'
     let list: Message[] = []
+    /** What was said while the device was away, and isn't here yet when the chat opens. */
+    const gapFrom = Math.floor(gapAt * said.length)
+    let hidden = new Set(Array.from({length: Math.min(gapSize, said.length - 1 - gapFrom)}, (_, i) => gapFrom + i).filter(n => n > read))
+    const news = Promise.withResolvers<boolean>()
+    const hasMissed = hidden.size > 0
+    let isFilled = !hasMissed
     const change = () => {
       list = said.slice(loadedFrom).map((one, i) => {
         const n = loadedFrom + i
@@ -52,7 +62,7 @@ const play = async ({before, readAtFirst, steps}: {before: Kind[]; readAtFirst: 
           id: `${anew} ${n}`, eventId: `$${n}`, roomId: '!r', senderId: '@a', senderName: 'Ada', sentAt: n, kind: 'm.text', body: `line ${n}`, caption: null, content: {}, linked: [],
           status: 'sent', reactions: [], seenBy: [], threadId: null, trustIssue: null, replyTo: null, ...one,
         } as unknown as Message
-      })
+      }).filter(({sentAt}) => !hidden.has(sentAt))
     }
     change()
     const isNew = (n: number) => n > read && !said[n].mine
@@ -81,7 +91,7 @@ const play = async ({before, readAtFirst, steps}: {before: Kind[]; readAtFirst: 
       version: () => version, live: () => true, messages: () => list, room: () => ({unreadInRoom: count, markedUnread: false}),
       history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: async (_: string, id: string) => `${anew} ${id.slice(1)}`, find: async (_: string, id: string) => ({id: `${anew} ${id.slice(1)}`, around: null})},
       reading: {
-        missed: () => null,
+        missed: () => (hasMissed ? news.promise : null),
         position: () => {
           const now = `${read}`
           return later(() => now)
@@ -90,7 +100,7 @@ const play = async ({before, readAtFirst, steps}: {before: Kind[]; readAtFirst: 
           const readThen = read
           // It searches at one time, and answers at a later one.
           const found = await later(() => {
-            const first = said.findIndex(({mine}, n) => n > readThen && !mine)
+            const first = said.findIndex(({mine}, n) => n > readThen && !mine && !hidden.has(n))
             const from = first < 0 ? readThen : first
             if (from < loadedFrom) {
               loadedFrom = Math.max(0, from)
@@ -149,7 +159,15 @@ const play = async ({before, readAtFirst, steps}: {before: Kind[]; readAtFirst: 
         change()
         answer(0, true)
         await settle()
-      } else if (now.act === 'draw') await draw()
+      } else if (now.act === 'fill') {
+        hidden = new Set()
+        isFilled = true
+        change()
+        if (now.isDrawn) await draw()
+      } else if (now.act === 'arrived') {
+        if (isFilled) await act(async () => news.resolve(true))
+      } else if (now.act === 'touch') await act(async () => void timeline().dispatchEvent(new Event('pointerdown', {bubbles: true})))
+      else if (now.act === 'draw') await draw()
       else if (now.act === 'scroll') await scrollTo(now.to * atEnd())
       else if (now.act === 'readElsewhere') {
         read = Math.max(read, Math.floor(now.upTo * said.length) - 1)
@@ -170,6 +188,9 @@ const play = async ({before, readAtFirst, steps}: {before: Kind[]; readAtFirst: 
       rethrow()
     }
 
+    hidden = new Set()
+    change()
+    await act(async () => news.resolve(true))
     visible = 'visible'
     await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
     await draw()
@@ -204,5 +225,23 @@ const play = async ({before, readAtFirst, steps}: {before: Kind[]; readAtFirst: 
   }
 }
 
+type Story = Parameters<typeof play>[0]
+const [own, mention] = [{mine: true, highlighted: false}, {mine: false, highlighted: true}]
+/** Orders that were once found. The random ones may not meet them again. */
+it.each<[string, Story]>([
+  ['what was missed has come into the middle, and achat says that it’s complete before that’s drawn', {
+    before: [own, mention, own], readAtFirst: 0, gap: [.3334, 1],
+    steps: [{act: 'fill', isDrawn: false}, {act: 'arrived'}, {act: 'arriveBetween', answers: 2, kinds: [own]}, {act: 'answer', pick: 0, ok: false}, {act: 'scroll', to: 1}, {act: 'arriveBetween', answers: 1, kinds: [own]}, {act: 'arriveBetween', answers: 1, kinds: [own]}],
+  }],
+  ['one comes between finding out that nothing is unread and saying so', {
+    before: [own], readAtFirst: 0, gap: [0, 0],
+    steps: [{act: 'answer', pick: 0, ok: false}, {act: 'scroll', to: 1}, {act: 'arriveBetween', answers: 2, kinds: [mention, own, own, own, own]}],
+  }],
+  ['one that was missed comes before the place where the conversation is to open', {
+    before: [mention, own], readAtFirst: 0, gap: [0, 1],
+    steps: [{act: 'arrive', kinds: [mention], isDrawn: false}, {act: 'answer', pick: 0, ok: true}, {act: 'arrive', kinds: [own, own], isDrawn: false}, {act: 'answer', pick: 0, ok: true}],
+  }],
+])('no mention is lost when %s', (_, story) => play(story))
+
 fuzz('nothing new counts as read without being seen, whenever achat hears how far was read', 150, fc.asyncProperty(
-  fc.record({before: fc.array(kind, {minLength: 1, maxLength: 15}), readAtFirst: share, steps: fc.array(step, {maxLength: 25})}), play))
+  fc.record({before: fc.array(kind, {minLength: 1, maxLength: 15}), readAtFirst: share, steps: fc.array(step, {maxLength: 25}), gap: fc.tuple(share, fc.nat(10))}), play))
