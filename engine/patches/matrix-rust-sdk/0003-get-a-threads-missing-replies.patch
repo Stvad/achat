@@ -16,6 +16,8 @@ How a page is merged, which the pagination does the same way where it fills a ga
 - Known ones among the others are moved, but as they're stored: a sync can have deleted one since the page was made.
 - A gap between two messages that follow each other in the page goes. The thread gets one before each reply that
   arrives by itself.
+- So does a gap right before a known one that moves. It would stay behind, and when somebody scrolled back meanwhile,
+  its answer would pull newer replies to that place.
 
 A sync brings replies without the message the thread is about. So a thread has reached its start only once that is
 there. Before, a page of nothing but known replies was taken for the start, also when the device knew only replies:
@@ -25,20 +27,57 @@ Not done: a gap in each stored thread of a room when a sync leaves something out
 can have hundreds of threads, and each would cost a write per sync. Nor does it help with a reaction or an edit
 that came in a sync without what it's for: the thread drops it, as before, unless it's among the newest 100.
 
-threads/refresh.rs has the tests, one of them with random syncs, restarts and requests. How to run them:
-engine/README.md.
+threads/refresh.rs has the tests, one of them with random syncs, restarts, deletions and requests. How to run them:
+engine/README.md. The line in linked_chunk/relational.rs is only for that test: the library's store in memory, which
+achat doesn't use, replaced an event in the wrong list.
 
 Ours; not in matrix-rust-sdk, nor in Sable's copy of it, on 26 December 2026, and not reported there yet.
 It can go once a thread there hears of every reply. scripts/browser/missed-replies.scenario.mjs fails without this.
 
+diff --git a/crates/matrix-sdk-common/src/linked_chunk/relational.rs b/crates/matrix-sdk-common/src/linked_chunk/relational.rs
+index 88996b9..60d95f1 100644
+--- a/crates/matrix-sdk-common/src/linked_chunk/relational.rs
++++ b/crates/matrix-sdk-common/src/linked_chunk/relational.rs
+@@ -260,7 +260,7 @@ where
+                     let existing = self
+                         .items_chunks
+                         .iter_mut()
+-                        .find(|item| item.position == at)
++                        .find(|item| item.linked_chunk_id == linked_chunk_id && item.position == at)
+                         .expect("trying to replace at an unknown position");
+                     assert!(
+                         matches!(existing.item, Either::Item(..)),
 diff --git a/crates/matrix-sdk/src/event_cache/caches/event_linked_chunk.rs b/crates/matrix-sdk/src/event_cache/caches/event_linked_chunk.rs
-index af38ec4..6298aba 100644
+index af38ec4..ed9cd8f 100644
 --- a/crates/matrix-sdk/src/event_cache/caches/event_linked_chunk.rs
 +++ b/crates/matrix-sdk/src/event_cache/caches/event_linked_chunk.rs
-@@ -142,6 +142,40 @@ impl EventLinkedChunk {
+@@ -142,6 +142,63 @@ impl EventLinkedChunk {
          Ok(next_pos)
      }
  
++    /// Remove each gap that has one of these events right after it.
++    pub fn remove_gaps_before(&mut self, is_one: impl Fn(&Event) -> bool) -> Result<(), Error> {
++        let (mut gaps, mut last_gaps) = (Vec::new(), Vec::new());
++
++        for chunk in self.chunks() {
++            match chunk.content() {
++                ChunkContent::Gap(_) => last_gaps.push(chunk.identifier()),
++                ChunkContent::Items(events) => {
++                    if events.first().is_some_and(&is_one) {
++                        gaps.append(&mut last_gaps);
++                    }
++                    last_gaps.clear();
++                }
++            }
++        }
++
++        for gap in gaps {
++            self.replace_gap_at(gap, Vec::new())?;
++        }
++
++        Ok(())
++    }
++
 +    /// Remove each gap that lies between two of these events, because nothing is
 +    /// missing there. `is_one` gives `None` for an event that doesn't count.
 +    pub fn remove_gaps_between(
@@ -350,7 +389,7 @@ index ef322e4..01b00c1 100644
          // Update the store.
          state.state.propagate_changes(&state.store).await?;
 diff --git a/crates/matrix-sdk/src/event_cache/caches/thread/state.rs b/crates/matrix-sdk/src/event_cache/caches/thread/state.rs
-index 4fa95a2..f2e5f5b 100644
+index 4fa95a2..b051444 100644
 --- a/crates/matrix-sdk/src/event_cache/caches/thread/state.rs
 +++ b/crates/matrix-sdk/src/event_cache/caches/thread/state.rs
 @@ -21,9 +21,10 @@ use matrix_sdk_base::{
@@ -388,7 +427,7 @@ index 4fa95a2..f2e5f5b 100644
      pub async fn propagate_changes(&mut self, store: &EventCacheStoreLockGuard) -> Result<()> {
          let updates = self.thread_linked_chunk.store_updates().take();
  
-@@ -404,6 +420,112 @@ impl<'a> StateLockWriteGuard<'a, ThreadEventCacheState> {
+@@ -404,6 +420,120 @@ impl<'a> StateLockWriteGuard<'a, ThreadEventCacheState> {
          Ok((self.thread_linked_chunk_mut().updates_as_vector_diffs(), thread_summary))
      }
  
@@ -471,6 +510,14 @@ index 4fa95a2..f2e5f5b 100644
 +        }
 +
 +        let is_joined = page.leave_out_known_events(&self.state.own_user_id, next_token.is_none());
++
++        // The known events that are left are about to move behind the gap of
++        // this page. One that was before them would stay behind, and what a
++        // pagination brings for it would pull newer events along.
++        self.state
++            .thread_linked_chunk
++            .remove_gaps_before(|event| page.is_known(event))
++            .expect("the gaps have just been found");
 +
 +        let mut events = Vec::with_capacity(page.all_events.len());
 +        let mut missing = Vec::new();
@@ -611,12 +658,12 @@ index c593a31..2899ecc 100644
  
 diff --git a/crates/matrix-sdk/tests/integration/event_cache/threads/refresh.rs b/crates/matrix-sdk/tests/integration/event_cache/threads/refresh.rs
 new file mode 100644
-index 0000000..dc38ecf
+index 0000000..59d57e4
 --- /dev/null
 +++ b/crates/matrix-sdk/tests/integration/event_cache/threads/refresh.rs
-@@ -0,0 +1,809 @@
+@@ -0,0 +1,920 @@
 +use std::{
-+    collections::HashMap,
++    collections::{BTreeSet, HashMap},
 +    sync::{Arc, Mutex},
 +    time::Duration,
 +};
@@ -634,7 +681,7 @@ index 0000000..dc38ecf
 +use matrix_sdk_base::event_cache::store::MemoryStore;
 +use matrix_sdk_common::cross_process_lock::CrossProcessLockConfig;
 +use matrix_sdk_test::{JoinedRoomBuilder, User, async_test, event_factory::EventFactory};
-+use ruma::{OwnedEventId, event_id, events::AnySyncTimelineEvent, serde::Raw};
++use ruma::{OwnedEventId, UserId, event_id, events::AnySyncTimelineEvent, serde::Raw};
 +
 +/// A room and a thread in it, as after a restart: the client is a new one, with
 +/// the store of the one before.
@@ -858,6 +905,24 @@ index 0000000..dc38ecf
 +}
 +
 +#[async_test]
++async fn test_a_known_reply_that_moves_takes_the_gap_before_it_along() {
++    let thread = Reopened::new(&["$b", "$a"]).await;
++    thread.sync(Some("before_f"), &["$f"]).await;
++    let mut open = thread.open().await;
++
++    {
++        let _page = thread.page(None, &["$g", "$f", "$e"], Some("before_e")).await;
++        assert_eq!(refresh(&open, 3).await, (Some("$g".to_owned()), false));
++    }
++    // Only this one is left. What's before `$f` was in the page.
++    let _page = thread.page(Some("before_e"), &["$d", "$c", "$b"], Some("before_b")).await;
++    let outcome = open.cache.pagination().run_backwards_once(3).await.unwrap();
++    assert!(outcome.reached_start, "nothing else is missing");
++    open.update();
++    assert_eq!(open.ids(), ["$root", "$a", "$b", "$c", "$d", "$e", "$f", "$g"]);
++}
++
++#[async_test]
 +async fn test_refresh_loads_a_thread_that_is_new_here() {
 +    let thread = Reopened::new(&["$a"]).await;
 +    let other = event_id!("$other");
@@ -908,8 +973,7 @@ index 0000000..dc38ecf
 +    open.update();
 +    assert_eq!(open.ids(), ["$root", "$a", "$b", "$c", "$d"]);
 +
-+    // What's left of the sync's gap has nothing in it.
-+    let _page = thread.page(Some("before_d"), &["$c", "$b"], Some("before_b")).await;
++    // Nothing is left of the sync's gap: this would fail if it asked the server.
 +    assert!(open.cache.pagination().run_backwards_once(2).await.unwrap().reached_start);
 +    open.update();
 +    assert_eq!(open.ids(), ["$root", "$a", "$b", "$c", "$d"]);
@@ -1140,7 +1204,8 @@ index 0000000..dc38ecf
 +    assert_eq!(open.ids(), ["$root", "$a", "$b", "$c"]);
 +}
 +
-+/// Answers for a thread from all of its events, the oldest first.
++/// Answers for a thread from all of its events, the oldest first. `null` for
++/// the ones that it leaves out: what was deleted, and deletions.
 +async fn serve_replies(server: &MatrixMockServer, all: Arc<Mutex<Vec<serde_json::Value>>>) {
 +    wiremock::Mock::given(wiremock::matchers::path_regex("/relations/"))
 +        .respond_with(move |request: &wiremock::Request| {
@@ -1149,11 +1214,18 @@ index 0000000..dc38ecf
 +            let end =
 +                q.get("from").map_or(all.len(), |t: &String| t[1..].parse::<usize>().unwrap());
 +            let limit: usize = q["limit"].parse().unwrap();
-+            let start = end.saturating_sub(limit);
++            let page: Vec<_> = all[..end]
++                .iter()
++                .enumerate()
++                .rev()
++                .filter(|(_, event)| !event.is_null())
++                .take(limit)
++                .collect();
++            let start = page.last().map_or(0, |(at, _)| *at);
 +            let mut body = serde_json::json!({
-+                "chunk": all[start..end].iter().rev().cloned().collect::<Vec<_>>()
++                "chunk": page.iter().map(|(_, event)| event).collect::<Vec<_>>()
 +            });
-+            if start > 0 {
++            if all[..start].iter().any(|event| !event.is_null()) {
 +                body["next_batch"] = format!("t{start}").into();
 +            }
 +            wiremock::ResponseTemplate::new(200).set_body_json(body)
@@ -1219,30 +1291,49 @@ index 0000000..dc38ecf
 +    }
 +}
 +
++/// The most events that a sync brings here.
++const SYNC: usize = 5;
++
 +/// A model of a server, and random syncs, refreshes, paginations and restarts.
 +#[async_test]
 +async fn test_no_reply_gets_lost_whatever_happens() {
-+    use rand::{RngExt, SeedableRng, rngs::StdRng};
++    use rand::{RngExt, SeedableRng, rngs::StdRng, seq::IndexedRandom};
 +    // More with `REFRESH_SEEDS=400`.
 +    let seeds = std::env::var("REFRESH_SEEDS").ok().and_then(|n| n.parse().ok()).unwrap_or(15);
 +    for seed in 0..seeds {
 +        let mut rng = StdRng::seed_from_u64(seed);
++        // achat asks for 40 or 100, and a sync brings 20 at most. With a page
++        // that is smaller than a sync, replies can end up in the wrong place.
++        let has_small_pages = rng.random_bool(0.3);
++        let limits = if has_small_pages { [2, 4, 8] } else { [2 * SYNC, 5 * SYNC, 5 * SYNC] };
 +        let server = MatrixMockServer::new().await;
 +        let store = Arc::new(MemoryStore::new());
 +        let f = EventFactory::new().room(Reopened::room_id()).sender(User::Alice);
-+        // The server's events of the thread, oldest first: (id, json).
-+        let all: Arc<Mutex<Vec<serde_json::Value>>> = Default::default();
-+        let on_server = all.clone();
++        // All events of the thread as a sync brings them, oldest first, and as
++        // the server gives them for the thread.
++        let mut all: Vec<serde_json::Value> = vec![];
++        let in_thread: Arc<Mutex<Vec<serde_json::Value>>> = Default::default();
++        let mut deleted = BTreeSet::new();
 +        server
 +            .mock_room_event()
 +            .match_event_id()
 +            .ok(f.text_msg("root").event_id(&Reopened::root()).into())
 +            .mount()
 +            .await;
-+        serve_replies(&server, on_server).await;
++        serve_replies(&server, in_thread.clone()).await;
 +        let mut client = Reopened::client(&server, store.clone()).await;
 +        server.sync_room(&client, JoinedRoomBuilder::new(Reopened::room_id())).await;
 +        let own = client.user_id().unwrap().to_owned();
++        let event = |n: usize, kind: &str, sender: &UserId, content: serde_json::Value| {
++            serde_json::json!({
++                "type": kind, "event_id": format!("$e{n}"), "sender": sender,
++                "origin_server_ts": n, "content": content,
++            })
++        };
++        let thread_relation = serde_json::json!({
++            "rel_type": "m.thread", "event_id": Reopened::root(), "is_falling_back": true,
++            "m.in_reply_to": { "event_id": Reopened::root() },
++        });
 +        let mut synced = 0; // the server's events that syncs are done with
 +        let mut log = vec![];
 +        let mut sub = None;
@@ -1250,64 +1341,115 @@ index 0000000..dc38ecf
 +            match rng.random_range(0..10) {
 +                0..=2 => {
 +                    // others write, nothing is synced
-+                    for _ in 0..rng.random_range(1..6) {
-+                        let n = all.lock().unwrap().len();
-+                        let id = OwnedEventId::try_from(format!("$e{n}")).unwrap();
-+                        let mine = rng.random_bool(0.15);
-+                        let sender = if mine { own.clone() } else { User::Alice.into() };
-+                        let raw = f
-+                            .text_msg("m")
-+                            .sender(&sender)
-+                            .in_thread(&Reopened::root(), &Reopened::root())
-+                            .event_id(&id)
-+                            .into_raw_sync();
-+                        all.lock().unwrap().push(serde_json::from_str(raw.json().get()).unwrap());
++                    for _ in 0..rng.random_range(1..20) {
++                        let n = all.len();
++                        let sender = if rng.random_bool(0.15) { &*own } else { User::Alice.into() };
++                        let replies: Vec<_> = (0..n)
++                            .filter(|at| {
++                                all[*at]["content"]["m.relates_to"]["rel_type"] == "m.thread"
++                                    && !deleted.contains(at)
++                            })
++                            .collect();
++                        let target = replies.choose(&mut rng).copied();
++                        let (new, is_served) = match (rng.random_range(0..12), target) {
++                            (0, Some(at)) => {
++                                // Its edits and reactions are out of reach then.
++                                let id = format!("$e{at}");
++                                deleted.insert(at);
++                                let mut in_thread = in_thread.lock().unwrap();
++                                for event in in_thread.iter_mut() {
++                                    let content = &event["content"];
++                                    if event["event_id"] == id
++                                        || content["m.relates_to"]["event_id"] == id
++                                    {
++                                        *event = serde_json::Value::Null;
++                                    }
++                                }
++                                let content = serde_json::json!({ "redacts": id });
++                                let mut new = event(n, "m.room.redaction", sender, content);
++                                new["redacts"] = id.into();
++                                (new, false)
++                            }
++                            (1, Some(at)) => {
++                                let content = serde_json::json!({ "m.relates_to": {
++                                    "rel_type": "m.annotation", "event_id": format!("$e{at}"),
++                                    "key": n.to_string(),
++                                }});
++                                (event(n, "m.reaction", sender, content), true)
++                            }
++                            (2, Some(at)) => {
++                                let content = serde_json::json!({
++                                    "msgtype": "m.text", "body": "* new",
++                                    "m.new_content": { "msgtype": "m.text", "body": "new" },
++                                    "m.relates_to": {
++                                        "rel_type": "m.replace", "event_id": format!("$e{at}"),
++                                    },
++                                });
++                                let sender = all[at]["sender"].as_str().unwrap();
++                                (event(n, "m.room.message", sender.try_into().unwrap(), content), true)
++                            }
++                            (3, _) => {
++                                // There is no key for this one.
++                                let content = serde_json::json!({
++                                    "algorithm": "m.megolm.v1.aes-sha2", "ciphertext": "AwgAEpABm6",
++                                    "session_id": "none", "sender_key": "none", "device_id": "D",
++                                    "m.relates_to": thread_relation,
++                                });
++                                (event(n, "m.room.encrypted", sender, content), true)
++                            }
++                            _ => {
++                                let content = serde_json::json!({
++                                    "msgtype": "m.text", "body": "m",
++                                    "m.relates_to": thread_relation,
++                                });
++                                (event(n, "m.room.message", sender, content), true)
++                            }
++                        };
++                        in_thread.lock().unwrap().push(if is_served {
++                            new.clone()
++                        } else {
++                            serde_json::Value::Null
++                        });
++                        all.push(new);
 +                    }
-+                    log.push(format!("server has {}", all.lock().unwrap().len()));
++                    log.push(format!("server has {}, deleted {deleted:?}", all.len()));
 +                }
 +                3 => {
 +                    // we send one: it's added at once, without a gap
-+                    let n = all.lock().unwrap().len();
-+                    let id = OwnedEventId::try_from(format!("$e{n}")).unwrap();
-+                    let raw = f
-+                        .text_msg("own")
-+                        .sender(&own)
-+                        .in_thread(&Reopened::root(), &Reopened::root())
-+                        .event_id(&id)
-+                        .into_raw_sync();
-+                    all.lock().unwrap().push(serde_json::from_str(raw.json().get()).unwrap());
++                    let n = all.len();
++                    let content = serde_json::json!({
++                        "msgtype": "m.text", "body": "own", "m.relates_to": thread_relation,
++                    });
++                    let new = event(n, "m.room.message", &own, content);
++                    all.push(new.clone());
++                    in_thread.lock().unwrap().push(new.clone());
 +                    server
 +                        .sync_room(
 +                            &client,
-+                            JoinedRoomBuilder::new(Reopened::room_id()).add_timeline_event(raw),
++                            JoinedRoomBuilder::new(Reopened::room_id())
++                                .add_timeline_event(to_raw(&new)),
 +                        )
 +                        .await;
 +                    log.push(format!("own e{n}"));
 +                }
 +                4..=5 => {
 +                    // a sync with the newest ones, perhaps skipping some
-+                    let events = all.lock().unwrap().clone();
-+                    let limit = rng.random_range(1..6);
-+                    let start = synced.max(events.len().saturating_sub(limit));
-+                    if start < events.len() {
++                    let limit = rng.random_range(1..=SYNC);
++                    let start = synced.max(all.len().saturating_sub(limit));
++                    if start < all.len() {
 +                        let mut room = JoinedRoomBuilder::new(Reopened::room_id())
 +                            .set_timeline_prev_batch(format!("t{start}"));
 +                        if start > synced {
 +                            room = room.set_timeline_limited();
 +                        }
-+                        for e in &events[start..] {
-+                            room = room.add_timeline_event(Raw::<AnySyncTimelineEvent>::from_json(
-+                                serde_json::value::to_raw_value(e).unwrap(),
-+                            ));
++                        // Nothing is left to see of what was deleted.
++                        for at in (start..all.len()).filter(|at| !deleted.contains(at)) {
++                            room = room.add_timeline_event(to_raw(&all[at]));
 +                        }
 +                        server.sync_room(&client, room).await;
-+                        log.push(format!(
-+                            "sync {start}..{} skipped {}",
-+                            events.len(),
-+                            start - synced
-+                        ));
++                        log.push(format!("sync {start}..{} skipped {}", all.len(), start - synced));
 +                    }
-+                    synced = events.len();
++                    synced = all.len();
 +                }
 +                6 => {
 +                    // restart
@@ -1317,18 +1459,22 @@ index 0000000..dc38ecf
 +                    log.push("restart".into());
 +                }
 +                7..=8 => {
-+                    let limit = rng.random_range(1..9);
++                    let limit = if has_small_pages {
++                        *limits.choose(&mut rng).unwrap()
++                    } else {
++                        5 * SYNC
++                    };
 +                    let (cache, _h) = client
 +                        .event_cache()
 +                        .unwrap()
 +                        .thread(Reopened::room_id(), &Reopened::root())
 +                        .await
 +                        .unwrap();
-+                    let r = cache.pagination().refresh(limit).await.unwrap();
++                    let r = cache.pagination().refresh(limit as u16).await.unwrap();
 +                    log.push(format!("refresh({limit}) = {r:?}"));
 +                }
 +                _ => {
-+                    let limit = rng.random_range(1..9);
++                    let limit = *limits.choose(&mut rng).unwrap() as u16;
 +                    let (cache, _h) = client
 +                        .event_cache()
 +                        .unwrap()
@@ -1347,7 +1493,7 @@ index 0000000..dc38ecf
 +                    let p = cache.pagination();
 +                    if rng.random_bool(0.3) {
 +                        let (a, b) = futures_util::future::join(
-+                            p.refresh(limit),
++                            p.refresh(if has_small_pages { limit } else { 5 * SYNC as u16 }),
 +                            p.run_backwards_once(limit),
 +                        )
 +                        .await;
@@ -1379,11 +1525,13 @@ index 0000000..dc38ecf
 +            }
 +        }
 +        // Open it: refresh, then load everything.
-+        if all.lock().unwrap().is_empty() {
++        if in_thread.lock().unwrap().iter().all(|event| event.is_null()) {
 +            continue;
 +        }
-+        let expected: Vec<String> = std::iter::once("$root".to_owned())
-+            .chain((0..all.lock().unwrap().len()).map(|n| format!("$e{n}")))
++        let is_reply = |at: usize| all[at]["content"]["m.relates_to"]["rel_type"] == "m.thread";
++        // The root comes first, as `None`.
++        let expected: Vec<_> = std::iter::once(None)
++            .chain((0..all.len()).filter(|at| is_reply(*at) && !deleted.contains(at)).map(Some))
 +            .collect();
 +        for round in ["memory", "store"] {
 +            let (cache, _h) = client
@@ -1394,11 +1542,12 @@ index 0000000..dc38ecf
 +                .unwrap();
 +            let p = cache.pagination();
 +            if round == "memory" {
-+                log.push(format!("final refresh {:?}", p.refresh(5).await.unwrap()));
++                let limit = limits[1] as u16;
++                log.push(format!("final refresh {:?}", p.refresh(limit).await.unwrap()));
 +            }
 +            let mut n = 0;
 +            loop {
-+                let o = p.run_backwards_once(5).await.unwrap();
++                let o = p.run_backwards_once(limits[0] as u16).await.unwrap();
 +                n += 1;
 +                if o.reached_start {
 +                    break;
@@ -1413,14 +1562,23 @@ index 0000000..dc38ecf
 +                .iter()
 +                .map(|e| e.event_id().unwrap().to_string())
 +                .collect();
-+            // The order can differ where a sync brings fewer than a page. A real one doesn't.
-+            let mut sorted = ids.clone();
-+            sorted.sort_by_key(|id| id[2..].parse::<usize>().unwrap_or(0));
-+            sorted.retain(|id| id != "$root");
-+            assert_eq!(sorted, expected[1..], "seed {seed}, {round}: {log:#?}");
-+            assert!(ids.iter().any(|id| id == "$root"), "seed {seed}, {round}: {log:#?}");
++            let context = format!("seed {seed}, {round}: {ids:?} {log:#?}");
++            // One whose deletion a sync skipped is still there, not always in its place.
++            let mut shown: Vec<_> = ids
++                .iter()
++                .map(|id| id[2..].parse::<usize>().ok())
++                .filter(|at| at.is_none_or(|at| is_reply(at) && !deleted.contains(&at)))
++                .collect();
++            if has_small_pages {
++                shown.sort();
++            }
++            assert_eq!(shown, expected, "{context}");
 +            client = Reopened::client(&server, store.clone()).await;
 +            server.sync_room(&client, JoinedRoomBuilder::new(Reopened::room_id())).await;
 +        }
 +    }
++}
++
++fn to_raw(event: &serde_json::Value) -> Raw<AnySyncTimelineEvent> {
++    Raw::from_json(serde_json::value::to_raw_value(event).unwrap())
 +}
