@@ -1,3 +1,4 @@
+/* eslint-disable tests/whole-chat -- some chats here are made out of the tables that say what's open, with parts that don't exist */
 import {describe, expect, it, vi} from 'vitest'
 import type {ChatApi, Message} from './api'
 import {standIn} from './chat.testing'
