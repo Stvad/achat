@@ -28,6 +28,7 @@ beforeEach(() => {
   start()
 })
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -81,11 +82,49 @@ it('keeps to one server, and to this question', async () => {
   expect(await sizeFrom(`${SERVER}/_matrix/media/v3/config`), 'as older servers are asked').toBe(100)
 })
 
-it('says nothing to an engine that doesn’t want to know any more', async () => {
+/** A connection that lets nothing through, until `arrive`. As the browser does, it ends when whoever asked gives up. */
+const hanging = () => {
+  let arrive: (answer: Response) => void = () => {}
+  fetching = rememberUploadLimit((input, init) => new Promise((resolve, reject) => {
+    arrive = resolve
+    new Request(input, init).signal.addEventListener('abort', () => reject(new Error('given up')))
+  }))
+  return (answer: Response) => arrive(answer)
+}
+/** The engine takes a file without knowing the limit once it has waited this long, for each file anew. */
+const ENGINE_WAITS_MS = 3000
+
+it('gives the kept answer when the connection hangs, before the engine gives up, and still learns from a late one', async () => {
   answer = () => limit(100)
   await sizeFrom()
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  const arrive = hanging()
+  const engine = new AbortController()
+  const asking = fetching(new Request(asked(), {signal: engine.signal}))
+  const told = vi.fn()
+  void asking.then(told)
+  await vi.advanceTimersByTimeAsync(500)
+  expect(told, 'a slow connection isn’t none').not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(ENGINE_WAITS_MS - 600)
+  expect(told).toHaveBeenCalled()
+  expect(await (await asking).json()).toEqual({'m.upload.size': 100})
+  vi.useRealTimers()
+  engine.abort() // it always does when it's done with an answer
+  arrive(limit(50))
+  await new Promise(resolve => setTimeout(resolve))
   answer = offline
-  await expect(fetching(new Request(asked(), {signal: AbortSignal.abort()}))).rejects.toThrow('Failed to fetch')
+  start()
+  expect(await sizeFrom()).toBe(50)
+})
+
+it('waits for the server when there’s no kept answer', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  const arrive = hanging()
+  const asking = fetching(asked())
+  await vi.advanceTimersByTimeAsync(60_000)
+  arrive(limit(70))
+  expect(await (await asking).json()).toEqual({'m.upload.size': 70})
+  vi.useRealTimers()
 })
 
 it('forgets it with the login', async () => {

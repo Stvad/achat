@@ -13,6 +13,10 @@ const limitIn = (text: string): number | null => {
   }
 }
 
+/** A connection can also hang. Shorter than the 3 seconds after which the engine takes a file without knowing the limit, for
+ *  each file anew. */
+const PATIENCE_MS = 2000
+
 /**
  * Before the engine takes a file, it asks the server how large one may be. Without a connection it then takes none,
  * although it has a queue for them that waits. So this answers with what the server said last, if it can't be reached.
@@ -20,18 +24,20 @@ const limitIn = (text: string): number | null => {
 export const rememberUploadLimit = (send: typeof fetch): typeof fetch => async (input, init) => {
   const {href, origin, pathname} = new URL(input instanceof Request ? input.url : input)
   if (!ASKS.test(pathname)) return send(input, init)
-  try {
-    const answer = await send(input, init)
+  const ask = async () => {
+    // Not with the engine's signal, which ends the request once it has any answer: a late one is still good for the next start.
+    const answer = await send(new Request(input, {...init, signal: new AbortController().signal}))
     const limit = answer.ok ? limitIn(await answer.clone().text()) : null
-    // Not a copy of the answer: that ends when the engine is done with it. And the engine doesn't wait, because storage can be slow.
+    // The engine doesn't wait for this, because storage can be slow.
     if (limit !== null) void caches.open(CACHE).then(cache => cache.put(origin, Response.json({[LIMIT]: limit}))).catch(error => console.warn('How large a file may be can’t be remembered', error))
     return answer
-  } catch (error) {
-    const isUnwanted = (init?.signal ?? (input instanceof Request ? input.signal : null))?.aborted
-    const kept = isUnwanted ? undefined : await caches.open(CACHE).then(cache => cache.match(origin)).catch(() => undefined)
-    if (!kept) throw error
-    return Object.defineProperty(kept, 'url', {value: href}) // the engine crashes without an address
   }
+  const asking = ask()
+  const late = new Promise<null>(resolve => { setTimeout(() => resolve(null), PATIENCE_MS) })
+  const answer = await Promise.race([asking, late]).catch(() => null)
+  if (answer) return answer
+  const kept = await caches.open(CACHE).then(cache => cache.match(origin)).catch(() => undefined)
+  return kept ? Object.defineProperty(kept, 'url', {value: href}) : asking // the engine crashes without an address
 }
 
 export const forgetUploadLimit = async (): Promise<void> => { await caches.delete(CACHE) }
