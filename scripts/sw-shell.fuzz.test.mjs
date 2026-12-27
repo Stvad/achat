@@ -251,6 +251,7 @@ describe('keeps a new version that came whole while the one before was starting'
     expect(await ask('/', 'navigate'), 'it’s slow').toMatch(/^page 1/)
     await turns(60)
     world.isOnline = false
+    stored.delete('/before') // the service worker of that time didn't note it
     await sayTo({started: '/assets/index-1.js'}).catch(() => {})
     expect(await open()).toBe(2)
   })
@@ -271,14 +272,29 @@ describe('keeps a new version that came whole while the one before was starting'
     vi.restoreAllMocks()
   })
 
-  it('when that one’s engine was taken back', async () => {
-    const {world, ask, open, sayStarted} = setUp()
+  it('when two came', async () => {
+    const {world, ask, open, sayStarted, sayTo} = setUp()
+    expect(await open()).toBe(1)
+    await turns(30)
+    Object.assign(world, {version: 2, engine: 2, fate: ['crawls']})
+    expect(await ask('/', 'navigate'), 'it’s slow').toMatch(/^page 1/)
+    await turns(60)
+    Object.assign(world, {version: 3, engine: 3})
+    await sayTo('keep-newest')
+    world.isOnline = false
+    await sayStarted(1).catch(() => {})
+    expect(await open()).toBe(3)
+  })
+
+  it.each(['once', 'twice'])('when that one’s engine was taken back, and the new page came %s', async times => {
+    const {world, ask, open, sayStarted, sayTo} = setUp()
     Object.assign(world, {version: 2, engine: 2})
     expect(await open()).toBe(2)
     await turns(30)
     Object.assign(world, {version: 3, engine: 1, fate: ['crawls']})
     expect(await ask('/', 'navigate'), 'it’s slow').toMatch(/^page 2/)
     await turns(60)
+    if (times === 'twice') await sayTo('keep-newest')
     world.isOnline = false
     await sayStarted(2).catch(() => {})
     expect(await open()).toBe(3)
@@ -673,6 +689,13 @@ describe('while a new engine is on its way', () => {
     expect([asked.length, await isKept(phone)]).toEqual([1, true])
   })
 
+  it('keeps the new version also when there’s no room to note the one before', async () => {
+    const phone = await begin()
+    phone.world.isFullFor = 'before'
+    await phone.sayTo('keep-newest')
+    expect(await isKept(phone)).toBe(true)
+  })
+
   it('tries again at the next start when the engine couldn’t be written for another reason than a full device', async () => {
     const phone = await begin()
     Object.assign(phone.world, {isFullFor: 'wasm', trouble: new DOMException('something else', 'UnknownError')})
@@ -695,6 +718,14 @@ describe('while a new engine is on its way', () => {
     phone.stored.set('/', new Response(`page 1 1 <meta name="engine" content="e1">`))
     await phone.sayStarted(2)
     phone.world.isOnline = false
+    expect(await phone.open()).not.toBe(1)
+  })
+
+  it.each(['the connection drops', 'yet another version comes'])('never opens the older engine after somebody reloaded past the service worker into the newer one, and %s', async then => {
+    const phone = await begin()
+    if (then === 'the connection drops') phone.world.isOnline = false
+    else Object.assign(phone.world, {version: 3, engine: 3})
+    await phone.sayStarted(2, 2).catch(() => {})
     expect(await phone.open()).not.toBe(1)
   })
 

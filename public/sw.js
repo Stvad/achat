@@ -29,6 +29,8 @@ const keptPage = async () => {
 
 /** The newest page there was, whether all of its parts are here or not. */
 const NEWEST = '/newest'
+/** The page that was kept before the one that's kept now. */
+const BEFORE = '/before'
 
 /** Only with every part it needs to start, which it names itself (vite.config.ts). The connection can drop
  *  before they've all come, or another deploy can take them away. Then the page before still opens. */
@@ -45,7 +47,10 @@ const keepWhole = async (response, start) => {
     if (failed) throw failed.reason
     if (start < newestKept) return
     newestKept = start
-    await (await caches.open(CACHE)).put('/', response)
+    const cache = await caches.open(CACHE)
+    const before = await (await cache.match('/'))?.text()
+    if (before && !before.includes(entryIn(text))) await cache.put(BEFORE, new Response(before)).catch(() => {})
+    await cache.put('/', response)
     void tell({here: entryIn(text)})
   } finally {
     beingKept--
@@ -102,9 +107,9 @@ const settle = async (entry, engine) => {
     else if (kept && kept === newest) void tell({here: entryIn(kept)})
   }
   // An older version mustn't open what a newer engine has written. Until the new one is kept, none does. The kept one is
-  // older if it doesn't know this engine: each knows those before it. But one that came while this one was starting stays.
-  // It's newer, also if it doesn't know this engine, because that was taken back or this version doesn't name it.
-  if (kept && (own || kept !== newest) && !kept.includes(entry) && metaIn(kept, 'engine') !== engine && !olderIn(kept).has(engine)) await cache.delete('/')
+  // newer if it knows this engine, if it took this version's place, or if this version is from before they named engines.
+  const isNewer = !engine || olderIn(kept).has(engine) || (await (await cache.match(BEFORE))?.text())?.includes(entry)
+  if (kept && metaIn(kept, 'engine') !== engine && !isNewer) await cache.delete('/')
   if (!(await keptPage())) await keepWhole(own ?? await fetch('/', {cache: 'no-cache'}), ++starts)
   if (beingKept) return // it may need what would be deleted
   await (tidying = tidying.then(() => tidy(entry)).catch(error => console.warn('Older versions are still here', error)))
