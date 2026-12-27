@@ -1,6 +1,6 @@
 // Deleting what others wrote: only for who may, and never without saying whose message it is.
 import assert from 'node:assert/strict'
-import {encryption, eventsIn, inConversation, menuOf, openRoom, until, untilAllSent} from './fixture.mjs'
+import {encryption, eventsIn, inConversation, menuOf, openRoom, until} from './fixture.mjs'
 
 export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const [aliceId, bobId] = [alice.getUserId(), bob.getUserId()]
@@ -60,7 +60,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.locator('.bubble', {hasText: 'something rude'}).waitFor({state: 'detached'})
   await page.goto(`${app}/#/`)
   answer()
-  await page.getByRole('alert').getByText('The server wouldn’t delete the message').waitFor()
+  await page.getByRole('alert').getByText('The server wouldn’t delete a message in “Secret plans”').waitFor()
   gate.meddle = null
   await openRoom(page, /Secret plans/)
   await inConversation(page, 'something rude').waitFor()
@@ -69,6 +69,28 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.locator('.bubble', {hasText: 'something rude'}).waitFor({state: 'detached'})
   await until('it to be gone for Bob', () => bob.getRoom(roomId).findEventById(rude)?.isRedacted())
   step('an admin can delete what somebody else wrote, after saying yes to whose it is')
+
+  const {event_id: taken} = await bob.sendTextMessage(roomId, 'never mind')
+  await inConversation(page, 'never mind').waitFor()
+  let isRefused = false
+  gate.meddle = async ({path}) => {
+    if (!path.includes('/redact/')) return
+    gate.meddle = null
+    await bob.redactEvent(roomId, taken)
+    await bob.sendTextMessage(roomId, 'I took it back')
+    await inConversation(page, 'I took it back').waitFor()
+    isRefused = true
+    return {status: 403, json: {errcode: 'M_FORBIDDEN', error: 'Not allowed'}}
+  }
+  await page.getByRole('alert').waitFor({state: 'detached'}) // the last one's
+  await press('never mind', true)
+  await until('the server to refuse', () => isRefused)
+  await page.getByRole('textbox', {name: 'Message'}).fill('all right')
+  await page.getByRole('button', {name: 'Send', exact: true}).click()
+  await until('Bob to hear of it', () => eventsIn(bob, roomId).some(event => event.getContent().body === 'all right'))
+  assert.equal(await page.getByRole('alert').count(), 0)
+  assert.equal(await inConversation(page, 'never mind').count(), 0)
+  step('nothing is said if whoever wrote it has deleted it meanwhile')
 
   const {event_id: offline} = await bob.sendTextMessage(roomId, 'something else')
   await inConversation(page, 'something else').waitFor()
@@ -84,7 +106,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   const send = page.getByRole('button', {name: 'Send', exact: true})
   await box.fill('at 7')
   await send.click()
-  await untilAllSent(page)
+  await page.locator('.message[data-status=sent]', {hasText: 'at 7'}).waitFor()
   await (await menuOf(page, 'at 7')).getByRole('button', {name: 'Edit'}).click()
   await box.fill('at 8')
   await send.click()

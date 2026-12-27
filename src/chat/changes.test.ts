@@ -86,26 +86,61 @@ describe('@room in an edit', () => {
   })
 })
 
-it('says when the server wouldn’t delete a message, but not a reaction or the like', async () => {
-  const listeners = new Set<(messageId: string) => void>()
-  const redact = vi.fn(async () => null)
-  const engine = {rpc: {messages: {redact}}, onDeletionRefused: (listener: (messageId: string) => void) => {
-    listeners.add(listener)
-    return () => void listeners.delete(listener)
-  }}
-  const changes = createChanges({engine} as unknown as ChatCore, unseen)
-  const refused = vi.fn()
-  const end = changes.onDeleteRefused(refused)
-  const refuse = (messageId: string) => listeners.forEach(listener => listener(messageId))
-  await changes.delete(message)
-  expect(redact).toHaveBeenCalledExactlyOnceWith({room_id: '!r:x', event_id: '$x'})
-  refuse('$reaction')
-  expect(refused).not.toHaveBeenCalled()
-  refuse('$x')
-  expect(refused).toHaveBeenCalledOnce()
-  end()
-  refuse('$x')
-  expect(refused).toHaveBeenCalledOnce()
+describe('a deletion that the server refuses', () => {
+  const start = ({redact = async () => {}, source = async () => '{"content":{"body":"x"}}'} = {}) => {
+    const listeners = new Set<(messageId: string) => void>()
+    const messages = {redact: vi.fn(redact)}
+    const engine = {rpc: {messages, timeline: {eventSource: async () => ({source: await source()})}}, onDeletionRefused: (listener: (messageId: string) => void) => {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    }}
+    const changes = createChanges({engine} as unknown as ChatCore, unseen)
+    const refused = vi.fn()
+    const end = changes.onDeleteRefused(refused)
+    const refuse = async (messageId = '$x') => {
+      listeners.forEach(listener => listener(messageId))
+      await new Promise(resolve => setTimeout(resolve))
+    }
+    return {...messages, changes, refused, refuse, end}
+  }
+
+  it('is told with its message, but not one of a reaction or the like', async () => {
+    const {changes, redact, refused, refuse, end} = start()
+    await changes.delete(message)
+    expect(redact).toHaveBeenCalledExactlyOnceWith({room_id: '!r:x', event_id: '$x'})
+    await refuse('$reaction')
+    expect(refused).not.toHaveBeenCalled()
+    await refuse()
+    expect(refused).toHaveBeenCalledExactlyOnceWith(message)
+    end()
+    await refuse()
+    expect(refused).toHaveBeenCalledOnce()
+  })
+
+  it('isn’t told if the message is deleted after all, by somebody else for example', async () => {
+    const {changes, refused, refuse} = start({source: async () => '{"content":{},"unsigned":{"redacted_because":{"type":"m.room.redaction"}}}'})
+    await changes.delete(message)
+    await refuse()
+    expect(refused).not.toHaveBeenCalled()
+  })
+
+  it.each([['can’t be looked up', async () => { throw new Error('offline') }], ['makes no sense', async () => 'null']])('is told if the message %s', async (_what, source) => {
+    const {changes, refused, refuse} = start({source})
+    await changes.delete(message)
+    await refuse()
+    expect(refused).toHaveBeenCalledOnce()
+  })
+
+  it('isn’t told again if deleting said so itself', async () => {
+    const answer = Promise.withResolvers<void>()
+    const {changes, refused, refuse} = start({redact: () => answer.promise})
+    const deleted = changes.delete(message)
+    await refuse()
+    answer.reject(new Error('refused'))
+    await expect(deleted).rejects.toThrow('refused')
+    await refuse('$other')
+    expect(refused).not.toHaveBeenCalled()
+  })
 })
 
 describe('edits of one message, one right after the other', () => {

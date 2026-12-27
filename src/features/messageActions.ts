@@ -1,6 +1,7 @@
 import {useEffect} from 'react'
 import {useChat, useSheets} from '@/app/context'
 import {actionsFacet, composerModesFacet, overlaysFacet, type Place, type Subjects} from '@/app/extensionPoints'
+import {routeNow} from '@/app/route'
 import {plainName} from '@/app/TrustSign'
 import type {ChatApi, Message} from '@/chat/api'
 import {mentionsOf} from './text/Formatted'
@@ -55,7 +56,10 @@ const whoWrote = ({senderName, senderId}: Message) => {
 /** The menu that it was deleted from is long closed. */
 const RefusedDeletion = () => {
   const [chat, sheets] = [useChat(), useSheets()]
-  useEffect(() => chat.changes.onDeleteRefused(() => sheets.failed(new Error('The server wouldn’t delete the message, so everyone can still see it.'))), [chat, sheets])
+  useEffect(() => chat.changes.onDeleteRefused(({roomId}) => {
+    const which = routeNow().roomId === roomId ? 'the message' : `a message in “${chat.room(roomId)?.name ?? 'another chat'}”`
+    sheets.failed(new Error(`The server wouldn’t delete ${which}, so everyone can still see it.`))
+  }), [chat, sheets])
   return null
 }
 
