@@ -40,7 +40,8 @@ beforeEach(() => {
 
 it('tells of each new message in its room, only what’s in it, until it’s over', async () => {
   const [here, own, last] = [vi.fn(), vi.fn(), vi.fn()]
-  const {chat, add, passOn, hear} = start(resolveFacetRuntimeSync([newMessagesFacet.of({id: 'fails', hear: () => { throw new Error('no') }}), newMessagesFacet.of({id: 'own', hear: own})]))
+  const changes = (arrival: Arrival) => { arrival.text = 'made up' }
+  const {chat, add, passOn, hear} = start(resolveFacetRuntimeSync([newMessagesFacet.of({id: 'fails', hear: () => { throw new Error('no') }}), newMessagesFacet.of({id: 'changes', hear: changes}), newMessagesFacet.of({id: 'own', hear: own})]))
   add('one', 'room', hears('one', async (...given) => {
     here(...given)
     throw new Error('later')
@@ -53,6 +54,7 @@ it('tells of each new message in its room, only what’s in it, until it’s ove
   hear({event_id: null})
   await settle()
   expect(here.mock.calls).toEqual([[{roomId: ROOM, eventId: '$1', senderId: '@bob:x', text: 'hello', mention: false, trustIssue: null} satisfies Arrival, {answer: expect.any(Function)}]])
+  expect(own.mock.calls[0][0], 'whatever the one before it did').toMatchObject({text: 'hello'})
   expect([own, last].map(each => each.mock.calls.map(([{eventId}]) => eventId as string))).toEqual([['$1', '$2'], ['$1', '$2']])
   expect(console.warn).toHaveBeenCalledWith(expect.any(String), new Error('later'))
   hear({event_id: '$3'})

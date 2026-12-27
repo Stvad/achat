@@ -1,6 +1,6 @@
 import {beforeEach, expect, it, vi} from 'vitest'
 import {resolveFacetRuntimeSync, type AppExtension} from '@/facets/facet.js'
-import {actionsFacet, change as changeOwn, noticesFacet, type Action, type MessageAction, type PersonAction, type RoomAction, type Subjects, type Which} from '../extensionPoints'
+import {actionsFacet, change as changeOwn, newMessagesFacet, noticesFacet, type Action, type MessageAction, type PersonAction, type RoomAction, type Subjects, type Which} from '../extensionPoints'
 import {createGuard} from './guard'
 import {createLayers, type Change, type Reach} from './layers'
 
@@ -161,6 +161,13 @@ it('says when there’s nothing to change', () => {
   layers.set('one', theirs, {contributions: [], changes: [change('coppy', relabel('x'))]})
   expect(labels(layers)).toEqual(['copy', 'warn', 'late'])
   expect(tell).toHaveBeenCalledWith('There’s no “coppy” that it could change.')
+})
+
+it('knows which points an extension has a hand in, also if it only changes what’s there', () => {
+  const layers = start()
+  layers.set('one', theirs, {contributions: [noticesFacet.of({id: 'n', Component: () => null})], changes: [change('copy', relabel('x'))]})
+  expect([noticesFacet, actionsFacet, newMessagesFacet].map(point => layers.brings('one', point))).toEqual([true, true, false])
+  expect(layers.brings('two', noticesFacet)).toBe(false)
 })
 
 it('forgets what an extension brought before when it brings something else', () => {

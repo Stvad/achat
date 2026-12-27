@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react'
 import {useChat, useChatData, useExtensions} from '@/app/context'
 import {RoomPicker} from '@/app/RoomPicker'
+import {Settled, useSettled} from '@/app/settled'
 import {Sheet} from '@/app/Sheet'
 import type {Message} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
@@ -66,13 +67,14 @@ export const Answering = ({id, name, only = null, isOfRoom = false}: {id: string
   const {own} = useExtensions()
   const [asked, setAsked] = useState<{roomId: string; hash: string} | null>(null)
   const [choosing, setChoosing] = useState(false)
+  const list = useSettled<HTMLUListElement>()
   const rooms = useChatData(() => own.answers.rooms(id), [own, id, own.whole()])
   const ask = (roomId: string) => setAsked({roomId, hash: own.whole().find(each => each.id === id)?.hash ?? ''})
   if (!own.answers.isPossible(id) && !rooms.length) return null
-  if (asked) return <Question id={id} name={name} isOfRoom={isOfRoom} {...asked} onDone={() => setAsked(null)} />
+  if (asked) return <Settled><Question id={id} name={name} isOfRoom={isOfRoom} {...asked} onDone={() => setAsked(null)} /></Settled>
   return (
     <>
-      {rooms.length > 0 && <ul className="in-rooms">{rooms.map(roomId => <Allowed key={roomId} id={id} roomId={roomId} />)}</ul>}
+      {rooms.length > 0 && <ul className="in-rooms" {...list}>{rooms.map(roomId => <Allowed key={roomId} id={id} roomId={roomId} />)}</ul>}
       {!(only && rooms.length) && <div className="choices"><button className="chip" onClick={() => (only ? ask(only) : setChoosing(true))}>Let it answer by itself…</button></div>}
       {choosing && <Sheet label="In which conversation?" wide onClose={() => setChoosing(false)}>{close => (
         <RoomPicker onPick={roomId => {

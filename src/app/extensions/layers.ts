@@ -156,8 +156,8 @@ export const createLayers = (base: FacetRuntime) => {
       }
       return byRoom.get(roomId) as Output
     },
-    /** Whether `key` brings something to this point. */
-    brings: (key: string, point: {id: string}) => !!layers.get(key)?.contributions.some(({facet}) => facet.id === point.id),
+    /** Whether `key` brings something to this point, or changes what's there. */
+    brings: (key: string, point: {id: string}) => layers.has(key) && pointsOf(layers.get(key)!).has(point.id),
     /** Whether an extension of a room has a hand in this. A person's own is theirs, also if it's only for that room. */
     isOfRoom: (item: object) => ofRooms.has(item),
     /** Replaces what `key` brought before. */

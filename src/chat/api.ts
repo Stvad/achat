@@ -728,9 +728,8 @@ export interface ChatApi {
   }
   /** Messages as they come in, in every room (src/chat/arrivals.ts). */
   arrivals: {
-    /** Tells of each once while achat is open. Not of what this person's settings keep quiet, of what they've read
-     *  elsewhere, of what was sent more than a minute ago, such as while there was no connection, or of what couldn't be
-     *  read when it came. Without `isHeard`, of all rooms. Returns how to stop. */
+    /** Tells of each once while achat is open. Not of what this person's settings keep quiet, of what was sent more
+     *  than a minute ago, such as while there was no connection, or of what couldn't be read when it came. Without `isHeard`, of all rooms. Returns how to stop. */
     watch(listener: (arrival: Arrival) => void, isHeard?: (roomId: string) => boolean): () => void
   }
   /** What an extension answers by itself (src/chat/answers.ts). Everyone's achat can tell it from what a person sent. */
