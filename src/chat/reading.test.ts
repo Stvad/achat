@@ -113,10 +113,8 @@ describe('telling the server how far threads were read', () => {
   const setUp = (userId = '@me:x') => {
     const markRead = vi.fn<(params: {event_id: string}) => Promise<null>>(async () => null)
     const setReadReceipts = vi.fn(async () => null)
-    /** What the engine knows of the threads, and of the room. */
-    const heard: {root_event_id: string; receipt_event_id: string; receipt_timestamp: number | null}[] = []
     const room = {room_id: '!r:x', state: 'joined'}
-    const {engine} = fakeEngine({account: {setReadReceipts}, timeline: {markRead, unreadDiagnostics: async () => ({main: {receipt_event_id: null}, threads: heard})}})
+    const {engine} = fakeEngine({account: {setReadReceipts}, timeline: {markRead}})
     const reading = createReading({engine, changed: async () => {}, userId, rooms: () => [room]} as unknown as ChatCore, () => ({}) as never, () => undefined, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, isBefore: () => false, missedIn: () => null})
     /** Somebody reads that many threads at once. */
     const read = async (threads = 1) => {
@@ -128,7 +126,7 @@ describe('telling the server how far threads were read', () => {
       reading.tellAgain()
       await settle()
     }
-    return {reading, share: reading.inside(() => null).share, markRead, setReadReceipts, read, again, heard, room}
+    return {reading, share: reading.inside(() => null).share, markRead, setReadReceipts, read, again, room}
   }
 
   it('never shares later what was read in private', async () => {
@@ -351,42 +349,19 @@ describe('telling the server how far threads were read', () => {
       expect(left()).toEqual([])
     })
 
-    it.each([
-      ['later by its time', {receipt_event_id: '$later', receipt_timestamp: 9}],
-      ['the same one', {receipt_event_id: '$last1', receipt_timestamp: null}],
-    ])('tells nothing of a thread that was read further elsewhere meanwhile: %s', async (_, receipt) => {
-      closed()
-      const {markRead, again, heard} = setUp()
-      heard.push({root_event_id: '$thread1', ...receipt})
-      await again()
-      expect(markRead.mock.calls.map(([{event_id}]) => event_id)).toEqual(['$last0'])
-      expect(left()).toEqual([])
-    })
-
-    it('tells it all the same when the time of what was read elsewhere can’t be right, or when it was read just now', async () => {
-      closed()
-      const {markRead, again, heard, read} = setUp()
-      heard.push({root_event_id: '$thread1', receipt_event_id: '$odd', receipt_timestamp: Date.now() + 3_600_000})
-      await again()
-      expect(markRead).toHaveBeenCalledTimes(2)
-      heard[0].receipt_timestamp = 9
-      await read(2)
-      expect(markRead).toHaveBeenCalledTimes(4)
-    })
-
     it('forgets what was read in private once it was read further, or somebody has left the room', async () => {
       await setUp().share({reading: false})
       closed()
       await setUp().share({reading: true})
-      const first = setUp()
-      first.heard.push({root_event_id: '$thread1', receipt_event_id: '$later', receipt_timestamp: 9})
-      await first.again()
+      const {reading, markRead, again} = setUp()
+      reading.wasHeard('!r:x', '$thread1')
+      await again()
       expect(left()).toEqual([expect.stringContaining('$thread0')])
-      const second = setUp()
-      second.room.state = 'left'
-      await second.again()
+      const next = setUp()
+      next.room.state = 'left'
+      await next.again()
       expect(left()).toEqual([])
-      expect([first, second].flatMap(({markRead}) => markRead.mock.calls)).toEqual([])
+      expect([markRead, next.markRead].flatMap(({mock}) => mock.calls)).toEqual([])
     })
 
     it('leaves what another tab has kept since', async () => {

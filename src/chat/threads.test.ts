@@ -1045,6 +1045,33 @@ it('goes on showing a thread as read after achat was closed before the server he
   await vi.waitFor(() => expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$two', thread_root: ROOT}]]))
 })
 
+describe('a thread that was read before achat was closed, and on another device since', () => {
+  const [inbox, hour] = [[notified('$one', 3), notified('$two', 4)], 3_600_000]
+  /** What the server hears after the next start, in a room that isn't open. */
+  const toldAfter = async (receipts: Given['receipts']) => {
+    const closed = await setUp({inbox}, false)
+    await vi.waitFor(() => expect(closed.chat.threads.unread(ROOM)).toBe(2))
+    closed.markRead.mockReturnValue(new Promise(() => {}))
+    void closed.chat.threads.markAllRead(ROOM)
+    await vi.waitFor(() => expect(closed.markRead).toHaveBeenCalled())
+    closed.chat.dispose()
+    const {chat, markRead} = await setUp({inbox, receipts, counted: {unread: 1, notifying: 1, highlight: 0}}, false)
+    await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    return (markRead.mock.calls as unknown as [{event_id: string}][]).map(([{event_id}]) => event_id)
+  }
+
+  // The engine gives the time of reading where it can't load the message, and doesn't say so.
+  it('is told where that was only an earlier reply, whatever time the engine has for it', async () => {
+    expect(await toldAfter({thread: '$one', threadAt: hour})).toEqual(['$two'])
+  })
+
+  it('isn’t told where that was the same reply', async () => {
+    expect(await toldAfter({thread: '$two', threadAt: 4})).toEqual([])
+  })
+})
+
 it('marks the same one when it’s pressed again after a failure, not an earlier one that says it’s from later', async () => {
   const receipts: Given['receipts'] = {thread: '$seen', threadAt: 1}
   const {chat, markRead} = await setUp({room: [root, two], thread: [root, two], inbox: [notified('$new', 2)], receipts, counted: {unread: 1, notifying: 1, highlight: 0}})
