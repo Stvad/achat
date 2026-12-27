@@ -61,8 +61,9 @@ export const createRoomSettings = ({engine, userId}: ChatCore): ChatApi['roomSet
         const now = await within(ANSWERED_WITHIN_MS, levelsIn(roomId), 'The server doesn’t answer, so nothing was changed. Try again later.')
         // Old rooms may have numbers as text.
         if (Number(now.users[personId] ?? now.users_default ?? 0) !== level) throw new Error(`The role of ${name} has changed meanwhile. Look at it again.`)
+        // It carries everybody's role, so one that arrives late puts back what was changed after it.
         const sent = rpc.room_state.sendEvent({room_id: roomId, event_type: POWER_LEVELS, state_key: '', content: {...now, users: {...now.users, [personId]: LEVEL[role]}}})
-        await within(ANSWERED_WITHIN_MS, sent, `The server doesn’t answer, so it isn’t known whether the role of ${name} was changed. Look again later.`)
+        await within(ANSWERED_WITHIN_MS, sent, `The server doesn’t answer, so it isn’t known whether the role of ${name} was changed. It may still change later, and that would undo any role you change here before then. Wait a while, then look again.`)
         await until(() => rpc.members.member({room_id: roomId, user_id: personId}).then(member => member?.power_level === LEVEL[role], () => false), KNOWN_WITHIN_MS)
       })
       lastRole.set(roomId, change)
