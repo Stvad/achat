@@ -46,10 +46,14 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   assert.equal(await mine(page).locator('pre').innerText(), CODE)
   await mine(page).getByRole('button', {name: 'Turn on'}).scrollIntoViewIfNeeded()
   await shot('agreeing')
+  let isSaved = false
+  gate.meddle = ({method, path, ended}) => (method === 'PUT' && path.endsWith('/account_data/dev.achat.extensions') ? {before: () => { isSaved = true; return ended }} : undefined)
   await mine(page).getByRole('button', {name: 'Turn on'}).click()
   await mine(page).getByRole('status').getByText('On.', {exact: true}).waitFor()
   await shot('on')
-  await page.goto(app)
+  await until('the list to be in the account', () => isSaved)
+  await page.goto(app) // before it hears that. It has to know the list for its own, or the others hear of nothing it decides.
+  gate.meddle = null
   await openRoom(page, /Workshop/)
   await until('the link', async () => await linksOn(page) === 1)
   step('one is added after seeing its code, and works at once')

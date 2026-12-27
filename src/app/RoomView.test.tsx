@@ -10,7 +10,7 @@ import type {Extensions} from './extensions/running'
 import {RoomView} from './RoomView'
 import {panelHref} from './route'
 
-vi.mock('./Conversation', () => ({Conversation: () => null}))
+vi.mock('./Conversation', () => ({Conversation: ({covered}: {covered: boolean}) => <i data-covered={covered} />}))
 let isBeside: boolean
 vi.mock('./beside', () => ({useRoomBeside: () => isBeside}))
 
@@ -92,4 +92,22 @@ it.each([
 ])('says on the page about the chat what it means that it %s', async (_, encrypted, words) => {
   await show({encrypted}, {panel: 'about'})
   expect(about()).toEqual([expect.stringMatching(words)])
+})
+
+/** Which conversations are covered, and whether the page about the room is beside them. */
+const layout = () => ({
+  covered: [...page.querySelectorAll<HTMLElement>('[data-covered]')].map(({dataset}) => dataset.covered === 'true'),
+  isBeside: page.querySelector('[data-beside] > .panel.beside') !== null,
+  isThreadInert: page.querySelector('.thread')?.hasAttribute('inert') ?? null,
+})
+it('puts a page about the room beside the conversation where there’s space, in the place of a thread', async () => {
+  await show({}, {panel: 'about'})
+  expect(layout()).toEqual({covered: [true], isBeside: false, isThreadInert: null})
+  isBeside = true
+  await show({}, {panel: 'about'})
+  expect(layout()).toEqual({covered: [false], isBeside: true, isThreadInert: null})
+  await show({}, {panel: 'about', threadId: '$t'})
+  expect(layout()).toEqual({covered: [false, true], isBeside: true, isThreadInert: true})
+  await show({}, {panel: 'photo', threadId: '$t'})
+  expect(layout(), 'what doesn’t ask for it covers both').toEqual({covered: [true, true], isBeside: false, isThreadInert: false})
 })

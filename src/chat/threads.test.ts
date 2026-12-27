@@ -1042,13 +1042,14 @@ it('opens a thread that is all new at its first reply, without waiting for more'
 it('finds an unread reply that can’t be decrypted yet, though the engine doesn’t say in the room that it’s in the thread', async () => {
   const [start, locked, readable] = [root, item('1', {event_id: '$locked', content: {kind: 'unable_to_decrypt'}}), two].map((each, i) => ({...each, timestamp: 5 + i}))
   const lateLoad = Promise.withResolvers<object>()
+  const page = vi.fn(() => new Promise<never>(() => {}))
   const both = await setUp({room: [start, locked, readable], thread: [start, locked, readable]}, false)
   await vi.waitFor(() => expect(both.chat.messages(ROOM)).not.toHaveLength(0))
   expect(await both.only.reading.firstUnread(ROOM)).toBe('$locked')
-  const part = await setUp({room: [start, locked, readable], thread: [readable], refresh: () => lateLoad.promise, page: () => new Promise<never>(() => {})})
+  const part = await setUp({room: [start, locked, readable], thread: [readable], refresh: () => lateLoad.promise, page})
   const found = vi.fn()
   const looking = part.only.reading.firstUnread(ROOM).then(found)
-  await new Promise(resolve => setTimeout(resolve, 50))
+  await vi.waitFor(() => expect(page, 'it looked, and asks for more').toHaveBeenCalled())
   expect(found).not.toHaveBeenCalled()
   // As the engine does with what it had stored, without a word about it in the answer.
   part.emit({type: 'timeline_diff', subscription: 2, diffs: [{op: 'push_front', value: locked}, {op: 'push_front', value: start}]})
@@ -1398,11 +1399,12 @@ describe('a message that can’t be decrypted', () => {
 
 it('doesn’t take the first reply that’s here for the first unread one while the room knows of older ones', async () => {
   const never = () => new Promise<never>(() => {})
+  const page = vi.fn(never)
   const [start, first, second] = [root, one, two].map((each, i) => ({...each, timestamp: 5 + i}))
-  const {only, emit} = await setUp({room: [start, first, second], thread: [second], refresh: never, page: never})
+  const {only, emit} = await setUp({room: [start, first, second], thread: [second], refresh: never, page})
   const found = vi.fn()
   const looking = only.reading.firstUnread(ROOM).then(found)
-  await new Promise(resolve => setTimeout(resolve, 50))
+  await vi.waitFor(() => expect(page, 'it looked, and asks for more').toHaveBeenCalled())
   expect(found).not.toHaveBeenCalled()
   emit({type: 'timeline_diff', subscription: 2, diffs: [{op: 'push_front', value: first}]})
   await looking

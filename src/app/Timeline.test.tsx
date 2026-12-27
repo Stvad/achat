@@ -16,6 +16,9 @@ const lines = (from: number, to: number) => Array.from({length: to - from}, (_, 
 let messages: Message[]
 let version = 0
 let missed: PromiseWithResolvers<boolean> | null
+let markedUnread = false
+let firstUnreadId: string | null
+const markRead = vi.fn<ChatApi['reading']['markRead']>(async () => {})
 let place = Promise.withResolvers<string>()
 const listeners = new Set<() => void>()
 const load = (now: Message[]) => act(async () => {
@@ -31,10 +34,10 @@ const chat = {
   version: () => version, identities: {others: () => null},
   messages: () => messages,
   happenings: () => [],
-  room: () => null,
+  room: () => ({unread: 0, markedUnread}),
   replaced: {before: () => null},
   history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadBackTo: () => place.promise},
-  reading: {firstUnread: async () => '$200', missed: () => missed && missed.promise, markRead: async () => {}},
+  reading: {firstUnread: async () => firstUnreadId, missed: () => missed && missed.promise, markRead},
   threads: {here: null},
   drafts: createDevice().reopen(),
 } as unknown as ChatApi
@@ -50,6 +53,9 @@ beforeEach(() => {
   for (const name of ['IntersectionObserver', 'ResizeObserver']) vi.stubGlobal(name, class { observe() {} disconnect() {} })
   messages = lines(0, 500)
   missed = null
+  markedUnread = false
+  firstUnreadId = '$200'
+  markRead.mockClear()
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
 })
@@ -78,17 +84,24 @@ it('goes there again when what was missed makes the list start over', async () =
   expect(firstUnread()).toBe('$200')
 })
 
-it.each([false, true])('goes back to a place that’s found late, unless something was sent meanwhile: %s', async isSent => {
-  vi.useFakeTimers()
-  place = Promise.withResolvers()
+/** Gives everything a size, which nothing has without a browser. */
+const layOut = () => {
   const [height, view] = [50, 500]
   const rows = () => [...page.querySelectorAll('.message')]
   const topOf = (row: Element) => rows().indexOf(row) * height - page.querySelector('.timeline')!.scrollTop
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => rows().length * height)
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(view)
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    if (this.matches('.unread-line')) return new DOMRect(0, topOf(this.nextElementSibling!), 300, 0)
     return this.matches('.message') ? new DOMRect(0, topOf(this), 300, height) : new DOMRect(0, 0, 300, view)
   })
+  return {height, view, rows, topOf}
+}
+
+it.each([false, true])('goes back to a place that’s found late, unless something was sent meanwhile: %s', async isSent => {
+  vi.useFakeTimers()
+  place = Promise.withResolvers()
+  const {height, view, rows, topOf} = layOut()
   await open()
   const scroller = page.querySelector('.timeline')!
   await act(async () => {
@@ -110,4 +123,55 @@ it.each([false, true])('goes back to a place that’s found late, unless somethi
   await act(async () => place.resolve(read.slice(1)))
   if (isSent) expect(topOf(rows().at(-1)!)).toBe(view - height)
   else expect(whereItIs()).toBe(before)
+})
+
+const touch = () => act(async () => page.querySelector('.timeline')!.dispatchEvent(new Event('pointerdown', {bubbles: true})))
+/** Together with a message, as when a phone that was away hears of both. */
+const mark = () => {
+  markRead.mockClear()
+  markedUnread = true
+  return load(lines(0, 501))
+}
+
+it.each([null, '$200'])('leaves an open conversation unread that’s marked so elsewhere, until somebody does something in it (from %s)', async from => {
+  firstUnreadId = null
+  await open()
+  expect(markRead).toHaveBeenCalled()
+  firstUnreadId = from
+  await mark()
+  expect(firstUnread()).toBe(from ?? undefined)
+  await act(async () => document.dispatchEvent(new Event('visibilitychange'))) // as after taking the phone out again
+  expect(markRead).not.toHaveBeenCalled()
+  await touch()
+  await load(lines(0, 502))
+  expect(markRead).toHaveBeenCalled()
+})
+
+it('looks again for where to begin when the mark comes while it’s still looking', async () => {
+  const slow = Promise.withResolvers<null>()
+  vi.spyOn(chat.reading, 'firstUnread').mockReturnValueOnce(slow.promise)
+  await open()
+  await mark()
+  await act(async () => slow.resolve(null))
+  expect(firstUnread()).toBe('$200')
+})
+
+it('goes on reading a thread when its room is marked', async () => {
+  firstUnreadId = null
+  vi.spyOn(chat, 'threads', 'get').mockReturnValue({here: '$t', unread: () => 0} as unknown as ChatApi['threads'])
+  await open()
+  await mark()
+  expect(markRead).toHaveBeenCalled()
+})
+
+it('counts what’s on the screen at the mark, although all of it was read before', async () => {
+  layOut()
+  firstUnreadId = null
+  await open()
+  expect(markRead).toHaveBeenCalledWith('!r')
+  firstUnreadId = '$200'
+  await mark()
+  expect(markRead).not.toHaveBeenCalled()
+  await touch()
+  expect(markRead.mock.calls.map(([, upTo]) => upTo?.eventId)).toEqual(['$207'])
 })
