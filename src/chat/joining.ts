@@ -23,10 +23,11 @@ const CLOCKS_MS = 60_000
 /** A room can be there although making it failed: if only the answer got lost, or somebody couldn't be invited, which the
  *  server does last. Then trying again goes on with that one, unless there's somebody in it who isn't wanted any more. */
 const createRetries = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']) => {
-  /** When it failed since it last worked: from the start to the end of each try, and the rooms there were before. */
+  /** The tries that failed, until `worked`: from start to end, and the rooms there were before. */
   const failed: {from: number; to: number; before: ReadonlySet<string>}[] = []
   /** Rather than one from long ago, or one that was made in another app since. */
   const isFromThen = (at: unknown) => typeof at === 'number' && failed.some(({from, to}) => at > from - CLOCKS_MS && at < to + CLOCKS_MS)
+  const isNew = (roomId: string) => failed.some(({before}) => !before.has(roomId))
   return {
     findHalfMade: async ({people, encrypted, mayBe, isIt = () => true}: {
       people: readonly string[]
@@ -35,7 +36,7 @@ const createRetries = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']) => {
       mayBe: (room: RoomListItemView) => boolean
       isIt?: (state: readonly StateEvent[]) => boolean
     }) => {
-      for (const {room_id} of rooms().filter(room => failed.some(({before}) => !before.has(room.room_id)) && room.state === 'joined' && mayBe(room))) {
+      for (const {room_id} of rooms().filter(room => isNew(room.room_id) && room.state === 'joined' && mayBe(room))) {
         const state = await rpc.room_state.fullState({room_id}) as StateEvent[]
         const isMine = state.some(({type, sender, origin_server_ts: at}) => type === 'm.room.create' && sender === userId && isFromThen(at))
         const isForThem = state.every(({type, state_key: id, content}) => type !== 'm.room.member' || id === userId || content?.membership === 'leave' || people.includes(id as string))
@@ -43,9 +44,10 @@ const createRetries = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']) => {
       }
       return null
     },
-    make: async (make: () => Promise<string>): Promise<string> => {
-      const [from, before] = [Date.now(), new Set(rooms().map(({room_id}) => room_id))]
-      return make().catch((error: unknown) => {
+    make: (request: () => Promise<string>) => {
+      const from = Date.now()
+      const before = new Set(rooms().map(({room_id}) => room_id))
+      return request().catch((error: unknown) => {
         failed.push({from, to: Date.now(), before})
         throw error
       })
@@ -57,7 +59,7 @@ const createRetries = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']) => {
 const createGroups = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): ChatApi['joining']['group'] => {
   const {findHalfMade, make, worked} = createRetries(rpc, userId, rooms)
   return async ({name, people, encrypted}) => {
-    const halfMade = await findHalfMade({people, encrypted, mayBe: room => room.name === name})
+    const halfMade = await findHalfMade({people, encrypted, mayBe: room => room.name === name && !room.is_direct})
     if (halfMade) for (const user_id of people) if (!memberIn(halfMade.state, user_id)) await rpc.rooms.invite({room_id: halfMade.room_id, user_id})
     const roomId = halfMade?.room_id ?? await make(() => rpc.rooms.create({name, invite: [...people], encrypted, kind: 'text', public: false, federate: true}))
     worked()
@@ -77,19 +79,27 @@ const once = (find: (personId: string) => Promise<string>) => {
 
 /** The other person has the same rights in a direct chat as whoever began it. So it says who that is, even if they couldn't be
  *  invited. A group has a name. */
-const isBegunFor = (personId: string) => (state: readonly StateEvent[]) => !state.some(({type}) => type === 'm.room.name') && state.some(({type, content}) =>
-  (type === 'm.room.create' && Array.isArray(content?.additional_creators) && content.additional_creators.includes(personId))
-  || (type === 'm.room.power_levels' && Object.hasOwn(Object(content?.users), personId)))
+const isBegunFor = (personId: string, userId: string) => (state: readonly StateEvent[]) => {
+  const named = state.flatMap(({type, content}) => (type === 'm.room.create' ? content?.additional_creators ?? [] : type === 'm.room.power_levels' ? Object.keys(Object(content?.users)) : []))
+  const others = new Set(named.filter(id => id !== userId))
+  return others.size === 1 && others.has(personId) && !state.some(({type}) => type === 'm.room.name')
+}
 
 const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): ChatApi['joining']['direct'] => {
-  const {findHalfMade, make} = createRetries(rpc, userId, rooms)
+  const retries = new Map<string, ReturnType<typeof createRetries>>()
+  /** The engine's own `invite` doesn't say that it's a direct chat, so to them it would be a group. */
+  const inviteToDirect = (roomId: string, personId: string) =>
+    rpc.room_state.sendEvent({room_id: roomId, event_type: 'm.room.member', state_key: personId, content: {membership: 'invite', is_direct: true}})
   return once(async personId => {
-    const invitation = rooms().find(room => room.state === 'invited' && personIn(room) === personId)
+    const chatIn = (state: RoomListItemView['state']) => rooms().find(room => room.state === state && personIn(room) === personId)
+    const invitation = chatIn('invited')
     if (invitation) return invitation.room_id
-    const halfMade = await findHalfMade({people: [personId], encrypted: true, mayBe: room => !room.is_direct, isIt: isBegunFor(personId)})
+    if (!retries.has(personId)) retries.set(personId, createRetries(rpc, userId, rooms))
+    const {findHalfMade, make} = retries.get(personId)!
+    const halfMade = chatIn('joined') ? null : await findHalfMade({people: [personId], encrypted: true, mayBe: room => !room.is_direct, isIt: isBegunFor(personId, userId)})
     const roomId = halfMade?.room_id ?? await make(() => rpc.rooms.createDm({user_id: personId, encrypt_new: true}))
     // It finds the old chat even when the other person has left it, where nobody would read what's written.
-    if (await isGone(rpc, {room_id: roomId, user_id: personId})) await rpc.rooms.invite({room_id: roomId, user_id: personId})
+    if (await isGone(rpc, {room_id: roomId, user_id: personId})) await (halfMade ? inviteToDirect(roomId, personId) : rpc.rooms.invite({room_id: roomId, user_id: personId}))
     // From now on `createDm` finds this one too. The engine refuses it for somebody who isn't invited.
     if (halfMade) await rpc.account.setDirect({room_id: roomId, direct: true, user_id: personId})
     return roomId
