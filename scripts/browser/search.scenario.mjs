@@ -43,7 +43,7 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   assert.equal(await oldResult.getAttribute('href'), `${room}/message/${encodeURIComponent(question)}`, 'the address may have ids in it, and no words')
   await oldResult.click()
   await onScreen(message('who has a canoe?'))
-  assert.equal(new URL(page.url()).hash, room)
+  assert.equal(new URL(page.url()).hash, `${room}/around/${encodeURIComponent(question)}`)
   await shot('opened')
   const time = await page.locator('.message', {hasText: 'line 1'}).first().locator('.meta').evaluate(meta => meta.getClientRects()[0].height / parseFloat(getComputedStyle(meta).fontSize))
   assert.ok(time < 2, 'the time next to the sign must stay on one line')
