@@ -49,6 +49,8 @@ Commit in the source before going on to the next patch. Never resolve `protocol.
 
 Upstream's stores can change between commits. Try the new engine on a test account that the old one signed in, before anyone's phone gets it.
 
+An older engine can also meet what a newer one has stored. Without a connection, or with a slow one, achat opens the version it has kept, and that can be the one before. `settle` in `public/sw.js` deletes its page when the version that runs has another engine, but only once that engine runs, so achat can be closed in between. So far that's harmless, because all our engines are built from the same upstream commit and store everything in the same way. It isn't any more once `upstream.json` moves. Before that goes live, either see the old engine open what the new one has written, in both browsers and without losing keys, or have the older page deleted before the new engine opens the stores.
+
 ## License
 
 Sable is copyright its contributors and licensed under the GNU Affero General Public License, version 3 or later. The text is in the bundle, as `LICENSE`. Upstream names no single copyright holder.

@@ -3,138 +3,204 @@ import {expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
 import {brakeSyncs, type SyncState} from './syncBrake'
 
-// An engine with its two connections, and a server that has good and bad times. As in the engine's
-// source (sync_service.rs): when one connection fails it gives up the other, and asks for both again.
+// An engine with its two syncs, and a server that has good and bad times for each. As in the engine's source
+// (sync_service.rs, room_list_service/state.rs, sync_support.rs): when one sync fails, it gives up the other, asks
+// whether the server is there, and begins both again. The one for rooms then asks for the first 20 and goes down
+// the list, each time without having the server wait. Only after that it asks to wait for news.
 
-type Kind = 'news' | 'quiet' | 'useless' | 'refused' | 'broken' | 'silent'
-interface Answer {
-  kind: Kind
-  ms: number
-  /** The engine gives this one up itself after a moment, to ask for a room that was opened. */
-  leaves: number | null
-}
-
-/** Without an answer for that long, the engine takes the connection for dead (sync_support.rs). */
-const SILENCE_MS = 90_000
-
-interface Request extends Answer {
-  since: number
-  /** When it got to the server. Null as long as the brake holds it. */
-  askedAt: number | null
-}
-
-const soon = fc.integer({min: 1, max: 900})
-const answer = (kind: Kind, ms: fc.Arbitrary<number>) => fc.record({kind: fc.constant(kind), ms, leaves: fc.option(fc.nat(3000), {freq: 12})})
-const time = fc.oneof(
-  answer('news', soon),
-  answer('quiet', fc.constant(30_000)),
-  answer('useless', soon), // accepted, but the engine can't do anything with it
-  answer('refused', fc.oneof(soon, fc.integer({min: 5000, max: 60_000}))),
-  answer('broken', fc.oneof(soon, fc.integer({min: 5000, max: 60_000}))), // no answer at all
-  answer('silent', fc.constant(SILENCE_MS + 1)),
+const ROOMS = 'room-list'
+type Mode = {kind: 'works' | 'drops' | 'silent' | 'useless'} | {kind: 'refuses'; after: number} | {kind: 'breaks off waiting'; after: number} | {kind: 'refuses more'; than: number; after: number}
+const kindOf = <K extends string>(kind: K) => fc.constant(kind)
+const takes = fc.oneof(fc.integer({min: 1, max: 900}), fc.integer({min: 5000, max: 60_000}))
+const mode: fc.Arbitrary<Mode> = fc.oneof(
+  {weight: 3, arbitrary: fc.record({kind: kindOf('works')})},
+  fc.record({kind: kindOf('drops')}),
+  fc.record({kind: kindOf('silent')}), // the connection is dead, and nobody says so
+  fc.record({kind: kindOf('useless')}), // accepted, but the engine can't do anything with it
+  {weight: 2, arbitrary: fc.record({kind: kindOf('refuses'), after: takes})},
+  fc.record({kind: kindOf('breaks off waiting'), after: fc.integer({min: 6000, max: 25_000})}), // as some proxies do
+  fc.record({kind: kindOf('refuses more'), than: fc.constantFrom(19, 99, 199), after: takes}),
 )
-/** Good and bad times last for a while. */
-const times = fc.array(fc.tuple(time, fc.oneof({weight: 4, arbitrary: fc.integer({min: 1, max: 9})}, fc.constantFrom(20, 70))), {minLength: 1, maxLength: 5}).map(all => all.flatMap(([one, count]) => Array.from({length: count}, () => one)))
+const phase = fc.record({rooms: mode, keys: mode, lasts: fc.oneof(fc.integer({min: 1000, max: 30_000}), fc.integer({min: 60_000, max: 400_000}))})
+const story = fc.record({
+  phases: fc.array(phase, {minLength: 1, maxLength: 5}),
+  lastRoom: fc.constantFrom(19, 60, 299, 999),
+  /** How long it takes until there's news again. */
+  quiet: fc.array(fc.oneof(fc.integer({min: 300, max: 3000}), fc.integer({min: 10_000, max: 60_000})), {minLength: 1, maxLength: 12}),
+  /** How long the engine takes to find out that the server is there. */
+  checks: fc.array(fc.oneof(fc.constant(0), fc.integer({min: 1, max: 20_000})), {minLength: 1, maxLength: 5}),
+  /** After how long somebody opens a room, for which the engine gives up what it asks for rooms and asks anew. */
+  opens: fc.array(fc.integer({min: 100, max: 100_000}), {maxLength: 5}),
+})
 
+const OPENED = new Error('a room was opened')
 const OTHER_FAILED = new Error('the other one failed')
-const isBad = (kind: Kind) => kind === 'refused' || kind === 'broken' || kind === 'silent'
+const sleep = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) })
+const REASONABLE_WAIT_MS = 15_000
+/** Without any answer the engine begins again after this. */
+const STALL_MS = 90_000
 
-fuzz('says that messages aren’t arriving for as long as they aren’t, and holds nobody up who gets on', 60, fc.asyncProperty(times, async answers => {
+/** How a sync is doing. */
+interface Doing {
+  position: number
+  /** How many ended in a row without getting it on. */
+  inVain: number
+  gotOnAt: number
+  /** When each of those was, in the last minute. */
+  times: number[]
+  /** How many answers in a row were for nothing more than before, and brought nothing. */
+  useless: number
+  /** When the server has something new for it. */
+  newsAt: number
+  last: {reach: number; waits: boolean; brought: 'news' | 'nothing' | 'waited'} | null
+}
+
+fuzz('says that messages aren’t arriving exactly while they aren’t, whatever becomes of the keys, and holds up nobody who gets on', 60, fc.asyncProperty(story, async ({phases, lastRoom, quiet, checks, opens}) => {
   vi.useFakeTimers()
-  const wrong: string[] = []
-  const names = ['room-list', 'encryption']
-  /** For each connection: how many tries in a row failed, how many got an answer of no use, and how it's doing. */
-  const doing = new Map(names.map(name => [name, {failed: 0, useless: 0, sinceProgress: 0, failedAt: 0, failedBefore: 0}]))
-  /** When either last got on, which says that the server works again. */
-  let gotOnAt = -1
+  const wrong = new Set<string>()
+  const began = Date.now()
+  const taker = <T,>(all: readonly T[]) => { let i = 0; return () => all[i++ % all.length] }
+  const [nextQuiet, nextCheck] = [taker(quiet), taker(checks)]
+  const ends = phases.map((_, i) => began + phases.slice(0, i + 1).reduce((sum, {lasts}) => sum + lasts, 0))
+  const modeOf = (name: string): Mode => {
+    const now = phases[ends.findIndex(end => Date.now() < end)] as typeof phases[number] | undefined
+    return now ? now[name === ROOMS ? 'rooms' : 'keys'] : {kind: 'works'}
+  }
+
   let told: SyncState = 'fine'
-  /** What was last said about whether the server answers about rooms. */
-  let heard: boolean | null = null
-  let stopped = false
   let calledStuck = 0
-  const plan = [...answers]
-  const report = (state: SyncState) => {
-    const all = [...doing.values()]
-    if (state === 'stuck') {
-      calledStuck++
-      if (!all.some(({useless}) => useless >= 4)) wrong.push('called stuck without answers')
-      return
-    }
-    if (state === 'fine' && all.some(({failed, failedAt}) => failed > 5 && failedAt > gotOnAt)) wrong.push('called fine while nothing arrives')
-    if (state === 'failing' && all.every(({sinceProgress}) => sinceProgress < 5)) wrong.push('called failing after a few')
-    told = state
+  let heard: boolean | null = null
+  const [rooms, keys] = Array.from({length: 2}, (): Doing => ({position: 0, inVain: 0, gotOnAt: began, times: [], newsAt: began + nextQuiet(), useless: 0, last: null}))
+  const doing = (name: string) => (name === ROOMS ? rooms : keys)
+  const check = () => {
+    if (told === 'failing' && rooms.inVain < 4 && Date.now() > rooms.gotOnAt + 10) wrong.add('messages arrive, and it says that they don’t')
+    if (told === 'fine' && rooms.inVain > 6) wrong.add('messages don’t arrive, and nobody says so')
   }
-  const failed = (name: string) => {
-    const state = doing.get(name)!
-    Object.assign(state, {failed: state.failed + 1, useless: 0, sinceProgress: state.sinceProgress + 1, failedAt: Date.now(), failedBefore: state.failedAt})
+  const getsOn = (state: Doing) => {
+    // Then the server works again, and the other may ask at once.
+    if (state.inVain > 2) (state === rooms ? keys : rooms).times = []
+    Object.assign(state, {inVain: 0, useless: 0, gotOnAt: Date.now(), times: []})
   }
-  const answered = (name: string, kind: Kind) => {
-    if (kind !== 'useless') [asked, gotOnAt] = [[], Date.now()]
-    const state = doing.get(name)!
-    Object.assign(state, kind === 'useless' ? {failed: 0, useless: state.useless + 1, sinceProgress: state.sinceProgress + 1} : {failed: 0, useless: 0, sinceProgress: 0})
-  }
-  const current = new Map<string, Request>()
-  let asked: number[] = []
-  const fetch = brakeSyncs(async input => {
-    const {signal, url} = input as globalThis.Request
-    const name = new URL(url).searchParams.get('of')!
-    signal.throwIfAborted()
-    const request = current.get(name)!
-    const {kind, ms} = request
-    request.askedAt = Date.now()
-    if (doing.get(name)!.sinceProgress === 0 && request.askedAt > request.since) wrong.push('held up, although it gets on')
-    // Opening room after room is asking too, but not in vain.
-    if (request.leaves === null) asked = [...asked.filter(at => at > Date.now() - 60_000), Date.now()]
-    if (asked.length > 50) wrong.push('asks more than 50 times a minute without getting anywhere')
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(resolve, ms)
+
+  const serve = async (name: string, reach: number, waits: boolean, signal: AbortSignal): Promise<Response> => {
+    const wait = (ms: number) => new Promise<void>((resolve, reject) => {
+      const timer = ms === Infinity ? undefined : setTimeout(resolve, ms)
       signal.addEventListener('abort', () => {
         clearTimeout(timer)
         reject(signal.reason as Error)
       })
     })
-    if (isBad(kind)) failed(name)
-    else answered(name, kind)
-    if (kind === 'broken') throw new TypeError('Failed to fetch')
-    return new Response('{}', {status: kind === 'refused' ? 504 : 200})
-  }, report, answer => { heard = answer })
+    const now = modeOf(name)
+    if (now.kind === 'silent') await wait(Infinity)
+    if (now.kind === 'drops') {
+      await wait(5)
+      throw new TypeError('Failed to fetch')
+    }
+    if (now.kind === 'refuses' || (now.kind === 'refuses more' && reach > now.than) || (now.kind === 'breaks off waiting' && waits)) {
+      await wait(now.after)
+      return new Response('{}', {status: 504})
+    }
+    const state = doing(name)
+    await wait(now.kind === 'useless' || !waits ? 20 : Math.max(20, Math.min(state.newsAt - Date.now(), 30_000)))
+    if (now.kind === 'useless' || state.newsAt > Date.now()) return Response.json(now.kind !== 'useless' && waits ? 'waited' : 'nothing')
+    state.newsAt = Date.now() + nextQuiet()
+    return Response.json('news')
+  }
+  const fetch = brakeSyncs(async input => {
+    const {signal, url} = input as Request
+    signal.throwIfAborted()
+    const [name, reach, timeout, since] = ['of', 'reach', 'timeout', 'since'].map(key => new URL(url).searchParams.get(key)!)
+    const state = doing(name)
+    check()
+    if (state.inVain === 0 && Date.now() > Number(since)) wrong.add('held up, although it gets on')
+    gotAt.set(name, Date.now())
+    // While the server waits for news, it would bring some.
+    const held = name === ROOMS && timeout !== '0' ? setTimeout(getsOn, 4999, state) : undefined
+    return serve(name, Number(reach), timeout !== '0', signal).finally(() => clearTimeout(held))
+  }, state => {
+    if (state === 'stuck') {
+      calledStuck++
+      if (rooms.useless < 4 && keys.useless < 4) wrong.add('called stuck without answers')
+    } else told = state
+    check()
+  }, answered => { heard = answered })
 
-  const requests = new Map<string, AbortController>()
-  const run = async (name: string) => {
-    let position = 0
-    while (!stopped) {
-      const now = plan.shift() ?? {kind: 'quiet' as const, ms: 30_000, leaves: null}
-      const request: Request = {...now, since: Date.now(), askedAt: null}
-      current.set(name, request)
-      const [isStuck, before] = [doing.get(name)!.useless >= 4, calledStuck]
-      const abort = new AbortController()
-      requests.set(name, abort)
-      const leaving = now.kind === 'silent' ? SILENCE_MS : now.leaves
-      const timer = leaving === null ? undefined : setTimeout(() => abort.abort(new Error('left')), leaving)
-      const response = await fetch(`https://x/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?pos=${position}&timeout=30000&of=${name}`,
-        {method: 'POST', body: JSON.stringify({conn_id: name}), signal: abort.signal}).catch(() => null)
-      clearTimeout(timer)
-      if (isStuck && calledStuck === before) wrong.push('stuck, and nobody says so')
-      if (abort.signal.aborted) {
-        if (abort.signal.reason === OTHER_FAILED) plan.unshift(now)
-        if (request.askedAt !== null && Date.now() - request.askedAt >= 60_000) failed(name) // no server waits for news that long
-      } else if (!response?.ok) requests.get(names.find(other => other !== name)!)?.abort(OTHER_FAILED)
-      else if (now.kind === 'news') position++
-      if (name === 'room-list' && !response?.ok && !abort.signal.aborted && heard !== false) wrong.push('the server failed, and is said to answer')
-      const {failed: times, failedBefore} = doing.get(name)!
-      if (times > 6 && failedBefore > gotOnAt && told !== 'failing') wrong.push('nothing arrives, and nobody says so')
+  const failsToGetOn = (state: Doing) => {
+    state.inVain++
+    state.times = [...state.times.filter(at => at > Date.now() - 60_000), Date.now()]
+    if (state.times.length > 20) wrong.add('asks again and again without getting anywhere')
+  }
+
+  let isOver = false
+  /** When the server got what was asked last. */
+  const gotAt = new Map<string, number>()
+  const inFlight = new Map<string, AbortController>()
+  const ask = async (name: string, reach: number, waits: boolean): Promise<'answered' | 'failed' | 'opened' | 'stopped'> => {
+    const state = doing(name)
+    if (state.last?.brought === 'news' || state.last?.brought === 'waited') getsOn(state)
+    else if (state.last && (reach > state.last.reach || (waits && !state.last.waits))) state.useless = 0
+    else if (state.last) failsToGetOn(state)
+    const [mustBeStuck, before] = [state.useless >= 4, calledStuck]
+    const abort = new AbortController()
+    inFlight.set(name, abort)
+    gotAt.delete(name)
+    const [stalled, since] = [setTimeout(() => abort.abort(), STALL_MS), Date.now()]
+    const lists = name === ROOMS ? {all_rooms: {ranges: [[0, reach]]}} : {}
+    const response = await fetch(`https://x/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?pos=${state.position}&timeout=${waits ? 30_000 : 0}&of=${name}&reach=${reach}&since=${since}`,
+      {method: 'POST', body: JSON.stringify({conn_id: name, lists}), signal: abort.signal}).catch(() => null)
+    clearTimeout(stalled)
+    if (mustBeStuck && calledStuck === before) wrong.add('stuck, and nobody says so')
+    if (response?.ok) {
+      const brought = await response.json() as 'news' | 'nothing' | 'waited'
+      if (brought === 'news') state.position++
+      else if (brought === 'nothing') state.useless++
+      state.last = {reach, waits, brought}
+      return 'answered'
+    }
+    Object.assign(state, {useless: 0, last: null})
+    const {reason} = abort.signal as {reason?: unknown}
+    const isGivenUp = reason === OPENED || reason === OTHER_FAILED
+    // No server takes a minute to say that there's no news.
+    if (!isGivenUp || Date.now() - (gotAt.get(name) ?? Infinity) >= 60_000) failsToGetOn(state)
+    if (name === ROOMS && !response && !abort.signal.aborted && heard !== false) wrong.add('there was no answer, and it says that there was one')
+    return reason === OPENED ? 'opened' : isGivenUp ? 'stopped' : 'failed'
+  }
+  /** Until one isn't answered, of either sync. */
+  const run = async (name: string, reach: number, waits: boolean, round: {isOver: boolean}) => {
+    for (;;) {
+      const outcome = await ask(name, reach, waits)
+      if (outcome === 'failed') {
+        round.isOver = true
+        inFlight.get(name === ROOMS ? 'encryption' : ROOMS)?.abort(OTHER_FAILED)
+      }
+      if (round.isOver || isOver) return
+      if (outcome === 'opened') continue
+      if (!waits && reach >= lastRoom) waits = true
+      else if (!waits) reach = Math.min(reach === 19 ? 99 : reach + 100, lastRoom)
+    }
+  }
+  const engine = async () => {
+    while (!isOver) {
+      const round = {isOver: false}
+      await Promise.all([run(ROOMS, 19, false, round), run('encryption', 0, true, round)])
+      await sleep(nextCheck())
+    }
+  }
+  const visitor = async () => {
+    for (const after of opens) {
+      await sleep(after)
+      inFlight.get(ROOMS)?.abort(OPENED)
     }
   }
   try {
-    const both = names.map(run)
-    for (let i = 0; i < 1000 && plan.length; i++) await vi.advanceTimersByTimeAsync(60_000)
-    expect(plan).toEqual([])
-    await vi.advanceTimersByTimeAsync(600_000)
-    expect(wrong).toEqual([])
+    const all = Promise.all([engine(), visitor()])
+    await vi.advanceTimersByTimeAsync(ends.at(-1)! - began + STALL_MS + REASONABLE_WAIT_MS + Math.max(...checks) + 30_000)
+    expect([...wrong].join('; ')).toBe('')
     expect([told, heard], 'after a while in which all works').toEqual(['fine', true])
-    stopped = true
-    await vi.advanceTimersByTimeAsync(120_000)
-    await Promise.all(both)
+    isOver = true
+    inFlight.forEach(abort => abort.abort(OTHER_FAILED))
+    await vi.advanceTimersByTimeAsync(500_000)
+    await all
   } finally {
     vi.useRealTimers()
   }
