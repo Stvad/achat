@@ -278,6 +278,36 @@ it('still tells that the server answered when the engine gives up what it asks n
   expect(heard).toEqual([true])
 })
 
+it('has the server answer at once after the engine gave up a request for rooms, and changes nothing else in the next', async () => {
+  const sent: {url: string; method: string; body: string; auth: string | null}[] = []
+  const fetch = brakeSyncs(async input => {
+    const {url, method, headers, signal} = input as Request
+    sent.push({url, method, body: await (input as Request).text(), auth: headers.get('authorization')})
+    return new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason as Error))
+      setTimeout(() => resolve(new Response('{}')), url.includes('timeout=0') ? 10 : 30_000)
+    })
+  }, () => {})
+  const ask = (connection: string, signal?: AbortSignal, timeout = 30_000) =>
+    fetch(`https://x/sync?pos=a%2Fb&timeout=${timeout}`, {method: 'POST', headers: {authorization: 'Bearer t'}, body: JSON.stringify({conn_id: connection}), signal}).catch(() => {})
+  for (const connection of ['room-list', 'encryption']) {
+    void ask(connection, undefined, 0)
+    await vi.advanceTimersByTimeAsync(20)
+    const abort = new AbortController()
+    void ask(connection, abort.signal)
+    await vi.advanceTimersByTimeAsync(6000)
+    abort.abort()
+    void ask(connection)
+    await vi.advanceTimersByTimeAsync(20)
+    void ask(connection)
+    await vi.advanceTimersByTimeAsync(20)
+  }
+  const times = sent.map(({url}) => new URL(url).searchParams.get('timeout'))
+  expect(times).toEqual(['0', '30000', '0', '30000', '0', '30000', '30000', '30000'])
+  expect({...sent[2], url: ''}).toEqual({...sent[1], url: ''})
+  expect(new URL(sent[2].url).searchParams.get('pos')).toBe('a/b')
+})
+
 it('says nothing about rooms when the server refuses to sync keys', async () => {
   const heard: boolean[] = []
   const fetch = brakeSyncs(async () => new Response('{}', {status: 504}), () => {}, answered => heard.push(answered))
@@ -736,6 +766,7 @@ describe('says that messages aren’t arriving', () => {
   })
 
   it.each<[string, Partial<Awaited<ReturnType<typeof run>>['servers']>]>([
+    ['says at once that there’s no news, over and over', {rooms: answers(20)}],
     ['goes silent while the engine waits for news', {rooms: refuses(Infinity)}],
     ['forgets where the engine was, goes silent, and refuses keys', {rooms: refuses(Infinity), keys: refuses(5000), position: ''}],
   ])('once, and until messages arrive, when all was well and then the server %s', async (_, then) => {
@@ -769,6 +800,7 @@ describe('says that messages aren’t arriving', () => {
     ['never says that there’s no news, but answers all else', {rooms: input => (isLongPoll(input) ? refuses(Infinity) : quiet)(input), keys: quiet}],
     ['has nothing new, and 25 s of the way there and back', {rooms: input => answers(isLongPoll(input) ? 55_000 : 24_000)(input), keys: quiet, lastRoom: 999}],
     ['takes 20 s for each answer', {rooms: answers(20_000), keys: answers(20_000), lastRoom: 999}],
+    ['takes 20 s for each answer, in an account with twenty rooms', {rooms: answers(20_000), keys: answers(20_000), lastRoom: 19}],
     ['refuses only to sync keys', {rooms: quiet, keys: refuses(5)}],
     ['refuses only to sync keys, in an account with ten rooms', {rooms: quiet, keys: refuses(5), lastRoom: 9}],
     ['refuses only to sync keys, in an account with twenty rooms', {rooms: quiet, keys: refuses(5), lastRoom: 19}],
