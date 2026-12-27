@@ -107,11 +107,13 @@ const sameKeys = (one: Known, other: Known) => one.size === other.size && [...on
  * Counts what's new in threads, for the room list and for each thread. The engine's counts for a room leave
  * threads out, and it counts in a thread only once the server knows how far you've read there.
  */
-export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, changed}: {
+export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tellAgain, changed}: {
   since: ThreadsSince
   /** What a room has loaded at this moment, without gaps up to the newest message. Nothing if it isn't open. */
   itemsIn: (roomId: string) => readonly TimelineItemView[]
   readHere: (roomId: string, threadId: string) => ReadUpTo | undefined
+  /** Called now and then, for what the server couldn't be told. */
+  tellAgain: () => void
   changed: (roomId: string) => void
 }) => {
   const {timeline, notifications} = core.engine.rpc
@@ -119,8 +121,8 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
   const [notified, loaded, listed] = [new Map<string, Known>(), new Map<string, Known>(), new Map<string, Known>()]
   const deleted = new Set<string>()
   const news = new Map<string, ReadonlyMap<string, News>>()
-  /** The replies that were known when that was counted. */
-  const counted = new Map<string, ReadonlySet<string>>()
+  /** The replies that this counted, kept because the server's list names only the newest of each thread. */
+  const counted = new Map<string, Known>()
   /** For rooms that aren't open: what was counted when the server was last asked for the newest reply of each thread. */
   const lookedAt = new Map<string, string>()
   const busy = new Map<string, {again: boolean}>()
@@ -148,9 +150,12 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
   }
 
   /** Without what was read and what's known to come before that. If a clock is ahead, one of those can go on looking like the last. */
-  const mayBeLast = (replies: Reply[], here: ReadUpTo | undefined): Reply[] => {
+  const notRead = (replies: Reply[]): Reply[] => {
     const readUpTo = Math.max(-1, ...replies.map(({eventId}) => (wereRead.has(eventId) ? places.get(eventId) ?? -1 : -1)))
-    const left = replies.filter(({eventId}) => !wereRead.has(eventId) && (places.get(eventId) ?? Infinity) > readUpTo)
+    return replies.filter(({eventId}) => !wereRead.has(eventId) && (places.get(eventId) ?? Infinity) > readUpTo)
+  }
+  const mayBeLast = (replies: Reply[], here: ReadUpTo | undefined): Reply[] => {
+    const left = notRead(replies)
     if (left.length) return left
     // The server may not have heard of what was read here, so that one again.
     const known = replies.filter(({eventId}) => eventId === here?.eventId || places.has(eventId))
@@ -167,9 +172,14 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
     return Math.max(later.filter(({eventId, inPassing}) => !inPassing || notified.get(roomId)?.has(eventId)).length, notifying)
   }
 
-  const count = async (roomId: string, known: readonly Reply[]): Promise<ReadonlyMap<string, News>> => {
+  /** Only the server's list tells of it. The engine may not have heard of it yet. */
+  const isOnlyListed = (roomId: string, {eventId}: Reply) => !loaded.get(roomId)?.has(eventId) && !notified.get(roomId)?.has(eventId)
+
+  const count = async (roomId: string): Promise<{news: ReadonlyMap<string, News>; told: Known}> => {
+    const known = repliesIn(roomId)
     const byThread = Map.groupBy(known, ({threadId}) => threadId)
-    if (!byThread.size) return new Map()
+    const told = byId(known)
+    if (!byThread.size) return {news: new Map(), told}
     const {main, threads} = await timeline.unreadDiagnostics({room_id: roomId, thread_roots: [...byThread.keys()]})
     const {at: beginning, isGuess} = await since(roomId, main.receipt_event_id)
     if (isGuess) unsure.add(roomId)
@@ -177,7 +187,17 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
       const answer = threads.find(({root_event_id}) => root_event_id === threadId)
       const receipt = answer?.receipt_event_id ?? null
       const here = readHere(roomId, threadId)
-      ;[receipt, here?.isTold && here.eventId].forEach(id => id && wereRead.add(id))
+      ;[receipt, here?.told === 'yes' && here.eventId].forEach(id => id && wereRead.add(id))
+      // Where the engine counts, its number is what people see. If it has as many without the listed one, that isn't among them.
+      // If not, it's taken for the missing one. It can be another, while the engine hasn't heard of the newest yet, but without
+      // this a thread whose last reply doesn't notify would stay new.
+      if (receipt !== null) {
+        const [read, left] = [{eventId: receipt, at: answer?.receipt_timestamp ?? null}, notRead(replies)]
+        const isPlaced = ({eventId}: Reply) => places.has(eventId) && places.has(receipt)
+        const isListed = replies.find(reply => isOnlyListed(roomId, reply))
+        const others = replies.filter(reply => reply !== isListed && comesAfter(reply, read) && (isPlaced(reply) || left.includes(reply)))
+        if (isListed && others.length >= (answer?.unread ?? 0)) told.delete(isListed.eventId)
+      }
       const items = itemsIn(roomId)
       const tally = (after: ReadUpTo): News => {
         // Further back there can be a reply that we don't know of. A mark too many is better than none for that.
@@ -196,12 +216,12 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
     }))
     // Only an open room tells of replies that don't notify. The engine counts them, but doesn't say which they are, and then
     // nothing could be marked as read that comes after what was read.
-    const now = JSON.stringify([known.length, threads.map(({root_event_id, receipt_event_id, unread}) => [root_event_id, receipt_event_id, unread])])
+    const now = JSON.stringify([known.filter(reply => !isOnlyListed(roomId, reply)).length, threads.map(({root_event_id, receipt_event_id, unread}) => [root_event_id, receipt_event_id, unread])])
     if (result.size && !itemsIn(roomId).length && lookedAt.get(roomId) !== now) {
       lookedAt.set(roomId, now)
       lookFurther(roomId)
     }
-    return result
+    return {news: result, told}
   }
 
   const settled = () => hasInbox && !busy.size && !uncounted.size
@@ -217,10 +237,9 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
     if (running) return void (running.again = true)
     const mine = {again: false}
     busy.set(roomId, mine)
-    const known = repliesIn(roomId)
-    void count(roomId, known).then(result => {
+    void count(roomId).then(({news: result, told}) => {
       uncounted.delete(roomId)
-      counted.set(roomId, new Set(known.map(({eventId}) => eventId)))
+      counted.set(roomId, told)
       if (stopped || JSON.stringify([...result]) === JSON.stringify([...(news.get(roomId) ?? [])])) return
       news.set(roomId, result)
       changed(roomId)
@@ -317,6 +336,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
    *  And what didn't work is tried again. */
   const recount = () => {
     if (document.visibilityState !== 'visible') return
+    tellAgain()
     const again = new Set([...unsure, ...[...news.keys()].filter(roomId => news.get(roomId)!.size > 0), ...[...loaded.keys()].filter(hasSteps)])
     unsure.clear() // before looking at what's loaded, which can make a room unsure again
     loaded.forEach((_, roomId) => learnLoaded(roomId, itemsIn(roomId)))
@@ -349,14 +369,14 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, chan
       someoneWaits ||= !settled()
       return settled()
     },
-    /** The replies that were known when the room's news was counted last. Of others, nobody has been told. Undefined while there may be
-     *  some that weren't counted yet. */
-    told: (roomId: string): ReadonlySet<string> | undefined => counted.get(roomId) ?? (listed.has(roomId) && !repliesIn(roomId).length ? new Set() : undefined),
+    /** The replies that the room's news counted last. Of others, nobody has been told. Undefined before the
+     *  first count, unless the server's list shows that there's nothing to count. */
+    told: (roomId: string): Pick<ReadonlySet<string>, 'has'> | undefined => counted.get(roomId) ?? (listed.has(roomId) && !repliesIn(roomId).length ? new Set() : undefined),
     /** The last message in each thread that has something new, of those that were counted. */
     newest: (roomId: string): {threadId: string; eventId: string; at: number; notifying: number}[] => {
       const threads = news.get(roomId)
       if (!threads?.size) return []
-      return [...Map.groupBy(repliesIn(roomId).filter(({eventId}) => counted.get(roomId)?.has(eventId)), ({threadId}) => threadId)].filter(([threadId]) => threads.has(threadId))
+      return [...Map.groupBy([...counted.get(roomId)?.values() ?? []].filter(({eventId}) => !deleted.has(eventId)), ({threadId}) => threadId)].filter(([threadId]) => threads.has(threadId))
         .map(([threadId, replies]) => ({...mayBeLast(replies, readHere(roomId, threadId)).reduce((last, reply) => (comesAfter(last, reply) ? last : reply)), notifying: threads.get(threadId)!.notifying}))
     },
     /** The same summary with what's new in its threads. The same object as long as nothing changes. */

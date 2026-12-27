@@ -2,6 +2,7 @@ import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Message, Sharing} from './api'
 import {eventIdOf, sentAt, type ChatCore} from './core'
 import {loadBackTo} from './history'
+import {isForNow} from './lockedReplies'
 import {isMessage, repliesTo} from './message'
 import type {ThreadsSince} from './threadNews'
 import type {ThreadIn} from './threads'
@@ -27,8 +28,8 @@ export interface ReadUpTo {
   eventId: string | null
   /** When it was sent, or null until that's known. */
   at: number | null
-  /** It was read here, and the server has taken it. */
-  isTold?: boolean
+  /** It was read here, and the server has taken it, or couldn't be told for now. */
+  told?: 'yes' | 'later'
 }
 
 /**
@@ -106,11 +107,27 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
     const mine: ReadUpTo = {eventId, at}
     readHere.set(placeOf(roomId, threadId), mine)
     if (threadId !== null) onThreadRead(roomId)
-    await engineKnows()
-    if (threadId === null) await timeline.markRead({room_id: roomId, event_id: eventId, fully_read: true})
-    else await timeline.markRead({room_id: roomId, event_id: eventId, thread_root: threadId})
-    mine.isTold = true
+    await tell(roomId, threadId, mine)
   }
+  const tell = async (roomId: string, threadId: string | null, mine: ReadUpTo) => {
+    const event_id = mine.eventId!
+    mine.told = undefined
+    try {
+      await engineKnows()
+      if (threadId === null) await timeline.markRead({room_id: roomId, event_id, fully_read: true})
+      else await timeline.markRead({room_id: roomId, event_id, thread_root: threadId})
+      mine.told = 'yes'
+    } catch (error) {
+      if (isForNow(error)) mine.told = 'later'
+      throw error
+    }
+  }
+  /** Tells the server again how far threads were read, where that didn't work. Here they count as read already, so nobody would
+   *  press anything again, and other devices would go on showing them as new. */
+  const tellAgain = () => readHere.forEach((mine, place) => {
+    const [roomId, threadId] = place.split(' ')
+    if (threadId && mine.told === 'later') tell(roomId, threadId, mine).catch(() => {})
+  })
 
   /** The same in a thread as in its room. */
   const shared = {
@@ -185,7 +202,7 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       if (threadId === null) await timeline.markRead({room_id: roomId, event_id: upTo && eventIdOf(upTo), fully_read: true})
     },
   })
-  return {inside, markRead, readHere: (roomId: string, threadId: string) => readHere.get(placeOf(roomId, threadId)), stop: stopListening}
+  return {inside, markRead, tellAgain, readHere: (roomId: string, threadId: string) => readHere.get(placeOf(roomId, threadId)), stop: stopListening}
 }
 
 /** The same list each time, so nothing is drawn again for it. */

@@ -167,7 +167,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const since = createThreadsSince(core, session.deviceId)
   const live = createLive(core)
   const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId), missedIn: live.missedIn})
-  const news = createThreadNews(core, {since, itemsIn: roomId => open.get(roomId)?.items ?? [], readHere: reading.readHere, changed: roomId => {
+  const news = createThreadNews(core, {since, itemsIn: roomId => open.get(roomId)?.items ?? [], readHere: reading.readHere, tellAgain: reading.tellAgain, changed: roomId => {
     shownRooms = null
     void changed(roomId)
   }})
@@ -255,7 +255,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   }
   return {
     ...chat,
-    threads: createThreads(chat, viewOf, createThreadList(core, news, {itemsIn: roomId => open.get(roomId)?.items ?? [], threadOf: async (roomId, item) => await open.get(roomId)?.threadOf(item) ?? null, markRead: reading.markRead})),
+    threads: createThreads(chat, viewOf, createThreadList(core, news, {itemsIn: roomId => open.get(roomId)?.items ?? [], threadOf: async (roomId, item) => await open.get(roomId)?.threadOf(item) ?? null, markRead: reading.markRead, readHere: reading.readHere})),
     dispose: () => {
       stopListening()
       roomList.stop()
