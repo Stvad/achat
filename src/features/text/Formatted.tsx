@@ -115,7 +115,7 @@ const isBeside = ({origin, pathname}: URL) => origin === location.origin && path
 const noteWhere = () => sessionStorage.setItem('merge-from', location.hash)
 
 /** `words` are what the reader takes for its words. If they name another address, it says where it really goes. */
-const Link = ({url, words, isLast = true, children}: {url: URL; words: string; isLast?: boolean; children: ReactNode}) =>
+export const Link = ({url, words, isLast = true, children}: {url: URL; words: string; isLast?: boolean; children: ReactNode}) =>
   <><a href={url.href} title={url.href} {...(isBeside(url) ? {onClick: noteWhere} : {target: '_blank'})} rel="noreferrer noopener">{children}</a>{isLast && misleads(words, url) && ` (${url.hostname})`}</>
 
 /** No name of a computer is longer. A sender can write a word as long as a message. */

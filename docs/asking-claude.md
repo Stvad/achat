@@ -198,6 +198,10 @@ A picture reaches the session if `@Claude …` is its caption, if a message with
 - The session is told that it's a transcript, so that it's careful with odd words.
 - Transcripts for other people's voice messages stay on your device, so Claude never gets those.
 
+### Cards for pull requests
+
+achat shows Claude's messages about the state of a pull request as a card, with buttons for approving it and for GitHub. It's read from the message's words (`src/features/pullRequests/pullCard.ts`), so other apps show the same as text, and so does achat where it doesn't know the words. The card is as current as its message, which Claude changes when something about the pull request does.
+
 ### Pull requests that started elsewhere
 
 When a pull request from a branch of this repository, opened with the owner's account, is ready and its checks have passed, Claude posts it in the room: what changed, what isn't tested, its size, and the link. It doesn't ask before they have passed, as it does for a request. It never merges by itself. The owner merges it with their fingerprint, and Claude says in a thread there when it's live. Drafts, forks and other people's never show up.
