@@ -1,7 +1,7 @@
 import type {ChatApi} from '@/chat/api'
 import type {Composers} from '../composers'
 import {doesApply, GONE, labelOf, runAction} from '../actions'
-import {keyOf, type About, type Action, type ActionOn, type Means, type SheetToShow, type Subjects, type Writing} from '../extensionPoints'
+import {keyOf, type About, type Action, type ActionOn, type Means, type Subjects, type Writing} from '../extensionPoints'
 import {readRoute, type Route} from '../route'
 import type {Missed, Sheets, Shown} from '../sheets'
 import {conversationAt, focusedRow, goTo, textBoxIn} from './focus'
@@ -54,38 +54,38 @@ const whereabouts = () => {
   const {roomId, screen} = readRoute(location.hash)
   return roomId ?? `screen ${screen}`
 }
-const readyWords = ({label}: SheetToShow) => `“${label.trim() || 'Something'}” is ready.`
 /** For one thing that someone does. If that takes a moment, they can have gone elsewhere, opened something or begun to write. Then
  *  `open` and `show` only offer it, and `compose` only says that it didn't start (`Missed`): the next key would be for what they
  *  don't expect. */
 export const whileHere = <Some extends Omit<Means['app'], 'show'> & Partial<Pick<Means['openRoom'], 'compose'>>>(means: Some, sheets: Sheets, by: Shown['by'] = null): Some & Means['app'] => {
   let [at, address] = [whereabouts(), location.hash]
   const [me, showNow, isWriting] = [Symbol(), sheets.openerFor(by), sinceNow()]
+  const action = by && [by.id, by.here.roomId, by.here.messageId].join(' ')
   /** It can have led there itself. */
   const isHere = () => { [at, address] = [whereabouts(), location.hash] }
   const isOver = () => document.querySelector('dialog[open]') !== null && !showNow.isShown()
-  const whileThere = <Given,>(act: (given: Given) => void, offer: (given: Given) => Omit<Missed, 'by'> | null) => (given: Given) => {
+  const whileThere = <Given,>(act: (given: Given) => void, offer: (given: Given) => Omit<Missed, 'by' | 'action'> | null) => (given: Given) => {
     if (whereabouts() !== at || isOver() || (isWriting() && !showNow.isShown())) {
       const missed = offer(given)
-      return missed && sheets.miss({by: me, ...missed})
+      return missed && sheets.miss({by: me, action, ...missed})
     }
     act(given)
     isHere()
   }
   return {
     ...means,
-    open: whileThere(means.open, href => (href === location.hash ? null : {words: 'What you asked for is ready, in another place.', offer: {button: 'Go there', see: () => {
+    open: whileThere(means.open, href => (href === location.hash ? null : {what: href, words: 'What you asked for is ready, in another place.', offer: {button: 'Go there', see: () => {
       means.open(href)
       isHere()
     }}})),
     show: whileThere(sheet => {
-      sheets.dismiss(readyWords(sheet)) // done again, it's here now
+      sheets.cameAnyway({action, what: sheet.label})
       showNow(sheet)
-    }, sheet => ({words: readyWords(sheet), offer: {button: 'Show', see: () => {
+    }, sheet => ({what: sheet.label, words: `“${sheet.label.trim() || 'Something'}” is ready.`, offer: {button: 'Show', see: () => {
       if (whereabouts() !== at) means.open(address) // it's about the conversation there
       showNow(sheet)
     }}})),
-    ...(means.compose && {compose: whileThere(means.compose, ({label}) => ({words: `“${label}” didn’t start, because you were doing something else.`}))}),
+    ...(means.compose && {compose: whileThere(means.compose, ({label}) => ({what: label, words: `“${label}” didn’t start, because you were doing something else.`}))}),
   }
 }
 

@@ -560,6 +560,39 @@ it.each(['nothing', 'the closed sheet'])('gives the focus to the text box after 
   expect(document.activeElement).toBe(box())
 })
 
+it.each([
+  ['the thread beside it', threadHref(ROOM, '$t')], ['a panel over it', panelHref(ROOM, 'about')],
+])('takes the focus to no other place than where somebody was: %s', async (_, href) => {
+  await goTo(href)
+  box().focus()
+  box().blur() // a click on a message
+  await press('k', {ctrlKey: true})
+  await press('k', {ctrlKey: true})
+  expect(label()).toBeUndefined()
+  expect(document.activeElement).toBe(href.includes('about') ? document.body : box())
+})
+
+it('offers the next place, too, when an action leads to two', async () => {
+  const means = whileHere(placeHere().means, sheets)
+  await write()
+  await act(async () => means.open(roomHref(NEXT)))
+  await act(async () => sheets.dismiss())
+  await act(async () => means.open(settingsHref))
+  await isOffered()
+  await pressLine()
+  expect(readRoute(location.hash).screen).toBe('settings')
+})
+
+it('leaves an offer alone when another action shows a sheet of the same name', async () => {
+  const [one, other] = ['one', 'other'].map(id => whileHere(placeHere().means, sheets, {id, here: placeHere()}))
+  const sheet = {label: 'Translation', Component: () => <p>…</p>}
+  await write()
+  await act(async () => one.show(sheet))
+  box().blur()
+  await act(async () => other.show(sheet))
+  expect(sheets.missed()?.words).toContain('Translation')
+})
+
 it('goes back to the conversation that a sheet is about before it shows that', async () => {
   await press('l', {ctrlKey: true})
   await goTo(roomHref(NEXT))
