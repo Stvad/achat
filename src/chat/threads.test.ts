@@ -1023,6 +1023,29 @@ describe('asking for the threads of rooms that aren’t open', () => {
     chat.dispose()
   })
 
+  it('waits for all of them as long as the server asks', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.useFakeTimers({toFake: ['Date', 'setInterval', 'clearInterval']})
+    onTestFinished(() => { vi.useRealTimers() })
+    const rooms = Array.from({length: 20}, (_, i) => `!room${i}:x`)
+    const {chat, listThreads, emit} = await setUp({inbox: rooms.map((room_id, i) => notified(`$loud${i}`, 7, {room_id}))}, false)
+    listThreads.mockRejectedValue(new EngineError('timeline.list_threads', '{"code":"rate_limited","retry_after_ms":60000}'))
+    emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: rooms.map(room_id => ({...summary, room_id}))}]})
+    const pass = async () => {
+      vi.advanceTimersByTime(10_000)
+      await settle()
+      await settle()
+    }
+    await recount()
+    await vi.waitFor(() => expect(listThreads).toHaveBeenCalled())
+    for (let i = 0; i < 4; i++) await pass()
+    expect(listThreads.mock.calls.length).toBeLessThanOrEqual(3)
+    listThreads.mockReset().mockResolvedValue({roots: [], next_batch: null} as never)
+    for (let i = 0; i < 5; i++) await pass()
+    await vi.waitFor(() => expect(listThreads).toHaveBeenCalledTimes(20))
+    chat.dispose()
+  })
+
   it('isn’t done again for what a program says in passing, but for an answer', async () => {
     const counted = {unread: 1, notifying: 1, highlight: 0}
     const step = (n: number) => ({type: 'm.room.message', event_id: `$step${n}`, sender: '@b:x', content: {msgtype: 'm.notice', body: 'hi', 'm.relates_to': {rel_type: 'm.thread', event_id: ROOT}}, origin_server_ts: 9})

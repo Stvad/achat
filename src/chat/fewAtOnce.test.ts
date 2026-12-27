@@ -2,7 +2,7 @@ import {expect, it} from 'vitest'
 import {fewAtOnce} from './fewAtOnce'
 
 it('runs that many at once, the others in order, and goes on after one that failed', async () => {
-  const inLine = fewAtOnce(2)
+  const inLine = fewAtOnce(2, 30_000)
   const begun: number[] = []
   const works = Array.from({length: 5}, () => Promise.withResolvers<number>())
   const settle = () => new Promise(resolve => setImmediate(resolve))

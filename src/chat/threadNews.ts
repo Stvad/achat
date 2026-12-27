@@ -4,7 +4,6 @@ import type {RoomSummary} from './api'
 import {sentAt, type ChatCore} from './core'
 import {fewAtOnce} from './fewAtOnce'
 import {isInPassing, isLocked, isMessage, repliesTo} from './message'
-import {inTime} from './people'
 import type {ReadUpTo} from './reading'
 
 /** What others wrote in a thread that hasn't been read. */
@@ -82,7 +81,6 @@ const RECOUNT_MS = 10_000
 /** Five minutes, in recounts. */
 const LONGEST_WAIT = 30
 const LISTS_AT_ONCE = 3
-/** The engine sets no limit, and one that never ends would keep the others waiting. */
 const LIST_MS = 30_000
 
 const fromInbox = ({thread_root, event_id, ts, highlight}: InboxItemView): Reply[] =>
@@ -292,21 +290,25 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
   /** Rooms whose threads the server couldn't list: how often in a row, and after how many recounts it's asked again. Some servers never can. */
   const unlisted = new Map<string, {failures: number; wait: number}>()
   const lookFurther = (roomId: string, failures = 0): Promise<void> => timeline.listThreads({room_id: roomId, from: null}).then(({roots, next_batch: next}) => learnListed(roomId, roots, next === null), error => {
-    const asked = error instanceof EngineError ? error.retryAfterMs ?? 0 : 0
-    unlisted.set(roomId, {failures: failures + 1, wait: Math.max(Math.min(2 ** failures, LONGEST_WAIT), Math.ceil(asked / RECOUNT_MS))})
+    if (error instanceof EngineError && error.retryAfterMs) quietUntil = Date.now() + error.retryAfterMs
+    unlisted.set(roomId, {failures: failures + 1, wait: Math.min(2 ** failures, LONGEST_WAIT)})
     console.warn('Couldn’t look for older threads with something new', error)
   })
-  const inLine = fewAtOnce(LISTS_AT_ONCE)
+  const inLine = fewAtOnce(LISTS_AT_ONCE, LIST_MS)
+  /** The server wants to be left alone until then. */
+  let quietUntil = 0
   const waiting = new Set<string>()
   /** For rooms that nobody looks at. After a start there can be one for each of them. */
   const lookInTurn = (roomId: string, failures = 0) => {
     if (waiting.has(roomId)) return
     waiting.add(roomId)
-    void inLine(async () => {
+    inLine(async () => {
       waiting.delete(roomId)
       const isJoined = core.rooms().some(({room_id, state}) => room_id === roomId && state === 'joined')
-      if (!stopped && isJoined) await inTime(lookFurther(roomId, failures), undefined, LIST_MS)
-    })
+      if (stopped || !isJoined) return
+      if (Date.now() < quietUntil) unlisted.set(roomId, {failures, wait: Math.ceil((quietUntil - Date.now()) / RECOUNT_MS)})
+      else await lookFurther(roomId, failures)
+    }).catch(() => {}) // what took too long
   }
 
   /** The newest message that a room had loaded. */
@@ -402,6 +404,8 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
   const summaries = new WeakMap<RoomSummary, {news: ReadonlyMap<string, News>; summary: RoomSummary}>()
   return {
     of, inRoom, refresh,
+    /** Only for what was loaded, because times can be wrong. */
+    isBefore: (eventId: string, other: string) => isPlacedAfter(other, eventId),
     /** What a room has loaded now. */
     learnLoaded,
     /** First messages of threads, from the server: of all there are, or a part. */

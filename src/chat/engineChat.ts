@@ -189,7 +189,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   })
   const since = createThreadsSince(core, session.deviceId)
   const live = createLive(core)
-  const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId), missedIn: live.missedIn})
+  const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId), isBefore: (eventId, other) => news.isBefore(eventId, other), missedIn: live.missedIn})
   /** What a program says in passing in a thread doesn't change it. */
   const saidLast = (roomId: string): string | null => {
     const room = rooms.find(({room_id}) => room_id === roomId)

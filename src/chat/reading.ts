@@ -2,7 +2,7 @@ import {EngineError} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Message, Sharing} from './api'
 import {eventIdOf, sentAt, type ChatCore} from './core'
-import {fewAtOnce} from './fewAtOnce'
+import {fewAtOnce, TookTooLong} from './fewAtOnce'
 import {loadBackTo} from './history'
 import {isForNow} from './lockedReplies'
 import {isMessage, repliesTo} from './message'
@@ -17,6 +17,7 @@ const NOTHING_SHARED: Sharing = {reading: false, typing: false}
 
 /** A thread each, because marking all of a room can be a request for hundreds. */
 const MARKS_AT_ONCE = 3
+const MARK_MS = 30_000
 /** For what may never work. */
 const MOST_TRIES = 5
 
@@ -88,9 +89,10 @@ const isIn = (repliesIn: string | null, threadId: string | null) => (repliesIn =
 const countsIn = (threadId: string | null) => (item: TimelineItemView) => isIn(repliesTo(item), threadId) && isMessage(item)
 
 /** `ifOpen` gives a timeline without loading it, for marking rooms read that nobody looks at.
- *  `threadsSince` says where reading begins in a thread the server knows nothing about. */
+ *  `threadsSince` says where reading begins in a thread the server knows nothing about, and `isBefore` whether one message is
+ *  known to come before another. */
 export const createReading = (core: ChatCore, timelineOf: (roomId: string, threadId: string | null) => Timeline, ifOpen: (roomId: string, threadId: string | null) => Timeline | undefined,
-  {threadsSince, onThreadRead, missedIn}: {threadsSince: ThreadsSince; onThreadRead: (roomId: string) => void; missedIn: (room: Timeline) => Promise<boolean> | null}) => {
+  {threadsSince, onThreadRead, isBefore, missedIn}: {threadsSince: ThreadsSince; onThreadRead: (roomId: string) => void; isBefore: (eventId: string, other: string) => boolean; missedIn: (room: Timeline) => Promise<boolean> | null}) => {
   const {timeline, messages, account} = core.engine.rpc
   let sharing = readSharing()
   const typing = new Map<string, readonly string[]>()
@@ -128,7 +130,7 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
 
   /** The server wants to be left alone until then. */
   let pause: {until: number; error: EngineError} | null = null
-  const inLine = fewAtOnce(MARKS_AT_ONCE)
+  const inLine = fewAtOnce(MARKS_AT_ONCE, MARK_MS)
   const tellOfThread = async (roomId: string, threadId: string, mine: Mark) => {
     // While it waited, somebody can have read further, here or elsewhere.
     if (mine.told === 'yes' || readHere.get(placeOf(roomId, threadId)) !== mine) return
@@ -148,7 +150,7 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
     try {
       await inLine(() => tellOfThread(roomId, threadId, mine))
     } catch (error) {
-      if (!isForNow(error)) mine.failures++
+      if (!isForNow(error) && !(error instanceof TookTooLong)) mine.failures++
       if (mine.failures < MOST_TRIES) mine.told = 'later'
       throw error
     }
@@ -163,6 +165,9 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
   const marking = (): MarkRead => {
     const isPrivate = !sharing.reading
     return async (roomId, threadId, {eventId, at}) => {
+      // What's marked can have been found out before somebody read further, and would lead back.
+      const here = readHere.get(placeOf(roomId, threadId))
+      if (threadId !== null && here && isBefore(eventId, here.eventId)) return
       const mine: Mark = {eventId, at, isPrivate, failures: 0}
       readHere.set(placeOf(roomId, threadId), mine)
       if (threadId !== null) {
