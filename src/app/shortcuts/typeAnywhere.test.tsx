@@ -161,6 +161,15 @@ it('leaves somebody alone who got to something with keys', async () => {
   expect(at()).toBe('A')
 })
 
+it('also if that’s the chat they had clicked before', async () => {
+  await click('.rooms a')
+  await click('.bubble')
+  await press('Tab')
+  await act(async () => find('.rooms a').focus())
+  await press('h')
+  expect(at()).toBe('A')
+})
+
 it('a shortcut stays one, and a letter that would act on a message is only a letter without one', async () => {
   await click('.bubble')
   await press('b', {ctrlKey: true})

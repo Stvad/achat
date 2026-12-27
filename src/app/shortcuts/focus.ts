@@ -46,7 +46,7 @@ export const isPageBeside = () => document.querySelector(BESIDE) !== null
 export const isChatInSight = () => {
   const {roomId, threadId, panel} = routeNow()
   const {room, thread} = document.querySelector<HTMLElement>('.room')?.dataset ?? {}
-  return room === roomId && (thread ?? null) === threadId && (panel === null || isPageBeside())
+  return room === roomId && (thread ?? null) === threadId && (panel === null || document.querySelector<HTMLElement>(BESIDE)?.dataset.panel === panel)
 }
 /** The page that the open one belongs to. */
 export const pageUnder = () => document.querySelector<HTMLElement>('.room > [data-under]')?.dataset.under
