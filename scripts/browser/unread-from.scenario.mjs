@@ -1,9 +1,9 @@
 // Marking a conversation as unread from a message on, on this device and on another one.
 import assert from 'node:assert/strict'
-import {chromium} from 'playwright'
+import playwright from 'playwright'
 import {fillSignIn, menuOf, openRoom, plainText, until} from './fixture.mjs'
 
-export const run = async ({page, app, gate, alice, bob, me, homeserver, signIn, step, shot}) => {
+export const run = async ({page, app, gate, alice, bob, me, homeserver, browserName, signIn, step, shot}) => {
   const {room_id: id} = await alice.createRoom({name: 'Lake house', invite: [bob.getUserId()]})
   await bob.joinRoom(id)
   for (let i = 1; i <= 60; i++) await plainText(i % 10 ? bob : alice, id, `line ${i}.`)
@@ -60,7 +60,7 @@ export const run = async ({page, app, gate, alice, bob, me, homeserver, signIn, 
   assert.equal(await page.locator('.unread-line').count(), 0)
   step('a conversation marked as unread from a message on opens there again, once')
 
-  const browser = await chromium.launch()
+  const browser = await playwright[browserName].launch()
   try {
     const other = await (await browser.newContext({viewport: {width: 1280, height: 800}})).newPage()
     await other.goto(app)
