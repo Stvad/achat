@@ -26,7 +26,7 @@ it.fails('fails a test that forgot something, even if what asked for it catches 
 
 it('says what it was asked for', () => {
   const soft = vi.spyOn(expect, 'soft').mockReturnValue({toBeUndefined: () => {}} as never)
-  expect(() => standIn({threads: {}}).threads.of('!a:x', '$1')).toThrow('The test gives no chat.threads.of, and something asked for it')
+  expect(() => standIn({threads: {}}).threads.of('!a:x', '$1')).toThrow('The test gives no chat.threads.of, and something asked for it (a chat made in “says what it was asked for”)')
   expect(soft).toHaveBeenCalledOnce()
   soft.mockRestore()
 })
