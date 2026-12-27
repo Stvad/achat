@@ -29,8 +29,8 @@ export const until = async (what, check, ms = 10_000) => {
 // Serves dist/ with the production headers, so a CSP that breaks the app fails here. The only
 // change is letting the page reach the test homeserver.
 // `refuseOnce` takes part of a file's name, and fails the next request for it.
-// `answers` has what to send for an address, or for a file of which it has part of the name: text, or `{type, text,
-// kept}` with how long a browser may keep it. Null is what a deploy leaves of a file: nothing. Our Worker isn't here:
+// `answers` has what to send for an address, or for a file of which it has part of the name: text, or a
+// function that gets the response to write to. Null is what a deploy leaves of a file: nothing. Our Worker isn't here:
 // `answerPush` stands in for it, and gets each path below /push/ with its body.
 export const serveApp = async homeserver => {
   let [refused, answerPush] = [null, null]
@@ -54,7 +54,7 @@ export const serveApp = async homeserver => {
       return response.writeHead(503).end()
     }
     const [, answer] = [...answers].find(([name]) => pathname === name || (name !== '/' && pathname.includes(name))) ?? []
-    if (answer?.text) return response.writeHead(200, {'content-type': answer.type, 'cache-control': answer.kept}).end(answer.text)
+    if (typeof answer === 'function') return answer(response)
     const file = pathname === '/' ? 'dist/index.html' : join('dist', pathname)
     const isThere = existsSync(file) && statSync(file).isFile()
     if (answer === null || (!isThere && typeof answer !== 'string')) return response.writeHead(404, {'cache-control': 'no-store'}).end()

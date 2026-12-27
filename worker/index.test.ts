@@ -87,6 +87,11 @@ describe('requests', () => {
     expect(Object.fromEntries(headers)).toEqual({...own, 'content-type': 'text/plain;charset=UTF-8'})
   })
 
+  it('tells somebody who shares something that achat has to be opened first, when no service worker takes it', async () => {
+    const shared = await worker.fetch(new Request(`${APP}/share`, {method: 'POST', body: new FormData()}), {...env(), ASSETS: {fetch: async () => new Response(null, {status: 404})}})
+    expect([shared.status, await shared.text()]).toEqual([404, 'Open achat once, and share it again.'])
+  })
+
   it('hands out the public key only', async () => {
     const text = await (await worker.fetch(new Request(`${APP}/push/key`), env())).text()
     expect(JSON.parse(text)).toEqual({publicKey: vapidPublicKey(vapid)})
