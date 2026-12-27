@@ -15,6 +15,9 @@ runs:
         package-manager-cache: false
     - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       with:
+        # Without a version it first asks for the newest one, and fails when that isn't answered.
+        version: 0.14.0
+        checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9 # of its .tar.gz for x86_64 Linux
         enable-cache: false
     - run: pnpm install --frozen-lockfile
       shell: bash

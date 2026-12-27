@@ -8,6 +8,8 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 
 const VERSION = '1.167.1'
+/** What Synapse needs is taken as it was then, or a new version of any of it could stop all tests. Move it along with VERSION. */
+const AS_OF = '2026-12-27T00:00:00Z'
 const VENV = `.local/synapse-${VERSION}`
 
 /** All below those that systems give to outgoing connections, which could take one before a slow server
@@ -57,7 +59,7 @@ const install = () => {
   const own = mkdtempSync(`${VENV}-`)
   try {
     execFileSync('uv', ['venv', '--quiet', '--clear', '--python', '3.12', own], {stdio: 'inherit'})
-    execFileSync('uv', ['pip', 'install', '--quiet', '--python', join(own, 'bin/python'), `matrix-synapse==${VERSION}`], {stdio: 'inherit'})
+    execFileSync('uv', ['pip', 'install', '--quiet', '--python', join(own, 'bin/python'), '--exclude-newer', AS_OF, `matrix-synapse==${VERSION}`], {stdio: 'inherit'})
     renameSync(own, VENV)
   } catch (error) {
     rmSync(own, {recursive: true, force: true})

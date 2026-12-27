@@ -453,3 +453,15 @@ export const pretendPush = async (context, {browserName}) => {
     }
   })
 }
+
+/** Adds one of the person's own, as they do, and leads to the list of rooms. */
+export const addExtension = async (page, app, code) => {
+  await page.goto(`${app}/#/screen/extensions`)
+  const mine = page.getByRole('region', {name: 'Your extensions'})
+  await mine.getByRole('button', {name: 'Add an extension'}).click()
+  await mine.getByLabel('Its code').fill(code)
+  await mine.getByRole('button', {name: 'Next'}).click()
+  await mine.getByRole('button', {name: 'Turn on'}).click()
+  await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
+  await mine.getByRole('link', {name: 'Back to rooms'}).click()
+}

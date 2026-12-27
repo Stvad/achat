@@ -3,6 +3,7 @@ import type {ChatApi, Happening, Mention, Message, OutgoingText, RoomPerson, Roo
 import {dedupById, defineFacet, type Facet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
 import {unreadable} from './contrast'
+import type {Layers} from './extensions/layers'
 import {acts, asks, component, either, exactly, finds, flag, ignored, list, maybe, number, onlyOurs, orNothing, pattern, shape, text, word, yes, type Check, type Shape} from './extensions/shapes'
 import {parseKeys, type Keys} from './shortcuts/keys'
 
@@ -309,6 +310,16 @@ export interface ComposerModeSender {
 }
 export const composerModesFacet = listFacet<ComposerModeSender>('composer-modes', 'room', {send: acts})
 
+/** Gives other words for what somebody typed, such as → for ->, when it's sent as a message or an answer. While they differ, the text
+ *  box shows what will be sent, with a way to send it as typed. Not asked for changes to a message, or for words beside a file.
+ *  Several go one after the other. Empty words, and an `@room` that wasn't typed, don't count. */
+export interface BeforeSending {
+  id: string
+  /** Asked again with each letter, always with the whole text. So give the same words for the same text. */
+  words(typed: string, at: {roomId: string; threadId: string | null; isAnswer: boolean}): string
+}
+export const beforeSendingFacet = Object.assign(listFacet<BeforeSending>('before-sending', 'person', {words: asks(text, '')}), {isReadPerRoom: true} as const)
+
 /** Something at the beginning of the bar at a message under a mouse, before its actions (`inBar`), such as a few emoji. Only for what an
  *  action can't be: buttons that depend on the message. Return null when there's nothing. */
 export interface MessageBarStart {
@@ -587,10 +598,71 @@ export const overlaysFacet = listFacet<Overlay>('overlays', 'person', {Component
 /** Work that goes on for as long as someone is signed in, whatever is on the screen. */
 export interface BackgroundWork {
   id: string
-  /** Returns what ends it. */
-  start(chat: ChatApi): () => void
+  /** Returns what ends it. `points` is for work that has to do with what's contributed for each room. Only what's `fixed` can use it:
+   *  extensions don't get it, so what they put something around wouldn't either. */
+  start(chat: ChatApi, points: Contributed): () => void
 }
-export const backgroundFacet = listFacet<BackgroundWork>('background', 'person', {start: asks(asks<[], void>(ignored, undefined), () => {})})
+/** What's contributed, for work outside of React. */
+export interface Contributed extends Pick<Layers, 'read' | 'broughtBy'> {
+  /** Also when what's `waiting` changes. */
+  subscribe(listener: () => void): () => void
+  /** The person's own extensions, by key, that they have on for this room and that don't run: they're still starting, or something is
+   *  wrong with them. */
+  waiting(roomId: string): readonly string[]
+}
+const starts: Check<BackgroundWork['start']> = (value, guard, before) => {
+  const start = asks<[ChatApi], () => void>(asks<[], void>(ignored, undefined), () => {})(value, guard, before)
+  return chat => start(chat)
+}
+export const backgroundFacet = listFacet<BackgroundWork>('background', 'person', {start: starts})
+
+/** How notifications about a room look. The service worker shows them (public/sw.js), and can't run extensions: it gets these words. */
+export interface NotificationLook {
+  /** Only who and where, or only that something came. Never more than what the person chose for all. */
+  show?: 'name' | 'nothing'
+  /** Without a sound. It still shows. */
+  silent?: boolean
+  /** An emoji or up to two letters, in place of the room's picture. */
+  sign?: string
+  /** In place of the room's name. What's below it then says who wrote. */
+  title?: string
+}
+/** Asked for each room, again when something about the room changes, and only while achat is open. Of several, the one that shows least
+ *  counts, it's silent if one says so, and otherwise the last one counts. */
+export interface NotificationLooks {
+  id: string
+  /** Null, or no answer, if it wants nothing. If it can't say, let it fail: then what it said last goes on. That's what undefined means
+   *  to who asks, because the guard gives it for one that failed. */
+  look(room: RoomSummary): NotificationLook | null | undefined
+}
+const [SEEN, LONGEST_SIGN, LONGEST_TITLE] = [/[^\p{C}\p{Z}\p{M}\p{Default_Ignorable_Code_Point}\u2800]/u, 40, 200]
+const sign: Check<string> = (value, guard) => {
+  const letters = text(value, guard).trim()
+  if (!SEEN.test(letters) || letters.length > LONGEST_SIGN || [...new Intl.Segmenter().segment(letters)].length > 2) throw new Error('should be an emoji, or one or two letters')
+  return letters
+}
+const shortTitle: Check<string> = (value, guard) => [...text(value, guard)].slice(0, LONGEST_TITLE).join('')
+/** Each part by itself: a sign that's no use mustn't cost the wish to show nothing. */
+const notificationLook: Check<NotificationLook> = (value, guard) => {
+  // An answer that comes later would seem to want nothing.
+  if (typeof value !== 'object' || Array.isArray(value) || 'then' in value!) throw new Error('should be an object, and at once')
+  const {show, ...given} = value as Record<string, unknown>
+  const part = <Value>(name: string, check: Check<Value>): Value | undefined => {
+    if (given[name] === undefined || given[name] === null) return undefined
+    try {
+      return check(given[name], guard)
+    } catch (error) {
+      console.warn(`“${name}” ${(error as Error).message}`)
+      return undefined
+    }
+  }
+  return {
+    // Whatever else it is was meant to hide something, as in public/sw.js.
+    show: show === undefined || show === null || show === 'message' ? undefined : show === 'name' ? 'name' : 'nothing',
+    silent: part('silent', flag), sign: part('sign', sign), title: part('title', shortTitle),
+  }
+}
+export const notificationLooksFacet = Object.assign(listFacet<NotificationLooks>('notification-looks', 'person', {look: asks<[RoomSummary], NotificationLook | null | undefined>(orNothing(notificationLook), undefined)}), {isReadPerRoom: true} as const)
 
 /** Other keys for an action, by its id. None if the list is empty. An extension of a room can't change those of one that's `fixed`,
  *  or that it couldn't change itself. */
