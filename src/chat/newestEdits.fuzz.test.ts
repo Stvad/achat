@@ -28,7 +28,7 @@ const step = fc.record({
   /** Whether anybody looks after that. */
   looks: fc.boolean(),
 })
-interface Typed {nr: number; about: Id; text: string; id: string | null; run: number; fate: null | 'accepted' | 'refused'; isHeard: boolean; isDecided: boolean; wasSaid: boolean}
+interface Typed {nr: number; about: Id; text: string; id: string | null; run: number; fate: null | 'accepted' | 'refused'; isHeard: boolean; isDecided: boolean; wasSaid: boolean; isOver: boolean}
 interface Queued {edit: Typed; id: string; isOut: boolean; isRefused: boolean; goesOn: boolean; isCancelled: boolean}
 
 fuzz('loses no words, sends none over newer ones, and leaves no room blocked, whenever achat is started anew', 400, fc.asyncProperty(
@@ -104,11 +104,17 @@ fuzz('loses no words, sends none over newer ones, and leaves no room blocked, wh
     const failed = () => app.chat.outbox.failed(ROOM)
     const newest = (about: Id) => typed.findLast(edit => edit.about === about && (edit.id !== null || edit.run === run))
 
+    /** With those typed before it for the same message. */
+    const upTo = ({about, nr}: Typed) => typed.filter(edit => edit.about === about && edit.nr <= nr)
+
     const hear = () => {
       const one = news.shift()
       if (!one) return
       app.tellOfEdit(one)
-      if (one.fate !== 'sending') typed.filter(edit => edit.about === one.messageId && edit.nr <= typed.find(({id}) => id === one.transactionId)!.nr).forEach(edit => { edit.isHeard = true })
+      if (one.fate !== 'sending') upTo(typed.find(({id}) => id === one.transactionId)!).forEach(edit => {
+        edit.isHeard = true
+        edit.isOver ||= one.fate === 'accepted'
+      })
     }
     const respond = (ok: boolean, goesOn: boolean) => {
       const one = queue.find(({isOut}) => isOut)
@@ -153,14 +159,14 @@ fuzz('loses no words, sends none over newer ones, and leaves no room blocked, wh
       expect(new Set(named.map(({eventId}) => eventId)).size, 'one for each message').toBe(named.length)
       for (const {eventId, body} of named) {
         const about = eventId as Id
-        const possible = typed.filter(edit => edit.about === about && edit.fate !== 'accepted' && !edit.isDecided && edit.id !== null)
-        expect(possible.map(({text}) => text), 'only what nobody got').toContain(body)
+        const possible = typed.filter(edit => edit.about === about && edit.fate !== 'accepted' && !edit.isOver && !edit.isDecided && edit.id !== null)
+        expect(possible.map(({text}) => text), 'only what nobody got, and nothing newer either').toContain(body)
       }
     }
     const type = (about: Id, text: string) => {
       const message = app.chat.messages(ROOM).find(({eventId}) => eventId === about)
       if (!message || onServer[about] === null) return
-      const edit: Typed = {nr: typed.length, about, text, id: null, run, fate: null, isHeard: false, isDecided: false, wasSaid: false}
+      const edit: Typed = {nr: typed.length, about, text, id: null, run, fate: null, isHeard: false, isDecided: false, wasSaid: false, isOver: false}
       typed.push(edit)
       app.chat.changes[isCaption ? 'setCaption' : 'edit'](message, {body: text}).catch(() => { edit.isHeard = edit.isDecided = true })
     }
@@ -216,6 +222,7 @@ fuzz('loses no words, sends none over newer ones, and leaves no room blocked, wh
     await finish()
     await vi.advanceTimersByTimeAsync(1000)
     await settle()
+    taken.flatMap(upTo).forEach(edit => { edit.isOver = true }) // By now also what nobody heard.
     look()
     expect(queue, 'nothing is blocked').toEqual([])
     for (const about of IDS) {
@@ -241,9 +248,10 @@ const setUp = async (edit: () => Promise<null> = async () => null) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
   onTestFinished(() => void vi.useRealTimers())
   const cancelSend = vi.fn(async () => true)
+  const retrySend = vi.fn(async () => null)
   const reply = item('9', {in_reply_to: {event_id: '$x'}, thread_root: '$x'})
   const {engine, emit, tellOfEdit} = fakeEngine({
-    account: {setReadReceipts: async () => null}, members: {list: async () => []}, messages: {edit, cancelSend},
+    account: {setReadReceipts: async () => null}, members: {list: async () => []}, messages: {edit, cancelSend, retrySend},
     timeline: {
       eventSource: () => new Promise(() => {}),
       subscribeRoomList: async () => ({subscription: 0}), unsubscribe: async () => null, listThreads: async () => ({roots: [], next_batch: null}),
@@ -261,7 +269,7 @@ const setUp = async (edit: () => Promise<null> = async () => null) => {
   await tick()
   const set = (index: number, value: TimelineItemView) => emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'set', index, value}]})
   return {
-    chat, thread, set, emit, tellOfEdit, cancelSend, 
+    chat, thread, set, emit, tellOfEdit, cancelSend, retrySend, 
     /** Longer than the engine takes to send what it has. */
     connect: async (ms = 30_000) => {
       listening.forEach(hear => hear(true))
@@ -544,14 +552,16 @@ describe('after a restart', () => {
   })
 
   it('never sends a refused one after a newer one', async () => {
-    const {server, cancelSend, failed} = await restartWhileSending('C')
+    const {server, cancelSend, retrySend, failed, connect} = await restartWhileSending('C')
     server('c', 'sending')
     expect(cancelSend, 'the engine passed over it').toHaveBeenCalledExactlyOnceWith({room_id: ROOM, transaction_id: 'b'})
     await tick()
     expect(failed(), 'C is on its way').toEqual([])
     server('c', 'accepted')
     await vi.advanceTimersByTimeAsync(1000)
+    await connect()
     expect([failed(), kept()]).toEqual([[], []])
+    expect(retrySend, 'B would go over C').not.toHaveBeenCalled()
   })
 
   it('takes one that never had a name for sent once anything typed since goes out in the room', async () => {
@@ -590,6 +600,18 @@ describe('after a restart', () => {
     cancelSend.mockResolvedValueOnce(false)
     await connect()
     expect(failed()).toEqual([])
+  })
+
+  it('stays while the rooms aren’t loaded, so that none looks as if it was left', async () => {
+    const before = await setUp()
+    await before.change('B')
+    before.server('b', 'sending', 'refused')
+    await tick()
+    before.chat.dispose()
+    const {emit, connect, failed} = await setUp()
+    emit({...JOINED, diffs: [{op: 'reset', values: []}]})
+    await connect()
+    expect(failed()).toEqual(['B'])
   })
 
   it('goes with a room that was left', async () => {

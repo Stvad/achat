@@ -127,10 +127,14 @@ export const createNewestEdits = (core: ChatCore, drafts: Drafts) => {
   let listening: ReturnType<typeof setTimeout> | undefined
   onDispose(engine.onRoomsAnswered(isAnswered => {
     if (!isAnswered) clearTimeout(listening)
-    listening = isAnswered ? listening ?? setTimeout(() => all.filter(change => unheard.has(change)).forEach(change => {
-      const isIn = core.rooms().some(room => room.room_id === change.message.roomId && room.state === 'joined')
-      happens(change, isIn ? 'silent' : 'room left')
-    }), SILENT_MS) : undefined
+    listening = isAnswered ? listening ?? setTimeout(() => {
+      const rooms = core.rooms()
+      if (!rooms.length) return // It isn't loaded, so nothing says that a room was left. The next start tries again.
+      all.filter(change => unheard.has(change)).forEach(change => {
+        const isIn = rooms.some(room => room.room_id === change.message.roomId && room.state === 'joined')
+        happens(change, isIn ? 'silent' : 'room left')
+      })
+    }, SILENT_MS) : undefined
   }))
   onDispose(() => clearTimeout(listening))
 
