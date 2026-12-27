@@ -1,7 +1,7 @@
 // Writing to somebody without making a chat too many, or going to a wrong one: when they've invited us, when it fails although
 // the server has made the room, and when they left an old chat for a new one.
 import assert from 'node:assert/strict'
-import {until} from './fixture.mjs'
+import {hold, until} from './fixture.mjs'
 
 export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlock, step, shot}) => {
   const joined = async () => (await alice.getJoinedRooms()).joined_rooms.length
@@ -73,8 +73,10 @@ export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlo
   await bob.leave(old)
   await toList()
   await page.getByText('You’re invited').click()
+  const hearAgain = hold(gate, 'syncsHeld') // the engine's list says only after the next one that it's a direct chat
   await page.getByRole('button', {name: 'Accept'}).click()
   await box.waitFor()
+  await until('it to count as a chat with Bob', () => alice.getAccountData('m.direct')?.getContent()[bobId]?.includes(newer))
   const isAt = roomId => decodeURIComponent(page.url()).endsWith(roomId)
   const writesInNewer = async () => {
     await write(bobId)
@@ -82,6 +84,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlo
     assert.ok(isAt(newer), `it went to ${isAt(old) ? 'the old chat' : page.url()}`)
   }
   await writesInNewer()
+  hearAgain()
   await page.reload()
   await box.waitFor()
   await writesInNewer()

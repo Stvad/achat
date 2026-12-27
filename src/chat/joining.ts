@@ -99,17 +99,28 @@ const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): ChatA
     const theirs = (await rpc.account.inviteTriage()).filter(({inviter}) => inviter === personId)
     return toDirect.find(({room_id}) => theirs.some(invitation => invitation.room_id === room_id))?.room_id ?? null
   }
-  return once(async personId => {
-    // `createDm` would take the one that the engine heard of first, whoever is still in it.
-    const chats = await Promise.all(rooms().filter(room => room.state === 'joined' && !room.is_tombstoned && personIn(room) === personId)
+  /** The chats of two that `isOne` picks, the one with the newest message first. */
+  const look = async (personId: string, isOne: (room: RoomListItemView) => boolean) => {
+    const chats = await Promise.all(rooms().filter(room => room.state === 'joined' && !room.is_tombstoned && isOne(room))
       .sort((a, b) => (b.latest_event?.timestamp ?? 0) - (a.latest_event?.timestamp ?? 0))
       .map(async ({room_id}) => ({room_id, membership: await membershipOf(rpc, {room_id, user_id: personId})})))
     const there = chats.find(({membership}) => membership === 'join') ?? chats.find(({membership}) => membership !== GONE)
-    const chat = there?.room_id ?? await invitationFrom(personId)
+    return {there: there?.room_id ?? null, left: chats.map(({room_id}) => room_id)}
+  }
+  /** For some seconds after joining, the engine's list doesn't say yet that a chat is direct. The server knows. */
+  const lookOnServer = async (personId: string) => {
+    const direct = Object(await rpc.account.data({event_type: 'm.direct'}).catch(() => null)) as Record<string, unknown>
+    const isWith = (id: string, roomId: string) => Array.isArray(direct[id]) && direct[id].includes(roomId)
+    return look(personId, room => Object.keys(direct).filter(id => isWith(id, room.room_id)).join() === personId)
+  }
+  return once(async personId => {
+    // `createDm` would take the one that the engine heard of first, whoever is still in it.
+    const {there, left} = await look(personId, room => personIn(room) === personId)
+    const chat = there ?? (await lookOnServer(personId)).there ?? await invitationFrom(personId)
     if (chat !== null) return chat
-    if (chats.length) {
-      await rpc.rooms.invite({room_id: chats[0].room_id, user_id: personId})
-      return chats[0].room_id
+    if (left.length) {
+      await rpc.rooms.invite({room_id: left[0], user_id: personId})
+      return left[0]
     }
     if (!retries.has(personId)) retries.set(personId, createRetries(rpc, userId, rooms))
     const {findHalfMade, make} = retries.get(personId)!
