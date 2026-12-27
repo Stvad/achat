@@ -108,7 +108,7 @@ const Mark = ({message: {roomId, eventId, threadId}}: {message: Message}) => {
 
 export const remindersFeature = [
   messageActionsFacet.of({
-    id: 'remind', label: 'Remind me', applies: (message, chat) => chat.reminders.canRemind(message),
+    id: 'remind', label: 'Remind me', keys: 'm', applies: (message, chat) => chat.reminders.canRemind(message),
     run: ({roomId, eventId, threadId}) => { location.hash = panelHref(roomId, PANEL, eventId!, threadId) },
   }),
   panelsFacet.of({id: PANEL, title: 'Remind me', Component: Remind}),

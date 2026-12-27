@@ -1,0 +1,221 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import type {ChatApi} from '@/chat/api'
+import {createDevice} from '@/chat/drafts.testing'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import type {Composers} from '../composers'
+import {AppProvider, useShownRooms} from '../context'
+import {messageActionsFacet, shortcutsFacet} from '../extensionPoints'
+import {readRoute, recoveryHref, roomHref} from '../route'
+import {Sheet} from '../Sheet'
+import {stayOpen} from '../stayOpen'
+import {Shortcuts} from '.'
+import {placeAt} from './place'
+import {shellShortcuts} from './shell'
+
+// What keys do in a page that has the shell's landmarks, without a real conversation.
+
+const [ROOM, NEXT] = ['!a:x', '!b:x']
+const done = vi.fn<(what: string) => void>()
+const chat = {
+  subscribe: () => () => {}, version: () => 0, drafts: createDevice().reopen(),
+  rooms: () => [], room: () => ({invited: false}), reading: {markRead: async () => done('read')},
+  messages: () => ['one', 'two'].map(id => ({id, roomId: ROOM, body: id})),
+} as unknown as ChatApi
+const runtime = resolveFacetRuntimeSync([
+  shellShortcuts,
+  messageActionsFacet.of({id: 'edit', label: 'Edit', keys: 'e', run: ({id}) => done(`edit ${id}`)}),
+  shortcutsFacet.of({id: 'held', label: 'Held', keys: 'Mod+h', run: () => done('once')}),
+  shortcutsFacet.of({id: 'sheet', label: 'Sheet', keys: 'Mod+k', run: ({show}) => show({label: 'Sheet', Component: () => <p>…</p>})}),
+  shortcutsFacet.of({id: 'fails', label: 'Fails', keys: 'Mod+j', run: async () => { throw new Error('No connection') }}),
+])
+
+const Page = ({sheet}: {sheet: boolean}) => {
+  useShownRooms().current = [ROOM, NEXT]
+  return (
+    <>
+      <nav><ul className="rooms"><li><a href={roomHref(ROOM)}>A</a></li><li><a href={roomHref(NEXT)}>B</a></li></ul></nav>
+      <section className="conversation">
+        <div className="timeline"><ol>{['one', 'two'].map(id => <li key={id} className="message" data-id={id} data-sender="Alice"><div className="bubble">{id}</div></li>)}</ol></div>
+        <footer className="composer"><textarea /></footer>
+      </section>
+      {sheet && <Sheet label="Open" onClose={() => {}}>{() => <p>…</p>}</Sheet>}
+      <Shortcuts />
+    </>
+  )
+}
+
+const restored = vi.fn()
+const placeHere = () => placeAt({
+  target: box(), route: readRoute(location.hash), wholeChat: chat, rooms: [], show: () => {},
+  viewIn: () => ({chat, composers: {read: () => ({mode: null}), restore: restored} as unknown as Composers}),
+})
+
+let root: Root
+const render = (sheet = false) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Page sheet={sheet} /></AppProvider>))
+const box = () => document.querySelector('textarea')!
+/** Whether the browser is kept from doing something with it. */
+const press = async (key: string, more: KeyboardEventInit = {}) => {
+  const event = new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true, ...more})
+  await act(async () => { document.activeElement!.dispatchEvent(event) })
+  return event.defaultPrevented
+}
+const focused = () => document.activeElement?.textContent
+
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  done.mockClear()
+  location.hash = roomHref(ROOM)
+  root = createRoot(document.body.appendChild(document.createElement('div')))
+  await render()
+  box().focus()
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  document.body.replaceChildren()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+it('letters act on a message that keys went to, and are letters anywhere else', async () => {
+  expect(await press('e')).toBe(false)
+  expect(done).not.toHaveBeenCalled()
+  await press('F6', {shiftKey: true})
+  expect(focused()).toBe('two')
+  const row = document.activeElement!
+  expect([row.getAttribute('aria-label'), row.getAttribute('aria-labelledby')]).toEqual(['Alice', `${row.id} ${row.querySelector('.bubble')!.id}`])
+  await press('ArrowUp')
+  expect(await press('e')).toBe(true)
+  expect(done.mock.calls).toEqual([['edit one']])
+})
+
+it('a press on a message ends that, so the next letter doesn’t act on it', async () => {
+  await press('F6', {shiftKey: true})
+  document.querySelector('.message')!.dispatchEvent(new Event('pointerdown', {bubbles: true}))
+  await press('e')
+  expect(done).not.toHaveBeenCalled()
+})
+
+it('leaves alone what an input method is composing', async () => {
+  await press('h', {ctrlKey: true, isComposing: true})
+  await press('h', {ctrlKey: true, keyCode: 229})
+  expect(done).not.toHaveBeenCalled()
+})
+
+it('Escape goes from a message to the text box, and there marks the conversation as read', async () => {
+  await press('F6', {shiftKey: true})
+  await press('Escape')
+  expect(document.activeElement).toBe(box())
+  expect(done).not.toHaveBeenCalled()
+  await press('Escape')
+  expect(done.mock.calls).toEqual([['read']])
+})
+
+it('Escape lets go of a message also where a warning stands in place of the text box', async () => {
+  await press('F6', {shiftKey: true})
+  document.querySelector('.composer')!.remove()
+  await press('Escape')
+  await press('e')
+  expect(done).not.toHaveBeenCalled()
+  await press('Escape')
+  expect(done.mock.calls).toEqual([['read']])
+})
+
+it('does it once for as long as the keys are held', async () => {
+  await press('h', {ctrlKey: true})
+  expect(await press('h', {ctrlKey: true, repeat: true})).toBe(true)
+  expect(done.mock.calls).toEqual([['once']])
+})
+
+it('Enter that’s held presses nothing that has the focus by then, and still makes new lines', async () => {
+  const button = document.body.appendChild(document.createElement('button'))
+  button.focus()
+  expect(await press('Enter')).toBe(false)
+  expect(await press('Enter', {repeat: true})).toBe(true)
+  await render(true)
+  const inSheet = document.querySelector('dialog')!.appendChild(document.createElement('input'))
+  inSheet.focus()
+  expect(await press('Enter', {repeat: true})).toBe(true)
+  box().focus()
+  expect(await press('Enter', {repeat: true})).toBe(false)
+})
+
+it('leaves alone what something else took, and what AltGr writes', async () => {
+  box().onkeydown = event => event.preventDefault()
+  await press('h', {ctrlKey: true})
+  box().onkeydown = null
+  const writes = vi.spyOn(KeyboardEvent.prototype, 'getModifierState').mockImplementation(name => name === 'AltGraph')
+  await press('h', {ctrlKey: true})
+  writes.mockRestore()
+  expect(done).not.toHaveBeenCalled()
+})
+
+it('a sheet closes with the keys that opened it, once they’re pressed again', async () => {
+  const sheet = () => document.querySelector('dialog[open]')
+  await press('k', {ctrlKey: true})
+  expect(sheet()).not.toBeNull()
+  await press('k', {ctrlKey: true, repeat: true})
+  await press('j', {ctrlKey: true})
+  expect(sheet()).not.toBeNull()
+  await press('k', {ctrlKey: true})
+  expect(sheet()).toBeNull()
+})
+
+it('leads nowhere while a new recovery key is on the screen', async () => {
+  const saved = stayOpen()
+  location.hash = recoveryHref
+  await press('h', {ctrlKey: true})
+  expect(done).not.toHaveBeenCalled()
+  saved()
+  await press('h', {ctrlKey: true})
+  expect(done).toHaveBeenCalled()
+})
+
+it('does nothing under something that’s open over the page', async () => {
+  await render(true)
+  await press('h', {ctrlKey: true})
+  expect(done).not.toHaveBeenCalled()
+})
+
+it('a press that closed what it was in isn’t for the page under it', async () => {
+  await render(true)
+  const dialog = document.querySelector('dialog')!
+  dialog.onkeydown = () => dialog.close()
+  await act(async () => { dialog.dispatchEvent(new KeyboardEvent('keydown', {key: 'h', ctrlKey: true, bubbles: true, cancelable: true})) })
+  expect(dialog.open).toBe(false)
+  expect(done).not.toHaveBeenCalled()
+})
+
+it('goes to a conversation by its place in the list, and keeps the browser from its tabs where there’s none', async () => {
+  await press('2', {code: 'Digit2', ctrlKey: true})
+  expect(location.hash).toBe(roomHref(NEXT))
+  expect(await press('7', {code: 'Digit7', ctrlKey: true})).toBe(true)
+  expect(location.hash).toBe(roomHref(NEXT))
+})
+
+it('says why something didn’t work', async () => {
+  await press('j', {ctrlKey: true})
+  expect(document.querySelector('[role=alert]')?.textContent).toBe('No connection')
+})
+
+it('puts words in the text box they were meant for, or in its draft when that’s gone', async () => {
+  const [first, late] = [placeHere(), placeHere()]
+  first.write('hello')
+  expect(box().value).toBe('hello')
+  const other = document.body.appendChild(document.createElement('textarea'))
+  const old = box()
+  old.remove()
+  other.focus()
+  late.write('secret')
+  expect([other.value, old.value]).toEqual(['', 'hello'])
+  expect(restored).toHaveBeenCalledWith(ROOM, {body: 'secret'}, null)
+})
+
+it('a change to what was written doesn’t undo what was written since', () => {
+  const {writing} = placeHere()
+  box().value = 'more'
+  writing!.change({text: '', start: 0, end: 0})
+  expect(box().value).toBe('more')
+})
