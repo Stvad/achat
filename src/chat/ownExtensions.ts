@@ -30,15 +30,20 @@ const parseOffs = (value: unknown): OwnExtension['offs'] | undefined => {
   })
   return all.includes(null) ? undefined : Object.fromEntries(all as [string, [number, number]][])
 }
+/** Only to be shown, so what makes no sense is left out, and the extension stays. */
+const parseFrom = (value: unknown): OwnExtension['from'] => {
+  const {id, name, isChanged, isSure} = (value ?? {}) as Record<string, unknown>
+  return isText(id) && typeof name === 'string' && typeof isChanged === 'boolean' && typeof isSure === 'boolean' ? {id, name, isChanged, isSure} : null
+}
 const parseItem = (value: unknown): OwnExtension | null => {
-  const {id, carried: about, name, hash, at, rooms, removed, changes, offs: switchedOff} = (value ?? {}) as Partial<Record<keyof OwnExtension, unknown>>
+  const {id, carried: about, name, from, hash, at, rooms, removed, changes, offs: switchedOff} = (value ?? {}) as Partial<Record<keyof OwnExtension, unknown>>
   if (!isText(id) || typeof name !== 'string' || typeof hash !== 'string' || typeof at !== 'string' || typeof removed !== 'boolean' || !isCount(changes)) return null
   // Which rooms it was for decides what it may reach, so one that says something else doesn't run everywhere instead.
   if (rooms !== null && !(Array.isArray(rooms) && rooms.every(isText))) return null
   const carried = parseCarried(about)
   if (carried === undefined) return null // or one of a room could run as the person's own
   const offs = parseOffs(switchedOff)
-  return offs === undefined ? null : {id, carried, name, hash, at, rooms, removed, changes, offs}
+  return offs === undefined ? null : {id, carried, name, from: parseFrom(from), hash, at, rooms, removed, changes, offs}
 }
 
 /** In the account's data, encrypted like reminders. The server can neither read nor make them, so what is in the list

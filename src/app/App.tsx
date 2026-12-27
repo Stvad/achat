@@ -203,6 +203,15 @@ const sayErasingFailed = async (show: (phase: Phase) => void) => {
   if (!(await canStillDraw()) && confirm(`${ERASING_FAILED}\n\nTry again now?`)) location.reload()
 }
 
+const LOADED_AGAIN = 'achat.could-not-draw'
+/** For a page that can't draw. By itself only once, or that could go on forever. The page's name says so to the next one,
+ *  because Safari keeps `sessionStorage` in the process that has ended. */
+const mayLoadAgain = () => {
+  const may = window.name !== LOADED_AGAIN || confirm('achat can’t show anything any more. Load it again?')
+  window.name = LOADED_AGAIN
+  return may
+}
+
 type Phase =
   | {kind: 'elsewhere' | 'starting' | 'erasing' | 'taken-over'}
   | {kind: 'signed-out'; engine: Engine; error?: string}
@@ -254,6 +263,8 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   const restartedAt = useRef(-Infinity)
   /** The note about erasing doesn't do for this: Safari can lose it. */
   const erasing = useRef(false)
+  /** The page is about to be loaded again, which would cut off erasing. */
+  const leaving = useRef(false)
 
   useEffect(() => {
     let engine: Engine | null = null
@@ -265,6 +276,20 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       if (stopped || erasing.current) return
       if (next.kind === 'signed-out' && hasRunExtensions()) return location.reload()
       setPhase(next)
+    }
+    /** Where the start has led. The process that React needs for drawing can end while the engine is read from the
+     *  device, and then it would say “Starting…” forever. */
+    const arrive = async (next: Phase) => {
+      const draws = canStillDraw() // asked before React begins, because drawing can take longer than the answer may
+      show(next)
+      // A busy page can answer late, so it's asked twice.
+      if (await draws || await canStillDraw()) window.name = ''
+      else if (!stopped && !erasing.current && mayLoadAgain()) {
+        console.warn('React can’t draw any more, so the page is loaded again')
+        leaving.current = true
+        await stop() // the login may be being saved
+        location.reload()
+      }
     }
     const stop = (atOnce = false) => {
       stopped = true
@@ -314,9 +339,9 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       const finishing = unusedCallback.current
       unusedCallback.current = null
       const error = finishing && await completeOAuth(finishing).then(started.rpc.auth.adoptOauthSession).then(() => null, (e: Error) => e.message)
-      if (!stopped) show(await findSession(started, error ?? undefined))
+      if (!stopped) await arrive(await findSession(started, error ?? undefined))
     }
-    run().catch(e => show({kind: 'failed', message: (e as Error).message}))
+    run().catch(e => arrive({kind: 'failed', message: (e as Error).message}))
     return () => void stop()
   }, [wanted, round])
 
@@ -325,7 +350,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
 
   const startOver = async (erase: typeof signOut, engine: Engine) => {
     const isMine = async () => !!(await claim.current?.isHeld())
-    if (erasing.current) return // asked twice
+    if (erasing.current || leaving.current) return // the former if asked twice
     erasing.current = true
     const done = stayOpen()
     try {

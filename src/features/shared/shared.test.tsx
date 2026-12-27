@@ -151,6 +151,13 @@ it('says more of a link than its site only while the chat shows it', async () =>
   expect(await names('never mind')).toEqual(['example.org']) // edited, and the engine still lists it
 })
 
+it('names a document so that it can’t pass for another kind of file', async () => {
+  vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} })
+  known = ['plan\u202Efdp.exe', '\u202E', `${'a'.repeat(300)}.exe`].map((body, i) => ({...photo(i), eventId: `$${i}`, roomId: '!r:x', senderName: 'Bea', body, attachment: {filename: body}, links: []}) as unknown as SharedItem)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><List roomId="!r:x" kind="files" /></AppProvider>))
+  expect([...document.querySelectorAll('.what')].map(({textContent}) => textContent)).toEqual(['planfdp.exe', 'File', `${'a'.repeat(40)}…${'a'.repeat(15)}.exe`])
+})
+
 it('neither shows nor loads a photo that its sender hid', async () => {
   vi.stubGlobal('IntersectionObserver', class {
     constructor(private report: (entries: {isIntersecting: boolean}[]) => void) {}
