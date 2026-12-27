@@ -143,7 +143,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return room ?? thread ?? null
     },
   }
-  const {checkBeforeSending, ...identities} = createIdentities(unguarded)
+  const {checkBeforeSending, hasChanged, ...identities} = createIdentities(unguarded, roomId => edits.waitIn(roomId))
   const core: ChatCore = {...unguarded, engine: guardSending(engine, checkBeforeSending)}
   const readers = new Map<string, {own: (item: TimelineItemView) => OwnMessage | null; deleted: (item: TimelineItemView) => OwnMessage | null; assemble: ReturnType<typeof createAssembler>}>()
   const readerOf = (roomId: string, threadId: string | null = null) => {
@@ -173,7 +173,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     void changed(roomId)
   }})
   const drafts = createDrafts(session.userId)
-  const edits = createNewestEdits(core, drafts)
+  const edits = createNewestEdits(core, drafts, hasChanged)
   const changes = createChanges(core, {begin: edits.begin, mayWrite: identities.mayWrite})
   const asDeleted = remembered((item: TimelineItemView): TimelineItemView => ({...item, reactions: [],
     content: {kind: 'redacted', reason: null, redacted_by: null, redaction_id: null, pruned: false}}))

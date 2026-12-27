@@ -88,7 +88,7 @@ fuzz('nobody comes to look verified by what they send', 500, fc.asyncProperty(fc
   }, messages: {sendRawEvent: () => later(() => null)}})
   const rooms = [ANN, BEA].map(id => ({room_id: `!${id}`, state: 'joined', is_direct: true, direct_targets: [id]}))
   const core = {engine, userId: ME, rooms: () => rooms, changed: async () => {}, onGap: () => {}, onDispose: () => {}} as unknown as ChatCore
-  const identities = createIdentities(core)
+  const identities = createIdentities(core, () => false)
   const verify = createVerifyPerson(core, {identities, joining: {direct: (id: string) => later(() => `!${id}`)}} as unknown as Pick<ChatApi, 'identities' | 'joining'>)
   await settle()
   for (const each of steps.flatMap(inFull)) {
