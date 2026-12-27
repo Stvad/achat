@@ -2,6 +2,7 @@ import {beforeEach, expect, it, vi} from 'vitest'
 import type {Arrival, ChatApi} from '@/chat/api'
 import type {ChatCore} from '@/chat/core'
 import {createArrivals} from '@/chat/arrivals'
+import {standIn} from '@/chat/chat.testing'
 import {fakeEngine} from '@/chat/engine.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {passOnArrivals} from './arrivals'
@@ -21,7 +22,7 @@ const start = (runtime = resolveFacetRuntimeSync([])) => {
   const eventSource = vi.fn(async (_: {event_id: string}) => ({source: '{}', encrypted: true, original: null as string | null, encryption: verified as string | null})) // eslint-disable-line @typescript-eslint/no-unused-vars
   const {engine, emit} = fakeEngine({timeline: {eventSource}})
   const send = vi.fn<Send>(async (_, __, ___, check) => check())
-  const chat = {arrivals: createArrivals({engine, rooms: () => [{room_id: ROOM, encrypted: true}, {room_id: OTHER, encrypted: true}]} as unknown as ChatCore), answers: {send} as unknown as ChatApi['answers']}
+  const chat = {arrivals: createArrivals({engine, rooms: () => [{room_id: ROOM, encrypted: true}, {room_id: OTHER, encrypted: true}]} as unknown as ChatCore), answers: standIn({answers: {send}}).answers}
   const layers = createLayers(runtime)
   const add = (key: string, kind: 'room' | 'person', extension: Extension, more: Partial<Parameters<typeof createGuard>[0]> = {}) => {
     const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}, ...more})
