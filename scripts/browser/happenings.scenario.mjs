@@ -43,6 +43,8 @@ export const run = async ({page, app, homeserver, browserName, alice, bob, signI
   const row = page.getByRole('link', {name: /Allotment/})
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await row.waitFor()
+  const isUnread = async () => await row.getByLabel(/unread/).count() > 0
+  await until('what was written to be read', async () => !await isUnread())
   await eve.joinRoom(roomId)
   await bob.leave(roomId)
   await until('the engine to have heard of it', async () => alice.getRoom(roomId).getMember(bob.getUserId())?.membership === 'leave')
@@ -50,7 +52,7 @@ export const run = async ({page, app, homeserver, browserName, alice, bob, signI
   const {room_id: after} = await alice.createRoom({name: 'After that'})
   await page.getByRole('link', {name: /After that/}).waitFor()
   assert.match(await row.innerText(), /see you there/, 'the last message is still what somebody wrote')
-  assert.equal(await row.getByLabel(/unread/).count(), 0)
+  assert.equal(await isUnread(), false)
   await alice.leave(after)
   await row.click()
   const posing = 'This chat isn’t encrypted. Bob'
