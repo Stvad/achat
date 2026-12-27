@@ -133,6 +133,20 @@ describe('when the session has ended', () => {
     expect(await world.session()).toEqual({follow_ups: [], stop: false})
   })
 
+  it('another one goes on a minute later if the homeserver failed at the wrong moment', async () => {
+    let failures = 1
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (url.endsWith(`/event/${encodeURIComponent(thread)}`) && failures-- > 0 ? new Response('{}', {status: 502}) : world.fakeFetch(url, init)))
+    await conflict()
+    expect(world.briefs).toHaveLength(1)
+    await world.nextMinute()
+    expect(world.briefs).toHaveLength(2)
+    expect(world.last().body).toContain(SESSION)
+    await world.session({state: 'leaving'})
+    pass(4 * 60)
+    await look()
+    expect(world.last().body).toContain('I had it looked into once, without success')
+  })
+
   it('that uses up none of the owner’s requests, but there’s a limit of its own', async () => {
     await enter({dailyLimit: 1})
     await world.session({state: 'leaving'})

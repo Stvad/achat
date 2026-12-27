@@ -3,6 +3,7 @@ import type {Drafts} from './drafts'
 import type {Places} from './places'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
+export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
 
@@ -316,6 +317,8 @@ export interface ChatApi {
   subscribe(listener: () => void): () => void
   /** Goes up on every change; pairs with `subscribe` for useSyncExternalStore. */
   version(): number
+  /** Whether everything the server knew is here, as far as achat can tell: not right after starting, nor offline. */
+  live(): boolean
   /** False until there's something to show, or it's known that there won't be. */
   ready(): boolean
   /** In no order that means anything. */
@@ -348,6 +351,9 @@ export interface ChatApi {
     /** Loads back to the first message you haven't read, and answers with the server's id. Null when there's
      *  none. Rejects when that can't be told, which isn't the same. */
     firstUnread(roomId: string): Promise<string | null>
+    /** Null when the room has everything the server knew. Otherwise, such as after starting, it settles once what
+     *  others wrote meanwhile has arrived, and says whether there was anything. Without a connection it waits. */
+    missed(roomId: string): Promise<boolean> | null
     /** Up to a message, or everything, except in the room's threads (`threads.markAllRead`). */
     markRead(roomId: string, upTo?: Message): Promise<void>
     /** User ids of others who are writing. */
@@ -355,7 +361,8 @@ export interface ChatApi {
     /** Does nothing when you don't share it. Lasts a few seconds, so repeat it. */
     setTyping(roomId: string, typing: boolean): Promise<void>
     sharing(): Sharing
-    share(change: Partial<Sharing>): Promise<void>
+    /** Says whether the choice could be saved. If not, it lasts until achat starts again. */
+    share(change: Partial<Sharing>): Promise<boolean>
   }
   /** src/chat/threads.ts */
   threads: {
@@ -430,8 +437,8 @@ export interface ChatApi {
   /** Changes to messages already sent (src/chat/changes.ts). */
   changes: {
     canEdit(message: Message): boolean
-    /** Whether editing would drop formatting from another app, hidden words included. */
-    losesFormatting(message: Message): boolean
+    /** Whether editing would drop formatting from another app, hidden words included. `mentions` go with the text. */
+    losesFormatting(message: Message, mentions?: readonly Mention[]): boolean
     edit(message: Message, text: OutgoingText): Promise<void>
     canCaption(message: Message): boolean
     /** Changes the text sent with a file, or adds some. Null takes it away. */
@@ -513,6 +520,18 @@ export interface ChatApi {
     join(address: Pick<RoomAddress, 'address' | 'via'>): Promise<string>
     /** Also declines an invitation. */
     leave(roomId: string): Promise<void>
+  }
+  /** How everyone on Matrix sees you (src/chat/ownProfile.ts). What it is now: `people.profile`. */
+  ownProfile: {
+    /** As of the last `load`, with what was saved since. */
+    current(): Person | null
+    load(): Promise<void>
+    /** Whether a change is under way, and why the last one failed. */
+    saving(): {now: boolean; error: string}
+    /** This and `setPicture` go one at a time. Most servers also replace what was set for one room only. */
+    rename(name: string): Promise<void>
+    /** Cut to a square. Null takes it away. */
+    setPicture(picture: Blob | null): Promise<void>
   }
   /** What a room is like for everyone in it (src/chat/roomSettings.ts). */
   roomSettings: {

@@ -52,12 +52,17 @@ const MessageRow = memo(({message, startsGroup, isNamed}: {message: Message; sta
 const GROUP_GAP_MS = 5 * 60_000
 const dayOf = (message: Message) => new Date(message.sentAt).toDateString()
 
+/** Whether it says who it's from. */
+export const startsGroup = (previous: Message | undefined, message: Message) =>
+  !previous || dayOf(previous) !== dayOf(message) || previous.senderId !== message.senderId || message.sentAt - previous.sentAt > GROUP_GAP_MS
+
 /** Rows for messages, with a heading for each day, and a line above `unreadFrom`, the server's
- *  id of the first unread one. Goes inside a list. */
-export const MessageList = ({roomId, messages, unreadFrom = null}: {roomId: string; messages: readonly Message[]; unreadFrom?: string | null}) => {
+ *  id of the first unread one. `rest` are those before them that aren't drawn. Goes inside a list. */
+export const MessageList = ({roomId, messages, rest = [], unreadFrom = null}: {roomId: string; messages: readonly Message[]; rest?: readonly Message[]; unreadFrom?: string | null}) => {
   const person = useChatData(chat => chat.room(roomId)?.personId, [roomId])
+  const isOther = ({mine, senderId}: Message) => !mine && senderId !== person
   /** Not in a chat with one person, unless somebody else wrote there too: one can join, or be a bot. */
-  const isNamed = messages.some(({mine, senderId}) => !mine && senderId !== person)
+  const isNamed = messages.some(isOther) || rest.some(isOther)
   // Flat, so each row keeps its own key: nested arrays are keyed by position, and older
   // messages arriving would rebuild every row.
   return messages.flatMap((message, i) => {
@@ -68,7 +73,7 @@ export const MessageList = ({roomId, messages, unreadFrom = null}: {roomId: stri
       newDay && <li key={`day-${message.id}`} className="day"><Day at={message.sentAt} /></li>,
       unread && <li key="unread" className="unread-line">New messages</li>,
       <MessageRow key={message.id} message={message} isNamed={isNamed}
-        startsGroup={newDay || unread || previous.senderId !== message.senderId || message.sentAt - previous.sentAt > GROUP_GAP_MS} />,
+        startsGroup={unread || startsGroup(previous ?? rest.at(-1), message)} />,
     ]
   })
 }

@@ -19,38 +19,120 @@ const HEADERS = {
   'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
   'Permissions-Policy': 'camera=(), geolocation=(self), microphone=(self), publickey-credentials-get=(), publickey-credentials-create=()',
 }
-const keptPage = async cache => {
-  const kept = await cache.match('/')
+/** Null if there is none, or if the browser's storage is broken. achat has to open all the same. */
+const keptPage = async () => {
+  const kept = await caches.open(CACHE).then(cache => cache.match('/')).catch(() => null)
   const policy = kept?.headers.get('Content-Security-Policy')
   return kept ? new Response(kept.body, {headers: {...HEADERS, ...(policy && {'Content-Security-Policy': policy})}}) : null
 }
 
-const page = async request => {
+/** The newest page there was, whether all of its parts are here or not. */
+const NEWEST = '/newest'
+
+/** Only with every part it needs to start, which it names itself (vite.config.ts). The connection can drop
+ *  before they've all come, or another deploy can take them away. Then the page before still opens. */
+const keepWhole = async (response, start) => {
+  const parts = (await response.clone().text()).match(/\/assets\/[^"\s]+/g)
+  if (!parts) throw new Error('This isn’t achat') // such as a page for signing in to a wifi
+  beingKept++
+  try {
+    await tidying
+    await (await caches.open(CACHE)).put(NEWEST, response.clone())
+    await Promise.all(parts.map(keepPart))
+    if (start < newestKept) return
+    newestKept = start
+    await (await caches.open(CACHE)).put('/', response)
+  } finally {
+    beingKept--
+  }
+}
+/** Counted, because an older version can be complete only after a newer one. */
+let [starts, newestKept] = [0, 0]
+
+/** Every file that `text` names, and those that these name in turn, as far as they're here. */
+const namedIn = async (cache, text, paths = new Set()) => {
+  for (const [, name] of text.matchAll(/(?:\/assets|\.)\/([\w.-]+\.(?:js|css|wasm))/g)) {
+    const path = `/assets/${name}`
+    if (paths.has(path)) continue
+    paths.add(path)
+    if (name.endsWith('.js')) await namedIn(cache, await (await cache.match(path))?.text() ?? '', paths)
+  }
+  return paths
+}
+/** How many versions are on their way here, and the deleting that they have to wait for. */
+let [beingKept, tidying] = [0, Promise.resolve()]
+/** Deletes the files that only older versions used, if the one that's kept runs. */
+const tidy = async entry => {
   const cache = await caches.open(CACHE)
-  const cached = await keptPage(cache)
-  const fresh = fetch(request).then(response => {
-    if (response.ok) void cache.put('/', response.clone())
-    return response
+  const text = await (await cache.match('/')).text()
+  if (!text.includes(entry)) return
+  const named = await namedIn(cache, text)
+  const isOld = ({url}) => new URL(url).pathname.startsWith('/assets/') && !named.has(new URL(url).pathname)
+  await Promise.all((await cache.keys()).filter(isOld).map(request => cache.delete(request)))
+}
+const engineIn = text => /\bsable_wasm_bg-[\w-]+/.exec(text)?.[0]
+/** achat runs, from the script at `entry`. */
+const settle = async entry => {
+  const cache = await caches.open(CACHE)
+  const [kept, newest] = await Promise.all(['/', NEWEST].map(async path => await (await cache.match(path))?.text() ?? ''))
+  // An older version mustn't open what a newer engine has written. Until the new one is kept, none does.
+  if (kept && newest.includes(entry) && engineIn(kept) !== engineIn(newest)) await cache.delete('/')
+  // On the very first visit none of it came through here.
+  if (!(await keptPage())) await keepWhole(newest.includes(entry) ? await cache.match(NEWEST) : await fetch('/', {cache: 'no-cache'}), ++starts)
+  if (beingKept) return // it may need what would be deleted
+  await (tidying = tidying.then(() => tidy(entry)).catch(error => console.warn('Older versions are still here', error)))
+}
+
+const page = event => {
+  const fresh = fetch(event.request)
+  if (new URL(event.request.url).pathname === '/') {
+    coming.clear() // what hangs since the last start mustn't hold up this one
+    const start = ++starts
+    event.waitUntil(fresh.then(async response => response.ok && keepWhole(response.clone(), start)).catch(error => console.warn('This version isn’t kept', error)))
+  }
+  const kept = keptPage()
+  const works = fresh.then(async response => (response.status < 500 ? response : await kept ?? response), async error => {
+    const instead = await kept
+    if (instead) return instead
+    throw error
   })
-  if (!cached) return fresh
-  const timeout = new Promise(resolve => setTimeout(() => resolve(cached), NETWORK_WAIT_MS))
-  return Promise.race([fresh.catch(() => cached), timeout])
+  const slow = new Promise(resolve => setTimeout(resolve, NETWORK_WAIT_MS)).then(async () => await kept ?? works)
+  return Promise.race([works, slow])
 }
 
 /** For the offer to reload (src/app/updates.ts). Told from here because this sees every part that's asked
  *  for, also those that a package or a worker loads by itself. */
 const tellMissing = async () => (await self.clients.matchAll({type: 'window'})).forEach(open => open.postMessage('part-missing'))
 
-const asset = async request => {
-  const cache = await caches.open(CACHE)
-  const cached = await cache.match(request)
-  if (cached) return cached
+/** What is on its way, because a page asks for the parts that are being kept for it at the same time. */
+const coming = new Map()
+/** From the server, and onto this device. `kept` is for who relies on that. */
+const load = path => {
+  if (coming.has(path)) return coming.get(path)
   // For a file that a deploy took away, the server answers with the app's page. Keeping that, here or
   // in the browser's own cache, would break the file for good if another deploy brings it back.
-  const response = await fetch(request, {cache: 'no-cache'})
-  if (response.headers.get('content-type')?.startsWith('text/html')) void tellMissing()
-  else if (response.ok) void cache.put(request, response.clone())
-  return response
+  const answer = fetch(path, {cache: 'no-cache'})
+  const kept = answer.then(async response => {
+    const isPage = response.headers.get('content-type')?.startsWith('text/html')
+    if (isPage) void tellMissing()
+    if (isPage || !response.ok) throw new Error(`${path} isn’t there`)
+    await (await caches.open(CACHE)).put(path, response.clone())
+  })
+  const both = {answer, kept}
+  coming.set(path, both)
+  kept.catch(() => {}).finally(() => coming.get(path) === both && coming.delete(path))
+  return both
+}
+
+const keptPart = path => caches.open(CACHE).then(cache => cache.match(path)).catch(() => undefined)
+const keepPart = async path => await keptPart(path) ?? load(path).kept
+
+const asset = async (event, path) => {
+  const part = await keptPart(path)
+  if (part) return part
+  const {answer, kept} = load(path)
+  event.waitUntil(kept.catch(() => {}))
+  return (await answer).clone()
 }
 
 // What another app shares with achat (`share_target` in the manifest). It stays on the device: it
@@ -89,8 +171,8 @@ self.addEventListener('fetch', event => {
   // Not part of the app: the owner merges there with a passkey (merge/). Only the server may say what it is.
   if (url.pathname.startsWith('/merge/')) return
   if (url.pathname.startsWith('/extension/')) event.respondWith(extension(url.pathname))
-  else if (request.mode === 'navigate') event.respondWith(page(request))
-  else if (url.pathname.startsWith('/assets/')) event.respondWith(asset(request))
+  else if (request.mode === 'navigate') event.respondWith(page(event))
+  else if (url.pathname.startsWith('/assets/')) event.respondWith(asset(event, url.pathname))
 })
 
 // Push. iOS takes the subscription away from an app that receives a push without showing a
@@ -152,11 +234,17 @@ const stored = async (name, path, key) => {
 // Holds /rooms and /show. The app writes them (src/features/messagePush.ts), and deletes them at sign-out.
 const KEPT = 'achat-room-names-v1'
 
+/** The room's picture, if the app has left one (src/features/notificationPictures.ts). */
+const lookIn = async roomId => {
+  const icon = await stored(KEPT, `/picture/${encodeURIComponent(roomId)}`, 'icon')
+  return typeof icon === 'string' && icon.startsWith('data:image/') ? {...LOOK, icon} : LOOK
+}
+
 // What it's about, only this device knows (src/features/reminderPush.ts).
 const handleReminder = async ({id}) => {
   const {roomName = 'achat', roomId, eventId} = await stored('achat-reminders-v1', '/reminders', id) ?? {}
   await self.registration.showNotification(roomName, {
-    body: 'Reminder about a message', ...LOOK, tag: `reminder:${id}`, renotify: true, data: {roomId, eventId},
+    body: 'Reminder about a message', ...(isOpen(await chosen()) ? await lookIn(roomId) : LOOK), tag: `reminder:${id}`, renotify: true, data: {roomId, eventId},
   })
 }
 
@@ -196,44 +284,68 @@ let turn = Promise.resolve()
  *  gets stuck or fails doesn't hold up the next. */
 const inTurn = show => (turn = Promise.race([turn, pause(2 * READ_MS)]).then(show, show))
 
-/** What the person chose to see. Nothing if it isn't there, as after signing out. */
-const chosen = async () => await stored(KEPT, '/show', 'show') ?? 'nothing'
+/** How many notifications the browser was given, and what the last of each tag says until it shows. */
+let given = 0
+const onItsWay = new Map()
+/** How many messages a notification knows to be in it. */
+const REMEMBERED = 50
+
+/** What the person chose to see. Undefined after signing out, or once notifications are off. */
+const chosen = () => stored(KEPT, '/show', 'show')
+/** Whether it may say where something was said. */
+const isOpen = show => show === 'message' || show === 'name'
+
+/** A notification with one more message in it than `last`, the data of the one it replaces. `text` is undefined if it can't be told. */
+const compose = ({roomId, eventId, sender, ...push}, {room, text, show = 'nothing', last}) => {
+  const {words} = self
+  const threadId = isOpen(show) ? push.threadId : undefined
+  const who = isOpen(show) ? words.oneLine(sender?.name) || words.oneLine(sender?.id) : ''
+  const roomName = isOpen(show) ? room.name ?? words.oneLine(push.room) : ''
+  const {lines: earlier = [], arrived, ids = [arrived]} = last?.show === show ? last : {}
+  // The homeserver sends one again if it didn't hear that it arrived.
+  const isRepeated = ids.includes(eventId)
+  const lines = isRepeated ? earlier : words.addMessage(earlier, {who, text: show === 'message' && who ? text : undefined})
+  const others = lines.some(line => line.who !== who)
+  // A direct chat is usually called what the other person is. The name alone doesn't show that: in a
+  // group anyone can take the group's, and then write "Ann: I quit".
+  const titleSaysWho = !roomName || (sender?.id === room.person && words.oneLine(roomName) === who)
+  const where = roomName || who
+  return {
+    title: threadId && where ? `Thread ${titleSaysWho ? 'with' : 'in'} ${where}` : where || 'achat',
+    body: words.toBody(lines, others || !titleSaysWho),
+    data: {roomId, threadId, arrived: isRepeated ? arrived : eventId, ids: isRepeated ? ids : [...ids, eventId].slice(-REMEMBERED), lines, show},
+  }
+}
 
 const handleMessage = async push => {
-  const {roomId, eventId, unread} = push
-  const {words} = self
+  const {roomId, unread} = push
   const about = stored(KEPT, '/rooms', roomId).then(room => room ?? {})
+  const looked = lookIn(roomId)
   const reading = chosen().then(async show => (show === 'message' ? readMessage(push, (await about).encrypted) : undefined))
     .catch(error => console.warn('A message couldn’t be read', error))
   await inTurn(async () => {
-    const [room, read] = await Promise.all([about, reading])
+    const [room, text, look] = await Promise.all([about, reading, looked])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
-    // Only now, because it may have changed meanwhile.
-    const show = await chosen()
-    const threadId = show === 'nothing' ? undefined : push.threadId
-    const tag = tagOf(roomId, threadId)
-    const [last] = await self.registration.getNotifications({tag}).catch(() => [])
-    const text = show === 'message' ? read : undefined
-    const who = show === 'nothing' ? '' : words.oneLine(push.sender?.name) || words.oneLine(push.sender?.id)
-    const roomName = show === 'nothing' ? '' : room.name ?? words.oneLine(push.room)
-    const {arrived, lines: earlier = []} = last?.data?.show === show ? last.data : {}
-    // The homeserver sends one again if it didn't hear that it arrived.
-    const lines = earlier.length && arrived === eventId ? earlier : words.addLine(earlier, {who, text})
-    const others = lines.some(line => line.who !== who)
-    // A direct chat is usually called what the other person is. The name alone doesn't show that: in a
-    // group anyone can take the group's, and then write "Ann: I quit".
-    const titleSaysWho = !roomName || (push.sender?.id === room.person && words.oneLine(roomName) === who)
-    const where = roomName || who
-    const title = threadId && where ? `Thread ${titleSaysWho ? 'with' : 'in'} ${where}` : where || 'achat'
-    // A newer one replaces the last with this tag.
-    await self.registration.showNotification(title, {
-      body: words.toBody(lines, others || !titleSaysWho),
-      ...LOOK, tag, renotify: !inUse, silent: inUse, data: {roomId, threadId, arrived: eventId, lines, show},
-    })
-    // The app is on screen and shows the message itself.
-    if (inUse) (await self.registration.getNotifications({tag})).forEach(notification => notification.close())
+    for (;;) {
+      const before = given
+      // Only now, because it may have changed meanwhile.
+      const show = await chosen()
+      const tag = tagOf(roomId, isOpen(show) ? push.threadId : undefined)
+      const last = onItsWay.get(tag) ?? (await self.registration.getNotifications({tag}).catch(() => []))[0]?.data
+      if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
+      const {title, body, data} = compose(push, {room, text, show, last})
+      given++
+      onItsWay.set(tag, data)
+      // A newer one replaces the last with this tag.
+      await self.registration.showNotification(title, {body, ...(isOpen(show) ? look : LOOK), tag, renotify: !inUse, silent: inUse, data})
+        .finally(() => onItsWay.get(tag) === data && onItsWay.delete(tag))
+      const isOutdated = await chosen() !== show // Signed out, or chose to see less, while it was being put together.
+      // On screen the app shows the message itself, and how many are unread. A newer one stays.
+      if (isOutdated || inUse) (await self.registration.getNotifications({tag})).forEach(shown => shown.data?.arrived === data.arrived && shown.close())
+      else if (show && Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
+      if (!isOutdated) return
+    }
   })
-  if (Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
 }
 
 const handlePush = async (data, receivedAt) => {
@@ -249,6 +361,7 @@ self.addEventListener('push', event => event.waitUntil(handlePush(event.data, Da
 
 self.addEventListener('message', event => {
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
+  if (typeof event.data?.started === 'string') event.waitUntil(settle(event.data.started).catch(error => console.warn('This version isn’t kept', error)))
 })
 
 const openApp = async ({roomId, eventId, threadId, arrived} = {}) => {

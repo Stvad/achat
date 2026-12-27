@@ -10,7 +10,7 @@ const send = vi.fn()
 const chat = {
   subscribe: () => () => {}, version: () => 0, ready: () => true, sendText,
   rooms: () => [room('a'), room('b', {encrypted: false}), room('c', {invited: true}), room('d', {lowPriority: true})],
-  attachments: {location: {has: async () => false}, send},
+  attachments: {location: {look: async () => 'none'}, send},
 } as unknown as ChatApi
 
 let kept: FormData | null
@@ -47,6 +47,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 it('puts shared text into the text box of the conversation picked, and sends nothing', async () => {
@@ -73,6 +74,18 @@ it('offers shared files for sending there, with the text as their caption', asyn
   expect([items.map(({file}) => file.name), caption]).toEqual([['one.jpg', 'two.pdf'], 'by the lake'])
   expect(send).not.toHaveBeenCalled()
   expect(page.querySelector('output')!.textContent).toBe('')
+})
+
+it('keeps the first copy of a shared file until it has gone out, if it’s too big for a second one', async () => {
+  kept!.append('files', new File(['1'], 'film.mp4'))
+  vi.spyOn(File.prototype, 'size', 'get').mockReturnValue(200_000_000)
+  await open()
+  await press('Room a')
+  expect(stagingOf(chat).of('a').items.length).toBe(1)
+  expect(page.querySelector('aside')!.textContent, 'it isn’t offered a second time').toBe('')
+  expect(kept, 'achat could close').not.toBeNull()
+  await act(() => stagingOf(chat).send('a'))
+  expect(kept).toBeNull()
 })
 
 it('keeps it until it’s discarded, and says so when nothing is there', async () => {

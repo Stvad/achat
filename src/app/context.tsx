@@ -28,6 +28,8 @@ const viewOf = (chat: ChatApi, makeComposers = () => createComposers(chat.drafts
   views.set(chat, view)
   return view
 }
+/** The text boxes of a chat, or of a thread's, where there's no component to ask with `useComposers`. */
+export const composersOf = (chat: ChatApi): Composers => viewOf(chat).composers
 const viewIn = (whole: ChatApi, roomId: string, threadId: string | null) =>
   threadId === null ? viewOf(whole) : viewOf(whole.threads.in(roomId, threadId), () => viewOf(whole).composers.in(threadId))
 
@@ -77,6 +79,11 @@ export const useThreadDrafts = (roomId: string): ReadonlyMap<string, string> => 
     return new Map([...texts, ...withFiles.filter(threadId => !texts.has(threadId)).map(threadId => [threadId, ''] as const)])
   }, [roomId, texts, places])
 }
+/** Whether files or a recording wait unsent in a room itself. */
+export const useWaitingFiles = (roomId: string): boolean => {
+  const {files} = useWholeChat().drafts
+  return useSyncExternalStore(files.subscribe, () => files.places().has(roomId))
+}
 /** Returns a function that shows a message, given the server's id, in its room or in the thread it's in.
  *  `messageHref` is the link for it. */
 export const useJump = () => {
@@ -96,10 +103,11 @@ export const useJump = () => {
     else location.hash = to
   }, [wholeChat, here])
 }
-/** For the room's view: where someone asked to go, and what to call once there. */
+/** For the room's view: where someone asked to go, what to call once there, and to go to a message that's in this
+ *  view for certain. Elsewhere it's `useJump`. */
 export const useJumpTarget = (roomId: string) => {
   const {jumps} = useApp()
-  return {jump: useSyncExternalStore(jumps.subscribe, () => jumps.read(roomId)), done: jumps.done}
+  return {jump: useSyncExternalStore(jumps.subscribe, () => jumps.read(roomId)), done: jumps.done, ask: jumps.ask}
 }
 /** For controls beside the text box that send something themselves: the message being answered, and
  *  what to call once the answer is on its way. What's typed stays. */
@@ -131,12 +139,20 @@ export const useExtensions = (): Extensions => {
   return extensions
 }
 
-/** Reads from the chat and re-reads after every change. `select` must depend only on `deps`. */
+/** Reads from the chat and re-reads after every change. `select` must depend only on `deps`. Draws again only
+ *  when it gives something else, because every message in a long chat has some of these. */
 export const useChatData = <T,>(select: (chat: ChatApi) => T, deps: readonly unknown[]): T => {
   const chat = useChat()
-  const version = useSyncExternalStore(chat.subscribe, chat.version)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => select(chat), [chat, version, ...deps])
+  const read = useMemo(() => {
+    let last: {version: number; value: T} | null = null
+    return () => {
+      const version = chat.version()
+      if (last?.version !== version) last = {version, value: select(chat)}
+      return last.value
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat, ...deps])
+  return useSyncExternalStore(chat.subscribe, read)
 }
 
 /** Like `useState`, for what someone fills in: it's still there after achat was closed. Null when there's
@@ -153,6 +169,9 @@ export const useKept = <T,>(part: string, place: string, isWorth: (value: Partia
     drafts.save(part, place, next && isWorth(next) ? next : null)
   }, [drafts, part, place, isWorth])]
 }
+
+/** For features too. */
+export {useStill} from './still'
 
 /** Keeps achat from starting itself again while `busy`, for what that would cut off. */
 export const useStayOpen = (busy: boolean): void => {

@@ -45,7 +45,7 @@ export const serveApp = async homeserver => {
     const {pathname} = new URL(request.url, 'http://x')
     if (pathname === '/push/key') return response.writeHead(200).end(JSON.stringify({publicKey: 'test'}))
     if (pathname.startsWith('/push/')) {
-      const answer = answerPush?.(pathname.slice('/push/'.length), JSON.parse(await text(request) || '{}'))
+      const answer = await answerPush?.(pathname.slice('/push/'.length), JSON.parse(await text(request) || '{}'))
       return response.writeHead(answer ? 200 : 404, {'content-type': 'application/json'}).end(JSON.stringify(answer ?? {}))
     }
     if (refused && pathname.includes(refused)) {
@@ -120,16 +120,26 @@ export const startGate = async homeserver => {
   return gate
 }
 
+/** From the first screen, with a password. */
+export const fillSignIn = async (page, server, user) => {
+  await page.getByLabel('Server').fill(server)
+  await page.getByRole('button', {name: 'Continue'}).click()
+  await page.getByLabel('Username').fill(user)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', {name: 'Sign in'}).click()
+}
+
 export const post = (url, token, body = {}) => fetch(url, {method: 'POST', headers: token ? {Authorization: `Bearer ${token}`} : {}, body: JSON.stringify(body)})
 
-export const device = async (homeserver, user, {register = false} = {}) => {
+/** `named` is what other devices call it. `fetchFn` sends its requests. */
+export const device = async (homeserver, user, {register = false, named, fetchFn} = {}) => {
   let secret
   const anonymous = sdk.createClient({baseUrl: homeserver, logger: silent})
   const login = register
-    ? await anonymous.registerRequest({username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}})
-    : await anonymous.loginRequest({type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD})
+    ? await anonymous.registerRequest({username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}, initial_device_display_name: named})
+    : await anonymous.loginRequest({type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD, initial_device_display_name: named})
   const client = sdk.createClient({
-    baseUrl: homeserver, userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
+    baseUrl: homeserver, fetchFn, userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
     logger: silent,
     cryptoCallbacks: {
       cacheSecretStorageKey: (id, _info, key) => (secret = [id, key]),
@@ -255,15 +265,15 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     && !message.text().includes('/localhost/.well-known/') && problems.push(message.text()))
   page.on('console', message => ['error', 'warning'].includes(message.type()) && logged.push(message.text().trim().slice(0, 300)))
   const signIn = async () => {
-    await page.getByLabel('Server').fill(gate.url)
-    await page.getByRole('button', {name: 'Continue'}).click()
-    await page.getByLabel('Username').fill(me)
-    await page.getByLabel('Password').fill(PASSWORD)
-    await page.getByRole('button', {name: 'Sign in'}).click()
+    await fillSignIn(page, gate.url, me)
     await page.getByRole('link', {name: /Secret plans/}).waitFor()
     // What he sends before that isn't encrypted for this device, so it could never read it.
     const [aliceId, deviceId] = [alice.getUserId(), await deviceIdOf(homeserver, gate.token)]
-    await until('Bob’s app to hear of this device', async () => (await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.has(deviceId))
+    const known = async () => [...(await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.keys() ?? []]
+    await until('Bob’s app to hear of this device', async () => (await known()).includes(deviceId)).catch(async error => {
+      const {device_keys: keys} = await (await post(`${homeserver}/_matrix/client/v3/keys/query`, bob.getAccessToken(), {device_keys: {[aliceId]: []}})).json()
+      throw new Error(`${error.message}: ${deviceId}. His app has ${await known()} and is ${bob.getSyncState()}. The server has keys of ${Object.keys(keys?.[aliceId] ?? {})}.`)
+    })
   }
   const unlock = async () => {
     await page.getByRole('button', {name: 'Enter recovery key'}).click()
@@ -319,11 +329,18 @@ export const openSettings = async page => {
   await page.getByRole('link', {name: 'Settings', exact: true}).click()
   return page.getByRole('region', {name: 'Settings', exact: true})
 }
+/** Gives the question that came before it. Answered at once, because the click can wait for that. */
 export const signOut = async page => {
   const settings = await openSettings(page)
-  page.once('dialog', dialog => dialog.accept())
-  await settings.getByRole('button', {name: 'Sign out'}).click()
+  const [question] = await Promise.all([
+    page.waitForEvent('dialog').then(async dialog => {
+      await dialog.accept()
+      return dialog.message()
+    }),
+    settings.getByRole('button', {name: 'Sign out'}).click(),
+  ])
   await page.getByLabel('Server').waitFor()
+  return question
 }
 
 export const onScreen = row => until(`${row} to be on screen`, async () => await row.count() && row.evaluate(element => {

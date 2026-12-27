@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import {beforeEach, expect, vi} from 'vitest'
-import {createAnswers, fuzz, mostly, share} from '@/fuzz.testing'
+import {createAnswers, fuzz, mostly} from '@/fuzz.testing'
 import {Account} from './account.testing'
 import {cancelStartingOver, confirmKeySaved, createRecoveryKey, finishStartingOver, replaceRecoveryKey, startOver, turnOnBackup, unlockWithRecoveryKey} from './recovery'
 import {isKeyUnsaved, noteUnsavedKey} from './unsavedKey'
@@ -28,9 +28,8 @@ const together = async (account: Account, acts: readonly Act[], unlocked: number
     network.answer(pick, ok)
     await settle()
   }
-  await network.answerAll(settle)
+  const made = await network.answerUntil(keys, settle)
   online = true
-  const made = await keys
   return {before, results: devices.map(({me}, i) => ({me, key: made[i]}))}
 }
 
@@ -87,27 +86,30 @@ const turnOnTogether = async (count: number, picks: readonly number[], waits: re
     network.answer(pick, true)
     await settle()
   }
-  await network.answerAll(settle)
-  while (vi.getTimerCount()) {
-    vi.advanceTimersToNextTimer()
-    await settle()
-    await network.answerAll(settle)
-  }
+  // The waits come last, once nobody else asks for anything.
+  let quiet = 0
+  const result = await network.answerUntil(told, async () => {
+    await settle() // or a device that just got its answer would count as quiet
+    quiet = network.isOpen() ? 0 : quiet + 1
+    if (quiet > 5 && vi.getTimerCount()) vi.advanceTimersToNextTimer()
+  })
   vi.useRealTimers()
   vi.restoreAllMocks()
-  return {account, key, told: await told}
+  return {account, key, told: result}
 }
 
+/** Far enough apart that no two end in the same millisecond. Devices that do can be told to try again. */
+const differentWaits = fc.uniqueArray(fc.nat(99), {minLength: 3, maxLength: 3}).map(waits => waits.map(wait => wait / 100))
 const manyAnswers = fc.array(fc.nat(20), {maxLength: 90, size: 'max'})
 fuzz('the recovery key opens the backup after several devices turned it on, in whatever order the server answers', 60,
-  fc.asyncProperty(fc.integer({min: 1, max: 3}), manyAnswers, fc.uniqueArray(share, {minLength: 3, maxLength: 3}), async (count, picks, waits) => {
+  fc.asyncProperty(fc.integer({min: 1, max: 3}), manyAnswers, differentWaits, async (count, picks, waits) => {
     const {account, key, told} = await turnOnTogether(count, picks, waits)
     expect(told).toEqual(told.map(() => true))
     expect(account.opens(key)).toBe(true)
   }))
 
 fuzz('a key doesn’t count as unsaved when nothing changed, and does when it may not open the backup', 60,
-  fc.asyncProperty(fc.constantFrom('replaced', 'off', 'fine'), fc.constantFrom('turn on', 'start over'), fc.boolean(), order, async (backup, act, wasUnsaved, answers) => {
+  fc.asyncProperty(fc.constantFrom('replaced', 'off', 'fine'), fc.constantFrom('turn on', 'start over'), fc.boolean(), fc.boolean(), order, async (backup, act, wasUnsaved, replaceable, answers) => {
     localStorage.clear()
     const account = new Account()
     vi.stubGlobal('fetch', account.fetch)
@@ -118,17 +120,20 @@ fuzz('a key doesn’t count as unsaved when nothing changed, and does when it ma
     if (act === 'turn on') await unlockWithRecoveryKey(me, key)
     if (backup === 'replaced') account.backup = {}
     account.isBackupOff = backup === 'off'
+    account.replaceable = replaceable // without a password
     if (wasUnsaved) noteUnsavedKey('@me:x')
     online = false
     const opened = account.opens(key)
     const works = act === 'turn on' ? turnOnBackup(me, key).then(() => true, () => false)
-      : startOver(me).then(({step}) => (step === 'done' ? false : cancelStartingOver(me).then(() => false)), () => false)
+      // If it fails, the server may have replaced the keys all the same. If it worked, there's a new recovery key.
+      : startOver(me).then(({step}) => (step === 'done' ? null : cancelStartingOver(me).then(() => false)), () => null)
     for (const [pick, ok] of answers) {
       network.answer(pick, ok)
       await settle()
     }
-    await network.answerAll(settle)
-    if (await works) expect([account.opens(key), isKeyUnsaved('@me:x')]).toEqual([true, false])
+    const outcome = await network.answerUntil(works, settle)
+    if (outcome) expect([account.opens(key), isKeyUnsaved('@me:x')]).toEqual([true, false])
+    else if (outcome === null) expect(!opened || account.opens(key) || isKeyUnsaved('@me:x')).toBe(true)
     else if (opened) expect([account.opens(key), isKeyUnsaved('@me:x')]).toEqual([true, wasUnsaved])
   }))
 
