@@ -17,11 +17,9 @@ fuzz('gives all devices the same, whatever they hear first and how often', 300, 
 
 it('keeps whose it was if another achat, which doesn’t know of that, says the same without it', () => {
   const mine: OwnExtension = {id: 'one', carried: null, name: 'a', from: {id: '@a:x', name: 'A', isChanged: false, isSure: true}, hash: 'x', at: 'x', rooms: null, removed: false, changes: 1, offs: {}}
-  const {from: _, ...older} = mine
-  const theirs = {...older, offs: switchedOff(older, 'tablet')} as OwnExtension
+  const theirs = {...mine, from: null, offs: switchedOff(mine, 'tablet')}
   for (const both of [merge(mine, theirs), merge(theirs, mine)]) expect(both).toEqual({...theirs, from: mine.from})
-  expect(isSame(mine, older as OwnExtension), 'and the account hears of it').toBe(false)
-  expect(isSame({...mine, from: null}, older as OwnExtension), 'but not of nothing').toBe(true)
+  expect(isSame(mine, {...mine, from: null}), 'and the account hears of it').toBe(false)
 })
 
 fuzz('an off holds until someone who knew of it switches it on, however often it went on and off elsewhere', 200, fc.property(state, state, fc.nat(4), (a, b, times) => {

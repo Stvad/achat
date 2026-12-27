@@ -38,12 +38,13 @@ const read = (key: string): Copy => {
   const none = {...NOTHING, device: crypto.randomUUID().slice(0, 8)}
   try {
     const copy = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<Copy> | null // only achat writes there
-    return copy && Array.isArray(copy.extensions) && copy.code ? {...none, ...copy} : none
+    // Older ones don't say whose an extension was.
+    return copy && Array.isArray(copy.extensions) && copy.code ? {...none, ...copy, extensions: copy.extensions.map(each => ({...each, from: each.from ?? null}))} : none
   } catch {
     return none
   }
 }
-const plain = ({id, carried, name, from, hash, at, rooms, removed, changes, offs}: OwnExtension): OwnExtension => ({id, carried, name, from: from ?? null, hash, at, rooms, removed, changes, offs})
+const plain = ({id, carried, name, from, hash, at, rooms, removed, changes, offs}: OwnExtension): OwnExtension => ({id, carried, name, from, hash, at, rooms, removed, changes, offs})
 const isThere = ({removed}: OwnExtension) => !removed
 const isOwn = ({carried}: OwnExtension) => carried === null
 /** Whether they agreed to any code of it, though it may be off now. */

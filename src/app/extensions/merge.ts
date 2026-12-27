@@ -25,7 +25,7 @@ export const contentOf = ({carried, name, from, hash, at, rooms, removed}: OwnEx
  * the person didn't agree to.
  */
 export const merge = (a: OwnExtension, b: OwnExtension): OwnExtension => {
-  const {id, carried, name, from = null, hash, at, rooms, removed, changes} = a.changes !== b.changes ? (a.changes > b.changes ? a : b) : contentOf(a) <= contentOf(b) ? a : b
+  const {id, carried, name, from, hash, at, rooms, removed, changes} = a.changes !== b.changes ? (a.changes > b.changes ? a : b) : contentOf(a) <= contentOf(b) ? a : b
   const offs = Object.fromEntries([...new Set([...Object.keys(a.offs), ...Object.keys(b.offs)])].sort().map(device => {
     const [ofA, ofB] = [a, b].map(({offs}) => offs[device] ?? [0, 0])
     return [device, [Math.max(ofA[0], ofB[0]), Math.max(ofA[1], ofB[1])] as const]

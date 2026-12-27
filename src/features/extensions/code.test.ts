@@ -32,6 +32,7 @@ it('reads the name and description from the first comment only', () => {
 it('keeps claims short and plain', () => {
   expect(readClaims(`/** @name ${'a'.repeat(61)}\n@description \u202e\u2066evil\u200b */`)).toEqual({name: `${'a'.repeat(60)}…`, description: 'evil'})
   expect(readClaims('/** @name \u202e */').name).toBeNull()
+  expect(readClaims(`/** @name ${'a'.repeat(59)}👍👍 */`).name, 'the engine takes no half of a character').toBe(`${'a'.repeat(59)}👍…`)
 })
 
 /** The only one, if there's just one. */

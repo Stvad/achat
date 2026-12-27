@@ -61,6 +61,11 @@ it('knows on all devices whose one was, until there’s code from somebody else'
   await (await tablet.open()).own.put(put('typed'), 'one')
   await settle()
   expect(shownIn(await phone.open()).from).toBeNull()
+  const last = await tablet.open()
+  await last.own.put({...put('hers'), from: ann}, 'one')
+  last.own.remove('one')
+  await settle()
+  expect(JSON.stringify(account.server.lists.at(-1)), 'nor does the account keep it').not.toContain('Ann')
 })
 
 it('keeps them in their order, whichever is changed', async () => {

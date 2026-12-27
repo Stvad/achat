@@ -6,7 +6,7 @@ import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
 import {useLasting} from '@/app/useLasting'
 import type {ChatApi, Message, OwnExtension, OwnExtensionList, TrustIssue} from '@/chat/api'
-import {besidesQuotes, extensionsIn, readClaims} from '../../../shared/extension'
+import {beginningOf, besidesQuotes, extensionsIn, readClaims} from '../../../shared/extension'
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
 import {Claim, Code, CodeField, Danger, NO_CODE, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
@@ -76,7 +76,7 @@ const Named = ({name}: {name: string}) => <h3>{name ? <>“<Theirs text={name} /
 /** Its id is on a line of its own, where no name can pass for it. */
 const Whose = ({from, isAdded = false}: {from: OwnExtension['from'] | undefined; isAdded?: boolean}) => from && (
   <>
-    <Claim title={from.isChanged ? 'You changed what was in a message of' : 'From a message of'}><Theirs text={from.name.slice(0, MOST_OF_NAME)} /><small><Theirs text={from.id} /></small></Claim>
+    <Claim title={from.isChanged ? 'You changed what was in a message of' : 'From a message of'}><Theirs text={from.name} /><small><Theirs text={from.id} /></small></Claim>
     {isAdded && !from.isSure && <p className="quiet">achat couldn’t tell whether they really sent it.</p>}
   </>
 )
@@ -221,7 +221,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   const [newId] = useState(() => crypto.randomUUID())
   const {name, description} = readClaims(source)
   const isUnverified = useIsUnverified(from)
-  const whose = from ? {id: from.id, name: from.name.slice(0, MOST_OF_NAME), isChanged: from.isEdited === true, isSure: from.encrypted && !from.trustIssue && !isUnverified} : null
+  const whose = from ? {id: from.id, name: beginningOf(from.name, MOST_OF_NAME), isChanged: from.isEdited === true, isSure: from.encrypted && !from.trustIssue && !isUnverified} : null
   const before = own.list().find(({id}) => id === replacing)
   const sameName = own.list().filter(each => each.name === name || each.id === replacing)
   const look = () => attempt(async () => {

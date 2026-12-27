@@ -113,6 +113,23 @@ it.each<[string, Identity['trust'] | null, Partial<Message>, boolean]>([
   expect(page.textContent!.includes('couldn’t tell whether they really sent it')).toBe(isInDoubt)
 })
 
+it('remembers whether the code was changed, and no half of a character in a long name, which the engine wouldn’t save', async () => {
+  keepCopies()
+  await show(block(CODE), {senderName: `${'a'.repeat(59)}👍👍`})
+  await press('Turn on')
+  expect(extensions.own.list()[0].from).toEqual({id: '@claude:x', name: `${'a'.repeat(59)}👍`, isChanged: false, isSure: true})
+  await show(block(CODE))
+  await press('Back')
+  const field = page.querySelector('textarea')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, `${CODE}\n// mine`)
+    field.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  await press('Next')
+  await press('Turn on')
+  expect(extensions.own.list()[0].from).toMatchObject({name: 'Claude', isChanged: true})
+})
+
 it('offers nothing where a message has several, because nobody could tell which one is meant', async () => {
   expect(await show(`${block(CODE)}\nor\n${block(CODE.replace('Quiet', 'Loud'))}`)).toBeNull()
 })
