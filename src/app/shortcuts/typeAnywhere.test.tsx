@@ -1,7 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from '../context'
@@ -10,10 +10,10 @@ import {panelHref, roomHref, threadHref} from '../route'
 import {goTo, wakeTextBox} from './focus'
 import {Shortcuts} from '.'
 
-const chat = {
+const chat = standIn({
   subscribe: () => () => {}, version: () => 0, drafts: createDevice().reopen(), rooms: () => [], room: () => ({invited: false}),
   threads: {here: null, in: () => chat}, around: {here: null, in: () => chat}, messages: () => [{id: 'one', roomId: '!a:x', body: 'one'}],
-} as unknown as ChatApi
+})
 const done = vi.fn()
 const runtime = resolveFacetRuntimeSync([
   actionsFacet.of({about: 'message', id: 'edit', label: 'Edit', keys: 'e', run: () => { done('edit') }}),
