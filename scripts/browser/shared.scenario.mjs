@@ -1,18 +1,6 @@
 // All photos, files and links of a chat, also those far back that the chat hasn't loaded.
 import assert from 'node:assert/strict'
-import {inConversation, openRoom, until, uploadEncrypted} from './fixture.mjs'
-
-/** A picture of a sky, each `hue` another one. */
-const sky = (page, hue) => page.evaluate(async hue => {
-  const canvas = Object.assign(document.createElement('canvas'), {width: 400, height: 300})
-  const context = canvas.getContext('2d')
-  const colours = context.createLinearGradient(0, 0, 400, 300)
-  colours.addColorStop(0, `hsl(${hue} 80% 75%)`)
-  colours.addColorStop(1, `hsl(${hue + 90} 60% 30%)`)
-  context.fillStyle = colours
-  context.fillRect(0, 0, 400, 300)
-  return canvas.toDataURL('image/png').split(',')[1]
-}, hue).then(base64 => Buffer.from(base64, 'base64'))
+import {inConversation, openRoom, sky, until, uploadEncrypted} from './fixture.mjs'
 
 export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, shot}) => {
   const send = (content, extra = {}) => bob.sendEvent(roomId, 'm.room.message', {...content, ...extra})

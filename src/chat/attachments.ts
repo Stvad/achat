@@ -24,6 +24,8 @@ export interface Attachment {
   /** Loudness over time, 0 to 1. Empty when the sender gave none. */
   waveform: readonly number[]
   blurhash: string | null
+  /** Set when its sender hid it, so that it shows only after a tap: why, or empty if they didn't say. */
+  spoiler: string | null
   animated: boolean
   /** Set while your own file is on its way. */
   upload: {sent: number; total: number} | null
@@ -34,6 +36,8 @@ export interface OutgoingAttachment {
   caption?: string
   /** Sends it although it may say where it was taken in a way that can't be taken out. Only after asking. */
   evenWithPlace?: boolean
+  /** Others see it only after a tap, if their app knows of that. */
+  spoiler?: boolean
   /** As for a text, for the caption. */
   mentions?: readonly Mention[]
   /** Makes it a voice message. The waveform goes from 0 to 1. */
@@ -85,6 +89,7 @@ export const toAttachment = (content: TimelineItemContentView, state: SendStateV
     waveform: Array.isArray(given.waveform)
       ? given.waveform.slice(0, MAX_WAVEFORM).map(level => (positive(level) === null ? 0 : Math.min(1, level))) : [],
     blurhash: blurhash && isBlurhashValid(blurhash).result ? blurhash : null,
+    spoiler: typeof given.spoiler === 'string' ? given.spoiler.trim() : null,
     animated: given.animated === true || given.mime === 'image/gif',
     upload: progress && progress.total > 0 ? {sent: progress.current, total: progress.total} : null,
   }
@@ -110,7 +115,7 @@ export const createAttachments = (core: ChatCore): Attachments => {
   return {
     location,
     refusal: async file => (isHeic(file) ? null : tooLarge(file, await uploadLimit())), // that one gets smaller on the way
-    send: async (roomId, {file: chosen, caption, mentions, evenWithPlace, voice, replyTo, threadId}) => {
+    send: async (roomId, {file: chosen, caption, mentions, evenWithPlace, spoiler, voice, replyTo, threadId}) => {
       const redrawn = await showable(chosen)
       // Once for both checks: on a bad connection each time can take long, and by now it can't be cancelled.
       const max = await uploadLimit()
@@ -128,7 +133,7 @@ export const createAttachments = (core: ChatCore): Attachments => {
       const {thumbnail, ...measured} = voice ? {...UNMEASURED, duration_ms: Math.round(voice.durationMs)} : await measure(file)
       const words = toOutgoing({body: caption ?? '', mentions})
       await engine.sendAttachment({
-        room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream', caption: words.body || null, formatted_caption: words.formatted, ...answerTo({replyTo, threadId}, words.mentions), mentions_room: words.mentions_room,
+        room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream', caption: words.body || null, formatted_caption: words.formatted, ...answerTo({replyTo, threadId}, words.mentions), mentions_room: words.mentions_room, spoiler: !!spoiler,
         info: {...measured, voice: !!voice, waveform: voice ? [...voice.waveform] : null, animated: null, audio_metadata: null, gif: false},
       }, file, thumbnail)
     },
