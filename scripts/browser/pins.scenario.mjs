@@ -48,8 +48,8 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
 
   await setPins([address, inThread, code])
   await line.getByText('All 3').waitFor()
+  await line.getByText('the code is').waitFor() // once its key has come
   const words = await line.innerText()
-  assert.match(words, /the code is/)
   assert.doesNotMatch(words, /0000/, 'hidden words stay hidden')
   await line.getByRole('link').click()
   const panel = page.getByRole('region', {name: 'Pinned messages'})
@@ -165,6 +165,9 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await panel.getByRole('button', {name: /Shore Lane 5/}).click()
   await onScreen(row('Shore Lane 5'))
   assert.equal(hasRead(below), false, 'nothing unseen counts as read')
+  // If that wasn't loaded yet, it's an older place, at whose end nothing counts as read (decision 22).
+  await page.getByRole('button', {name: 'Back to where you were'}).click()
+  await onScreen(row('first of many'))
   await page.locator('.timeline').evaluate(element => { element.scrollTop = element.scrollHeight })
   await until('all to be read', () => hasRead(below))
   await page.locator('.timeline').evaluate(element => { element.scrollTop = 0 })
