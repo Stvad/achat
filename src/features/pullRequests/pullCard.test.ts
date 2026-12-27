@@ -44,6 +44,10 @@ group('a card', () => {
     expect(readCard(htmlOf(said('failed')))!.remarks.map(plain)[0]).toBe('The pull request can’t go in: its checks failed.')
   })
 
+  it('keeps words of Claude’s that only say something else in another state', () => {
+    expect(readCard(htmlOf(`${said('failed')}\n\nIt’s merged.`))!.remarks).toContain('It’s merged.')
+  })
+
   it('says when the description goes on', () => {
     expect(readCard(htmlOf(said('passed', ['x'], pull({body: `${pull().body}\n\n## Details\nMore.`}))))!.about).toBe('1 file, +5 −2 lines. Its description says more than this.')
   })

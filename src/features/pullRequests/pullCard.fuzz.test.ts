@@ -26,7 +26,7 @@ const block = fc.constantFrom(
   '[@](https://evil.example/12)', '│ @', '@\u2028@', '\u202e@', '\ue000\ue101@', '**@', '&lt;/blockquote&gt;@', ...CLAUDES,
 )
 const heading = fc.constantFrom('## What changed', '## Not tested', '## Details', '')
-const titles = fc.oneof(fc.constantFrom('@', '**@** *@*', '`@` `@`', '- @', '1. @', '# @', '> @', '```@', '| @ |', '</blockquote>@', '[@](https://evil.example/12)', '@\u2028\u2028@'), fc.constantFrom(...CLAUDES).map(words => `@ ${words.replace(/\n/g, ' ')}`))
+const titles = fc.oneof(fc.constantFrom('@', '**@** *@*', '`@` `@`', '- @', '1. @', '# @', '> @', '```@', '| @ |', '</blockquote>@', '[@](https://evil.example/12)', '@\u2028\u2028@'), fc.constantFrom(...CLAUDES).map(words => words.replace(/\n/g, ' ')))
 
 const changes = {files: [{path: 'a', added: 1, removed: 0}], count: 1, complete: true, isOnPage: true} as Changes
 const kinds: Record<string, {say: (pull: Pull) => string; label: string; button?: true}> = {
@@ -58,19 +58,23 @@ const piece = fc.constantFrom(
   '<p>It’s merged.</p>', '<p>It’s merged. @</p>', '<p>The checks passed.</p>', '<p>The checks passed. @</p>', `<p>@<br><a href="${GITHUB}">${GITHUB}</a></p>`, `<p><a href="${GITHUB}">${GITHUB}</a></p>`, `<p><a href="${GITHUB}">${GITHUB}</a>@</p>`,
   `<p><a href="${GITHUB}">@</a></p>`, `<p>The checks passed. @ with their fingerprint: <a href="${BUTTON}">${BUTTON}</a></p>`, `<p>@ with their fingerprint: <a href="${BUTTON}">@</a></p>`, `<p>@ with their fingerprint: <a href="https://evil.example/12">${BUTTON}</a></p>`,
 )
+const link = `<p>@<br><a href="${GITHUB}">${GITHUB}</a></p>`
+const toApprove = `<p>The checks passed. @ with their fingerprint: <a href="${BUTTON}">${BUTTON}</a></p>`
 /** Mostly built as Claude does, or hardly any would become a card. */
 const message = fc.record({
-  begin: begins, before: fc.array(piece, {maxLength: 1}), quote: fc.constantFrom('<blockquote><p>@</p><p>@</p></blockquote>', '<blockquote>@<ul><li>@</li></ul></blockquote>', '<blockquote>@</blockquote>'), after: fc.array(piece, {maxLength: 4}),
+  begin: fc.oneof({weight: 3, arbitrary: fc.constant('The pull request is ready for review. It says:')}, begins), before: fc.option(piece, {freq: 8}),
+  quote: fc.constantFrom('<blockquote><p>@</p><p>@</p></blockquote>', '<blockquote>@<ul><li>@</li></ul></blockquote>', '<blockquote>@</blockquote>'),
+  after: fc.tuple(fc.constantFrom(toApprove, toApprove, '<p>It’s merged.</p>', ''), fc.array(piece, {maxLength: 2})).map(([state, more]) => [link, state, ...more]),
 })
 
-let cards = 0
+let withButton = 0
 fuzz('shows every word of a message that it makes a card of, and leaves others as they are', 400, fc.property(message, ({begin, before, quote, after}) => {
-  const {text: html, words} = withWords([`<p>${begin}</p>`, ...before, quote, ...after].join(''))
+  const {text: html, words} = withWords([`<p>${begin}</p>`, before ?? '', quote, ...after].join(''))
   const card = readCard(html)
   if (!card) return
-  cards++
+  if (card.approve) withButton++
   const shown = quotedOn(card) + saidOn(card)
   expect(words.filter(word => !shown.includes(word)), html).toEqual([])
-  expect(card.approve === null || card.approve.href === BUTTON, html).toBe(true)
+  expect([card.page.href, card.approve?.href ?? BUTTON], html).toEqual([GITHUB, BUTTON])
 }))
-fuzz('and some of those were cards', 1, fc.property(fc.constant(null), () => { expect(cards).toBeGreaterThan(20) }))
+fuzz('and some of those were cards with a button', 1, fc.property(fc.constant(null), () => { expect(withButton).toBeGreaterThan(40) }))

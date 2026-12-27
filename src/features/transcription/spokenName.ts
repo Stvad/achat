@@ -26,15 +26,15 @@ const WISH = String.raw`(?:i ${HEDGE}think )?(?:i ${HEDGE}(?:want|need|would)|we
 const isWish = begins('', WISH)
 const isWishAfterPause = begins('[,.:;!?]', WISH)
 
-/** What follows a few words between commas when they aren't about Claude: “Claude, when I open it, nothing …”. */
-const GOES_ON = /^,[^,]*,\s+(?:i|it|we|you|the|my|there|this|that|these|those|nothing|but|can|could|please|what|why|how)\b/iu
+/** A few words before a comma that begin a sentence to Claude: “Claude, when I open it, nothing …”. */
+const OPENS = /^,\s+(?:when|whenever|if|once|after|since|because|while|as soon as|on (?:my|the)|in the|right now|sometimes|so|i['’]m)\b[^,]*,\s+(?!(?:said|says|has|is|was|did|does|had|can|will|made|finished)\b)/iu
 const wordsIn = (text: string) => text.match(/\S+/g)?.length ?? 0
 /** Whether somebody talks to Claude at some length, whatever about: “Claude, the list of photos is …”. In “Claude, by
  *  the way, has …” a few words stand between commas, and short remarks can be about it as well. */
 const isTalkedTo = (rest: string): boolean => {
   if (!rest.startsWith(',') || !PAUSE.test(rest)) return false
   const [, first, end] = /^,\s+([^,.;:!?]*)(.?)/su.exec(rest)!
-  return wordsIn(rest.slice(1)) >= 6 && (end !== ',' || wordsIn(first) > 5 || GOES_ON.test(rest))
+  return wordsIn(rest.slice(1)) >= 7 && (end !== ',' || wordsIn(first) > 5 || OPENS.test(rest))
 }
 
 /** Whether the word after the greeting is Claude being called, by what follows it. In doubt it isn't: then

@@ -53,13 +53,15 @@ it.each([
   ['Claude, the photos are slow. Can that be faster?', '@Claude, the photos are slow. Can that be faster?'],
   ['Claude, the photos don’t load on my phone.', '@Claude, the photos don’t load on my phone.'],
   ['Claude, if I tap a photo, nothing happens and I have to go back.', '@Claude, if I tap a photo, nothing happens and I have to go back.'],
+  ['Claude, when I open it, photos are missing.', '@Claude, when I open it, photos are missing.'],
+  ['Claude, on my phone, the send button is hidden behind the keyboard.', '@Claude, on my phone, the send button is hidden behind the keyboard.'],
   ['Hey Claude I also want the send button to be bigger.', '@Claude I also want the send button to be bigger.'],
   ['hey claude let’s make it blue', '@Claude let’s make it blue'],
 ])('also takes “%s” for a request', (heard, meant) => expect(withName(heard)).toBe(meant))
 
 it.each([
   '', 'Claude', 'Hey Claude.', // nothing is asked
-  'Claude, who made this, is asleep.', 'Claude can do that.', 'Claude, by the way, has finished.', 'Claude, the AI, finished the change.', 'Claude, I think, did that already.', 'Claude, I really like it.', 'Claude, the AI, finished the change that we were all waiting for.', 'Claude, if I remember that right, said the build failed.', 'Claude, who made this for all of us last week, is asleep.',
+  'Claude, who made this, is asleep.', 'Claude can do that.', 'Claude, by the way, has finished.', 'Claude, the AI, finished the change.', 'Claude, I think, did that already.', 'Claude, I really like it.', 'Claude, the AI, finished the change that we were all waiting for.', 'Claude, I think, can do that for us.', 'Claude, our bot, can do that for you.', 'Claude, as always, it was great to use.', 'Claude, the bot made this for us.', 'Claude, Ann, my sister and Bob are coming tomorrow.', 'Claude, if I remember that right, said the build failed.', 'Claude, who made this for all of us last week, is asleep.',
   'Okay cloud, we really need more storage for all of the photos.', 'Add Claude, we also need Ann.', 'Claude. That is the one who built it for all of us.', 'Claude I still want to try.', 'Claude, Ann and Bob are here.',
   'Okay Claude I think is done with it.', 'But Claude, I think, did that already.', 'Okay cloud, now I see.', 'Okay. Cloud, rain, and wind tomorrow.', 'Add Claude, please.', 'Add Claude please.',
   'Claude? No idea.', 'Claude. That’s who built it.', 'Claude I think is right.', 'Claude build is broken.', 'Okay Claude fix is live.', 'Claude help was great.',
