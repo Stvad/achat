@@ -41,6 +41,7 @@ export const Claim = ({title, children}: {title: string; children: ReactNode}) =
 
 export const StillRuns = () => <p>What it started can go on until achat is opened again. <button className="chip" onClick={() => location.reload()}>Open again now</button></p>
 
+export const NO_CODE = 'Its code hasn’t arrived on this device yet.'
 export const NO_NAME = 'This has no name. An extension begins with a comment that has its @name and @description.'
 export const CodeField = ({source, onChange}: {source: string; onChange: (source: string) => void}) => (
   <label>Its code<textarea rows={6} value={source} onChange={e => onChange(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>

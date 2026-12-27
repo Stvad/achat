@@ -1,6 +1,7 @@
 import fc from 'fast-check'
 import {describe, expect, it} from 'vitest'
-import {besidesQuotes, extensionsIn, readClaims} from '../../../shared/extension'
+import {besidesQuotes, extensionsIn, messageWith, readClaims} from '../../../shared/extension'
+import {toOutgoing} from '../../../shared/markdown'
 import {countLines, seen} from './code'
 import {quote, readable} from '../../../worker/claude/words'
 
@@ -80,5 +81,27 @@ describe('finding an extension in a message', () => {
 
   it('finds none in other code, in words, or where a block doesn’t end', () => {
     for (const text of [block('const a = 1'), code, `\`\`\`\n${code}`, `\`${code}\``, block(code.replace('@name', '@nome')), block(code.replace('// End', '')), '']) expect(findExtension(text)).toBeNull()
+  })
+})
+
+describe('a message with an extension in it', () => {
+  const CLAIMS = '/** @name Big */\n'
+
+  it('gives the same code to who gets it, whatever is in there', () => {
+    const line = fc.oneof(fc.constantFrom('```', '`````', '~~~', '// End', '> a', '│ b', '  x', 'js', '', '@room', '\ufeff', 'a\u202eb', '/** @name Other */', '\u2028', 'x\ry', '``\ue000`', '|a|b|', '[a](https://x.example)'), fc.string({unit: 'binary', maxLength: 12}).filter(text => !/[\r\n]/.test(text)))
+    fc.assert(fc.property(fc.array(line, {maxLength: 12}), lines => {
+      const code = (CLAIMS + lines.join('\n')).trimEnd()
+      const [found, ...others] = extensionsIn(messageWith(code)!)
+      expect(others).toEqual([])
+      expect([code, `${code}\n// End`]).toContain(found.slice(0, -1))
+      const {formatted, mentions, mentions_room} = toOutgoing({body: messageWith(code)!})
+      expect([formatted!.split('<pre>').length, formatted!.endsWith('</code></pre>'), mentions, mentions_room], 'one block, and nobody is called').toEqual([2, true, [], false])
+    }), {numRuns: 300})
+  })
+
+  it('says only that it’s an extension, besides the code', () => {
+    expect(messageWith(`${CLAIMS}export default 1\n\n`)).toBe('An extension for achat:\n\n```\n/** @name Big */\nexport default 1\n// End\n```')
+    expect(messageWith(`${CLAIMS}// End.`)).toContain('*/\n// End.\n```')
+    expect(messageWith('export default 1'), 'nobody could turn it on').toBeNull()
   })
 })
