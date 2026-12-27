@@ -2,7 +2,8 @@ import {expect, it} from 'vitest'
 import {actionsAbout, isInMenu, menuOf} from '@/app/actions'
 import {actionsFacet, type MessageAction, type Place} from '@/app/extensionPoints'
 import {inOrder} from '@/app/inOrder'
-import type {ChatApi, Message} from '@/chat/api'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {features} from '.'
 
@@ -11,12 +12,12 @@ import {features} from '.'
 const all = actionsAbout(resolveFacetRuntimeSync(features).read(actionsFacet), 'message').filter(isInMenu)
 const isSent = ({status}: Message) => status === 'sent'
 const own = (message: Message) => message.mine && isSent(message)
-const chat = {
-  replies: {canReply: isSent}, threads: {here: null}, reminders: {canRemind: isSent}, pins: {canPin: isSent, mayChange: () => true, isPinned: () => false}, identities: {mayWrite: () => true},
+const chat = standIn({
+  replies: {canReply: isSent}, reminders: {canRemind: isSent}, pins: {canPin: isSent, mayChange: () => true, isPinned: () => false}, identities: {mayWrite: () => true},
   places: {of: ({kind}: Message) => (kind === 'm.location' ? {place: {}} : null)},
   changes: {canEdit: (message: Message) => own(message) && message.kind === 'm.text', canCaption: (message: Message) => own(message) && !!message.attachment, canDelete: own},
   outbox: {canRetry: ({status}: Message) => status === 'failed', canDrop: (message: Message) => !isSent(message)},
-} as unknown as ChatApi
+})
 const words = {id: '1', eventId: '$1', roomId: '!a:x', kind: 'm.text', body: 'hello', caption: null, attachment: null, mine: false, threadId: null, status: 'sent'} as unknown as Message
 const photo = {...words, kind: 'm.image', body: 'lake.jpg', attachment: {filename: 'lake.jpg'}} as unknown as Message
 /** As the sheet shows them, which puts the red ones last. */

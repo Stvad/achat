@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest'
-import type {ChatApi} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {suggest, suggestPeople} from './mentions'
 
 const person = (id: string, name: string, me = false) => ({id, name, me, picture: null})
@@ -16,7 +16,7 @@ it('tells two people with one name apart', () => {
 })
 
 const everyone = async (query: string, {may = true, there = people as readonly object[]} = {}) => {
-  const chat = {people: {inRoom: async () => there}, roomSettings: {mayMentionEveryone: async () => may}} as unknown as ChatApi
+  const chat = standIn({people: {inRoom: async () => there}, roomSettings: {mayMentionEveryone: async () => may}})
   return (await suggest(query, '!r', chat)).filter(({id}) => id === '@room')
 }
 
@@ -26,14 +26,14 @@ it('offers everyone, by the names other apps have for it', async () => {
 })
 
 it('offers everyone after the people, and only to whoever may, where there are several', async () => {
-  const chat = {people: {inRoom: async () => people}, roomSettings: {mayMentionEveryone: async () => true}} as unknown as ChatApi
+  const chat = standIn({people: {inRoom: async () => people}, roomSettings: {mayMentionEveryone: async () => true}})
   expect((await suggest('', '!r', chat)).map(({id}) => id)).toEqual(['@ann:x', '@sam1:x', '@sam2:x', '@room'])
   expect(await everyone('room', {may: false})).toEqual([])
   expect(await everyone('room', {there: [...people.slice(2), {...people[0], invited: true}]}), 'with only one other').toEqual([])
 })
 
 it('still offers people when it isn’t known who may do that', async () => {
-  const chat = {people: {inRoom: async () => people}, roomSettings: {mayMentionEveryone: async () => { throw new Error('offline') }}} as unknown as ChatApi
+  const chat = standIn({people: {inRoom: async () => people}, roomSettings: {mayMentionEveryone: async () => { throw new Error('offline') }}})
   expect(await suggest('', '!r', chat)).toHaveLength(3)
 })
 

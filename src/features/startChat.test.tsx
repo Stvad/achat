@@ -4,7 +4,8 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {screensFacet} from '@/app/extensionPoints'
 import {addressIn} from '@/chat/address'
-import type {ChatApi, Person} from '@/chat/api'
+import type {Person} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {startChatFeature} from './startChat'
 
@@ -20,10 +21,10 @@ afterEach(() => {
 it('shows somebody’s name only after a tap that has begun, or “Send a message” could move away under the finger', async () => {
   const id = '@somebody-with-a-long-name:example.org'
   let answer!: (person: Person) => void
-  const chat = {
-    subscribe: () => () => {}, version: () => 0, joining: {addressIn},
+  const chat = standIn({
+    joining: {addressIn},
     people: {profile: () => new Promise<Person>(resolve => { answer = resolve })},
-  } as unknown as ChatApi
+  })
   const runtime = resolveFacetRuntimeSync([startChatFeature])
   const {Component} = runtime.read(screensFacet).find(screen => screen.id === 'join')!
   const page = document.createElement('div')
