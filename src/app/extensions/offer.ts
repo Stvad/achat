@@ -24,6 +24,7 @@ type OfferedPoints = {[Name in keyof Points as Points[Name] extends {openTo: Ope
 const MOVED: Readonly<Record<string, string>> = {
   messageActionsFacet: 'actionsFacet, with about: \'message\'. Its functions get one object: ({message, chat, compose})',
   roomMenuFacet: 'actionsFacet, with about: \'room\'. Its functions get one object: ({room, chat})',
+  shortcutsFacet: 'actionsFacet, with about: \'openRoom\', \'writing\' or \'message\' instead of where. What was at.writing.change is rewrite',
   personActionsFacet: 'actionsFacet, with about: \'person\'. Its functions get one object: ({person, room, allowed, chat})',
 }
 

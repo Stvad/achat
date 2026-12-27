@@ -1,9 +1,8 @@
 import {memo, useState, type CSSProperties} from 'react'
 import type {Message} from '@/chat/api'
-import {doesApply, runAction, useActions} from './actions'
+import {doesApply, isInMenu, runAction, useActions, useMeans} from './actions'
 import {Boundary, Contributions} from './Boundary'
-import type {ComposerMode} from './composers'
-import {useChat, useChatData, useComposers, useFacet} from './context'
+import {useChat, useChatData, useFacet} from './context'
 import {formatTime} from './dates'
 import {messageExtrasFacet, messageMenuTopFacet, messageRenderersFacet, judge, pickRenderer, type MessageExtra} from './extensionPoints'
 import {useHold, useSwipe} from './gestures'
@@ -19,10 +18,9 @@ const whenOf = ({status, edited, isChanging, sentAt}: Message) => `${edited ? 'e
 
 const MessageRow = memo(({message, startsGroup, isNamed}: {message: Message; startsGroup: boolean; isNamed: boolean}) => {
   const chat = useChat()
-  const composers = useComposers()
   const renderer = pickRenderer(useFacet(messageRenderersFacet), message)
-  const at = {message, chat, compose: (mode: ComposerMode) => composers.start(message.roomId, mode)}
-  const actions = useActions('message').filter(action => doesApply(action, at))
+  const at = {message, chat, ...useMeans(message.roomId)}
+  const actions = useActions('message').filter(action => isInMenu(action) && doesApply(action, at))
   const tops = useFacet(messageMenuTopFacet).filter(top => judge(() => top.applies?.(message, chat) ?? true))
   const hasMenu = actions.length > 0 || tops.length > 0
   const [menu, setMenu] = useState(false)

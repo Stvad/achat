@@ -2,7 +2,7 @@ import {act, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider, RoomProvider} from '@/app/context'
-import {actionsFacet, change, panelsFacet, type MessageAction, type RoomAction} from '@/app/extensionPoints'
+import {actionsFacet, change, panelsFacet, shortcutKeysFacet, type MessageAction, type RoomAction} from '@/app/extensionPoints'
 import {createGuard} from '@/app/extensions/guard'
 import {createLayers} from '@/app/extensions/layers'
 import type {Extensions} from '@/app/extensions/running'
@@ -28,12 +28,13 @@ const chat = {
   drafts: createDevice().reopen(), joining: {leave: async () => done('left')},
   people: {inRoom: async () => [], banned: async () => [], watch: () => () => {}}, roomSettings: {allowed: async () => ({unban: nobody}), powers: async () => () => []},
 } as unknown as ChatApi
-const runtime = resolveFacetRuntimeSync([
+const all = [
   peopleFeature,
   actionsFacet.of({about: 'message', id: 'thank', label: 'Thank', keys: 't', swipeIcon: '♥', run: () => done('thanked')}),
   change(actionsFacet, 'thank', (thank: MessageAction) => ({...thank, label: 'Thank them', run: at => { done('before'); return thank.run(at) }})),
   change(actionsFacet, 'leave', (leave: RoomAction) => ({...leave, label: 'Go', run: at => { done('before'); return leave.run(at) }})),
-])
+]
+const runtime = resolveFacetRuntimeSync(all)
 const About = runtime.read(panelsFacet).find(({id}) => id === 'about')!.Component
 
 let root: Root
@@ -82,6 +83,23 @@ it('with keys', async () => {
   Object.defineProperty(event, 'isTrusted', {value: true})
   await act(async () => void row().dispatchEvent(event))
   expect(done.mock.calls.flat()).toEqual(['before', 'thanked'])
+})
+
+it('with keys that someone gave to what’s about a conversation, for the one on the screen', async () => {
+  const keys = shortcutKeysFacet.of({id: 'leave', keys: 'Mod+J'})
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...all, keys])}><Shortcuts /></AppProvider>))
+  const event = new KeyboardEvent('keydown', {key: 'j', code: 'KeyJ', ctrlKey: true, bubbles: true, cancelable: true})
+  Object.defineProperty(event, 'isTrusted', {value: true})
+  await act(async () => void document.body.dispatchEvent(event))
+  expect(done.mock.calls.flat()).toEqual(['before', 'left'])
+})
+
+it('shows what it opens also from a menu, once that’s closed', async () => {
+  const opens = actionsFacet.of({about: 'message', id: 'more', label: 'More', run: ({show: open}) => open({label: 'More of it', Component: () => <p>here</p>})})
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...all, opens])}><ol><MessageList roomId={ROOM} messages={[message]} /></ol><Shortcuts /></AppProvider>))
+  await press('Message options')
+  await press('More')
+  expect([...document.querySelectorAll('dialog')].map(sheet => sheet.getAttribute('aria-label'))).toEqual(['More of it'])
 })
 
 it('from the menu of a conversation', async () => {

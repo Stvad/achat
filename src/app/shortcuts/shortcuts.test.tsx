@@ -6,12 +6,12 @@ import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import type {Composers} from '../composers'
 import {AppProvider, useShownRooms} from '../context'
-import {actionsFacet, shortcutsFacet} from '../extensionPoints'
+import {actionsFacet} from '../extensionPoints'
 import {panelHref, readRoute, recoveryHref, roomHref} from '../route'
 import {Sheet} from '../Sheet'
 import {stayOpen} from '../stayOpen'
 import {Shortcuts} from '.'
-import {placeAt} from './place'
+import {hereAt} from './place'
 import {shellShortcuts} from './shell'
 
 // What keys do in a page that has the shell's landmarks, without a real conversation.
@@ -28,18 +28,18 @@ const Words = () => <input />
 const runtime = resolveFacetRuntimeSync([
   shellShortcuts,
   actionsFacet.of({about: 'message', id: 'edit', label: 'Edit', keys: 'e', run: ({message: {id}}) => done(`edit ${id}`)}),
-  shortcutsFacet.of({id: 'held', label: 'Held', keys: 'Mod+h', run: () => done('once')}),
-  shortcutsFacet.of({id: 'sheet', label: 'Sheet', keys: 'Mod+k', run: ({show}) => show({label: 'Sheet', Component: () => <p>…</p>})}),
-  shortcutsFacet.of({id: 'later', label: 'Later', keys: 'Mod+l', run: async ({show}) => {
+  actionsFacet.of({about: 'app', id: 'held', label: 'Held', keys: 'Mod+h', run: () => done('once')}),
+  actionsFacet.of({about: 'openRoom', id: 'sheet', label: 'Sheet', keys: 'Mod+k', run: ({show}) => show({label: 'Sheet', Component: () => <p>…</p>})}),
+  actionsFacet.of({about: 'openRoom', id: 'later', label: 'Later', keys: 'Mod+l', run: async ({show}) => {
     await ready.promise
     show({label: 'Later', Component: () => <p>…</p>})
   }}),
-  shortcutsFacet.of({id: 'twice', label: 'Twice', keys: 'Mod+t', run: async ({show}) => {
+  actionsFacet.of({about: 'openRoom', id: 'twice', label: 'Twice', keys: 'Mod+t', run: async ({show}) => {
     show({label: 'Searching', Component: Words})
     await ready.promise
     show({label: 'Found', Component: Words})
   }}),
-  shortcutsFacet.of({id: 'fails', label: 'Fails', keys: 'Mod+j', run: async () => { throw new Error('No connection') }}),
+  actionsFacet.of({about: 'openRoom', id: 'fails', label: 'Fails', keys: 'Mod+j', run: async () => { throw new Error('No connection') }}),
 ])
 
 const Page = ({sheet}: {sheet: boolean}) => {
@@ -58,8 +58,8 @@ const Page = ({sheet}: {sheet: boolean}) => {
 }
 
 const restored = vi.fn()
-const placeHere = () => placeAt({
-  target: box(), route: readRoute(location.hash), wholeChat: chat, rooms: [], show: () => {},
+const placeHere = () => hereAt({
+  target: box(), route: readRoute(location.hash), wholeChat: chat, rooms: [],
   viewIn: () => ({chat, composers: {read: () => ({mode: null}), restore: restored} as unknown as Composers}),
 })
 
@@ -275,20 +275,20 @@ it('says why something didn’t work', async () => {
 
 it('puts words in the text box they were meant for, or in its draft when that’s gone', async () => {
   const [first, late] = [placeHere(), placeHere()]
-  first.write('hello')
+  first.means.write('hello')
   expect(box().value).toBe('hello')
   const other = document.body.appendChild(document.createElement('textarea'))
   const old = box()
   old.remove()
   other.focus()
-  late.write('secret')
+  late.means.write('secret')
   expect([other.value, old.value]).toEqual(['', 'hello'])
   expect(restored).toHaveBeenCalledWith(ROOM, {body: 'secret'}, null)
 })
 
 it('a change to what was written doesn’t undo what was written since', () => {
-  const {writing} = placeHere()
+  const {means} = placeHere()
   box().value = 'more'
-  writing!.change({text: '', start: 0, end: 0})
+  means.rewrite({text: '', start: 0, end: 0})
   expect(box().value).toBe('more')
 })

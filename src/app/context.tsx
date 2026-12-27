@@ -8,6 +8,7 @@ import {createLayers, type Layers} from './extensions/layers'
 import type {Extensions} from './extensions/running'
 import {createJumps, type Jumps} from './jumps'
 import {goInstead, threadHref} from './route'
+import {createSheets, type Sheets} from './sheets'
 import {stayOpen} from './stayOpen'
 
 export type {ExtensionState} from './extensions/running'
@@ -20,6 +21,7 @@ interface App {
   extensions: Extensions | null
   composers: Composers
   jumps: Jumps
+  sheets: Sheets
   /** The conversations as the room list shows them. It says so itself. */
   shownRooms: {current: readonly string[]}
 }
@@ -38,7 +40,7 @@ const viewIn = (whole: ChatApi, roomId: string, threadId: string | null) =>
   threadId === null ? viewOf(whole) : viewOf(whole.threads.in(roomId, threadId), () => viewOf(whole).composers.in(threadId))
 
 export const AppProvider = ({chat, runtime, extensions = null, children}: {chat: ChatApi; runtime: FacetRuntime; extensions?: Extensions | null; children: ReactNode}) => {
-  const value = useMemo(() => ({...viewOf(chat), wholeChat: chat, layers: extensions?.layers ?? createLayers(runtime), extensions, shownRooms: {current: []}}), [chat, runtime, extensions])
+  const value = useMemo(() => ({...viewOf(chat), wholeChat: chat, layers: extensions?.layers ?? createLayers(runtime), extensions, sheets: createSheets(), shownRooms: {current: []}}), [chat, runtime, extensions])
   return <Context value={value}>{children}</Context>
 }
 
@@ -60,6 +62,7 @@ export const useViewIn = () => {
   const {wholeChat} = useApp()
   return useCallback((roomId: string, threadId: string | null) => viewIn(wholeChat, roomId, threadId), [wholeChat])
 }
+export const useSheets = (): Sheets => useApp().sheets
 export const useShownRooms = () => useApp().shownRooms
 
 const Covered = createContext(false)
