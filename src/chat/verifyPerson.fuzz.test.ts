@@ -1,7 +1,6 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {createAnswers, fuzz, mostly} from '@/fuzz.testing'
-import type {ChatApi} from './api'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createIdentities} from './identities'
@@ -89,7 +88,7 @@ fuzz('nobody comes to look verified by what they send', 500, fc.asyncProperty(fc
   const rooms = [ANN, BEA].map(id => ({room_id: `!${id}`, state: 'joined', is_direct: true, direct_targets: [id]}))
   const core = {engine, userId: ME, rooms: () => rooms, changed: async () => {}, onGap: () => {}, onDispose: () => {}} as unknown as ChatCore
   const identities = createIdentities(core)
-  const verify = createVerifyPerson(core, {identities, joining: {direct: (id: string) => later(() => `!${id}`)}} as unknown as Pick<ChatApi, 'identities' | 'joining'>)
+  const verify = createVerifyPerson(core, {identities, chatWith: (id: string) => later(() => `!${id}`)})
   await settle()
   for (const each of steps.flatMap(inFull)) {
     // Most of what happens is about the last request from here.

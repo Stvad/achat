@@ -1,7 +1,7 @@
 import type {Composers} from '@/app/context'
 import type {ChatApi, Message} from '@/chat/api'
+import {isMarked} from '@/chat/words'
 import {hide} from './keptFile'
-import {isMarked} from './media/covered'
 import {stagingOf} from './media/staging'
 import {mentionsOf} from './text/Formatted'
 

@@ -4,7 +4,7 @@ import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
 import {LATE_MS, useKeepPlace} from './keepPlace'
-import {PATIENCE_MS} from './opening'
+import {LANDING_MS, PATIENCE_MS} from './opening'
 import type {Place} from './steadyScroll'
 
 // In whatever order things happen: it goes back to the place that was lost last, once, unless the person went on
@@ -21,7 +21,7 @@ const chat = {history: {loadBackTo, isHeldUp: () => isHeldUp}}
 vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typeof chat) => unknown) => read(chat)}))
 
 const step = fc.oneof(
-  fc.record({act: fc.constant('wait' as const), ms: fc.constantFrom(PATIENCE_MS / 2, PATIENCE_MS)}),
+  fc.record({act: fc.constant('wait' as const), ms: fc.constantFrom(PATIENCE_MS / 2, PATIENCE_MS - 500, PATIENCE_MS)}),
   fc.record({act: fc.constantFrom('find' as const, 'find' as const, 'miss' as const), ago: fc.nat(2)}),
   fc.record({act: fc.constantFrom('lose' as const, 'draw' as const)}),
   fc.record({act: fc.constantFrom('letGo', 'letGo', 'send', 'move', 'move', 'startOver', 'refuse', 'letIn', 'touch', 'touch', 'jump', 'land')}),
@@ -33,6 +33,8 @@ interface Owed {
   top: number
   since: number
   answer: 'none' | 'found' | 'gone'
+  /** Being found in time counts, though it's still to be drawn. */
+  foundAt: number
   /** Whether the newest messages are held back for it. `since` is when that began, or when they were shown. */
   isWaiting: boolean
   touched: boolean
@@ -45,6 +47,8 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
   searches = []
   const atBottom = {current: false}
   let owed: Owed | null = null
+  /** Nothing is drawn before that. */
+  let heldUntil = 0
   let [places, drawn, jumping, gaveUp, shouldGiveUp] = [0, true, false, 0, 0]
   let went: unknown[] = []
   let drawnBackTo: string[] = []
@@ -75,14 +79,15 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
   /** What follows by itself from what has happened. */
   const follow = (wasAtBottom: boolean): unknown[] => {
     if (!owed) return []
-    const {id, top, answer, isWaiting, touched, since} = owed
+    const {id, top, answer, foundAt, isWaiting, touched, since} = owed
     const now = Date.now()
+    const until = Math.max(since + PATIENCE_MS, answer === 'found' ? Math.max(foundAt, heldUntil) + LANDING_MS : 0)
     if (!isWaiting && now - since >= LATE_MS) owed = null
     else if (answer === 'found' && drawn) {
       owed = null
       return isWaiting || wasAtBottom ? [[id, top]] : []
     }
-    if (isWaiting && (answer === 'gone' || isHeldUp || now - since >= PATIENCE_MS)) {
+    if (isWaiting && (answer === 'gone' || isHeldUp || now >= until)) {
       shouldGiveUp++
       owed = touched ? null : {...owed!, isWaiting: false, since: now}
     }
@@ -99,7 +104,7 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
         const search = searches.at(-1 - now.ago)
         if (!search) continue
         const counts = owed?.id === search.id && owed.answer === 'none'
-        if (counts) owed!.answer = now.act === 'find' ? 'found' : 'gone'
+        if (counts) [owed!.answer, owed!.foundAt] = now.act === 'find' ? ['found', Date.now()] : ['gone', -Infinity]
         await act(async () => {
           if (now.act === 'find') search.answer.resolve(search.id)
           else search.answer.reject(new Error('gone'))
@@ -110,13 +115,14 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
         if (lost) continue // the first counts until it's let go
         atBottom.current = false
         places++
-        owed = {id: `${places}`, top: places * 10, since: Date.now(), answer: 'none', isWaiting: true, touched: false}
+        owed = {id: `${places}`, top: places * 10, since: Date.now(), answer: 'none', foundAt: -Infinity, isWaiting: true, touched: false}
         const place = {eventId: `$${places}`, top: owed.top}
         await act(async () => {
           setLost(place)
           show()
         })
       } else if (now.act === 'touch') {
+        heldUntil = Date.now() + 1000 // nobody lets go here
         if (owed?.isWaiting) owed.touched = true
         else owed = null
         await act(async () => void dispatchEvent(new Event('pointerdown')))
@@ -149,6 +155,7 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
       expect(gaveUp, `how often it gave up waiting after ${now.act}`).toBe(shouldGiveUp)
     }
   } finally {
+    dispatchEvent(new Event('pointercancel')) // or the next one would begin with a finger down
     await act(async () => root.unmount())
     document.body.replaceChildren()
     vi.useRealTimers()

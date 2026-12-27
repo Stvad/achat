@@ -65,7 +65,7 @@ describe('under a room’s name', () => {
     const runtime = resolveFacetRuntimeSync(roomWordsFeature)
     const drafts = createDevice().reopen()
     const chat = {
-      subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => rooms, outbox: {failed: (id: string) => (id === books.id ? [{body: 'hike.mp4'}, {body: 'and more'}] : id === '!Empty:x' ? [{body: ''}] : [])}, drafts,
+      subscribe: () => () => {}, version: () => 0, ready: () => true, rooms: () => rooms, outbox: {failed: (id: string) => (id === books.id ? [{body: 'hike.mp4'}, {body: 'and more'}] : id === '!Hidden:x' ? [{body: 'they-marry.jpg', kind: 'm.image', attachment: {filename: 'they-marry.jpg', spoiler: ''}}] : id === '!Empty:x' ? [{body: ''}] : [])}, drafts,
     } as unknown as ChatApi
     const layers = createLayers(runtime)
     const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
@@ -82,6 +82,12 @@ describe('under a room’s name', () => {
     expect(previews()).toEqual(['You: see you', 'Not sent: hike.mp4', 'Bea: hi'])
     await act(async () => void vi.advanceTimersByTime(6000))
     expect(previews()).toEqual(['Not sent yet: You: see you', 'Not sent: hike.mp4', 'Bea: hi'])
+    await end()
+  })
+
+  it('doesn’t name a hidden photo that wasn’t sent', async () => {
+    const {previews, end} = await show([room('Hidden', 1)], ({roomWordsFacet: words}) => words.of({id: 'quiet', words: () => null}))
+    expect(previews()).toEqual(['Not sent: Hidden photo'])
     await end()
   })
 

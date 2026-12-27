@@ -27,6 +27,26 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener)
 }
 
+/** For giving up on something that should be drawn by now: acts after so long without a tap, because nothing new is drawn during
+ *  one, and each press can make that longer. Asks for the time again after each. Gives what calls it off. */
+export const afterTaps = (ms: () => number, act: () => void) => {
+  let waiting: ReturnType<typeof setTimeout> | undefined
+  const stop = () => {
+    clearTimeout(waiting)
+    listeners.delete(begin)
+  }
+  const begin = () => {
+    clearTimeout(waiting)
+    if (!tapping) waiting = setTimeout(() => {
+      stop()
+      act()
+    }, ms())
+  }
+  listeners.add(begin)
+  begin()
+  return stop
+}
+
 /** The newest value, except that during a tap it stays what it was. For what decides where things to
  *  tap are: if they move between the finger's touch and its lift, browsers drop the tap or give it to
  *  what's there now. */

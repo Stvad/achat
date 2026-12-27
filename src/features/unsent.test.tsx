@@ -51,6 +51,14 @@ it('says above the text box what wasn’t sent, and what waits for it', async ()
   expect(words()).toBe('“a” wasn’t sent. Nor were 2 more.')
 })
 
+it('doesn’t name a photo or video that was hidden', async () => {
+  const hiddenAs = (filename: string) => ({attachment: {filename, spoiler: ''}}) as Partial<Message>
+  await show([message('they-marry.jpg', 'failed', {...hiddenAs('they-marry.jpg'), kind: 'm.image'})])
+  expect(words()).toBe('“Hidden photo” wasn’t sent.')
+  await show([message('they-marry.mp4', 'failed', {...hiddenAs('they-marry.mp4'), kind: 'm.video'})])
+  expect(words()).toBe('“Hidden video” wasn’t sent.')
+})
+
 it('says where it was written if that’s elsewhere', async () => {
   const [inRoom, inThread] = [message('a', 'failed'), message('a', 'failed', {threadId: '$t'})]
   await show([inThread])
@@ -98,6 +106,11 @@ describe('a change that the server refused', () => {
     expect(words()).toBe('Your change “at 8” wasn’t sent: The server refused it.')
     composersOf(chat).setText('!r', 'see you th')
     expect(composersOf(chat).read('!r')).toMatchObject({text: 'see you th', mode: null})
+  })
+
+  it('says what was typed under a hidden photo', async () => {
+    await show([{...change, kind: 'm.image', attachment: {filename: 'they-marry.jpg', spoiler: ''}} as Message], {refusedText})
+    expect(words()).toBe('Your change “at 8” wasn’t sent: The server refused it.')
   })
 
   it('can only be edited if sending it again would undo something', async () => {
@@ -197,10 +210,10 @@ it('keeps a file that a closed room refused with those that wait, and lets go of
   expect(page.querySelector('button:disabled'), 'if it’s still there').toBeNull()
 })
 
-it('keeps what’s hidden in a photo hidden, and doesn’t say its name, which can give it away', async () => {
-  const hiding = (filename: string) => ({filename, mime: 'image/jpeg', spoiler: ''}) as Message['attachment']
-  const chat = await show([photo('failed', {transactionId: 'hidden', attachment: hiding('lake.jpg'), caption: null})], {}, null, {isClosed: true})
-  expect(page.querySelector('[role=status]')?.textContent).toBe('The hidden photo wasn’t sent.')
+const HIDDEN = {attachment: {filename: 'lake.jpg', mime: 'image/jpeg', spoiler: ''} as Message['attachment'], caption: null}
+
+it('keeps what’s hidden in a photo hidden', async () => {
+  const chat = await show([photo('failed', {transactionId: 'hidden', ...HIDDEN})], {}, null, {isClosed: true})
   await press('Keep as a draft')
   await act(async () => void await vi.waitFor(() => expect(chat.outbox.drop).toHaveBeenCalled()))
   expect(stagingOf(chat).of('!r').items.map(({file}) => isHidden(file))).toEqual([true])
@@ -234,6 +247,11 @@ describe('what was sent after a room was closed', () => {
     expect(replaced.settle).toHaveBeenCalledExactlyOnceWith(first)
     await press('Leave all')
     expect(replaced.settle).toHaveBeenLastCalledWith(last)
+  })
+
+  it('isn’t named if it’s a hidden photo', async () => {
+    await late([photo('sent', HIDDEN)]).open()
+    expect(words()).toMatch(/^“Hidden photo” was sent/)
   })
 
   it('can go along as a draft, a file too, and isn’t told of again', async () => {
