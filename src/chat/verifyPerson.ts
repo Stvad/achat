@@ -35,14 +35,16 @@ export const createVerifyPerson = (
   let hasKeys: boolean | null = null
   /** Requests from others that nobody answered yet, by who sent them. */
   const askers = new Map<string, string>()
+  /** Requests from others that this device knew of. */
+  const heard = new Set<string>()
   /** When one of their devices calls off a request of ours, their others don't hear it. The request stays open to
    *  them, and they would call off the next one. They do hear it from here. */
   const closeForAll = ({userId: personId, roomId, id, sending}: WithPerson) => {
     if (!roomId) return // one of theirs
-    flows.calledOff = Promise.resolve(id ?? sending).then(event_id => event_id && engine.rpc.messages.sendRawEvent({
+    flows.waitFor(Promise.resolve(id ?? sending).then(event_id => event_id && engine.rpc.messages.sendRawEvent({
       room_id: roomId, event_type: 'm.key.verification.cancel',
       content: {code: 'm.user', reason: 'The request was called off.', 'm.relates_to': {rel_type: 'm.reference', event_id}},
-    })).catch(error => console.warn(`The devices of ${personId} weren’t told that a request is over`, error))
+    })).catch(error => console.warn(`The devices of ${personId} weren’t told that a request is over`, error)))
   }
   const begin = (personId: string, id: string | null = null) => flows.begin({userId: personId, id, begins: !id, now: {step: 'waiting', asked: true}})
 
@@ -83,7 +85,9 @@ export const createVerifyPerson = (
       if (mine?.sending) mine.id ??= id // before that, it's one that was left
       return
     }
-    if (id === mine?.id) return
+    // News can come late or twice, also of one that was declined, or that is over.
+    if (heard.has(`${personId} ${id}`)) return
+    heard.add(`${personId} ${id}`)
     // While nothing of ours is open yet, theirs does as well.
     if (mine?.now.step === 'waiting' && mine.begins && !mine.id && !mine.sending) return accept(personId, id)
     askers.set(personId, id)

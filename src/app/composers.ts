@@ -30,8 +30,11 @@ export interface Draft {
 type Text = Pick<Draft, 'text' | 'mentions'>
 
 interface Entry extends Draft {
-  /** The person's draft, while a mode with its own text is on. */
-  aside: Text | null
+  /** The person's draft that is for no message, while the box is for one. */
+  aside: Text
+  /** Written for other messages than the one in the box, which only ever holds words for one. They come to the
+   *  box one by one, when what's there is sent or cancelled. So while the box is for no message, there are none. */
+  waiting: readonly Draft[]
   /** What's on its way out, until something else is sure to have it. */
   leaving: readonly Draft[]
 }
@@ -42,14 +45,16 @@ export interface Composers {
   setText(roomId: string, text: string): void
   /** Remembers whom these words in the text stand for. */
   mention(roomId: string, mention: Mention): void
-  /** What was already changed in another mode's text goes back to the draft. */
+  /** A mode with its own text replaces what's in the box, and any mode replaces a changed text of another one's.
+   *  Those come back afterwards. Otherwise what's in the box is for this message from now on, with what was waiting for it. */
   start(roomId: string, mode: ComposerMode): void
-  /** Ends the mode. */
+  /** Ends the mode. Its own text is thrown away, and words typed for a reply are kept, for no message. */
   finish(roomId: string): void
   /** Empties the text box, ends the mode, and lets `act` send what was there. If that fails or achat closes
    *  meanwhile, it comes back. Rejects when it failed. */
   send(roomId: string, act: (text: OutgoingText, mode: ComposerMode | null) => Promise<void>): Promise<void>
-  /** Puts back text that didn't send, with its mode, or adds some from elsewhere. What was typed since stays too. */
+  /** Puts back text that didn't send, with its mode, or adds some from elsewhere. What was typed since stays too.
+   *  If that's for another message, this one waits until it's sent or cancelled. */
   restore(roomId: string, text: OutgoingText, mode: ComposerMode | null): void
   /** The same for a thread in the room. */
   in(threadId: string): Composers
@@ -58,11 +63,20 @@ export interface Composers {
 }
 
 const NOTHING: Text = {text: '', mentions: []}
-const EMPTY: Entry = {...NOTHING, mode: null, aside: null, leaving: []}
+const EMPTY: Entry = {...NOTHING, mode: null, aside: NOTHING, waiting: [], leaving: []}
 
 /** Of two people for the same words, the one picked last. */
 const both = (before: readonly Mention[], more: readonly Mention[]) => [...before.filter(({text}) => !more.some(mention => mention.text === text)), ...more]
 const join = (first: Text, second: Text): Text => ({text: [first.text, second.text].filter(Boolean).join('\n'), mentions: both(first.mentions, second.mentions)})
+
+const hasOwnText = (mode: ComposerMode | null) => mode?.text !== undefined
+const isSameReply = (one: ComposerMode, other: ComposerMode) => !hasOwnText(one) && one.id === other.id && one.message.eventId === other.message.eventId
+
+/** The text box once what was in it is dealt with. `words` are left over from it. */
+const next = (words: Text, {aside, waiting: [first, ...waiting]}: Entry): Omit<Entry, 'leaving'> => {
+  const draft = join(words, aside)
+  return first ? {...first, aside: draft, waiting} : {...draft, mode: null, aside: NOTHING, waiting: []}
+}
 
 const PART = 'text'
 
@@ -70,8 +84,9 @@ const PART = 'text'
 const packMode = (mode: ComposerMode | null) => mode && {...mode, message: {...mode.message, content: {}}, replyTo: undefined, answers: !!mode.replyTo}
 const packDraft = (draft: Draft) => ({text: draft.text, mentions: draft.mentions, mode: packMode(draft.mode)})
 const pack = (entry: Entry) => {
-  const {text, mode, aside, leaving} = entry
-  return text || mode || aside || leaving.length ? {...packDraft(entry), aside, leaving: leaving.map(packDraft)} : null
+  const {text, mode, aside, waiting, leaving} = entry
+  // What waits is sorted in again at the start, like what was on its way.
+  return text || mode || aside.text || leaving.length ? {...packDraft(entry), aside, leaving: [...leaving, ...waiting].map(packDraft)} : null
 }
 
 type Unknown<T> = {[Key in keyof T]?: unknown}
@@ -112,8 +127,9 @@ export const createComposers = (drafts?: Drafts): Composers => {
   const restore: Composers['restore'] = (roomId, {body, mentions = []}, mode) => {
     const now = get(roomId)
     const failed = {text: body, mentions}
-    if (mode?.text !== undefined) set(roomId, {...failed, mode, aside: join(now, now.aside ?? NOTHING)})
-    else if (now.aside) set(roomId, {aside: join(failed, now.aside)})
+    if (mode && now.mode && !isSameReply(mode, now.mode)) set(roomId, {waiting: [{...failed, mode}, ...now.waiting]})
+    else if (hasOwnText(mode)) set(roomId, {...failed, mode, aside: join(now, now.aside)})
+    else if (hasOwnText(now.mode)) set(roomId, {aside: join(failed, now.aside)})
     // Not put aside, because a mode without its own text, such as a reply, leaves everything in the box.
     else set(roomId, {...join(failed, now), mode: now.mode ?? mode})
   }
@@ -121,8 +137,8 @@ export const createComposers = (drafts?: Drafts): Composers => {
   drafts?.saved(PART).forEach((value, roomId) => {
     const {aside, leaving} = fields<Entry>(value)
     const draft = unpackDraft(value)
-    const before = aside ? unpackText(aside) : null
-    entries.set(roomId, draft.mode ? {...draft, aside: before, leaving: []} : {...join(draft, before ?? NOTHING), mode: null, aside: null, leaving: []})
+    const before = unpackText(aside)
+    entries.set(roomId, {...EMPTY, ...(draft.mode ? {...draft, aside: before} : join(draft, before))})
     // Whether it got out isn't known. Better twice than not at all.
     // The last first, because each goes above what's there.
     list(leaving).map(unpackDraft).toReversed().forEach(({text, mentions, mode}) => restore(roomId, {body: text, mentions}, mode))
@@ -139,22 +155,31 @@ export const createComposers = (drafts?: Drafts): Composers => {
     setText: (roomId, text) => set(roomId, {text}),
     mention: (roomId, mention) => set(roomId, {mentions: both(get(roomId).mentions, [mention])}),
     start: (roomId, mode) => {
-      const {text, mentions, aside, mode: before} = get(roomId)
-      const changed = !aside || text !== before?.text ? {text, mentions} : NOTHING
-      const draft = join(changed, aside ?? NOTHING)
-      set(roomId, mode.text === undefined ? {...draft, mode, aside: null} : {text: mode.text, mentions: mode.mentions ?? [], mode, aside: draft})
+      const {text, mentions, mode: before, aside, waiting} = get(roomId)
+      const isForThis = (one: Draft) => isSameReply(one.mode!, mode)
+      const others = waiting.filter(one => !isForThis(one))
+      if (!hasOwnText(mode) && !hasOwnText(before)) set(roomId, {mode, waiting: others})
+      else {
+        const written = before && text.trim() && text !== before.text ? [{text, mentions, mode: before}] : []
+        const draft = before ? aside : {text, mentions}
+        const box = hasOwnText(mode) ? {text: mode.text!, mentions: mode.mentions ?? [], aside: draft} : {...draft, aside: NOTHING}
+        set(roomId, {...box, mode, waiting: [...written, ...others]})
+      }
+      // The last first, because each goes above what's there.
+      waiting.filter(isForThis).toReversed().forEach(one => restore(roomId, {body: one.text, mentions: one.mentions}, mode))
     },
     finish: roomId => {
-      const {text, mentions, aside} = get(roomId)
-      set(roomId, {...(aside ?? {text, mentions}), mode: null, aside: null})
+      const now = get(roomId)
+      set(roomId, next(hasOwnText(now.mode) ? NOTHING : {text: now.text, mentions: now.mentions}, now))
     },
     restore,
     send: async (roomId, act) => {
-      const {text, mentions, mode, aside, leaving} = get(roomId)
+      const now = get(roomId)
+      const {text, mentions, mode} = now
       const body = text.trim()
       if (!body) return
       const gone: Draft = {text: body, mentions, mode}
-      set(roomId, {...(aside ?? NOTHING), mode: null, aside: null, leaving: [...leaving, gone]})
+      set(roomId, {...next(NOTHING, now), leaving: [...now.leaving, gone]})
       try {
         await act({body, mentions}, mode)
       } catch (error) {
