@@ -8,7 +8,6 @@ import type {SeenTracker} from './useSeen'
 
 const MOST = 99
 const FAILURE_MS = 5000
-const NOTHING = unseenIn([], {upTo: null, passed: []})
 
 /** Over the end of a conversation. Apart from it, because what somebody has seen changes while they scroll. */
 export const TimelineButtons = ({roomId, messages, seen, away, canGoBack, ways}: {
@@ -20,7 +19,7 @@ export const TimelineButtons = ({roomId, messages, seen, away, canGoBack, ways}:
   const chat = useChat()
   useChatData(c => c.version(), []) // a button can go by anything
   const now = useSyncExternalStore(seen.subscribe, seen.get)
-  const unseen = useMemo(() => (now ? unseenIn(messages, now) : NOTHING), [messages, now])
+  const unseen = useMemo(() => unseenIn(messages, now), [messages, now])
   const points = useFacet(timelineButtonsFacet)
   const at: TimelineNow = {chat, roomId, away, canGoBack, ...unseen}
   const buttons = points.flatMap(({id, show, run}) => {
@@ -44,8 +43,8 @@ export const TimelineButtons = ({roomId, messages, seen, away, canGoBack, ways}:
     const before = last.current
     if (!before || timeStamp - before.at >= SECOND_TAP_MS) return false
     const place = before.beside.indexOf(id)
-    // They stand on the right, so one moves when another to the right of it goes.
-    const hasMoved = !before.beside.slice(place + 1).every(other => buttons.some(button => button.id === other))
+    // They stand on the right, so one moves when another to the right of it goes. One that has just come can be where the first was.
+    const hasMoved = place < 0 || !before.beside.slice(place + 1).every(other => buttons.some(button => button.id === other))
     return id === before.id || hasMoved
   }
   const press = ({id, run}: typeof buttons[number]) => ({timeStamp}: MouseEvent) => {

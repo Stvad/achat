@@ -11,7 +11,8 @@ import {Undrawn} from './Undrawn'
 import {rowsAt, useSteadyScroll} from './steadyScroll'
 import {GO_TO_NEWEST} from './shortcuts/focus'
 import {TimelineButtons} from './TimelineButtons'
-import {useSeen, useSkipped, type SeenTracker} from './useSeen'
+import {readable} from './seen'
+import {useSeen, type SeenTracker} from './useSeen'
 import {useWaysBack} from './waysBack'
 
 const RETRY_MS = 5000
@@ -64,7 +65,7 @@ const isSent = ({status}: Message) => status === 'sent'
 /** Tells the server how far the person has read: everything at the bottom, otherwise the last message
  *  on screen. Not until `ready`: before the view has gone where it should, nothing on it has been read. And not past a mention
  *  of them that they jumped over (`seen`), or no device would tell of it any more. */
-const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost}: Steady, messages: readonly Message[], {ready, unreadFrom, seen}: {ready: boolean; unreadFrom: string | null; seen: SeenTracker}) => {
+const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost}: Steady, messages: readonly Message[], {ready, unreadFrom, seen, heldAt}: {ready: boolean; unreadFrom: string | null; seen: SeenTracker; heldAt: string | null}) => {
   const chat = useChat()
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   /** When the last message was sent that is known to be read. Null until that's known: then only
@@ -77,7 +78,7 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
   const read = useCallback(() => {
     if (!ready || isLost() || document.visibilityState !== 'visible') return
     const all = latest.current
-    const most = seen.readable(all)
+    const most = readable(all, seen.get())
     if (atBottom.current && most === all.length) {
       readTo.current = all.findLast(isSent)?.sentAt ?? null
       return void chat.reading.markRead(roomId).catch(() => setFailures(n => n + 1))
@@ -110,7 +111,7 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
     read()
     document.addEventListener('visibilitychange', read)
     return () => document.removeEventListener('visibilitychange', read)
-  }, [read, lastId, unread])
+  }, [read, lastId, unread, heldAt]) // a mention that held it can have been deleted
   // At once, because someone may leave as soon as they've reached the end.
   useEffect(() => { if (!away) read() }, [read, away])
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -121,7 +122,7 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
     clearTimeout(timer.current)
     timer.current = setTimeout(() => now.current(), READ_PAUSE_MS)
   }, [])
-  // When one was deleted, for example, nobody has to scroll.
+  // Also when it turns out what was read elsewhere, without anybody scrolling.
   useEffect(() => seen.subscribe(readSoon), [seen, readSoon])
   return readSoon
 }
@@ -205,10 +206,9 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   useLayoutEffect(() => { if (unreadFrom) drawBackTo(unreadFrom) }, [unreadFrom, ahead, drawBackTo])
   const stay = useKeepPlace(roomId, scroller, part, steady, {drawBackTo, doubt, jumping: jump !== null})
   const settled = showing && !lost
-  const skipped = useSkipped(roomId, jump !== null, failed)
-  const ready = settled && sure && !jump && !failed && !covered && skipped.isKnown
-  const {tracker: seen, update: lookAgain} = useSeen(roomId, scroller, messages, {ready, unreadFrom: unreadFrom ?? skipped.from})
-  const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready, unreadFrom, seen})
+  const ready = settled && sure && !jump && !failed && !covered
+  const {tracker: seen, update: lookAgain, isKnown, heldAt} = useSeen(roomId, scroller, messages, ready)
+  const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready: ready && isKnown, unreadFrom, seen, heldAt})
 
   const onScroll = () => {
     steady.onScroll()
@@ -229,7 +229,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     },
     goTo: ({eventId}) => {
       vouch()
-      if (eventId !== null && [...messages, ...seen.get()?.passed ?? []].some(known => known.eventId === eventId)) goToFound(eventId)
+      if (eventId !== null && messages.some(known => known.eventId === eventId)) goToFound(eventId)
     },
   }
   useEffect(() => {

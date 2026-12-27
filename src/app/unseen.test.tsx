@@ -19,9 +19,14 @@ const lines = (to: number, mentions: number[] = []) => Array.from({length: to}, 
 
 let messages: Message[]
 let version = 0
+/** How far the account has read, for the server: the first unread message. */
 let unreadFrom: string | null | Promise<string>
 /** One that's longer than the screen. */
 let tall: number | null
+let isOffline: boolean
+/** When the last message was sent that was read, where `unreadFrom` says nothing. */
+let readTo: number
+const readAll = () => { [unreadFrom, readTo] = [null, messages.findLast(({eventId}) => eventId !== null)?.sentAt ?? -1] }
 /** How much is new there by the engine's count. */
 let unread: number
 /** Why telling the server fails. */
@@ -44,15 +49,21 @@ const chat = {
   messages: () => messages,
   room: () => ({unreadInRoom: unread}),
   history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadBackTo: async (_: string, eventId: string) => eventId.slice(1)},
-  reading: {firstUnread: async () => unreadFrom, missed: () => null, markRead: async (_: string, upTo?: Message) => {
+  reading: {firstUnread: async () => {
+    if (isOffline) throw new Error('offline')
+    // What came since it opened, or since everything was read, is unread.
+    return await unreadFrom ?? messages.find(({sentAt, eventId, mine}) => sentAt > readTo && eventId !== null && !mine)?.eventId ?? null
+  }, missed: () => null, markRead: async (_: string, upTo?: Message) => {
     if (broken) throw broken
     told.push(upTo ? upTo.eventId! : true)
+    if (!upTo) readAll()
   }},
   threads: {here: null, of: async () => null},
-  drafts: createDevice().reopen(), identities: {others: () => null}, replaced: {before: () => null},
+  happenings: () => [], drafts: createDevice().reopen(), identities: {others: () => null}, replaced: {before: () => null},
 } as unknown as ChatApi
 
 const [HEIGHT, VIEW] = [50, 500]
+let view: number
 let page: HTMLElement
 let root: Root
 let visible: DocumentVisibilityState
@@ -70,15 +81,15 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   for (const name of ['IntersectionObserver', 'ResizeObserver']) vi.stubGlobal(name, class { observe() {} disconnect() {} })
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => heightOfAll(rows()))
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(VIEW)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => view)
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    return this.matches('.message') ? new DOMRect(0, whereIs(this), 300, heightOf(this)) : this.matches('.unread-line') ? new DOMRect(0, whereIs(this.nextElementSibling!), 300, 0) : new DOMRect(0, 0, 300, VIEW)
+    return this.matches('.message') ? new DOMRect(0, whereIs(this), 300, heightOf(this)) : this.matches('.unread-line') ? new DOMRect(0, whereIs(this.nextElementSibling!), 300, 0) : new DOMRect(0, 0, 300, view)
   })
   visible = 'visible'
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visible)
   Element.prototype.animate = vi.fn()
   location.hash = '#/room/!r'
-  ;[unreadFrom, told, tall, unread, broken, jumpsTo] = [null, [], null, 0, null, null]
+  ;[unreadFrom, told, tall, unread, broken, jumpsTo, isOffline, readTo, view] = [null, [], null, 0, null, null, false, -1, VIEW]
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
 })
@@ -99,6 +110,7 @@ const JumpAtOnce = ({to}: {to: number}) => {
 }
 const open = async (now: Message[], ...more: ReturnType<typeof change>[]) => {
   messages = now
+  if (unreadFrom === null) readAll()
   const runtime = resolveFacetRuntimeSync([timelineButtonsFeature, more])
   const draw = (inside: ReactNode) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><RoomProvider value="!r">{inside}</RoomProvider></AppProvider>))
   if (jumpsTo !== null) await draw(<JumpAtOnce key="jump" to={jumpsTo} />) // it's known before the conversation shows
@@ -198,11 +210,106 @@ it.each(['with “Mark as read”, on another device or by writing something'])(
   await press('↓')
   expect(shown()).toEqual(['@'])
   unread = 0
+  readAll()
   await load(lines(100, [60]))
   expect(shown()).toEqual([])
   await load(lines(103, [60]))
   await pause()
   expect(told.at(-1), 'and reading goes on').toBe(true)
+})
+
+it('ends for the mentions that were read on another device, also if others are still unread', async () => {
+  ;[unreadFrom, unread] = ['$20', 80]
+  await open(lines(100, [60, 70]))
+  await press('↓')
+  expect(shown()).toEqual(['@2'])
+  ;[unread, unreadFrom] = [35, '$65']
+  await load(messages)
+  expect(shown()).toEqual(['@'])
+})
+
+it('has nothing left of what came while nobody was looking and was read on another device', async () => {
+  await open(lines(20))
+  visible = 'hidden'
+  unread = 40
+  await load(lines(60, [20, 30]))
+  await pause()
+  unread = 0
+  readAll()
+  await load(messages)
+  visible = 'visible'
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  await pause()
+  expect(shown()).toEqual([])
+})
+
+it('goes on telling what was read after somebody has read a mention below on another device', async () => {
+  await open(lines(100))
+  await scrollBy(-2000)
+  unread = 30
+  await load(lines(130, [110]))
+  unread = 0
+  readAll()
+  await load(messages)
+  expect(shown()).toEqual(['↓'])
+  await press('↓')
+  await load(lines(133, [110]))
+  await pause()
+  expect(told.at(-1)).toBe(true)
+})
+
+it('has what was missed count as read only once it’s known whether a mention is among it', async () => {
+  await open(lines(20))
+  const before = told.length
+  const late = Promise.withResolvers<string>()
+  unreadFrom = late.promise
+  await load(lines(220, [50]).slice(200))
+  await pause()
+  expect(told).toHaveLength(before)
+  messages = lines(220, [50]) // what the search loads
+  await act(async () => late.resolve('$20'))
+  await load(messages)
+  await pause()
+  expect(shown()).toEqual(['@'])
+  expect(told.at(-1)).toBe('$49')
+})
+
+it('has what’s here count as read when nobody can say what was missed', async () => {
+  await open(lines(20))
+  isOffline = true
+  await load(lines(220, [50, 205]).slice(200))
+  await pause()
+  expect(told.at(-1), 'only a mention that’s here holds it').toBe('$204')
+})
+
+it('doesn’t bring back what was read elsewhere where it opened at a certain message', async () => {
+  ;[unreadFrom, unread, jumpsTo] = ['$20', 80, 90]
+  await open(lines(100, [30]))
+  await scrollBy(-300)
+  expect(shown()[0]).toBe('@')
+  ;[unreadFrom, unread] = ['$70', 30]
+  await load(messages)
+  expect(shown()).toEqual([expect.stringMatching(/^↓/)])
+  await press('↓')
+  await load([...messages, line(100, {mine: true})])
+  await pause()
+  expect(shown()).toEqual([])
+  expect(told.at(-1)).toBe(true)
+})
+
+it('counts a message that somebody jumped past once it’s changed to mention them', async () => {
+  ;[unreadFrom, broken] = ['$20', new Error('offline')]
+  await open(lines(100))
+  await press('↓')
+  await load(lines(100, [60]))
+  expect(shown()).toEqual(['@'])
+})
+
+it('counts a long one as seen by going to it also in a very low window, as over a keyboard', async () => {
+  ;[tall, unreadFrom, view] = [60, '$20', 95]
+  await open(lines(100, [60]))
+  await press('@')
+  expect(shown()).toEqual([expect.stringMatching(/^↓/)])
 })
 
 it('isn’t misled by a message of one’s own that didn’t send, which stays last', async () => {
@@ -240,10 +347,15 @@ it('still holds it back while the list starts over with the newest messages', as
   unreadFrom = '$20'
   await open(lines(100, [60]))
   await press('↓')
+  const late = Promise.withResolvers<string>()
+  unreadFrom = late.promise
   await load(lines(140, [60]).slice(100))
   await pause()
-  expect([shown(), told.includes(true)]).toEqual([['@'], false])
+  expect(told).not.toContain(true)
+  await act(async () => late.resolve('$60'))
   await load(lines(140, [60]))
+  await pause()
+  expect([shown(), told.includes(true)]).toEqual([['@'], false])
   await press('@')
   expect(isOnScreen(60)).toBe(true)
 })
@@ -286,6 +398,16 @@ it('the second half of a double tap on ↓ doesn’t lead back up, though @ has 
   await press('↓')
   await press('@', 100)
   expect(isOnScreen(99)).toBe(true)
+})
+
+it('the second half of a double tap on @ at the end doesn’t lead back down, though ↓ has come to where it was', async () => {
+  unreadFrom = '$20'
+  await open(lines(100, [30, 60]))
+  await press('↓')
+  expect(shown()).toEqual(['@2'])
+  await press('@')
+  await press('↓', 100)
+  expect(isOnScreen(30)).toBe(true)
 })
 
 it('↓ works at once after @ has led to the last mention, because it stays where it was', async () => {

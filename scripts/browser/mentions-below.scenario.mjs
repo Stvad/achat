@@ -10,7 +10,8 @@ export const run = async ({page, app, homeserver, alice, bob, signIn, unlock, st
   const {room_id: room} = await alice.createRoom({name: 'Trip', invite: [bob.getUserId()]})
   await bob.joinRoom(room)
   const {event_id: lastRead} = await (await plainText(bob, room, 'read long ago')).json()
-  await fetch(`${homeserver}/_matrix/client/v3/rooms/${room}/receipt/m.read.private/${lastRead}`, {method: 'POST', headers: {Authorization: `Bearer ${alice.getAccessToken()}`}, body: '{}'})
+  const readElsewhere = eventId => fetch(`${homeserver}/_matrix/client/v3/rooms/${room}/receipt/m.read.private/${eventId}`, {method: 'POST', headers: {Authorization: `Bearer ${alice.getAccessToken()}`}, body: '{}'})
+  await readElsewhere(lastRead)
   const ids = []
   for (let n = 0; n < NEWS; n++) {
     const {event_id: id} = MENTIONS.includes(n)
@@ -77,4 +78,18 @@ export const run = async ({page, app, homeserver, alice, bob, signIn, unlock, st
   await onScreen(row('and one more'))
   await until('what comes after that to count as read', async () => !!(await receiptsIn(bob, room))[last]?.['m.read']?.[me])
   step('“Mark as read” is an answer, too, and then reading goes on')
+
+  await page.locator('.timeline').evaluate(element => { element.scrollTop = 0 })
+  await newest.waitFor()
+  const {event_id: asked} = await bob.sendMessage(room, {msgtype: 'm.text', body: `${me} did you get that?`, 'm.mentions': {user_ids: [me]}})
+  for (let n = 0; n < 30; n++) await plainText(bob, room, `much later ${n}.`)
+  await until('the news below', async () => /, 31 new$/.test(await newest.getAttribute('aria-label')))
+  await newest.click()
+  await onScreen(row('much later 29.'))
+  await toMention.waitFor()
+  await readElsewhere(asked)
+  await toMention.waitFor({state: 'detached'})
+  const {event_id: end} = await (await plainText(bob, room, 'the very last')).json()
+  await until('reading to go on', async () => !!(await receiptsIn(bob, room))[end]?.['m.read']?.[me])
+  step('a mention that was read on another device is no longer held here')
 }

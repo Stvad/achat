@@ -2,17 +2,18 @@ import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import type {Message} from '@/chat/api'
 import {useChat, useChatData} from './context'
 import type {Scroller} from './keepPlace'
-import {beginAt, look, readable, type Seen} from './seen'
-import {rowsAt} from './steadyScroll'
+import {allUnread, isSent, isTooFarBack, look, NOTHING_SEEN, readable, readBefore, type ReadTo, type Seen} from './seen'
+import {rowsAt, TOP_GAP_PX} from './steadyScroll'
 
-/** The first and the last message on the screen. Half of one has to be there, or half a screen of a long one. */
+/** The first and the last message on the screen. Half of one has to be there, or of a long one, half of
+ *  what's there after a jump to it. */
 const shownIn = (scroller: Element, messages: readonly Message[]): [number, number] | null => {
   const frame = scroller.getBoundingClientRect()
   const {rows, first} = rowsAt(scroller, frame.top)
   const cutOff = rowsAt(scroller, frame.bottom).first
   const isShown = (row: number) => {
     const {top, bottom, height} = rows.item(row)?.getBoundingClientRect() ?? {top: 0, bottom: 0, height: Infinity}
-    return Math.min(bottom, frame.bottom) - Math.max(top, frame.top) >= Math.min(height, frame.height) / 2
+    return Math.min(bottom, frame.bottom) - Math.max(top, frame.top) >= Math.min(height, frame.height - TOP_GAP_PX) / 2
   }
   const [from, to] = [isShown(first) ? first : first + 1, isShown(cutOff) ? cutOff : cutOff - 1].map(row => {
     const id = rows.item(row)?.dataset.id
@@ -23,11 +24,11 @@ const shownIn = (scroller: Element, messages: readonly Message[]): [number, numb
 
 /** Not part of what's drawn: it changes with nearly every bit of scrolling, and only the buttons show it. */
 const createTracker = () => {
-  let now: Seen | null = null
+  let now = NOTHING_SEEN
   const listeners = new Set<() => void>()
   return {
     get: () => now,
-    set: (next: Seen | null) => {
+    set: (next: Seen) => {
       if (next === now) return
       now = next
       listeners.forEach(listener => listener())
@@ -36,26 +37,24 @@ const createTracker = () => {
       listeners.add(listener)
       return () => void listeners.delete(listener)
     },
-    /** How many of these may count as read. */
-    readable: (messages: readonly Message[]) => (now ? readable(messages, now) : messages.length),
   }
 }
 export type SeenTracker = ReturnType<typeof createTracker>
 
 /** Follows what somebody hasn't seen yet: what's below, and mentions of them. Only while it's `ready`, so that nothing counts
- *  that nobody looks at. Call `update` when they scroll. */
-export const useSeen = (roomId: string, scroller: Scroller, messages: readonly Message[], {ready, unreadFrom}: {ready: boolean; unreadFrom: string | null}) => {
+ *  that nobody looks at. Call `update` when they scroll. `isKnown` is false until the server has said how far they've read, and
+ *  `heldAt` changes with the message that nothing counts as read from. */
+export const useSeen = (roomId: string, scroller: Scroller, messages: readonly Message[], ready: boolean) => {
+  const chat = useChat()
   const [tracker] = useState(createTracker)
-  const from = useRef<string | null>(null)
+  const [isLost, setIsLost] = useState(false)
+  const [heldAt, setHeldAt] = useState<string | null>(null)
   const update = () => {
+    setIsLost(isTooFarBack(messages, tracker.get()))
+    setHeldAt(messages[readable(messages, tracker.get())]?.eventId ?? null)
     if (!ready || document.visibilityState !== 'visible') return
-    const before = tracker.get()
-    // The first unread message can be found late, or anew when something was missing.
-    const isNew = unreadFrom !== null && unreadFrom !== from.current
-    if (isNew) from.current = unreadFrom
-    const seen = !before || isNew ? beginAt(messages, unreadFrom, before?.passed) : before
     const rows = shownIn(scroller.current!, messages)
-    tracker.set(rows ? look(messages, seen, ...rows) : seen)
+    if (rows) tracker.set(look(messages, tracker.get(), ...rows))
   }
   const latest = useRef(update)
   // Each time it's drawn: the view may have been moved.
@@ -69,31 +68,26 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
     return () => document.removeEventListener('visibilitychange', onChange)
   }, [])
 
-  const {here} = useChat().threads
+  const [isKnown, setIsKnown] = useState(false)
+  const {here} = chat.threads
+  // Reading on another device changes the count, unless as much has come meanwhile.
   const unread = useChatData(c => (here === null ? c.room(roomId)?.unreadInRoom : c.threads.unread(roomId, here)) ?? 0, [roomId, here])
-  const unreadBefore = useRef(unread)
+  const newest = messages.findLast(isSent)?.eventId
   useEffect(() => {
-    const isOver = unreadBefore.current > 0 && unread === 0
-    unreadBefore.current = unread
-    // Somebody has said that they've read it all: with “Mark as read”, by writing something, or on another device. achat itself
-    // says so only up to a mention that they went past, and that goes on being counted.
-    if (isOver && tracker.get()?.passed.length) tracker.set(beginAt(messages, null))
-  }, [tracker, unread, messages])
-  return {tracker, update}
-}
-
-/** Where the unread messages begin in a conversation that opened at a certain message, as from a link. Nothing goes there, so
- *  that isn't known otherwise. `isKnown` is false while somebody still has to find out. */
-export const useSkipped = (roomId: string, isJumping: boolean, failed: boolean): {isKnown: boolean; from: string | null} => {
-  const chat = useChat()
-  const [skipped, setSkipped] = useState({isKnown: !isJumping, from: null as string | null})
-  const isLooking = !skipped.isKnown && !isJumping
-  useEffect(() => {
-    if (!isLooking) return
-    if (failed) return setSkipped({isKnown: true, from: null}) // then it opens as usual
+    if (!ready) return
     let stale = false
-    chat.reading.firstUnread(roomId).catch(() => null).then(from => { if (!stale) setSkipped({isKnown: true, from}) })
+    const learn = (read: ReadTo | null) => {
+      if (read) tracker.set({...tracker.get(), read})
+      setIsKnown(true)
+    }
+    chat.reading.firstUnread(roomId).then(from => { if (!stale) learn(readBefore(chat.messages(roomId), from)) }, () => {
+      if (stale) return
+      const [now, seen] = [chat.messages(roomId), tracker.get()]
+      // What was known goes on being right, or too careful. If it's before all that's here, all of that is unread. If it was
+      // never known, the conversation has opened as if there was nothing unread, and this does the same.
+      learn(!seen.read ? readBefore(now, null) : isTooFarBack(now, seen) ? allUnread(now) : null)
+    })
     return () => { stale = true }
-  }, [chat, roomId, isLooking, failed])
-  return skipped
+  }, [chat, roomId, tracker, ready, unread, newest, isLost])
+  return {tracker, update, isKnown, heldAt}
 }
