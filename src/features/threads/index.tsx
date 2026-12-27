@@ -8,20 +8,20 @@ import {LastReply, Participants} from './Preview'
 import {ThreadList} from './ThreadList'
 import './threads.css'
 
-const NOTHING: ThreadSummary = {replies: 0, lastAt: 0, unread: 0, failed: false, people: [], last: null}
+const NOTHING: ThreadSummary = {replies: 0, lastAt: 0, unread: 0, mayBeFewer: false, failed: false, people: [], last: null}
 
 /** Under the message that a thread is about. */
 const Replies = ({message: {roomId, eventId, thread}}: {message: Message}) => {
   const hasDraft = useThreadDrafts(roomId).has(eventId ?? '')
   const {here} = useChat().threads
   if (eventId === null || here !== null || !(thread || hasDraft)) return null
-  const {replies, lastAt, unread, failed, people, last} = thread ?? NOTHING
+  const {replies, lastAt, unread, mayBeFewer, failed, people, last} = thread ?? NOTHING
   return (
     <a className="thread-replies" href={threadHref(roomId, eventId)}>
       <span className="thread-count">
         <Participants people={people} />
         {replies > 0 && <><b>{replies === 1 ? '1 reply' : `${replies} replies`}</b> <When at={lastAt} className="quiet" /></>}
-        {unread > 0 && <span className="badge">{unread} new</span>}
+        {unread > 0 && <span className="badge">{mayBeFewer ? 'New' : `${unread} new`}</span>}
         {hasDraft && <b>Draft</b>}
         {failed && <span className="error">Not sent</span>}
       </span>
@@ -36,6 +36,7 @@ const LIST = 'threads'
  *  Leads to the thread if only one has something new. If that's open already, scrolled up maybe, it leads to all of them. */
 const News = ({roomId}: {roomId: string}) => {
   const unread = useChatData(({threads}) => threads.unread(roomId), [roomId])
+  const mayBeFewer = useChatData(({threads}) => threads.mayBeFewer(roomId), [roomId])
   const failed = useChatData(({threads}) => threads.failed(roomId), [roomId])
   const only = useChatData(({threads}) => {
     const [first, ...others] = threads.news(roomId)
@@ -47,8 +48,8 @@ const News = ({roomId}: {roomId: string}) => {
   const isOne = only !== null && only !== open && !failed
   const what = isOne ? 'Thread' : 'Threads'
   return (
-    <a className="chip" href={isOne ? threadHref(roomId, only) : panelHref(roomId, LIST)} aria-label={failed ? `${what}, something wasn’t sent` : unread ? `${what}, ${unread} new` : `${what}, with a draft`}>
-      {what} {failed || unread ? <span className={`badge${failed ? ' not-sent-badge' : ''}`}>{failed ? '!' : unread}</span> : <b>Draft</b>}
+    <a className="chip" href={isOne ? threadHref(roomId, only) : panelHref(roomId, LIST)} aria-label={failed ? `${what}, something wasn’t sent` : unread ? `${what}, ${mayBeFewer ? 'new' : `${unread} new`}` : `${what}, with a draft`}>
+      {what} {failed || unread ? <span className={`badge${failed ? ' not-sent-badge' : ''}`}>{failed ? '!' : mayBeFewer ? 'New' : unread}</span> : <b>Draft</b>}
     </a>
   )
 }

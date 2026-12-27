@@ -19,11 +19,12 @@ it.each([
   ['the only thread with something new', {news: ['$a']}, 'Thread, 1 new', threadHref(ROOM, '$a')],
   ['all of them if there are more', {news: ['$a', '$b']}, 'Threads, 2 new', panelHref(ROOM, 'threads')],
   ['all of them if that one is open already', {news: ['$a'], at: threadHref(ROOM, '$a')}, 'Threads, 1 new', panelHref(ROOM, 'threads')],
+  ['it without a number if some may be steps', {news: ['$a'], mayBeFewer: true}, 'Thread, new', threadHref(ROOM, '$a')],
   ['all of them if something wasn’t sent, which can be in another', {news: ['$a'], failed: true}, 'Threads, something wasn’t sent', panelHref(ROOM, 'threads')],
-])('the header leads to %s', async (_, {news, failed = false, at = roomHref(ROOM)}: {news: string[]; failed?: boolean; at?: string}, label, href) => {
+])('the header leads to %s', async (_, {news, failed = false, mayBeFewer = false, at = roomHref(ROOM)}: {news: string[]; failed?: boolean; mayBeFewer?: boolean; at?: string}, label, href) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   location.hash = at
-  const threads = {unread: () => news.length, failed: () => failed, news: () => news.map(threadId => ({threadId}))}
+  const threads = {unread: () => news.length, mayBeFewer: () => mayBeFewer, failed: () => failed, news: () => news.map(threadId => ({threadId}))}
   const chat = {subscribe: () => () => {}, version: () => 0, threads, drafts: createDevice().reopen()} as unknown as ChatApi
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)

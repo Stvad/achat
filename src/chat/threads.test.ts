@@ -97,7 +97,7 @@ const both = {room: [root, one, aside, two], thread: [root, one, two]}
 const [mine, waiting, refused] = [{is_own: true, sender: '@me:x'}, {status: 'failed', recoverable: true}, {status: 'failed', recoverable: false}]
 
 const inRoom = (chat: ChatApi) => chat.messages(ROOM).map(({eventId, thread}) => [eventId, thread])
-const thread = (over: Partial<ThreadSummary> = {}): ThreadSummary => ({replies: 2, lastAt: 4, unread: 1, failed: false, people: [expect.objectContaining({id: '@b:x'})], last: expect.objectContaining({words: '2'}), ...over})
+const thread = (over: Partial<ThreadSummary> = {}): ThreadSummary => ({replies: 2, lastAt: 4, unread: 1, mayBeFewer: false, failed: false, people: [expect.objectContaining({id: '@b:x'})], last: expect.objectContaining({words: '2'}), ...over})
 
 it('shows a thread by itself, and in the room only the message it’s about', async () => {
   const {chat, only, subscribe} = await setUp(both)
@@ -399,6 +399,35 @@ describe('what a program says in passing in a thread', () => {
     const [unread, isMarked] = await news(given)
     expect(unread).toBeGreaterThan(0)
     expect(isMarked).toBe(true)
+  })
+
+  it('says that there may be fewer wherever a step can be among them, and only there', async () => {
+    const mayBeFewer = async (given: Given) => {
+      const {chat} = await counted(given)
+      return [chat.threads.mayBeFewer(ROOM), chat.threads.mayBeFewer(ROOM, ROOT), chat.rooms()[0].newInThreadsMayBeFewer]
+    }
+    const [some, none] = [[true, true, true], [false, false, false]]
+    expect(await mayBeFewer({...loaded(aside, ...steps), ...read('$one', 3, 1)}), 'what was read isn’t loaded').toEqual(some)
+    expect(await mayBeFewer({...read('$one', 3, 1), inbox: [notified('$two', 4)]}), 'the room isn’t open').toEqual(some)
+    expect(await mayBeFewer({...loaded(root, locked(4), ...steps)}), 'it was never read, and not all of it can be').toEqual(some)
+    const listed = item('0', {event_id: ROOT, thread_summary: {num_replies: 9, latest_event_id: '$later', latest_timestamp: 6, latest_sender: '@b:x'}})
+    expect(await mayBeFewer({room: [aside], roots: [listed]}), 'the server doesn’t say what the last one is').toEqual(some)
+
+    expect(await mayBeFewer({...loaded(root, two, ...steps), ...read(ROOT, 3, 1)})).toEqual(none)
+    expect(await mayBeFewer({...loaded(root, one, two), ...read(ROOT, 2)})).toEqual(none)
+    expect(await mayBeFewer({...loaded(root, two, ...steps)})).toEqual(none)
+    expect(await mayBeFewer({...read('$one', 1, 1), inbox: [notified('$two', 4)]}), 'a step wouldn’t notify').toEqual(none)
+    expect(await mayBeFewer({...loaded(root, ...steps)}), 'nothing is new').toEqual(none)
+  })
+
+  it('gives the number once the replies have come, when the engine’s count came first', async () => {
+    const {chat, emit} = await counted({...loaded(aside, ...steps), ...read('$one', 62, 1), inbox: [notified('$two', 4)]})
+    expect([chat.threads.unread(ROOM), chat.threads.mayBeFewer(ROOM)]).toEqual([62, true])
+    const many = Array.from({length: 60}, (_, i) => notice(`${i}`, 5))
+    emit({type: 'timeline_diff', subscription: 1, diffs: [...many, two, one, root].map(value => ({op: 'push_front', value}))})
+    chat.messages(ROOM)
+    await vi.waitFor(() => expect([chat.threads.unread(ROOM), chat.threads.mayBeFewer(ROOM)]).toEqual([1, false]))
+    expect(chat.messages(ROOM)[0].thread).toMatchObject({unread: 1, mayBeFewer: false})
   })
 
   it('is new once it’s edited into an answer', async () => {
