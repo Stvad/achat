@@ -210,6 +210,10 @@ const blankCanonLists = (bytes: Uint8Array, text: string): boolean =>
     return true
   }).length > 0
 
+/** Tracks of their own in which cameras by GoPro, Sony, DJI and others can write where they were all along, some as
+ *  subtitles. Those are among the sound and pictures, so they stay. */
+const TELEMETRY = /\0\0[^]{2}(?:gpmd|camm|rtmd|djmd|tx3g)/
+
 interface Look {
   found: boolean
   /** There may be a place that can't be read, so it's still there. */
@@ -220,7 +224,7 @@ interface Look {
  *  into photos, and editors put EXIF into videos. */
 const blankPlaces = (bytes: Uint8Array): Look => {
   const text = asText(bytes)
-  let [found, unclear] = [false, false]
+  let [found, unclear] = [false, TELEMETRY.test(text)]
   for (const {index, 0: {length}} of text.matchAll(EXIF)) {
     const start = index + length
     try {
@@ -286,20 +290,16 @@ const fromPicture = async (file: Blob): Promise<Cleaned> => {
   return {parts, unclear: unclear || unread}
 }
 
-/** Boxes that hold the pictures and sound, which can be hundreds of megabytes, or nothing. */
-const SKIPPED = ['mdat', 'free', 'skip']
-/** Tracks of their own in which cameras by GoPro, Sony, DJI and others can write where they were all along. Those
- *  are among the sound and pictures, so they stay. */
-const TELEMETRY = /\0\0[^]{2}(?:gpmd|camm|rtmd|djmd)/
+/** The box that holds the pictures and sound, which can be hundreds of megabytes. */
+const CONTENT = 'mdat'
 
-/** Everything but what's in those boxes. What lies between two of them is searched as one, because a wrong size
+/** Everything but what's in such boxes. What lies between two of them is searched as one, because a wrong size
  *  can end a box in the middle of a place. */
 const fromVideo = async (file: Blob): Promise<Cleaned> => {
   const parts: BlobPart[] = []
   let [found, unclear, searched, at] = [false, false, 0, 0]
   const search = async (end: number) => {
     const bytes = new Uint8Array(await file.slice(searched, end).arrayBuffer())
-    unclear ||= TELEMETRY.test(asText(bytes))
     const look = blankPlaces(bytes)
     found ||= look.found
     unclear ||= look.unclear
@@ -314,7 +314,7 @@ const fromVideo = async (file: Blob): Promise<Cleaned> => {
     const end = at + size
     // Nobody can tell where a box ends that claims to be smaller than its own head, or to go on after the file.
     if (size < (isLong ? 16 : 8) || end > file.size) break
-    if (SKIPPED.includes(asText(new Uint8Array(head.buffer, 4, 4)))) {
+    if (asText(new Uint8Array(head.buffer, 4, 4)) === CONTENT) {
       await search(at)
       parts.push(file.slice(at, end))
       searched = end
@@ -327,7 +327,7 @@ const fromVideo = async (file: Blob): Promise<Cleaned> => {
 
 const PIECE = 2 ** 22
 /** Each is long enough that it isn't among the pictures by chance, as “gps” is about every two megabytes. */
-const PLACE = new RegExp(`${COORDINATES.source}|location|gps[ _-]?(?:lat|lon|pos|coord)|latitude|longt?itude`, 'i')
+const PLACE = new RegExp(`${COORDINATES.source}|location|gps ?[(_-]?(?:lat|lon|pos|coord|\\d)|latitude|longt?itude`, 'i')
 /** Longer than any of these. */
 const OVERLAP = 64
 /** For WebM, which browsers record the screen in. No camera does, but a program that makes one from a phone's video
@@ -343,7 +343,7 @@ const mentionsPlace = async (file: Blob): Promise<boolean> => {
  *  Canon's CR3, and raw photos. */
 const PICTURES = /^(?:\xff\xd8|[^]PNG|GIF8|RIFF[^]{4}WEBP|BM|\0\0[^\0]\0|[^]{4}ftyp)/
 /** Beginnings that no other file has, for when neither the browser nor the name says that it's a picture. */
-const SURELY_PICTURE = /^(?:\xff\xd8\xff|[^]PNG\r\n|RIFF[^]{4}WEBP|[^]{4}ftyp(?:hei|hev|mif1|msf1|avif))/
+const SURELY_PICTURE = /^(?:\xff\xd8\xff|[^]PNG\r\n|RIFF[^]{4}WEBP|[^]{4}ftyp(?:hei|hev|mi[fa]|msf1|avi[fs]|1pic))/
 /** Most raw photos are TIFF, a few with a mark of their own. Fujifilm's have a whole JPEG inside. */
 const RAW = /^(?:II\*\0|MM\0\*|IIR[OS]|MMOR|IIU\0|FUJIFILMCCD-RAW|[^]{4}ftypcrx )/
 /** Pictures that can say where they were taken, but not in a way that's known here: Photoshop, Sigma, Minolta,
@@ -351,15 +351,15 @@ const RAW = /^(?:II\*\0|MM\0\*|IIR[OS]|MMOR|IIU\0|FUJIFILMCCD-RAW|[^]{4}ftypcrx 
 const UNREAD = /^(?:8BPS|FOVb|\0MR[IM]|II[^]\0\0\0HEAP|II[\xbc+]|MM\0\+|\0\0\0[^](?:JXL|jP) )/
 /** The boxes that MP4 and MOV begin with. */
 const VIDEO = /^[^]{4}(?:ftyp|moov|moof|mdat|free|skip|wide|pnot|uuid|udta|meta|styp|sidx)/
-/** With a size before it that can't be text, unlike in “The free”. */
-const SURELY_VIDEO = new RegExp(String.raw`^(?=[\0-\x08\x0e-\x1f])${VIDEO.source.slice(1)}`)
+/** Those that no other file begins with: “free” can be a word, after its length. */
+const SURELY_VIDEO = new RegExp(String.raw`^(?:[\0-\x1f][^]{3}(?:ftyp|moov|mdat)|\0{3}\x08wide)`)
 const WEBM = /^[^]E\xdf\xa3[^]{0,60}?B[^]{2}webm/
 /** Matroska, AVI, and what camcorders write (MTS), which repeats a mark in each packet of 188 bytes, in some
- *  with four more before it. */
-const UNREAD_VIDEO = /^(?:[^]E\xdf\xa3|RIFF[^]{4}AVI |(?:G[^]{187}){2}G|[^]{4}(?:G[^]{191}){2}G)/
+ *  with four more before it. Text has no zeros. */
+const UNREAD_VIDEO = /^(?:[^]E\xdf\xa3|RIFF[^]{4}AVI |(?=[^]{0,187}\0)(?:[^]{4}(?:G[^]{191}){2}|(?:G[^]{187}){2})G)/
 const HEAD = 512
 const PICTURE_NAMES = /\.(?:jpe?g|hei[cf]s?|webp|avif|png|gif|tiff?|dng|cr[23w]|nef|arw|raf|orf|rw[2l]|x3f|mrw|psd|jxl|jp2)$/i
-const VIDEO_NAMES = /\.(?:mp4|mov|m4v|3gp|3g2|webm|mkv|avi|mts|m2ts?|wmv|asf|mpe?g|flv|mxf|ogv)$/i
+const VIDEO_NAMES = /\.(?:mp4|mov|m4v|3gp|3g2|wmv|asf|mpe?g|flv|mxf|ogv)$/i
 
 const NOTHING: Cleaned = {parts: null, unclear: false}
 const lookOnce = async (file: File): Promise<Cleaned> => {
@@ -368,12 +368,13 @@ const lookOnce = async (file: File): Promise<Cleaned> => {
   const known = /^(image|video)\/(?!mp2t)/.test(file.type)
   const is = (kind: string, names: RegExp) => (known ? file.type.startsWith(kind) : names.test(file.name))
   const begins = (...marks: RegExp[]) => marks.some(mark => mark.test(head))
-  const isPicture = is('image/', PICTURE_NAMES)
-  if (is('video/', VIDEO_NAMES) || (!isPicture && !begins(SURELY_PICTURE, RAW) && begins(SURELY_VIDEO, UNREAD_VIDEO))) {
+  // How it begins comes first: a photo can be called a video, and a place in it is where a video has its pictures.
+  const isPicture = begins(SURELY_PICTURE, RAW) || is('image/', PICTURE_NAMES)
+  if (!isPicture && (is('video/', VIDEO_NAMES) || begins(SURELY_VIDEO, UNREAD_VIDEO))) {
     if (begins(WEBM)) return {parts: null, unclear: await mentionsPlace(file)}
     return begins(VIDEO) ? fromVideo(file) : {parts: null, unclear: file.size > 0}
   }
-  if (!isPicture && !begins(SURELY_PICTURE, RAW, UNREAD)) return NOTHING
+  if (!isPicture && !begins(UNREAD)) return NOTHING
   const {parts, unclear} = await fromPicture(file)
   const readable = PICTURES.test(head) || RAW.test(head) || file.type === 'image/svg+xml'
   return {parts, unclear: unclear || !readable}
