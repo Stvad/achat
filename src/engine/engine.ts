@@ -54,6 +54,8 @@ export interface Engine {
   onRoomsAnswered(listener: (answered: boolean) => void): () => void
   /** Calls back when the server has taken an edit of a message, or won't ever. */
   onEditAnswered(listener: (answer: EditAnswer) => void): () => void
+  /** Calls back with how much of the engine has arrived, in percent, when it comes over the network. */
+  onLoaded(listener: (percent: number) => void): () => void
   /** Calls back once if the engine crashes. It can't be used after that. */
   onCrash(listener: (message: string) => void): () => void
   /** Finishes writing, then ends the engine. Another one must not start before this resolves.
@@ -87,6 +89,7 @@ export const startEngine = (): Engine => {
   const syncListeners = new Set<(state: SyncState) => void>()
   const answerListeners = new Set<(answered: boolean) => void>()
   const editListeners = new Set<(answer: EditAnswer) => void>()
+  const loadedListeners = new Set<(percent: number) => void>()
   let roomsAnswered = false
   let lastId = 0
   let ended: string | null = null
@@ -109,6 +112,7 @@ export const startEngine = (): Engine => {
     if ('events' in data) return data.events.forEach(event => eventListeners.forEach(listener => listener(event)))
     if ('crashed' in data) return crash(data.crashed)
     if ('log' in data) return console.warn(data.log)
+    if ('loaded' in data) return loadedListeners.forEach(listener => listener(data.loaded))
     if ('sync' in data) return syncListeners.forEach(listener => listener(data.sync))
     if ('editAnswered' in data) return editListeners.forEach(listener => listener(data.editAnswered))
     if ('roomsAnswered' in data) {
@@ -152,6 +156,7 @@ export const startEngine = (): Engine => {
       return listen(answerListeners, listener)
     },
     onEditAnswered: listener => listen(editListeners, listener),
+    onLoaded: listener => listen(loadedListeners, listener),
     onCrash: listener => listen(crashListeners, listener),
     stop: async (atOnce = false) => {
       if (ended) return

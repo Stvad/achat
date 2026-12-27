@@ -31,7 +31,7 @@ vi.mock('@/engine/engine', () => ({
   startEngine: () => {
     const own = {ended: false, ending: Promise.resolve(), sync: new Set<(state: string) => void>()}
     engines.push(own)
-    return {onCrash: () => {}, onEvent: () => {}, stop: () => { own.ended = true; return own.ending },
+    return {onCrash: () => {}, onLoaded: () => {}, onEvent: () => {}, stop: () => { own.ended = true; return own.ending },
       onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
       session: {restore: async () => (account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null), listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}, ...account.others]},
       encryption: {

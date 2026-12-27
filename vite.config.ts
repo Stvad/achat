@@ -1,7 +1,7 @@
 import {execSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import react from '@vitejs/plugin-react'
-import {createReadStream, existsSync, readFileSync} from 'node:fs'
+import {createReadStream, existsSync, readFileSync, statSync} from 'node:fs'
 import {basename, join} from 'node:path'
 import {defineConfig, type Plugin} from 'vite'
 // @ts-expect-error A script without types.
@@ -45,7 +45,7 @@ const versionFile: Plugin = {
 }
 
 /** Names in the page what a start needs beside what's in there already, so that the service worker can keep all of
- *  it before it relies on the page offline (public/sw.js). */
+ *  it before it relies on the page offline (public/sw.js), and how long a version with an older engine may still open. */
 const startParts: Plugin = {
   name: 'start-parts',
   enforce: 'post',
@@ -57,7 +57,8 @@ const startParts: Plugin = {
     })
     const page = bundle['index.html']
     if (page?.type !== 'asset') throw new Error('The build has no page')
-    page.source = String(page.source).replace('</head>', `  <meta name="start-parts" content="${parts.join(' ')}">\n  </head>`)
+    const {olderUntil = ''} = JSON.parse(readFileSync('engine/lock.json', 'utf8')) as {olderUntil?: string}
+    page.source = String(page.source).replace('</head>', `  <meta name="start-parts" content="${parts.join(' ')}">\n    <meta name="older-until" content="${olderUntil}">\n  </head>`)
   },
 }
 
@@ -73,7 +74,7 @@ const mergePage: Plugin = {
 export default defineConfig({
   plugins: [react(), speechModel, licenses, versionFile, mergePage, startParts],
   resolve: {alias: {'@': fileURLToPath(new URL('./src', import.meta.url))}},
-  define: {__APP_VERSION__: JSON.stringify(version('--short')), __SPEECH_MODEL__: JSON.stringify(`${SPEECH_PATH}/manifest.json`)},
+  define: {__ENGINE_BYTES__: statSync('src/engine/generated/sable_wasm_bg.wasm', {throwIfNoEntry: false})?.size ?? 0, __APP_VERSION__: JSON.stringify(version('--short')), __SPEECH_MODEL__: JSON.stringify(`${SPEECH_PATH}/manifest.json`)},
   // The desktop app assigns PORT. An exact port, because vite would otherwise move to the next
   // free one and leave a session reading another worktree's app.
   server: {port: Number(process.env.PORT) || 5273, strictPort: true},

@@ -43,6 +43,17 @@ it('hears of a missing part from the service worker, which sees those that Vite 
   expect(await afterMissingPart(pageWith('/assets/index-new.js'), say('part-missing'))).toBe('ready')
 })
 
+it('says so only once the service worker has all of it, or can’t keep it', async () => {
+  const controller = {postMessage: vi.fn()}
+  const serviceWorker = Object.assign(new EventTarget(), {controller})
+  vi.stubGlobal('navigator', {serviceWorker})
+  expect(await afterMissingPart(pageWith('/assets/index-new.js'))).toBe('none')
+  expect(controller.postMessage).toHaveBeenCalledExactlyOnceWith('keep-newest')
+  const say = (here: string) => () => serviceWorker.dispatchEvent(new MessageEvent('message', {data: {here}}))
+  expect(await afterMissingPart(pageWith('/assets/index-new.js'), say('/assets/index-old.js')), 'that’s this one').toBe('none')
+  expect(await afterMissingPart(pageWith('/assets/index-new.js'), say('/assets/index-new.js'))).toBe('ready')
+})
+
 it('doesn’t take being offline for a new version', async () => {
   expect(await afterMissingPart(async () => { throw new TypeError('Load failed') })).toBe('none')
   expect(await afterMissingPart(pageWith('/assets/index-old.js'))).toBe('none')

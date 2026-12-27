@@ -16,9 +16,28 @@ const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMes
 
 self.fetch = brakeSyncs(watchEdits(rememberUploadLimit(self.fetch.bind(self)), editAnswered => send({editAnswered})), sync => send({sync}), roomsAnswered => send({roomsAnswered})) // the engine looks it up each time
 
+const engineFile = new URL('./generated/sable_wasm_bg.wasm', import.meta.url).href
+const sayLoaded = async ({body}: Response) => {
+  const reader = body!.getReader()
+  for (let [arrived, said] = [0, 0];;) {
+    const {done, value} = await reader.read()
+    if (done) return
+    arrived += value.length
+    const percent = Math.min(100, Math.floor(arrived / __ENGINE_BYTES__ * 100))
+    if (percent > said) send({loaded: said = percent})
+  }
+}
+/** Counts only what comes over the network. What's kept is here at once, and the copy for counting costs memory. */
+const loadEngine = async () => {
+  if (await caches.match(engineFile).catch(() => null)) return init()
+  const response = await fetch(engineFile)
+  if (response.ok) sayLoaded(response.clone()).catch(() => {}) // `init` says why
+  return init({module_or_path: response})
+}
+
 const session = replaceWorker(() => self.close()).then(createSavedSession)
 const engine = session.then(async saved => {
-  await init()
+  await loadEngine()
   setPanicHandler((message: string) => send({crashed: message}))
   const core = new SableCore(
     STORE_ID,

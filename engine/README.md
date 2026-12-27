@@ -59,6 +59,12 @@ Upstream's stores can change between commits. Try the new engine on a test accou
 
 An older engine can also meet what a newer one has stored. Without a connection, or with a slow one, achat opens the version it has kept, and that can be the one before. `settle` in `public/sw.js` deletes its page when the version that runs has another engine, but only once that engine runs, so achat can be closed in between. So far that's harmless, because all our engines are built from the same upstream commit and store everything in the same way. It isn't any more once `upstream.json` moves. Before that goes live, either see the old engine open what the new one has written, in both browsers and without losing keys, or have the older page deleted before the new engine opens the stores.
 
+## How a new engine reaches a device
+
+It's 7 to 9 MB. So a device that has a whole version goes on opening that one while the new engine loads, and offers the new version when all of it is here (`mayRunOn` in `public/sw.js`). Files that have arrived are kept, so a slow line needs several visits at most. Updates without a new engine are there at the next start, as always.
+
+**For something urgent**, set `olderUntil` in `lock.json` to a day that has passed. From then on nobody's older engine opens any more when there's a connection, and people wait for the download. Leave it like that until the next engine. `pnpm engine:build` sets it to ten days later, so that nobody stays behind for good. Only the page from the server counts for this: an extension could forge what's on the device.
+
 ## Going back to the version before
 
 - **How:** revert the whole merge on `main` and let that go live as usual. Never put back `lock.json` alone, because the rest of achat may call what only the newer engine has. The older bundle is still on its GitHub release.

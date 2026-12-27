@@ -9,7 +9,7 @@ import {until} from './fixture.mjs'
 
 const [entry] = readdirSync('dist/assets').filter(name => /^index-.+\.js$/.test(name)).map(name => `/assets/${name}`)
 /** As the server answered before it said that a file is missing. The browser keeps it for good. */
-const PAGE_FOR_GOOD = {type: 'text/html', kept: 'public, max-age=31536000, immutable', text: readFileSync('dist/index.html', 'utf8')}
+const sendPageForGood = response => response.writeHead(200, {'content-type': 'text/html', 'cache-control': 'public, max-age=31536000, immutable'}).end(readFileSync('dist/index.html'))
 
 export const run = async ({page, browserName, app, answers, step, shot}) => {
   const signIn = on => on.getByLabel('Server').waitFor({timeout: 30_000})
@@ -41,7 +41,7 @@ export const run = async ({page, browserName, app, answers, step, shot}) => {
     return {next, leave}
   }
   const stuck = await visit()
-  answers.set(entry, PAGE_FOR_GOOD)
+  answers.set(entry, sendPageForGood)
   await stuck.next.goto(app)
   await until('it to have failed', () => stuck.next.evaluate(() => document.readyState === 'complete' && !('runs' in document.getElementById('root').dataset)))
   answers.clear()

@@ -40,6 +40,7 @@ import {Shortcuts} from './shortcuts'
 import {shellShortcuts} from './shortcuts/shell'
 import {SyncNotice} from './SyncNotice'
 import {UnkeptNotice} from './UnkeptNotice'
+import {Waiting} from './Waiting'
 import {noteStarted, useUpdateReady} from './updates'
 
 const Rooms = ({selected}: {selected: string | null}) =>
@@ -163,24 +164,8 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   )
 }
 
-const SLOW_MS = 15_000
 /** If a fresh engine gets stuck too, starting one after the other would only be in the way. */
 const RESTART_AGAIN_MS = 10 * 60_000
-
-/** For what depends on the browser's storage, which can hang. Then only a fresh page helps. */
-const Waiting = ({what}: {what: string}) => {
-  const [slow, setSlow] = useState(false)
-  useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), SLOW_MS)
-    return () => clearTimeout(timer)
-  }, [])
-  return (
-    <main className="gate">
-      <p className="quiet">{what}</p>
-      {slow && <><p>This is taking longer than it should.</p><button className="primary" onClick={() => location.reload()}>Try again</button></>}
-    </main>
-  )
-}
 
 /** Forgets what features keep outside the engine's databases. */
 const outsideEngine = [forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUploadLimit]
@@ -228,6 +213,8 @@ const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
 
 export const App = ({callback}: {callback: OAuthCallback | null}) => {
   const [phase, setPhase] = useState<Phase>({kind: 'starting'})
+  /** How much of the engine is here, in percent, if that takes a while. */
+  const [loaded, setLoaded] = useState<number | null>(null)
   const [wanted, setWanted] = useState(false)
   /** Goes up to start over with a fresh engine, after signing out or when it's stuck. */
   const [round, setRound] = useState(0)
@@ -280,6 +267,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
         show({kind: 'starting'})
       }
       const started = engine = startEngine()
+      started.onLoaded(setLoaded)
       started.onCrash(message => show({kind: 'failed', message}))
       // As reloading the page would do. What's stored is fine, but the engine lost track of it.
       started.onSyncState(state => {
@@ -334,7 +322,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
 
   switch (phase.kind) {
     case 'starting':
-      return <Waiting key="starting" what="Starting…" />
+      return <Waiting key="starting" what="Starting…" loaded={loaded} />
     case 'erasing':
       return <Waiting key="erasing" what="Erasing this device’s messages and keys…" />
     case 'elsewhere':
