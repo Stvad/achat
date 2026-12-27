@@ -1,4 +1,4 @@
-import type {RoomSummary} from '@/chat/api'
+import {hasNews} from '../arrangeRooms'
 import {actionsFacet, type AppAction, type Place} from '../extensionPoints'
 import {leaveScreen, wayBack} from '../leave'
 import {readRoute, roomHref, settingsHref} from '../route'
@@ -14,12 +14,14 @@ const step = (by: 1 | -1) => ({rooms, roomId, open}: Place<'app'>) => {
   if (next !== undefined) open(roomHref(next))
 }
 
-const hasNews = (room: RoomSummary | null) => !!room && (room.invited || room.unread > 0 || room.markedUnread || (room.quietNews && room.notify !== 'none'))
 /** Around the end, because the one that's unread can be anywhere. */
 const stepToNews = (by: 1 | -1) => ({rooms, roomId, chat, open}: Place<'app'>) => {
   const at = roomId === null ? -1 : rooms.indexOf(roomId)
   const others = [...rooms.slice(at + 1), ...rooms.slice(0, Math.max(at, 0))]
-  const isNext = (id: string) => hasNews(chat.room(id))
+  const isNext = (id: string) => {
+    const room = chat.room(id)
+    return !!room && hasNews(room)
+  }
   const next = by > 0 ? others.find(isNext) : others.findLast(isNext)
   if (next !== undefined) open(roomHref(next))
 }

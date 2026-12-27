@@ -1,0 +1,94 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import type {ChatApi, RoomSummary} from '@/chat/api'
+import {createDevice} from '@/chat/drafts.testing'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {peopleFeature} from '@/features/people'
+import {AppProvider} from './context'
+import type {Extensions} from './extensions/running'
+import {RoomView} from './RoomView'
+import {panelHref} from './route'
+
+vi.mock('./Conversation', () => ({Conversation: () => null}))
+let isBeside: boolean
+vi.mock('./beside', () => ({useRoomBeside: () => isBeside}))
+
+let page: HTMLElement
+let root: Root
+beforeEach(() => {
+  isBeside = false
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  page = document.body.appendChild(document.createElement('div'))
+  root = createRoot(page)
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  page.remove()
+  vi.unstubAllGlobals()
+})
+
+const nothing = () => () => {}
+const extensions = {subscribe: nothing, version: () => 0, follow: nothing} as unknown as Extensions
+const show = async (of: Partial<RoomSummary>, {threadId = null, panel = null}: {threadId?: string | null; panel?: string | null} = {}) => {
+  const room = {id: '!r', name: 'Garden', topic: '', picture: null, personId: null, invited: false, notify: 'all', ...of} as RoomSummary
+  const chat = {
+    subscribe: nothing, version: () => 0, ready: () => true, room: () => room, rooms: () => [room], drafts: createDevice().reopen(),
+    roomExtensions: {open: nothing, list: () => []}, identities: {watch: nothing, isAloneWith: () => false, of: () => null},
+    threads: {here: null, of: async () => null, in: () => ({...chat})}, people: {watch: nothing, inRoom: async () => [], banned: async () => []},
+    roomSettings: {allowed: async () => ({change: false, invite: false, unban: () => false})},
+    joining: {invitation: async () => null}, attachments: {thumbnail: nothing},
+  } as unknown as ChatApi
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(peopleFeature)} extensions={extensions}><RoomView roomId="!r" threadId={threadId} panel={panel} argument={null} /></AppProvider>))
+}
+const headers = () => [...page.querySelectorAll('header')].map(header => header.textContent)
+const linkWith = (words: string, within: Element) => [...within.querySelectorAll('header a')].find(({textContent}) => textContent?.includes(words))?.getAttribute('href')
+const about = () => [...page.querySelectorAll('.room-details .about p')].map(({textContent}) => textContent)
+
+it('warns in the header of a chat that isn’t encrypted, and leads to what that means', async () => {
+  await show({encrypted: false})
+  expect(linkWith('Not encrypted', page)).toBe(panelHref('!r', 'about'))
+})
+
+it('says nothing there when the chat is encrypted', async () => {
+  await show({encrypted: true})
+  expect(headers()[0]).toContain('Garden')
+  expect(headers()[0]).not.toContain('ncrypted')
+})
+
+it('says only that it isn’t sure while it isn’t known', async () => {
+  await show({encrypted: null})
+  expect(headers()[0]).toContain('May not be encrypted')
+})
+
+it('warns on an invitation, too, but only when it’s known', async () => {
+  await show({encrypted: false, invited: true})
+  expect(headers()[0]).toContain('Not encrypted')
+  await show({encrypted: null, invited: true})
+  expect(headers()[0]).not.toContain('ncrypted')
+})
+
+it('keeps signs that look like those for trust out of the name beside it', async () => {
+  await show({encrypted: false, name: 'Garden 🔒'})
+  expect(headers()[0]).not.toContain('🔒')
+})
+
+it('warns in a thread that covers the chat’s own header, too', async () => {
+  await show({encrypted: false}, {threadId: '$t'})
+  expect(linkWith('Not encrypted', page.querySelector('.thread')!)).toBe(panelHref('!r', 'about', undefined, '$t'))
+})
+
+it('doesn’t say it twice when both are in sight', async () => {
+  isBeside = true
+  await show({encrypted: false}, {threadId: '$t'})
+  expect(headers().filter(header => header?.includes('Not encrypted'))).toHaveLength(1)
+})
+
+it.each([
+  ['is encrypted', true, /^Encrypted: /],
+  ['isn’t', false, /^Not encrypted: /],
+  ['isn’t known to be', null, /isn’t known yet/],
+])('says on the page about the chat what it means that it %s', async (_, encrypted, words) => {
+  await show({encrypted}, {panel: 'about'})
+  expect(about()).toEqual([expect.stringMatching(words)])
+})

@@ -112,7 +112,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await page.emulateMedia({colorScheme: 'dark'})
   await until('the dark ones', async () => await colourOf('.room') === 'rgb(29, 21, 18)')
   await shot('theme-dark')
-  const said = await page.locator('.encryption').evaluate(element => { const {color, backgroundColor} = getComputedStyle(element); return [color, backgroundColor] })
-  assert.deepEqual(said, ['rgb(233, 231, 225)', 'rgb(31, 33, 35)'], 'whether it’s encrypted stays readable, whatever the colours')
+  const said = await page.locator('.conversation .trust.warning').first().evaluate(element => { const {color, backgroundColor} = getComputedStyle(element); return [color, backgroundColor] })
+  assert.deepEqual(said, ['rgb(240, 160, 142)', 'rgb(31, 33, 35)'], 'that it isn’t encrypted stays readable, whatever the colours')
   step('one gives the room other colours, for light and dark, and leaves the rest as it was')
 }
