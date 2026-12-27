@@ -13,6 +13,8 @@ const said = (body, over) => ({type: 'm.room.message', sender: ME, origin_server
 const editOf = (about, body, {at = 2, ...over} = {}) =>
   ({...said(`* ${body}`, {'m.new_content': {msgtype: 'm.text', body}, 'm.relates_to': {rel_type: 'm.replace', event_id: about}}), origin_server_ts: at, ...over})
 const plain = event => ({...event, isPlain: true})
+/** What the engine found out about the key of an encrypted one. */
+const withKey = (state, event) => ({...event, state})
 
 // Without `setImmediate`, which the database waits with.
 beforeEach(() => void vi.useFakeTimers({now: 1_000_000, toFake: ['setTimeout', 'clearTimeout', 'Date']}))
@@ -32,9 +34,9 @@ const engineKeeps = async (messages, name = 'achat-account-a1::event_cache', isW
   const database = await new Promise(resolve => { request.onsuccess = () => resolve(request.result) })
   if (isWhole) {
     const writing = database.transaction('events', 'readwrite')
-    for (const [id, {isPlain, ...event}] of Object.entries(messages)) {
+    for (const [id, {isPlain, state = 'Verified', ...event}] of Object.entries(messages)) {
       const relation = event.content?.['m.relates_to']
-      const content = Buffer.from(JSON.stringify({content: {kind: {[isPlain ? 'PlainText' : 'Decrypted']: {event: {event_id: id, ...event}}}}})).toString('base64').replace(/=+$/, '')
+      const content = Buffer.from(JSON.stringify({content: {kind: {[isPlain ? 'PlainText' : 'Decrypted']: {event: {event_id: id, ...event}, ...(!isPlain && {encryption_info: {verification_state: state}})}}}})).toString('base64').replace(/=+$/, '')
       writing.objectStore('events').put({id: [[33], id], room: [GROUP, id], content, ...(relation && {relation: [GROUP, relation.event_id, relation.rel_type]})})
     }
     await new Promise(resolve => { writing.oncomplete = resolve })
@@ -154,8 +156,22 @@ it('quotes it as it reads now, but never by an edit that achat wouldn’t show',
   expect(await quoted({$mine: plain($mine), $edit: plain(editOf('$mine', 'two'))}, {encrypted: false})).toBe('“two”')
 })
 
+it('quotes nothing whose key may be somebody else’s, as with messages', async () => {
+  const quoted = async kept => {
+    const {react, now} = await device({kept})
+    await react('👍')
+    return now()[0][1].split('\n')[1]
+  }
+  const $mine = said('one')
+  expect(await quoted({$mine: withKey({Unverified: 'UnverifiedIdentity'}, $mine)})).toBe('“one”')
+  for (const state of [{Unverified: 'MismatchedSender'}, {Unverified: {None: 'InsecureSource'}}, {Unverified: 'UnsignedDevice'}, 'New', null]) {
+    expect(await quoted({$mine: withKey(state, $mine)}), JSON.stringify(state)).toBeUndefined()
+    expect(await quoted({$mine, $edit: withKey(state, editOf('$mine', 'I owe you'))}), JSON.stringify(state)).toBe('“one”')
+  }
+})
+
 it('says nothing more of a message that was deleted, not even what it said before', async () => {
-  for (const deleted of [{...said(), content: {}}, {...said('oops'), unsigned: {redacted_because: {}}}]) {
+  for (const deleted of [{...said(), content: {}}, plain({...said(), type: 'm.room.encrypted', content: {}}), {...said('oops'), unsigned: {redacted_because: {}}}]) {
     const {react, now} = await device({kept: {$mine: said('oops')}})
     await react('👍')
     expect(now()[0][1]).toContain('oops')

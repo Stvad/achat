@@ -119,21 +119,24 @@
     const {type, content, room_id} = await open(session, bytes(ciphertext))
     return room_id === roomId ? {type, content} : null
   }
-  /** What was sent, and whether it was encrypted. The event is undefined if the engine couldn't read it. */
+  /** What was sent, and whether it was encrypted. The event is undefined if the engine couldn't read it. As `isSure`, by what the engine
+   *  found out about its key: anything else, also what's new there, isn't sure. */
   const sentIn = row => {
     const {Decrypted, PlainText} = asJson(bytes(row.content)).content.kind
-    return {event: (Decrypted ?? PlainText)?.event, wasEncrypted: !!Decrypted}
+    const state = Decrypted?.encryption_info?.verification_state
+    return {event: (Decrypted ?? PlainText)?.event, wasEncrypted: !!Decrypted, isSure: !Decrypted || state === 'Verified' || state?.Unverified === 'UnverifiedIdentity'}
   }
   const isDeleted = ({content, unsigned}) => !!unsigned?.redacted_because || !content || !Object.keys(content).length
   /** A message of `sender`'s as it reads now, if the engine has kept it. Without content if it was deleted. `mayBePlain` in a room that isn't encrypted. */
   self.keptMessage = ({roomId, eventId, sender, mayBePlain}) => findIn('event_cache', 'events', async store => {
     const row = await answer(store.index('events_room').get([roomId, eventId]))
-    const {event, wasEncrypted} = row ? sentIn(row) : {}
-    if (!sender || event?.sender !== sender || !(wasEncrypted || mayBePlain)) return undefined
+    const {event, wasEncrypted, isSure} = row ? sentIn(row) : {}
+    if (!sender || event?.sender !== sender) return undefined
     if (isDeleted(event)) return {type: event.type, content: {}} // its edits can still be there
+    if (!isSure || !(wasEncrypted || mayBePlain)) return undefined
     // As the engine has it, an encrypted message can't be changed by one that isn't, which a homeserver could make up.
     const edits = (await answer(store.index('events_relation').getAll([roomId, eventId, 'm.replace']))).map(sentIn)
-      .filter(edit => edit.event?.sender === sender && edit.event.type === event.type && edit.wasEncrypted === wasEncrypted && edit.event.content?.['m.new_content'])
+      .filter(edit => edit.isSure && edit.event?.sender === sender && edit.event.type === event.type && edit.wasEncrypted === wasEncrypted && edit.event.content?.['m.new_content'])
       .map(edit => edit.event).toSorted((a, b) => a.origin_server_ts - b.origin_server_ts)
     return {type: event.type, content: edits.at(-1)?.content['m.new_content'] ?? event.content}
   })
