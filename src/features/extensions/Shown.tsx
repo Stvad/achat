@@ -34,6 +34,8 @@ export const Danger = () => (
     <p><b>Only turn on code by someone you’d trust with all of your chats, and with your name.</b></p>
   </div>
 )
+/** The page of a room, for those that it carries. */
+export const PANEL = 'extensions'
 export const OFF = ['new', 'changed', 'off', 'stuck']
 
 /** Words that aren't achat's. */

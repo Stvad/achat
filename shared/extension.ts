@@ -57,6 +57,9 @@ export const besidesQuotes = (text: string): string | null => {
   return lines.some(line => QUOTED.test(line)) ? lines.filter(line => !QUOTED.test(line)).join('\n').trim() || null : null
 }
 
+/** Its first characters, none of them in half: the engine can't save that. */
+export const beginningOf = (text: string, most: number): string => [...text].slice(0, most).join('')
+
 const LONGEST = {name: 60, description: 300}
 
 /** What an extension says about itself in the comment it begins with, as in extensions/github-issues.js. Written by its author, who can claim anything. */
@@ -64,7 +67,8 @@ export const readClaims = (source: string): {name: string | null; description: s
   const comment = /^\s*\/\*\*?([^]*?)\*\//.exec(source)?.[1] ?? ''
   const claim = (tag: keyof typeof LONGEST) => {
     const text = new RegExp(`^[ \\t*]*@${tag}[ \\t]+(.+)$`, 'm').exec(comment)?.[1].replace(UNSEEN, '').trim() ?? ''
-    return text.length > LONGEST[tag] ? `${text.slice(0, LONGEST[tag])}…` : text || null
+    const beginning = beginningOf(text, LONGEST[tag])
+    return beginning === text ? text || null : `${beginning}…`
   }
   return {name: claim('name'), description: claim('description')}
 }

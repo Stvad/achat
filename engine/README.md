@@ -10,7 +10,7 @@ pnpm engine:publish      # upload the locked bundle, so CI and other machines ca
 pnpm engine:update       # move to Sable's newest commit, with our patches
 ```
 
-Building needs an Apple silicon Mac, `brew install llvm` and about 6 GB, or 8 with `--dev`. The rest goes into `.local/engine/`, which every checkout shares, so run one build at a time. Builds run at low priority with 4 jobs; `CARGO_BUILD_JOBS` changes that. They stop when less than 2 GB of disk is left. Downloads are checked against `upstream.json`.
+Building needs an Apple silicon Mac, `brew install llvm` and about 6 GB, or 8 with `--dev`. The rest goes into `.local/engine/`. In a worktree, make that a link to the main checkout's, so that all of it is there only once, and run one build at a time. Builds run at low priority with 4 jobs; `CARGO_BUILD_JOBS` changes that. They stop when less than 2 GB of disk is left. Downloads are checked against `upstream.json`.
 
 Cloudflare refuses files over 25 MiB, and `sable_wasm_bg.wasm` is close to that.
 

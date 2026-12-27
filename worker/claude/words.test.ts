@@ -1,7 +1,7 @@
 import {expect, it} from 'vitest'
 import type {Pull} from './github'
 import {describe as describePull, wordsOf} from './report'
-import {inWords, quote, readable} from './words'
+import {endsInQuestion, inWords, quote, readable} from './words'
 
 const htmlOf = (body: string) => inWords(body).formatted_body
 const quoted = (words: string) => (htmlOf(quote(words)) as string).replace(/^<blockquote>|<\/blockquote>$/g, '')
@@ -76,4 +76,18 @@ it.each(['```hidden-words', '  ````x', '- a', '# a', '> a', '```\nx'])('shows al
   expect(html).toContain('<pre><code>code\n</code></pre>')
   expect(html).toContain('and more')
   for (const word of title.match(/\w[\w-]*/g)!) expect(html).toMatch(new RegExp(`Title: [^]*${word}`))
+})
+
+it.each<[boolean, string]>([
+  [true, 'Short or long names?'], [true, 'Both work.\n\n1. Blue?\n2. **Or green?** 🙂\n'], [true, 'Really?!'], [true, 'Blue? 👍🏽 ✔️ 👩‍💻 🇩🇪'], [true, 'Blue (or green?)'], [true, 'هل هو أزرق؟'], [true, 'これでいい？'], [true, '> Make it blue.\n\nWhich blue?'], [true, 'Did you mean `dates.ts`, or https://x.org/a?'],
+  [false, 'Done.'], [false, 'Which one? I took blue.'], [false, ''], [false, '?\n\nDone'],
+  [false, 'You wrote:\n\n> Which blue?'], [false, 'You wrote:\n> Is it blue\nor green?'], [false, 'You wrote:\n\n- > Which blue?'], [false, 'The button says “Sure?”'], [false, 'It says "Sure?"'], [false, 'Look for `why?`'], [false, 'Here:\n```\nwhy?\n\nwhy?\n```'],
+])('tells whether words end by asking something themselves: %s for %j', (isQuestion, words) => {
+  expect(endsInQuestion(readable(words))).toBe(isQuestion)
+})
+
+it('takes no time to tell, whatever the words are', () => {
+  const before = performance.now()
+  for (const part of ['?', '*', '? ', '?*', '🙂', '\n', '>\n']) endsInQuestion(`${part.repeat(6000 / part.length)}x`)
+  expect(performance.now() - before).toBeLessThan(200)
 })
