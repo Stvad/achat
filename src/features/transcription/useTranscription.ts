@@ -1,25 +1,42 @@
 import {useCallback, useEffect, useState, useSyncExternalStore} from 'react'
 import {useWholeChat} from '@/app/context'
 import type {ChatApi} from '@/chat/api'
+import {onRecording} from '../voice/microphone'
 import * as device from './device'
 import {downloaded, openParakeet, removeDecodedSound, removeDownload, whyNot} from './parakeet'
 import {createTranscriber, type Transcriber, type Work} from './transcriber'
 import {createTranscriptions, type Transcription, type Transcriptions} from './transcriptions'
 import {openTranscripts} from './transcripts'
 
+const inBackground = () => document.visibilityState === 'hidden'
+
 /** One for each sign-in, so nothing of one account is left for the next. */
 let current: {chat: ChatApi; transcriber: Transcriber; transcriptions: Transcriptions} | undefined
-const useCurrent = () => {
-  const chat = useWholeChat()
+const currentOf = (chat: ChatApi) => {
   if (current?.chat !== chat) {
-    const transcriber = createTranscriber({open: openParakeet, onLoaded: device.setLoaded})
+    void current?.transcriber.stop()
+    const transcriber = createTranscriber({open: openParakeet, onLoaded: device.setLoaded, inBackground})
     current = {chat, transcriber, transcriptions: createTranscriptions({chat, transcriber, transcripts: openTranscripts()})}
   }
   return current
 }
+const useCurrent = () => currentOf(useWholeChat())
+
+/** Someone who starts recording will want the text soon after. While they talk there's time to load the model.
+ *  Again when they stop, because a long recording outlasts `IDLE_MS`. */
+export const getReadyWhileRecording = (chat: ChatApi): (() => void) => {
+  const stop = onRecording(() => {
+    if (device.current().automatic && !inBackground()) void currentOf(chat).transcriber.getReady()
+  })
+  return () => {
+    stop()
+    // Another tab that takes over would take a model still loaded here for a crash.
+    if (current?.chat === chat) current.transcriber.rest()
+  }
+}
 
 // A phone soon ends an app that keeps this much memory in the background.
-document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && current?.transcriber.rest())
+document.addEventListener('visibilitychange', () => inBackground() && current?.transcriber.rest())
 
 /** For signing out. The transcripts themselves go with the other databases. */
 export const forgetTranscriptions = async (): Promise<void> => {
