@@ -1,5 +1,5 @@
 import {expect, it, vi} from 'vitest'
-import type {ChatApi} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {followBackground} from './background'
 import {backgroundFacet, type BackgroundWork} from './extensionPoints'
@@ -13,7 +13,7 @@ const pointsOf = ({read, broughtBy, subscribe}: ReturnType<typeof createLayers>)
 const begin = (...all: BackgroundWork[]) => {
   told.length = 0
   const layers = createLayers(resolveFacetRuntimeSync(all.map(each => backgroundFacet.of(each))))
-  return {layers, end: followBackground(pointsOf(layers), {} as ChatApi)}
+  return {layers, end: followBackground(pointsOf(layers), standIn())}
 }
 
 it('starts and ends all of it, although some of it fails', () => {

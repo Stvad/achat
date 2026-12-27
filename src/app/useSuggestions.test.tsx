@@ -1,7 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, onTestFinished, vi} from 'vitest'
-import type {ChatApi} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Composer} from './Composer'
 import {AppProvider, useComposers} from './context'
@@ -23,7 +23,7 @@ const options = () => [...page.querySelectorAll('[role=option]')].map(({textCont
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   answer = async () => [{...PARTY, atOnce: true}]
-  const chat = {subscribe: () => () => {}, version: () => 0, threads: {here: null}} as unknown as ChatApi
+  const chat = standIn()
   const party = composerSuggestersFacet.of({id: 'party', trigger: /:party:$/, suggest: () => answer()})
   find = async () => ['Ann', 'Bob', 'Cat'].map(name => ({id: name, label: name, text: `@${name} `}))
   const people = composerSuggestersFacet.of({id: 'people', trigger: /@\w*$/, suggest: () => find()})

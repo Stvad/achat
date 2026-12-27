@@ -2,7 +2,8 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import type {ChatApi, Device, DeviceList} from '@/chat/api'
+import type {Device, DeviceList} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {YourDevices} from './YourDevices'
 
@@ -16,7 +17,7 @@ let changed: () => void
 
 const show = (found: Pick<DeviceList, 'hasKeys' | 'page'>, devices = [HERE, PHONE]) => {
   list = async () => ({...found, devices})
-  const chat = {verification: {current: () => null, stop: () => {}}, subscribe: () => () => {}, version: () => 0, devices: {list: () => list(), watch: (again: () => void) => { changed = again; return () => {} }}} as unknown as ChatApi
+  const chat = standIn({verification: {current: () => null, stop: () => {}}, devices: {list: () => list(), watch: (again: () => void) => { changed = again; return () => {} }}})
   return act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><YourDevices /></AppProvider>))
 }
 const links = () => [...page.querySelectorAll('a')].map(link => link.getAttribute('href'))

@@ -1,0 +1,170 @@
+Show a message once that is both in the timeline and in the queue of what's to be sent.
+
+The queue keeps a message until the homeserver has answered. If the app ends before that, the message can be back with a
+sync already. At the next start it's in the timeline first, and then what's in the queue was added without a look. The
+same with a file, if the app ends between putting its message into the queue and taking out the note that it goes there
+after the upload: then the queue has it twice (https://github.com/Stvad/achat/issues/442).
+
+The test is in tests/echo.rs. Ours; not in matrix-rust-sdk, nor in Sable's copy of it, on 27 December 2026, and not
+reported there yet.
+
+diff --git a/crates/matrix-sdk-ui/src/timeline/controller/mod.rs b/crates/matrix-sdk-ui/src/timeline/controller/mod.rs
+index 64f7fa2..94eda78 100644
+--- a/crates/matrix-sdk-ui/src/timeline/controller/mod.rs
++++ b/crates/matrix-sdk-ui/src/timeline/controller/mod.rs
+@@ -997,13 +997,24 @@ impl<P: RoomDataProvider> TimelineController<P> {
+         state.handle_read_receipt(event, &self.room_data_provider).await;
+     }
+ 
++    #[cfg(test)]
++    pub(super) async fn handle_local_event(
++        &self,
++        txn_id: OwnedTransactionId,
++        content: AnyMessageLikeEventContent,
++        send_handle: Option<SendHandle>,
++    ) {
++        self.add_local_event(txn_id, content, send_handle, false).await;
++    }
++
+     /// Creates the local echo for an event we're sending.
+     #[instrument(skip_all)]
+-    pub(super) async fn handle_local_event(
++    pub(super) async fn add_local_event(
+         &self,
+         txn_id: OwnedTransactionId,
+         content: AnyMessageLikeEventContent,
+         send_handle: Option<SendHandle>,
++        has_failed: bool,
+     ) {
+         let sender = self.room_data_provider.own_user_id().to_owned();
+         let profile = self.room_data_provider.profile_from_user_id(&sender).await;
+@@ -1012,7 +1023,15 @@ impl<P: RoomDataProvider> TimelineController<P> {
+ 
+         let mut state = self.state.write().await;
+         state
+-            .handle_local_event(sender, profile, date_divider_mode, txn_id, send_handle, content)
++            .handle_local_event(
++                sender,
++                profile,
++                date_divider_mode,
++                txn_id,
++                send_handle,
++                content,
++                has_failed,
++            )
+             .await;
+     }
+ 
+@@ -1399,8 +1418,13 @@ impl<P: RoomDataProvider> TimelineController<P> {
+                     }
+                 };
+ 
+-                self.handle_local_event(echo.transaction_id.clone(), content, Some(send_handle))
+-                    .await;
++                self.add_local_event(
++                    echo.transaction_id.clone(),
++                    content,
++                    Some(send_handle),
++                    send_error.is_some(),
++                )
++                .await;
+ 
+                 if let Some(send_error) = send_error {
+                     self.update_event_send_state(
+diff --git a/crates/matrix-sdk-ui/src/timeline/controller/state.rs b/crates/matrix-sdk-ui/src/timeline/controller/state.rs
+index 1307ed3..5eb87d9 100644
+--- a/crates/matrix-sdk-ui/src/timeline/controller/state.rs
++++ b/crates/matrix-sdk-ui/src/timeline/controller/state.rs
+@@ -33,6 +33,7 @@ use super::{
+         date_dividers::DateDividerAdjuster,
+         event_handler::{Flow, TimelineAction, TimelineEventContext, TimelineEventHandler},
+         event_item::RemoteEventOrigin,
++        algorithms::rfind_event_item,
+         traits::RoomDataProvider,
+     },
+     ActiveCallInfo, DateDividerMode, TimelineMetadata, TimelineSettings, TimelineStateTransaction,
+@@ -163,9 +164,27 @@ impl<P: RoomDataProvider> TimelineState<P> {
+         txn_id: OwnedTransactionId,
+         send_handle: Option<SendHandle>,
+         content: AnyMessageLikeEventContent,
++        has_failed: bool,
+     ) {
+         let mut txn = self.transaction();
+ 
++        // The queue keeps an event until the homeserver has answered, and that can be lost. Then it
++        // still has the event at the next start, although the timeline has it from a sync. It can
++        // also have it twice itself: once to be sent after an upload, and once as that. One that
++        // failed for good is shown: it can keep what's after it from being sent, until somebody decides.
++        if !has_failed
++            && rfind_event_item(&txn.items, |item| {
++                item.transaction_id() == Some(&txn_id)
++                    || item
++                        .as_remote()
++                        .is_some_and(|remote| remote.transaction_id.as_ref() == Some(&txn_id))
++            })
++            .is_some()
++        {
++            trace!(?txn_id, "not adding a local event that is there already");
++            return;
++        }
++
+         let mut date_divider_adjuster = DateDividerAdjuster::new(date_divider_mode);
+ 
+         let is_thread_focus = txn.focus.is_thread();
+diff --git a/crates/matrix-sdk-ui/src/timeline/tests/echo.rs b/crates/matrix-sdk-ui/src/timeline/tests/echo.rs
+index ca1d763..996f26d 100644
+--- a/crates/matrix-sdk-ui/src/timeline/tests/echo.rs
++++ b/crates/matrix-sdk-ui/src/timeline/tests/echo.rs
+@@ -20,7 +20,7 @@ use matrix_sdk::{assert_next_matches_with_timeout, send_queue::RoomSendQueueUpda
+ use matrix_sdk_base::store::QueueWedgeError;
+ use matrix_sdk_test::{User, async_test};
+ use ruma::{
+-    MilliSecondsSinceUnixEpoch, event_id,
++    MilliSecondsSinceUnixEpoch, TransactionId, event_id,
+     events::{AnyMessageLikeEventContent, room::message::RoomMessageEventContent},
+     user_id,
+ };
+@@ -438,3 +438,43 @@ async fn test_clear_does_not_break_mapping_between_timeline_items_and_remote_eve
+             .is_some_and(|event_id| event_id.as_str() == "$2")
+     }));
+ }
++
++#[async_test]
++async fn test_a_local_event_that_is_there_already_is_not_added_again() {
++    let timeline = TestTimeline::new().await;
++    let f = &timeline.factory;
++    let text = |body: &str| {
++        AnyMessageLikeEventContent::RoomMessage(RoomMessageEventContent::text_plain(body))
++    };
++    let events = async || {
++        let items = timeline.controller.items().await;
++        items.iter().filter(|item| item.as_event().is_some()).count()
++    };
++
++    // It came back with a sync, but the queue never heard that it was sent.
++    let txn_id = TransactionId::new();
++    timeline
++        .handle_live_event(
++            f.text_msg("echo")
++                .sender(User::Alice)
++                .event_id(event_id!("$echo"))
++                .unsigned_transaction_id(&txn_id),
++        )
++        .await;
++    timeline.controller.handle_local_event(txn_id.clone(), text("echo"), None).await;
++    assert_eq!(events().await, 1);
++
++    // Unless it's in the way of everything after it.
++    timeline.controller.add_local_event(txn_id, text("echo"), None, true).await;
++    assert_eq!(events().await, 2);
++
++    // The queue has it twice.
++    let txn_id = TransactionId::new();
++    timeline.controller.handle_local_event(txn_id.clone(), text("file"), None).await;
++    timeline.controller.handle_local_event(txn_id, text("file"), None).await;
++    assert_eq!(events().await, 3);
++
++    // Any other one is added.
++    timeline.controller.handle_local_event(TransactionId::new(), text("echo"), None).await;
++    assert_eq!(events().await, 4);
++}

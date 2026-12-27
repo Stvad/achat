@@ -1,13 +1,14 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest'
 import type {ChatApi, Message} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Composer} from './Composer'
 import type {ComposerMode} from './composers'
 import {AppProvider, useComposers} from './context'
 import {beforeSendingFacet, composerActionsFacet, composerModesFacet} from './extensionPoints'
+import {HALF_TO_HALF_MS, passTime, stopClock} from './settled.testing'
 
 const answerTo = (eventId: string): ComposerMode => {
   const message = {eventId, roomId: 'a', senderId: '@b:x'} as Message
@@ -27,11 +28,11 @@ const button = () => [...page.querySelectorAll('button')].find(({textContent}) =
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  stopClock()
   went = []
-  chat = {
-    subscribe: () => () => {}, version: () => 0, threads: {here: null}, drafts: createDevice().reopen(),
+  chat = standIn({
     sendText: async (_: string, {body}: {body: string}) => void went.push(body),
-  } as unknown as ChatApi
+  })
   const replies = composerModesFacet.of({id: 'reply', send: async ({body}, about) => void went.push(`${body}, to ${about.eventId}`)})
   const files = composerActionsFacet.of({id: 'files', Component: () => <><dialog open><button onClick={() => went.push('a file')}>Send it</button></dialog><button onClick={() => went.push('a recording')}>Record</button></>})
   page = document.body.appendChild(document.createElement('div'))
@@ -153,6 +154,8 @@ describe('words that something changes before they’re sent', () => {
   })
 
   it('can be sent as typed', async () => {
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+    onTestFinished(() => void vi.useRealTimers())
     await show()
     await type('a -> b')
     const asTyped = [...page.querySelectorAll('button')].find(({textContent}) => textContent === 'Send as typed')!
@@ -169,9 +172,11 @@ describe('words that something changes before they’re sent', () => {
     await act(async () => composers.start('b', {...about(), id: 'edit', text: 'c'}))
     await press('Cancel', performance.now())
     expect(shown()).toBe('a → b')
-    await press('Send as typed', performance.now() + 100)
+    passTime(HALF_TO_HALF_MS)
+    await press('Send as typed', performance.now())
     expect([went, box().value]).toEqual([[], 'a -> b'])
-    await press('Send as typed', performance.now() + 1000)
+    passTime(1000)
+    await press('Send as typed', performance.now())
     expect(went).toEqual(['a -> b'])
   })
 

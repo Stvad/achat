@@ -107,7 +107,7 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   const {x, y, width, height} = await sending.getByRole('button', {name: 'Send', exact: true}).boundingBox()
   const hit = [x + width - 40, y + height / 2]
   await page.mouse.click(...hit)
-  await page.waitForTimeout(150) // as somebody taps twice
+  await page.waitForTimeout(150) // eslint-disable-line tests/no-waiting -- as somebody taps twice
   await page.mouse.click(...hit)
   await page.locator('.message.mine', {hasText: 'An extension for achat'}).getByRole('button', {name: 'Look at this extension'}).waitFor()
   await sending.waitFor({state: 'detached'})

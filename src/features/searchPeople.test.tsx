@@ -3,18 +3,19 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {searchSectionsFacet} from '@/app/extensionPoints'
-import type {Acquaintance, ChatApi} from '@/chat/api'
+import type {Acquaintance} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {searchPeopleFeature} from './searchPeople'
 
 const person = (name: string, roomIds: string[]): Acquaintance => ({id: `@${name}:x`, name, me: false, picture: null, roomIds})
 const ROOMS: Record<string, object> = {'!dinner': {id: '!dinner', name: 'Dinner club', personId: null}, '!ann': {id: '!ann', name: 'Ann', personId: '@Ann:x'}}
 const direct = vi.fn(async () => '!new')
-const chat = {
-  subscribe: () => () => {}, version: () => 0, ready: () => true, room: (id: string) => ROOMS[id],
+const chat = standIn({
+  room: (id: string) => ROOMS[id],
   people: {met: async () => [person('Ann', ['!ann', '!dinner']), person('Kim', ['!dinner', '!left'])]},
   joining: {direct},
-} as unknown as ChatApi
+})
 let page: HTMLElement
 let root: Root
 beforeEach(() => {

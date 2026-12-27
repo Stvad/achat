@@ -1,7 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from './context'
 import {themesFacet} from './extensionPoints'
@@ -24,7 +24,7 @@ it('gives all of achat the colours of the person’s own extension, and takes th
   const runtime = resolveFacetRuntimeSync([])
   const layers = createLayers(runtime)
   const extensions = {...createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: () => []})}), layers}
-  const chat = {subscribe: () => () => {}, version: () => 0} as unknown as ChatApi
+  const chat = standIn()
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Themed /></AppProvider>))
   const {style, dataset} = document.documentElement
   const now = () => [style.getPropertyValue('--bg'), style.getPropertyValue('--accent'), 'themed' in dataset]

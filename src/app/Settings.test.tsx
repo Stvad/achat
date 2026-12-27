@@ -1,8 +1,8 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi, DeviceList, Person} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {DeviceList, Person} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import type {Me} from '@/engine/recovery'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
@@ -48,13 +48,13 @@ it('stays as it is while someone presses “Sign out”, whatever becomes known 
     engine: {onEvent: (listener: (event: object) => void) => (engineListeners.add(listener), () => engineListeners.delete(listener)), rpc: {encryption: {status: () => status.promise}}},
     session: {user_id: '@me:x', device_id: 'HERE'},
   } as unknown as Me
-  const chat = {
+  const chat = standIn({
     subscribe: (listener: () => void) => (chatListeners.add(listener), () => chatListeners.delete(listener)), version: () => version,
-    drafts: createDevice().reopen(), reading: {sharing: () => ({reading: true, typing: true})}, reminders: {list: () => reminders},
+    reading: {sharing: () => ({reading: true, typing: true})}, reminders: {list: () => reminders},
     verification: {current: () => null}, ownExtensions: {list: () => undefined},
     devices: {list: () => devices.promise, watch: () => () => {}},
     ownProfile: {current: () => you, saving: () => saving, load: () => profile.promise},
-  } as unknown as ChatApi
+  })
   const encryption = {verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true, account_data_key: true}
   const runtime = resolveAppRuntimeSync(features, {overrides: new Map()})
   await act(async () => root.render(

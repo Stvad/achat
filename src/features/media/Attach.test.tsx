@@ -2,8 +2,8 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import type {ChatApi, PlaceIn} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import type {PlaceIn} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {beforeSendingFacet} from '@/app/extensionPoints'
 import {Attach} from './Attach'
@@ -31,10 +31,9 @@ const open = async ({refused = null, keeps = false, more = []}: {refused?: strin
   const send = vi.fn(() => new Promise<void>(() => {}))
   let found: (place: PlaceIn) => void = () => {}
   const look = () => new Promise<PlaceIn>(resolve => { found = resolve })
-  const chat = {
-    subscribe: () => () => {}, version: () => 0, threads: {here: null}, roomSettings: {mentionsEveryone: () => false}, people: {inRoom: async () => []}, drafts: createDevice().reopen(),
-    attachments: {refusal: async () => refused, send, location: {look, isKept: async () => keeps}},
-  } as unknown as ChatApi
+  const chat = standIn({
+    roomSettings: {mentionsEveryone: () => false}, people: {inRoom: async () => []}, attachments: {refusal: async () => refused, send, location: {look, isKept: async () => keeps}},
+  })
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(more)}><Attach roomId="!r" /></AppProvider>))
   await act(async () => void stagingOf(chat).add('!r', [new File(['x'], 'a.mp4')]))
   return {chat, send, found: (place: PlaceIn) => act(async () => found(place))}

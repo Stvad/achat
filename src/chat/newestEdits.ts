@@ -182,8 +182,6 @@ export const createNewestEdits = (core: ChatCore, drafts: Drafts, isHeldBack: (r
       const last = newest(messageId)
       return !!last && isWaiting(last)
     },
-    /** Whether one in this room hasn't gone out yet, for example because the engine holds it back. */
-    waitIn: (roomId: string): boolean => all.some(({state, message}) => isOnItsWay(state) && message.roomId === roomId),
     refusedOf,
     refusedIn: (roomId: string): Change[] => all.filter(change => change.message.roomId === roomId && refusedOf(change.message) === change),
     decide: (change: Change) => happens(change, 'decided'),

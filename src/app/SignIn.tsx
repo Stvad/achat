@@ -1,4 +1,4 @@
-import {useState, type FormEvent} from 'react'
+import {useState, type FormEvent, type ReactNode} from 'react'
 import {discoverSignIn} from '@/engine/homeserver'
 import {beginOAuth} from '@/engine/oauth'
 
@@ -8,7 +8,7 @@ export interface PasswordSignIn {
   password: string
 }
 
-export const SignIn = ({initialError, onPassword}: {initialError?: string; onPassword: (details: PasswordSignIn) => Promise<void>}) => {
+export const SignIn = ({initialError, children, onPassword}: {initialError?: string; children?: ReactNode; onPassword: (details: PasswordSignIn) => Promise<void>}) => {
   const [server, setServer] = useState('matrix.org')
   const [found, setFound] = useState<{typed: string; homeserver: string} | null>(null)
   /** Only for the name on the screen: the password goes there. */
@@ -35,6 +35,7 @@ export const SignIn = ({initialError, onPassword}: {initialError?: string; onPas
 
   return (
     <main className="gate">
+      {children}
       <form onSubmit={submit}>
         <h1>achat</h1>
         <label>Server

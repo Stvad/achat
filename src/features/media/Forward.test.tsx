@@ -3,6 +3,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider, composersOf} from '@/app/context'
 import type {ChatApi, Message, RoomSummary} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {toOutgoing} from '../../../shared/markdown'
@@ -34,13 +35,12 @@ beforeEach(async () => {
   media = Promise.withResolvers()
   shown = [picture]
   version = 0
-  chat = {
-    subscribe: (listener: () => void) => { changed = listener; return () => {} }, version: () => version, ready: () => true, messages: () => shown, media: () => media.promise,
+  chat = standIn({
+    subscribe: (listener: () => void) => { changed = listener; return () => {} }, version: () => version, messages: () => shown, media: () => media.promise,
     rooms: () => ['a', 'b'].map(id => ({id, name: `Room ${id}`, encrypted: true, invited: false, preview: '', lastActivity: 0}) as RoomSummary),
     attachments: {refusal: async () => null, location: {look: async () => 'none', isKept: async () => false}, send: vi.fn()},
-    drafts: createDevice().reopen(),
     changes: {losesFormatting}, roomSettings: {mentionsEveryone: () => false},
-  } as unknown as ChatApi
+  })
   location.hash = FROM
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
@@ -59,6 +59,17 @@ it('puts the picture in the conversation picked, without the sender’s words, a
   expect([file.name, file.type, file.size, caption]).toEqual(['lake.jpg', 'image/jpeg', 1, ''])
   expect(location.hash).toBe('#/room/b')
   expect(chat.attachments.send).not.toHaveBeenCalled()
+})
+
+it('passes a document on under a name that shows what kind of file it is', async () => {
+  await change([{...picture, kind: 'm.file', body: 'plan\u202Efdp.exe', attachment: {filename: 'plan\u202Efdp.exe'}} as Message])
+  await pickB()
+  expect(page.textContent).toContain('Loading planfdp.exe…')
+  await act(async () => media.resolve(new Blob(['x'], {type: 'application/x-msdownload'})))
+  expect(stagingOf(chat).of('b').items[0].file.name).toBe('planfdp.exe')
+  await act(async () => stagingOf(chat).add('b', [new File(['x'], 'own\u202Efdp.exe')]))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Attach roomId="b" /></AppProvider>))
+  expect([...page.querySelectorAll('.staged-file b')].map(({textContent}) => textContent)).toEqual(['planfdp.exe', 'ownfdp.exe'])
 })
 
 it('keeps a photo that its sender hid hidden: it’s neither named nor shown, and goes on with the mark, also after achat closed', async () => {

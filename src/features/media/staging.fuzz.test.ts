@@ -1,6 +1,7 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
-import type {ChatApi, OutgoingAttachment, PlaceIn} from '@/chat/api'
+import type {OutgoingAttachment, PlaceIn} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {emptyStorage, failNowAndThen, LEFT_OVER, loadDrafts, notes, stored, turn, watchFiles} from '@/chat/storage.testing'
 import {createThreads} from '@/chat/threads'
 import {placeOf} from '@/chat/timeline'
@@ -102,7 +103,7 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
           picked.is = 'sent'
           wordsIn(caption).forEach(no => { words[no].is = 'sent' })
         }
-        const chat = {drafts: device.drafts, attachments: {send, refusal: (file: File) => later(() => {
+        const chat = standIn({drafts: device.drafts, attachments: {send, refusal: (file: File) => later(() => {
           if (!isRefused(Number(file.name))) return null
           refused.add(file)
           return 'too large'
@@ -112,7 +113,7 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
             if (!signal.aborted) located.add(file)
             return placeIn(Number(file.name))
           }),
-        ])}}} as unknown as ChatApi
+        ])}}})
         const threads = createThreads(chat, () => ({}) as never, {} as never)
         const stagings = new Map<string | null, Staging>()
         /** Made when its room or thread is first looked at. */
