@@ -1,0 +1,92 @@
+# Moves the engine to Sable's newest commit every day, and offers that as a pull request ("Moving to a newer upstream" in
+# engine/README.md). It never merges.
+#
+# Building runs what others wrote. So the job that does it can't write anything, has no secret, and leaves nothing
+# in a cache. Of what it hands over, the others only take a checksum and a patch, and they run none of it.
+name: Engine update
+
+on:
+  schedule:
+    - cron: '37 2 * * *'
+  workflow_dispatch:
+  push: # TEMPORARY, to try it before it's on main
+    branches: [claude/dreamy-wright-h6n2jy-upstream]
+
+permissions: {}
+
+concurrency:
+  group: engine-update
+
+jobs:
+  look:
+    name: Look what’s new
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      state: ${{ steps.update.outputs.state }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - id: update
+        run: node scripts/engine-update.mjs --offered
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.update.outputs.state != 'nothing'
+        with:
+          name: update
+          path: |
+            engine/upstream.json
+            engine/patches
+            .local/engine/update/plan.json
+          include-hidden-files: true
+          retention-days: 7
+
+  build:
+    name: Build it
+    needs: look
+    if: needs.look.outputs.state == 'build'
+    runs-on: macos-15 # Apple silicon
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: rm -r engine/patches
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: update
+      - run: df -h /System/Volumes/Data; ls -d /opt/homebrew/opt/llvm*; sysctl hw.ncpu hw.memsize
+      - run: |
+          node scripts/engine-build.mjs || { node scripts/engine-update.mjs --types && node scripts/engine-build.mjs; }
+        env:
+          LLVM_BIN: /opt/homebrew/opt/llvm@18/bin
+      - if: always()
+        run: df -h /System/Volumes/Data; du -sh .local/engine/*; ls -l .local/engine/bundles/*; cat engine/lock.json
+
+  try:
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api 'repos/matrix-org/matrix-rust-sdk/security-advisories?per_page=100' > one.json || true
+          gh api 'advisories?ecosystem=rust&affects=matrix-sdk,matrix-sdk-crypto,matrix-sdk-base,matrix-sdk-common,matrix-sdk-indexeddb,matrix-sdk-ui,matrix-sdk-store-encryption&per_page=100' > two.json || true
+          jq length one.json two.json; echo BEGIN1; gzip -9 < one.json | base64 -w 0; echo; echo BEGIN2; jq -c 'map({ghsa_id,type,published_at,withdrawn_at,vulnerabilities})' two.json; gh api rate_limit --jq .rate

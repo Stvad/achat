@@ -1,0 +1,271 @@
+#!/usr/bin/env node
+// Moves the engine to Sable's newest commit: engine/upstream.json, and those of our patches that have to change for it.
+// Builds nothing, and runs nothing of what it fetches. See "Moving to a newer upstream" in engine/README.md.
+//
+//   pnpm engine:update            in this checkout, for `pnpm engine:build`
+//   pnpm engine:update --types    after a build that said that protocol.ts doesn't match: has the types written again
+//   pnpm engine:update --offered  as the first, but what the open pull request has already isn't done again (engine-update.yml)
+//
+// What it found goes into .local/engine/update/plan.json, and engine-offer.mjs makes the pull request's text from it.
+import {execFileSync} from 'node:child_process'
+import {appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {basename, dirname, join, resolve} from 'node:path'
+import {inputsHash, LIBRARY_PATCHES, LOCAL, LOCK, main, PATCHES, patchFiles, readJson} from './engine-bundle.mjs'
+
+const UPSTREAM = 'engine/upstream.json'
+const TYPES = 'src/generated/protocol.ts'
+/** What the generated types are beyond our patches. `--types` writes it, and it's always the last one. */
+export const TYPES_PATCH = join(PATCHES, '9999-generated-types.patch')
+export const PLAN = join(LOCAL, 'update/plan.json')
+export const BRANCH = 'engine-update'
+/** Who makes the commits of the workflow. A commit by anybody else on its branch is somebody's work, which it keeps. */
+export const ROBOT = '41898282+github-actions[bot]@users.noreply.github.com'
+
+// ——— What Sable uses ———
+
+const only = (text, pattern, what) => {
+  const found = [...new Set([...text.matchAll(pattern)].map(match => match.slice(1).join(' ')))]
+  if (found.length !== 1) throw new Error(`Sable names ${found.length || 'no'} ${what}${found.length ? 's' : ''}, and it should be one. Look what changed there.`)
+  return found[0]
+}
+
+/** What engine/upstream.json has to say for Sable's `commit`, from its own files. The checksums are those that Sable checks too. */
+export const readPins = (before, commit, {manifest, lock, toolchain, tools}) => {
+  const {repository} = before.library
+  const [from, library] = only(manifest, /^matrix-sdk[\w-]* = \{.*?git = "([^"]+)".*?rev = "([0-9a-f]{40})"/gm, 'matrix-rust-sdk').split(' ')
+  if (from !== repository) throw new Error('Sable takes matrix-rust-sdk from another place now. Look at that before following it.')
+  const toolAt = (name, version) => {
+    const {url, version: old, sha256} = before.tools[name]
+    if (version === old) return {version, url, sha256}
+    const part = tools.split(/^(?=\[)/m).find(each => each.startsWith(`[tools."github:`) && each.includes(`/${name}"."platforms.macos-arm64"]`)) ?? ''
+    const checksum = /^checksum = "sha256:([0-9a-f]{64})"$/m.exec(part)?.[1]
+    const address = url.replaceAll(old, version)
+    // Its address names the version, so that the checksum is known to be for that one.
+    if (!checksum || !part.includes(`url = "${address}"`)) throw new Error(`Sable’s .mise/mise.lock has no checksum of ${name} ${version} for Apple silicon at ${address}.`)
+    return {version, url: address, sha256: checksum}
+  }
+  return {
+    ...before, commit, library: {repository, commit: library},
+    rust: only(toolchain, /^channel = "(\d+\.\d+\.\d+)"$/gm, 'Rust version'),
+    tools: {
+      ...before.tools,
+      'wasm-bindgen': toolAt('wasm-bindgen', only(lock, /^name = "wasm-bindgen"\nversion = "(\d+\.\d+\.\d+)"$/gm, 'wasm-bindgen version')),
+      binaryen: toolAt('binaryen', only(tools, /^\[\[tools\."github:WebAssembly\/binaryen"\]\]\nversion = "(\d+)"$/gm, 'binaryen version')),
+    },
+  }
+}
+
+// ——— What somebody has to know ———
+
+/** Where each package of a Cargo.lock comes from, without the commit. Those in Sable's own repository have no source. */
+const sourcesIn = lock => Map.groupBy([...lock.matchAll(/^name = "([^"]+)"\nversion = "[^"]+"(?:\nsource = "([^"]+)")?/gm)]
+  .map(([, name, source = 'Sable itself']) => ({name, source: source.replace(/[?#].*$/, '')})), ({name}) => name)
+
+/** Packages that come from another place than before, and new ones from a place that none came from. */
+export const findMoved = (before, after) => {
+  const [old, now] = [sourcesIn(before), sourcesIn(after)]
+  const places = [...old.values()].flat()
+  return [...now].flatMap(([name, found]) => found.filter(({source}) => !(old.get(name) ?? places).some(each => each.source === source)))
+}
+
+/** The files that decide what's stored on a device and how, in Sable's core and in the library. Without the search
+ *  index, which is made anew from the messages. */
+const STORES = [
+  /^crates\/sable-core\/src\/(?:store\w*|credentials|open_databases|account_lock|secrets)\.rs$/, /^crates\/sable-wasm\/src\/session_store\.rs$/,
+  /^crates\/matrix-sdk-(?:indexeddb|store-encryption)\/src\//, /^crates\/matrix-sdk-(?:base|crypto|common)\/src\/(?:store|olm|\w*_store)(?:\.rs$|\/)/,
+  /^crates\/.*migrat/i,
+]
+const IS_TEST = /(?:^|[/_])tests?(?:\.rs$|\/)|\/changelog\.d\/|\.md$/
+export const findStores = paths => paths.filter(path => !IS_TEST.test(path) && STORES.some(store => store.test(path)))
+
+/** The numbers of what's stored that a diff changes, wherever they are: `const CURRENT_DB_VERSION: u32 = 16;` */
+export const findVersions = diff => {
+  const found = new Map()
+  let path
+  for (const line of diff.split('\n')) {
+    path = /^diff --git a\/.* b\/(.*)$/.exec(line)?.[1] ?? path
+    const [, sign, name, value] = /^([-+])\s*(?:pub(?:\([^)]*\))? )?const (\w*(?:VERSION|SCHEMA)\w*): [^=]+ = (.*?);/.exec(line) ?? []
+    if (!name || IS_TEST.test(path)) continue
+    const key = `${path} ${name}`
+    found.set(key, {path, name, from: null, to: null, ...found.get(key), [sign === '-' ? 'from' : 'to']: value})
+  }
+  return [...found.values()].filter(({from, to}) => from !== to)
+}
+
+/** The folders of the crates that the engine is made of. Sable has more, for its own apps. */
+export const cratesOf = (names, read) => {
+  const found = new Set()
+  const add = name => {
+    if (found.has(name)) return
+    found.add(name)
+    for (const [, next] of read(name).matchAll(/path = "\.\.\/([\w-]+)"/g)) add(next)
+  }
+  names.forEach(add)
+  return [...found].sort()
+}
+
+// ——— The sources ———
+
+const git = (repository, args, {env, ...options} = {}) => execFileSync('git', ['-C', repository, '-c', 'gc.auto=0', ...args], {encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'pipe'], env: {...process.env, ...env}, ...options})
+
+/** All commits, and of the files only those that are looked at. */
+const clone = (name, url) => {
+  const path = join(LOCAL, 'update', `${name}.git`)
+  if (!existsSync(path)) {
+    mkdirSync(path, {recursive: true})
+    git(path, ['init', '--quiet', '--bare'])
+    git(path, ['remote', 'add', 'origin', url])
+    git(path, ['config', 'remote.origin.promisor', 'true'])
+    git(path, ['config', 'remote.origin.partialclonefilter', 'blob:none'])
+  }
+  git(path, ['fetch', '--quiet', '--filter=blob:none', '--no-tags', 'origin', '+refs/heads/*:refs/heads/*'])
+  return path
+}
+
+/** Our patches on top of `to`. Where one no longer fits as it is, Git merges it with what changed `from` there, and what
+ *  comes out is the new patch. The types are never merged: that part of a patch goes, and the build writes them again. */
+export const movePatches = (repository, from, to, patches) => {
+  const index = resolve(repository, 'update-index')
+  const inIndex = (...args) => git(repository, args, {env: {GIT_INDEX_FILE: index}})
+  const apply = (tree, patch, ...options) => {
+    rmSync(index, {force: true})
+    inIndex('read-tree', tree)
+    try {
+      git(repository, ['apply', '--cached', ...options, '-'], {env: {GIT_INDEX_FILE: index}, input: patch})
+      return inIndex('write-tree').trim()
+    } catch {
+      return null
+    }
+  }
+  const unmerged = () => [...new Set(inIndex('ls-files', '--unmerged').split('\n').filter(Boolean).map(line => line.split('\t')[1]))]
+  try {
+    // Git finds what a patch was made for by the files as they were then, so they have to exist.
+    let old = `${from}^{tree}`
+    for (const {text} of patches) old = apply(old, text) ?? old
+    let tree = git(repository, ['rev-parse', `${to}^{tree}`]).trim()
+    const moved = []
+    for (const {path, text} of patches) {
+      const asIs = apply(tree, text)
+      if (asIs) {
+        moved.push({path, text, outcome: 'fits'})
+        tree = asIs
+        continue
+      }
+      if (path === TYPES_PATCH) continue
+      const without = apply(tree, text, `--exclude=${TYPES}`)
+      const next = without ?? apply(tree, text, '--3way', `--exclude=${TYPES}`)
+      if (!next) return {tree, patches: [...moved, {path, text, outcome: 'conflict', files: unmerged()}]}
+      const about = text.slice(0, text.search(/^diff --git /m))
+      moved.push({path, text: about + git(repository, ['diff', '--full-index', tree, next]), outcome: without ? 'types' : 'merged'})
+      tree = next
+    }
+    return {tree, patches: moved}
+  } finally {
+    rmSync(index, {force: true})
+  }
+}
+
+// ——— Doing it ———
+
+const here = (...args) => execFileSync('git', args, {encoding: 'utf8', maxBuffer: 1 << 28})
+const readPatches = dir => patchFiles(dir).map(path => ({path, text: readFileSync(path, 'utf8')}))
+/** Our inputs of a build at a commit of this repository, by path. */
+const inputsAt = ref => Object.fromEntries(here('ls-tree', '-r', '--name-only', ref, 'engine/').split('\n')
+  .filter(path => path === UPSTREAM || path.endsWith('.patch')).map(path => [path, here('show', `${ref}:${path}`)]))
+const writeInputs = inputs => {
+  for (const path of [...patchFiles(PATCHES), ...patchFiles(LIBRARY_PATCHES)]) rmSync(path)
+  for (const [path, text] of Object.entries(inputs)) {
+    mkdirSync(dirname(path), {recursive: true})
+    writeFileSync(path, text)
+  }
+}
+const withoutTypes = ({[TYPES_PATCH]: _, ...inputs}) => inputs
+const isSame = (one, other) => JSON.stringify(Object.entries(one).sort()) === JSON.stringify(Object.entries(other).sort())
+
+/** From the pins of `before` to those of `after`, or to Sable's newest commit. */
+const makePlan = (before, patches, after) => {
+  const [core, library] = [clone('core', before.repository), clone('library', before.library.repository)]
+  const read = (commit, path) => git(core, ['show', `${commit}:${path}`])
+  const commit = after?.commit ?? git(core, ['rev-parse', 'refs/heads/main']).trim()
+  after ??= readPins(before, commit, {manifest: read(commit, 'Cargo.toml'), lock: read(commit, 'Cargo.lock'), toolchain: read(commit, 'rust-toolchain.toml'), tools: read(commit, '.mise/mise.lock')})
+  const crates = cratesOf(['sable-wasm', 'sable-search-worker'], name => read(commit, `crates/${name}/Cargo.toml`)).map(name => `crates/${name}`)
+  const look = (repository, from, to, dir, paths) => {
+    const diff = from === to ? '' : git(repository, ['diff', '--no-renames', '--unified=0', from, to, '--', ...paths])
+    const files = [...diff.matchAll(/^diff --git a\/.* b\/(.*)$/gm)].map(([, path]) => path)
+    return {
+      from, to, files: files.length, stores: findStores(files), versions: findVersions(diff),
+      commits: from === to ? [] : git(repository, ['log', '--no-merges', '--format=%h %s', `${from}..${to}`, '--', ...paths]).split('\n').filter(Boolean),
+      patches: movePatches(repository, from, to, patches.filter(({path}) => dirname(path) === dir)).patches,
+    }
+  }
+  return {
+    pins: {before, after}, moved: findMoved(read(before.commit, 'Cargo.lock'), read(commit, 'Cargo.lock')),
+    core: look(core, before.commit, commit, PATCHES, [...crates, 'Cargo.toml', 'Cargo.lock']),
+    library: look(library, before.library.commit, after.library.commit, LIBRARY_PATCHES, ['crates', 'Cargo.toml']),
+  }
+}
+
+/** The engine that a plan makes. Of patches after one that doesn't fit, nothing is known, so they stay as they were. */
+const inputsOf = ({pins, core, library}, patches) => {
+  const planned = [...core.patches, ...library.patches]
+  const isStuck = planned.some(({outcome}) => outcome === 'conflict')
+  const kept = isStuck ? patches.filter(({path}) => path !== TYPES_PATCH && !planned.some(patch => patch.path === path)) : []
+  return Object.fromEntries([[UPSTREAM, `${JSON.stringify(pins.after, null, 2)}\n`], ...[...planned, ...kept].map(({path, text}) => [path, text])])
+}
+
+/** What's offered in the branch's pull request, or null. */
+const readOffer = () => {
+  const [pull] = JSON.parse(execFileSync('gh', ['api', `repos/{owner}/{repo}/pulls?state=open&base=main&head={owner}:${BRANCH}`], {encoding: 'utf8'}))
+  if (!pull) return null
+  here('fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}`)
+  const head = here('rev-parse', `origin/${BRANCH}`).trim()
+  const authors = here('log', '--format=%ae', `HEAD..${head}`).split('\n').filter(Boolean)
+  return {
+    head, inputs: inputsAt(head), hash: JSON.parse(here('show', `${head}:${LOCK}`)).hash,
+    isBeingMerged: !pull.draft, isSomebodys: authors.some(author => author !== ROBOT),
+  }
+}
+
+const writeTypes = () => {
+  execFileSync(process.execPath, ['scripts/engine-build.mjs', '--dev'], {stdio: 'inherit'})
+  const base = existsSync(TYPES_PATCH) ? 'HEAD~1' : 'HEAD'
+  const patch = git(join(LOCAL, 'source'), ['diff', '--full-index', base, '--', TYPES])
+  git(join(LOCAL, 'source'), ['checkout', '--quiet', 'HEAD', '--', TYPES])
+  if (patch) writeFileSync(TYPES_PATCH, patch)
+  else rmSync(TYPES_PATCH, {force: true})
+}
+
+const update = () => {
+  const patches = [...readPatches(PATCHES), ...readPatches(LIBRARY_PATCHES)]
+  const offer = process.argv.includes('--offered') ? readOffer() : null
+  if (offer?.isBeingMerged) return {state: 'nothing', why: 'The open pull request isn’t a draft any more, so it’s left as it is.'}
+  const before = readJson(UPSTREAM)
+  const plan = {...makePlan(before, patches, offer?.isSomebodys ? JSON.parse(offer.inputs[UPSTREAM]) : undefined), offered: offer?.head ?? null, byHand: []}
+  let inputs = inputsOf(plan, patches)
+  if (offer?.isSomebodys) {
+    // What our own update would have made is still what tells which patches somebody had to change.
+    const names = Object.keys({...inputs, ...offer.inputs})
+    plan.byHand = names.filter(path => path !== TYPES_PATCH && inputs[path] !== offer.inputs[path])
+  }
+  if (offer && (offer.isSomebodys || isSame(withoutTypes(inputs), withoutTypes(offer.inputs)))) inputs = offer.inputs
+  const old = inputsHash()
+  writeInputs(inputs)
+  const hash = inputsHash()
+  if (hash === old) return {...plan, state: 'nothing', why: 'The engine is made of Sable’s newest commit already.'}
+  if (hash === offer?.hash) return {...plan, state: 'nothing', why: 'The open pull request has it already.'}
+  const isStuck = !offer?.isSomebodys && [...plan.core.patches, ...plan.library.patches].some(({outcome}) => outcome === 'conflict')
+  return {...plan, state: isStuck ? 'conflict' : 'build', why: isStuck ? 'A patch no longer fits.' : 'There is a new engine to build.'}
+}
+
+if (import.meta.main) await main(() => {
+  if (process.argv.includes('--types')) return writeTypes()
+  const plan = update()
+  mkdirSync(dirname(PLAN), {recursive: true})
+  writeFileSync(PLAN, JSON.stringify(plan, null, 2))
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `state=${plan.state}\n`)
+  console.log(`engine: ${plan.why}`)
+  for (const {path, outcome, files} of [...plan.core?.patches ?? [], ...plan.library?.patches ?? []]) {
+    const words = {fits: 'fits', merged: 'fits after a merge; read it', types: 'fits, but the generated types have to be written again', conflict: `doesn’t fit any more: ${files?.join(', ')}`}
+    console.log(`  ${basename(path)}: ${words[outcome]}`)
+  }
+})
