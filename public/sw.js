@@ -130,9 +130,11 @@ const settle = async (entry, engine) => {
   // An older version mustn't open what a newer engine has written. Until the new one is kept, none does. The kept one is
   // newer if it knows this engine, if it took this version's place, or if this version is from before they named engines.
   const isNewer = !engine || olderIn(kept).has(engine) || (await keptText(BEFORE)).includes(entry)
-  // Or a newer engine was taken back, and what's out now has no room beside it.
-  const hasNoRoom = !!own && await hadNoRoom(engineIn(await own.clone().text()))
-  if (kept && metaIn(kept, 'engine') !== engine && (!isNewer || hasNoRoom)) await cache.delete('/')
+  // Or a newer engine was taken back, and what's out now has no room beside it. Not before that can take its place at once.
+  const lacksRoom = async part => !await keptPart(part) && await hadNoRoom(part)
+  const lacking = await Promise.all(own ? partsIn(await own.clone().text()).map(lacksRoom) : [])
+  const makesWay = lacking.some(Boolean) && !beingKept
+  if (kept && metaIn(kept, 'engine') !== engine && (!isNewer || makesWay)) await cache.delete('/')
   if (!(await keptPage())) {
     const next = own ?? await fetch('/', {cache: 'no-cache'})
     const text = await next.clone().text()
