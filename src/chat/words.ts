@@ -2,6 +2,12 @@ import type {LatestEventKind} from '@/engine/generated/protocol'
 import {PERSON_ID} from './address'
 import type {Message} from './api'
 import {remembered} from './core'
+import {toOutgoing} from '../../shared/markdown'
+
+/** An event may have 65,536 bytes. Encrypting makes it a third longer, and then there's who sent it and with which keys. */
+const MOST_BYTES = 47_000
+/** Whether a text can be sent as one message. It's in there twice, once as HTML, and some characters take six in that. */
+export const fitsInOne = (body: string): boolean => new TextEncoder().encode(JSON.stringify(toOutgoing({body}))).length <= MOST_BYTES
 
 const DROPPED = 'script, style, template, textarea, mx-reply, title, noscript, iframe, object, svg, math'
 

@@ -531,7 +531,8 @@ export interface ChatApi {
     failed(roomId: string): boolean
     /** The messages that began the room's threads, the most recently answered first. Asks the server. */
     list(roomId: string): Promise<ThreadPage>
-    /** Counts everything in the room's threads as read. */
+    /** Marks as read what was counted as new in the room's threads (`unread`), not what has come since. Also what can't be decrypted at
+     *  the end of the room and turns out to be in a thread. */
     markAllRead(roomId: string): Promise<void>
   }
   /** src/chat/drafts.ts */
