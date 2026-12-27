@@ -488,7 +488,7 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
         const {newOnlyInThreads} = chat.room(room)!
         // Nothing comes after it, so if anything in its thread is new, it is too, whatever its time says.
         if (!fresh.length && canTell(room, newest)) expect(newOnlyInThreads, `the preview isn’t new in ${why}`).toBe(chat.threads.unread(room))
-        const isAnswer = fresh.includes(newest) && newest.kind === 'answer'
+        const isAnswer = fresh.includes(newest) && newest.kind === 'answer' && !world.drawn.steps.has(newest.id) // as above
         // The engine's list shows nothing that can't be read, and a reply that was read as if it were in the room counts as read.
         const isHeardOf = room === QUIET ? !newest.locked && newest.id !== readIn[room] : known.includes(newest) && notifies(newest)
         if (isAnswer && isHeardOf) expect(newOnlyInThreads, `the preview is new in ${why}`).toBe(0)
