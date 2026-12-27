@@ -360,6 +360,8 @@ export const hold = (gate, name) => {
 
 /** Presses long on something, as on a phone, and gives the menu that opens. */
 export const pressLong = async (page, element) => {
+  // One that closes only once the server has answered would be taken for the new one.
+  await page.getByRole('dialog').waitFor({state: 'detached'})
   await element.dispatchEvent('pointerdown', {pointerType: 'touch', clientX: 5, clientY: 5})
   await page.getByRole('dialog').waitFor()
   await element.dispatchEvent('pointerup', {pointerType: 'touch'})
