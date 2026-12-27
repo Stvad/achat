@@ -126,18 +126,24 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const openAround = (roomId: string, eventId: string, place: string): Timeline => {
     const centre = centres.take(eventId)
     const timeline = openTimeline(engine, roomId, () => changed(place), null, {centre})
-    timeline.opened.then(() => centres.learn(centre, timeline.items), () => centres.giveBack(centre))
+    timeline.opened.then(() => {
+      centres.learn(centre, timeline.items)
+      followReactions(roomId, eventId, timeline)
+    }, () => centres.giveBack(centre))
     return timeline
   }
-  /** For as long as somebody looks at an old message. */
+  /** The older places that are on screen. */
+  const lookedAt = new Set<string>()
+  const followReactions = (roomId: string, eventId: string, list: Timeline) => {
+    const place = placeAround(roomId, eventId)
+    void late.follow(roomId, list, eventId, () => lookedAt.has(place) && open.get(place) === list)
+  }
   const lookAround = (roomId: string, eventId: string) => {
-    let [isOver, stop] = [false, () => {}]
+    const place = placeAround(roomId, eventId)
+    lookedAt.add(place)
     const list = openIn(roomId, null, eventId)
-    list.opened.then(() => { if (!isOver) stop = late.follow(roomId, list, eventId) }, () => {}) // `find` tells of it
-    return () => {
-      isOver = true
-      stop()
-    }
+    list.opened.then(() => followReactions(roomId, eventId, list), () => {}) // `find` opens it again, or says that it can't
+    return () => void lookedAt.delete(place)
   }
   const keepOpen = (roomId: string, threadId: string | null, around: string | null = null): Timeline => {
     const place = around === null ? placeOf(roomId, threadId) : placeAround(roomId, around)

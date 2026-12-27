@@ -3,14 +3,16 @@ import {EngineError} from '@/engine/engine'
 import type {ChatApi} from './api'
 import {nearest} from './around'
 import {isRefused, remembered, type ChatCore} from './core'
+import {fieldsOf, redactedBy} from './raw'
+import {within} from './until'
 
 /** The most a server gives at once, and how often it's asked for more under one message. */
 const PAGE = 100
 const MOST_PAGES = 10
 const FIRST_WAIT_MS = 1000
 const LONGEST_WAIT_MS = 60_000
-/** A longer one than a timer can be would be over at once. */
-const LONGEST_TIMER_MS = 2 ** 31 - 1
+/** The engine sets no limit. */
+const ANSWER_MS = 30_000
 
 interface Reaction {
   /** The server's id of the reaction itself. */
@@ -19,8 +21,6 @@ interface Reaction {
   sender: string
 }
 
-type Raw = Partial<Record<string, unknown>>
-const fieldsOf = (value: unknown): Raw => (typeof value === 'object' && value !== null ? value as Raw : {})
 const isId = (value: unknown): value is string => typeof value === 'string' && value !== ''
 /** Whoever sent it, and the server, chose what's in there. */
 const toReactions = (eventId: string, event: unknown): Reaction[] => {
@@ -31,10 +31,12 @@ const toReactions = (eventId: string, event: unknown): Reaction[] => {
 
 const has = (groups: readonly ReactionGroup[], key: string, sender: string) => groups.some(group => group.key === key && group.senders.includes(sender))
 const adding = (reactions: readonly Reaction[]) => remembered((item: TimelineItemView): TimelineItemView => {
-  const senders = new Map(item.reactions.map(({key, senders}) => [key, new Set(senders)]))
-  for (const {key, sender} of reactions) senders.set(key, (senders.get(key) ?? new Set()).add(sender))
-  const known = new Map(item.reactions.map(group => [group.key, group]))
-  return {...item, reactions: [...senders].map(([key, all]) => ({...known.get(key), key, senders: [...all]}))}
+  const groups = new Map(item.reactions.map(group => [group.key, group]))
+  for (const {key, sender} of reactions) {
+    const group = groups.get(key) ?? {key, senders: []}
+    if (!group.senders.includes(sender)) groups.set(key, {...group, senders: [...group.senders, sender]})
+  }
+  return {...item, reactions: [...groups.values()]}
 })
 
 /** The engine takes reactions from what a list has loaded. The messages around an old one have only those that came
@@ -49,21 +51,20 @@ export const createLateReactions = ({engine, userId, changed, onDispose}: ChatCo
     else late.delete(eventId)
   }
 
-  let asking = 0
-  /** Taken back while somebody asks. The answer can be from before. */
+  /** What was taken back, by room: anybody can name an id from another one. An answer can be from before. */
   const gone = new Set<string>()
+  const isThere = (roomId: string) => ({id}: Reaction) => !gone.has(`${roomId} ${id}`)
   // Turned on by `createCalls` for every open room. The engine itself says nothing about a reaction that no list has.
   onDispose(engine.onEvent(event => {
     if (event.type !== 'widget_room_event') return
-    const {type, room_id: roomId, redacts, content} = fieldsOf(event.event)
-    if (type !== 'm.room.redaction') return
-    // Which place has it depends on the version of the room.
-    const ids = [redacts, fieldsOf(content).redacts].filter(isId)
-    if (asking) ids.forEach(id => gone.add(id))
-    for (const [eventId, {roomId: itsRoom, reactions}] of late) {
-      if (itsRoom !== roomId || !reactions.some(({id}) => ids.includes(id))) continue
-      put(itsRoom, eventId, reactions.filter(({id}) => !ids.includes(id)))
-      void changed(itsRoom)
+    const heard = fieldsOf(event.event)
+    const ids = redactedBy(heard)
+    for (const id of ids) gone.add(`${String(heard.room_id)} ${id}`)
+    for (const [eventId, {roomId, reactions}] of ids.length ? late : []) {
+      const still = reactions.filter(isThere(roomId))
+      if (still.length === reactions.length) continue
+      put(roomId, eventId, still)
+      void changed(roomId)
     }
   }))
 
@@ -79,69 +80,58 @@ export const createLateReactions = ({engine, userId, changed, onDispose}: ChatCo
 
   /** No request brings them for several messages. */
   const ask = async (roomId: string, eventId: string) => {
-    asking++
-    try {
-      const events: unknown[] = []
-      let from: string | null = null
-      for (let page = 0; page < MOST_PAGES; page++) {
-        const answer: Awaited<ReturnType<typeof timeline.roomEventRelations>> =
-          await timeline.roomEventRelations({room_id: roomId, event_id: eventId, rel_type: 'm.annotation', event_type: 'm.reaction', from, limit: PAGE})
-        events.push(...answer.chunk)
-        from = answer.next_batch
-        if (from === null) break
-      }
-      const reactions = events.flatMap(event => toReactions(eventId, event)).filter(({id}) => !gone.has(id))
-      if (!reactions.length && !late.has(eventId)) return
-      put(roomId, eventId, reactions)
-      void changed(roomId)
-    } finally {
-      if (--asking === 0) gone.clear()
+    const events: unknown[] = []
+    let from: string | null = null
+    for (let page = 0; page < MOST_PAGES; page++) {
+      const answer: Awaited<ReturnType<typeof timeline.roomEventRelations>> =
+        await timeline.roomEventRelations({room_id: roomId, event_id: eventId, rel_type: 'm.annotation', event_type: 'm.reaction', from, limit: PAGE})
+      events.push(...answer.chunk)
+      from = answer.next_batch
+      if (from === null) break
     }
+    const reactions = events.flatMap(event => toReactions(eventId, event)).filter(isThere(roomId))
+    if (!reactions.length && !late.has(eventId)) return
+    put(roomId, eventId, reactions)
+    void changed(roomId)
   }
   /** The messages of a list that nobody has asked about yet. */
   const left = new WeakMap<object, string[]>()
+  /** Whether somebody still looks, for each list that's being asked about. */
+  const running = new WeakMap<object, () => boolean>()
   /** Until then the server is left alone, whichever list it's about. */
   let quietUntil = 0
 
   return {
     shown,
-    /** Asks about what `list` has, one after the other, those next to `eventId` first. The function it gives stops that, and the
-     *  next call for this list goes on. */
-    follow: (roomId: string, list: {items: readonly TimelineItemView[]}, eventId: string): (() => void) => {
+    /** Asks about what `list` has, one after the other, those next to `eventId` first, for as long as `isWanted`. Called
+     *  again for the same list, it goes on where it was. */
+    follow: async (roomId: string, list: {items: readonly TimelineItemView[]}, eventId: string, isWanted: () => boolean): Promise<void> => {
+      const isRunning = running.has(list)
+      running.set(list, isWanted)
+      if (isRunning) return
       const ids = left.get(list) ?? nearest(list.items, eventId).map(({id}) => id)
       left.set(list, ids)
-      const stopped = Promise.withResolvers<void>()
-      let isWanted = true
-      const pause = async (ms: number) => {
-        let timer: ReturnType<typeof setTimeout> | undefined
-        await Promise.race([stopped.promise, new Promise<void>(resolve => { timer = setTimeout(resolve, Math.min(ms, LONGEST_TIMER_MS)) })])
-        clearTimeout(timer)
-      }
-      void (async () => {
-        let failures = 0
-        while (isWanted && ids.length) {
-          const wait = quietUntil - Date.now()
-          if (wait > 0) {
-            await pause(wait)
-            continue
-          }
-          const id = ids.shift()!
-          try {
-            await ask(roomId, id)
-            failures = 0
-          } catch (error) {
-            if (isRefused(error)) continue
-            if (!failures) console.warn('Reactions may be missing for now', error)
-            ids.push(id) // last, or one that always fails would hold up the others
-            const own = Math.min(FIRST_WAIT_MS * 2 ** failures++, LONGEST_WAIT_MS)
-            quietUntil = Math.max(quietUntil, Date.now() + ((error instanceof EngineError && error.retryAfterMs) || own))
-          }
+      let failures = 0
+      while (running.get(list)!() && ids.length) {
+        const wait = quietUntil - Date.now()
+        if (wait > 0) {
+          await new Promise(resolve => setTimeout(resolve, Math.min(wait, LONGEST_WAIT_MS)))
+          continue
         }
-      })()
-      return () => {
-        isWanted = false
-        stopped.resolve()
+        const id = ids.shift()!
+        try {
+          await within(ANSWER_MS, ask(roomId, id), 'The server didn’t answer in time.')
+          failures = 0
+        } catch (error) {
+          if (isRefused(error)) continue
+          if (error instanceof EngineError && error.code === 'unsupported') ids.length = 0
+          else ids.push(id) // last, or one that always fails would hold up the others
+          if (!failures) console.warn('Reactions may be missing', error)
+          const [own, asked] = [Math.min(FIRST_WAIT_MS * 2 ** failures++, LONGEST_WAIT_MS), (error instanceof EngineError && error.retryAfterMs) || 0]
+          quietUntil = Math.max(quietUntil, Date.now() + Math.max(own, asked))
+        }
       }
+      running.delete(list)
     },
     /** The engine would add your own once more, and the server refuses that. Says whether it was one of these. */
     takeBack: async ({roomId, eventId, reactions}: Parameters<ChatApi['reactions']['toggle']>[0], key: string): Promise<boolean> => {
@@ -156,7 +146,8 @@ export const createLateReactions = ({engine, userId, changed, onDispose}: ChatCo
       }
       show(reactionsTo(eventId).filter(one => !isMine(one)))
       await messages.redactReaction({room_id: roomId, event_id: eventId, key, sender: userId}).catch(error => {
-        show([...reactionsTo(eventId), ...mine]) // others can have come and gone meanwhile
+        // Others can have come and gone meanwhile, and it can have worked although the answer was lost.
+        show([...reactionsTo(eventId), ...mine.filter(isThere(roomId))])
         throw error
       })
       return true

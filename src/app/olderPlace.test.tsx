@@ -309,15 +309,18 @@ it('doesn’t go there for what was waiting to be sent when it opened, though th
 describe('while a jump is still looking', () => {
   const sending = (id: string) => line(id, {eventId: null, mine: true, status: 'sending'})
   let answer: () => Promise<void>
-  /** Asks for an old message, which isn't found until `answer`. */
-  const ask = async (from = roomHref(ROOM)) => {
-    await open(from)
+  /** From now on nothing is found until `answer`. */
+  const holdBack = () => {
     const [found, findIt] = [Promise.withResolvers<void>(), find]
     find = async (here, eventId) => {
       await found.promise
       return findIt(here, eventId)
     }
     answer = () => act(async () => found.resolve())
+  }
+  const ask = async (from = roomHref(ROOM)) => {
+    await open(from)
+    holdBack()
     await act(() => jump(ROOM, '$2'))
     expect(page.querySelector('.toast.waiting')).not.toBeNull()
   }
@@ -327,8 +330,9 @@ describe('while a jump is still looking', () => {
     expect(location.hash).toBe(at)
   }
   /** jsdom has no layout, so the view is what this says. */
-  const scrollTo = (top: number) => act(async () => {
+  const scrollTo = (top: number, {byHand = true} = {}) => act(async () => {
     const view = page.querySelector('.timeline')!
+    if (byHand) view.dispatchEvent(new Event('wheel', {bubbles: true}))
     view.scrollTop = top
     view.dispatchEvent(new Event('scroll', {bubbles: true}))
   })
@@ -375,15 +379,7 @@ describe('while a jump is still looking', () => {
     await scrollTo(300)
     await isOff()
     places.$5 = [line('5')]
-    await open(old('$5'))
-    const findIt = find
-    const found = Promise.withResolvers<void>()
-    find = async (here, eventId) => {
-      await found.promise
-      return findIt(here, eventId)
-    }
-    answer = () => act(async () => found.resolve())
-    await act(() => jump(ROOM, '$2'))
+    await ask(old('$5'))
     await scrollTo(100)
     await isOff(old('$5'))
   })
@@ -398,20 +394,27 @@ describe('while a jump is still looking', () => {
     expect(loadOlder).toHaveBeenCalledOnce()
   })
 
-  it('a room that was opened for it doesn’t count what’s unread there as read after that', async () => {
+  it('what was scrolled before and still goes on doesn’t call it off', async () => {
+    await open(roomHref(ROOM))
+    await scrollTo(500)
+    holdBack()
+    await act(() => jump(ROOM, '$2'))
+    await scrollTo(400, {byHand: false})
+    await answer()
+    expect(location.hash).toBe(old('$2'))
+  })
+
+  it('a room that was opened for it still goes there after scrolling, and nothing unread counts as read before', async () => {
     firstUnread = '$8'
-    find = () => new Promise(() => {})
-    const search = Promise.withResolvers<string | null>()
-    const real = chatAt(null)
-    real.reading.firstUnread = () => search.promise
+    const found = Promise.withResolvers<{id: string; around: string | null}>()
+    find = () => found.promise
     await open('#/')
     await act(() => jump(ROOM, '$2'))
     await vi.waitFor(() => act(async () => expect(page.querySelector('.toast.waiting')).not.toBeNull()))
-    await scrollTo(300)
-    expect(page.querySelector('.toast.waiting')).toBeNull()
+    for (const top of [300, 200, 100]) await scrollTo(top)
     expect(markRead).not.toHaveBeenCalled()
-    await act(async () => search.resolve('$8'))
-    expect(page.querySelector('.unread-line')).not.toBeNull()
+    await act(async () => found.resolve({id: '2', around: '$2'}))
+    expect(location.hash).toBe(old('$2'))
   })
 })
 

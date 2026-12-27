@@ -152,10 +152,8 @@ const useJumping = (roomId: string, scroller: Scroller, messages: readonly Messa
   const goElsewhere = useJump()
   const [failed, setFailed] = useState<{jump: Jump; isQuiet?: boolean} | null>(null)
   const [target, setTarget] = useState<{jump: Jump; id: string} | null>(null)
-  const [calledOff, setCalledOff] = useState<Jump | null>(null)
-  // Only once that's known here, or the view would count as read for a moment.
+  // Only once the failure is known here, or the view would count as read for a moment.
   useEffect(() => { if (failed) done(failed.jump) }, [failed, done])
-  useEffect(() => { if (calledOff) done(calledOff) }, [calledOff, done])
   useEffect(() => () => { if (jump) done(jump) }, [jump, done]) // left before it was found
   useEffect(() => {
     if (!jump) return
@@ -218,9 +216,9 @@ const useJumping = (roomId: string, scroller: Scroller, messages: readonly Messa
   /** For somebody who does something else instead of waiting. */
   const callOff = useCallback(() => {
     forgetNewestJump()
-    if (jump) setCalledOff(jump)
-  }, [jump])
-  return {jump, failed: failed !== null, calledOff: calledOff !== null, callOff, notFound: failed !== null && !failed.isQuiet && !isWayBack(failed.jump), cameFrom, goToFound}
+    if (jump) done(jump)
+  }, [jump, done])
+  return {jump, failed: failed !== null, callOff, notFound: failed !== null && !failed.isQuiet && !isWayBack(failed.jump), cameFrom, goToFound}
 }
 
 /** Calls `act` when something is sent there from now on. */
@@ -280,7 +278,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const steady = useSteadyScroll(scroller, part, !isOld)
   const {away, lost, goToBottom} = steady
   const {canGoBack, leaveFor, goBack, forgetReached} = useWaysBack(steady, part)
-  const {jump, failed, calledOff, callOff, notFound, cameFrom, goToFound} = useJumping(roomId, scroller, part, steady, leaveFor, drawBackTo)
+  const {jump, failed, callOff, notFound, cameFrom, goToFound} = useJumping(roomId, scroller, part, steady, leaveFor, drawBackTo)
   // Until it's at its message, an older place is at its first one, where nobody has asked for more.
   const [isPlaced, setPlaced] = useState(!isOld || !jump)
   useEffect(() => { if (!jump) setPlaced(true) }, [jump])
@@ -290,7 +288,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   })
   const newerPages = usePages(scroller, bottom, isPlaced && newer, () => chat.history.loadNewer(roomId))
   const isMarked = useChatData(c => c.room(roomId)?.markedUnread ?? false, [roomId]) && chat.threads.here === null
-  const {showing, unreadFrom, ahead, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed, calledOff, isMarked})
+  const {isForJump, showing, unreadFrom, ahead, sure, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed, isMarked})
   // Again whenever the view is to go there, because the list may have started anew since it was found first.
   useLayoutEffect(() => { if (unreadFrom) drawBackTo(unreadFrom) }, [unreadFrom, ahead, drawBackTo])
   const stay = useKeepPlace(roomId, scroller, part, steady, {drawBackTo, doubt, jumping: jump !== null})
@@ -299,9 +297,15 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const {tracker: seen, update: lookAgain, heldAt} = useSeen(roomId, scroller, messages, {ready, unreadFrom})
   const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready, unreadFrom, seen, heldAt, isMarked})
 
+  /** Since the jump was asked for. What was scrolled before can go on by itself for a while. */
+  const hasActed = useRef(false)
+  useLayoutEffect(() => { hasActed.current = false }, [jump])
+  const onAct = () => {
+    hasActed.current = true
+    vouch()
+  }
   const onScroll = () => {
-    // An older place opens with a jump, and nobody has scrolled there before it's at its message.
-    if (steady.onScroll() && jump && jump.eventId !== chat.around.here) callOff()
+    if (steady.onScroll() && hasActed.current && !isForJump) callOff()
     forgetReached()
     lookAgain()
     readSoon()
@@ -346,7 +350,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
 
   return (
     <div className="timeline-frame">
-      <div className="timeline" ref={scroller} onScroll={onScroll} onPointerDown={vouch} onWheel={vouch} onKeyDown={vouch} data-opening={settled ? undefined : ''} data-away={(settled && away) || undefined}>
+      <div className="timeline" ref={scroller} onScroll={onScroll} onPointerDown={onAct} onWheel={onAct} onKeyDown={onAct} data-opening={settled ? undefined : ''} data-away={(settled && away) || undefined}>
         <ol>
           <li ref={top} className="edge">
             {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older || rest.length > 0 ? 'Loading…' : isCutOff ? 'You can’t see how this thread began' : chat.threads.here ? 'Start of the thread' : before ? <a href={roomHref(before)}>Older messages are in the room before this one</a> : 'Start of the conversation'}

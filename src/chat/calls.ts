@@ -1,6 +1,7 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatCore} from './core'
 import type {Loaded} from './happenings'
+import {fieldsOf, redactedBy, type Raw} from './raw'
 import {possibleTime} from './time'
 
 /** How Element Call says that somebody calls, under the name it has now and the one it will get. The engine leaves both out
@@ -8,9 +9,6 @@ import {possibleTime} from './time'
 const NOTICES = ['org.matrix.msc4075.rtc.notification', 'm.rtc.notification']
 /** The newest of each. */
 const MOST = 100
-
-type Raw = Partial<Record<string, unknown>>
-const fieldsOf = (value: unknown): Raw => (typeof value === 'object' && value !== null ? value as Raw : {})
 
 /** As it would be in the list, but for the name. Null for one that was deleted, which has nothing in it. */
 const toCall = ({event_id: id, sender, origin_server_ts: time, content}: Raw): Loaded | null =>
@@ -83,8 +81,7 @@ export const createCalls = ({engine, changed, onDispose}: ChatCore) => {
     if (NOTICES.includes(heard.type as string)) {
       take(room, heard)
       findNames(roomId, room)
-    // Which place has it depends on the version of the room.
-    } else if (heard.type !== 'm.room.redaction' || ![heard.redacts, fieldsOf(heard.content).redacts].some(id => room.calls.delete(id as string))) return
+    } else if (!redactedBy(heard).some(id => room.calls.delete(id))) return
     void changed(roomId)
   }))
 

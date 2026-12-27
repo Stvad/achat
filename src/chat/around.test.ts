@@ -162,6 +162,20 @@ describe('an older place', () => {
     expect(asked(), 'left at once').toHaveLength(3)
   })
 
+  it('asks for them also when the place only opened the second time', async () => {
+    let isFirst = true
+    const {chat, calls} = setUp({$2: () => {
+      if (!isFirst) return old()
+      isFirst = false
+      throw offline()
+    }})
+    const there = chat.around.in(ROOM, '$2')
+    there.subscribe(() => {})
+    await new Promise(resolve => setTimeout(resolve))
+    await there.history.find(ROOM, '$2')
+    await vi.waitFor(() => expect(calls.roomEventRelations).toHaveBeenCalledTimes(3))
+  })
+
   it('has the calls from its time, with who called, and not those that came later', async () => {
     const by = {sender: '@bea:x', sender_name: 'Bea'}
     const {chat, calls} = setUp({$2: () => [item('1', {timestamp: 10}), item('2', {timestamp: 20}), item('3', {timestamp: 30})]}, {usual: [item('new', {timestamp: 100, ...by})]})

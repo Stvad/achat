@@ -54,11 +54,10 @@ const isAtLine = (scroller: Element) => {
  * `sure` is false until that's settled, after giving up a lost place (`doubt`), and after such a mark: nothing counts as read
  * then until the person does something in the conversation (`vouch`).
  * `ahead` is true while the view is still to go to `unreadFrom`, which has to be drawn for that.
- * `jumping` skips the search, unless the message can't be found, or the person does something else first (`calledOff`): then
- * they are where they want to be, and what's unread may be above it.
+ * `jumping` skips the search, unless the message can't be found.
  */
 export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | null>, messages: unknown,
-  {goTo, atBottom}: Pick<ReturnType<typeof useSteadyScroll>, 'goTo' | 'atBottom'>, {jumping, failed, calledOff = false, isMarked = false}: {jumping: boolean; failed: boolean; calledOff?: boolean; isMarked?: boolean}) => {
+  {goTo, atBottom}: Pick<ReturnType<typeof useSteadyScroll>, 'goTo' | 'atBottom'>, {jumping, failed, isMarked = false}: {jumping: boolean; failed: boolean; isMarked?: boolean}) => {
   const chat = useChat()
   const [missed, setMissed] = useState(() => chat.reading.missed(roomId))
   const [behind, setBehind] = useState(missed !== null)
@@ -127,8 +126,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     if (!forJump || jumping) return
     setForJump(false)
     if (failed) setOpening(SEARCHING)
-    else if (calledOff) setOpening({...SEARCHING, showing: true, view: 'theirs'})
-  }, [forJump, jumping, failed, calledOff])
+  }, [forJump, jumping, failed])
 
   const mayGo = view !== 'theirs' // also once it's there: a thread can fall behind later
   useTouched(showing && mayGo, useCallback(() => change({view: 'theirs'}), [change]))
@@ -151,6 +149,8 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   }, [unreadFrom, view, change])
 
   return {
+    /** Opened for a jump that still looks. Nobody has seen yet what's unread there. */
+    isForJump: forJump && jumping,
     showing, unreadFrom, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind,
     doubt: useCallback(() => setOpening({...DONE, sure: false}), []),
     vouch: useCallback(() => setOpening(now => ((now.sure && !now.marked) || !now.showing ? now : {...now, sure: true, marked: false})), []),

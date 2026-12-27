@@ -18,14 +18,20 @@ const setUp = (reactions: Record<string, ReactionGroup[]>) => {
   const {engine, emit} = fakeEngine({messages: calls, timeline: calls})
   const changed = vi.fn(async () => {})
   const late = createLateReactions({engine, userId: ME, changed, onDispose: () => {}} as unknown as ChatCore)
+  /** Looks there from now on. Gives what ends that. */
+  const follow = (list: {items: readonly TimelineItemView[]}, eventId = '$a') => {
+    let isWanted = true
+    void late.follow(ROOM, list, eventId, () => isWanted)
+    return () => { isWanted = false }
+  }
   /** Looks there until everything has been asked, or for that long. */
   const look = async (items: readonly TimelineItemView[], eventId = '$a', ms = 0) => {
-    const stop = late.follow(ROOM, {items}, eventId)
+    const stop = follow({items}, eventId)
     await vi.advanceTimersByTimeAsync(ms)
     stop()
   }
   const redact = (id: string, more: object = {redacts: id}) => emit({type: 'widget_room_event', event: {type: 'm.room.redaction', room_id: ROOM, content: {}, ...more}})
-  return {late, calls, changed, look, redact, asked: () => calls.roomEventRelations.mock.calls.map(([{event_id: id}]) => id)}
+  return {late, calls, changed, follow, look, redact, asked: () => calls.roomEventRelations.mock.calls.map(([{event_id: id}]) => id)}
 }
 const group = (key: string, ...senders: string[]): ReactionGroup => ({key, senders}) as ReactionGroup
 const message = (eventId: string, ...mine: string[]) => ({roomId: ROOM, eventId, reactions: mine.map(key => ({key, mine: true}))}) as unknown as Message
@@ -61,32 +67,32 @@ it('asks about the nearest messages first, and not about replies in threads', as
 })
 
 it('stops when nobody looks any more, and goes on where it was when somebody does again', async () => {
-  const {late, calls, asked} = setUp({$b: [group('👍', '@c:x')]})
+  const {late, calls, asked, follow} = setUp({$b: [group('👍', '@c:x')]})
   const list = {items: [item('a'), item('b'), item('c')]}
-  const answers = [Promise.withResolvers<{chunk: unknown[]; next_batch: null; prev_batch: null}>()]
-  calls.roomEventRelations.mockReturnValueOnce(answers[0].promise)
-  const stop = late.follow(ROOM, list, '$a')
+  const answer = Promise.withResolvers<{chunk: unknown[]; next_batch: null; prev_batch: null}>()
+  calls.roomEventRelations.mockReturnValueOnce(answer.promise)
+  const stop = follow(list)
   stop()
-  answers[0].resolve({chunk: toEvents('$a', [group('🎉', '@c:x')]), next_batch: null, prev_batch: null})
+  answer.resolve({chunk: toEvents('$a', [group('🎉', '@c:x')]), next_batch: null, prev_batch: null})
   await vi.advanceTimersByTimeAsync(100_000)
   expect(asked()).toEqual(['$a'])
   expect(late.shown(list.items[0]).reactions, 'what was on its way counts').toEqual([group('🎉', '@c:x')])
-  late.follow(ROOM, list, '$a')
+  follow(list)
   await vi.advanceTimersByTimeAsync(0)
   expect(asked()).toEqual(['$a', '$b', '$c'])
-  late.follow(ROOM, list, '$a')
+  follow(list)
   await vi.advanceTimersByTimeAsync(0)
   expect(asked(), 'each once').toHaveLength(3)
 })
 
 it('leaves the server alone for as long as it asks for, also about another place', async () => {
-  const {late, calls, asked} = setUp({$a: [group('👍', '@c:x')]})
+  const {late, calls, asked, follow} = setUp({$a: [group('👍', '@c:x')]})
   calls.roomEventRelations.mockRejectedValueOnce(failure({code: 'rate_limited', retry_after_ms: 90_000}))
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const stop = late.follow(ROOM, {items: [item('a')]}, '$a')
+  const stop = follow({items: [item('a')]})
   await vi.advanceTimersByTimeAsync(10_000)
   stop()
-  late.follow(ROOM, {items: [item('a'), item('b')]}, '$a')
+  follow({items: [item('a'), item('b')]})
   await vi.advanceTimersByTimeAsync(79_000)
   expect(asked()).toEqual(['$a'])
   await vi.advanceTimersByTimeAsync(1000)
@@ -94,11 +100,53 @@ it('leaves the server alone for as long as it asks for, also about another place
   expect(late.shown(item('a')).reactions).toEqual([group('👍', '@c:x')])
 })
 
+it('goes on with a message that failed only after somebody had left and come back', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {follow, calls, asked} = setUp({})
+  const list = {items: [item('a'), item('b')]}
+  const answer = Promise.withResolvers<never>()
+  calls.roomEventRelations.mockReturnValueOnce(answer.promise)
+  follow(list)()
+  follow(list)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(asked(), 'one at a time').toEqual(['$a'])
+  answer.reject(failure({code: 'unavailable'}))
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(asked()).toEqual(['$a', '$b', '$a'])
+})
+
+it('doesn’t wait for ever for an answer', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {follow, calls, asked} = setUp({})
+  calls.roomEventRelations.mockReturnValueOnce(new Promise(() => {}))
+  follow({items: [item('a'), item('b')]})
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(asked()).toEqual(['$a', '$b', '$a'])
+})
+
+it('waits longer and longer also when the server says that a moment is enough', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {follow, calls} = setUp({})
+  calls.roomEventRelations.mockRejectedValue(failure({code: 'rate_limited', retry_after_ms: 1}))
+  follow({items: [item('a')]})
+  await vi.advanceTimersByTimeAsync(600_000)
+  expect(calls.roomEventRelations.mock.calls.length).toBeLessThan(20)
+})
+
+it('gives up on a server that can’t tell', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {follow, calls} = setUp({})
+  calls.roomEventRelations.mockRejectedValue(failure({code: 'unsupported'}))
+  follow({items: [item('a'), item('b')]})
+  await vi.advanceTimersByTimeAsync(600_000)
+  expect(calls.roomEventRelations).toHaveBeenCalledOnce()
+})
+
 it('goes on with the others after a failure, and tries that one again later', async () => {
-  const {late, calls, asked} = setUp({$a: [group('👍', '@c:x')]})
+  const {late, calls, asked, follow} = setUp({$a: [group('👍', '@c:x')]})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   calls.roomEventRelations.mockRejectedValueOnce(failure({code: 'failed'}))
-  late.follow(ROOM, {items: [item('a'), item('b')]}, '$a')
+  follow({items: [item('a'), item('b')]})
   await vi.advanceTimersByTimeAsync(999)
   expect(asked()).toEqual(['$a'])
   await vi.advanceTimersByTimeAsync(1)
@@ -107,10 +155,10 @@ it('goes on with the others after a failure, and tries that one again later', as
 })
 
 it('asks less and less often while everything fails', async () => {
-  const {late, calls} = setUp({})
+  const {calls, follow} = setUp({})
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   calls.roomEventRelations.mockRejectedValue(failure({code: 'unavailable'}))
-  late.follow(ROOM, {items: [item('a'), item('b')]}, '$a')
+  follow({items: [item('a'), item('b')]})
   await vi.advanceTimersByTimeAsync(600_000)
   expect(calls.roomEventRelations.mock.calls.length).toBeLessThan(20)
   expect(warn).toHaveBeenCalledOnce()
@@ -156,11 +204,12 @@ it('takes one away as soon as it’s taken back, though no list knows it', async
 })
 
 it('doesn’t show one that was taken back while the server was answering', async () => {
-  const {late, calls, redact} = setUp({})
+  const {late, calls, redact, follow} = setUp({})
   const answer = Promise.withResolvers<{chunk: unknown[]; next_batch: null; prev_batch: null}>()
   calls.roomEventRelations.mockReturnValueOnce(answer.promise)
-  late.follow(ROOM, {items: [item('a')]}, '$a')
+  follow({items: [item('a')]})
   redact(idOf('$a', '👍', '@c:x'))
+  redact(idOf('$a', '👍', '@b:x'), {redacts: idOf('$a', '👍', '@b:x'), room_id: '!other:x'}) // which anybody can send
   answer.resolve({chunk: toEvents('$a', [group('👍', '@b:x', '@c:x')]), next_batch: null, prev_batch: null})
   await vi.advanceTimersByTimeAsync(0)
   expect(late.shown(item('a')).reactions).toEqual([group('👍', '@b:x')])
@@ -185,6 +234,18 @@ it('shows your own again when it couldn’t be taken back', async () => {
   calls.redactReaction.mockRejectedValueOnce(new Error('offline'))
   await expect(late.takeBack(message('$a', '👍'), '👍')).rejects.toThrow('offline')
   expect(late.shown(item('a')).reactions).toEqual([group('👍', ME)])
+})
+
+it('doesn’t show your own again when only the answer was lost', async () => {
+  const {late, calls, look, redact} = setUp({$a: [group('👍', ME)]})
+  await look([item('a')])
+  const answer = Promise.withResolvers<void>()
+  calls.redactReaction.mockReturnValueOnce(answer.promise)
+  const done = late.takeBack(message('$a', '👍'), '👍')
+  redact(idOf('$a', '👍', ME))
+  answer.reject(new Error('offline'))
+  await expect(done).rejects.toThrow('offline')
+  expect(late.shown(item('a')).reactions).toEqual([])
 })
 
 it('shows only what wasn’t taken back again, when two are on their way', async () => {

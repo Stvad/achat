@@ -11,7 +11,8 @@ export class EngineError extends Error {
   readonly errcode: string | null
   /** How long the server wants to be left alone, if it said so. */
   readonly retryAfterMs: number | null
-  /** Nothing came back from the Matrix server, neither an answer nor a failure of its own. */
+  /** Nothing came back, or a refusal that isn't the Matrix server's. A failure on the way to it (502, 504) is none of these:
+   *  the server may only be slow with this one. */
   readonly isUnreachable: boolean
 
   constructor(method: string, reason: string) {

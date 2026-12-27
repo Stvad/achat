@@ -148,17 +148,15 @@ export const readingAround = (reading: ChatApi['reading'], aroundIn: AroundIn): 
 
 /** Calls `look` with the first listener, and what that gives after the last one. Only what's on screen listens. */
 const whileHeard = (subscribe: ChatApi['subscribe'], look: () => () => void): ChatApi['subscribe'] => {
-  let listening = 0
+  const listening = new Set<object>()
   let stop = () => {}
   return listener => {
-    const end = subscribe(listener)
-    if (listening++ === 0) stop = look()
-    let hasEnded = false
+    const [mine, end] = [{}, subscribe(listener)]
+    if (!listening.size) stop = look()
+    listening.add(mine)
     return () => {
       end()
-      if (hasEnded) return
-      hasEnded = true
-      if (--listening === 0) stop()
+      if (listening.delete(mine) && !listening.size) stop()
     }
   }
 }

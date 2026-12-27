@@ -85,7 +85,7 @@ it('takes only the server’s own refusals for one, and what a firewall or a pro
   expect(failure('not_found', 404, 'M_NOT_FOUND')).toMatchObject({code: 'not_found', errcode: 'M_NOT_FOUND'})
   expect(failure('denied', 403, null)).toMatchObject({code: 'unavailable', errcode: null, isUnreachable: true})
   expect(failure('not_found', 404, null)).toMatchObject({code: 'unavailable', errcode: null})
-  expect(new EngineError('request', JSON.stringify({code: 'unavailable', report: {frames: [], http: {status: 502, errcode: null}}})).isUnreachable, 'a failure of its own').toBe(false)
+  expect(new EngineError('request', JSON.stringify({code: 'unavailable', report: {frames: [], http: {status: 502, errcode: null}}})).isUnreachable, 'something answered').toBe(false)
   // The engine itself also refuses, such as a wrong recovery key.
   expect(new EngineError('request', JSON.stringify({code: 'denied', report: {frames: [], http: null}})).code).toBe('denied')
 })
