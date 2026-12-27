@@ -1,0 +1,208 @@
+import fc from 'fast-check'
+import {act} from 'react'
+import {createRoot} from 'react-dom/client'
+import {expect, vi} from 'vitest'
+import type {ChatApi, Message} from '@/chat/api'
+import {createDevice} from '@/chat/drafts.testing'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {timelineButtonsFeature} from '@/features/timelineButtons'
+import {createAnswers, createCatcher, fuzz, mostly, share} from '@/fuzz.testing'
+import {AppProvider, RoomProvider} from './context'
+import {Timeline} from './Timeline'
+
+const [HEIGHT, VIEW] = [50, 200]
+/** Only so many are drawn at first, and somebody who looks at all of it here doesn't have more drawn. */
+const MOST = 60
+const kind = fc.record({mine: fc.nat(5).map(n => n === 0), highlighted: fc.nat(3).map(n => n === 0)})
+type Kind = typeof kind extends fc.Arbitrary<infer T> ? T : never
+const step = fc.oneof(
+  /** The page can hear of it a moment later. */
+  {weight: 5, arbitrary: fc.record({act: fc.constant('arrive' as const), kinds: fc.array(kind, {minLength: 1, maxLength: 12}), isDrawn: fc.boolean()})},
+  /** Just between an answer and the next, as while achat has found the first unread message and hasn't said so yet. */
+  {weight: 3, arbitrary: fc.record({act: fc.constant('arriveBetween' as const), answers: fc.integer({min: 1, max: 3}), kinds: fc.array(kind, {minLength: 1, maxLength: 12})})},
+  {weight: 2, arbitrary: fc.record({act: fc.constant('draw' as const)})},
+  {weight: 4, arbitrary: fc.record({act: fc.constant('scroll' as const), to: fc.oneof(share, fc.constant(1))})},
+  {weight: 2, arbitrary: fc.record({act: fc.constant('readElsewhere' as const), upTo: share, isDrawn: fc.boolean()})},
+  {weight: 1, arbitrary: fc.record({act: fc.constant('startOver' as const), keeps: fc.integer({min: 1, max: 10})})},
+  {weight: 7, arbitrary: fc.record({act: fc.constant('answer' as const), pick: fc.nat(3), ok: mostly})},
+  {weight: 4, arbitrary: fc.record({act: fc.constant('wait' as const), ms: fc.constantFrom(300, 600, 5000)})},
+  {weight: 1, arbitrary: fc.record({act: fc.constant('look' as const), isVisible: fc.boolean()})},
+)
+type Step = typeof step extends fc.Arbitrary<infer T> ? T : never
+
+const play = async ({before, readAtFirst, steps}: {before: Kind[]; readAtFirst: number; steps: Step[]}) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']})
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  for (const name of ['IntersectionObserver', 'ResizeObserver']) vi.stubGlobal(name, class { observe() {} disconnect() {} })
+  const {later, answer, answerAll} = createAnswers()
+  const {expecting, rethrow} = createCatcher()
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  try {
+    const said = [...before]
+    /** The last that was read, by anybody's word. */
+    let read = Math.floor(readAtFirst * (said.length + 1)) - 1
+    let [loadedFrom, anew, version, count] = [0, 0, 0, 0]
+    let visible: DocumentVisibilityState = 'visible'
+    let list: Message[] = []
+    const change = () => {
+      list = said.slice(loadedFrom).map((one, i) => {
+        const n = loadedFrom + i
+        return {
+          id: `${anew} ${n}`, eventId: `$${n}`, roomId: '!r', senderId: '@a', senderName: 'Ada', sentAt: n, kind: 'm.text', body: `line ${n}`, caption: null, content: {}, linked: [],
+          status: 'sent', reactions: [], seenBy: [], threadId: null, trustIssue: null, replyTo: null, ...one,
+        } as unknown as Message
+      })
+    }
+    change()
+    const isNew = (n: number) => n > read && !said[n].mine
+    const listeners = new Set<() => void>()
+    const draw = () => act(async () => {
+      version++
+      count = said.filter((_, n) => isNew(n)).length
+      listeners.forEach(listener => listener())
+    })
+    const rows = () => [...page.querySelectorAll<HTMLElement>('.message')]
+    const numberOf = (row: HTMLElement) => Number(row.dataset.event!.slice(1))
+    const timeline = () => page.querySelector('.timeline')!
+    /** Whatever was on the screen at any time while somebody looked. */
+    const seen = new Set<number>()
+    const look = () => {
+      if (visible !== 'visible') return
+      const top = timeline().scrollTop
+      rows().forEach((row, i) => { if ((i + .5) * HEIGHT >= top && (i + .5) * HEIGHT <= top + VIEW) seen.add(numberOf(row)) })
+    }
+    const missed = (upTo: number) => said.flatMap(({highlighted}, n) => (highlighted && n <= upTo && isNew(n) && !seen.has(n) ? [n] : []))
+    const chat = {
+      subscribe: (listener: () => void) => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+      version: () => version, live: () => true, messages: () => list, room: () => ({unreadInRoom: count, markedUnread: false}),
+      history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: async (_: string, id: string) => `${anew} ${id.slice(1)}`, find: async (_: string, id: string) => ({id: `${anew} ${id.slice(1)}`, around: null})},
+      reading: {
+        missed: () => null,
+        position: () => {
+          const now = `${read}`
+          return later(() => now)
+        },
+        firstUnread: async () => {
+          const readThen = read
+          // It searches at one time, and answers at a later one.
+          const found = await later(() => {
+            const first = said.findIndex(({mine}, n) => n > readThen && !mine)
+            const from = first < 0 ? readThen : first
+            if (from < loadedFrom) {
+              loadedFrom = Math.max(0, from)
+              change()
+            }
+            return first < 0 ? null : `$${first}`
+          })
+          return later(() => found)
+        },
+        markRead: async (_: string, upTo?: Message) => {
+          look()
+          const last = upTo?.sentAt ?? said.length - 1
+          const drawn = Math.max(-1, ...rows().map(numberOf))
+          expecting(() => {
+            expect(last, 'nothing is read before it’s drawn').toBeLessThanOrEqual(drawn)
+            expect(missed(last), 'no mention is read that nobody has seen').toEqual([])
+          })
+          read = Math.max(read, last)
+        },
+      },
+      around: {here: null}, threads: {here: null, of: async () => null},
+      happenings: () => [], drafts: createDevice().reopen(), identities: {others: () => null}, replaced: {before: () => null},
+    } as unknown as ChatApi
+
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => rows().length * HEIGHT)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(VIEW)
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this.matches('.timeline')) look() // it's measured just before what's on the screen counts as seen
+      const row = this.matches('.message') ? this : this.matches('.unread-line') ? this.nextElementSibling! : null
+      return row ? new DOMRect(0, rows().indexOf(row as HTMLElement) * HEIGHT - timeline().scrollTop, 300, row === this ? HEIGHT : 0) : new DOMRect(0, 0, 300, VIEW)
+    })
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visible)
+    Element.prototype.animate = vi.fn()
+    location.hash = '#/room/!r'
+    const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+    const settle = () => wait(0)
+    const scrollTo = async (top: number) => {
+      timeline().scrollTop = Math.max(0, Math.min(top, rows().length * HEIGHT - VIEW))
+      await act(async () => { ['wheel', 'scroll'].forEach(type => timeline().dispatchEvent(new Event(type, {bubbles: true}))) })
+    }
+    const atEnd = () => rows().length * HEIGHT - VIEW
+
+    count = said.filter((_, n) => isNew(n)).length
+    await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([timelineButtonsFeature])}><RoomProvider value="!r"><Timeline roomId="!r" covered={false} /></RoomProvider></AppProvider>))
+    for (const now of steps) {
+      if (now.act === 'arrive') {
+        said.push(...now.kinds.slice(0, MOST - said.length))
+        change()
+        if (now.isDrawn) await draw()
+      } else if (now.act === 'arriveBetween') {
+        for (let i = 0; i < now.answers; i++) {
+          answer(0, true)
+          await settle()
+        }
+        said.push(...now.kinds.slice(0, MOST - said.length))
+        change()
+        answer(0, true)
+        await settle()
+      } else if (now.act === 'draw') await draw()
+      else if (now.act === 'scroll') await scrollTo(now.to * atEnd())
+      else if (now.act === 'readElsewhere') {
+        read = Math.max(read, Math.floor(now.upTo * said.length) - 1)
+        if (now.isDrawn) await draw()
+      } else if (now.act === 'startOver') {
+        ;[loadedFrom, anew] = [Math.max(loadedFrom, said.length - now.keeps), anew + 1]
+        change()
+        await draw()
+      } else if (now.act === 'answer') {
+        answer(now.pick, now.ok)
+        await settle()
+      } else if (now.act === 'wait') await wait(now.ms)
+      else {
+        visible = now.isVisible ? 'visible' : 'hidden'
+        await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+      }
+      look()
+      rethrow()
+    }
+
+    visible = 'visible'
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+    await draw()
+    const calm = async () => {
+      for (let i = 0; i < 4; i++) {
+        await answerAll(settle)
+        await wait(5000)
+      }
+      await answerAll(settle)
+      await draw()
+      rethrow()
+    }
+    await calm()
+    await scrollTo(timeline().scrollTop) // if it couldn't find out where to open, it waits for somebody to do something
+    await calm()
+    const mentions = () => Number(/of (\d+) messages/.exec(page.querySelector('.timeline-buttons [aria-label*="mention"]')?.getAttribute('aria-label') ?? '')?.[1] ?? page.querySelectorAll('.timeline-buttons [aria-label*="mention"]').length)
+    expect(mentions(), 'the way leads to each that nobody has seen').toBeGreaterThanOrEqual(missed(Infinity).length)
+    // Somebody looks at all of it.
+    for (let top = 0; ; top += VIEW / 2) {
+      await scrollTo(top)
+      if (top >= atEnd()) break
+    }
+    await calm()
+    expect(mentions(), 'nothing is held any more').toBe(0)
+    expect(said.filter((_, n) => isNew(n)), 'and all of it is read').toEqual([])
+  } finally {
+    await act(async () => root.unmount())
+    page.remove()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  }
+}
+
+fuzz('nothing new counts as read without being seen, whenever achat hears how far was read', 150, fc.asyncProperty(
+  fc.record({before: fc.array(kind, {minLength: 1, maxLength: 15}), readAtFirst: share, steps: fc.array(step, {maxLength: 25})}), play))
