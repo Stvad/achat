@@ -102,8 +102,11 @@ label input { color: var(--ink); font-size: 1rem; }
 .unread-line { display: flex; align-items: center; gap: .6rem; padding: .6rem 0 .2rem; color: var(--accent); font-size: .8rem; font-weight: 600; }
 .unread-line::before, .unread-line::after { content: ''; flex: 1; border-top: 1px solid var(--accent); }
 /* Both are far enough up for who is typing to stand below them. */
-.to-newest { position: absolute; right: .9rem; bottom: 1.6rem; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--accent); font-size: 1.3rem; box-shadow: 0 1px 4px rgb(0 0 0 / .15); }
+:is(.to-newest, .way-back) { position: absolute; right: .9rem; bottom: 1.6rem; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--accent); font-size: 1.3rem; box-shadow: 0 1px 4px rgb(0 0 0 / .15); }
+.way-back { width: auto; padding: 0 1rem; font-size: 1rem; font-weight: 600; }
 .toast { position: absolute; bottom: 1.6rem; left: 50%; translate: -50%; padding: .4rem .9rem; border-radius: 99px; background: var(--ink); color: var(--bg); font-size: .85rem; white-space: nowrap; }
+/* On a phone there isn't room for both side by side. */
+.way-back ~ .toast { bottom: 5rem; }
 /* Up and down scroll the conversation. Sideways is ours, for swiping. */
 .message { position: relative; touch-action: pan-y; }
 .message > .bubble { transform: translateX(var(--swipe, 0)); transition: transform .18s; }
