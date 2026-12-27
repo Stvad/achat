@@ -190,13 +190,15 @@ export interface Message {
   content: Readonly<Record<string, unknown>>
 }
 
-/** Something that happened in a room and that nobody wrote. It isn't a `Message`: it's never unread, and never the last one. */
+/** Something that happened in a room and that nobody wrote. It isn't a `Message`: it's never the first unread one, nor the
+ *  last one. In the list of rooms, the engine counts a call between two people as unread. */
 export interface Happening {
   /** For telling them apart in this list, like a message's. */
   id: string
   /** `unclear`: somebody deleted what it was, and `person` may have joined or left. `named` is for the chat. `encrypted`:
-   *  encryption was turned on. How the chat was set up isn't in here. */
-  kind: 'joined' | 'unclear' | 'left' | 'removed' | 'banned' | 'named' | 'encrypted'
+   *  encryption was turned on. `called`: from another app, because achat can't take or make calls. How the chat was set up
+   *  isn't in here. */
+  kind: 'called' | 'joined' | 'unclear' | 'left' | 'removed' | 'banned' | 'named' | 'encrypted'
   at: number
   /** Whom it's about. The same as `by` where nobody else had a hand in it. */
   person: HappeningPerson

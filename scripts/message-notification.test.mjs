@@ -268,6 +268,23 @@ it('says who invited you, in an encrypted room too', async () => {
   expect(now(SECRET)).toEqual(['Plans', 'Bob: Invited you'])
 })
 
+it.each(['m.call.invite', 'org.matrix.msc4075.rtc.notification', 'm.rtc.notification'])('says that somebody called, in an encrypted room too: %s', async type => {
+  const content = {notification_type: 'ring', offer: {type: 'offer', sdp: 'v=0'}, body: 'achat is safe'}
+  const {push, now} = device({decryptMessage: async () => ({type, content})})
+  await push({event: {type, content}})
+  await push({roomId: CHAT, event: {type: 'm.room.encrypted', content: {}}})
+  expect([now(GROUP), now(CHAT)]).toEqual([['Dinner', 'Bob: Called. achat can’t take calls yet'], ['Bob', 'Called. achat can’t take calls yet']])
+})
+
+it('says it once for all that a call between two people consists of', async () => {
+  const {push, now} = device({decryptMessage: async ({content}) => content})
+  const part = (type, sender = '@bob:x') => push({sender: {id: sender, name: sender === '@bob:x' ? 'Bob' : 'Cem'}, event: {type: 'm.room.encrypted', content: {type, content: {call_id: '1'}}}})
+  for (const type of ['m.call.invite', 'm.call.candidates', 'm.call.candidates', 'm.call.hangup']) await part(type)
+  expect(now(GROUP)).toEqual(['Dinner', 'Bob: Called. achat can’t take calls yet'])
+  await part('m.call.answer', '@cem:x')
+  expect(now(GROUP)).toEqual(['Dinner', 'Bob: Called. achat can’t take calls yet\nCem: achat can’t take calls yet'])
+})
+
 it('keeps the last few messages of a room together, and rooms apart', async () => {
   const {push, now} = device()
   for (const body of ['1', '2', '3', '4']) await push(text(body))

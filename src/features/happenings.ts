@@ -1,3 +1,4 @@
+import {formatTime} from '@/app/dates'
 import {happeningWordsFacet, type LinePart} from '@/app/extensionPoints'
 import type {Happening, HappeningPerson} from '@/chat/api'
 
@@ -16,8 +17,14 @@ const sayName = (happened: Said): LinePart[] => {
   return name === null ? [doer(happened), ' took away this conversation’s name'] : [doer(happened), ' named this conversation ', {theirs: name}]
 }
 
+const sayCalled = (happened: Said): LinePart[] => {
+  const [times, last] = [happened.length, formatTime(happened.at(-1)!.at)]
+  return [doer(happened), ` called ${times > 1 ? `${times} times, the last ` : ''}at ${last}${happened[0].by.me ? '' : '. achat can’t take calls yet'}`]
+}
+
 /** What the lines between messages say. In an encrypted chat, whoever is there can read, so what tells that is fixed. */
 export const happeningsFeature = [
+  happeningWordsFacet.of({id: 'called', say: sayCalled}),
   happeningWordsFacet.of({fixed: true, id: 'joined', say: happened => [...everyone(happened, 'You'), ' joined']}),
   happeningWordsFacet.of({fixed: true, id: 'unclear', say: happened => [...everyone(happened, 'You'), ' may have joined or left, but the details are gone']}),
   happeningWordsFacet.of({id: 'left', say: happened => [...everyone(happened, 'You'), ' left']}),

@@ -3,6 +3,7 @@ import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protoc
 import type {ChatApi, Happening, Message, RoomSummary, ThreadSummary} from './api'
 import {createAssembler} from './assemble'
 import {createAttachments, fetchFile} from './attachments'
+import {createCalls} from './calls'
 import {createChanges} from './changes'
 import {createNewestEdits} from './newestEdits'
 import {remembered, type ChatCore} from './core'
@@ -121,7 +122,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       open.set(place, known)
       return known
     }
-    const own = openTimeline(engine, roomId, atOnce => changed(place, atOnce), threadId, () => gapListeners.forEach(act => act(roomId)), sentAs.follow())
+    const own = openTimeline(engine, roomId, atOnce => {
+      // Not one that was closed meanwhile.
+      if (threadId === null && open.get(place) === own) calls.follow(roomId, own)
+      return changed(place, atOnce)
+    }, threadId, () => gapListeners.forEach(act => act(roomId)), sentAs.follow())
     const timeline = threadId === null ? own : withStart(own, threadId, () => open.get(roomId)?.items ?? [])
     open.set(place, timeline)
     if (threadId === null) moderating.look(roomId)
@@ -133,6 +138,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       open.delete(oldest)
       readers.delete(oldest)
       shown.delete(oldest)
+      calls.forget(oldest)
     }
     return timeline
   }
@@ -193,6 +199,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const edits = createNewestEdits(core, drafts)
   const moderating = createModerating(core)
   const changes = createChanges(core, {begin: edits.begin, mayDeleteOthers: moderating.mayDeleteOthers})
+  const calls = createCalls(core)
   const asAmbiguous = remembered((item: TimelineItemView): TimelineItemView => ({...item, sender_name_ambiguous: true}))
   /** The engine compares only those who are in the room now. Somebody who took the name of one who left would be taken for them. */
   const withSendersApart = (items: readonly TimelineItemView[]) => {
@@ -221,7 +228,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       const message = own(item) ?? (begun.has(eventId) || eventId === threadId ? deleted(item) : null)
       return message ? {own: message, others: {replyTo: replies.quoteIn(roomId, item, loaded), linked: replies.linkedIn(roomId, item, loaded), thread: begun.get(eventId) ?? null, seenBy: seen.get(eventId) ?? [], isChanging: edits.isWaiting(eventId)}} : []
     })))
-    const now = {encrypted, messages, happenings: threadId === null ? handOut(happenings(items, new Set(messages.map(({id}) => id)), encrypted)) : NOTHING}
+    const now = {encrypted, messages, happenings: threadId === null ? handOut(happenings(calls.in(roomId, items, timeline.reachedStart), new Set(messages.map(({id}) => id)), encrypted)) : NOTHING}
     shown.set(place, now)
     return now
   }

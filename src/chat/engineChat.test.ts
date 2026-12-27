@@ -22,7 +22,7 @@ it('can show the time of a message whose server claims it was sent after the end
 })
 
 it('leaves a trace of messages it can’t show', () => {
-  for (const kind of ['poll', 'call_invite', 'malformed', 'something_new'])
+  for (const kind of ['poll', 'malformed', 'something_new'])
     expect(read({content: {kind}})).toMatchObject({kind: 'unsupported', body: kind})
 })
 
