@@ -8,7 +8,8 @@ export type PlaceIn = 'none' | 'known' | 'unclear'
 
 /** The place where a photo or video was taken, which phones write into the file. */
 export interface Location {
-  look(file: File): Promise<PlaceIn>
+  /** Can take many seconds for a large video. Rejects when `signal` aborts. */
+  look(file: File, signal?: AbortSignal): Promise<PlaceIn>
   /** Whether files sent to this room keep it. They don't unless someone chose so. */
   isKept(roomId: string): Promise<boolean>
   /** Goes for everything sent from now on, and on this person's other devices. Rejects if it couldn't be
@@ -372,12 +373,13 @@ export const LAST = 2 ** 17
 
 /** Looks through all of it, the pictures and sound as well: programs that save while they record leave what was
  *  the beginning of the file in there. */
-const fromVideo = async (file: Blob, isSound: boolean): Promise<Cleaned> => {
+const fromVideo = async (file: Blob, isSound: boolean, signal?: AbortSignal): Promise<Cleaned> => {
   const parts: BlobPart[] = []
   let [found, unclear, hasTextTrack] = [false, false, false]
   /** The end of the last piece, with what was overwritten there. `isNew` if that's so. */
   let [kept, isNew] = [new Uint8Array(), false]
   for (let at = 0; at < file.size; at += PIECE) {
+    signal?.throwIfAborted()
     const bytes = joined(kept, new Uint8Array(await file.slice(at, at + PIECE).arrayBuffer()))
     const until = at + PIECE < file.size ? bytes.length - LAST : bytes.length
     const look = mayTellPlace(bytes) ? blankPlaces(bytes, {until}) : null
@@ -390,7 +392,7 @@ const fromVideo = async (file: Blob, isSound: boolean): Promise<Cleaned> => {
     ;[kept, isNew] = [bytes.slice(until - BEFORE), !!look?.found]
   }
   // No camera writes a file with nothing but sound, so there it's chapters.
-  if (hasTextTrack) unclear ||= !isSound || await mentionsPlace(file)
+  if (hasTextTrack) unclear ||= !isSound || await mentionsPlace(file, signal)
   return {parts: found ? parts : null, unclear}
 }
 
@@ -401,8 +403,9 @@ const PLACE = new RegExp(`${COORDINATES.source}|location|geo:(?:lat|long)|gps[ _
 const COMPRESSED = new RegExp(String.raw`m\u20ac[^]{1,8}b@[^]{1,30}P4(?![^]{1,12}BT\x81\x03)`)
 /** For WebM, which browsers record the screen in, and MKV. No camera writes them, but a program that makes one from a phone's
  *  video takes the place along in plain words. */
-const mentionsPlace = async (file: Blob): Promise<boolean> => {
+const mentionsPlace = async (file: Blob, signal?: AbortSignal): Promise<boolean> => {
   for (let at = 0; at < file.size; at += PIECE) {
+    signal?.throwIfAborted()
     const bytes = new Uint8Array(await file.slice(at, at + PIECE + LAST).arrayBuffer())
     const text = asText(bytes)
     if (PLACE.test(text) || COMPRESSED.test(text)) return true
@@ -444,8 +447,9 @@ const PICTURE_NAMES = /\.(?:jpe?g|hei[cf]s?|webp|avif|png|gif|tiff?|dng|cr[23w]|
 const VIDEO_NAMES = /\.(?:mp4|mov|m4v|3gp|3g2|wmv|asf|mpe?g|flv|mxf|ogv)$/i
 
 const NOTHING: Cleaned = {parts: null, unclear: false}
-const lookOnce = async (file: File): Promise<Cleaned> => {
+const lookOnce = async (file: File, signal?: AbortSignal): Promise<Cleaned> => {
   const head = asText(new Uint8Array(await file.slice(0, HEAD).arrayBuffer()))
+  signal?.throwIfAborted()
   // Browsers and file apps don't know every kind of file, HEIC among them. And for some a file with TypeScript is video/mp2t.
   const known = /^(image|video)\/(?!mp2t)/.test(file.type)
   const is = (kind: string, names: RegExp) => (known ? file.type.startsWith(kind) : names.test(file.name))
@@ -455,8 +459,8 @@ const lookOnce = async (file: File): Promise<Cleaned> => {
   const isVideo = !isPicture && (is('video/', VIDEO_NAMES) || is('image/', PICTURE_NAMES) || begins(SURELY_VIDEO, MATROSKA, UNREAD_VIDEO)
     || (file.size > LARGE && begins(LARGE_VIDEO)))
   if (isVideo) {
-    if (begins(MATROSKA)) return {parts: null, unclear: await mentionsPlace(file)}
-    return begins(VIDEO) ? fromVideo(file, begins(SOUND)) : {parts: null, unclear: file.size > 0}
+    if (begins(MATROSKA)) return {parts: null, unclear: await mentionsPlace(file, signal)}
+    return begins(VIDEO) ? fromVideo(file, begins(SOUND), signal) : {parts: null, unclear: file.size > 0}
   }
   if (!isPicture && !begins(UNREAD)) return NOTHING
   const {parts, unclear} = await fromPicture(file)
@@ -467,16 +471,34 @@ const lookOnce = async (file: File): Promise<Cleaned> => {
 /** Only a file that was made for it needs more. */
 const MOST_LOOKS = 50
 
-/** The same file if no place was found in it. `unclear` if it may still say so. */
-export const takeOutLocation = async (file: File): Promise<{file: File; unclear: boolean}> => {
+interface WithoutPlace {
+  /** The same file if no place was found in it. */
+  file: File
+  /** It may still say so. */
+  unclear: boolean
+}
+const search = async (file: File, signal?: AbortSignal): Promise<WithoutPlace> => {
   let cleaned = file
   // Again until nothing is found: in a broken file, what was overwritten can bring another one to light.
   for (let looks = 0; looks < MOST_LOOKS; looks++) {
-    const {parts, unclear} = await lookOnce(cleaned)
+    const {parts, unclear} = await lookOnce(cleaned, signal)
     if (!parts) return {file: cleaned, unclear}
     cleaned = new File(parts, file.name, {type: file.type, lastModified: file.lastModified})
   }
   return {file: cleaned, unclear: true}
+}
+
+/** What was found, for as long as somebody has the file: it's asked for when the file is picked, and again when it's sent.
+ *  When a file changes on the device, a `File` picked before can't be read any more (tried in Chromium and WebKit). */
+const searched = new WeakMap<File, Promise<WithoutPlace>>()
+/** Looks through the file only the first time. Rejects when `signal` aborts, for whoever else waits for the same as well. */
+export const takeOutLocation = (file: File, signal?: AbortSignal): Promise<WithoutPlace> => {
+  const known = searched.get(file)
+  if (known) return known
+  const searching = search(file, signal)
+  searched.set(file, searching)
+  searching.catch(() => searched.delete(file))
+  return searching
 }
 
 const JPEG = /^\xff\xd8/
@@ -563,8 +585,8 @@ export const createLocation = ({engine}: ChatCore): Location => {
   }
 
   return {
-    look: async file => {
-      const {file: cleaned, unclear} = await takeOutLocation(file)
+    look: async (file, signal) => {
+      const {file: cleaned, unclear} = await takeOutLocation(file, signal)
       return unclear ? 'unclear' : cleaned === file ? 'none' : 'known'
     },
     isKept,

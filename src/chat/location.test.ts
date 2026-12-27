@@ -756,6 +756,40 @@ it('asks about an MKV with subtitles that are compressed', async () => {
   expect(await mayStillTell(subtitles('\x87\x42\x54\x81\x03\x42\x55\x80')), 'only the same start of each is left out').toBe(false)
 })
 
+it('stops looking when nobody wants to know any more, and looks again if somebody does', async () => {
+  for (const start of [box('ftyp', 'isom'), matroska('matroska')]) {
+    const {file, read} = huge(2 ** 30, start, 'a')
+    const stop = new AbortController()
+    const {slice} = file
+    file.slice = (...range) => {
+      if (read.length === 5) stop.abort()
+      return slice(...range)
+    }
+    await expect(takeOutLocation(file, stop.signal)).rejects.toThrow()
+    expect(read.length).toBeLessThan(10)
+    expect((await takeOutLocation(file)).unclear).toBe(false)
+    expect(read.length).toBeGreaterThan(200)
+  }
+})
+
+it('doesn’t read a photo that nobody wants to know about any more', async () => {
+  const file = new File([jpeg], 'a.jpg')
+  const read = vi.spyOn(file, 'arrayBuffer')
+  const stop = new AbortController()
+  const looking = takeOutLocation(file, stop.signal)
+  stop.abort()
+  await expect(looking).rejects.toThrow()
+  expect(read).not.toHaveBeenCalled()
+})
+
+it('looks again at a file that couldn’t be read', async () => {
+  const file = new File([jpeg], 'a.jpg')
+  const read = vi.spyOn(file, 'arrayBuffer').mockRejectedValueOnce(new Error('busy'))
+  await expect(takeOutLocation(file)).rejects.toThrow('busy')
+  expect((await takeOutLocation(file)).file).not.toBe(file)
+  expect(read).toHaveBeenCalledTimes(2)
+})
+
 it('goes by how a sound begins too', async () => {
   for (const type of ['audio/webm', 'audio/x-matroska']) expect(await mayStillTell(new File([matroska('webm'), 'LOCATION'], 'a', {type})), type).toBe(true)
 })
