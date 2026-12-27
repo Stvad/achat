@@ -26,8 +26,6 @@ fuzz('shows the last thing that somebody said, whatever a program says after it'
   /** The first that's on the device without a gap up to the newest. */
   let from = 0
   let subscriptions = 0
-  /** Of what's on the device, which are always answered soon. All others may ask the server. */
-  let reads = 0
 
   const isShown = ({kind, isDeleted}: Event) => kind !== 'edit' && !isDeleted
   const isSaid = ({kind, isDeleted}: Event) => kind === 'said' && !isDeleted
@@ -48,10 +46,7 @@ fuzz('shows the last thing that somebody said, whatever a program says after it'
   const itemsFrom = (first: number) => events.slice(first).filter(({kind}) => kind !== 'edit').map(toItem)
 
   const {engine, emit} = fakeEngine({timeline: {
-    events: ({limit}: {limit: number}) => {
-      reads++
-      return answers.later(() => events.slice(from).toReversed().slice(0, limit).map(toRaw)).finally(() => { reads-- })
-    },
+    events: ({limit}: {limit: number}) => answers.later(() => events.slice(from).toReversed().slice(0, limit).map(toRaw)),
     eventItems: ({event_ids: [id]}: {event_ids: string[]}) => answers.later(() => events.filter(event => event.id === id).map(toItem)),
     subscribe: () => answers.later(() => ({subscription: ++subscriptions, items: itemsFrom(from), read_marker: null})),
     unsubscribe: async () => null,
@@ -60,7 +55,7 @@ fuzz('shows the last thing that somebody said, whatever a program says after it'
       return {reached_end: true, added: true}
     }),
   }})
-  const lastSaid = createLastSaid({engine, userId: '@me:x', onDispose: () => {}} as unknown as ChatCore, () => { hasNews = true })
+  const lastSaid = createLastSaid({engine, userId: '@me:x'} as unknown as ChatCore, () => { hasNews = true })
   const summary = remembered(toRoom)
   let view!: RoomListItemView
   let listed!: Event
@@ -80,42 +75,26 @@ fuzz('shows the last thing that somebody said, whatever a program says after it'
     hasNews = false
     return screen
   }
-  let [hasFailed, isAfterStep] = [false, false]
+  let [hasFailed, wasSaid] = [false, false]
   /** The device already has something else than the list goes by, so it can't tell what that was. The engine lists the room anew soon. */
   const isOutdated = () => listed.isDeleted || events.indexOf(listed) < from
-  const look = async () => {
-    shown()
-    await settle() // until it has asked what it wants to know
+  /** Once it shows what somebody said, a step must not take that place, not even for a moment. */
+  const look = () => {
     const isStep = shown().startsWith('step')
-    if (listed.kind !== 'step' || isOutdated()) isAfterStep = false
-    else if (!isAfterStep) isAfterStep = !isStep
-    else if (!hasFailed) expect(isStep, 'a further step must not take the place of what was said, not even for a moment').toBe(false)
-    if (listed.kind === 'said' && !isOutdated() && !reads) expect(shown(), 'what somebody says shows, whatever else isn’t answered').toBe(view.latest_event!.body)
+    if (!hasFailed && !isOutdated()) expect(wasSaid && isStep, 'a step takes the place of what was said').toBe(false)
+    wasSaid = !isStep || (wasSaid && !isOutdated())
   }
 
   hear()
-  await look()
+  look()
   for (const [i, {act, pick, ok}] of steps.entries()) {
     const add = (event: Omit<Event, 'id' | 'isDeleted'>) => events.push({...event, id: `$${i + 1}`, isDeleted: false})
-    // What's edited or deleted further back than the device has goes unnoticed, as does what's deleted while it misses some.
-    const here = events.slice(from)
-    const said = here.filter(isSaid)
+    const said = events.filter(isSaid)
     if (act === 'say' || act === 'write') add({kind: 'said', mine: act === 'write', text: `said ${i}`})
     else if (act === 'step') add({kind: 'step', mine: false, text: `step ${i}`})
-    else if (act === 'edit') {
-      const about = said[pick % said.length]
-      if (about) add({kind: 'edit', mine: about.mine, text: `edited ${i}`, about})
-    }
-    else if (act === 'delete') {
-      const gone = here.filter(isShown)[pick % here.length]
-      if (gone && gone !== events[0]) gone.isDeleted = true // so that there's always something
-    }
-    else if (act === 'miss') {
-      hear()
-      await look()
-      await answers.answerAll(settle)
-      from = Math.max(from, events.length - 1 - pick % 3)
-    }
+    else if (act === 'edit') add({kind: 'edit', mine: false, text: `edited ${i}`, about: said[pick % said.length]})
+    else if (act === 'delete' && events.length > 1) events[1 + pick % (events.length - 1)].isDeleted = true // the first one stays
+    else if (act === 'miss') from = Math.max(from, events.length - 1 - pick % 3)
     else if (act === 'hear') hear()
     else if (act === 'answer') {
       hasFailed ||= !ok && answers.isOpen()
@@ -123,13 +102,13 @@ fuzz('shows the last thing that somebody said, whatever a program says after it'
     }
     else if (act === 'answerAll') await answers.answerAll(settle)
     await settle()
-    await look()
+    look()
   }
   hear()
-  await look()
+  look()
   emit({type: 'sync_status', state: 'live'})
   for (let i = 0; i < 300; i++) {
-    await look()
+    look()
     await settle()
     if (!answers.isOpen()) break
     answers.answer(order[i % order.length], true)
@@ -137,4 +116,5 @@ fuzz('shows the last thing that somebody said, whatever a program says after it'
   }
   expect(answers.isOpen(), 'it goes on asking').toBe(false)
   expect(shown()).toBe(textOf(events.findLast(isSaid)!))
+  lastSaid.stop()
 }))

@@ -20,6 +20,7 @@ interface Reply {
   at: number
   notifying: boolean
   mention: boolean
+  /** So it isn't new. */
   inPassing: boolean
 }
 
