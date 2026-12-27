@@ -92,6 +92,25 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   await until('it to be everywhere again', async () => await linksOn(tablet) === 1)
   step('it can be limited to one conversation, which the other device follows')
 
+  await mine(page).getByRole('button', {name: 'Send it to somebody'}).click()
+  const sending = page.getByRole('dialog', {name: 'Send “GitHub issue links” to somebody'})
+  await sending.getByRole('button', {name: /Workshop/}).click()
+  const handedOn = await sending.locator('pre').innerText()
+  await shot('sending')
+  await sending.getByRole('button', {name: 'Send', exact: true}).scrollIntoViewIfNeeded()
+  await shot('sending-end')
+  await sending.getByRole('button', {name: 'Send', exact: true}).click()
+  await page.locator('.message.mine', {hasText: 'An extension for achat'}).getByRole('button', {name: 'Look at this extension'}).waitFor()
+  await sending.waitFor({state: 'detached'})
+  await shot('sent')
+  const theirs = await until('the extension at the other person', async () => {
+    const arrived = bob.getRoom(roomId).getLiveTimeline().getEvents().map(event => event.getContent().body).find(body => body?.startsWith('An extension'))
+    return arrived
+  })
+  assert.equal(theirs, handedOn, 'exactly what was shown')
+  assert.ok(theirs.includes(CODE.trim()))
+  step('it can be sent to somebody, who gets exactly what was shown')
+
   const {room_id: party} = await alice.createRoom({name: 'Party'})
   await alice.sendTextMessage(party, 'bring cake')
   const cakeOn = on => on.locator('.bubble', {hasText: 'bring'}).getByRole('link').evaluateAll(all => all.map(({href}) => href).join())

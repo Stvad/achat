@@ -9,6 +9,7 @@ import type {ChatApi, Message, OwnExtension, OwnExtensionList, TrustIssue} from 
 import {besidesQuotes, extensionsIn, readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {Claim, Code, CodeField, Danger, NO_NAME, Notes, OFF, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
+import {Send} from './Send'
 import {useOrder} from './useOrder'
 
 export const SCREEN = 'extensions'
@@ -88,6 +89,7 @@ const One = ({extension, extension: {id, name, rooms, hash}, onReplace}: {extens
   const {own} = useExtensions()
   const chat = useWholeChat()
   const [offering, setOffering] = useState(false)
+  const [sending, setSending] = useState(false)
   const {busy, error, attempt} = useAttempt()
   const [seen, setShown] = useState<{hash: string; source: string} | null>(null)
   const shown = useStill(seen) // what's new is shown by itself
@@ -119,8 +121,10 @@ const One = ({extension, extension: {id, name, rooms, hash}, onReplace}: {extens
         <button className="chip" disabled={busy} onClick={() => (code === null ? void show() : setShown(null))}>{code === null ? 'Show its code' : 'Hide its code'}</button>
         <button className="chip" onClick={onReplace}>New version</button>
         <button className="chip" disabled={busy} onClick={() => setOffering(true)}>Offer it to a conversation</button>
+        <button className="chip" disabled={busy} onClick={() => setSending(true)}>Send it to somebody</button>
         <button className="chip" disabled={busy} onClick={() => confirm(`Remove “${name}” from all of your devices?`) && void attempt(async () => own.remove(id))}>Remove</button>
       </div>
+      {sending && <Send name={name} load={() => own.code(hash)} onClose={() => setSending(false)} />}
       {offering && <Sheet label="Offer it to a conversation" wide onClose={() => setOffering(false)}>{close => (
         <RoomPicker onPick={roomId => {
           if (!confirm(`Send the code of “${name}” to “${nameOf(roomId)}”? Everyone there can look at it and turn it on for themselves.`)) return

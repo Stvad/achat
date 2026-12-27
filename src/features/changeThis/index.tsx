@@ -6,6 +6,7 @@ import {readRoute, roomHref, roomListHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
 import {useAttempt} from '../useAttempt'
+import {whoReads} from '../whoReads'
 import './changeThis.css'
 import {pointing} from './pointing'
 import {ownNames, pageOf, placeOf, requestFor, type For} from './request'
@@ -91,7 +92,7 @@ const Ask = ({picked, onClose}: {picked: Picked; onClose: () => void}) => {
         ))}
       </fieldset>
       <figure>
-        <figcaption>This is sent to “{room.name}”, and nothing else. {room.encrypted ? 'Everyone there can read it.' : 'It isn’t encrypted: everyone there, its server and Claude can read it.'}</figcaption>
+        <figcaption>{whoReads(room, true)}</figcaption>
         <pre>{request}</pre>
       </figure>
       {error && <p className="error" role="alert">{error}</p>}
