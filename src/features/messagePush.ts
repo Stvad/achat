@@ -2,7 +2,6 @@
 import {
   askPermission, closeNotifications, exclusively, holdSubscription, newSubscription, onSubscriptionReplaced, pushManager, pushSupport, releaseSubscription,
 } from './pushSubscription'
-import {unreadIn} from './unread'
 
 /** The part of the chat API this needs. */
 export interface Registrar {
@@ -199,7 +198,7 @@ export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?
 }
 /** On the app's icon. */
 export const showUnreadCount = async (rooms: readonly {unread: number}[]): Promise<void> => {
-  await navigator.setAppBadge?.(unreadIn(rooms))
+  await navigator.setAppBadge?.(rooms.reduce((total, room) => total + room.unread, 0))
 }
 
 /** Leaves nothing about messages on the device or its screen. In this order: the service worker looks at what
