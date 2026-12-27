@@ -7,7 +7,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import type {Composers} from '../composers'
 import {AppProvider, useShownRooms} from '../context'
 import {actionsFacet} from '../extensionPoints'
-import {panelHref, readRoute, recoveryHref, roomHref, settingsHref, threadHref} from '../route'
+import {goInstead, messageHref, panelHref, readRoute, recoveryHref, roomHref, settingsHref, threadHref} from '../route'
 import {Sheet} from '../Sheet'
 import {createSheets} from '../sheets'
 import {stayOpen} from '../stayOpen'
@@ -44,6 +44,14 @@ const runtime = resolveFacetRuntimeSync([
     open(roomHref(NEXT))
     await ready.promise
     show({label: 'There', Component: () => <p>…</p>})
+  }}),
+  actionsFacet.of({about: 'openRoom', id: 'at-once', label: 'At once', keys: 'Mod+o', run: ({open, show}) => {
+    open(roomHref(NEXT))
+    show({label: 'At once', Component: () => <p>…</p>})
+  }}),
+  actionsFacet.of({about: 'openRoom', id: 'at-message', label: 'At a message', keys: 'Mod+g', run: ({open, show}) => {
+    open(messageHref(NEXT, '$m'))
+    show({label: 'At a message', Component: () => <p>…</p>})
   }}),
   actionsFacet.of({about: 'app', id: 'elsewhere', label: 'Elsewhere', keys: 'Mod+b', run: async ({open}) => {
     await ready.promise
@@ -398,6 +406,24 @@ it('opens something late in the same conversation, also after a thread was opene
   await act(async () => ready.resolve())
   expect(readRoute(location.hash).roomId).toBe(NEXT)
   expect(document.querySelector('dialog')!.getAttribute('aria-label')).toBe('There')
+})
+
+it('keeps a sheet that’s shown right after going somewhere, until the next address', async () => {
+  const label = () => document.querySelector('dialog')?.getAttribute('aria-label')
+  let isThere = told()
+  await press('o', {ctrlKey: true})
+  await isThere()
+  expect([readRoute(location.hash).roomId, label()]).toEqual([NEXT, 'At once'])
+  await goTo(roomHref(ROOM))
+  expect(label()).toBeUndefined()
+  isThere = told()
+  await press('g', {ctrlKey: true})
+  await isThere()
+  expect(label()).toBe('At a message')
+  await act(async () => goInstead(threadHref(NEXT, '$t')))
+  expect(label(), 'the address of a message leads on by itself').toBe('At a message')
+  await goTo(roomHref(NEXT))
+  expect(label()).toBeUndefined()
 })
 
 it('leaves the focus to whoever writes somewhere else by the time it writes', () => {

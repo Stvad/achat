@@ -58,7 +58,7 @@ export const Shortcuts = () => {
   const [said, setSaid] = useState('')
   const now = useRef(shortcuts)
   useEffect(() => { now.current = shortcuts })
-  useEffect(() => sheets.close(), [sheets, route]) // something in it led there
+  useEffect(() => sheets.arrivedAt(location.hash), [sheets, route])
 
   const run = useCallback((action: KeyAction, here: Here) => {
     const from = location.hash
