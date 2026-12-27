@@ -1,4 +1,4 @@
-import {expect, it, vi} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import type {Message} from './api'
 import {fakeEngine, item} from './engine.testing'
 import {createEngineChat} from './engineChat'
@@ -11,10 +11,13 @@ interface Fake {
   /** Which room it says it replaces. */
   after?: unknown
   kind?: string
+  /** When this person said the last thing there. */
+  said?: number
 }
-const view = (id: string, {state = 'joined', closed, kind = 'text'}: Fake) => ({
+const view = (id: string, {state = 'joined', closed, kind = 'text', said}: Fake) => ({
   room_id: id, display_name: id, display_avatar_url: null, state, room_kind: kind, is_direct: false, direct_targets: [], tags: [], encrypted: true, is_tombstoned: closed !== undefined,
-  counts: {unread: 0, notifying: 0, highlight: 0, marked: false}, notification: {room: null, default: 'all'}, latest_event: null, unread: 0,
+  counts: {unread: 0, notifying: 0, highlight: 0, marked: false}, notification: {room: null, default: 'all'}, unread: 0,
+  latest_event: said === undefined ? null : {own: true, sending: false, kind: 'text', body: 'see you at eight', timestamp: said, event_id: '$late', sender: '@me:x', sender_label: null, emotes: []},
 })
 
 const start = async (first: Record<string, Fake>, more: Record<string, unknown> = {}) => {
@@ -22,8 +25,9 @@ const start = async (first: Record<string, Fake>, more: Record<string, unknown> 
   const [send, react] = [vi.fn(async () => null), vi.fn(async () => null)]
   const {engine, emit} = fakeEngine({
     account: {data: async () => null, setReadReceipts: async () => null},
-    timeline: {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items: [item('1'), item('2', {is_own: true, sender: '@me:x'})]}), unsubscribe: async () => null},
+    timeline: {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items: [item('1'), item('2', {is_own: true, sender: '@me:x'})]}), unsubscribe: async () => null, events: async () => []},
     room_state: {
+      accountData: async () => null,
       eventsRaw: async ({room_id}: {room_id: string}) => (rooms[room_id].closed === undefined ? [] : [{type: 'm.room.tombstone', state_key: '', sender: '@bea:away.org', content: rooms[room_id].closed}]),
       event: async ({room_id}: {room_id: string}) => {
         if (rooms[room_id]?.state === 'left') throw new Error('unknown_room')
@@ -154,7 +158,7 @@ it('tries again when it couldn’t be read, and doesn’t call that a no', async
   const [closings, starts] = [vi.fn(async () => [{sender: '@bea:away.org', content: goesOnIn(NEW)}]), vi.fn(async () => ({predecessor: after(OLD)}))]
   closings.mockRejectedValueOnce(new Error('busy'))
   starts.mockRejectedValueOnce(new Error('busy'))
-  const {chat} = await start({[OLD]: {closed: goesOnIn(NEW)}, [NEW]: {}}, {room_state: {eventsRaw: closings, event: starts}})
+  const {chat} = await start({[OLD]: {closed: goesOnIn(NEW)}, [NEW]: {}}, {room_state: {accountData: async () => null, eventsRaw: closings, event: starts}})
   await vi.waitFor(() => expect(chat.replaced.by(OLD)).toMatchObject({joined: true, confirmed: null}), 3000)
   await vi.waitFor(() => expect(chat.replaced.by(OLD)?.confirmed).toBe(true), 3000)
   chat.dispose()
@@ -172,9 +176,149 @@ it('keeps the name of who closed it when that can’t be looked up any more', as
 
 it('counts a new room as unconfirmed when it can’t be read at all', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const room_state = {eventsRaw: async () => [{sender: '@bea:away.org', content: goesOnIn(NEW)}], event: async () => { throw new Error('broken') }}
+  const room_state = {accountData: async () => null, eventsRaw: async () => [{sender: '@bea:away.org', content: goesOnIn(NEW)}], event: async () => { throw new Error('broken') }}
   const {chat} = await start({[OLD]: {closed: goesOnIn(NEW)}, [NEW]: {}}, {room_state})
   await vi.waitFor(() => expect(chat.replaced.by(OLD)).toMatchObject({joined: true, confirmed: false}), 4000)
   chat.dispose()
   vi.restoreAllMocks()
+})
+
+it('tells of what’s held back because of a changed identity only in a closed room, where nothing asks about that', async () => {
+  const waits = (id: string, blocked: object | null) => item(id, {is_own: true, sender: '@me:x', event_id: null, transaction_id: id, send_state: {status: 'failed', recoverable: true, error: '', blocked}})
+  const items = [waits('held back', {kind: 'identity_changed', user_ids: ['@bea:x']}), waits('no connection', null)]
+  const timeline = {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items}), unsubscribe: async () => null, events: async () => []}
+  const {chat, now} = await start({[OLD]: {}}, {timeline})
+  chat.messages(OLD)
+  await settle()
+  expect(chat.outbox.failed(OLD)).toEqual([])
+  now({[OLD]: {closed: goesOnIn(NEW)}})
+  await vi.waitFor(() => expect(chat.outbox.failed(OLD)).toMatchObject([{id: 'held back', notSentBecause: 'Someone here has a new identity since you verified them'}]))
+  chat.dispose()
+})
+
+describe('what this person wrote that got there only once the room was closed', () => {
+  const HOUR = 3_600_000
+  const closedAt = Date.now() - 2 * HOUR
+  const mine = (id: string, timestamp: number, over: object = {}) => item(id, {is_own: true, sender: '@me:x', timestamp, ...over})
+  /** The same, as the server sent it. */
+  const stored = ({event_id, sender, timestamp}: ReturnType<typeof item>): object => ({event_id, sender, origin_server_ts: timestamp, content: {msgtype: 'm.text'}})
+  const open = async (items: ReturnType<typeof item>[], {said = closedAt + 1, dealtWith = null as unknown, closed = closedAt, events = items.filter(({send_state}) => !send_state).map(stored), closer = '@bea:x'} = {}) => {
+    const setAccountData = vi.fn(async () => null)
+    const [read, accountData] = [vi.fn<(params: {event_type: string}) => Promise<object[]>>(async () => events.toReversed()), vi.fn(async () => dealtWith)]
+    const {chat} = await start({[OLD]: {closed: goesOnIn(NEW), said}}, {
+      timeline: {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items}), unsubscribe: async () => null, events: read},
+      room_state: {
+        eventsRaw: async () => [{type: 'm.room.tombstone', state_key: '', sender: closer, origin_server_ts: closed, content: goesOnIn(NEW)}],
+        event: async () => ({}), accountData, setAccountData,
+      },
+    })
+    chat.messages(OLD)
+    await settle()
+    return {chat, setAccountData, read, accountData, late: () => chat.replaced.tooLate(OLD).map(({id}) => id), isTold: () => chat.room(OLD)?.sentTooLate}
+  }
+
+  it('is told of, but not what came before, what others wrote, or what hasn’t been sent', async () => {
+    const {chat, late, isTold} = await open([
+      mine('before', closedAt - 1), item('theirs', {timestamp: closedAt + 1}), mine('late', closedAt + 2), mine('later', closedAt + 3),
+      mine('waits', closedAt + 4, {event_id: null, send_state: {status: 'sending'}}), mine('on its way back', closedAt + 5, {send_state: {status: 'sent'}}),
+    ])
+    expect([late(), isTold()]).toEqual([['late', 'later'], true])
+    chat.dispose()
+  })
+
+  it('isn’t told of again once it was answered, here or on another device', async () => {
+    const {chat, late, isTold, setAccountData} = await open([mine('late', closedAt + 1), mine('later', closedAt + 2)], {said: closedAt + 2})
+    const [first, second] = chat.replaced.tooLate(OLD)
+    chat.replaced.settle(first)
+    expect([late(), isTold()]).toEqual([['later'], true])
+    chat.replaced.settle(second)
+    expect([late(), isTold()]).toEqual([[], false])
+    await settle()
+    const [{content, event_type}] = setAccountData.mock.lastCall as unknown as [{content: unknown; event_type: string}]
+    expect(event_type).toMatch(/^dev\.achat\./)
+    chat.dispose()
+    const other = await open([mine('late', closedAt + 1), mine('later', closedAt + 2)], {said: closedAt + 2, dealtWith: content})
+    expect([other.late(), other.isTold()]).toEqual([[], false])
+    other.chat.dispose()
+  })
+
+  it('saves one answer after the other, so that an older one doesn’t come last', async () => {
+    const {chat, setAccountData} = await open([mine('late', closedAt + 1), mine('later', closedAt + 2)])
+    let isSaved = () => {}
+    setAccountData.mockImplementationOnce(() => new Promise(resolve => { isSaved = () => resolve(null) }))
+    chat.replaced.tooLate(OLD).forEach(message => chat.replaced.settle(message))
+    await settle()
+    expect(setAccountData).toHaveBeenCalledTimes(1)
+    isSaved()
+    await vi.waitFor(() => expect(setAccountData).toHaveBeenCalledTimes(2))
+    expect(setAccountData).toHaveBeenLastCalledWith(expect.objectContaining({content: {settled_to: closedAt + 2}}))
+    chat.dispose()
+  })
+
+  it('saves the next answer even if one hangs', async () => {
+    const {chat, setAccountData} = await open([mine('late', closedAt + 1), mine('later', closedAt + 2)])
+    setAccountData.mockImplementationOnce(() => new Promise(() => {}))
+    vi.useFakeTimers()
+    try {
+      chat.replaced.tooLate(OLD).forEach(message => chat.replaced.settle(message))
+      await vi.advanceTimersByTimeAsync(60_000)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(setAccountData).toHaveBeenCalledTimes(2)
+    chat.dispose()
+  })
+
+  it('is told of in a thread as well', async () => {
+    const {chat, late} = await open([item('root', {timestamp: closedAt - 1}), mine('reply', closedAt + 1, {thread_root: '$root'})])
+    expect(chat.messages(OLD).map(({id}) => id), 'which only the thread shows').toEqual(['root'])
+    expect(late()).toEqual(['reply'])
+    chat.dispose()
+  })
+
+  it('isn’t when somebody only joined, changed what they wrote before, or somebody else wrote', async () => {
+    const early = mine('early', closedAt - 1)
+    const change = {...stored(early), event_id: '$change', origin_server_ts: closedAt + 1, content: {msgtype: 'm.text', 'm.relates_to': {rel_type: 'm.replace', event_id: '$early'}}}
+    const joined = {event_id: '$joined', sender: '@me:x', origin_server_ts: closedAt + 1, content: {membership: 'join'}}
+    const theirs = stored(item('theirs', {timestamp: closedAt + 1}))
+    for (const last of [change, joined, theirs]) {
+      const {chat, late, isTold} = await open([early], {events: [stored(early), last]})
+      expect([late(), isTold()]).toEqual([[], false])
+      chat.dispose()
+    }
+  })
+
+  it('isn’t told of after a week, such as a goodbye in a room that was closed long ago', async () => {
+    const longAgo = Date.now() - 8 * 24 * HOUR
+    const {chat, late, isTold} = await open([mine('goodbye', longAgo + 1)], {closed: longAgo, said: longAgo + 1})
+    expect([late(), isTold()]).toEqual([[], false])
+    chat.dispose()
+  })
+
+  it('asks nothing of a room that has been quiet for a week, but tells of what came yesterday into one that was closed long ago', async () => {
+    const longAgo = Date.now() - 30 * 24 * HOUR
+    const quiet = await open([], {closed: longAgo, said: longAgo + 1})
+    expect(quiet.read.mock.calls.filter(([{event_type}]) => event_type === 'm.room.message')).toEqual([])
+    expect(quiet.accountData).not.toHaveBeenCalled()
+    const {chat, late, isTold} = await open([mine('late', closedAt)], {closed: longAgo, said: closedAt})
+    expect([late(), isTold()]).toEqual([['late'], true])
+    quiet.chat.dispose()
+    chat.dispose()
+  })
+
+  it('counts two minutes after the closing as in time if another server says when it was, because its clock may differ', async () => {
+    const MINUTE = 60_000
+    const soon = await open([mine('soon', closedAt + MINUTE)], {closer: '@bea:away.org', said: closedAt + MINUTE})
+    expect([soon.late(), soon.isTold()]).toEqual([[], false])
+    const later = await open([mine('later', closedAt + 3 * MINUTE)], {closer: '@bea:away.org', said: closedAt + 3 * MINUTE})
+    expect([later.late(), later.isTold()]).toEqual([['later'], true])
+    soon.chat.dispose()
+    later.chat.dispose()
+  })
+
+  it.each([null, 'x', Infinity])('says nothing if the closing doesn’t say when it was (%s)', async closed => {
+    const {chat, late, isTold} = await open([mine('late', closedAt + 1)], {closed: closed as number})
+    expect([late(), isTold()]).toEqual([[], false])
+    chat.dispose()
+  })
 })

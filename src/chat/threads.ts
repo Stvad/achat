@@ -32,6 +32,7 @@ const within = (drafts: Drafts, threadId: string): Drafts => {
       all: async part => (await drafts.files.all(part)).flatMap(file => (isHere(file.place) ? [{...file, place: roomOf(file.place)}] : [])),
       newId: drafts.files.newId,
       keep: (part, place, ...rest) => drafts.files.keep(part, at(place), ...rest),
+      hold: (part, place, id) => drafts.files.hold(part, at(place), id),
       drop: (part, place, id) => drafts.files.drop(part, at(place), id),
       // Asked only from outside.
       places: drafts.files.places,
