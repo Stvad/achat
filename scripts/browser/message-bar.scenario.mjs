@@ -42,8 +42,13 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
     await shot(`many-${text.replaceAll(' ', '-')}`)
     await away()
   }
-  await page.setViewportSize({width: 390, height: 330})
-  await page.locator('.timeline').evaluate(all => { all.scrollTop = all.querySelector('.message:nth-last-of-type(2)').offsetTop - all.querySelector('.day').offsetHeight })
+  await page.setViewportSize({width: 390, height: 260})
+  await until('the message to be right under the day', () => messageOf('the old map').evaluate(message => {
+    const [timeline, day] = [message.closest('.timeline'), document.querySelector('.day')]
+    const away = message.getBoundingClientRect().top - day.getBoundingClientRect().bottom
+    timeline.scrollTop += away
+    return Math.abs(away) < 2
+  }))
   await inConversation(page, 'the old map').hover()
   await bar.waitFor()
   await shot('under-the-day')
