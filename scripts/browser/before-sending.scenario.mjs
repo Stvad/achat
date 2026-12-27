@@ -1,7 +1,7 @@
 // An extension of one's own that changes what's sent: it's shown before, and what was typed can go instead.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {inConversation, openRoom, until} from './fixture.mjs'
+import {chooseFiles, inConversation, openRoom, until} from './fixture.mjs'
 
 export const run = async ({page, app, signIn, unlock, step, shot}) => {
   await page.goto(app)
@@ -39,6 +39,17 @@ export const run = async ({page, app, signIn, unlock, step, shot}) => {
   await inConversation(page, 'a -> b').waitFor()
   assert.equal(await box.inputValue(), '')
   step('or it goes as typed')
+
+  await box.fill('at the lake...')
+  await instead.waitFor()
+  await chooseFiles(page, {name: 'lake.png', mimeType: 'image/png', buffer: readFileSync('public/icon-192.png')})
+  const files = page.getByRole('dialog', {name: 'Send files'})
+  await files.getByText('This goes as you typed it').waitFor()
+  await shot('beside-a-picture')
+  await files.getByLabel('Caption').fill('at the lake')
+  await files.getByText('This goes as you typed it').waitFor({state: 'detached'})
+  await files.getByRole('button', {name: 'Cancel'}).click()
+  step('beside a file it says that words go as typed')
 
   // As somebody types at the end of a long text.
   await box.fill(Array.from({length: 12}, (_, i) => `line ${i}${i === 1 ? ' ->' : ''}`).join('\n'))
