@@ -244,7 +244,7 @@ it('deletes nothing of an older version that still runs after a newer one was ke
   expect([...stored.keys()]).toContain('/assets/worker-1.js')
 })
 
-it('keeps a version whole although older files are being deleted just then', async () => {
+it.each(['one tab', 'also an older version in another tab'])('keeps a version whole although older files are being deleted just then, with %s', async tabs => {
   const {world, open, stored, sayStarted} = setUp()
   expect(await open()).toBe(1)
   await turns(30)
@@ -255,7 +255,8 @@ it('keeps a version whole although older files are being deleted just then', asy
   first.forEach(([path, response]) => path !== '/' && stored.set(path, response)) // not deleted yet
   world.isListingSlow = true
   void sayStarted(2)
-  await turns(2)
+  if (tabs !== 'one tab') void sayStarted(1) // has nothing to delete, so it's done at once
+  await turns(4)
   world.version = 1 // the deploy is taken back
   expect(await open()).toBe(1)
   await turns(80)

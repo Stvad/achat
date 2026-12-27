@@ -80,7 +80,7 @@ const settle = async entry => {
   // On the very first visit none of it came through here.
   if (!(await keptPage())) await keepWhole(newest.includes(entry) ? await cache.match(NEWEST) : await fetch('/', {cache: 'no-cache'}), ++starts)
   if (beingKept) return // it may need what would be deleted
-  await (tidying = tidy(entry).catch(error => console.warn('Older versions are still here', error)))
+  await (tidying = tidying.then(() => tidy(entry)).catch(error => console.warn('Older versions are still here', error)))
 }
 
 const page = event => {
