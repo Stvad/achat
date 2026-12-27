@@ -13,9 +13,16 @@ const known = new Set(['room', 'message', 'mine', 'bubble', 'sender', 'chip', 'r
 it('says where something is, by the names in the stylesheets, and nothing that’s written there', () => {
   const page = draw(`<main><div class="room"><li class="message mine" data-id="$secret" title="Ann">
     <div class="bubble"><span class="sender">Ann</span><button class="chip note-for-ann @ann:x" aria-label="Ann reacted"><svg><path d=""/></svg>👍 2</button></div></li></div></main>`)
-  expect(placeOf(page.querySelector('path')!, known)).toBe('div.room > li.message.mine > div.bubble > button.chip > svg')
-  expect(placeOf(page.querySelector('.sender')!, known)).toBe('div.room > li.message.mine > div.bubble > span.sender')
-  expect(placeOf(draw('<p>secret</p>').querySelector('p')!, known)).toBe('p')
+  expect(placeOf(page.querySelector('path')!, known, new Set())).toBe('div.room > li.message.mine > div.bubble > button.chip > svg')
+  expect(placeOf(page.querySelector('.sender')!, known, new Set())).toBe('div.room > li.message.mine > div.bubble > span.sender')
+  expect(placeOf(draw('<p>secret</p>').querySelector('p')!, known, new Set())).toBe('p')
+})
+
+it('names an action by its id, if achat knows it', () => {
+  const page = draw('<div class="room"><dialog class="sheet"><ul><li><button data-action="remind">Remind me</button></li><li><button data-action="about-ann"><kbd>A</kbd></button></li></ul></dialog></div>')
+  const [remind, other] = page.querySelectorAll('button')
+  expect(placeOf(remind, known, new Set(['remind']))).toBe('div.room > button[data-action=remind]')
+  expect(placeOf(other.firstElementChild!, known, new Set(['remind']))).toBe('div.room > kbd')
 })
 
 it.each([

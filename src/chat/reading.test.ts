@@ -1,4 +1,5 @@
-import {beforeEach, describe, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {EngineError} from '@/engine/engine'
 import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
 import type {Timeline} from './timeline'
@@ -45,7 +46,7 @@ describe('what others are told', () => {
   const setUp = () => {
     const [setReadReceipts, setTyping] = [vi.fn(async () => null), vi.fn(async () => null)]
     const {engine} = fakeEngine({account: {setReadReceipts}, messages: {setTyping}, timeline: {}})
-    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => ({}) as never, () => undefined, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, missedIn: () => null}).inside(() => null)
+    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => ({}) as never, () => undefined, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, isBefore: () => false, missedIn: () => null}).inside(() => null)
     return {api, setReadReceipts, setTyping}
   }
 
@@ -83,7 +84,7 @@ describe('what others are told', () => {
     const markRead = vi.fn(async () => null)
     const {engine} = fakeEngine({account: {setReadReceipts: () => (asked.push(Promise.withResolvers()), asked.at(-1)!.promise)}, timeline: {markRead}})
     const room = {items: [at('1', 1)], threadOf: async () => null} as unknown as Timeline
-    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => room, () => room, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, missedIn: () => null}).inside(() => null)
+    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => room, () => room, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, isBefore: () => false, missedIn: () => null}).inside(() => null)
     const read = api.markRead('!r:x')
     void api.share({reading: false}).catch(() => {})
     asked[0].resolve(null)
@@ -97,5 +98,168 @@ describe('what others are told', () => {
   it('tells nothing when the choice can’t be read', () => {
     localStorage.setItem('achat.sharing', '{broken')
     expect(setUp().api.sharing()).toEqual({reading: false, typing: false})
+  })
+})
+
+describe('telling the server how far threads were read', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.useFakeTimers({toFake: ['Date']})
+  })
+  afterEach(() => { vi.useRealTimers() })
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  const refuse = (code: string, over: object = {}) => async () => { throw new EngineError('timeline.mark_read', JSON.stringify({code, ...over})) }
+  const setUp = () => {
+    const markRead = vi.fn<(params: {event_id: string}) => Promise<null>>(async () => null)
+    const setReadReceipts = vi.fn(async () => null)
+    const {engine} = fakeEngine({account: {setReadReceipts}, timeline: {markRead}})
+    const reading = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => ({}) as never, () => undefined, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, isBefore: () => false, missedIn: () => null})
+    /** Somebody reads that many threads at once. */
+    const read = async (threads = 1) => {
+      const mark = reading.marking()
+      await Promise.allSettled(Array.from({length: threads}, (_, i) => mark('!r:x', `$thread${i}`, {eventId: `$last${i}`, at: i})))
+    }
+    const again = async (after = 10_000) => {
+      vi.setSystemTime(Date.now() + after)
+      reading.tellAgain()
+      await settle()
+    }
+    return {reading, share: reading.inside(() => null).share, markRead, setReadReceipts, read, again}
+  }
+
+  it('never shares later what was read in private', async () => {
+    const {share, markRead, read, again} = setUp()
+    await share({reading: false})
+    markRead.mockImplementationOnce(refuse('unavailable'))
+    await read()
+    await share({reading: true})
+    await again()
+    expect(markRead).toHaveBeenCalledTimes(1)
+    await read()
+    expect(markRead, 'but what’s read now is').toHaveBeenCalledTimes(2)
+  })
+
+  it('tells it later as long as the choice is the same, or has become not to share', async () => {
+    const {share, markRead, setReadReceipts, read, again} = setUp()
+    markRead.mockImplementationOnce(refuse('unavailable')).mockImplementationOnce(refuse('unavailable'))
+    await read()
+    await again()
+    await share({reading: false})
+    await again()
+    expect(markRead).toHaveBeenCalledTimes(3)
+    expect(setReadReceipts).toHaveBeenLastCalledWith({public: false})
+    await again()
+    expect(markRead).toHaveBeenCalledTimes(3)
+  })
+
+  it('goes by the choice at the time when somebody marked it, also if it takes a while to find out what', async () => {
+    const {reading, share, markRead} = setUp()
+    await share({reading: false})
+    const mark = reading.marking()
+    await share({reading: true})
+    await mark('!r:x', '$thread', {eventId: '$last', at: 1})
+    await mark('!r:x', null, {eventId: '$last', at: 1})
+    expect(markRead).not.toHaveBeenCalled()
+  })
+
+  it('leaves the server alone for as long as it asks, with all of them', async () => {
+    const {markRead, read, again} = setUp()
+    markRead.mockImplementation(refuse('rate_limited', {retry_after_ms: 60_000}))
+    await read(60)
+    expect(markRead.mock.calls.length).toBeLessThanOrEqual(3)
+    const asked = markRead.mock.calls.length
+    for (let i = 0; i < 5; i++) await again()
+    expect(markRead).toHaveBeenCalledTimes(asked)
+    markRead.mockReset().mockResolvedValue(null)
+    await again()
+    expect(new Set(markRead.mock.calls.map(([{event_id}]) => event_id)).size).toBe(60)
+    expect(markRead).toHaveBeenCalledTimes(60)
+  })
+
+  it('tells of a few at once', async () => {
+    const {markRead, read} = setUp()
+    let [running, most] = [0, 0]
+    markRead.mockImplementation(async () => {
+      most = Math.max(most, ++running)
+      await settle()
+      running--
+      return null
+    })
+    await read(20)
+    expect([markRead.mock.calls.length, most]).toEqual([20, 3])
+  })
+
+  it('leaves out an earlier place that was still waiting when somebody read further', async () => {
+    const {reading, markRead, read} = setUp()
+    const slow = Promise.withResolvers<null>()
+    markRead.mockReturnValue(slow.promise)
+    const mark = reading.marking()
+    const all = [read(3), ...['$earlier', '$later'].map((eventId, at) => mark('!r:x', '$thread', {eventId, at}))]
+    slow.resolve(null)
+    await Promise.all(all)
+    expect(markRead.mock.calls.map(([{event_id}]) => event_id)).toEqual(['$last0', '$last1', '$last2', '$later'])
+  })
+
+  it('gives up its place in line for one that never ends, and tells of that later', async () => {
+    vi.useFakeTimers({toFake: ['Date', 'setTimeout', 'clearTimeout']})
+    const {reading, markRead, again} = setUp()
+    markRead.mockImplementation(() => new Promise(() => {}))
+    const mark = reading.marking()
+    const all = Promise.allSettled([0, 1, 2, 3].map(i => mark('!r:x', `$thread${i}`, {eventId: `$last${i}`, at: i})))
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(markRead).toHaveBeenCalledTimes(3)
+    markRead.mockReset().mockResolvedValue(null)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(markRead.mock.calls.map(([{event_id}]) => event_id)).toEqual(['$last3'])
+    expect((await all).map(({status}) => status)).toEqual(['rejected', 'rejected', 'rejected', 'fulfilled'])
+    await again()
+    expect(markRead.mock.calls.map(([{event_id}]) => event_id)).toEqual(['$last3', '$last0', '$last1', '$last2'])
+  })
+
+  it('goes on with one that has often taken too long', async () => {
+    vi.useFakeTimers({toFake: ['Date', 'setTimeout', 'clearTimeout']})
+    const {reading, markRead, again} = setUp()
+    markRead.mockImplementation(() => new Promise(() => {}))
+    reading.marking()('!r:x', '$thread', {eventId: '$last', at: 1}).catch(() => {})
+    for (let i = 0; i < 10; i++) {
+      await vi.advanceTimersByTimeAsync(30_000)
+      await again()
+    }
+    expect(markRead).toHaveBeenCalledTimes(11)
+  })
+
+  it('tries again also after another failure, but not forever', async () => {
+    const {markRead, read, again} = setUp()
+    markRead.mockImplementation(refuse('failed'))
+    await read()
+    for (let i = 0; i < 20; i++) await again()
+    expect(markRead).toHaveBeenCalledTimes(5)
+  })
+
+  it('doesn’t tell of an earlier place once a later one was read, here or elsewhere', async () => {
+    const {reading, markRead, read, again} = setUp()
+    markRead.mockImplementation(refuse('unavailable'))
+    await read()
+    await reading.marking()('!r:x', '$thread0', {eventId: '$later', at: 9}).catch(() => {})
+    markRead.mockReset().mockResolvedValue(null)
+    await again()
+    expect(markRead.mock.calls.map(([{event_id}]) => event_id)).toEqual(['$later'])
+    markRead.mockReset().mockImplementation(refuse('unavailable'))
+    await read()
+    reading.wasHeard('!r:x', '$thread0')
+    await again()
+    expect(markRead).toHaveBeenCalledTimes(1)
+  })
+
+  it('recovers when the engine once didn’t take the choice', async () => {
+    const {share, markRead, setReadReceipts, read, again} = setUp()
+    setReadReceipts.mockRejectedValueOnce(new Error('busy'))
+    await expect(share({reading: false})).rejects.toThrow('busy')
+    setReadReceipts.mockRejectedValueOnce(new Error('busy'))
+    await read()
+    expect(markRead, 'or it could be shared').not.toHaveBeenCalled()
+    await again()
+    expect(setReadReceipts).toHaveBeenLastCalledWith({public: false})
+    expect(markRead).toHaveBeenCalledTimes(1)
   })
 })

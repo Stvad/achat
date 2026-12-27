@@ -101,7 +101,7 @@ const AT_ONCE = 4
 const KEY_COMES_WITHIN_MS = [1000, 4000]
 const isLocked = (found: Found | null) => found !== null && parse(found.source).type === 'm.room.encrypted'
 /** The engine sets no limit to a request in a browser. */
-const inTime = <T>(work: Promise<T>): Promise<T> =>
+export const inTime = <T>(work: Promise<T>): Promise<T> =>
   Promise.race([work, new Promise<never>((_, reject) => { setTimeout(reject, ANSWER_MS, new Error('The server didn’t answer in time.')) })])
 
 type Found = Awaited<ReturnType<ChatCore['engine']['rpc']['timeline']['eventSource']>>

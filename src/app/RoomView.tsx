@@ -15,12 +15,12 @@ import {useKeyboardFocus} from './shortcuts/focus'
 import {hasColours, useTheme} from './theme'
 
 /** A page over the conversation or beside it, with a button that goes back. `of` says which conversation, where that isn't on the screen. */
-const Over = ({title, of, warning, className = '', panel, isCovered = false, leave = '‹', onBack, children}: {title: string | undefined; of?: string | false; warning?: ReactNode; className?: string; panel?: string; isCovered?: boolean; leave?: string; onBack: () => void; children: ReactNode}) => {
+const Over = ({title, of, warning, className = '', panel, under, isCovered = false, leave = '‹', onBack, children}: {title: string | undefined; of?: string | false; warning?: ReactNode; className?: string; panel?: string; under?: Panel; isCovered?: boolean; leave?: string; onBack: () => void; children: ReactNode}) => {
   const section = useKeyboardFocus(isCovered)
   return (
-    <section className={`panel ${className}`} aria-label={title} data-panel={panel} inert={isCovered} ref={section}>
+    <section className={`panel ${className}`} aria-label={title} data-panel={panel} data-under={under?.id} inert={isCovered} ref={section}>
       <header className="bar">
-        <button className="icon-button back" aria-label="Back to the conversation" onClick={onBack}>{leave}</button>
+        <button className="icon-button back" aria-label={`Back to ${under ? under.title : 'the conversation'}`} onClick={onBack}>{leave}</button>
         <h2>{title ?? 'Nothing here'}{of && <small className="quiet">{of}</small>}</h2>
         {warning}
       </header>
@@ -29,8 +29,8 @@ const Over = ({title, of, warning, className = '', panel, isCovered = false, lea
   )
 }
 
-const PanelView = ({roomId, id, found, beside, argument, onBack}: {roomId: string; id: string; found: Panel | undefined; beside: boolean; argument: string | null; onBack: () => void}) => (
-  <Over key={`${id}/${argument}`} panel={id} title={found?.title} className={beside ? 'beside' : ''} leave={beside ? '×' : '‹'} onBack={onBack}>{found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}</Over>
+const PanelView = ({roomId, id, found, under, beside, argument, onBack}: {roomId: string; id: string; found: Panel | undefined; under: Panel | undefined; beside: boolean; argument: string | null; onBack: () => void}) => (
+  <Over key={`${id}/${argument}`} panel={id} under={under} title={found?.title} className={beside ? 'beside' : ''} leave={beside ? '×' : '‹'} onBack={onBack}>{found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}</Over>
 )
 
 export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; threadId: string | null; panel: string | null; argument: string | null}) => {
@@ -67,8 +67,10 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
   if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href={roomListHref}>All rooms</a></p>
   const aboutFrom = (thread: string | null) => (about && !room.invited ? panelHref(roomId, about.id, undefined, thread) : undefined)
   const found = panels.find(({id}) => id === panel)
+  // Not one that's under another itself: two that name each other could never be closed.
+  const under = panels.find(one => one.id === found?.under && !one.under)
   const isPanelBeside = beside && !!found?.beside
-  const panelView = panel && !isPassing && <PanelView roomId={roomId} id={panel} found={found} beside={isPanelBeside} argument={argument} onBack={way.fromPanel} />
+  const panelView = panel && !isPassing && <PanelView roomId={roomId} id={panel} found={found} under={under} beside={isPanelBeside} argument={argument} onBack={() => void way.fromPanel(under?.id)} />
   const roomBanners = <div className="room-banners" {...settled}><Contributions items={banners} props={{roomId}} /></div>
   return (
     <div className="room" style={theme} data-themed={hasColours(theme) || undefined} data-beside={(beside && threadId !== null) || isPanelBeside || undefined}>

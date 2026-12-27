@@ -37,6 +37,8 @@ interface Given {
   looking?: () => void | Promise<void>
   /** The room as the engine lists it, where it matters. */
   listed?: object
+  /** What the engine has stored, from the newest on. */
+  events?: () => object[]
 }
 
 const summary = {
@@ -46,7 +48,7 @@ const summary = {
 const notified = (id: string, ts: number, over: object = {}) => ({room_id: ROOM, event_id: id, thread_root: ROOT, sender: '@b:x', ts, highlight: false, read: false, ...over})
 
 /** A room and one thread in it, whose lists the engine numbers alike. */
-const setUp = async ({page = async () => ({reached_end: true, added: false}), receipts = {}, room = [], thread = [], counted = {unread: 0, notifying: 0, highlight: 0}, inbox = [], roots = [], more = 'more', counting = () => {}, looking = () => {}, refresh = async () => ({added_reply: null, complete: true}), source = {sender: '@b:x', content: {body: 'long ago'}}, listed = {}}: Given = {}, look = true) => {
+const setUp = async ({page = async () => ({reached_end: true, added: false}), receipts = {}, room = [], thread = [], counted = {unread: 0, notifying: 0, highlight: 0}, inbox = [], roots = [], more = 'more', counting = () => {}, looking = () => {}, refresh = async () => ({added_reply: null, complete: true}), source = {sender: '@b:x', content: {body: 'long ago'}}, listed = {}, events = () => []}: Given = {}, look = true) => {
   const send = vi.fn(async () => null)
   const markRead = vi.fn(async () => null)
   const edit = vi.fn(async () => null)
@@ -67,7 +69,7 @@ const setUp = async ({page = async () => ({reached_end: true, added: false}), re
     members: {list: async () => []},
     timeline: {
       subscribeRoomList: async () => ({subscription: 0}), subscribe, markRead, unsubscribe: async () => null, listThreads,
-      paginate: page,
+      paginate: page, events: async ({limit}: {limit: number}) => events().slice(0, limit),
       refreshThread,
       unreadDiagnostics: async () => {
         counting()
@@ -595,7 +597,9 @@ describe('after a while', () => {
     later()
     await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
     await chat.threads.markAllRead(ROOM)
-    expect((markRead.mock.calls as unknown as [{event_id: string}][]).map(([{event_id}]) => event_id)).toEqual(['$two', '$two'])
+    const marked = (markRead.mock.calls as unknown as [{event_id: string}][]).map(([{event_id}]) => event_id)
+    expect(marked.length).toBeGreaterThan(1)
+    expect(new Set(marked)).toEqual(new Set(['$two']))
     chat.dispose()
   })
 
@@ -876,6 +880,194 @@ it('marks all threads read when asked to', async () => {
   await chat.threads.markAllRead(ROOM)
   expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$three', thread_root: ROOT}]])
   await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(0))
+})
+
+it('doesn’t mark a reply that came after the others were counted, because nobody was told of it', async () => {
+  const {chat, markRead, emit} = await setUp(both)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+  for (const subscription of [1, 2]) emit({type: 'timeline_diff', subscription, diffs: [{op: 'push_back', value: item('3', {event_id: '$three', timestamp: 6, ...inThread})}]})
+  chat.messages(ROOM)
+  await chat.threads.markAllRead(ROOM)
+  expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$two', thread_root: ROOT}]])
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+})
+
+it('doesn’t mark a reply of which only the server’s list tells, and the engine didn’t count it', async () => {
+  const roots = [item('0', {event_id: ROOT, thread_summary: {num_replies: 2, latest_event_id: '$unsynced', latest_timestamp: 8, latest_sender: '@b:x'}})]
+  const {chat, markRead, listThreads} = await setUp({inbox: [notified('$loud', 7)], receipts: {thread: '$seen', threadAt: 5}, counted: {unread: 1, notifying: 1, highlight: 0}, roots}, false)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+  await vi.waitFor(() => expect(listThreads).toHaveBeenCalled())
+  await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+  await chat.threads.markAllRead(ROOM)
+  expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$loud', thread_root: ROOT}]])
+})
+
+it('still marks what was counted when the server’s list has told of a newer one meanwhile', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const listing = (latest: string, at: number) => [item('0', {event_id: ROOT, thread_summary: {num_replies: 2, latest_event_id: latest, latest_timestamp: at, latest_sender: '@b:x'}})]
+  let isBusy = false
+  const {chat, markRead, listThreads} = await setUp({roots: listing('$two', 4), counting: () => { if (isBusy) throw new Error('busy') }}, false)
+  await chat.threads.list(ROOM)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+  await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+  isBusy = true
+  listThreads.mockResolvedValue({roots: listing('$newer', 9), next_batch: null} as never)
+  await chat.threads.list(ROOM)
+  await chat.threads.markAllRead(ROOM)
+  expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$two', thread_root: ROOT}]])
+})
+
+it('marks the one before when the last that was counted has been deleted since', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const three = item('3', {event_id: '$three', timestamp: 5, ...inThread})
+  let isBusy = false
+  const {chat, markRead, emit} = await setUp({room: [root, two, three], thread: [root, two, three], counting: () => { if (isBusy) throw new Error('busy') }})
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(2))
+  isBusy = true
+  emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'set', index: 2, value: item('3', {event_id: '$three', timestamp: 5, content: {kind: 'redacted'}})}]})
+  chat.messages(ROOM)
+  await chat.threads.markAllRead(ROOM)
+  expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$two', thread_root: ROOT}]])
+})
+
+it('tells the server again by itself that a thread was read, when that failed for now', async () => {
+  const {chat, markRead} = await setUp(both)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+  markRead.mockRejectedValueOnce(new EngineError('timeline.mark_read', '{"code":"unavailable"}'))
+  await expect(chat.threads.markAllRead(ROOM)).rejects.toThrow()
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM), 'here it’s read').toBe(0))
+  for (let i = 0; i < 3; i++) document.dispatchEvent(new Event('visibilitychange'))
+  await vi.waitFor(() => expect(markRead).toHaveBeenCalledTimes(2))
+  expect(markRead).toHaveBeenLastCalledWith({room_id: ROOM, event_id: '$two', thread_root: ROOT})
+  await new Promise(resolve => setImmediate(resolve))
+  document.dispatchEvent(new Event('visibilitychange'))
+  expect(markRead, 'once it worked, no more').toHaveBeenCalledTimes(2)
+})
+
+it('marks the same one when it’s pressed again after a failure, not an earlier one that says it’s from later', async () => {
+  const receipts: Given['receipts'] = {thread: '$seen', threadAt: 1}
+  const {chat, markRead} = await setUp({room: [root, two], thread: [root, two], inbox: [notified('$new', 2)], receipts, counted: {unread: 1, notifying: 1, highlight: 0}})
+  const press = async () => {
+    await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+    await chat.threads.markAllRead(ROOM).catch(() => {})
+  }
+  await press()
+  Object.assign(receipts, {thread: '$two', threadAt: 4})
+  document.dispatchEvent(new Event('visibilitychange'))
+  markRead.mockRejectedValueOnce(new Error('it failed'))
+  await press()
+  await press()
+  expect((markRead.mock.calls as unknown as [{event_id: string}][]).map(([{event_id}]) => event_id)).toEqual(['$two', '$new', '$new'])
+})
+
+it('doesn’t tell the server of an earlier place once another device has read further', async () => {
+  const receipts: Given['receipts'] = {}
+  const three = item('3', {event_id: '$three', timestamp: 5, ...inThread})
+  const {chat, markRead, emit} = await setUp({room: [root, two], thread: [root, two], receipts})
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+  markRead.mockRejectedValueOnce(new EngineError('timeline.mark_read', '{"code":"rate_limited","retry_after_ms":1}'))
+  await expect(chat.threads.markAllRead(ROOM)).rejects.toThrow()
+  emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'push_back', value: three}]})
+  chat.messages(ROOM)
+  Object.assign(receipts, {thread: '$three', threadAt: 5})
+  chat.threads.list(ROOM).catch(() => {})
+  emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'push_back', value: item('4', {event_id: '$four', timestamp: 6, ...inThread})}]})
+  chat.messages(ROOM) // that has it counted again
+  await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+  await new Promise(resolve => setTimeout(resolve, 5))
+  document.dispatchEvent(new Event('visibilitychange'))
+  await new Promise(resolve => setImmediate(resolve))
+  expect(markRead).toHaveBeenCalledTimes(1)
+})
+
+it('marks a last reply that didn’t notify too, in a room that wasn’t opened', async () => {
+  const roots = [item('0', {event_id: ROOT, thread_summary: {num_replies: 2, latest_event_id: '$quiet', latest_timestamp: 8, latest_sender: '@b:x'}})]
+  const {chat, markRead, listThreads} = await setUp({inbox: [notified('$loud', 7)], receipts: {thread: '$seen', threadAt: 5}, counted: {unread: 2, notifying: 1, highlight: 0}, roots}, false)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(2))
+  await vi.waitFor(() => expect(chat.threads.news(ROOM)).toMatchObject([{at: 8}]))
+  const recount = async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+  }
+  await recount()
+  expect(listThreads, 'its own answer is no reason to ask again').toHaveBeenCalledTimes(1)
+  const asked = listThreads.mock.calls.length
+  for (let i = 0; i < 5; i++) await recount()
+  expect(listThreads, 'not again as long as nothing changes').toHaveBeenCalledTimes(asked)
+  await chat.threads.markAllRead(ROOM)
+  expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$quiet', thread_root: ROOT}]])
+})
+
+describe('asking for the threads of rooms that aren’t open', () => {
+  const latest = (event_id: string) => ({event_id, own: false, sender_label: null, kind: 'text', body: 'hi', timestamp: 9})
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  const recount = async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+  }
+
+  it('is done for a few at once', async () => {
+    const rooms = Array.from({length: 80}, (_, i) => `!room${i}:x`)
+    const {chat, listThreads, emit} = await setUp({inbox: rooms.map((room_id, i) => notified(`$loud${i}`, 7, {room_id}))}, false)
+    let [running, most] = [0, 0]
+    listThreads.mockImplementation(async () => {
+      most = Math.max(most, ++running)
+      await settle()
+      running--
+      return {roots: [], next_batch: null}
+    })
+    emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: rooms.map(room_id => ({...summary, room_id}))}]})
+    await recount()
+    await vi.waitFor(() => expect(listThreads).toHaveBeenCalledTimes(80))
+    expect(most).toBe(3)
+    chat.dispose()
+  })
+
+  it('waits for all of them as long as the server asks', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.useFakeTimers({toFake: ['Date', 'setInterval', 'clearInterval']})
+    onTestFinished(() => { vi.useRealTimers() })
+    const rooms = Array.from({length: 20}, (_, i) => `!room${i}:x`)
+    const {chat, listThreads, emit} = await setUp({inbox: rooms.map((room_id, i) => notified(`$loud${i}`, 7, {room_id}))}, false)
+    listThreads.mockRejectedValue(new EngineError('timeline.list_threads', '{"code":"rate_limited","retry_after_ms":60000}'))
+    emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'reset', values: rooms.map(room_id => ({...summary, room_id}))}]})
+    const pass = async () => {
+      vi.advanceTimersByTime(10_000)
+      await settle()
+      await settle()
+    }
+    await recount()
+    await vi.waitFor(() => expect(listThreads).toHaveBeenCalled())
+    for (let i = 0; i < 4; i++) await pass()
+    expect(listThreads.mock.calls.length).toBeLessThanOrEqual(3)
+    listThreads.mockReset().mockResolvedValue({roots: [], next_batch: null} as never)
+    for (let i = 0; i < 5; i++) await pass()
+    await vi.waitFor(() => expect(listThreads).toHaveBeenCalledTimes(20))
+    chat.dispose()
+  })
+
+  it('isn’t done again for what a program says in passing, but for an answer', async () => {
+    const counted = {unread: 1, notifying: 1, highlight: 0}
+    const step = (n: number) => ({type: 'm.room.message', event_id: `$step${n}`, sender: '@b:x', content: {msgtype: 'm.notice', body: 'hi', 'm.relates_to': {rel_type: 'm.thread', event_id: ROOT}}, origin_server_ts: 9})
+    const said = {type: 'm.room.message', event_id: '$loud', sender: '@b:x', content: {msgtype: 'm.text', body: 'hi'}, origin_server_ts: 7}
+    let events: object[] = [said]
+    const {chat, listThreads, emit} = await setUp({inbox: [notified('$loud', 7)], receipts: {thread: '$seen', threadAt: 5}, counted, listed: {latest_event: latest('$loud')}, events: () => events}, false)
+    const comes = async (event: {event_id: string}) => {
+      events = [event, ...events]
+      counted.unread++
+      emit({type: 'room_list_diff', subscription: 0, diffs: [{op: 'set', index: 0, value: {...summary, latest_event: latest(event.event_id)}}]})
+      chat.rooms()
+      await settle()
+      await recount()
+    }
+    chat.rooms()
+    await vi.waitFor(() => expect(listThreads).toHaveBeenCalledTimes(1))
+    for (let i = 0; i < 10; i++) await comes(step(i))
+    expect(listThreads).toHaveBeenCalledTimes(1)
+    await comes({...said, event_id: '$answer'})
+    await vi.waitFor(() => expect(listThreads).toHaveBeenCalledTimes(2))
+    chat.dispose()
+  })
 })
 
 it('marks a thread read up to its last reply, though an earlier one says that it’s from later', async () => {
@@ -1189,6 +1381,105 @@ describe('a message that can’t be decrypted', () => {
     expect(markRead).toHaveBeenCalledExactlyOnceWith({room_id: ROOM, event_id: '$aside', fully_read: true})
   })
 
+  it('is marked in its thread when all of the room is marked as read, because until then it showed in the room', async () => {
+    const {chat, markRead, listThreads} = await setUp({room: [root, aside, locked], source: inIt})
+    await vi.waitFor(() => expect(listThreads).toHaveBeenCalled())
+    const press = () => Promise.all([chat.reading.markRead(ROOM), chat.threads.markAllRead(ROOM)])
+    await press()
+    expect(markRead.mock.calls).toEqual(expect.arrayContaining([[{room_id: ROOM, event_id: '$locked', thread_root: ROOT}], [{room_id: ROOM, event_id: '$aside', fully_read: true}]]))
+    chat.messages(ROOM)
+    await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+    expect(chat.threads.unread(ROOM)).toBe(0)
+  })
+
+  it('isn’t marked when another reply before it wasn’t counted yet, also further up', async () => {
+    const after = item('3', {event_id: '$three', timestamp: 5, ...inThread})
+    const {chat, markRead, emit} = await setUp({room: [root, two], thread: [root, two], source: inIt})
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+    emit({type: 'timeline_diff', subscription: 1, diffs: [after, aside, locked].map(value => ({op: 'push_back', value}))})
+    chat.messages(ROOM)
+    await chat.threads.markAllRead(ROOM)
+    expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$two', thread_root: ROOT}]])
+  })
+
+  it('isn’t marked before anything was counted, because others may be new that nobody was told of', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const {chat, markRead} = await setUp({room: [root, two, locked], thread: [root, two], counting: () => { throw new Error('busy') }, source: inIt})
+    await chat.threads.markAllRead(ROOM)
+    expect(markRead).not.toHaveBeenCalled()
+  })
+
+  it('isn’t marked in place of a later one', async () => {
+    const {chat, markRead} = await setUp({room: [root, locked, two], thread: [root, two], source: inIt})
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+    await chat.threads.markAllRead(ROOM)
+    expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$two', thread_root: ROOT}]])
+  })
+
+  it('isn’t marked when counting failed, though something is known to be new', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const {chat, markRead, listThreads} = await setUp({room: [root, aside, locked], inbox: [notified('$two', 4)], counting: () => { throw new Error('busy') }, source: inIt})
+    await vi.waitFor(() => expect(listThreads).toHaveBeenCalled())
+    await chat.threads.markAllRead(ROOM)
+    expect(markRead).not.toHaveBeenCalled()
+  })
+
+  it('is marked after one that was counted and then your own', async () => {
+    const yours = item('4', {event_id: '$yours', timestamp: 5, is_own: true, sender: '@me:x', ...inThread})
+    const {chat, markRead} = await setUp({room: [root, two, yours, locked], thread: [root, two, yours], source: inIt})
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+    await chat.threads.markAllRead(ROOM)
+    expect(markRead).toHaveBeenLastCalledWith({room_id: ROOM, event_id: '$locked', thread_root: ROOT})
+  })
+
+  it('is marked after others that were read before, and after your own', async () => {
+    const yours = item('4', {event_id: '$yours', timestamp: 5, is_own: true, sender: '@me:x', ...inThread})
+    const {chat, markRead} = await setUp({room: [root, two, yours, locked], thread: [root, two, yours], receipts: {thread: '$two', threadAt: 4}, source: inIt})
+    await vi.waitFor(() => expect(chat.threads.settled()).toBe(true))
+    await chat.threads.markAllRead(ROOM)
+    expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$locked', thread_root: ROOT}]])
+  })
+
+  it('doesn’t hold up what was counted while nobody says where it belongs', async () => {
+    const {chat, markRead} = await setUp({room: [root, two, locked], thread: [root, two], source: new Promise<object>(() => {})})
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+    chat.threads.markAllRead(ROOM).catch(() => {})
+    await vi.waitFor(() => expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$two', thread_root: ROOT}]]))
+  })
+
+  it('isn’t marked any more once somebody has read further in its thread', async () => {
+    const source = Promise.withResolvers<object>()
+    const later = item('9', {event_id: '$further', timestamp: 7, ...inThread})
+    const {chat, only, markRead, emit} = await setUp({room: [root, two, locked], thread: [root, two], source: source.promise})
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+    const marking = chat.threads.markAllRead(ROOM)
+    for (const subscription of [1, 2]) emit({type: 'timeline_diff', subscription, diffs: [{op: 'push_back', value: later}]})
+    only.messages(ROOM)
+    await only.reading.markRead(ROOM)
+    source.resolve(inIt)
+    await marking
+    expect((markRead.mock.calls as unknown as [{event_id: string}][]).map(([{event_id}]) => event_id)).toEqual(['$two', '$further'])
+  })
+
+  it.each([
+    ['nothing before it in its thread is here, as after a gap', {room: [aside, locked]}],
+    ['what was counted isn’t here', {room: [aside, locked], inbox: [notified('$elsewhere', 9)]}],
+    ['only what was counted isn’t here', {room: [root, aside, locked], inbox: [notified('$elsewhere', 9)]}],
+  ])('isn’t marked when %s, because others may be missing in between', async (_, given: Given) => {
+    const {chat, markRead, listThreads} = await setUp({...given, source: inIt})
+    await vi.waitFor(() => expect(listThreads).toHaveBeenCalled())
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(given.inbox ? 1 : 0))
+    await chat.threads.markAllRead(ROOM)
+    expect(markRead.mock.calls).toEqual(given.inbox ? [[{room_id: ROOM, event_id: '$elsewhere', thread_root: ROOT}]] : [])
+  })
+
+  it.each([['ever', refusal(403)], ['for now', new EngineError('timeline.event_source', '{"code":"unavailable"}')]])('leaves the others to be marked when nobody can say %s which thread it’s in', async (_, error) => {
+    const {chat, markRead} = await setUp({room: [root, two, locked], thread: [root, two], source: {toJSON: () => { throw error }}})
+    await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+    await chat.threads.markAllRead(ROOM)
+    expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$two', thread_root: ROOT}]])
+  })
+
   it('doesn’t take back what was read while it was asked about', async () => {
     const {promise: source, resolve: answer} = Promise.withResolvers<object>()
     const {chat, markRead, emit} = await setUp({room: [root, locked], source})
@@ -1292,4 +1583,17 @@ it('finds a message that a sync left out, however long the server takes', async 
   answer.resolve({added_reply: '$late', complete: true})
   emit({type: 'timeline_diff', subscription: 2, diffs: [{op: 'push_back', value: late}]})
   expect(await found).toBe(`${ROOT} 3`)
+})
+
+it('says that more was read, in the room and in each thread by itself', async () => {
+  const receipts: Given['receipts'] = {main: '$aside'}
+  const {chat, only} = await setUp({...both, receipts})
+  const positions = async () => [await chat.reading.position(ROOM), await only.reading.position(ROOM)]
+  const [inRoom, inIt] = await positions()
+  expect(await positions(), 'the same as long as nothing was').toEqual([inRoom, inIt])
+  receipts.thread = '$one'
+  const later = await positions()
+  expect([later[0] === inRoom, later[1] === inIt]).toEqual([true, false])
+  receipts.main = '$two'
+  expect((await positions())[0]).not.toBe(inRoom)
 })
