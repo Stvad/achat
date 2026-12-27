@@ -308,6 +308,9 @@ export interface OwnExtension {
   carried: {roomId: string; id: string; eventId: string} | null
   /** As its author calls it. */
   name: string
+  /** Who sent the message that this code is from, as they were called then, and whether the person changed the code since. Not
+   *  sure if somebody else could have made that message, such as the server. Null if it isn't from one, or that isn't known. */
+  from: {id: string; name: string; isChanged: boolean; isSure: boolean} | null
   /** SHA-256 of exactly the code that the person agreed to. Empty if they said no to it before they ever agreed. */
   hash: string
   /** Where its code is in the account. Random, so that the server can't recognize code that's public. Empty for one of a room. */
@@ -334,6 +337,9 @@ export interface ExtensionCode {
   source: string
   /** The name of whoever sent the code. In a room that isn't encrypted, the server could have made it up, and the code too. */
   writtenBy: string
+  writer: {id: string; mine: boolean}
+  /** Whether the room was, as far as `trustIssue` goes by it. False if that wasn't known. */
+  encrypted: boolean
   /** Set only if somebody else made it the room's extension. */
   addedBy: string | null
   /** Whether both may still add extensions to the room. */
@@ -809,6 +815,8 @@ export interface ChatApi {
     list(roomId: string): readonly RoomExtension[]
     /** Call when the room comes on the screen. From then on the list follows changes. */
     open(roomId: string): void
+    /** Asks the server, also for a room that isn't on the screen. */
+    current(roomId: string): Promise<readonly RoomExtension[]>
     /** Fetches the code. The server can answer differently each time, so what a person approved has to be kept. */
     load(roomId: string, extension: RoomExtension): Promise<ExtensionCode>
     /** Sends the code as a message, and resolves once `list` has it. With the `id` of one that's there, it's the new version of that. */

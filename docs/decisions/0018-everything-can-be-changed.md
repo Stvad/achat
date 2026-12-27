@@ -75,7 +75,7 @@ With `atOnce` in `composerSuggestersFacet`, a conversation's extension can chang
 
 What it gets and when it may send are rules for honest code, like the closed points. Until there's a sandbox, nothing enforces them against code that means harm: that can read all chats, send them somewhere and write as you, and switching it off doesn't undo what it did. achat says so in these words before anyone turns one on, and asks to turn on only code by someone you'd trust with all of your chats, and with your name.
 
-**A personal one** is kept in the account's data, encrypted with the key that the recovery key unlocks, as reminders are. The list has the hash of each one's code, which is an entry of its own, because an entry can have 64 KB. The server can't read any of it, or add code. So agreeing once counts for all your devices, and so does switching it off.
+**A personal one** is kept in the account's data, encrypted with the key that the recovery key unlocks, as reminders are. The list has the hash of each one's code, which is an entry of its own, because an entry can have 64 KB. It also says who sent the message that the code is from, and whether you changed it, and the page shows that. Once you've put other code in its place, it says nothing. The server can't read any of it, or add code. So agreeing once counts for all your devices, and so does switching it off.
 
 **Your yes or no to a room's extension** is in the same list, by the room, the message with the code, and the code's hash. The code itself stays in the room, and what comes from there runs only if it has that hash. So the server learns nothing of your decision and can't make one, and new code asks again on all devices until one of them has your answer. A no to code that you never agreed to has no hash, so it can't become a yes when two devices bring their lists together.
 
@@ -84,6 +84,8 @@ The server can hold back a change, such as switching one off, or bring back an o
 From its copy, a device starts extensions at once and without a connection, and switching one off works without one, too. If the account's data is lost, or another app replaced it with something that isn't such a list, a device puts its copy back. A device that was never unlocked has only what was added on it.
 
 **Moving up.** The file is the same everywhere. "Offer it to this conversation" puts it into the room, where each person is asked. "Suggest it for everyone" sends it to the group chat as a request to Claude, who makes it part of achat.
+
+**And back.** "Make it yours" on a conversation's extension copies it into your own, to have it everywhere. Like any code, you see it once more before it's on. The conversation's one is turned off for you then, or you'd have it twice there. It's a copy: a new version in the conversation changes nothing in yours.
 
 ## The owner's answers
 

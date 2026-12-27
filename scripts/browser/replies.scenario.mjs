@@ -114,6 +114,23 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   assert.deepEqual(await tooWide(), [], 'nor may the quote')
   step('answering a long message fits the screen')
 
+  // A document's sender chooses its name: here a long one that turns its end around, with a line of its own.
+  const shownName = `plan for sunday ${'x'.repeat(250)}fdp.exe`
+  const {event_id: documentId} = await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.file', body: shownName.replace(' sunday', '\nsunday').replace('fdp', '\u202Efdp'), url, info: {mimetype: 'application/pdf'}})
+  const menu = await pressLong(page, page.locator(`[data-event="${documentId}"] .bubble`))
+  await menu.locator('.menu-about span').getByText(shownName, {exact: true}).waitFor()
+  await shot('menu-of-document')
+  await menu.getByRole('button', {name: 'Reply', exact: true}).click()
+  await page.locator('.mode q').getByText(shownName, {exact: true}).waitFor()
+  await shot('replying-to-document')
+  assert.deepEqual(await tooWide(), [], 'a long name of a document may not widen the page either')
+  await box.fill('see you on sunday')
+  await send.click()
+  await row('see you on sunday').locator('.quote span').getByText(shownName, {exact: true}).waitFor()
+  await shot('quoted-document')
+  assert.deepEqual(await tooWide(), [], 'nor may its quote')
+  step('a document is quoted by its name, on one line and the right way round')
+
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await openRoom(page, /Changed plans/)
   await row('see you there').locator('.quote', {hasText: 'dinner at eight'}).waitFor()
@@ -163,6 +180,7 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   assert.equal(await back.count(), 0)
   await new Promise(resolve => setTimeout(resolve, 500)) // eslint-disable-line tests/no-waiting -- or it would be the second half of a double tap
   await newest.click()
+  const wentToNewest = Date.now()
   await onScreen(row('meanwhile 11.'))
   await until('the button to go', async () => (await newest.count()) === 0)
   step('after a quote, the button leads back to where you were, and then to the newest message')
@@ -176,6 +194,8 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await onScreen(row('meanwhile 0.'))
   await back.waitFor()
   await shot('way-back')
+  // On a fast computer all of this takes less than `SECOND_TAP_MS`, and "Back" has come only since then.
+  await until('the next press not to count as a double tap', () => Date.now() - wentToNewest > 400)
   await back.click()
   await until('that quote to be where it was', async () => Math.abs((await nearQuote.boundingBox()).y - loadedFrom) < 2)
   step('also when its original is loaded')

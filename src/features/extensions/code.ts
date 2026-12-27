@@ -16,3 +16,23 @@ export const seen = (text: string): (string | {unseen: string})[] => {
   return end < text.length ? [...parts, text.slice(end)] : parts
 }
 export const countLines = (text: string) => text.split(/\r\n|[\n\r\u2028\u2029]/).length
+
+/** How many characters two texts have in common at one end, by their nth character from there. */
+const inCommon = (most: number, isSame: (nth: number) => boolean): number => {
+  let nth = 0
+  while (nth < most && isSame(nth)) nth++
+  return nth
+}
+/** Whether at least a third of some code is left after somebody changed it: whole lines wherever they are now, or what's before and after
+ *  the one place that changed. */
+export const isMuchLeft = (original: string, changed: string): boolean => {
+  const [before, now] = [original.trim(), changed.trim()]
+  const linesOf = (text: string) => text.split('\n').map(line => line.trim())
+  const lengthOf = (lines: readonly string[]) => lines.reduce((sum, line) => sum + line.length, 0)
+  const [lines, there] = [linesOf(before), new Set(linesOf(now))]
+  if (lengthOf(lines.filter(line => there.has(line))) * 3 >= lengthOf(lines)) return true
+  const shorter = Math.min(before.length, now.length)
+  const atStart = inCommon(shorter, nth => before[nth] === now[nth])
+  const atEnd = inCommon(shorter - atStart, nth => before.at(-1 - nth) === now.at(-1 - nth))
+  return (atStart + atEnd) * 3 >= before.length
+}

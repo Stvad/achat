@@ -231,7 +231,7 @@ Claude quotes `## What changed` and `## Not tested` from the description. Withou
 
 A new `@Claude …` in the room is always a task of its own, with a new session and thread, whatever else is going on. The session begins by saying what it understood, in the first reply there.
 
-To go on with an earlier task, write `@Claude …` in its thread, or answer any message of it from the room that way. While its session is there, it gets that, and in the thread it needs no `@Claude`. After that, a new one starts, in the same thread. We can't wake a session that has ended: Anthropic refuses messages between cloud sessions (tried 2026-12-26).
+To go on with an earlier task, write `@Claude …` in its thread, or answer any message of it from the room that way. While its session is there, it gets that, and in the thread it needs no `@Claude`. After that, a new one starts, in the same thread. If the session's last words were a question, an answer in the thread does that without `@Claude`, too. We can't wake a session that has ended: Anthropic refuses messages between cloud sessions (tried 2026-12-26).
 
 ### When a request's change can't go in
 
@@ -256,9 +256,18 @@ Nobody tells us which pull requests a change to `main` has broken. So after each
 | `stop` | The session ends after what it's doing right now. A pull request that is ready then waits for the owner, and nobody keeps it up to date any more. With one that is still a draft, nothing more happens |
 | Something, when there's a pull request already | It waits for the owner, because what you wrote may not be in it |
 | Something that answers another person's message, or somebody else writes | Claude leaves it alone. With `@Claude`, what you answer goes along, and the change waits for the owner |
-| Text, after the session has ended | Claude says once that it takes an `@Claude` to go on, unless the change is merged or closed, or somebody said `stop` |
+| Text, after a session has ended whose last words were a question | A new session, which gets the request, the question and your answer. It counts as one of your requests that day |
+| Any other text, after the session has ended | Claude says once that it takes an `@Claude` to go on, unless the change is merged or closed, or somebody said `stop` |
 | `@Claude …`, after the session has ended | A new session, which knows what was asked in the thread before, and the latest of what both sides said |
 | Something the session didn't get before it went silent | Claude says so, within an hour and a half |
+
+**What counts as a question:** that the last sentence of the session's last words ends with a question mark (`endsInQuestion` in `worker/claude/words.ts`). Not one in a quotation, in quotation marks or in code. The owner chose on 2026-12-27 that only answers to questions start a session, so that a late "thanks" costs nothing. A "thanks" right after an unanswered question does start one. It's a simple rule, so Claude says at the end of a session whether an answer is enough.
+
+- **It takes somebody who could ask for more there**: whoever made the request, or the owner. Once the owner has gone on with a friend's request, only they can, as before, and Claude tells the friend when they write there. A picture without words, a reaction, an edit, or something that answers another message isn't an answer.
+- **Of several answers at once, one starts a session.** It gets the others, too, if their senders may steer it. If not, Claude tells them.
+- **Only the latest session in the thread counts.** Once an answer has reached it, or somebody said `stop`, the question is closed. So is it if the session says something else after it, but not what it says in passing when it has put something right: nobody is notified of that.
+- **After three days a question is closed**, so that something meant for a friend in an old thread starts nothing.
+- **A session that asked and then went silent** counts as ended after 20 minutes, because it calls all the time while it waits.
 
 While a session waits for you, answer in the chat and not on Anthropic's page: there, your message would wait until the session gives up on the chat.
 
