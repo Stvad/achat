@@ -210,6 +210,20 @@ it.each(['the page was hidden', 'the connection was gone'])('leads nobody from t
   expect(whereIs(page.querySelector('[data-event="$101"]')!), 'the first one that was missed').toBe(60)
 })
 
+it('says at once how much was missed to somebody who had scrolled up, and counts none of it as read', async () => {
+  await open(lines(100))
+  await scrollBy(-2000)
+  const before = told.length
+  visible = 'hidden'
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  await load(lines(140, [120]))
+  visible = 'visible'
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  await wait(2000)
+  expect(shown()).toEqual(['@', '↓40'])
+  expect(told).toHaveLength(before)
+})
+
 it('goes to the first one that was missed, also when somebody left again before that was found', async () => {
   await open(lines(100, [60]))
   const look = async (now: DocumentVisibilityState, many: number) => {

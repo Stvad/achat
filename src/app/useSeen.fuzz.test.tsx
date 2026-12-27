@@ -199,6 +199,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     /** While a finger is down, and for no longer than a tap can take. */
     let still: {shown: string; until: number} | null = null
     for (const now of steps) {
+      if (visible !== 'visible' && ['scroll', 'touch', 'letGo'].includes(now.act)) continue // nobody can do that then
       if (now.act === 'arrive') {
         say(now.kinds)
         change()
