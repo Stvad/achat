@@ -234,7 +234,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const isHere = (item: TimelineItemView) => threadId !== null || repliesTo(item) === null
     const seen = seenBy(items, item => isHere(item) && isMessage(item))
     if (threadId === null) news.learnLoaded(roomId, items)
-    const begun = threadId === null ? summarizeThreads(items, own, id => news.of(roomId, id).unread) : new Map<string, ThreadSummary>()
+    const begun = threadId === null ? summarizeThreads(items, own, id => news.of(roomId, id)) : new Map<string, ThreadSummary>()
     const messages = handOut(assemble(items.filter(isHere).flatMap(item => {
       const eventId = item.event_id ?? ''
       const message = own(item) ?? (begun.has(eventId) || eventId === threadId ? deleted(item) : null)

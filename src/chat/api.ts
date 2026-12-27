@@ -36,8 +36,10 @@ export interface RoomSummary {
   mentions: number
   /** Something new was said, including what `notify` keeps quiet. */
   quietNews: boolean
-  /** New replies in threads, when nothing else is new and `preview` shows none of them. Otherwise 0. */
+  /** New replies in threads, when nothing else is new and `preview` shows none of them. Otherwise 0. `newInThreadsMayBeFewer` says whether that's a number to show. */
   newOnlyInThreads: number
+  /** As `threads.mayBeFewer` says it of these. */
+  newInThreadsMayBeFewer: boolean
   /** By hand, to come back to. */
   markedUnread: boolean
   notify: NotifyMode
@@ -130,6 +132,8 @@ export interface ThreadSummary {
   lastAt: number
   /** How many of them are from others and new to you. */
   unread: number
+  /** As `ChatApi.threads.mayBeFewer`. */
+  mayBeFewer: boolean
   /** Something you wrote there didn't send. */
   failed: boolean
   /** Who wrote there, the latest first. Empty where only the server has told of the thread, which doesn't say. */
@@ -505,8 +509,10 @@ export interface ChatApi {
     in(roomId: string, threadId: string): ChatApi
     /** The thread that a message is in, given the server's id of the message. Null when it's in the room itself, or can't be found soon. */
     of(roomId: string, eventId: string): Promise<string | null>
-    /** How many replies are new to you, in one thread or in all of the room's. */
+    /** How many replies are new to you, in one thread or in all of the room's. `mayBeFewer` says whether that's a number to show. */
     unread(roomId: string, threadId?: string): number
+    /** Whether what a program said in passing may be among those, which isn't new. Until achat can tell, there's no number to show. */
+    mayBeFewer(roomId: string, threadId?: string): boolean
     /** The room's threads with something new, when the last of that was sent, and how much of it this person
      *  wants to be told about. */
     news(roomId: string): readonly {threadId: string; at: number; notifying: number}[]
