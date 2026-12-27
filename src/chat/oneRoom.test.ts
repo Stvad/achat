@@ -102,6 +102,9 @@ describe('what an extension may have of a chat', () => {
     expect(act).not.toHaveBeenCalled()
     await limited.search.messages('x')
     expect(act).toHaveBeenCalledOnce()
+    // What achat's own list of messages and page about a person ask.
+    for (const ask of [limited.identities.others, limited.people.former]) await ask(HERE, '@bob:x')
+    expect(act).toHaveBeenCalledTimes(3)
   })
 
   it('gets files only for what the chat gave out, so that no address of its own reaches a server', async () => {

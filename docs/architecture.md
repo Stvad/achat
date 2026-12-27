@@ -54,7 +54,8 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 |---|---|
 | `messageRenderersFacet` | How one kind of message looks |
 | `textLinksFacet` | What becomes a link in the text of messages, such as #12 |
-| `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions |
+| `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions, or beside the first of several by the same person in a group, such as their face |
+| `messageGroupsFacet` | A reason to begin a new group of messages, such as a pause. Another person or day always begins one, whatever extensions say |
 | `happeningWordsFacet` | What the quiet line between messages says of one kind of thing that happened, such as somebody leaving ([below](#what-happens-in-a-conversation)) |
 | `actionsFacet` | Something people can do ([below](#actions)): with a message, a conversation, a person, what they're writing, or achat as a whole. It's an entry in the menu of what it's about, and with `keys` a shortcut. With a `swipeIcon`, swiping a message does it too |
 | `messageMenuTopFacet` | Something above those entries, such as quick reactions |
@@ -80,6 +81,8 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `overlaysFacet` | Something over everything else, whatever is on the screen |
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
 | `shortcutKeysFacet` | Other keys for an action, by its id, or none ([below](#the-keyboard)) |
+
+**Pictures of people** come from the homeserver, which gets one from the server of whoever it's of and then keeps it for a while. With a face beside each group of messages, the first look at a chat can so tell that server roughly when somebody here opened it, though not who. Other apps with faces do the same.
 
 **Adding a point.** Each says who may use it: extensions of rooms and personal ones (`room`), only personal ones (`person`), or none. It also says what each part of a contribution has to be (`src/app/extensions/shapes.ts`), with what stands in when an extension's function fails. Nothing else is needed for extensions to use it. Read it with `useFacet`, which inside a room includes what the room's extensions contribute. `useRoomFacet` is for something about a room that isn't shown inside it. An extension can't replace, change or switch off a contribution that is `fixed`. For actions, who may use one depends on what it's about (`byAbout`). Two with the same id are only the same if they're about the same: otherwise both are there, and a change by that id, or other keys for it, are for both, as far as the extension may change them. [Decision 18](decisions/0018-everything-can-be-changed.md) has the reasons.
 

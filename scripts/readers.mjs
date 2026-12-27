@@ -16,4 +16,4 @@ export const readersOf = files => [...new Set(READERS.flatMap(([which, tests]) =
 
 const git = (...args) => execFileSync('git', args, {encoding: 'utf8'}).split('\n').filter(Boolean)
 /** As Vitest's `--changed`: what this branch changes, committed or not. */
-export const changedSince = base => [...git('diff', '--name-only', '--merge-base', base), ...git('ls-files', '--others', '--exclude-standard')]
+export const changedSince = base => [...git('diff', '--name-only', git('merge-base', base, 'HEAD')[0]), ...git('ls-files', '--others', '--exclude-standard')]

@@ -35,7 +35,7 @@ const rows = () => [...document.querySelectorAll('ol > li')].map(row => {
   return row.classList.contains('message') ? `${row.querySelector('.sender') ? 'Bea: ' : ''}${row.querySelector('.text')!.textContent}` : row.textContent
 })
 const show = async (messages: Message[], happenings: Happening[], {rest = [] as Message[], unreadFrom = null as string | null, more = [] as Parameters<typeof resolveFacetRuntimeSync>[0]} = {}) => {
-  const chat = {subscribe: () => () => {}, version: () => 0, room: () => ({personId: null}), happenings: () => happenings, drafts: createDevice().reopen()} as unknown as ChatApi
+  const chat = {subscribe: () => () => {}, version: () => 0, room: () => ({personId: null}), happenings: () => happenings, drafts: createDevice().reopen(), identities: {others: () => null}} as unknown as ChatApi
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([happeningsFeature, more])}><MessageList roomId="!a:x" messages={messages} rest={rest} unreadFrom={unreadFrom} /></AppProvider>))
   return rows()
 }
