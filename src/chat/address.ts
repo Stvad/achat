@@ -11,6 +11,21 @@ const read = (id: string, messageId: string | null, via: string[]): Address | nu
   return null
 }
 
+/** The link to a message that every Matrix app understands. `via` is a server that knows the room. */
+export const messageLink = (roomId: string, eventId: string, via: string): string =>
+  `https://matrix.to/#/${encodeURIComponent(roomId)}/${encodeURIComponent(eventId)}?via=${encodeURIComponent(via)}`
+
+/** The messages, of any room, that a message's HTML links to. Not from hidden words, which showing them would give away,
+ *  nor from what older apps repeat of the message that one answers. */
+export const messagesLinkedIn = (html: unknown): readonly {roomId: string; eventId: string}[] => {
+  if (typeof html !== 'string' || !html.includes('matrix.to/#/')) return []
+  const links = [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('a[href]')].filter(link => !link.closest('[data-mx-spoiler], mx-reply'))
+  return links.flatMap(link => {
+    const address = addressIn(link.getAttribute('href')!)
+    return address?.kind === 'room' && address.messageId !== null ? [{roomId: address.address, eventId: address.messageId}] : []
+  })
+}
+
 /** The person or room that a Matrix id, a room's address or a matrix.to link stands for. */
 export const addressIn = (text: string): Address | null => {
   const link = /^https:\/\/matrix\.to\/#\/([^?]*)(?:\?(.*))?$/.exec(text.trim())

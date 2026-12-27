@@ -12,9 +12,10 @@ const setUp = ({source = {sender: '@b:x', content: {body: 'coming?'}} as object,
   eventSource ??= vi.fn(async () => ({source: JSON.stringify(source), encrypted, encryption: encrypted ? JSON.stringify({verification_state_now: state}) : null}))
   const people = [{user_id: '@b:x', display_name: 'Bea'}, ...others]
   const {engine, emit} = fakeEngine({timeline: {eventSource}, members: {list: async () => people}})
-  const {api, quoteIn} = createReplies({engine, changed: async () => {}, onDispose: () => {}} as unknown as ChatCore, {isEncrypted: () => encryptedRoom, isLoaded: () => isLoaded(), read: (roomId, item) => toMessage(item, roomId, '@me:x')})
+  const {api, quoteIn, linkedIn} = createReplies({engine, changed: async () => {}, onDispose: () => {}} as unknown as ChatCore, {isEncrypted: () => encryptedRoom, isLoaded: () => isLoaded(), read: (roomId, item) => toMessage(item, roomId, '@me:x')})
   const quote = (loaded: ReturnType<typeof item>[] = [], roomId = '!r:x') => quoteIn(roomId, answer, new Map(loaded.map(i => [i.event_id, i])))
-  return {quote, emit, eventSource, load: () => api.load({roomId: '!r:x', replyTo: quote()} as never)}
+  const linked = (roomId = '!r:x') => linkedIn(roomId, answer, new Map())
+  return {quote, linked, loadLinked: () => api.load({roomId: '!r:x', replyTo: null, linked: linked()} as never), emit, eventSource, load: () => api.load({roomId: '!r:x', replyTo: quote(), linked: []} as never)}
 }
 
 it('quotes a loaded original as it is now, with its own warning', () => {
@@ -286,5 +287,26 @@ describe('an edited original that isn’t loaded', () => {
   it('stays gone when the original was deleted, and unknown when the edit can’t be fetched', async () => {
     expect((await look(original({content: {}}), edit())).quote).toMatchObject({state: 'gone'})
     expect((await look(original(), null)).quote).toMatchObject({state: 'unknown'})
+  })
+})
+
+describe('messages that one links to', () => {
+  const linking = (links: readonly string[], over: object = {}) =>
+    item('a', {content: {kind: 'message', msgtype: 'text', body: 'look', html: links.map(to => `<a href="https://matrix.to/#/${to}">this</a>`).join(' ')}, ...over})
+
+  it('are shown once looked up, with their own warning', async () => {
+    const {linked, loadLinked} = setUp({answer: linking(['!r:x/$q?via=x']), encrypted: false})
+    expect(linked()).toMatchObject([{id: '$q', state: 'unknown', text: ''}])
+    await loadLinked()
+    expect(linked()).toEqual([{id: '$q', state: 'known', senderName: 'Bea', text: 'coming?', trustIssue: {text: 'Not encrypted', level: 'warning'}}])
+  })
+
+  it('are never those of another room, nor what it answers anyway', () => {
+    expect(setUp({answer: linking(['!other:x/$q', '%23r:x/$q', '!r:x'])}).linked()).toEqual([])
+    expect(setUp({answer: linking(['!r:x/$q', '!r:x/$z'], {in_reply_to: {event_id: '$q'}})}).linked().map(({id}) => id)).toEqual(['$z'])
+  })
+
+  it('are each there once, and only a few', () => {
+    expect(setUp({answer: linking(['1', '1', '2', '3', '4'].map(id => `!r:x/$${id}`))}).linked().map(({id}) => id)).toEqual(['$1', '$2', '$3'])
   })
 })

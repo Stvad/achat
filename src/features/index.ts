@@ -6,6 +6,7 @@ import {keyboardFeature} from './keyboard'
 import {mediaFeature} from './media'
 import {mentionsFeature} from './mentions'
 import {messageActionsFeature} from './messageActions'
+import {messageLinksFeature} from './messageLinks'
 import {messageNotificationsFeature} from './messageNotifications'
 import {ownProfileFeature} from './ownProfile'
 import {peopleFeature} from './people'
@@ -42,6 +43,7 @@ export const features: AppExtension[] = [
   mentionsFeature,
   repliesFeature,
   messageActionsFeature,
+  messageLinksFeature,
   messageNotificationsFeature,
   ownProfileFeature,
   peopleFeature,
