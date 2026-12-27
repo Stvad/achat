@@ -20,7 +20,10 @@ export const run = async ({page, app, context, browserName, homeserver, alice, b
   const drawn = () => page.locator('.message').count()
   const undrawn = page.locator('[data-undrawn]')
   /** What has just been drawn stays among the others for a moment, where nobody sees it (`useDeferredValue` in Timeline.tsx). */
-  const eachOnce = () => until('each to be there once', async () => await page.locator('.message, [data-undrawn]').count() === 170)
+  const eachOnce = () => until('each to be there once', async () => {
+    const lines = await page.locator('.message, [data-undrawn]').evaluateAll(all => all.map(each => /line \d+\./.exec(each.textContent)?.[0]))
+    return lines.length === 170 && new Set(lines).size === 170
+  })
   const open = async () => {
     await openRoom(page, /Long room/)
     await until('it to open at the end', async () => !(await page.locator('.timeline[data-opening]').count()) && await line(169).count())
