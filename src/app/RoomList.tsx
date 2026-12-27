@@ -12,6 +12,7 @@ import {roomHref} from './route'
 import {PlaceKeys} from './shortcuts/PlaceKeys'
 import {MOST_PLACES} from './shortcuts/shell'
 import {useStill} from './still'
+import {useLasting} from './useLasting'
 import {When} from './When'
 
 const Badge = ({room}: {room: RoomSummary}) => {
@@ -22,6 +23,8 @@ const Badge = ({room}: {room: RoomSummary}) => {
   return null
 }
 
+/** Everything takes a moment to be sent. */
+const PATIENCE_MS = 5000
 const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selected: boolean; place?: number; onMenu: (roomId: string) => void}) => {
   const hasMenu = pickActions(useFacet(roomMenuFacet), room, useChat()).length > 0
   const hold = useHoldLink(hasMenu ? () => onMenu(room.id) : null)
@@ -29,6 +32,8 @@ const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selec
   const draft = useDraft(room.id).text.trim()
   const filesWait = useWaitingFiles(room.id)
   const [draftInThread] = useThreadDrafts(room.id).values()
+  const failed = useChatData(({outbox}) => outbox.failed(room.id)[0]?.body, [room.id])
+  const waits = useLasting(room.unsent, PATIENCE_MS)
   return (
     <li className={room.unread > 0 || room.markedUnread ? 'unread' : undefined}>
       <a href={roomHref(room.id)} aria-current={selected ? 'page' : undefined} draggable={false} {...hold}>
@@ -39,7 +44,7 @@ const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selec
           {room.notify === 'none' && <span role="img" aria-label="Notifications off"><MutedIcon /></span>}
           <When at={room.lastActivity} />
         </span>
-        <span className="preview">{room.invited ? 'You’re invited' : (draft || filesWait) && !selected ? <><b>Draft{draft && ':'}</b> {draft}</> : draftInThread !== undefined && !selected ? <><b>Draft in a thread{draftInThread && ':'}</b> {draftInThread}</> : room.preview}</span>
+        <span className="preview">{room.invited ? 'You’re invited' : failed !== undefined ? <><b>Not sent:</b> {failed}</> : (draft || filesWait) && !selected ? <><b>Draft{draft && ':'}</b> {draft}</> : draftInThread !== undefined && !selected ? <><b>Draft in a thread{draftInThread && ':'}</b> {draftInThread}</> : waits ? <><b>Not sent yet:</b> {room.preview}</> : room.preview}</span>
         {room.invited ? <span className="badge">New</span> : <Badge room={room} />}
       </a>
       {place !== undefined && <PlaceKeys place={place} />}

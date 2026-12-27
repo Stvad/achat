@@ -214,7 +214,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     places: createPlaces(core),
     drafts: createDrafts(session.userId),
     replies: replies.api,
-    outbox: createOutbox(core),
+    outbox: createOutbox(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], read: (roomId, item) => readerOf(roomId).own(item)}),
     reactions: createReactions(core),
     reminders: createReminders(core),
     changes: createChanges(core, edits),
