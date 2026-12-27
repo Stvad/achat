@@ -1,16 +1,15 @@
 import {expect, it, vi} from 'vitest'
-import type {Message} from './api'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createReactions} from './reactions'
 
 const RECENT = {type: 'account_data_changed', event_type: 'm.recent_emoji'}
 
-const start = (accountData: () => Promise<unknown>, {takeBack = async () => false, react = async () => {}} = {}) => {
-  const {engine, emit, listeners} = fakeEngine({account: {data: accountData}, messages: {react}})
+const start = (accountData: () => Promise<unknown>, toggle = async () => {}) => {
+  const {engine, emit, listeners} = fakeEngine({account: {data: accountData}, messages: {}})
   const endings: (() => void)[] = []
   const changed = vi.fn(async () => {})
-  return {reactions: createReactions({engine, changed, rooms: () => [], onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore, {takeBack}), emit, listeners, changed, end: () => endings.forEach(act => act())}
+  return {reactions: createReactions({engine, changed, rooms: () => [], onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore, toggle), emit, listeners, changed, end: () => endings.forEach(act => act())}
 }
 
 it('reads what was used last, and again when it changes', async () => {
@@ -56,17 +55,4 @@ it('takes a late answer when the one asked for after it failed', async () => {
   emit(RECENT)
   answer({recent_emoji: [{emoji: '🎉', total: 1}]})
   await vi.waitFor(() => expect(reactions.recent()).toEqual(['🎉']))
-})
-
-it('doesn’t send one again that only had to be taken back', async () => {
-  const react = vi.fn(async () => {})
-  const takeBack = vi.fn(async () => true)
-  const {reactions} = start(async () => null, {takeBack, react})
-  const message = {roomId: '!r:x', eventId: '$a', status: 'sent'} as unknown as Message
-  await reactions.toggle(message, '👍')
-  expect(takeBack).toHaveBeenCalledWith(message, '👍')
-  expect(react).not.toHaveBeenCalled()
-  takeBack.mockResolvedValue(false)
-  await reactions.toggle(message, '👍')
-  expect(react).toHaveBeenCalledWith({room_id: '!r:x', event_id: '$a', key: '👍'})
 })

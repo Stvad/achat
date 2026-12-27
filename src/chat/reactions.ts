@@ -1,7 +1,6 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Reaction} from './api'
-import {eventIdOf, isClosed, type ChatCore} from './core'
-import type {LateReactions} from './lateReactions'
+import {isClosed, type ChatCore} from './core'
 
 export const toReactions = ({reactions}: TimelineItemView, me: string): Reaction[] =>
   reactions.map(({key, senders}) => ({key, count: senders.length, mine: senders.includes(me), by: senders}))
@@ -15,7 +14,7 @@ const toRecent = (content: unknown): string[] => {
   return Array.isArray(list) ? list.map(entry => (entry as {emoji?: unknown} | null)?.emoji).filter(emoji => typeof emoji === 'string') : []
 }
 
-export const createReactions = (core: ChatCore, late: Pick<LateReactions, 'takeBack'>): ChatApi['reactions'] => {
+export const createReactions = (core: ChatCore, toggle: ChatApi['reactions']['toggle']): ChatApi['reactions'] => {
   const {engine, changed, onDispose} = core
   const {messages, account} = engine.rpc
   let recent: readonly string[] | null = null
@@ -38,7 +37,7 @@ export const createReactions = (core: ChatCore, late: Pick<LateReactions, 'takeB
     canReact: message => !isClosed(core, message.roomId) && message.status === 'sent' && message.kind !== 'deleted',
     toggle: async (message, key) => {
       if (isClosed(core, message.roomId)) throw new Error('This chat is closed, so nothing was sent.')
-      if (!await late.takeBack(message, key)) await messages.react({room_id: message.roomId, event_id: eventIdOf(message), key})
+      await toggle(message, key)
     },
     recent: () => recent,
     frequent: () => messages.frequentReactions({}),
