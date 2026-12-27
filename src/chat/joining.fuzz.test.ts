@@ -119,6 +119,6 @@ fuzz('makes one group with everybody in it who was picked, however often it fail
   const group = made.find(({id}) => id === opened)
   expect(group, 'it leads to one of them').toBeDefined()
   expect(unwantedIn(group!), 'nobody is in it who was left out').toEqual([])
-  expect(wanted.filter(id => !group!.members.has(id)), 'nobody is left out').toEqual([])
+  expect(wanted.filter(id => (group!.members.get(id) ?? 'leave') === 'leave'), 'nobody is left out').toEqual([])
   clock.mockRestore()
 }))

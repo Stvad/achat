@@ -48,8 +48,9 @@ export interface Composers {
   /** Remembers whom these words in the text stand for. */
   mention(roomId: string, mention: Mention): void
   /** A mode with its own text replaces what's in the box, and any mode replaces a changed text of another one's.
-   *  Those come back afterwards. Otherwise what's in the box is for this message from now on, with what was waiting for it. */
-  start(roomId: string, mode: ComposerMode): void
+   *  Those come back afterwards. Otherwise what's in the box is for this message from now on, with what was waiting for it.
+   *  Going back to a change that was begun goes on with it, unless there are `words` for it: those then come before. */
+  start(roomId: string, mode: ComposerMode, words?: OutgoingText): void
   /** Ends the mode. Its own text is thrown away, and words typed for a reply are kept, for no message. */
   finish(roomId: string): void
   /** Empties the text box, ends the mode, and lets `act` send what was there. If that fails or achat closes
@@ -72,7 +73,9 @@ const both = (before: readonly Mention[], more: readonly Mention[]) => [...befor
 const join = (first: Text, second: Text): Text => ({text: [first.text, second.text].filter(Boolean).join('\n'), mentions: both(first.mentions, second.mentions)})
 
 const hasOwnText = (mode: ComposerMode | null) => mode?.text !== undefined
-const isSameReply = (one: ComposerMode, other: ComposerMode) => !hasOwnText(one) && one.id === other.id && one.message.eventId === other.message.eventId
+const isSame = (one: ComposerMode, other: ComposerMode) => one.id === other.id && one.message.eventId === other.message.eventId
+const isSameReply = (one: ComposerMode, other: ComposerMode) => !hasOwnText(one) && isSame(one, other)
+const isChanged = ({text, mode}: Draft) => !!text.trim() && text !== mode?.text
 
 /** The text box once what was in it is dealt with. `words` are left over from it. */
 const next = (words: Text, {aside, waiting: [first, ...waiting]}: Entry): Omit<Entry, 'leaving'> => {
@@ -157,15 +160,19 @@ export const createComposers = (drafts?: Drafts): Composers => {
     setText: (roomId, text) => set(roomId, {text}),
     clear: roomId => set(roomId, NOTHING),
     mention: (roomId, mention) => set(roomId, {mentions: both(get(roomId).mentions, [mention])}),
-    start: (roomId, mode) => {
+    start: (roomId, mode, words) => {
       const {text, mentions, mode: before, aside, waiting} = get(roomId)
+      const goesOn = hasOwnText(mode) && !words
+      if (goesOn && before && isSame(before, mode) && isChanged({text, mentions, mode: before})) return set(roomId, {mode})
+      const begun = goesOn ? waiting.find(one => isSame(one.mode!, mode)) : undefined
       const isForThis = (one: Draft) => isSameReply(one.mode!, mode)
-      const others = waiting.filter(one => !isForThis(one))
+      const others = waiting.filter(one => one !== begun && !isForThis(one))
       if (!hasOwnText(mode) && !hasOwnText(before)) set(roomId, {mode, waiting: others})
       else {
-        const written = before && text.trim() && text !== before.text ? [{text, mentions, mode: before}] : []
+        const written = before && isChanged({text, mentions, mode: before}) ? [{text, mentions, mode: before}] : []
         const draft = before ? aside : {text, mentions}
-        const box = hasOwnText(mode) ? {text: mode.text!, mentions: mode.mentions ?? [], aside: draft} : {...draft, aside: NOTHING}
+        const own = begun ?? {text: words?.body ?? mode.text!, mentions: (words ?? mode).mentions ?? []}
+        const box = hasOwnText(mode) ? {text: own.text, mentions: own.mentions, aside: draft} : {...draft, aside: NOTHING}
         set(roomId, {...box, mode, waiting: [...written, ...others]})
       }
       // The last first, because each goes above what's there.
@@ -200,7 +207,7 @@ export const createComposers = (drafts?: Drafts): Composers => {
         setText: (roomId, text) => all.setText(at(roomId), text),
         clear: roomId => all.clear(at(roomId)),
         mention: (roomId, mention) => all.mention(at(roomId), mention),
-        start: (roomId, mode) => all.start(at(roomId), mode),
+        start: (roomId, mode, words) => all.start(at(roomId), mode, words),
         finish: roomId => all.finish(at(roomId)),
         send: (roomId, act) => all.send(at(roomId), act),
         restore: (roomId, text, mode) => all.restore(at(roomId), text, mode),
