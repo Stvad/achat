@@ -65,6 +65,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `plusMenuFacet` | Something to send that isn't text, in the menu of the plus beside the text box, in rooms and threads. It takes files the person picks, does an action, or opens something of its own |
 | `composerModesFacet` | How the text box sends in a mode such as replying |
 | `composerSuggestersFacet` | What to offer while writing, such as names after an @. With `atOnce` it isn't offered but takes the place of what was typed, as 🎉 does of `:tada:` |
+| `beforeSendingFacet` | Other words for what somebody typed, when it's sent as a message or an answer. While they differ, the text box shows what will be sent, and can send it as typed. Only for one's own extensions |
 | `roomStatusFacet` | A line above the text box, such as who is typing |
 | `timelineButtonsFacet` | A button in the lower right corner of a conversation, such as ↓ to the newest message or @ to one that mentions you. It gets what's below that nobody has got to, and the mentions that haven't been on the screen |
 | `roomActionsFacet` | A control in the room's header |

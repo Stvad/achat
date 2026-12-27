@@ -67,7 +67,7 @@ It's 7 to 9 MB. So a device that has a whole version goes on opening that one wh
 
 **For something urgent**, set all days in `older` to one that has passed, and leave them like that. From then on, when there's a connection, none of these engines opens any more, and people wait for the download. Only the page from the server counts for this: an extension could forge what's on the device.
 
-On a device that's full, achat says so and tries again after a day.
+On a device that's full, achat says so and tries again after a day. With room for one engine only, the new one takes the place of the one before as soon as that may not open any more and the new one runs.
 
 ## Going back to the version before
 

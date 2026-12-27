@@ -7,6 +7,8 @@ interface Offer {
   /** The text before the cursor that these are for. */
   before: string
   from: number
+  /** What found the word that these are for. */
+  trigger: Pick<RegExp, 'exec'>
   suggestions: readonly ComposerSuggestion[]
 }
 
@@ -55,7 +57,7 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
         const match = trigger.exec(before)
         const all = match ? await suggest(match, roomId, chat).catch(() => []) : []
         const suggestions = isTyped.current ? all : all.filter(({atOnce}) => !atOnce)
-        if (stale || suggestions.length) return match && {before, from: match.index, suggestions}
+        if (stale || suggestions.length) return match && {before, from: match.index, trigger, suggestions}
       }
       return null
     }
@@ -70,9 +72,12 @@ export const useSuggestions = (roomId: string, box: RefObject<HTMLTextAreaElemen
     return () => { stale = true }
   }, [chat, roomId, suggesters, before, box, take])
 
-  // The ones for what was there before would replace the wrong text.
+  // The keys wait for the ones that fit what's there now: which one is marked changes with them.
   const current = offer?.before === before ? offer : null
-  const pick = (suggestion: ComposerSuggestion) => { if (current) take(current, suggestion) }
+  /** Also while it looks for others: whoever taps one means that one, and it takes the place of the word as it is now. */
+  const pick = (suggestion: ComposerSuggestion) => {
+    if (offer && offer.trigger.exec(before)?.index === offer.from) take({...offer, before}, suggestion)
+  }
   return {
     list: offer && (
       <ul className="suggestions" role="listbox" aria-label="Suggestions">

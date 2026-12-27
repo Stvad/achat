@@ -1,5 +1,5 @@
 // @vitest-environment node
-import {chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, join} from 'node:path'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
@@ -226,8 +226,10 @@ describe('saving the pictures', () => {
   })
 
   it('ends if they can’t be written at all', async () => {
-    chmodSync(folder, 0o500)
-    await expect(save([picture(PNG)])).rejects.toThrow(/EACCES/)
+    // Not by its rights, which don't stop root, as in a cloud session.
+    rmdirSync(folder)
+    writeFileSync(folder, 'a file')
+    await expect(save([picture(PNG)])).rejects.toThrow(/ENOTDIR/)
   })
 
   it('takes no folder in a repository, where they could be committed', () => {

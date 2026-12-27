@@ -5,6 +5,7 @@ import {AppProvider} from '@/app/context'
 import type {ChatApi, PlaceIn} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {beforeSendingFacet} from '@/app/extensionPoints'
 import {Attach} from './Attach'
 import {stagingOf} from './staging'
 
@@ -26,18 +27,28 @@ afterEach(async () => {
 const pass = (ms: number) => act(async () => vi.advanceTimersByTime(ms))
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent, ariaLabel}) => [textContent, ariaLabel].includes(name))!
 const status = () => page.querySelector('dialog [role=status]')?.textContent
-const open = async ({refused = null, keeps = false}: {refused?: string | null; keeps?: boolean} = {}) => {
+const open = async ({refused = null, keeps = false, more = []}: {refused?: string | null; keeps?: boolean; more?: Parameters<typeof resolveFacetRuntimeSync>[0]} = {}) => {
   const send = vi.fn(() => new Promise<void>(() => {}))
   let found: (place: PlaceIn) => void = () => {}
   const look = () => new Promise<PlaceIn>(resolve => { found = resolve })
   const chat = {
-    subscribe: () => () => {}, version: () => 0, roomSettings: {mentionsEveryone: () => false}, people: {inRoom: async () => []}, drafts: createDevice().reopen(),
+    subscribe: () => () => {}, version: () => 0, threads: {here: null}, roomSettings: {mentionsEveryone: () => false}, people: {inRoom: async () => []}, drafts: createDevice().reopen(),
     attachments: {refusal: async () => refused, send, location: {look, isKept: async () => keeps}},
   } as unknown as ChatApi
-  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Attach roomId="!r" /></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(more)}><Attach roomId="!r" /></AppProvider>))
   await act(async () => void stagingOf(chat).add('!r', [new File(['x'], 'a.mp4')]))
   return {chat, send, found: (place: PlaceIn) => act(async () => found(place))}
 }
+
+it('says that a caption goes as typed where an extension would change a message', async () => {
+  const says = () => page.textContent.includes('This goes as you typed it')
+  const {chat} = await open({more: beforeSendingFacet.of({id: 'arrows', words: typed => typed.replace('->', '→')})})
+  const caption = (words: string) => act(async () => stagingOf(chat).setCaption('!r', words))
+  await caption('the lake')
+  expect(says()).toBe(false)
+  await caption('to -> the lake')
+  expect(says()).toBe(true)
+})
 
 it('says that it’s checking only once that takes a while, and until it’s done', async () => {
   const {found} = await open()
