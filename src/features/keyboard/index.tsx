@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {backgroundFacet, settingsFacet, shortcutsFacet, type ShortcutPlace} from '@/app/extensionPoints'
+import {backgroundFacet, mainShortcutsFacet, settingsFacet, shortcutsFacet, type ShortcutPlace} from '@/app/extensionPoints'
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
 import {showCombination, useKeysOf} from '@/app/shortcuts'
@@ -32,12 +32,12 @@ const Setting = () => {
 }
 
 export const keyboardFeature = [
-  shortcutsFacet.of({
-    id: 'jump', label: 'Go to a conversation, person or message', group: 'Getting around', keys: 'Mod+K', always: true, fixed: 'room',
+  mainShortcutsFacet.of({
+    id: 'jump', label: 'Go to a conversation, person or message', group: 'Getting around', keys: 'Mod+K',
     run: ({show}) => show({label: 'Go to', wide: true, Component: Jump}),
   }),
-  shortcutsFacet.of({
-    id: 'shortcuts', label: 'This list', group: 'Getting around', keys: ['Mod+/', 'F1'], always: true, fixed: 'room',
+  mainShortcutsFacet.of({
+    id: 'shortcuts', label: 'This list', group: 'Getting around', keys: ['Mod+/', 'F1'],
     run: ({show}) => show({label: LIST, wide: true, Component: ShortcutList}),
   }),
   format('bold', 'Bold', 'Mod+B', mark('**')),

@@ -1,12 +1,12 @@
 import {expect, it} from 'vitest'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {features} from '@/features'
-import {messageActionsFacet, shortcutsFacet} from './extensionPoints'
+import {mainShortcutsFacet, messageActionsFacet, shortcutsFacet} from './extensionPoints'
 import {parseKeys} from './shortcuts/keys'
 import {shellShortcuts} from './shortcuts/shell'
 
 const runtime = resolveFacetRuntimeSync([...features, shellShortcuts])
-const all = [...runtime.read(messageActionsFacet).flatMap(({id, keys}) => (keys === undefined ? [] : [{id, keys, where: 'message'}])), ...runtime.read(shortcutsFacet)]
+const all = [...runtime.read(messageActionsFacet).flatMap(({id, keys}) => (keys === undefined ? [] : [{id, keys, where: 'message'}])), ...runtime.read(shortcutsFacet), ...runtime.read(mainShortcutsFacet)]
   .map(({id, keys, where = 'anywhere'}) => ({id, where, keys: typeof keys === 'string' ? [keys] : keys}))
 
 /** Which of them it is depends on where someone is, or on which message. */

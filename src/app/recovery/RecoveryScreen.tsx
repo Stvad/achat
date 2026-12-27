@@ -9,7 +9,11 @@ import {SaveKey} from './SaveKey'
 import {StartOver} from './StartOver'
 import {UnlockForm} from './UnlockForm'
 import {UnlockWays} from './UnlockWays'
-import {useAttempt, useHeld, useRecovery} from './useRecovery'
+import {useAttempt, useHeld, useLacksReminderKey, useRecovery} from './useRecovery'
+
+/** A new key can't open what this device can't, so making one gives up the reminders. */
+const ReminderWarning = ({me}: {me: Me}) =>
+  useLacksReminderKey(me) && <p>Do you use reminders? They still need the old key. Enter it in Settings first, or they’re lost.</p>
 
 const Steps = ({me}: {me: Me}) => {
   /** While keys are being made, the account can look as if its keys were lost. Starting over must not
@@ -71,7 +75,9 @@ const Steps = ({me}: {me: Me}) => {
       return (
         <div className="recovery">
           <h3>Recovery is on</h3>
-          <p>Your recovery key opens your encrypted messages on a new device. If you can’t find it, make a new one here. The old one stops working.</p>
+          <p>Your recovery key opens your encrypted messages on a new device. It was shown once, when it was made, here or in another app such as Element.</p>
+          <p>Can’t find it? Make a new one here. You lose no messages by that. Only the old key stops working.</p>
+          <ReminderWarning me={me} />
           {problem}
           {make(replaceRecoveryKey, 'Make a new recovery key')}
         </div>

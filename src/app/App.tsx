@@ -1,26 +1,30 @@
-import {useEffect, useMemo, useRef, useState} from 'react'
+import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
 import {forgetDrafts, hasDrafts} from '@/chat/drafts'
+import {forgetEverVerified} from '@/chat/everVerified'
 import {createEngineChat} from '@/chat/engineChat'
-import {finishErasing, isErasing, losesKeys, otherLogins, signOut, wipe} from '@/engine/device'
+import {afterSignOut, finishErasing, isErasing, otherLogins, signOut, wipe, type AfterSignOut} from '@/engine/device'
 import {startEngine, type Engine} from '@/engine/engine'
 import type {SessionInfo} from '@/engine/generated/protocol'
 import {completeOAuth, type OAuthCallback} from '@/engine/oauth'
 import {claimTab, isTabFree, type Claim} from '@/engine/soleTab'
+import {forgetUploadLimit} from '@/engine/uploadLimit'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
 import {forgetNotifications} from '@/features/messagePush'
 import {forgetDevicesQuiet} from '@/features/devices/quiet'
 import {forgetQuickReactions} from '@/features/reactions/quick'
+import {forgetSkinTone} from '@/features/reactions/skinTone'
 import {forgetReminderPushes} from '@/features/reminderPush'
-import {forgetShared} from '@/features/shareTarget/shared'
+import {forgetShared, hasShared} from '@/features/shareTarget/shared'
 import {forgetTranscriptions} from '@/features/transcription/useTranscription'
 import {followBackground} from './background'
 import {Boundary, Contributions} from './Boundary'
 import {AppProvider, RoomProvider, useChatData, useFacet} from './context'
 import {noticesFacet} from './extensionPoints'
 import {canStillDraw} from './drawing'
-import {forgetExtensions} from './extensions/approvals'
+import {forgetExtensions, mayAnyStart} from './extensions/code'
 import {createExtensions, hasRunExtensions} from './extensions/running'
+import {takeBadEnding} from './extensions/watch'
 import {OldVersionBanner} from './OldVersionBanner'
 import {RecoveryBanner} from './RecoveryBanner'
 import {forgetPutOff} from './recovery/later'
@@ -32,12 +36,13 @@ import {ScreenView} from './ScreenView'
 import {Settings, SettingsLink} from './Settings'
 import {SignIn, type PasswordSignIn} from './SignIn'
 import {useStill} from './still'
-import {mayInterrupt, stayOpen} from './stayOpen'
+import {forgetUnsentHere, hasUnsentHere, mayInterrupt, stayOpen} from './stayOpen'
 import {Shortcuts} from './shortcuts'
 import {shellShortcuts} from './shortcuts/shell'
 import {SyncNotice} from './SyncNotice'
 import {hasColours, useTheme} from './theme'
-import {useUpdateReady} from './updates'
+import {UnkeptNotice} from './UnkeptNotice'
+import {noteStarted, useUpdateReady} from './updates'
 
 const Rooms = ({selected}: {selected: string | null}) =>
   useChatData(chat => chat.ready(), []) ? <RoomList selected={selected} /> : <p className="quiet pad">Loading your rooms…</p>
@@ -60,12 +65,33 @@ const Themed = () => {
 }
 
 const Notices = () => <Contributions items={useFacet(noticesFacet)} props={{}} />
+const BECOMES_OF_MESSAGES: Record<AfterSignOut, string> = {
+  'nothing-encrypted': '',
+  recoverable: 'Your messages come back when you sign in again and enter your recovery key. If you don’t have it, cancel, and make a new one under “Recovery” in Settings first.',
+  'needs-old-key': 'Your messages come back only with your recovery key, when you sign in again. If you don’t have it, cancel.',
+  'not-uploaded': 'Some keys aren’t in your backup yet. Without them you can never read those messages again. Cancel, keep achat open with a connection for a while, and try again.',
+  'only-here': 'Some keys may exist only here. Without them you can never read those messages again. To keep them, cancel, and open “Recovery” in Settings first.',
+}
 
 /** An installed achat has no address bar, so this may be the only way to start without extensions. */
 const Broken = () => (
   <p className="error pad">Something in achat broke. <button className="chip" onClick={() => location.reload()}>Open it again</button>{' '}
     {hasRunExtensions() && <a className="chip" href="/?safe">Without extensions</a>}</p>
 )
+
+/** An extension can hang long after it started, and an installed achat has no address to add `?safe` to. Asked only once this
+ *  page is the one that runs, because another one that's fine takes its note away when it hands over. */
+const AskAfterBadEnding = ({children}: {children: ReactNode}) => {
+  const [asks, setAsks] = useState(() => takeBadEnding() && mayAnyStart())
+  if (!asks) return children
+  return (
+    <main className="gate">
+      <p>achat was stopped last time while it was open. One of your extensions may have got it stuck.</p>
+      <a className="chip" href="/?safe">Start without extensions</a>
+      <button className="primary" onClick={() => setAsks(false)}>Start as usual</button>
+    </main>
+  )
+}
 
 /** For a question whether to erase this device, which has only one place for everybody's keys. */
 const alsoOthers = async (engine: Engine, own: SessionInfo): Promise<string> => {
@@ -126,13 +152,17 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
     return () => {
       endings.forEach(end => end())
       chat.dispose()
+      forgetUnsentHere()
     }
   }, [extensions, chat])
   const ask = useQuestion()
   const askToSignOut = () => ask(async () => {
-    const [keys, others, unsent] = await Promise.all([losesKeys(engine, session.user_id), alsoOthers(engine, session), hasDrafts()])
-    const warnings = [others, keys && ' Some keys may exist only here. Without them you can never read those messages again.', unsent && ' What you started writing and haven’t sent is deleted too.']
-    return `Sign out and delete this device’s messages and keys?${warnings.filter(Boolean).join('')}`
+    const [messages, others, unsent] = await Promise.all([afterSignOut(engine, session.user_id), alsoOthers(engine, session), hasUnsentHere() || hasDrafts().then(has => has || hasShared())])
+    return [
+      `Sign out and delete this device’s messages and keys?${others}`,
+      BECOMES_OF_MESSAGES[messages],
+      unsent && 'What you started writing and haven’t sent is deleted too.',
+    ].filter(Boolean).join('\n\n')
   })
   /** The shell's own screens have the place of a conversation. The others go over the room list. */
   const own = screen === SETTINGS ? <Settings me={me} onSignOut={() => void askToSignOut().then(yes => yes && onSignOut())} /> : screen === RECOVERY ? <RecoveryScreen me={me} /> : null
@@ -141,6 +171,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
       <Themed />
       <div className="shell" data-view={selected || own ? 'main' : 'list'}>
         <SyncNotice engine={engine} />
+        <UnkeptNotice chat={chat} />
         <nav>
           <Boundary fallback={<Broken />}>
           <div className="under-screen" inert={!!screen && !own}>
@@ -187,7 +218,7 @@ const Waiting = ({what}: {what: string}) => {
 }
 
 /** Forgets what features keep outside the engine's databases. */
-const outsideEngine = [forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetExtensions, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetTranscriptions]
+const outsideEngine = [forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUploadLimit]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 /** A page that can't draw asks before it's loaded again. By itself that could go on forever. */
 const sayErasingFailed = async (show: (phase: Phase) => void) => {
@@ -226,7 +257,7 @@ const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
   const ended = (await engine.rpc.session.listAccounts()).findLast(account => account.needs_reauth)
   if (!ended || error || signIn) return {kind: 'signed-out', engine, error}
   // Our own server doesn't know about it, and would go on. Signing in again brings them back.
-  void forgetReminderPushes().catch(e => console.warn('Reminders may still arrive', e))
+  void forgetReminderPushes(() => true).catch(e => console.warn('Reminders may still arrive', e))
   return {kind: 'rejected', engine, account: ended}
 }
 
@@ -308,6 +339,9 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     return () => void stop()
   }, [wanted, round])
 
+  const hasStarted = 'engine' in phase
+  useEffect(() => { if (hasStarted) noteStarted() }, [hasStarted])
+
   const startOver = async (erase: typeof signOut, engine: Engine) => {
     const isMine = async () => !!(await claim.current?.isHeld())
     if (erasing.current) return // asked twice
@@ -357,6 +391,6 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       return <Rejected engine={phase.engine} account={phase.account} onErase={() => void startOver(wipe, phase.engine)}
         onSignIn={() => (hasRunExtensions() ? signInOnNewPage() : setPhase({kind: 'signed-out', engine: phase.engine}))} />
     case 'running':
-      return <Shell engine={phase.engine} session={phase.session} onSignOut={() => void startOver(signOut, phase.engine)} />
+      return <AskAfterBadEnding><Shell engine={phase.engine} session={phase.session} onSignOut={() => void startOver(signOut, phase.engine)} /></AskAfterBadEnding>
   }
 }

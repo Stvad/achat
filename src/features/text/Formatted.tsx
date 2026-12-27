@@ -26,6 +26,7 @@ interface Look {
   parts: ReadonlyMap<Node, readonly Part[]>
   /** What the reader takes for the words of each link that the sender made. */
   words: ReadonlyMap<Node, string>
+  isLoud: boolean
 }
 
 // Senders write this HTML. It's read as data and rebuilt from the elements below, never inserted:
@@ -75,6 +76,17 @@ const Spoiler = ({children}: {children: ReactNode}) => {
 
 const REORDERING = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/
 
+/** Narrower than a space between words, so nobody sees them in an address. */
+const THIN_SPACES = /[\u2006\u2008-\u200A\u202F\u205F]/g
+
+/** Between two letters, any character may be drawn like a dot, except these: letters, digits, currencies, emoji, and usual punctuation and signs. */
+const NO_DOT = String.raw`[\p{Lu}\p{Ll}\p{Lt}\p{Lo}\p{Sc}\p{Extended_Pictographic}!-\-\/-~\u00A1-\u00BF\u00D7\u00F7\u02B9-\u02BF\u2010-\u201F\u2030-\u203A\u2044\u2190-\u21FF\u2212\u221A\u221E\u2248-\u226B\u266D-\u266F\p{scx=Kana}]`
+/** Other alphabets have digits and punctuation of their own, which are usual there. */
+const LETTER = String.raw`[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\d]`
+const LOOKS_LIKE_ADDRESS = new RegExp(String.raw`https?:\/\/|[\p{L}\p{N}]\p{M}*[.\u3002]\p{M}*\p{L}|${LETTER}\p{Mn}*(?!${NO_DOT})[^\s.\p{Mn}]\p{Mn}*${LETTER}`, 'iu')
+/** Without the quotes, brackets and full stops around a word, which aren't part of an address. */
+const INSIDE = /[\p{L}\p{N}].*[\p{L}\p{N}]/u
+
 /** Whether a word is an address on this host. Anything that looks like an address and isn't plainly this one is not. */
 const leadsTo = (word: string, hostname: string) => {
   try {
@@ -90,8 +102,8 @@ const leadsTo = (word: string, hostname: string) => {
 const misleads = (words: string, {protocol, hostname}: URL) => {
   if (protocol === 'mailto:') return false
   // Look-alikes of letters and dots become the usual ones, and what can't be seen goes.
-  const seen = words.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '')
-  const addresses = seen.split(/\s+/).filter(word => /[\p{L}\p{N}][.\u3002]\p{L}/u.test(word))
+  const seen = words.replace(THIN_SPACES, '').normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+  const addresses = seen.split(/\s+/).flatMap(word => INSIDE.exec(word)?.[0] ?? []).filter(word => LOOKS_LIKE_ADDRESS.test(word))
   return REORDERING.test(words) || addresses.some(address => !leadsTo(address, hostname))
 }
 
@@ -111,7 +123,7 @@ const FAR = 255
 /** One of `REORDERING`. */
 const SUSPICIOUS = '\u202E'
 /** JavaScript counts U+FEFF as a space, but nobody sees it. */
-const isSpace = (character: string) => character !== '\uFEFF' && /\s/.test(character)
+const isSpace = (character: string) => character !== '\uFEFF' && /\s/.test(character) && character.search(THIN_SPACES) < 0
 /** With everything up to the next spaces, because an address can be put together from links that touch, and words
  *  between them. If that's too long to look at, the link has to say where it goes. */
 const wordsAround = (text: string, start: number, end: number) => {
@@ -122,6 +134,10 @@ const wordsAround = (text: string, start: number, end: number) => {
 }
 
 const LINE = new Set(['blockquote', 'br', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'li', 'ol', 'p', 'pre', 'table', 'td', 'th', 'tr', 'ul'])
+const BLOCK = new RegExp(`</?(${[...LINE].filter(tag => tag !== 'br').join('|')})\\b`, 'i')
+/** Whether all of it is words in lines, without paragraphs, lists or the like. */
+export const isOnlyWords = (html: string) => !BLOCK.test(html)
+
 /** Stands for code or a link beside words. It's no letter, so nothing before it counts as the start of a line. */
 const SOMETHING = '\uFFFC'
 
@@ -219,6 +235,8 @@ const draw = (node: Node, look: Look, depth: number): ReactNode => {
     case 'ol': return <ol start={Number(node.getAttribute('start')) || undefined}>{children()}</ol>
     case 'table': return <div className="wide"><table>{children()}</table></div>
     case 'span':
+      // The engine marks the word, whoever wrote it. Without the right to it, or in a quote, it told nobody.
+      if (look.isLoud && node.hasAttribute('data-mx-room-mention') && !node.closest('blockquote')) return <span className="mention me">{children()}</span>
       if (node.hasAttribute('data-mx-spoiler')) return <Spoiler>{children()}</Spoiler>
       return node.hasAttribute('data-plain-body') ? <span className="as-typed">{children()}</span> : children()
     case 'a': {
@@ -234,12 +252,12 @@ const draw = (node: Node, look: Look, depth: number): ReactNode => {
 }
 
 /** Text with formatting, from HTML that a sender wrote. */
-export const Formatted = ({html, find = NONE}: {html: string; find?: FindLinks}) => {
+export const Formatted = ({html, find = NONE, isLoud = false}: {html: string; find?: FindLinks; isLoud?: boolean}) => {
   const {people: {me}} = useChat()
   return useMemo(() => {
     const body = parse(html)
-    return drawAll(body, {me, ...lookAt(body, find)}, 0)
-  }, [html, me, find])
+    return drawAll(body, {me, isLoud, ...lookAt(body, find)}, 0)
+  }, [html, me, find, isLoud])
 }
 
 /** The same for text without any. */

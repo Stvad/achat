@@ -1,6 +1,6 @@
 import type {ChatApi} from '@/chat/api'
 import type {Composers} from '../composers'
-import type {ShortcutPlace, Writing} from '../extensionPoints'
+import type {MainShortcutPlace, Writing} from '../extensionPoints'
 import type {Route} from '../route'
 import {conversationAt, focusedRow, goTo, textBoxIn} from './focus'
 
@@ -32,10 +32,10 @@ interface Around {
   viewIn(roomId: string, threadId: string | null): {chat: ChatApi; composers: Composers}
   wholeChat: ChatApi
   rooms: readonly string[]
-  show: ShortcutPlace['show']
+  show: MainShortcutPlace['show']
 }
 
-export const placeAt = ({target, route, viewIn, wholeChat, rooms, show}: Around): ShortcutPlace => {
+export const placeAt = ({target, route, viewIn, wholeChat, rooms, show}: Around): MainShortcutPlace => {
   const {roomId} = route
   const conversation = roomId === null ? null : conversationAt(target)
   const threadId = conversation?.matches('.thread') ? route.threadId : null

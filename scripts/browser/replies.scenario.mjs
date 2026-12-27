@@ -1,6 +1,6 @@
 // Answering a message, and going from the answer to the original.
 import assert from 'node:assert/strict'
-import {chooseFiles, menuOf, onScreen, openRoom, plainText, sendInThread, until} from './fixture.mjs'
+import {chooseFiles, encryption, menuOf, onScreen, openRoom, plainText, sendInThread, until} from './fixture.mjs'
 
 const swipe = async (page, context, browserName, bubble) => {
   const {x, y, width, height} = await bubble.boundingBox()
@@ -30,6 +30,14 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   const {event_id: regrettedId} = await (await plainText(bob, longRoom, 'something regretted')).json()
   await bob.sendEvent(longRoom, 'm.room.message', {msgtype: 'm.text', body: 'about that', 'm.relates_to': {'m.in_reply_to': {event_id: regrettedId}}})
   await bob.sendEvent(longRoom, 'm.room.message', {msgtype: 'm.text', body: 'a late answer', 'm.relates_to': {'m.in_reply_to': {event_id: originalId}}})
+
+  const {room_id: editedRoom} = await alice.createRoom({name: 'Changed plans', invite: [bob.getUserId()], initial_state: [encryption]})
+  await bob.joinRoom(editedRoom)
+  await until('Bob to know that it’s encrypted', () => bob.getCrypto().isEncryptionEnabledInRoom(editedRoom))
+  const {event_id: changedId} = await bob.sendTextMessage(editedRoom, 'dinner at seven')
+  await bob.sendEvent(editedRoom, 'm.room.message', {msgtype: 'm.text', body: '* dinner at eight', 'm.new_content': {msgtype: 'm.text', body: 'dinner at eight'}, 'm.relates_to': {rel_type: 'm.replace', event_id: changedId}})
+  for (let sent = 0; sent < 60; sent += 10) await Promise.all(Array.from({length: 10}, (_, i) => plainText(bob, editedRoom, `more ${sent + i}`)))
+  await bob.sendEvent(editedRoom, 'm.room.message', {msgtype: 'm.text', body: 'see you there', 'm.relates_to': {'m.in_reply_to': {event_id: changedId}}})
 
   // The engine reads all of a room's history in the background, for search, and an open room gets it too.
   const letHistoryThrough = gate.holdSecondPage()
@@ -92,6 +100,21 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
   await shot('long-quote')
   assert.deepEqual(await tooWide(), [], 'nor may the quote')
   step('answering a long message fits the screen')
+
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await openRoom(page, /Changed plans/)
+  await row('see you there').locator('.quote', {hasText: 'dinner at eight'}).waitFor()
+  assert.equal(await row('see you there').locator('.quote .trust').count(), 0, 'both were encrypted')
+  assert.equal(await row('dinner at').count(), 0, 'it must not be loaded yet for this to mean anything')
+  await shot('quote-edited')
+  step('the quote of a message that isn’t loaded has its words from after an edit')
+
+  await bob.sendEvent(editedRoom, 'm.room.message', {msgtype: 'm.text', body: '* dinner at nine', 'm.new_content': {msgtype: 'm.text', body: 'dinner at nine'}, 'm.relates_to': {rel_type: 'm.replace', event_id: changedId}})
+  await row('see you there').locator('.quote', {hasText: 'dinner at nine'}).waitFor()
+  await bob.redactEvent(editedRoom, changedId)
+  await row('see you there').locator('.quote', {hasText: 'isn’t available'}).waitFor()
+  assert.equal(await row('dinner at').count(), 0, 'it must not be loaded yet for this to mean anything')
+  step('and follows it when it’s edited or deleted while somebody looks')
 
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await openRoom(page, /Long read/)

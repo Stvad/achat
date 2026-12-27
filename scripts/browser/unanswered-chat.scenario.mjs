@@ -1,0 +1,53 @@
+// Writing to somebody for the first time fails although the server has made the room. Trying again goes on with that one.
+import assert from 'node:assert/strict'
+import {until} from './fixture.mjs'
+
+export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlock, step, shot}) => {
+  const joined = async () => (await alice.getJoinedRooms()).joined_rooms.length
+  const write = async id => {
+    await page.goto(`${app}/#/screen/join/${encodeURIComponent(`https://matrix.to/#/${id}`)}`)
+    await page.getByRole('button', {name: 'Send a message'}).click()
+  }
+  const toList = async () => {
+    await page.goto(`${app}/#/`)
+    await page.getByRole('link', {name: 'New chat'}).waitFor()
+  }
+  await page.goto(app)
+  await signIn()
+  await unlock()
+  const before = await joined()
+
+  const nobody = '@nobody:nowhere.invalid'
+  for (let tries = 1; tries <= 3; tries++) {
+    await write(nobody)
+    await page.getByText(/nowhere\.invalid\.$/).waitFor()
+    if (tries === 1) await shot('refused')
+    await toList()
+    await page.locator('.room-name').getByText('Empty Room').waitFor() // achat has heard of it
+    assert.equal(await joined() - before, 1, `after ${tries} tries`)
+  }
+  await shot('list')
+  step('trying again to write to somebody whose server doesn’t answer makes no more chats')
+
+  const bobId = bob.getUserId()
+  // The room gets made, but he can't be invited just then.
+  gate.meddle = async ({path, body, token}) => {
+    if (!/\/createRoom/.test(path)) return
+    gate.meddle = null
+    assert.ok((await fetch(`${homeserver}${path}`, {method: 'POST', headers: {Authorization: `Bearer ${token}`}, body: JSON.stringify({...JSON.parse(body), invite: []})})).ok)
+    return {status: 504}
+  }
+  await write(bobId)
+  await page.getByRole('alert').or(page.locator('.error')).first().waitFor()
+  await toList()
+  await until('achat to have heard of it', async () => await page.locator('.room-name').getByText('Empty Room').count() === 2)
+  await write(bobId)
+  const box = page.getByLabel('Message', {exact: true})
+  await box.waitFor()
+  const invited = await until('Bob to be invited', () => bob.getRooms().find(room => room.getMyMembership() === 'invite' && room.getDMInviter()))
+  assert.ok(decodeURIComponent(page.url()).endsWith(invited.roomId), page.url())
+  await bob.joinRoom(invited.roomId)
+  await until('it to count as the chat with Bob', () => alice.getAccountData('m.direct')?.getContent()[bobId]?.includes(invited.roomId))
+  assert.equal(await joined() - before, 2)
+  step('it goes on with the chat that’s there once they can be invited')
+}

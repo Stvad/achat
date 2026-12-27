@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {useChat, useChatData} from '@/app/context'
+import {useChat, useChatData, useStill} from '@/app/context'
 import {backgroundFacet, messageActionsFacet, messageExtrasFacet, noticesFacet, panelsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {messageHref, panelHref, screenHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
@@ -78,11 +78,11 @@ const AllReminders = () => {
 
 /** The way to all of them. */
 const Status = () => {
-  const {all} = useReminders()
-  if (!all?.length) return null
+  const count = useStill(useReminders().all?.length)
+  if (!count) return null
   return (
     <SettingsSection title="Reminders">
-      <p>{all.length === 1 ? '1 reminder' : `${all.length} reminders`}</p>
+      <p>{count === 1 ? '1 reminder' : `${count} reminders`}</p>
       <a className="chip" href={screenHref(SCREEN)}>Show</a>
     </SettingsSection>
   )

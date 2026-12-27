@@ -35,3 +35,22 @@ it('waits for messages that arrive after the start was reached', async () => {
   })
   expect(await history.loadBackTo('!r:x', '$a')).toBe('a')
 })
+
+it('is done as soon as it’s there, whatever the page being loaded takes', async () => {
+  const {timeline, history} = setUp([[item('a')], [item('c')]])
+  timeline.loadOlder.mockReturnValue(new Promise(() => {}))
+  timeline.changesWithin.mockImplementationOnce(async () => {
+    timeline.items.unshift(item('b'))
+    return true
+  })
+  expect(await history.loadBackTo('!r:x', '$b')).toBe('b')
+  expect(timeline.loadOlder).toHaveBeenCalledOnce()
+})
+
+it('fails when a page does, also if something else changed just then', async () => {
+  const {timeline, history} = setUp([[item('a')], [item('c')]])
+  timeline.loadOlder.mockRejectedValue(new Error('offline'))
+  timeline.changesWithin.mockResolvedValue(true)
+  await expect(history.loadBackTo('!r:x', '$a')).rejects.toThrow('offline')
+  expect(timeline.loadOlder).toHaveBeenCalledOnce()
+})

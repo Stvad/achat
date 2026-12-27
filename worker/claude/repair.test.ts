@@ -116,7 +116,7 @@ describe('when the session has ended', () => {
     expect([(await world.picture(1)).status, (await world.picture(2)).status]).toEqual([200, 200])
   })
 
-  it('its change waits for a ✅ if what the request referred to was edited and has a link now', async () => {
+  it('its change waits for the owner if what the request referred to was edited and has a link now', async () => {
     const id = world.put(OWNER, {msgtype: 'm.text', body: 'years would be nice'})
     await world.write(OWNER, '@Claude do that', {'m.relates_to': {'m.in_reply_to': {event_id: id}}})
     await world.session({state: 'leaving'})
@@ -131,6 +131,20 @@ describe('when the session has ended', () => {
     pass(5 * 24 * 60)
     await conflict()
     expect(await world.session()).toEqual({follow_ups: [], stop: false})
+  })
+
+  it('another one goes on a minute later if the homeserver failed at the wrong moment', async () => {
+    let failures = 1
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (url.endsWith(`/event/${encodeURIComponent(thread)}`) && failures-- > 0 ? new Response('{}', {status: 502}) : world.fakeFetch(url, init)))
+    await conflict()
+    expect(world.briefs).toHaveLength(1)
+    await world.nextMinute()
+    expect(world.briefs).toHaveLength(2)
+    expect(world.last().body).toContain(SESSION)
+    await world.session({state: 'leaving'})
+    pass(4 * 60)
+    await look()
+    expect(world.last().body).toContain('I had it looked into once, without success')
   })
 
   it('that uses up none of the owner’s requests, but there’s a limit of its own', async () => {
@@ -202,7 +216,7 @@ describe('giving up', () => {
     expect(since().filter(({body}) => body.includes('having this looked into'))).toHaveLength(3)
   })
 
-  it('is what a ✅ hears about, too', async () => {
+  it('is what a ✅ is told, too', async () => {
     await fail(4)
     await world.react(OWNER, world.last().id)
     expect(world.last().body).toContain('can’t go in as it is')
@@ -262,14 +276,6 @@ describe('after a “stop”', () => {
     expect(world.briefs).toHaveLength(1)
   })
 
-  it('a ✅ says that nobody will bring it up to date', async () => {
-    await world.finishChecks('success')
-    const {id} = world.last()
-    await write('stop')
-    world.pull!.mergeable = false
-    await world.react(OWNER, id)
-    expect(world.bodies().join()).toContain('Its session was told to stop. To go on')
-  })
 })
 
 describe('a draft', () => {
@@ -283,7 +289,7 @@ describe('a draft', () => {
     expect(await news()).toHaveLength(1)
   })
 
-  it('that was left is nobody else’s to finish, because it would then be offered for a ✅', async () => {
+  it('that was left is nobody else’s to finish, because the owner would then be asked about it', async () => {
     await draft()
     await world.session({state: 'leaving'})
     pass(1)
@@ -357,18 +363,17 @@ describe('the brakes', () => {
     expect(since()).toHaveLength(sessions === 1 ? 1 : 2)
   })
 
-  it('hold when a ✅ is pushed again and again', async () => {
+  it('hold when somebody tries to approve it again and again', async () => {
     await world.finishChecks('success')
-    const {id} = world.last()
+    const page = (await world.openPage())!
     await world.session({state: 'leaving'})
     world.starts = Array.from({length: 9}, () => new Response('{}', {status: 429}))
     world.pull!.mergeable = false
-    const {id: tick, status} = await world.react(OWNER, id)
-    for (let time = 0; time < 5; time++) {
+    for (let time = 0; time < 6; time++) {
+      expect(await world.sign(page)).toContain('doesn’t fit')
       pass(2)
-      await world.push(tick)
     }
-    expect([status, world.starts.length]).toEqual([200, 8])
+    expect(world.starts).toHaveLength(8)
   })
 })
 
@@ -422,19 +427,14 @@ it('changes nothing about who has to approve', async () => {
   expect(world.merges).toEqual([{sha: 'bbb', number: '12'}])
 })
 
-it('doesn’t have a ✅ pushed again because it couldn’t be started', async () => {
+it('starts when somebody approves it too late, too, and says why it isn’t merged though nothing could be started', async () => {
   await world.finishChecks('success')
-  const {id} = world.last()
+  const page = (await world.openPage())!
   world.pull!.mergeable = false
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (url.endsWith('/commits/main') ? Promise.reject(new Error('away')) : world.fakeFetch(url, init)))
-  expect((await world.react(OWNER, id)).status).toBe(200)
-})
-
-it('starts on a ✅ that comes too late, too', async () => {
-  await world.finishChecks('success')
-  const {id} = world.last()
-  world.pull!.mergeable = false
-  await world.react(OWNER, id)
+  expect(await world.sign(page)).toContain('doesn’t fit')
+  vi.stubGlobal('fetch', world.fakeFetch)
+  await world.sign(page)
   expect(world.merges).toEqual([])
   expect(await news()).toHaveLength(1)
 })

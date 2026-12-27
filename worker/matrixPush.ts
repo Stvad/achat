@@ -48,9 +48,9 @@ const partsOf = (type: string, content: Fields): Fields => {
     const {algorithm, session_id, ciphertext} = content
     return {algorithm, session_id, ciphertext, 'm.relates_to': relation}
   }
-  const {msgtype, body, filename, membership} = content
+  const {msgtype, body, format, filename, membership} = content
   return {
-    msgtype: cut(msgtype, MAX_NAME), body: cut(body, MAX_TEXT), filename: cut(filename, MAX_TEXT), membership: cut(membership, MAX_NAME),
+    msgtype: cut(msgtype, MAX_NAME), body: cut(body, MAX_TEXT), format: cut(format, MAX_NAME), filename: cut(filename, MAX_TEXT), membership: cut(membership, MAX_NAME),
     'm.relates_to': relation, 'org.matrix.msc3245.voice': 'org.matrix.msc3245.voice' in content ? {} : undefined,
   }
 }
@@ -61,7 +61,7 @@ const toPayload = (ids: MessagePush, {type, sender, content, sender_display_name
   const named: MessagePush = {...placed, sender: isId(sender) ? {id: sender, name: cut(name, MAX_NAME)} : undefined, room: cut(room, MAX_NAME)}
   const whole: MessagePush = {...named, event: isId(type) ? {type, content: partsOf(type, fields(content))} : undefined}
   const fits = (payload: string) => new TextEncoder().encode(payload).length <= MAX_PAYLOAD
-  return [whole, named].map(push => JSON.stringify(push)).find(fits) ?? JSON.stringify(placed)
+  return [whole, named].map(push => JSON.stringify(push)).find(fits) ?? JSON.stringify(ids)
 }
 
 export const notify = async (

@@ -1,12 +1,13 @@
 import {decode, isBlurhashValid} from 'blurhash'
 import type {Engine} from '@/engine/engine'
 import type {SendStateView, TimelineItemContentView} from '@/engine/generated/protocol'
-import type {Message} from './api'
+import type {Mention, Message} from './api'
 import type {ChatCore} from './core'
-import {createLocation, withoutLocation, type Location} from './location'
-import {toHtml} from '../../shared/markdown'
+import {createLocation, type Location} from './location'
+import {toOutgoing} from '../../shared/markdown'
 import {isHeic, measure, showable, UNMEASURED} from './measure'
 import {safeMimeType} from './mimeType'
+import {takeOutLocation, withPlaceOf} from './placeInFile'
 import {answerTo} from './replies'
 
 /** What comes with a file, checked: the sender wrote it, so any of it may be missing or untrue. */
@@ -31,6 +32,10 @@ export interface Attachment {
 export interface OutgoingAttachment {
   file: File
   caption?: string
+  /** Sends it although it may say where it was taken in a way that can't be taken out. Only after asking. */
+  evenWithPlace?: boolean
+  /** As for a text, for the caption. */
+  mentions?: readonly Mention[]
   /** Makes it a voice message. The waveform goes from 0 to 1. */
   voice?: {durationMs: number; waveform: readonly number[]}
   replyTo?: Message
@@ -41,7 +46,10 @@ export interface OutgoingAttachment {
 export interface Attachments {
   /** Where a photo or video was taken, which `send` leaves out unless the room keeps it. */
   location: Location
-  /** Resolves once it's in line to be sent. From then on the message itself says how it's going. */
+  /** Why the server wouldn't take the file, in words to show. Null if it would, or if nobody knows. Never rejects. */
+  refusal(file: File): Promise<string | null>
+  /** Resolves once it's in line to be sent. From then on the message itself says how it's going. Refuses
+   *  a file whose place is `unclear`, unless the room keeps places or `evenWithPlace` is set. */
   send(roomId: string, attachment: OutgoingAttachment): Promise<void>
   /** A picture of a photo or video that's quick to load. Null if a video came without one. */
   preview(message: Message): Promise<Blob | null>
@@ -96,19 +104,31 @@ export const createAttachments = (core: ChatCore): Attachments => {
     limit = undefined
     return null
   }))
+  const tooLarge = ({name, size}: File, max: number | null) =>
+    max !== null && size > max ? `${name} is too large. This server takes up to ${Math.floor(max / 1_000_000)} MB.` : null
   const location = createLocation(core)
   return {
     location,
-    send: async (roomId, {file: chosen, caption, voice, replyTo, threadId}) => {
-      const keepsLocation = !isHeic(chosen) && await location.isKept(roomId)
-      const file = await showable(keepsLocation ? chosen : await withoutLocation(chosen))
+    refusal: async file => (isHeic(file) ? null : tooLarge(file, await uploadLimit())), // that one gets smaller on the way
+    send: async (roomId, {file: chosen, caption, mentions, evenWithPlace, voice, replyTo, threadId}) => {
+      const redrawn = await showable(chosen)
+      // Once for both checks: on a bad connection each time can take long, and by now it can't be cancelled.
       const max = await uploadLimit()
-      if (max !== null && file.size > max) {
-        throw new Error(`${file.name} is too large. This server takes up to ${Math.floor(max / 1_000_000)} MB.`)
+      const refuseTooLarge = (one: File) => {
+        const why = tooLarge(one, max)
+        if (why) throw new Error(why)
       }
+      refuseTooLarge(redrawn) // before looking through it, which can take long. A PNG just over the limit could still shrink
+      const keepsPlace = await location.isKept(roomId) // asked last: drawing takes a while
+      const {file, unclear} = redrawn !== chosen // then it says nothing any more
+        ? {file: keepsPlace ? await withPlaceOf(chosen, redrawn) : redrawn, unclear: false}
+        : keepsPlace ? {file: chosen, unclear: false} : await takeOutLocation(chosen)
+      if (unclear && !evenWithPlace) throw new Error(`${chosen.name} may say where it was taken, and achat can’t take that out.`)
+      refuseTooLarge(file) // a photo with its place, or a PNG, can have grown
       const {thumbnail, ...measured} = voice ? {...UNMEASURED, duration_ms: Math.round(voice.durationMs)} : await measure(file)
+      const words = toOutgoing({body: caption ?? '', mentions})
       await engine.sendAttachment({
-        room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream', caption: caption || null, formatted_caption: caption ? toHtml(caption) : null, ...answerTo({replyTo, threadId}),
+        room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream', caption: words.body || null, formatted_caption: words.formatted, ...answerTo({replyTo, threadId}, words.mentions), mentions_room: words.mentions_room,
         info: {...measured, voice: !!voice, waveform: voice ? [...voice.waveform] : null, animated: null, audio_metadata: null, gif: false},
       }, file, thumbnail)
     },

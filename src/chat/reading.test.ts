@@ -1,6 +1,7 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest'
 import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
+import type {Timeline} from './timeline'
 import {createReading, firstUnread, seenBy} from './reading'
 
 const at = (name: string, timestamp: number, over: object = {}) => item(name, {timestamp, ...over})
@@ -44,7 +45,7 @@ describe('what others are told', () => {
   const setUp = () => {
     const [setReadReceipts, setTyping] = [vi.fn(async () => null), vi.fn(async () => null)]
     const {engine} = fakeEngine({account: {setReadReceipts}, messages: {setTyping}, timeline: {}})
-    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => ({}) as never, () => undefined, {threadsSince: async () => 0, onThreadRead: () => {}}).inside(() => null)
+    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => ({}) as never, () => undefined, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, missedIn: () => null}).inside(() => null)
     return {api, setReadReceipts, setTyping}
   }
 
@@ -67,6 +68,30 @@ describe('what others are told', () => {
   it('keeps receipts private from the start once turned off', async () => {
     await setUp().api.share({reading: false})
     expect(setUp().setReadReceipts).toHaveBeenLastCalledWith({public: false})
+  })
+
+  it('tells the engine also when the choice can’t be kept', async () => {
+    const {api, setReadReceipts} = setUp()
+    vi.stubGlobal('localStorage', {setItem: () => { throw new Error('full') }})
+    expect(await api.share({reading: false}), 'it won’t last').toBe(false)
+    vi.unstubAllGlobals()
+    expect(setReadReceipts).toHaveBeenLastCalledWith({public: false})
+  })
+
+  it('tells nobody how far you’ve read while a choice against it is still on its way to the engine', async () => {
+    const asked: PromiseWithResolvers<null>[] = []
+    const markRead = vi.fn(async () => null)
+    const {engine} = fakeEngine({account: {setReadReceipts: () => (asked.push(Promise.withResolvers()), asked.at(-1)!.promise)}, timeline: {markRead}})
+    const room = {items: [at('1', 1)], threadOf: async () => null} as unknown as Timeline
+    const api = createReading({engine, changed: async () => {}} as unknown as ChatCore, () => room, () => room, {threadsSince: async () => ({at: 0, isGuess: false}), onThreadRead: () => {}, missedIn: () => null}).inside(() => null)
+    const read = api.markRead('!r:x')
+    void api.share({reading: false}).catch(() => {})
+    asked[0].resolve(null)
+    await new Promise(resolve => setTimeout(resolve))
+    expect(markRead).not.toHaveBeenCalled()
+    asked[1].reject(new Error('it failed'))
+    await expect(read).rejects.toThrow('it failed')
+    expect(markRead).not.toHaveBeenCalled()
   })
 
   it('tells nothing when the choice can’t be read', () => {

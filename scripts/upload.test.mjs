@@ -212,7 +212,7 @@ describe('the key that deploys', () => {
     expect(jobs.same).toContain('\n      same: ${{ steps.same.outputs.same }}\n')
     expect(jobs.same).toContain('          BEFORE: ${{ github.event.before }}\n')
     expect(jobs.same).not.toMatch(/secrets\.|pnpm|write/)
-    // Or it would run what a ✅ in the chat can change.
+    // Or a change to another file could change it, and nobody would think of that.
     expect(readFileSync('scripts/already-checked.mjs', 'utf8').match(/from '.*'/g)).toEqual(["from 'node:fs'"])
     const steps = jobs.upload.split(/^ {6}- /m)
     expect(steps.at(-1)).toMatch(/^if: steps\.newer\.outputs\.yes == 'true'\n/)
@@ -223,7 +223,7 @@ describe('the key that deploys', () => {
     expect(workflow).not.toContain('cancel-in-progress')
     expect(jobs.upload).toContain('    concurrency:\n      group: deploy-upload\n')
     // Inside it, that's for pull requests only.
-    expect(readFileSync('.github/workflows/check.yml', 'utf8')).toContain("group: check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}\n")
+    expect(readFileSync('.github/workflows/check.yml', 'utf8')).toContain("group: check-${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && github.ref || github.run_id }}\n")
   })
 
   it('goes live with what has everything that is live, also when there is something newer still', async () => {

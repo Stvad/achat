@@ -1,4 +1,6 @@
 .text .as-typed { white-space: pre-wrap; }
+/* Signs for another direction that aren't ended would move the time as well. */
+.text .as-typed, .text .words { unicode-bidi: isolate; }
 .text.jumbo { font-size: 2.4rem; line-height: 1.25; }
 .text :is(p, ul, ol, blockquote, pre, .wide, h1, h2, h3, h4, h5, h6) + *, .text * + :is(p, ul, ol, blockquote, pre, .wide, h1, h2, h3, h4, h5, h6) { margin-top: .4rem; }
 .text ul { padding-left: 1.2rem; list-style: disc; }

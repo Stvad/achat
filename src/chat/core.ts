@@ -7,7 +7,7 @@ export interface ChatCore {
   engine: Engine
   userId: string
   deviceId: string
-  /** The engine's own view of a message, while its room or thread is open. */
+  /** The engine's own view of a sent message, while its room or thread is open. */
   item(message: Message): TimelineItemView | null
   /** Every room the engine lists, spaces and replaced rooms included. */
   rooms(): readonly RoomListItemView[]
@@ -29,4 +29,13 @@ export const sentAt = async (engine: Engine, roomId: string, eventId: string): P
 export const eventIdOf = ({eventId}: Message): string => {
   if (!eventId) throw new Error('This message hasn’t been sent yet.')
   return eventId
+}
+
+/** The engine replaces an item when it changes, so one that is the same object has the same result. */
+export const remembered = <From extends object, To>(convert: (from: From) => To) => {
+  const known = new WeakMap<From, To>()
+  return (from: From): To => {
+    if (!known.has(from)) known.set(from, convert(from))
+    return known.get(from)!
+  }
 }

@@ -45,7 +45,7 @@ export const serveApp = async homeserver => {
     const {pathname} = new URL(request.url, 'http://x')
     if (pathname === '/push/key') return response.writeHead(200).end(JSON.stringify({publicKey: 'test'}))
     if (pathname.startsWith('/push/')) {
-      const answer = answerPush?.(pathname.slice('/push/'.length), JSON.parse(await text(request) || '{}'))
+      const answer = await answerPush?.(pathname.slice('/push/'.length), JSON.parse(await text(request) || '{}'))
       return response.writeHead(answer ? 200 : 404, {'content-type': 'application/json'}).end(JSON.stringify(answer ?? {}))
     }
     if (refused && pathname.includes(refused)) {
@@ -66,7 +66,7 @@ export const serveApp = async homeserver => {
 // where the test can't reach them.
 export const startGate = async homeserver => {
   const port = await freePort()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, downloadsHeld: null,
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, downloadsHeld: null, configHeld: null,
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
     /** Sees each request with its body first. It may answer with `{status, json}` itself, or say 'lose':
@@ -96,6 +96,7 @@ export const startGate = async homeserver => {
     if (/\/send\//.test(incoming.url)) await gate.sendsHeld
     if (/\/media\/.*upload/.test(incoming.url) && incoming.method === 'POST') await gate.uploadsHeld
     if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
+    if (/\/media\/.*config/.test(incoming.url)) await gate.configHeld
     if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
     if (/\/messages\?/.test(incoming.url)) {
       if (++gate.pagesAsked > 1) await gate.held
@@ -120,16 +121,46 @@ export const startGate = async homeserver => {
   return gate
 }
 
+/** From the first screen, with a password. */
+export const fillSignIn = async (page, server, user) => {
+  await page.getByLabel('Server').fill(server)
+  await page.getByRole('button', {name: 'Continue'}).click()
+  await page.getByLabel('Username').fill(user)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', {name: 'Sign in'}).click()
+}
+
 export const post = (url, token, body = {}) => fetch(url, {method: 'POST', headers: token ? {Authorization: `Bearer ${token}`} : {}, body: JSON.stringify(body)})
 
-export const device = async (homeserver, user, {register = false} = {}) => {
+/** Sends a client's requests, and notes in `news` what it asks and hears about devices. Its requests about
+ *  keys go one after the other, so one without an answer holds up the rest. */
+const notingDevices = news => async (url, options) => {
+  const [, what] = /\/(sync|keys\/\w+|sendToDevice)/.exec(new URL(url).pathname) ?? []
+  if (!what) return fetch(url, options)
+  const note = text => news.push(`${new Date().toISOString().slice(14, 23)} ${what} ${text}`)
+  note('asked')
+  try {
+    const response = await fetch(url, options)
+    const about = await response.clone().json().then(
+      answer => what === 'sync' ? answer?.device_lists?.changed ?? '' : Object.values(answer?.device_keys ?? {}).flatMap(Object.keys),
+      error => `, but it can't be read: ${error.message}`)
+    note(`answered ${response.status} ${about}`)
+    return response
+  } catch (error) {
+    note(`failed: ${error.message} ${error.cause?.message ?? ''}`)
+    throw error
+  }
+}
+
+/** `named` is what other devices call it. `fetchFn` sends its requests. */
+export const device = async (homeserver, user, {register = false, named, fetchFn} = {}) => {
   let secret
   const anonymous = sdk.createClient({baseUrl: homeserver, logger: silent})
   const login = register
-    ? await anonymous.registerRequest({username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}})
-    : await anonymous.loginRequest({type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD})
+    ? await anonymous.registerRequest({username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}, initial_device_display_name: named})
+    : await anonymous.loginRequest({type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD, initial_device_display_name: named})
   const client = sdk.createClient({
-    baseUrl: homeserver, userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
+    baseUrl: homeserver, fetchFn, userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
     logger: silent,
     cryptoCallbacks: {
       cacheSecretStorageKey: (id, _info, key) => (secret = [id, key]),
@@ -198,8 +229,9 @@ export const deviceIdOf = async (homeserver, token) =>
 
 const setUpPeople = async (homeserver, name) => {
   const [me, friend] = [`alice-${name}`, `bob-${name}`]
-  const [alice, bob] = await Promise.all([device(homeserver, `${me}`, {register: true}), device(homeserver, `${friend}`, {register: true})])
-  const [recoveryKey] = await Promise.all([setUpRecovery(alice, `${me}`), setUpRecovery(bob, `${friend}`)])
+  const newsForBob = []
+  const [alice, bob] = await Promise.all([device(homeserver, `${me}`, {register: true}), device(homeserver, `${friend}`, {register: true, fetchFn: notingDevices(newsForBob)})])
+  const [recoveryKey, friendsRecoveryKey] = await Promise.all([setUpRecovery(alice, `${me}`), setUpRecovery(bob, `${friend}`)])
   const {room_id: roomId} = await alice.createRoom({name: 'Secret plans', invite: [bob.getUserId()], initial_state: [encryption]})
   await bob.joinRoom(roomId)
   await until('Bob to see Alice', () => bob.getRoom(roomId)?.getJoinedMemberCount() === 2)
@@ -207,7 +239,7 @@ const setUpPeople = async (homeserver, name) => {
   await until('Alice’s first device to read it', () => alice.getRoom(roomId)?.getLiveTimeline().getEvents()
     .some(e => e.getContent().body === 'written before achat existed'))
   await keysInBackup(alice, 1)
-  return {me, alice, bob, recoveryKey, roomId}
+  return {me, friend, alice, bob, newsForBob, recoveryKey, friendsRecoveryKey, roomId}
 }
 
 /**
@@ -226,7 +258,7 @@ const cutOff = ({name, message}) => /access control checks/.test(message)
  */
 export const setUp = async ({openBrowser, browserName, scenario, homeserver, shots, prepare}) => {
   const people = await setUpPeople(homeserver, `${browserName}-${scenario}`)
-  const {me, alice, bob, recoveryKey} = people
+  const {me, alice, bob, newsForBob, recoveryKey} = people
   const gate = await startGate(homeserver)
   const {url: app, stop: stopApp, refuseOnce, answerPush, refusing, answers} = await serveApp(gate.url)
   const openAgain = () => openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
@@ -255,15 +287,17 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     && !message.text().includes('/localhost/.well-known/') && problems.push(message.text()))
   page.on('console', message => ['error', 'warning'].includes(message.type()) && logged.push(message.text().trim().slice(0, 300)))
   const signIn = async () => {
-    await page.getByLabel('Server').fill(gate.url)
-    await page.getByRole('button', {name: 'Continue'}).click()
-    await page.getByLabel('Username').fill(me)
-    await page.getByLabel('Password').fill(PASSWORD)
-    await page.getByRole('button', {name: 'Sign in'}).click()
+    await fillSignIn(page, gate.url, me)
     await page.getByRole('link', {name: /Secret plans/}).waitFor()
     // What he sends before that isn't encrypted for this device, so it could never read it.
     const [aliceId, deviceId] = [alice.getUserId(), await deviceIdOf(homeserver, gate.token)]
-    await until('Bob’s app to hear of this device', async () => (await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.has(deviceId))
+    const known = async () => [...(await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.keys() ?? []]
+    await until('Bob’s app to hear of this device', async () => (await known()).includes(deviceId)).catch(async error => {
+      const inTime = AbortSignal.timeout(5000)
+      const keys = await fetch(`${homeserver}/_matrix/client/v3/keys/query`, {method: 'POST', signal: inTime, headers: {Authorization: `Bearer ${bob.getAccessToken()}`}, body: JSON.stringify({device_keys: {[aliceId]: []}})})
+        .then(async answer => answer.ok ? Object.keys((await answer.json()).device_keys?.[aliceId] ?? {}) : answer.status).catch(({message}) => message)
+      throw new Error(`${error.message}: ${deviceId}. His app has ${await known()} and is ${bob.getSyncState()}. The server has keys of ${keys}. It is ${new Date().toISOString().slice(14, 23)}, and his app had this:\n${newsForBob.slice(-40).join('\n')}`)
+    })
   }
   const unlock = async (on = page) => {
     await on.getByRole('button', {name: 'Enter recovery key'}).click()
@@ -319,11 +353,18 @@ export const openSettings = async page => {
   await page.getByRole('link', {name: 'Settings', exact: true}).click()
   return page.getByRole('region', {name: 'Settings', exact: true})
 }
+/** Gives the question that came before it. Answered at once, because the click can wait for that. */
 export const signOut = async page => {
   const settings = await openSettings(page)
-  page.once('dialog', dialog => dialog.accept())
-  await settings.getByRole('button', {name: 'Sign out'}).click()
+  const [question] = await Promise.all([
+    page.waitForEvent('dialog').then(async dialog => {
+      await dialog.accept()
+      return dialog.message()
+    }),
+    settings.getByRole('button', {name: 'Sign out'}).click(),
+  ])
   await page.getByLabel('Server').waitFor()
+  return question
 }
 
 export const onScreen = row => until(`${row} to be on screen`, async () => await row.count() && row.evaluate(element => {
@@ -343,6 +384,8 @@ export const hold = (gate, name) => {
 
 /** Presses long on something, as on a phone, and gives the menu that opens. */
 export const pressLong = async (page, element) => {
+  // One that closes only once the server has answered would be taken for the new one.
+  await page.getByRole('dialog').waitFor({state: 'detached'})
   await element.dispatchEvent('pointerdown', {pointerType: 'touch', clientX: 5, clientY: 5})
   await page.getByRole('dialog').waitFor()
   await element.dispatchEvent('pointerup', {pointerType: 'touch'})

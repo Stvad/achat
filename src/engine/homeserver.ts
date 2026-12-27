@@ -20,7 +20,7 @@ const isLocal = (server: string) => /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/
 const resolve = async (typed: string): Promise<string> => {
   const name = typed.trim().replace(/\/+$/, '')
   if (isLocal(name)) return name
-  const host = name.replace(/^https:\/\//, '')
+  const host = name.replace(/^https?:\/\//i, '')
   const known = await getJson(`https://${host}/.well-known/matrix/client`)
   const base = (known?.['m.homeserver'] as {base_url?: unknown} | undefined)?.base_url
   return typeof base === 'string' && base.startsWith('https://') ? base.replace(/\/+$/, '') : `https://${host}`

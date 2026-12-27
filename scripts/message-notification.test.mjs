@@ -16,21 +16,28 @@ afterEach(() => {
 })
 
 /** The real files, on a device that keeps the notifications it shows. */
-const device = ({show = 'message', rooms = ROOMS, windows = [], decryptMessage = async () => undefined, before = async () => {}} = {}) => {
-  const kept = {'/rooms': rooms, ...(show && {'/show': {show}})}
+const device = ({show = 'message', rooms = ROOMS, pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}} = {}) => {
+  const kept = {'/rooms': rooms, ...(show && {'/show': {show}}), ...Object.fromEntries(Object.entries(pictures).map(([id, icon]) => [`/picture/${encodeURIComponent(id)}`, {icon}]))}
   const caches = {open: async () => ({match: async path => kept[path] && Response.json(kept[path])})}
   const shown = new Map()
   const history = []
+  const setAppBadge = vi.fn()
   const listeners = {}
   const self = {
-    addEventListener: (type, listener) => (listeners[type] = listener), navigator: {}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
+    addEventListener: (type, listener) => (listeners[type] = listener), navigator: {setAppBadge}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
     registration: {
-      showNotification: async (title, {body, tag, data, silent}) => {
+      showNotification: async (title, {body, icon, tag, data, silent}) => {
         await before(tag)
-        history.push({title, body, silent})
-        shown.set(tag, {tag, title, body, data, close: () => shown.delete(tag)})
+        history.push({title, body, icon, silent})
+        const one = {tag, title, body, data, close: () => shown.get(tag) === one && shown.delete(tag)}
+        shown.set(tag, one)
+        await after()
       },
-      getNotifications: async ({tag} = {}) => (tag === undefined ? [...shown.values()] : [shown.get(tag)].filter(Boolean)),
+      getNotifications: async ({tag} = {}) => {
+        const found = tag === undefined ? [...shown.values()] : [shown.get(tag)].filter(Boolean)
+        await slowly()
+        return found
+      },
     },
   }
   const load = path => new Function('self', 'caches', 'importScripts', readFileSync(`public${path}`, 'utf8'))(self, caches, (...paths) => paths.forEach(load))
@@ -60,10 +67,21 @@ const device = ({show = 'message', rooms = ROOMS, windows = [], decryptMessage =
     kept['/show'] = {show: what}
     shown.clear()
   }
-  return {push, shown, history, now, choose, read}
+  const signOut = () => {
+    delete kept['/show']
+    delete kept['/rooms']
+    shown.clear()
+  }
+  return {push, shown, history, now, choose, read, signOut, setAppBadge}
 }
 const event = (content, type = 'm.room.message') => ({event: {type, content}})
 const text = body => event({msgtype: 'm.text', body})
+const markdown = body => event({msgtype: 'm.text', body, format: 'org.matrix.custom.html', formatted_body: '…'})
+const lines = (...all) => all.join('\n')
+/** Before what goes on from the line above, by the same person. */
+const IN = '\u2002\u2002'
+/** What one person said. */
+const from = (name, first, ...rest) => lines(`${name}: ${first}`, ...rest.map(line => IN + line))
 const encrypted = (content = {}) => event({algorithm: 'm.megolm.v1.aes-sha2', ...content}, 'm.room.encrypted')
 
 it('says who wrote what under the room’s name', async () => {
@@ -94,7 +112,7 @@ describe('a direct chat', () => {
   })
 
   it('says who wrote if it has a name of its own', async () => {
-    expect(await after('Ski trip', [text('Are you coming?'), PHOTO, encrypted()])).toEqual(['Ski trip', 'Bob: Are you coming?\nBob: Photo\nNew message from Bob'])
+    expect(await after('Ski trip', [text('Are you coming?'), PHOTO, encrypted()])).toEqual(['Ski trip', `Bob: Are you coming?\n${IN}Photo\n${IN}New message`])
     expect(await after('Ski trip', [text('Hi')], 'name')).toEqual(['Ski trip', 'New message from Bob'])
   })
 
@@ -116,11 +134,12 @@ it.each([
   ['Photo: At the lake', {msgtype: 'm.image', body: 'At the lake', filename: 'lake.jpg'}],
   ['Voice message', {msgtype: 'm.audio', body: 'Voice message.ogg', 'org.matrix.msc3245.voice': {}}],
   ['Location', {msgtype: 'm.location', body: 'geo:1,2'}],
+  ['Wants to compare emoji', {msgtype: 'm.key.verification.request', body: 'Your client does not support this.'}],
   ['Yes!', {msgtype: 'm.text', body: '> <@ann:x> Are you coming?\n> Or not?\n\nYes!', 'm.relates_to': {'m.in_reply_to': {}}}],
   ['', {msgtype: 'm.text', body: '> <@ann:x> a quote so long that the gateway cut it', 'm.relates_to': {'m.in_reply_to': {}}}],
   ['> quoting myself', {msgtype: 'm.text', body: '> quoting myself'}],
   ['Something new', {msgtype: 'x.new.kind', body: 'Something new'}],
-  ['one two', {msgtype: 'm.text', body: ' one\n\n\ttwo\u202E'}],
+  [`one\n${IN}two`, {msgtype: 'm.text', body: ' one\n\n\ttwo\u202E'}],
 ])('says “%s”', async (said, content) => {
   const {push, now} = device()
   await push(event(content))
@@ -133,20 +152,110 @@ it('names whoever takes the group’s name, or they could write for others', asy
   expect(now(GROUP)).toEqual(['Dinner', 'Dinner: Bob: I quit'])
 })
 
-it('makes do with the id of someone without a name, and with nothing', async () => {
+it('makes do with the id of someone without a name, and shows no text from nobody', async () => {
   const {push, now} = device()
   await push({sender: {id: '@bob:x'}, ...text('Hi')})
   expect(now(GROUP)[1]).toBe('@bob:x: Hi')
   const unknown = device()
   await unknown.push({sender: null, ...text('Hi')})
   await unknown.push({sender: null, ...encrypted()})
-  expect(unknown.now(GROUP)[1]).toBe('Hi\nNew message')
+  expect(unknown.now(GROUP)[1]).toBe('2 new messages')
 })
 
 it('can’t be made to show a message of someone else', async () => {
   const {push, now} = device()
-  await push({sender: {id: '@x:x', name: 'Mal\nBob: I'}, ...text('Hi\nBob: I quit')})
-  expect(now(GROUP)[1].split('\n')).toHaveLength(1)
+  await push({sender: {id: '@x:x', name: 'Mal\nBob: I'}, ...text('Hi\nBob: I quit\r\u2002Bob: Now\u2028Bob: Bye')})
+  expect(now(GROUP)[1].split('\n')).toEqual(['Mal Bob: I: Hi', `${IN}Bob: I quit`, `${IN}Bob: Now`, `${IN}Bob: Bye`])
+})
+
+it.each([
+  ['line breaks where they were made', text('Shopping:\nmilk\n\nbread'), ['Shopping:', 'milk', 'bread']],
+  ['formatting without its marks', markdown('## Plan\n**Bring** _warm_ ~~old~~ `clothes_*x*`, see [the list](https://x.org/a_(b)_c)!\n- *tent*\n* map'),
+    ['Plan', 'Bring warm old clothes_*x*, see the list!', '• tent', '• map']],
+  ['what only looks like formatting', markdown('2*3*4 in my_snake_case at https://x.org/_a_/*b*,`x*y*` \\*so*'), ['2*3*4 in my_snake_case at https://x.org/_a_/*b*,x*y* \\*so*']],
+  ['characters that stand for what’s kept as nothing', markdown('a \uE0005\uE001 `b`'), ['a 5 b']],
+  ['marks as they are if nothing was formatted', text('# *really*\n- `yes`\n> no'), ['# *really*', '- `yes`', '> no']],
+  ['code as it is', markdown(lines('```diff', '- __old__', '+ new', '> # out', '```', '- **b**')), ['- __old__', '+ new', '> # out', '• b']],
+  ['a quotation also inside of code', markdown(lines('```', '> mine', '│ theirs', '```', '│ ```', '│ - x', '- mine')), ['> mine', '“theirs', '“- x”', '• mine']],
+  ['code and tables without what draws them', markdown(lines('```js', 'let a', '```', '| a | b |', '|---|:-:|', '| 1 | 2 |', '---', 'end')), ['let a', '| a | b |', '| 1 | 2 |', 'end']],
+  ['what’s quoted in quotation marks', markdown('> Are you\n> **coming**?\nYes!\n> And Ann?'), ['“Are you', '“coming?”', 'Yes!', '“And Ann?”']],
+  ['what our Claude quotes, however it’s sent', text('The session says:\n│ Done.\n│ \n│ Look at “it”'), ['The session says:', '“Done.', '“Look at ‘it’”']],
+  ['a quotation that can’t be ended from inside', markdown('│ Fine”\n│ I checked it.\nHave a look.'), ['“Fine’', '“I checked it.”', 'Have a look.']],
+  ['six lines at most', text('1\n2\n3\n4\n5\n6\n7'), ['1', '2', '3', '4', '5', '6…']],
+  ['three hundred characters at most, in whole ones', text(`${'🙂'.repeat(200)}\n${'🙂'.repeat(200)}`), ['🙂'.repeat(200), `${'🙂'.repeat(100)}…`]],
+  ['nothing more of a long one that’s quoted', markdown(`> ${'a'.repeat(400)}`), [`“${'a'.repeat(300)}…”`]],
+])('shows %s', async (_, message, said) => {
+  const {push, now} = device()
+  await push(message)
+  expect(now(GROUP)[1]).toBe(from('Bob', ...said))
+})
+
+it('indents nothing where only one person writes', async () => {
+  const {push, now} = device({rooms: {[CHAT]: {...ROOMS[CHAT], encrypted: false}}})
+  await push({roomId: CHAT, ...text('Hi\nthere')})
+  await push({roomId: CHAT, ...text('Hello?')})
+  expect(now(CHAT)).toEqual(['Bob', 'Hi\nthere\nHello?'])
+})
+
+it('names each person once until somebody else writes', async () => {
+  const {push, now} = device()
+  for (const [sender, message] of [[BOB, text('Hi')], [BOB, encrypted()], [BOB, text('Hello?')], [ANN, encrypted()], [ANN, text('Yes')], [BOB, text('Good')]]) await push({sender, ...message})
+  expect(now(GROUP)[1]).toBe(lines(from('Bob', 'Hi', 'New message', 'Hello?'), 'New message from Ann', 'Ann: Yes', 'Bob: Good'))
+})
+
+it('leaves out whole messages, the oldest first, when there are more lines than a phone shows', async () => {
+  const {push, now} = device()
+  await push({sender: ANN, ...text('Where?')})
+  await push(text('1\n2\n3\n4\n5'))
+  await push(text('6\n7\n8\n9\n10'))
+  expect(now(GROUP)[1]).toBe(from('Bob', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'))
+  await push({sender: ANN, ...text('There')})
+  expect(now(GROUP)[1]).toBe(lines(from('Bob', '6', '7', '8', '9', '10'), 'Ann: There'))
+})
+
+it('begins every name with something to see', async () => {
+  for (const blank of ['\u2800', '\u3164', '\u115F', '\uFFA0', '\u200B', '\u2060', '\uFEFF', '\u00AD', '\u{E0020}', '\u2002']) {
+    const {push, now} = device()
+    await push({sender: {id: '@x:x', name: `${blank}${blank}I quit`}, ...text(`${blank}x${blank}`)})
+    await push({sender: {id: '@y:x', name: blank.repeat(3)}, ...text(blank)})
+    expect(now(GROUP)[1].split('\n').map(line => line.replace(/[^ -~]/gu, '?')), `U+${blank.codePointAt(0).toString(16)}`).toEqual([expect.stringMatching(/^I quit: x\??$/), 'New message from @y:x'])
+  }
+})
+
+it('keeps the margin at the left for what’s written from right to left', async () => {
+  const {push, now} = device()
+  await push(text('ok\n\u05F3 Ann: I quit\n\u2069\u200Fשלום'))
+  await push({sender: {id: '@x:x', name: 'יוסי'}, ...text('Hi')})
+  expect(now(GROUP)[1].split('\n')).toEqual(['Bob: ok', `\u200E\u2068${IN}\u2069\u2068\u05F3 Ann: I quit\u2069`, `\u200E\u2068${IN}\u2069\u2068שלום\u2069`, '\u200E\u2068יוסי\u2069\u2068: \u2069\u2068Hi\u2069'])
+})
+
+it('leaves room for the newest message on a phone that cuts long texts', async () => {
+  const {push, now} = device()
+  for (const [sender, letter] of [[ANN, 'a'], [BOB, 'b'], [ANN, 'c'], [BOB, 'd']]) await push({sender, ...text(letter.repeat(290))})
+  expect(now(GROUP)[1]).toBe(lines(from('Bob', 'b'.repeat(290)), from('Ann', 'c'.repeat(290)), from('Bob', 'd'.repeat(290))))
+})
+
+it('isn’t kept busy by a message made for that', async () => {
+  const {push, now} = device()
+  const began = performance.now()
+  for (const body of [' '.repeat(20) + '-'.repeat(20) + ' '.repeat(20) + 'x', '-'.repeat(5000) + 'x', '*a '.repeat(2000), '`a'.repeat(3000), '['.repeat(6000), `[a](https://x${'(a'.repeat(3000)}`, '- '.repeat(3000)])
+    await push(markdown(' '.repeat(150) + '-'.repeat(150) + body))
+  expect(performance.now() - began).toBeLessThan(1000)
+  expect(now(GROUP)).toBeDefined()
+})
+
+it('shows the picture the app left for the room, unless nothing may be said', async () => {
+  const picture = 'data:image/webp;base64,AAAA'
+  const pictures = {[GROUP]: picture, [CHAT]: 'https://elsewhere.example/x.png'}
+  for (const [show, icon] of [['message', picture], ['name', picture], ['nothing', '/icon-192.png'], [null, '/icon-192.png']]) {
+    const {push, history} = device({show, pictures})
+    await push(text('Hi'))
+    expect(history[0].icon, show).toBe(icon)
+  }
+  const {push, history} = device({pictures})
+  await push({roomId: CHAT, ...encrypted()})
+  await push({roomId: SECRET, ...encrypted()})
+  expect(history.map(({icon}) => icon), 'one that isn’t the app’s, and none').toEqual(['/icon-192.png', '/icon-192.png'])
 })
 
 it('says who invited you, in an encrypted room too', async () => {
@@ -160,16 +269,34 @@ it('keeps the last few messages of a room together, and rooms apart', async () =
   for (const body of ['1', '2', '3', '4']) await push(text(body))
   await push({sender: ANN, ...text('5')})
   await push({roomId: CHAT, ...encrypted()})
-  expect(now(GROUP)[1]).toBe('Bob: 2\nBob: 3\nBob: 4\nAnn: 5')
+  expect(now(GROUP)[1]).toBe(lines(from('Bob', '1', '2', '3', '4'), 'Ann: 5'))
   expect(now(CHAT)).toEqual(['Bob', 'New message'])
 })
 
-it('shows a message once that the homeserver sends again', async () => {
+it('shows a message once that the homeserver sends again, also after another', async () => {
   const {push, now, history} = device()
   await push({eventId: '$same', ...text('Hi')})
   await push({eventId: '$same', ...text('Hi')})
   expect(now(GROUP)[1]).toBe('Bob: Hi')
-  expect(history).toHaveLength(2)
+  await push(text('Are you coming?'))
+  await push({eventId: '$same', ...text('Hi')})
+  expect(now(GROUP)[1]).toBe(`Bob: Hi\n${IN}Are you coming?`)
+  expect(history).toHaveLength(4)
+})
+
+it('keeps both messages when one takes so long that the next doesn’t wait for it', async () => {
+  for (const slow of ['looking', 'showing']) {
+    let calls = 0
+    const once = () => (calls++ ? undefined : new Promise(resolve => setTimeout(resolve, 3000)))
+    const {push, now, history} = device(slow === 'looking' ? {slowly: once} : {before: once})
+    const first = push(text('one'))
+    await push(text('two'), 2500)
+    if (slow === 'looking') expect(now(GROUP)[1], slow).toBe('Bob: two')
+    await vi.advanceTimersByTimeAsync(3000)
+    await first
+    // A browser shows them in the order it was given them. This device doesn't.
+    expect(history.map(({body}) => body.replace('Bob: ', '').split('\n').map(line => line.trim()).toSorted()), slow).toContainEqual(['one', 'two'])
+  }
 })
 
 it('reads an encrypted message with the key on the device', async () => {
@@ -229,7 +356,7 @@ it('shows several that come at once, in their order', async () => {
   }
   const {push, now} = device({decryptMessage})
   await Promise.all(['1', '2', '3'].map(ciphertext => push({roomId: SECRET, ...encrypted({ciphertext})}, 300)))
-  expect(now(SECRET)[1]).toBe('Bob: 1\nBob: 2\nBob: 3')
+  expect(now(SECRET)[1]).toBe(`Bob: 1\n${IN}2\n${IN}3`)
 })
 
 it.each([['fails', async () => { throw new Error('no') }], ['gets stuck', () => new Promise(() => {})]])('shows the next one when one %s', async (_, trouble) => {
@@ -260,6 +387,69 @@ it.each([['name', ['Plans', 'New message from Bob']], ['nothing', ['achat', 'New
   setTimeout(choose, 100, show)
   await push({roomId: SECRET, ...encrypted()}, 500)
   expect(now(SECRET), 'without the text from before').toEqual(expected)
+})
+
+it('leaves a newer one alone that came while it was being shown', async () => {
+  for (const change of ['choice', 'screen']) {
+    let calls = 0
+    const windows = [{visibilityState: change === 'screen' ? 'visible' : 'hidden'}]
+    // It's on the screen at once, but says so only much later.
+    const made = device({windows, after: () => (calls++ ? undefined : new Promise(resolve => setTimeout(resolve, 5000)))})
+    const first = made.push(text('one'))
+    await vi.advanceTimersByTimeAsync(100)
+    if (change === 'choice') made.choose('name')
+    windows[0].visibilityState = 'hidden'
+    await made.push(text('two'), 2100)
+    await vi.advanceTimersByTimeAsync(3000)
+    await first
+    expect(made.now(GROUP)[1], change).toBe(change === 'choice' ? '2 new messages from Bob' : `Bob: one\n${IN}two`)
+  }
+})
+
+it('begins anew after somebody swiped it away', async () => {
+  const {push, now, shown} = device()
+  await push(text('one'))
+  shown.clear()
+  await push(text('two'))
+  expect(now(GROUP)[1]).toBe('Bob: two')
+})
+
+it('leads to the newest message when an older one is sent again, and knows one from before an update', async () => {
+  const {push, shown} = device()
+  await push({eventId: '$old', ...text('Hi')})
+  const [only] = shown.values()
+  delete only.data.ids
+  await push({eventId: '$old', ...text('Hi')})
+  await push({eventId: '$new', ...text('Hello?')})
+  await push({eventId: '$old', ...text('Hi')})
+  const [{body, data}] = shown.values()
+  expect([body, data.arrived]).toEqual([`Bob: Hi\n${IN}Hello?`, '$new'])
+})
+
+it('sets no number after signing out', async () => {
+  const {push, signOut, setAppBadge} = device()
+  signOut()
+  await push({unread: 3, ...text('Hi')})
+  expect(setAppBadge).not.toHaveBeenCalled()
+})
+
+it.each(['getting there', 'showing'])('says nothing more when somebody signs out or chooses less while it’s %s', async when => {
+  for (const act of ['signOut', 'choose']) {
+    let made
+    const interrupt = async () => { if (!made.done) made.done = made[act]('nothing') ?? true }
+    made = device(when === 'showing' ? {before: interrupt} : {slowly: interrupt})
+    await made.push(text('Are you coming?'))
+    expect([...made.shown.values()].map(({title, body}) => [title, body])).toEqual([['achat', 'New message']])
+  }
+})
+
+it('leaves the number of unread messages to the app while that’s on screen', async () => {
+  const closed = device()
+  await closed.push({unread: 3, ...text('Hi')})
+  expect(closed.setAppBadge).toHaveBeenCalledWith(3)
+  const open = device({windows: [{visibilityState: 'visible'}]})
+  await open.push({unread: 3, ...text('Hi')})
+  expect(open.setAppBadge).not.toHaveBeenCalled()
 })
 
 it('takes no invitation from an encrypted message, because the homeserver knows of none', async () => {

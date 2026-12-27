@@ -6,18 +6,19 @@ import {Conversation} from './Conversation'
 import {panelsFacet, roomActionsFacet, roomBannersFacet} from './extensionPoints'
 import {Invitation} from './Invitation'
 import {wayBack} from './leave'
+import {plainName, TrustSign} from './TrustSign'
 import {arrivedIn, goInstead, messageIn, panelHref, roomListHref, threadHref} from './route'
 import {useKeyboardFocus} from './shortcuts/focus'
 import {hasColours, useTheme} from './theme'
 
-/** A page over the conversation, with a button that goes back. */
-const Over = ({title, className = '', leave = '‹', onBack, children}: {title: string | undefined; className?: string; leave?: string; onBack: () => void; children: ReactNode}) => {
+/** A page over the conversation, with a button that goes back. `of` says which conversation, where that isn't on the screen. */
+const Over = ({title, of, className = '', leave = '‹', onBack, children}: {title: string | undefined; of?: string | false; className?: string; leave?: string; onBack: () => void; children: ReactNode}) => {
   const section = useKeyboardFocus()
   return (
     <section className={`panel ${className}`} aria-label={title} ref={section}>
       <header className="bar">
         <button className="icon-button back" aria-label="Back to the conversation" onClick={onBack}>{leave}</button>
-        <h2>{title ?? 'Nothing here'}</h2>
+        <h2>{title ?? 'Nothing here'}{of && <small className="quiet">{of}</small>}</h2>
       </header>
       <Boundary fallback={<p className="error pad">This didn’t work. Go back and try again.</p>}>{children}</Boundary>
     </section>
@@ -39,6 +40,10 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
   const theme = useTheme()
   useEffect(() => chat.roomExtensions.open(roomId), [chat, roomId])
   const carried = useChatData(c => c.roomExtensions.list(roomId), [roomId])
+  const isWithPerson = useChatData(c => !!room?.personId && c.identities.isAloneWith(roomId, room.personId), [roomId, room?.personId])
+  // Not for an invitation, where nobody can be written to yet.
+  const isIn = !!room && !room.invited
+  useEffect(() => (isIn ? chat.identities.watch(roomId) : undefined), [chat, roomId, isIn])
   useEffect(() => extensions.follow(roomId, carried), [extensions, roomId, carried])
   const jump = useJump()
   const [asked, arrived] = [messageIn({panel, argument}), arrivedIn({panel, argument})]
@@ -61,7 +66,8 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
       <section className="conversation" inert={isUnder}>
         <header className="bar">
           <a href={roomListHref} className="icon-button back" aria-label="Back to rooms">‹</a>
-          <h2>{about && !room.invited ? <a href={panelHref(roomId, about.id)}>{room.name}</a> : room.name}</h2>
+          <h2>{about && !room.invited ? <a href={panelHref(roomId, about.id)}>{plainName(room.name)}</a> : plainName(room.name)}</h2>
+          {room.personId && isWithPerson && <TrustSign personId={room.personId} link />}
           <span className="quiet encryption">{room.encrypted === null ? '' : room.encrypted ? 'Encrypted' : 'Not encrypted'}</span>
           <Contributions items={roomActions} props={{roomId}} />
         </header>
@@ -72,7 +78,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
       </section>
       {threadId === null ? panelView : (
         <ThreadProvider key={threadId} roomId={roomId} threadId={threadId}>
-          <Over title="Thread" className="thread" leave={beside ? '×' : '‹'} onBack={way.fromThread}>
+          <Over title="Thread" of={isUnder && plainName(room.name)} className="thread" leave={beside ? '×' : '‹'} onBack={way.fromThread}>
             {isUnder && roomBanners}
             <Conversation roomId={roomId} covered={!!panel} />
           </Over>

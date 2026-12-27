@@ -3,14 +3,17 @@
 .extensions section, .extensions form { display: grid; gap: .75rem; min-width: 0; }
 .extensions .asked { display: grid; gap: 1.2rem; min-width: 0; padding: .8rem 1rem; border-radius: 10px; background: var(--mine); }
 .extensions .where { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.extensions .in-rooms { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
 .extensions .where .chip { flex: none; min-height: 40px; }
 /* Mostly it's told a moment later. */
 .extensions .untold { animation: appear .2s 3s backwards; }
 .extensions section { padding-bottom: 1.2rem; border-bottom: 1px solid var(--line); }
+.extensions .danger { display: grid; gap: .6rem; padding: .8rem 1rem; border: 2px solid var(--error); border-radius: 10px; }
+.extensions .danger p { margin: 0; }
 .extensions .quiet, .extensions figcaption { font-size: .85rem; }
 .extensions [role=status] { font-weight: 600; }
 .extensions .choices { flex-wrap: wrap; margin: 0; }
-.extensions .choices .chip { min-height: 40px; padding: 0 1rem; }
+.extensions .choices .chip { display: grid; place-items: center; min-height: 40px; padding: 0 1rem; }
 .extensions figure, .extensions figcaption { display: grid; gap: .4rem; min-width: 0; }
 /* What the author wrote looks like nothing achat says itself. */
 .extensions .claim { padding: .2rem 0 .2rem .8rem; border-left: 3px solid var(--line); }

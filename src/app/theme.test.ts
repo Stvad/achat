@@ -27,7 +27,10 @@ it('offers all the colours there are, except the one of warnings', () => {
 
 it('gives back achat’s own colours, all of them, where someone decides whom and what to trust', () => {
   const [, where, look] = /^\[data-themed\] :is\(([^)]*)\) \{([^}]*)\}/m.exec(css)!
-  for (const name of ['trust', 'trust-sign', 'quote-sign', 'encryption', 'extensions', 'undecided-extension', 'settings', 'recovery', 'comparing', 'error']) expect(where.split(', '), name).toContain(`.${name}`)
+  // All that the shell says about people, whatever is added there.
+  const aboutPeople = [...new Set([...readFileSync('src/app/trust.css', 'utf8').matchAll(/^(?:\w+)?\.([\w-]+)/gm)].map(([, name]) => name))]
+  expect(aboutPeople).toEqual(expect.arrayContaining(['verified-sign', 'doubt']))
+  for (const name of [...aboutPeople, 'trust', 'trust-sign', 'quote-sign', 'encryption', 'extensions', 'undecided-extension', 'active-extensions', 'settings', 'recovery', 'comparing', 'banner', 'sync-notice', 'not-sent', 'error']) expect(where.split(', '), name).toContain(`.${name}`)
   expect([...look.matchAll(/--([\w-]+): var\(--own-([\w-]+)\)/g)].map(([, name, own]) => [name, own])).toEqual(THEME_COLOURS.map(name => [name, name]))
   expect(look).toMatch(/background-color:.*color:/)
 })

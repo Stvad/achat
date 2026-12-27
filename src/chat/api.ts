@@ -3,6 +3,7 @@ import type {Drafts} from './drafts'
 import type {Places} from './places'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
+export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
 
@@ -40,6 +41,8 @@ export interface RoomSummary {
   lowPriority: boolean
   lastActivity: number
   preview: string
+  /** What `preview` shows is yours and hasn't been sent: it's on its way, waits, or was refused. */
+  unsent: boolean
 }
 
 export type NotifyMode = 'all' | 'mentions' | 'none'
@@ -102,7 +105,7 @@ export interface Reminder {
 
 /** What someone wrote, on its way out. */
 export interface OutgoingText {
-  /** May contain basic Markdown. */
+  /** May contain basic Markdown. `@room` in it tells everyone, if this person may do that. */
   body: string
   /** Those whose words are no longer in `body` are left out. */
   mentions?: readonly Mention[]
@@ -135,6 +138,8 @@ export interface Message {
   id: string
   /** The server's id, the same for everyone. Null until the message is sent. */
   eventId: string | null
+  /** What this device called it before it was sent. Null for what it didn't send since achat was opened. */
+  transactionId: string | null
   roomId: string
   senderId: string
   senderName: string
@@ -162,6 +167,8 @@ export interface Message {
   status: 'sent' | 'sending' | 'waiting' | 'failed'
   /** Why it failed, if that's known and worth saying. */
   notSentBecause: string | null
+  /** It mentions this person, or everyone, or a word they chose to be told about. */
+  highlighted: boolean
   /** The shell displays this, not renderers, so a custom one can't hide it. */
   trustIssue: TrustIssue | null
   /** For a photo, video, sound, file or sticker. */
@@ -190,7 +197,12 @@ export interface RoomPerson extends Person {
   level: number
   /** Asked to join, but hasn't yet. */
   invited: boolean
+  /** Not in the room, and can't come back until that's lifted. */
+  banned: boolean
 }
+export type Role = 'admin' | 'moderator' | 'member'
+/** What only some may do in a room. */
+export type Power = 'remove' | 'ban' | 'delete' | 'change' | 'roles'
 
 export type Address =
   | {kind: 'person'; id: string}
@@ -229,23 +241,28 @@ export interface RoomExtension {
   addedBy: string
 }
 
-/** A small program that changes achat for one person, on all of their devices. Two devices can change it without
- *  knowing of each other, so it counts its changes (src/app/extensions/merge.ts). */
+/** A small program that changes achat for one person, on all of their devices: one of their own, or one that a room carries
+ *  and they decided about. Two devices can change it without knowing of each other, so it counts its changes
+ *  (src/app/extensions/merge.ts). */
 export interface OwnExtension {
   id: string
+  /** Which one of a room this is about. Null for the person's own. */
+  carried: {roomId: string; id: string; eventId: string} | null
   /** As its author calls it. */
   name: string
-  /** SHA-256 of exactly the code that the person agreed to. */
+  /** SHA-256 of exactly the code that the person agreed to. Empty if they said no to it before they ever agreed. */
   hash: string
+  /** Where its code is in the account. Random, so that the server can't recognize code that's public. Empty for one of a room. */
+  at: string
   /** Only in these rooms. Null for everywhere. */
   rooms: readonly string[] | null
   /** Stays in the list, so that a device that doesn't know yet can't bring it back. */
   removed: boolean
   /** How often any of the above changed. */
   changes: number
-  on: boolean
-  /** How often it was switched on or off. */
-  switches: number
+  /** By device: how often it was switched off there, and how many of those someone took back who knew of them, by switching
+   *  it on. It's on while there's none left (`isOn` in src/app/extensions/merge.ts). */
+  offs: Readonly<Record<string, readonly [times: number, takenBack: number]>>
 }
 export interface OwnExtensionList {
   /** Random, and stays the same. */
@@ -294,10 +311,18 @@ export interface ThreadPage {
  *  `some-unreadable`: part of it couldn't be fetched or decrypted. `full`: only the newest are kept. */
 export type SearchReach = 'everything' | 'still-reading' | 'some-unreadable' | 'full'
 
+/** A group of rooms. It has people of its own, and being in it doesn't put anyone into its rooms. */
 export interface Space {
   id: string
   name: string
+  topic: string
+  picture: string | null
+  /** With those in spaces within it. */
   roomIds: ReadonlySet<string>
+}
+/** A room that a space lists. All but `access` was written by whoever made the room. */
+export interface SpaceRoom extends Pick<RoomPreview, 'id' | 'name' | 'picture' | 'people' | 'space' | 'access'> {
+  via: readonly string[]
 }
 
 export interface Device {
@@ -334,14 +359,31 @@ export type Comparison =
   /** Waits for the other device to say the same. */
   | {step: 'matched'}
   | {step: 'done'}
-  /** Nothing was verified, unless it `failed`, which can be half-way. */
+  /** Nothing was verified, unless it `failed`, which can be half-way. `both`: each asked the other person at the same moment. */
   | {step: 'ended'; why: 'declined' | 'different' | 'stopped' | 'failed'}
+
+/** What's known about who someone is. `verified`: this account compared emoji with them, and nothing has changed
+ *  since. `changed`: it did, and that no longer holds. `none`: they have nothing that could be verified yet. */
+export type Trust = 'verified' | 'unverified' | 'changed' | 'none'
+
+export interface Identity {
+  trust: Trust
+  /** Devices signed in to their account that they haven't confirmed, by name. Those get the keys to new messages too. */
+  unconfirmed: readonly string[]
+}
+
+/** A reason to stop and think before writing in a room. */
+export interface Doubt extends Identity {
+  person: Person
+}
 
 export interface ChatApi {
   /** Calls back after anything visible changed, at most once per frame or so. */
   subscribe(listener: () => void): () => void
   /** Goes up on every change; pairs with `subscribe` for useSyncExternalStore. */
   version(): number
+  /** Whether everything the server knew is here, as far as achat can tell: not right after starting, nor offline. */
+  live(): boolean
   /** False until there's something to show, or it's known that there won't be. */
   ready(): boolean
   /** In no order that means anything. */
@@ -361,8 +403,12 @@ export interface ChatApi {
     /** Whether there may be messages before the ones loaded. Can turn true again: after a gap in
      *  syncing, the room starts over with its newest messages. */
     hasOlder(roomId: string): boolean
+    /** Whether the server doesn't show you how a thread began, as when you joined later. Then nothing older comes. */
+    isCutOff(roomId: string): boolean
     /** Whether the page being loaded has to wait, because the server refused for now. */
     isHeldUp(roomId: string): boolean
+    /** Whether messages may be missing among the ones loaded, until the server was asked. Never in a room. */
+    isBehind(roomId: string): boolean
     /** Loads one page, which may contain nothing visible. */
     loadOlder(roomId: string): Promise<void>
     /** Loads back to a message, given the server's id, and answers with the message's own id.
@@ -374,6 +420,10 @@ export interface ChatApi {
     /** Loads back to the first message you haven't read, and answers with the server's id. Null when there's
      *  none. Rejects when that can't be told, which isn't the same. */
     firstUnread(roomId: string): Promise<string | null>
+    /** Null when the room has everything the server knew. Otherwise, such as after starting, it settles once what
+     *  others wrote meanwhile has arrived, and says whether there was anything. Without a connection it waits. Fails
+     *  when the conversation couldn't be opened. */
+    missed(roomId: string): Promise<boolean> | null
     /** Up to a message, or everything, except in the room's threads (`threads.markAllRead`). */
     markRead(roomId: string, upTo?: Message): Promise<void>
     /** User ids of others who are writing. */
@@ -381,7 +431,8 @@ export interface ChatApi {
     /** Does nothing when you don't share it. Lasts a few seconds, so repeat it. */
     setTyping(roomId: string, typing: boolean): Promise<void>
     sharing(): Sharing
-    share(change: Partial<Sharing>): Promise<void>
+    /** Says whether the choice could be saved. If not, it lasts until achat starts again. */
+    share(change: Partial<Sharing>): Promise<boolean>
   }
   /** src/chat/threads.ts */
   threads: {
@@ -418,6 +469,11 @@ export interface ChatApi {
   }
   /** Your messages that haven't been sent (src/chat/outbox.ts). */
   outbox: {
+    /** What won't be sent there unless someone tries again, threads included, the oldest first. Nothing for a room that wasn't
+     *  opened lately. */
+    failed(roomId: string): readonly Message[]
+    /** Whether something else there waits for one of those. */
+    isHeldUp(roomId: string): boolean
     canRetry(message: Message): boolean
     retry(message: Message): Promise<void>
     canDrop(message: Message): boolean
@@ -456,8 +512,8 @@ export interface ChatApi {
   /** Changes to messages already sent (src/chat/changes.ts). */
   changes: {
     canEdit(message: Message): boolean
-    /** Whether editing would drop formatting from another app, hidden words included. */
-    losesFormatting(message: Message): boolean
+    /** Whether editing would drop formatting from another app, hidden words included. `mentions` go with the text. */
+    losesFormatting(message: Message, mentions?: readonly Mention[]): boolean
     edit(message: Message, text: OutgoingText): Promise<void>
     canCaption(message: Message): boolean
     /** Changes the text sent with a file, or adds some. Null takes it away. */
@@ -499,6 +555,12 @@ export interface ChatApi {
     profile(personId: string): Promise<Person>
     invite(roomId: string, personId: string): Promise<void>
     remove(roomId: string, personId: string): Promise<void>
+    /** Who can't come back. They aren't in `inRoom`. */
+    banned(roomId: string): Promise<RoomPerson[]>
+    /** Also removes them. */
+    ban(roomId: string, personId: string): Promise<void>
+    /** They still need an invitation then, or a room that's open to all. */
+    unban(roomId: string, personId: string): Promise<void>
   }
   /** Where your account is signed in (src/chat/devices.ts). */
   devices: {
@@ -526,6 +588,43 @@ export interface ChatApi {
     /** Says no to who `asked`. */
     decline(): void
   }
+  /** Who people are, as far as this account has checked it (src/chat/identities.ts). It comes from the engine's own
+   *  look at the signatures, never from what the server or another person says. */
+  identities: {
+    /** As of the last look. Null while it isn't known. */
+    of(personId: string): Identity | null
+    look(personId: string): Promise<Identity>
+    /** Keeps `of` up to date for the people in a room, until the returned function is called. */
+    watch(roomId: string): () => void
+    /** Whether a watched room has nobody else in it. Which rooms are chats with someone is up to the server, so that
+     *  alone doesn't say who is there. */
+    isAloneWith(roomId: string, personId: string): boolean
+    /** Those in a watched room whom there's something to warn about. In one that isn't encrypted there's nothing to lose. */
+    doubts(roomId: string): readonly Doubt[]
+    /** False while someone there isn't who was verified, and nobody has decided what to do about it. Nothing is
+     *  sent then anyway: that's looked at once more right before. */
+    mayWrite(roomId: string): boolean
+    /** Takes someone whose identity `changed` for unverified from now on. */
+    acceptChange(personId: string): Promise<void>
+  }
+  /** Comparing emoji with someone else (src/chat/verifyPerson.ts). It gives them nothing: only what this
+   *  device then says about them changes. */
+  verifyPerson: {
+    /** The one that's going on. `done` only once the engine counts them as verified. */
+    current(): {personId: string; now: Comparison} | null
+    /** Whether this device has the account's keys, without which it can't vouch for anyone. Null until it's known. */
+    canVerify(): boolean | null
+    /** Someone you have a chat with wants to compare. */
+    asked(): {id: string; personId: string} | null
+    /** Asks them in the chat you have with them, or takes up what they asked. */
+    start(personId: string): Promise<void>
+    match(): Promise<void>
+    differ(): Promise<void>
+    /** Leaves it, and calls it off unless it's over. */
+    stop(): void
+    /** Says no to who `asked`. */
+    decline(): void
+  }
   /** Starting, joining and leaving conversations (src/chat/joining.ts). Those that open one give its room id. */
   joining: {
     /** The person or room in a Matrix id, a room's address or a matrix.to link. */
@@ -540,10 +639,35 @@ export interface ChatApi {
     /** Also declines an invitation. */
     leave(roomId: string): Promise<void>
   }
+  /** How everyone on Matrix sees you (src/chat/ownProfile.ts). What it is now: `people.profile`. */
+  ownProfile: {
+    /** As of the last `load`, with what was saved since. */
+    current(): Person | null
+    load(): Promise<void>
+    /** Whether a change is under way, and why the last one failed. */
+    saving(): {now: boolean; error: string}
+    /** This and `setPicture` go one at a time. Most servers also replace what was set for one room only. */
+    rename(name: string): Promise<void>
+    /** Cut to a square. Null takes it away. */
+    setPicture(picture: Blob | null): Promise<void>
+  }
   /** What a room is like for everyone in it (src/chat/roomSettings.ts). */
   roomSettings: {
     /** What this person may do there. */
-    allowed(roomId: string): Promise<{invite: boolean; change: boolean; remove(person: RoomPerson): boolean}>
+    allowed(roomId: string): Promise<{invite: boolean; change: boolean; remove(person: RoomPerson): boolean; ban(person: RoomPerson): boolean; unban(person: RoomPerson): boolean
+      /** Those you may give them, without the one they have. For yourself, only lower ones. */
+      roles(person: RoomPerson): Role[]
+      /** Whether you, or `by`, could take that role away from someone again. */
+      canTakeBack(role: Role, by?: RoomPerson): boolean
+    }>
+    /** What a role, or somebody as they are now, may do there. Each room can have rules of its own. */
+    powers(roomId: string): Promise<(who: Role | RoomPerson) => Power[]>
+    /** Rejects if they no longer have the level that `person` says. Ends once the change has come back too, or after a while. */
+    setRole(roomId: string, person: RoomPerson, role: Role): Promise<void>
+    /** Whether a text says `@room` so that it means everyone, and not in code, an address or a quote. */
+    mentionsEveryone(text: OutgoingText): boolean
+    /** Whether `@room` tells everyone when this person writes it, or who's given. From others it's only a word. */
+    mayMentionEveryone(roomId: string, personId?: string): Promise<boolean>
     /** Whether someone new can read what was written before they came. Inviting them gives them the keys. */
     newcomersReadHistory(roomId: string): Promise<boolean>
     rename(roomId: string, name: string): Promise<void>
@@ -569,12 +693,12 @@ export interface ChatApi {
     list(): OwnExtensionList | null | undefined
     /** `make` gets what the account has right now, and returns what to put in its place. Null changes nothing. */
     update(make: (now: OwnExtensionList | null) => OwnExtensionList | null): Promise<void>
-    /** Code by its hash. Rejects if it isn't there. */
-    load(hash: string): Promise<string>
+    /** Rejects if exactly this code isn't there. */
+    load(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<string>
     /** Saves code, before a list names it. */
-    save(source: string): Promise<void>
+    save(at: string, source: string): Promise<void>
     /** For code that no list names any more. */
-    forget(hash: string): Promise<void>
+    forget(at: string): Promise<void>
     /** Like `reminders.dropUnreadable`. */
     dropUnreadable(): Promise<void>
   }
@@ -587,7 +711,18 @@ export interface ChatApi {
   }
   /** Groups of rooms (src/chat/spaces.ts). */
   spaces: {
+    /** Those you're in. */
     list(): Space[]
+    invitations(): readonly Pick<Space, 'id' | 'name'>[]
+    /** Resolves to its id. */
+    create(space: {name: string; people: readonly string[]}): Promise<string>
+    /** What it lists itself, in its order. Asks the server. */
+    roomsIn(spaceId: string): Promise<SpaceRoom[]>
+    /** What you may do with its list, its people, and its name and picture. */
+    allowed(spaceId: string): Promise<{rooms: boolean; invite: boolean; change: boolean}>
+    add(spaceId: string, roomId: string): Promise<void>
+    /** Only from the list: the room and everyone in it stay as they are. */
+    remove(spaceId: string, roomId: string): Promise<void>
   }
   /** Asks the homeserver to push to this device through Web Push (worker/matrixPush.ts). */
   notifications: {

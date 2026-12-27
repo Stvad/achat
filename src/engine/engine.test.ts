@@ -1,7 +1,10 @@
 import {afterEach, expect, it, vi} from 'vitest'
 import {EngineError, frameAttachment, startEngine} from './engine'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
 
 it('lets the engine finish writing before it ends, except when another one has taken its place', async () => {
   const workers: {postMessage: ReturnType<typeof vi.fn>; terminate: ReturnType<typeof vi.fn>; onmessage?: (event: object) => void}[] = []
@@ -23,6 +26,20 @@ it('lets the engine finish writing before it ends, except when another one has t
   expect(workers[1].terminate).toHaveBeenCalled()
 })
 
+it('gives the engine time to save its login, but ends one that never finishes', async () => {
+  vi.useFakeTimers()
+  const terminate = vi.fn()
+  vi.stubGlobal('Worker', class {
+    postMessage = vi.fn()
+    terminate = terminate
+  })
+  void startEngine().stop()
+  await vi.advanceTimersByTimeAsync(18_000)
+  expect(terminate).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(7000)
+  expect(terminate).toHaveBeenCalled()
+})
+
 it('puts a file and its thumbnail behind a header the engine can read', async () => {
   const framed = await frameAttachment(new Blob(['file!']), {file: new Blob(['th']), width: 80, height: 60})
   const header = new DataView(framed.buffer)
@@ -31,14 +48,28 @@ it('puts a file and its thumbnail behind a header the engine can read', async ()
   expect((await frameAttachment(new Blob(['file!']), null)).length).toBe(29)
 })
 
-it('knows that the server refused because it was asked too much, however the engine says so', () => {
+it('says how long the server wants to be left alone, if it does', () => {
   const failure = (detail: object) => new EngineError('timeline.paginate', JSON.stringify(detail))
-  expect(failure({code: 'rate_limited', retry_after_ms: 700})).toMatchObject({code: 'rate_limited', retryAfterMs: 700})
-  expect(failure({code: 'rate_limited', retry_after_ms: null})).toMatchObject({code: 'rate_limited', retryAfterMs: null})
-  // As the engine reports it for a page of messages.
-  const frames = ['paginate', 'the server returned an error: [429 / M_LIMIT_EXCEEDED] Too many requests'].map(message => ({message, location: null, debug: null}))
-  expect(failure({code: 'failed', log_id: 'e1', report: {frames, http: null, span_trace: null}})).toMatchObject({code: 'rate_limited', retryAfterMs: null})
-  expect(failure({code: 'denied', report: {frames}}).code).toBe('denied')
-  expect(failure({code: 'failed', report: {frames: [frames[0]]}})).toMatchObject({code: 'failed', retryAfterMs: null})
-  expect(new EngineError('media', 'the download failed')).toMatchObject({code: 'failed', retryAfterMs: null})
+  expect(failure({code: 'rate_limited', retry_after_ms: 700}).retryAfterMs).toBe(700)
+  expect(failure({code: 'rate_limited', retry_after_ms: null}).retryAfterMs).toBeNull()
+  expect(new EngineError('media', 'the download failed').retryAfterMs).toBeNull()
+})
+
+it('takes only the server’s own refusals for one, and what a firewall or a proxy says for no answer', () => {
+  const failure = (code: string, status: number, errcode: string | null) =>
+    new EngineError('request', JSON.stringify({code, report: {frames: [], http: {status, errcode, message: null, body: null, url: null}}}))
+  expect(failure('denied', 403, 'M_FORBIDDEN')).toMatchObject({code: 'denied', errcode: 'M_FORBIDDEN'})
+  expect(failure('not_found', 404, 'M_NOT_FOUND')).toMatchObject({code: 'not_found', errcode: 'M_NOT_FOUND'})
+  expect(failure('denied', 403, null)).toMatchObject({code: 'unavailable', errcode: null})
+  expect(failure('not_found', 404, null)).toMatchObject({code: 'unavailable', errcode: null})
+  // The engine itself also refuses, such as a wrong recovery key.
+  expect(new EngineError('request', JSON.stringify({code: 'denied', report: {frames: [], http: null}})).code).toBe('denied')
+})
+
+it('says in plain words that the server can’t be reached, and leaves its own answers as they are', () => {
+  const failure = (detail: object) => new EngineError('attachment', JSON.stringify(detail)).message
+  const frames = ['media_config', 'error sending request: JsValue(TypeError: Load failed undefined)'].map(message => ({message}))
+  const http = {status: null, errcode: null, message: null, body: null, url: 'https://x/config'}
+  expect(failure({code: 'unavailable', report: {frames, http}})).toBe('There’s no connection to the server.')
+  expect(failure({code: 'unavailable', report: {frames: [{message: 'too busy'}], http: {...http, status: 502}}})).toBe('attachment: too busy')
 })
