@@ -36,9 +36,9 @@ const chat = {
     return () => listeners.delete(listener)
   },
   version: () => version, room: () => ({encrypted}), get drafts() { return drafts },
-  roomSettings: {allowed: async () => ({change: false})}, ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => null, look: async () => ({})},
+  ownExtensions: {list: () => account}, rooms: () => [], identities: {of: () => null, look: async () => ({})},
   roomExtensions: {
-    list: () => list,
+    list: () => list, mayChange: async () => false,
     load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue}),
   },
 } as unknown as ChatApi
