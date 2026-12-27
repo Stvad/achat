@@ -4,6 +4,7 @@ import {composersOf, useChat, useChatData, useComposers, useJump, useWholeChat} 
 import {actionsFacet, roomStatusFacet} from '@/app/extensionPoints'
 import {useLasting} from '@/app/useLasting'
 import type {ChatApi, Message} from '@/chat/api'
+import {calledBy} from '@/chat/words'
 import {mentionsOf} from './text/Formatted'
 import './unsent.css'
 
@@ -48,7 +49,7 @@ const NotSent = ({message, more, roomId}: {message: Message; more: number; roomI
   }
   return (
     <aside className="unsent">
-      <p role="status">{refused && 'Your change '}“{shortened(body)}” wasn’t sent{threadId !== here && (threadId === null ? ' in the room' : ' in a thread')}{why && `: ${why}`}.{more > 0 && ` Nor ${more > 1 ? `were ${more}` : 'was one'} more.`}{holdsUp && ' What you wrote after it waits.'}</p>
+      <p role="status">{refused && 'Your change '}“{shortened(calledBy(message))}” wasn’t sent{threadId !== here && (threadId === null ? ' in the room' : ' in a thread')}{why && `: ${why}`}.{more > 0 && ` Nor ${more > 1 ? `were ${more}` : 'was one'} more.`}{holdsUp && ' What you wrote after it waits.'}</p>
       {retry && <button className="chip" onClick={() => run(retry)}>Try again</button>}
       {refused && <button className="chip" onClick={goOn}>Edit</button>}
       {canKeep && <button className="chip" onClick={keep}>Keep as a draft</button>}
