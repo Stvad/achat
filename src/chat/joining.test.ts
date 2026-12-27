@@ -155,11 +155,12 @@ describe('with more than one chat with this person', () => {
     for (const more of [{is_tombstoned: true}, {state: 'left'}, {direct_targets: [BEA, '@c:x']}, {is_direct: false}]) expect((await go([newer, chat('!other:x', 9, more)], {})).roomId).toBe('!new:x')
   })
 
-  it('goes to an encrypted one before any other, whatever is newer and wherever they’ve accepted', async () => {
+  it('goes to an encrypted one before any other, whatever is newer, but first of all where they are', async () => {
     const plain = chat('!plain:x', 9, {encrypted: false})
     for (const rooms of [[plain, newer], [newer, plain]]) {
       expect(await go(rooms, {})).toEqual(isNew)
-      expect(await go(rooms, {'!new:x': invited})).toEqual(isNew)
+      expect((await go(rooms, {'!new:x': invited})).roomId, 'they’d read nothing there').toBe('!plain:x')
+      expect(await go(rooms, {'!new:x': invited, '!plain:x': invited})).toEqual(isNew)
       expect(await go(rooms, {}, {offline: true}), 'by what the engine’s list says').toEqual(isNew)
       expect((await go(rooms, {'!new:x': left})).roomId, 'the only one that they’re in').toBe('!plain:x')
     }

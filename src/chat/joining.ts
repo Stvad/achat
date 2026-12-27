@@ -125,8 +125,7 @@ const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): Recor
     }
     const bestOf = async (isOne: (room: RoomListItemView) => boolean) => {
       const found = (await Promise.all(rooms().filter(room => room.state === 'joined' && !room.is_tombstoned && isOne(room)).map(lookAt))).flat()
-      // Nothing outweighs encryption: what's written can't be taken back.
-      return found.sort((a, b) => Number(b.isEncrypted) - Number(a.isEncrypted) || Number(b.isThere) - Number(a.isThere) || Number(b.isSure) - Number(a.isSure) || b.at - a.at)[0]
+      return found.sort((a, b) => Number(b.isThere) - Number(a.isThere) || Number(b.isEncrypted) - Number(a.isEncrypted) || Number(b.isSure) - Number(a.isSure) || b.at - a.at)[0]
     }
     const best = await bestOf(isListed)
     if (best?.isEncrypted && best.isThere) return best
