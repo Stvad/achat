@@ -66,7 +66,7 @@ export const serveApp = async homeserver => {
 // where the test can't reach them.
 export const startGate = async homeserver => {
   const port = await freePort()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, downloadsHeld: null,
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, downloadsHeld: null, configHeld: null,
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
     /** Sees each request with its body first. It may answer with `{status, json}` itself, or say 'lose':
@@ -96,6 +96,7 @@ export const startGate = async homeserver => {
     if (/\/send\//.test(incoming.url)) await gate.sendsHeld
     if (/\/media\/.*upload/.test(incoming.url) && incoming.method === 'POST') await gate.uploadsHeld
     if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
+    if (/\/media\/.*config/.test(incoming.url)) await gate.configHeld
     if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
     if (/\/messages\?/.test(incoming.url)) {
       if (++gate.pagesAsked > 1) await gate.held

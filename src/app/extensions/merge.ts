@@ -9,7 +9,7 @@ export const switchedOff = ({offs}: Pick<OwnExtension, 'offs'>, device: string):
 }
 export const switchedOn = ({offs}: Pick<OwnExtension, 'offs'>): Offs => Object.fromEntries(Object.entries(offs).map(([device, [times]]) => [device, [times, times]]))
 
-export const contentOf = ({carried, name, hash, rooms, removed}: OwnExtension) => JSON.stringify([!removed, name, hash, rooms, carried?.eventId])
+export const contentOf = ({carried, name, hash, at, rooms, removed}: OwnExtension) => JSON.stringify([!removed, name, hash, at, rooms, carried?.eventId])
 
 /**
  * One extension as two devices have it, each perhaps with changes that the other doesn't know. Whatever the order in
@@ -23,12 +23,12 @@ export const contentOf = ({carried, name, hash, rooms, removed}: OwnExtension) =
  * the person didn't agree to.
  */
 export const merge = (a: OwnExtension, b: OwnExtension): OwnExtension => {
-  const {id, carried, name, hash, rooms, removed, changes} = a.changes !== b.changes ? (a.changes > b.changes ? a : b) : contentOf(a) <= contentOf(b) ? a : b
+  const {id, carried, name, hash, at, rooms, removed, changes} = a.changes !== b.changes ? (a.changes > b.changes ? a : b) : contentOf(a) <= contentOf(b) ? a : b
   const offs = Object.fromEntries([...new Set([...Object.keys(a.offs), ...Object.keys(b.offs)])].sort().map(device => {
     const [ofA, ofB] = [a, b].map(({offs}) => offs[device] ?? [0, 0])
     return [device, [Math.max(ofA[0], ofB[0]), Math.max(ofA[1], ofB[1])] as const]
   }))
-  return {id, carried, name, hash, rooms, removed, changes, offs}
+  return {id, carried, name, hash, at, rooms, removed, changes, offs}
 }
 
 const allOf = (extension: OwnExtension) => JSON.stringify([extension.id, extension.changes, contentOf(extension), Object.entries(extension.offs).sort(([a], [b]) => (a < b ? -1 : 1))])

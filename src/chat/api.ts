@@ -250,6 +250,8 @@ export interface OwnExtension {
   name: string
   /** SHA-256 of exactly the code that the person agreed to. Empty if they said no to it before they ever agreed. */
   hash: string
+  /** Where its code is in the account. Random, so that the server can't recognize code that's public. Empty for one of a room. */
+  at: string
   /** Only in these rooms. Null for everywhere. */
   rooms: readonly string[] | null
   /** Stays in the list, so that a device that doesn't know yet can't bring it back. */
@@ -412,8 +414,12 @@ export interface ChatApi {
     /** Whether there may be messages before the ones loaded. Can turn true again: after a gap in
      *  syncing, the room starts over with its newest messages. */
     hasOlder(roomId: string): boolean
+    /** Whether the server doesn't show you how a thread began, as when you joined later. Then nothing older comes. */
+    isCutOff(roomId: string): boolean
     /** Whether the page being loaded has to wait, because the server refused for now. */
     isHeldUp(roomId: string): boolean
+    /** Whether messages may be missing among the ones loaded, until the server was asked. Never in a room. */
+    isBehind(roomId: string): boolean
     /** Loads one page, which may contain nothing visible. */
     loadOlder(roomId: string): Promise<void>
     /** Loads back to a message, given the server's id, and answers with the message's own id.
@@ -426,7 +432,8 @@ export interface ChatApi {
      *  none. Rejects when that can't be told, which isn't the same. */
     firstUnread(roomId: string): Promise<string | null>
     /** Null when the room has everything the server knew. Otherwise, such as after starting, it settles once what
-     *  others wrote meanwhile has arrived, and says whether there was anything. Without a connection it waits. */
+     *  others wrote meanwhile has arrived, and says whether there was anything. Without a connection it waits. Fails
+     *  when the conversation couldn't be opened. */
     missed(roomId: string): Promise<boolean> | null
     /** Up to a message, or everything, except in the room's threads (`threads.markAllRead`). */
     markRead(roomId: string, upTo?: Message): Promise<void>
@@ -697,12 +704,12 @@ export interface ChatApi {
     list(): OwnExtensionList | null | undefined
     /** `make` gets what the account has right now, and returns what to put in its place. Null changes nothing. */
     update(make: (now: OwnExtensionList | null) => OwnExtensionList | null): Promise<void>
-    /** Code by its hash. Rejects if it isn't there. */
-    load(hash: string): Promise<string>
+    /** Rejects if exactly this code isn't there. */
+    load(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<string>
     /** Saves code, before a list names it. */
-    save(source: string): Promise<void>
+    save(at: string, source: string): Promise<void>
     /** For code that no list names any more. */
-    forget(hash: string): Promise<void>
+    forget(at: string): Promise<void>
     /** Like `reminders.dropUnreadable`. */
     dropUnreadable(): Promise<void>
   }

@@ -67,7 +67,7 @@ const quoteOf = async (events: Record<string, {source: unknown; encrypted: boole
     timeline: {eventSource: async ({event_id}: {event_id: string}) => ({...events[event_id], source: JSON.stringify(events[event_id].source)})},
     members: {list: async () => []},
   })
-  const {api, quoteIn} = createReplies({engine, changed: async () => {}} as unknown as ChatCore, {isEncrypted: () => true, isLoaded: () => false, read: () => null})
+  const {api, quoteIn} = createReplies({engine, changed: async () => {}, onDispose: () => {}} as unknown as ChatCore, {isEncrypted: () => true, isLoaded: () => false, read: () => null})
   await api.load({roomId: '!r:x', replyTo: {id: '$q'}} as never)
   return quoteIn('!r:x', item('a', {in_reply_to: {event_id: '$q'}}), new Map())
 }

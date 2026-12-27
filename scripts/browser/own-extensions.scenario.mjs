@@ -44,6 +44,7 @@ export const run = async ({context, page, app, gate, alice, bob, signIn, unlock,
   assert.equal(await mine(page).getByLabel('Its code').inputValue(), CODE, 'what was pasted is still there')
   await mine(page).getByRole('button', {name: 'Next'}).click()
   assert.equal(await mine(page).locator('pre').innerText(), CODE)
+  await mine(page).getByRole('button', {name: 'Turn on'}).scrollIntoViewIfNeeded()
   await shot('agreeing')
   await mine(page).getByRole('button', {name: 'Turn on'}).click()
   await mine(page).getByRole('status').getByText('On.', {exact: true}).waitFor()

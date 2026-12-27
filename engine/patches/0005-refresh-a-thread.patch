@@ -1,0 +1,141 @@
+diff --git a/crates/sable-core/src/api/timeline.rs b/crates/sable-core/src/api/timeline.rs
+index 1aaf94b..6f4a7af 100644
+--- a/crates/sable-core/src/api/timeline.rs
++++ b/crates/sable-core/src/api/timeline.rs
+@@ -32,6 +32,7 @@ domain! {
+     unsubscribe,
+     warm_rooms,
+     paginate,
++    refresh_thread,
+     fetch_event_details,
+     event_items,
+     events,
+@@ -254,6 +255,58 @@ impl SessionHandler for PaginateParams {
+     }
+ }
+ 
++/// Asks the server for the newest replies of a thread, and adds the ones that are missing. A sync
++/// that skips some says so only to the room.
++#[derive(Debug, Deserialize)]
++#[cfg_attr(feature = "typegen", derive(specta::Type), specta(inline))]
++pub struct RefreshThreadParams {
++    #[cfg_attr(feature = "typegen", specta(type = String))]
++    pub room_id: OwnedRoomId,
++    #[cfg_attr(feature = "typegen", specta(type = String))]
++    pub root_event_id: OwnedEventId,
++    pub count: u16,
++}
++
++#[derive(Debug, Serialize)]
++#[cfg_attr(feature = "typegen", derive(specta::Type), specta(inline))]
++pub struct RefreshThreadOk {
++    /// The newest of the replies that were missing. A timeline diff carries it and the others, and can
++    /// arrive after this answer.
++    #[cfg_attr(feature = "typegen", specta(type = Option<String>))]
++    pub added_reply: Option<OwnedEventId>,
++    /// Whether nothing is missing among the events of the timeline. If something is, `paginate` gets more
++    /// of it, and then this is worth another try.
++    pub complete: bool,
++}
++
++impl SessionHandler for RefreshThreadParams {
++    type Ok = RefreshThreadOk;
++    const FOREGROUND: bool = true;
++    const ENDS_WITH_SESSION: bool = true;
++
++    async fn run(self, session: &SignedIn) -> Result<RefreshThreadOk, RpcError> {
++        let core = session.core();
++        core.wait_for_stores().await;
++        let cache = session
++            .client()
++            .event_cache()
++            .ok_or(RpcCode::Unavailable)?;
++        let (thread, _handles) = cache
++            .thread(&self.room_id, &self.root_event_id)
++            .await
++            .or_failed(core, "refresh_thread")?;
++        let outcome = thread
++            .pagination()
++            .refresh(self.count)
++            .await
++            .or_failed(core, "refresh_thread")?;
++        Ok(RefreshThreadOk {
++            added_reply: outcome.added_reply,
++            complete: outcome.is_complete,
++        })
++    }
++}
++
+ /// The details arrive as a timeline diff.
+ #[derive(Debug, Deserialize)]
+ #[cfg_attr(feature = "typegen", derive(specta::Type), specta(inline))]
+diff --git a/crates/sable-core/src/errors.rs b/crates/sable-core/src/errors.rs
+index 151c917..850d62e 100644
+--- a/crates/sable-core/src/errors.rs
++++ b/crates/sable-core/src/errors.rs
+@@ -4,6 +4,7 @@ use error_stack::Report;
+ use matrix_sdk::authentication::oauth::error::{
+     OAuthClientRegistrationError, OAuthDiscoveryError, OAuthError, RequestTokenError,
+ };
++use matrix_sdk::event_cache::EventCacheError;
+ use matrix_sdk::encryption::{recovery::RecoveryError, secret_storage::{ImportError, SecretStorageError}};
+ use matrix_sdk::ruma::api::error::{ErrorBody, ErrorKind, RetryAfter};
+ use matrix_sdk::send_queue::{RoomSendQueueError, RoomSendQueueStorageError};
+@@ -299,6 +300,14 @@ fn http_failure(error: &(dyn Error + 'static)) -> Option<HttpFailureView> {
+ fn next_cause<'a>(error: &'a (dyn Error + 'static)) -> Option<&'a (dyn Error + 'static)> {
+     if let Some(TimelineError::SendQueueError(inner)) = error.downcast_ref::<TimelineError>() {
+         Some(inner)
++    } else if let Some(TimelineError::EventCacheError(inner)) =
++        error.downcast_ref::<TimelineError>()
++    {
++        Some(inner)
++    } else if let Some(EventCacheError::PaginationError(inner)) =
++        error.downcast_ref::<EventCacheError>()
++    {
++        Some(&**inner)
+     } else if let Some(RoomSendQueueError::StorageError(inner)) =
+         error.downcast_ref::<RoomSendQueueError>()
+     {
+diff --git a/src/generated/protocol.ts b/src/generated/protocol.ts
+index 699b174..cc3f302 100644
+--- a/src/generated/protocol.ts
++++ b/src/generated/protocol.ts
+@@ -4074,6 +4074,22 @@ export type Rpc = {
+ 	 *  this reply.
+ 	 */
+ 	added: boolean,
++}>;
++    refreshThread: (params: {
++	room_id: string,
++	root_event_id: string,
++	count: number,
++}) => Promise<{
++	/**
++	 *  The newest of the replies that were missing. A timeline diff carries it and the others, and can
++	 *  arrive after this answer.
++	 */
++	added_reply: string | null,
++	/**
++	 *  Whether nothing is missing among the events of the timeline. If something is, `paginate` gets more
++	 *  of it, and then this is worth another try.
++	 */
++	complete: boolean,
+ }>;
+     fetchEventDetails: (params: {
+ 	room_id: string,
+@@ -4581,6 +4597,7 @@ export type RpcMethods = {
+   'timeline.unsubscribe': Rpc['timeline']['unsubscribe'];
+   'timeline.warm_rooms': Rpc['timeline']['warmRooms'];
+   'timeline.paginate': Rpc['timeline']['paginate'];
++  'timeline.refresh_thread': Rpc['timeline']['refreshThread'];
+   'timeline.fetch_event_details': Rpc['timeline']['fetchEventDetails'];
+   'timeline.event_items': Rpc['timeline']['eventItems'];
+   'timeline.events': Rpc['timeline']['events'];
+@@ -4993,6 +5010,7 @@ export function createRpc(call: RpcCall): Rpc {
+       unsubscribe: (params) => call('timeline.unsubscribe', params) as ReturnType<Rpc['timeline']['unsubscribe']>,
+       warmRooms: (params) => call('timeline.warm_rooms', params) as ReturnType<Rpc['timeline']['warmRooms']>,
+       paginate: (params) => call('timeline.paginate', params) as ReturnType<Rpc['timeline']['paginate']>,
++      refreshThread: (params) => call('timeline.refresh_thread', params) as ReturnType<Rpc['timeline']['refreshThread']>,
+       fetchEventDetails: (params) => call('timeline.fetch_event_details', params) as ReturnType<Rpc['timeline']['fetchEventDetails']>,
+       eventItems: (params) => call('timeline.event_items', params) as ReturnType<Rpc['timeline']['eventItems']>,
+       events: (params) => call('timeline.events', params) as ReturnType<Rpc['timeline']['events']>,

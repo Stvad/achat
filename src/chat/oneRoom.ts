@@ -50,30 +50,72 @@ export const onlyRoom = (chat: ChatApi, roomId: string): RoomChat => {
   return only
 }
 
-/** What others would see, what can't be taken back, and whom to trust, by the part of the chat it's in. */
-export const SEEN_BY_OTHERS = {
-  attachments: ['send'], places: ['send'], reactions: ['toggle'], outbox: ['retry'], reading: ['markRead', 'setTyping', 'share'], threads: ['markAllRead'], changes: ['edit', 'setCaption', 'addCaption', 'delete'], people: ['invite', 'remove', 'ban', 'unban'],
-  joining: ['direct', 'group', 'join', 'leave'], roomSettings: ['rename', 'setTopic', 'setPicture', 'setRole'], roomExtensions: ['put', 'remove'],
-  spaces: ['create', 'add', 'remove'], ownProfile: ['rename', 'setPicture'],
-  verification: ['start', 'join', 'match', 'differ'], verifyPerson: ['start', 'match', 'differ'], identities: ['acceptChange'],
-} satisfies {[Part in keyof ChatApi]?: readonly (keyof ChatApi[Part])[]}
+/** `open`: at any time. `tap`: only in what a person started. `closed`: never. */
+type Access = 'open' | 'tap' | 'closed'
+type AccessTo<Part> = Access | (Part extends (...given: never[]) => unknown ? never : {readonly [Name in keyof Part]-?: Part[Name] extends (...given: never[]) => unknown ? Access : AccessTo<Part[Name]>})
 
-type Act = (...given: unknown[]) => Promise<unknown>
+/**
+ * What an extension may have of the chat. What isn't in here doesn't exist for it, and a type error says so for anything
+ * new: it's closed until somebody decides. Reading is open. What changes something, or others see, needs a tap. Closed
+ * is what could lead around that or around the keys: extensions, notifications, verifying, devices, and what isn't sent.
+ */
+export const ACCESS = {
+  subscribe: 'open', version: 'open', live: 'open', ready: 'open', rooms: 'open', room: 'open', messages: 'open', media: 'open', sendText: 'tap',
+  attachments: {location: {look: 'open', isKept: 'open', keep: 'tap'}, refusal: 'open', send: 'tap', preview: 'open', blur: 'open'},
+  places: {of: 'open', send: 'tap'},
+  history: {hasOlder: 'open', isCutOff: 'open', isHeldUp: 'open', isBehind: 'open', loadOlder: 'open', loadBackTo: 'open'},
+  reading: {firstUnread: 'open', missed: 'open', typing: 'open', sharing: 'open', markRead: 'tap', setTyping: 'tap', share: 'tap'},
+  threads: {here: 'open', in: 'open', of: 'open', unread: 'open', news: 'open', settled: 'open', failed: 'open', list: 'open', markAllRead: 'tap'},
+  drafts: 'closed',
+  replies: {canReply: 'open', load: 'open'},
+  outbox: {failed: 'open', isHeldUp: 'open', canRetry: 'open', canDrop: 'open', retry: 'tap', drop: 'tap'},
+  reactions: {canReact: 'open', recent: 'open', frequent: 'open', toggle: 'tap'},
+  reminders: {list: 'open', canRemind: 'open', set: 'tap', move: 'tap', remove: 'tap', version: 'closed', prepare: 'closed', dropUnreadable: 'closed'},
+  changes: {canEdit: 'open', losesFormatting: 'open', canCaption: 'open', canDelete: 'open', edit: 'tap', setCaption: 'tap', addCaption: 'tap', delete: 'tap'},
+  marks: {unread: 'tap', favourite: 'tap', lowPriority: 'tap', notify: 'tap'},
+  pictures: {url: 'open'},
+  people: {me: 'open', inRoom: 'open', watch: 'open', known: 'open', met: 'open', profile: 'open', banned: 'open', find: 'tap', invite: 'tap', remove: 'tap', ban: 'tap', unban: 'tap'},
+  devices: 'closed', verification: 'closed', verifyPerson: 'closed',
+  identities: {of: 'open', isAloneWith: 'open', doubts: 'open', mayWrite: 'open', look: 'open', watch: 'open', acceptChange: 'closed'},
+  joining: {addressIn: 'open', invitation: 'open', look: 'open', direct: 'tap', group: 'tap', join: 'tap', leave: 'tap'},
+  ownProfile: {current: 'open', load: 'open', saving: 'open', rename: 'tap', setPicture: 'tap'},
+  roomSettings: {
+    allowed: 'open', powers: 'open', mentionsEveryone: 'open', mayMentionEveryone: 'open', newcomersReadHistory: 'open',
+    rename: 'tap', setTopic: 'tap', setPicture: 'tap', setRole: 'tap',
+  },
+  roomExtensions: 'closed', ownExtensions: 'closed',
+  search: {messages: 'open', index: 'open'},
+  spaces: {list: 'open', invitations: 'open', roomsIn: 'open', allowed: 'open', create: 'tap', add: 'tap', remove: 'tap'},
+  notifications: 'closed',
+} as const satisfies {readonly [Part in keyof ChatApi]-?: AccessTo<ChatApi[Part]>}
+
+type Act = (...given: unknown[]) => unknown
 type Pass = <Answer>(send: () => Promise<Answer>) => Promise<Answer>
+interface Accesses {
+  readonly [name: string]: Access | Accesses
+}
 
-/** The same, but whatever others would see goes through `pass`, which can refuse it. */
-export const onlyByTap = <Chat extends ChatApi | RoomChat>(chat: Chat, pass: Pass): Chat => {
-  const checked = (act: Act): Act => async (...given) => pass(() => act(...given))
-  const parts = Object.entries(SEEN_BY_OTHERS).flatMap(([part, acts]) => {
-    const all = (chat as unknown as Record<string, Record<string, Act> | undefined>)[part]
-    return all ? [[part, {...all, ...Object.fromEntries(acts.filter(name => all[name]).map(name => [name, checked(all[name])]))}]] : []
-  })
-  const sendText: ChatApi['sendText'] = async (roomId, text) => {
-    if (typeof text?.body !== 'string' || !text.body.trim()) throw new Error('A message needs words in its “body”.')
-    return pass(() => chat.sendText(roomId, text))
+const allowedOf = (given: Record<string, unknown>, access: Accesses, pass: Pass, path = 'chat'): Record<string, unknown> => {
+  const allowed: Record<string, unknown> = {}
+  for (const [name, how] of Object.entries(access)) {
+    const [value, where] = [given[name], `${path}.${name}`]
+    if (value === undefined) continue
+    if (how === 'closed') Object.defineProperty(allowed, name, {get: () => { throw new Error(`No extension can use ${where}.`) }})
+    else if (how === 'tap') allowed[name] = async (...sent: unknown[]) => pass(async () => (value as Act)(...sent))
+    else allowed[name] = how === 'open' ? value : allowedOf(value as Record<string, unknown>, how, pass, where)
   }
-  const limited = {...chat, ...Object.fromEntries(parts), sendText} as Chat
-  if ('threads' in limited) limited.threads = {...limited.threads, in: (roomId, threadId) => onlyByTap((chat as ChatApi).threads.in(roomId, threadId), pass)}
+  return allowed
+}
+
+/** What an extension may have of a chat (`ACCESS`). What needs a tap goes through `pass`, which can refuse it. */
+export const onlyByTap = <Chat extends ChatApi | RoomChat>(chat: Chat, pass: Pass): Chat => {
+  const limited = allowedOf(chat as unknown as Record<string, unknown>, ACCESS, pass) as unknown as Chat
+  const send = limited.sendText
+  limited.sendText = async (roomId, text) => {
+    if (typeof text?.body !== 'string' || !text.body.trim()) throw new Error('A message needs words in its “body”.')
+    return send(roomId, text)
+  }
+  if ('threads' in limited) limited.threads.in = (roomId, threadId) => onlyByTap((chat as ChatApi).threads.in(roomId, threadId), pass)
   wholes.set(limited, wholeOf(chat))
   return limited
 }

@@ -127,6 +127,22 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
+it('offers to start without extensions before any of them starts, where there are some', async () => {
+  const waysOut = async () => {
+    vi.resetModules()
+    const {App} = await import('./App')
+    act(() => root.render(<App callback={null} />)) // no further than the first thing that shows
+    const found = [page.textContent, page.querySelector('a')?.getAttribute('href')]
+    await settle()
+    await act(async () => root.unmount())
+    root = createRoot(page)
+    return found
+  }
+  expect(await waysOut()).toEqual(['Starting…', undefined])
+  localStorage.setItem('achat.extension own @me:x', JSON.stringify({device: 'a', extensions: [], code: {hash: '/extension/a/hash.js'}}))
+  expect(await waysOut()).toEqual(['Starting…Without extensions', '/?safe'])
+})
+
 describe('when syncing gets into trouble', () => {
   const say = (state: string) => act(async () => engines.at(-1)!.sync.forEach(listener => listener(state)))
   const isRunning = () => vi.waitFor(async () => {

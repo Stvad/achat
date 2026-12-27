@@ -21,6 +21,16 @@ export const dropCode = (address: string | null | undefined) => {
   if (address) void caches.open(CACHE).then(cache => cache.delete(address)).catch(error => console.warn('The code of an extension couldn’t be deleted', error))
 }
 
+/** Whether some extension may start here with achat. For a way to start without, before that. */
+export const mayAnyStart = (): boolean => {
+  if (new URLSearchParams(location.search).has('safe')) return false
+  try {
+    return Object.keys(localStorage).some(key => key.startsWith(`${PREFIX}own `) && Object.keys((JSON.parse(localStorage.getItem(key)!) as {code: object}).code).length > 0)
+  } catch {
+    return false
+  }
+}
+
 /** For signing out. The decisions go at once: later they could be another login's, if this tab is frozen in between. */
 export const forgetExtensions = async (): Promise<void> => {
   Object.keys(localStorage).filter(key => key.startsWith(PREFIX)).forEach(key => localStorage.removeItem(key))

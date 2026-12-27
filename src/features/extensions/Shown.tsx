@@ -26,7 +26,14 @@ export const WORDS = {
   missing: 'On, but its code hasn’t arrived on this device yet.',
   on: 'On.',
 }
-export const DANGER = 'It could read and send everything that achat can: all your conversations, and the keys to them. So turn it on only if you trust whoever wrote it.'
+/** What the person says yes to, wherever they turn one on. */
+export const Danger = () => (
+  <div className="danger">
+    <p><b>This code can do everything that you can do in achat:</b> read all of your chats, send them somewhere, and write as you. That’s so on all of your devices.</p>
+    <p>achat’s rules, such as that it sends only when you tap something, keep honest code honest. They don’t stop code that means harm, and turning it off doesn’t undo what it did.</p>
+    <p><b>Only turn on code that you, or a session of yours, wrote.</b></p>
+  </div>
+)
 export const OFF = ['new', 'changed', 'off', 'stuck']
 
 /** Words that aren't achat's. */

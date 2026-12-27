@@ -8,6 +8,7 @@ const PAGE = 100
 /** Thousands of messages back. Further than anyone waits for, or than a phone can draw. */
 const MOST_PAGES = 50
 const LAST_ARRIVE_MS = 1000
+const LOOK_AGAIN_MS = 1000
 
 /**
  * Loads older messages until `found` says yes or there are none left. Says whether it was found.
@@ -17,9 +18,23 @@ const LAST_ARRIVE_MS = 1000
  */
 export const loadBackTo = async (timeline: Timeline, found: () => boolean): Promise<boolean> => {
   await timeline.opened
-  for (let pages = 0; !found(); pages++) {
+  let hasWaited = false
+  let pages = 0
+  /** Stays there after a failure, which then counts. */
+  let page: Promise<void> | null = null
+  while (!found()) {
     if (pages === MOST_PAGES) return false
-    if (!timeline.reachedStart) await timeline.loadOlder(PAGE)
+    if (!timeline.reachedStart) {
+      page ??= timeline.loadOlder(PAGE).then(() => {
+        page = null
+        pages++
+      })
+      // Something else can bring it first, such as what a thread has stored, while the server takes its time.
+      await Promise.race([page, timeline.changesWithin(LOOK_AGAIN_MS)])
+    } else if (timeline.isBehind && !hasWaited) {
+      hasWaited = true
+      await timeline.caughtUp()
+    }
     // The engine can say that it has reached the start while the last messages are still on their way.
     else if (!(await timeline.changesWithin(LAST_ARRIVE_MS))) return false
   }
@@ -28,7 +43,9 @@ export const loadBackTo = async (timeline: Timeline, found: () => boolean): Prom
 
 export const createHistory = (timelineOf: (roomId: string) => Timeline, threadIn: ThreadIn = NO_THREAD): ChatApi['history'] => ({
   hasOlder: roomId => !timelineOf(roomId).reachedStart,
+  isCutOff: roomId => timelineOf(roomId).isCutOff,
   isHeldUp: roomId => timelineOf(roomId).isHeldUp,
+  isBehind: roomId => timelineOf(roomId).isBehind,
   loadOlder: roomId => timelineOf(roomId).loadOlder(),
   loadBackTo: async (roomId, eventId) => {
     const timeline = timelineOf(roomId)
