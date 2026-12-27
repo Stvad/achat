@@ -61,6 +61,7 @@ What a change does is read from a merge into today's `main`, not from comparing 
 7. **A file that has no room isn't loaded again just to be kept** for a day, unless an older engine was deleted since. One that's here but broken is.
 8. **A newer engine that runs makes room for itself.** Once the version before may not open any more, its files go before the new one is kept, not after: a device can have room for one engine, but not for two. The same goes for an older engine once a newer one was taken back and there's no room for both. For that the older one has to have run once. Only while they change places, and if the connection drops just then, nothing opens without one until the next start that has one. If the server's page always takes more than four seconds, the one that was taken back opens each time, until one quick start.
 9. **Keeping versions touches only its own cache**, `achat-shell-v1`: never the login, the keys or what's written but not sent.
+10. **A file that's here and whole isn't written again.** Somebody may be reading it, and in WebKit that ends the process that has the storage. The page then says “Starting…” forever, because React draws through that process too. One case is left: two downloads of a file that end at the same moment. There can be two after achat was in the background.
 
 ## What this trusts
 
