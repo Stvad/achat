@@ -171,7 +171,14 @@ The engine keeps an edit of a message until it's sent, but doesn't say what beca
 
 ## Reading a conversation
 
-`chat.messages` returns one list, from wherever loading has got to up to the newest message. `useJump` goes to any message, given the server's id, from anywhere in the app: `history.loadBackTo` loads older pages until it's there. The engine can also show only the messages around one, but not those from there to the newest, so achat doesn't use that. Going back thousands of messages takes a while, and it gives up after 5,000.
+`chat.messages` returns one list, from wherever loading has got to up to the newest message. `useJump` goes to any message, given the server's id, from anywhere in the app.
+
+**An older place** ([decision 22](decisions/0022-older-places.md)). When the message isn't loaded, the room shows those around it, and scrolling loads more both ways. That's a list of its own in the engine, with an address of its own (`aroundHref`, `#/room/…/around/<message>`), and `useChat` gives a chat object limited to it (`chat.around.in`, `src/chat/around.ts`), as in a thread: `messages` and `history` are about that place, and `reading` does nothing. What's sent, drafts and everything else are the room's. A thread or panel opened from there stays on top of it, because `useRoute` and `goInstead` keep the place; `goExactly` leaves it. What to know about the engine's list:
+- New messages never get into it, not even once it has been loaded up to the newest. So the button at its end opens the usual list. Changes to what's in it come by themselves.
+- The answer to `paginate` comes before the messages do, and its `added` is always false.
+- It lacks reactions that came long after a message. `src/chat/lateReactions.ts` asks the server for those of the messages it opens with, not for those that scrolling adds.
+- The engine keeps it until achat ends, but doesn't change it once it's closed, and would show later what was deleted meanwhile. So achat opens each only once, and after that the one around a neighbour (`createCentres`).
+- For a message that's saved on the device, the engine still asks the server. Without a connection achat goes back through the usual list instead (`history.loadBackTo`), up to 5,000 messages. In threads it always does.
 
 A room opens at the first message after your own read receipt. Nothing counts as read unless the view got where it should: after giving up on a slow server, or on finding your place again after a long time offline, only once you do something there.
 
@@ -197,7 +204,7 @@ The engine's list for a room does have the messages of its threads. achat takes 
 
 Reading a room tells the server that you've read everything up to there, threads included, because the engine has no way to say "only the room". achat doesn't go by that for threads. Other apps, such as Element, may then show replies as read that you haven't seen.
 
-**Going back** from a thread or a panel has to close it, also when someone came in through a link. The browser doesn't say where back leads, so each entry in its history remembers that (`routeBefore`). To replace an address, use `goInstead`, which keeps it.
+**Going back** from a thread or a panel has to close it, also when someone came in through a link. The browser doesn't say where back leads, so each entry in its history remembers that (`routeBefore`). To replace an address, use `goInstead`, which keeps it, and the older place too.
 
 **What moves by itself holds still during a tap** (`useStill`). A browser gives a tap to what's under the finger when it lifts: if the rows of a list change places in between, it opens the wrong one, or nothing. It covers the room list, the one for choosing where something goes, the shell's notices about syncing, recovery and new versions, and the sections of Settings that appear or change once something is known. Browsers can scroll along when something grows above, but not at the top of a page. Other notices still move the room list when they appear.
 
