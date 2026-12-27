@@ -1,7 +1,7 @@
 import type {RoomSummary} from '@/chat/api'
 import {actionsFacet, type AppAction, type Place} from '../extensionPoints'
 import {leaveScreen, wayBack} from '../leave'
-import {readRoute, roomHref, settingsHref} from '../route'
+import {roomHref, routeNow, settingsHref} from '../route'
 import {conversationAt, focusAt, focusedRow, focusRow, focusSection, letGoOfRows, roomLinks, rowsIn, textBoxIn} from './focus'
 
 /** How many of the first conversations have keys. */
@@ -38,8 +38,7 @@ const stepInMessages = (by: 1 | -1) => () => {
   else if (by > 0) textBoxIn(conversation)?.focus()
 }
 
-const route = () => readRoute(location.hash)
-const isOver = () => route().panel !== null || route().screen !== null
+const isOver = () => routeNow().panel !== null || routeNow().screen !== null
 /** Escape belongs to what someone writes in there first. A search can be thrown away. */
 const isInFilledField = () => {
   const field = document.activeElement
@@ -50,10 +49,10 @@ const isInTextBox = () => {
   return !!field && field === textBoxIn(conversationAt(field))
 }
 const leave = () => {
-  const from = route()
-  const {roomId, threadId, panel, screen} = from
+  const from = routeNow()
+  const {roomId, around, threadId, panel, screen} = from
   if (screen !== null) focusAt(leaveScreen(), from)
-  else if (roomId !== null) focusAt(panel === null ? wayBack(roomId, threadId).fromThread() : wayBack(roomId, threadId).fromPanel(), from)
+  else if (roomId !== null) focusAt(panel === null ? wayBack(roomId, threadId, around).fromThread() : wayBack(roomId, threadId, around).fromPanel(), from)
 }
 
 const MOVING = 'Getting around'
@@ -80,7 +79,7 @@ export const shellShortcuts = [
   moving({id: 'list-up', label: 'Previous in the list of conversations', keys: 'ArrowUp', repeats: true, notIn: ['shortcuts'], applies: isInRoomList, run: stepInList(-1)}),
   moving({id: 'settings', label: 'Settings', keys: 'Mod+,', run: ({open}) => open(settingsHref)}),
   moving({id: 'close', label: 'Close what’s over the conversation', keys: 'Escape', applies: () => isOver() && !isInFilledField(), run: leave}),
-  moving({id: 'close-side', label: 'Close the thread', keys: 'Mod+.', applies: () => isOver() || route().threadId !== null, run: leave}),
+  moving({id: 'close-side', label: 'Close the thread', keys: 'Mod+.', applies: () => isOver() || routeNow().threadId !== null, run: leave}),
   actionsFacet.of({about: 'message', notIn: ['menu'], id: 'message-above', label: 'Message above', keys: 'ArrowUp', repeats: true, run: stepInMessages(-1)}),
   actionsFacet.of({about: 'message', notIn: ['menu'], id: 'message-below', label: 'Message below, and then the text box', keys: 'ArrowDown', repeats: true, run: stepInMessages(1)}),
   actionsFacet.of({

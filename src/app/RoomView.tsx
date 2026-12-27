@@ -1,7 +1,7 @@
 import {useEffect, type ReactNode} from 'react'
 import {useRoomBeside} from './beside'
 import {Boundary, Contributions} from './Boundary'
-import {ThreadProvider, useChat, useChatData, useExtensions, useFacet, useJump} from './context'
+import {AroundProvider, ThreadProvider, useChat, useChatData, useExtensions, useFacet, useJump} from './context'
 import {Conversation} from './Conversation'
 import {panelsFacet, roomActionsFacet, roomBannersFacet} from './extensionPoints'
 import {Invitation} from './Invitation'
@@ -30,7 +30,7 @@ const PanelView = ({roomId, panel, argument, onBack}: {roomId: string; panel: st
   return <Over key={`${panel}/${argument}`} title={found?.title} onBack={onBack}>{found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}</Over>
 }
 
-export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; threadId: string | null; panel: string | null; argument: string | null}) => {
+export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: string; around: string | null; threadId: string | null; panel: string | null; argument: string | null}) => {
   const chat = useChat()
   const roomActions = useFacet(roomActionsFacet)
   const banners = useFacet(roomBannersFacet)
@@ -55,7 +55,7 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
     return () => { left = true }
   }, [chat, jump, roomId, asked, arrived])
   const leadsOn = asked !== null || arrived !== null
-  const way = wayBack(roomId, threadId)
+  const way = wayBack(roomId, threadId, around)
   const beside = useRoomBeside()
   const isUnder = threadId !== null && !beside
   if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href={roomListHref}>All rooms</a></p>
@@ -74,9 +74,9 @@ export const RoomView = ({roomId, threadId, panel, argument}: {roomId: string; t
         {roomBanners}
         {/* The conversation has to know where to open before it does. */}
         {room.invited ? <Invitation room={room} /> : leadsOn ? <div className="timeline-frame"><p className="toast waiting" role="status">Loading messages…</p></div>
-          : <Conversation roomId={roomId} covered={!!panel || isUnder} textBox={!isUnder} />}
+          : <Conversation roomId={roomId} around={around} covered={!!panel || isUnder} textBox={!isUnder} />}
       </section>
-      {threadId === null ? panelView : (
+      {threadId === null ? <AroundProvider roomId={roomId} around={around}>{panelView}</AroundProvider> : (
         <ThreadProvider key={threadId} roomId={roomId} threadId={threadId}>
           <Over title="Thread" of={isUnder && plainName(room.name)} className="thread" leave={beside ? '×' : '‹'} onBack={way.fromThread}>
             {isUnder && roomBanners}

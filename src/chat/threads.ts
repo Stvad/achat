@@ -48,6 +48,7 @@ export const createThreads = (chat: Omit<ChatApi, 'threads'>, viewOf: (threadIn:
       ...chat,
       ...viewOf(threadIn),
       threads: {...threads, here: threadId},
+      around: {...chat.around, here: null},
       drafts: within(chat.drafts, threadId),
       sendText: (roomId, text) => chat.sendText(roomId, into(roomId, text)),
       places: {...chat.places, send: (roomId, place) => chat.places.send(roomId, into(roomId, place))},

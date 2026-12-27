@@ -1,14 +1,14 @@
 import {act, useRef} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, expect, it, vi} from 'vitest'
-import {useOlderPages} from './Timeline'
+import {usePages} from './Timeline'
 
 afterEach(() => vi.unstubAllGlobals())
 
 const load = vi.fn(async () => {})
 const Room = () => {
   const [scroller, marker] = [useRef(null), useRef(null)]
-  useOlderPages(scroller, marker, true, load)
+  usePages(scroller, marker, true, load)
   return <div ref={scroller}><p ref={marker} /></div>
 }
 

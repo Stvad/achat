@@ -1,5 +1,5 @@
 import {EngineError, type Engine} from '@/engine/engine'
-import type {TimelineItemView} from '@/engine/generated/protocol'
+import type {PaginationDirection, TimelineFocusView, TimelineItemView} from '@/engine/generated/protocol'
 import {applyDiffs, startsOver} from './diffs'
 import {follow} from './follow'
 import {createLockedReplies} from './lockedReplies'
@@ -19,7 +19,8 @@ const TRY_AGAIN_MS = 5000
 const LONGEST_PAUSE_MS = 60_000
 const REFUSALS = ['M_FORBIDDEN', 'M_NOT_FOUND']
 
-/** The messages of a room or a thread from some point up to the newest, kept up to date by the engine. */
+/** The messages of a room or a thread from some point up to the newest, kept up to date by the engine. Or those of
+ *  a room around one message (`around`): then without the new ones that come, but with every change to those it has. */
 export interface Timeline {
   readonly items: readonly TimelineItemView[]
   /** Resolves once the first messages are in. */
@@ -33,6 +34,10 @@ export interface Timeline {
   /** Loads one page of older messages, which may contain nothing visible, and resolves once they are
    *  shown. Asking again meanwhile gives the same page. */
   loadOlder(count?: number): Promise<void>
+  /** Whether there may be messages after the last one here. Only around a message. */
+  readonly hasNewer: boolean
+  /** The same as `loadOlder`, the other way. */
+  loadNewer(count?: number): Promise<void>
   /** Only for a thread: replies may be missing among what's shown. The engine doesn't notice when a sync leaves
    *  some out, so this is true until the server was asked, and then nothing here counts as read. */
   readonly isBehind: boolean
@@ -53,10 +58,13 @@ export interface Timeline {
 /** Names a room, or a thread in it. No Matrix id has a space in it. */
 export const placeOf = (roomId: string, threadId: string | null) => (threadId === null ? roomId : `${roomId} ${threadId}`)
 
-export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: boolean) => Promise<void>, threadId: string | null = null, startedOver = () => {}, arrive: (items: readonly TimelineItemView[]) => void = () => {}): Timeline => {
+export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: boolean) => Promise<void>, threadId: string | null = null, startedOver = () => {}, arrive: (items: readonly TimelineItemView[]) => void = () => {}, around: string | null = null): Timeline => {
   const {timeline} = engine.rpc
   const items: TimelineItemView[] = []
   let [reachedStart, isCutOff] = [false, false]
+  let hasNewer = around !== null
+  /** How many times messages came at each end of a list around a message. */
+  const came = {backward: 0, forward: 0}
   /** How many times it has changed other than by a new message at its end, as it does when a page arrives. */
   let changes = 0
   /** How many older pages have brought something. */
@@ -81,7 +89,8 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
 
   const {fillIn, threadOf} = createLockedReplies(engine, roomId, threadId, items, () => void changed())
 
-  const followed = follow(engine, () => timeline.subscribe({room_id: roomId, hidden_events: false, ...(threadId !== null && {focus: {kind: 'thread', root_event_id: threadId}})}), answer => {
+  const focus: TimelineFocusView | null = around !== null ? {kind: 'event', event_id: around} : threadId !== null ? {kind: 'thread', root_event_id: threadId} : null
+  const followed = follow(engine, () => timeline.subscribe({room_id: roomId, hidden_events: false, ...(focus && {focus})}), answer => {
     arrive(answer.items)
     items.push(...answer.items)
     fillIn()
@@ -95,9 +104,12 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       const isNew = startsOver(event.diffs)
       if (isNew) {
         reachedStart = false
+        hasNewer = around !== null
         starts++
       }
       if (!items.length || event.diffs.some(({op}) => op !== 'push_back')) changes++
+      if (event.diffs.some(({op}) => op === 'push_back' || op === 'append')) came.forward++
+      if (event.diffs.some(({op}) => op === 'push_front' || op === 'insert')) came.backward++
       arrive(event.diffs.flatMap(diff => ('values' in diff ? diff.values : 'value' in diff ? diff.value : [])))
       applyDiffs(items, event.diffs)
       fillIn()
@@ -178,7 +190,28 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     if (!isBehind) shownBefore = null
     await changed()
   }
-  const loadOlder = (count = PAGE) => loading ??= load(count).finally(() => { loading = null })
+  const loadOlder = (count = PAGE) => loading ??= (around === null ? load(count) : loadBeside('backward', count)).finally(() => { loading = null })
+
+  /** For a list around a message. There the engine always says that a page added nothing, so only the messages tell. */
+  const loadBeside = async (direction: PaginationDirection, count: number) => {
+    const subscription = await followed.started
+    let [before, start] = [came[direction], starts]
+    const {reached_end} = await request(() => {
+      [before, start] = [came[direction], starts]
+      return timeline.paginate({subscription, direction, count})
+    })
+    const deadline = Date.now() + PAGE_ARRIVES_MS
+    while (came[direction] === before && isOpen && Date.now() < deadline) await changesWithin(deadline - Date.now())
+    if (reached_end && start === starts) {
+      if (direction === 'backward') reachedStart = true
+      else hasNewer = false
+    }
+    await changed()
+  }
+  let loadingNewer: Promise<void> | null = null
+  const loadNewer = async (count = PAGE) => {
+    if (hasNewer) await (loadingNewer ??= loadBeside('forward', count).finally(() => { loadingNewer = null }))
+  }
 
   const getMissing = async (threadId: string) => {
     await followed.started
@@ -246,7 +279,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   catchUp()
 
   return {
-    items, changesWithin, threadOf, loadOlder, catchUp, close, opened: followed.started,
+    items, changesWithin, threadOf, loadOlder, loadNewer, catchUp, close, opened: followed.started,
     caughtUp: async () => { while (catchingUp) await catchingUp },
     whole: async () => {
       if (threadId === null) return false
@@ -255,6 +288,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       return gotMissing
     },
     get reachedStart() { return reachedStart || isCutOff },
+    get hasNewer() { return hasNewer },
     get isCutOff() { return isCutOff },
     get isBehind() { return isBehind },
     get isHeldUp() { return isHeldUp },

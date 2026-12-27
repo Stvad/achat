@@ -13,8 +13,8 @@ const LOOK_AGAIN_MS = 1000
 /**
  * Loads older messages until `found` says yes or there are none left. Says whether it was found.
  *
- * The engine can also show only the messages around one, without all those in between, but not what
- * came after those up to the newest, which is how achat shows a conversation.
+ * A jump to a message shows only those around it (`around.ts`). This is for what needs all in between, such as
+ * where the unread ones begin.
  */
 export const loadBackTo = async (timeline: Timeline, found: () => boolean): Promise<boolean> => {
   await timeline.opened
@@ -41,12 +41,14 @@ export const loadBackTo = async (timeline: Timeline, found: () => boolean): Prom
   return true
 }
 
-export const createHistory = (timelineOf: (roomId: string) => Timeline, threadIn: ThreadIn = NO_THREAD): ChatApi['history'] => ({
+export const createHistory = (timelineOf: (roomId: string) => Timeline, threadIn: ThreadIn = NO_THREAD): Omit<ChatApi['history'], 'find'> => ({
   hasOlder: roomId => !timelineOf(roomId).reachedStart,
   isCutOff: roomId => timelineOf(roomId).isCutOff,
   isHeldUp: roomId => timelineOf(roomId).isHeldUp,
   isBehind: roomId => timelineOf(roomId).isBehind,
   loadOlder: roomId => timelineOf(roomId).loadOlder(),
+  hasNewer: roomId => timelineOf(roomId).hasNewer,
+  loadNewer: roomId => timelineOf(roomId).loadNewer(),
   loadBackTo: async (roomId, eventId) => {
     const timeline = timelineOf(roomId)
     const find = (): TimelineItemView | undefined => timeline.items.find(item => item.event_id === eventId)

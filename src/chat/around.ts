@@ -1,0 +1,152 @@
+import type {TimelineItemView} from '@/engine/generated/protocol'
+import {EngineError} from '@/engine/engine'
+import type {ChatApi, ThreadSummary} from './api'
+import {isMessage, messageId, repliesTo} from './message'
+import type {ThreadIn} from './threads'
+import {possibleTime} from './time'
+import {placeOf, type Timeline} from './timeline'
+
+/** Which old message a room's list is around. Null for the usual one, which goes up to the newest. */
+export type AroundIn = (roomId: string) => string | null
+export const NOT_AROUND: AroundIn = () => null
+
+/** Names the list, as `placeOf` does. No thread's id has a space in it either. */
+export const placeAround = (roomId: string, eventId: string) => placeOf(roomId, `around ${eventId}`)
+/** The engine counts items from the start again in every list. */
+export const idAround = (id: string, eventId: string) => `around ${eventId} ${id}`
+
+/** Farther than that, a message may not be among those the engine gets around its neighbour. */
+const NEIGHBOURS = 15
+
+/**
+ * The engine keeps a list around a message until achat ends, but nothing changes in it once it's closed. Opened again,
+ * it would show what was deleted since. So each is opened only once, and after that the one around a neighbour, which
+ * has the same messages.
+ */
+export const createCentres = () => {
+  const used = new Set<string>()
+  const neighbours = new Map<string, readonly string[]>()
+  return {
+    /** What to open to see this message. */
+    take: (eventId: string): string => {
+      const free = [eventId, ...neighbours.get(eventId) ?? []].find(id => !used.has(id)) ?? eventId
+      used.add(free)
+      return free
+    },
+    /** It couldn't be opened, so the engine has kept nothing. */
+    giveBack: (centre: string) => void used.delete(centre),
+    learn: (centre: string, items: readonly TimelineItemView[]) => {
+      const middle = items.findIndex(({event_id}) => event_id === centre)
+      const near = middle < 0 ? [] : items.map((item, i) => ({item, far: Math.abs(i - middle)}))
+        // Around a reply in a thread, the engine would show the thread.
+        .filter(({item, far}) => far > 0 && far <= NEIGHBOURS && item.event_id !== null && isMessage(item) && repliesTo(item) === null)
+      neighbours.set(centre, near.sort((a, b) => a.far - b.far).map(({item}) => item.event_id!))
+    },
+  }
+}
+
+/** The replies are elsewhere, so this is what the server said about them. `newer` are those the room has loaded. */
+export const summaryAround = ({thread_summary: summary, timestamp}: TimelineItemView, newer: readonly TimelineItemView[], unread: number): ThreadSummary | null => {
+  const {num_replies: known = 0, latest_timestamp: latest} = summary ?? {}
+  const since = newer.filter(item => item.timestamp > (latest ?? 0))
+  const replies = known + since.length
+  return replies === 0 ? null : {replies, lastAt: possibleTime(since.at(-1)?.timestamp ?? latest ?? timestamp), unread, failed: false, people: [], last: null}
+}
+
+const GONE = 'That message isn’t there any more.'
+/** Looking elsewhere wouldn't help. */
+class Gone extends Error {
+  constructor(options?: ErrorOptions) {
+    super(GONE, options)
+  }
+}
+const isRefusal = (error: unknown) => error instanceof EngineError && (['M_NOT_FOUND', 'M_FORBIDDEN'].includes(error.errcode ?? '') || (error.code === 'failed' && /could not be found/.test(error.message)))
+
+interface Where {
+  threadIn: ThreadIn
+  aroundIn: AroundIn
+}
+interface Lists {
+  usual: (roomId: string) => Timeline
+  around: (roomId: string, eventId: string) => Timeline
+}
+
+/** The part of `ChatApi.history` that gets to a message. `loadBackTo` is that of a list that goes up to the newest. */
+export const createFinding = ({usual, around}: Lists, {threadIn, aroundIn}: Where, loadBackTo: ChatApi['history']['loadBackTo']): Pick<ChatApi['history'], 'find' | 'loadBackTo'> => {
+  const idIn = (list: Timeline, eventId: string, place: string | null): string | null => {
+    const item = list.items.find(({event_id}) => event_id === eventId)
+    if (!item) return null
+    if (!isMessage(item) || repliesTo(item) !== null) throw new Gone()
+    return place === null ? messageId(item, null) : idAround(item.id, place)
+  }
+  const inUsual = (roomId: string, eventId: string) => {
+    const id = idIn(usual(roomId), eventId, null)
+    return id === null ? null : {id, around: null}
+  }
+  const inAround = async (roomId: string, eventId: string, place: string) => {
+    const list = around(roomId, place)
+    await list.opened
+    const id = idIn(list, eventId, place)
+    return id === null ? null : {id, around: place}
+  }
+  return {
+    find: async (roomId, eventId) => {
+      const here = aroundIn(roomId)
+      if (threadIn(roomId) !== null) return {id: await loadBackTo(roomId, eventId), around: null}
+      if (here !== null) {
+        const found = await inAround(roomId, eventId, here).catch(error => {
+          if (error instanceof Gone) throw error
+          return null
+        })
+        if (found) return found
+      }
+      await usual(roomId).opened.catch(() => {})
+      const loaded = inUsual(roomId, eventId)
+      if (loaded) return loaded
+      try {
+        const found = await inAround(roomId, eventId, eventId)
+        // Something else can have loaded it meanwhile.
+        if (found) return inUsual(roomId, eventId) ?? found
+      } catch (error) {
+        if (error instanceof Gone) throw error
+        if (isRefusal(error)) throw new Gone({cause: error})
+        console.warn('The messages around that one didn’t load', error)
+      }
+      // Without a connection, what this device has saved is only in the usual list.
+      return {id: await loadBackTo(roomId, eventId), around: null}
+    },
+    loadBackTo: async (roomId, eventId) => {
+      const here = aroundIn(roomId)
+      if (here === null) return loadBackTo(roomId, eventId)
+      const found = await inAround(roomId, eventId, here)
+      if (!found) throw new Gone()
+      return found.id
+    },
+  }
+}
+
+/** Nothing counts as read among old messages, and what's new isn't there. */
+export const readingAround = (reading: ChatApi['reading'], aroundIn: AroundIn): ChatApi['reading'] => {
+  const isAround = (roomId: string) => aroundIn(roomId) !== null
+  return {
+    ...reading,
+    firstUnread: async roomId => (isAround(roomId) ? null : reading.firstUnread(roomId)),
+    missed: roomId => (isAround(roomId) ? null : reading.missed(roomId)),
+    markRead: async (roomId, upTo) => { if (!isAround(roomId)) await reading.markRead(roomId, upTo) },
+  }
+}
+
+/** Makes the chat objects that show a room around one message. `whole` is only there once all of the chat is. */
+export const createAround = (whole: () => ChatApi, viewOf: (aroundIn: AroundIn) => Pick<ChatApi, 'messages' | 'history' | 'reading'>): ChatApi['around'] => {
+  const known = new Map<string, ChatApi>()
+  const around: ChatApi['around'] = {
+    here: null,
+    in: (roomId, eventId) => {
+      const place = placeAround(roomId, eventId)
+      const chat = known.get(place) ?? {...whole(), ...viewOf(id => (id === roomId ? eventId : null)), around: {...around, here: eventId}}
+      known.set(place, chat)
+      return chat
+    },
+  }
+  return around
+}

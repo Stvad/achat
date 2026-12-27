@@ -70,7 +70,8 @@ export const ACCESS = {
   subscribe: 'open', version: 'open', live: 'open', ready: 'open', rooms: 'open', room: 'open', messages: 'open', media: 'message', sendText: 'tap',
   attachments: {location: {look: 'open', isKept: 'open', keep: 'tap'}, refusal: 'open', send: 'tap', preview: 'message', blur: 'open'},
   places: {of: 'open', send: 'tap'},
-  history: {hasOlder: 'open', isCutOff: 'open', isHeldUp: 'open', isBehind: 'open', loadOlder: 'open', loadBackTo: 'open'},
+  history: {hasOlder: 'open', isCutOff: 'open', isHeldUp: 'open', isBehind: 'open', loadOlder: 'open', hasNewer: 'open', loadNewer: 'open', loadBackTo: 'open', find: 'open'},
+  around: {here: 'open', in: 'open'},
   reading: {firstUnread: 'open', missed: 'open', typing: 'open', sharing: 'open', markRead: 'tap', setTyping: 'tap', share: 'tap'},
   threads: {here: 'open', in: 'open', of: 'open', unread: 'open', news: 'open', settled: 'open', failed: 'open', list: 'open', markAllRead: 'tap'},
   drafts: 'closed',
@@ -140,7 +141,10 @@ export const onlyByTap = <Chat extends ChatApi | RoomChat>(chat: Chat, pass: Pas
     if (typeof text?.body !== 'string' || !text.body.trim()) throw new Error('A message needs words in its “body”.')
     return send(roomId, text)
   }
-  if ('threads' in limited) limited.threads.in = (roomId, threadId) => onlyByTap((chat as ChatApi).threads.in(roomId, threadId), pass)
+  if ('threads' in limited) {
+    limited.threads.in = (roomId, threadId) => onlyByTap((chat as ChatApi).threads.in(roomId, threadId), pass)
+    limited.around.in = (roomId, eventId) => onlyByTap((chat as ChatApi).around.in(roomId, eventId), pass)
+  }
   limits.set(limited, {chat, pass})
   return limited
 }

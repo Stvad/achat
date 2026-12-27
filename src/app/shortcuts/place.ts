@@ -50,7 +50,7 @@ export const whileHere = <Some extends Means['app']>(means: Some): Some => {
 interface Around {
   target: Element | null
   route: Route
-  viewIn(roomId: string, threadId: string | null): {chat: ChatApi; composers: Composers}
+  viewIn(roomId: string, threadId: string | null, around?: string | null): {chat: ChatApi; composers: Composers}
   wholeChat: ChatApi
   rooms: readonly string[]
 }
@@ -64,6 +64,8 @@ export interface Here {
   threadId: string | null
   /** The one that has the focus. */
   message: Message | null
+  /** Where that is, which can be around an old message. */
+  messagesOf: ChatApi
   writing: Writing | null
   /** The conversations as the list shows them. */
   rooms: readonly string[]
@@ -75,6 +77,7 @@ export const hereAt = ({target, route, viewIn, wholeChat, rooms}: Around): Here 
   const conversation = roomId === null ? null : conversationAt(target)
   const threadId = conversation?.matches('.thread') ? route.threadId : null
   const {chat, composers} = roomId === null ? {chat: wholeChat, composers: null} : viewIn(roomId, threadId)
+  const messagesOf = roomId !== null && threadId === null ? viewIn(roomId, null, route.around).chat : chat
   const id = focusedRow(target)?.dataset.id
   const box = textBoxIn(conversation)
   const text = box?.value
@@ -82,8 +85,8 @@ export const hereAt = ({target, route, viewIn, wholeChat, rooms}: Around): Here 
     text: box.value, start: box.selectionStart, end: box.selectionEnd, mode: composers!.read(roomId!).mode?.id ?? null,
   } : null
   return {
-    chat, wholeChat, roomId, threadId, writing, rooms,
-    message: roomId !== null && id !== undefined ? chat.messages(roomId).find(message => message.id === id) ?? null : null,
+    chat, messagesOf, wholeChat, roomId, threadId, writing, rooms,
+    message: roomId !== null && id !== undefined ? messagesOf.messages(roomId).find(message => message.id === id) ?? null : null,
     means: {
       open: goTo,
       compose: mode => {
@@ -98,10 +101,10 @@ export const hereAt = ({target, route, viewIn, wholeChat, rooms}: Around): Here 
 }
 
 /** What an action about this is about here, or null if there's nothing like it. */
-export const subjectIn = (about: About, {chat, wholeChat, roomId, threadId, message, writing, rooms}: Here): Subjects[About] | null => {
+export const subjectIn = (about: About, {chat, messagesOf, wholeChat, roomId, threadId, message, writing, rooms}: Here): Subjects[About] | null => {
   const room = roomId === null ? null : wholeChat.room(roomId)
   switch (about) {
-    case 'message': return message && {message, chat}
+    case 'message': return message && {message, chat: messagesOf}
     case 'writing': return writing && {writing, roomId: roomId!, threadId, chat}
     case 'openRoom': return room?.invited === false ? {roomId: roomId!, threadId, chat} : null
     case 'room': return room && {room, chat: wholeChat}
