@@ -22,6 +22,8 @@ const HEADERS = {
   'Permissions-Policy': 'camera=(), geolocation=(self), microphone=(self), publickey-credentials-get=(), publickey-credentials-create=()',
 }
 const keptPart = path => caches.open(CACHE).then(cache => cache.match(path)).catch(() => undefined)
+/** Without taking it: Chromium doesn't give back the room of a deleted file while somebody holds an answer with it that they haven't read. */
+const isHere = path => caches.open(CACHE).then(cache => cache.keys(path)).then(({length}) => length > 0).catch(() => false)
 /** A page that's kept. The browser can lose anything of what's kept, also only what's in it, and then reading it fails or
  *  brings nothing. achat has to open all the same, so that counts as not kept: null. */
 const keptPage = async (path = '/') => {
@@ -131,7 +133,7 @@ const settle = async (entry, engine) => {
   // newer if it knows this engine, if it took this version's place, or if this version is from before they named engines.
   const isNewer = !engine || olderIn(kept).has(engine) || (await keptText(BEFORE)).includes(entry)
   // Or a newer engine was taken back, and what's out now has no room beside it. Not before that can take its place at once.
-  const lacksRoom = async part => !await keptPart(part) && await hadNoRoom(part)
+  const lacksRoom = async part => !await isHere(part) && await hadNoRoom(part)
   const lacking = await Promise.all(own ? partsIn(await own.clone().text()).map(lacksRoom) : [])
   const makesWay = lacking.some(Boolean) && !beingKept
   if (kept && metaIn(kept, 'engine') !== engine && (!isNewer || makesWay)) await cache.delete('/')
@@ -243,7 +245,7 @@ const isSound = path => {
 const keepPart = async path => {
   if (await isSound(path)) return
   // One that's there but broken did fit.
-  if (!hasMadeRoom && !await keptPart(path) && await hadNoRoom(path)) throw new Error(`There was no room for ${path}`)
+  if (!hasMadeRoom && !await isHere(path) && await hadNoRoom(path)) throw new Error(`There was no room for ${path}`)
   await load(path).kept
 }
 

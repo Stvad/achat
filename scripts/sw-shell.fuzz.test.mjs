@@ -37,26 +37,39 @@ const setUp = () => {
     lose(world.loss)
     world.loss = null
   }
+  const isEngine = path => path.endsWith('.wasm')
+  let isFreeing = false
+  /** Chromium gives the room of a deleted file back only once nobody holds an answer with it that hasn't been read. */
+  const handedOut = []
   const cache = {
     match: async request => {
       mayLose()
-      return works(stored.get(pathOf(request))?.clone())
+      const answer = stored.get(pathOf(request))?.clone()
+      if (answer) handedOut.push({path: pathOf(request), answer})
+      return works(answer)
     },
     // As the real one: nothing is kept of a download that breaks off.
     put: async (request, response) => {
       const [body, headers] = [await response.arrayBuffer(), new Headers(response.headers)]
       await works()
-      const isEngine = path => path.endsWith('.wasm')
-      const hasNoRoom = world.fitsOneEngine && isEngine(pathOf(request)) && [...stored.keys()].some(path => isEngine(path) && path !== pathOf(request))
+      const isAnother = path => isEngine(path) && path !== pathOf(request)
+      const hasNoRoom = world.fitsOneEngine && isEngine(pathOf(request)) && (isFreeing || [...stored.keys()].some(isAnother) || handedOut.some(({path, answer}) => isAnother(path) && !stored.has(path) && !answer.bodyUsed))
       if (hasNoRoom || (world.isFullFor && pathOf(request).includes(world.isFullFor))) throw world.trouble ?? new DOMException('the device is full', 'QuotaExceededError')
       stored.set(pathOf(request), new Response(body, {headers}))
       if (world.isWritingSlow) await turns(2) // it's there before anybody hears of it
     },
-    keys: async () => {
+    keys: async request => {
       if (world.isListingSlow) await turns(20)
-      return works([...stored.keys()].map(path => ({url: `https://achat.example${path}`})))
+      return works([...stored.keys()].filter(path => !request || path === pathOf(request)).map(path => ({url: `https://achat.example${path}`})))
     },
-    delete: async request => works(stored.delete(pathOf(request))),
+    delete: async request => {
+      // As if another tab still held it for a while.
+      if (world.isFreeingSlow && isEngine(pathOf(request)) && stored.has(pathOf(request))) {
+        isFreeing = true
+        void turns(20).then(() => { isFreeing = false })
+      }
+      return works(stored.delete(pathOf(request)))
+    },
   }
   const network = async request => {
     // Where it had got to when it was asked: a deploy doesn't change an answer that's on its way.
@@ -248,17 +261,17 @@ fuzz('opens what’s out at the second start, and without a connection no older 
   vi.restoreAllMocks()
 }))
 
-fuzz('has the newest version in the end on a device with room for one engine, and until then opens without a connection what it could before', 300, fc.asyncProperty(fc.array(fc.record({
+fuzz('has the newest version in the end on a device with room for one engine, and until then opens without a connection what it could before', 300, fc.asyncProperty(fc.boolean(), fc.array(fc.record({
   act: fc.constantFrom('open', 'open', 'open', 'open offline', 'keep the newest', 'deploy', 'deploy an engine', 'a new engine takes over', 'take the engine back', 'take the engine back', 'ten days pass', 'end the worker'),
   /** Without a connection, right after a start. */
   andAgain: fc.boolean(),
   /** The page, and its parts. */
   slow: fc.array(fc.constantFrom('works', 'works', 'crawls'), {maxLength: 4}),
   searchTakes: fc.constantFrom(0, 0, 15, 35, 70),
-}), {maxLength: 14, size: 'max'}), async steps => {
+}), {maxLength: 14, size: 'max'}), async (isFreeingSlow, steps) => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const {world, open, sayTo, stored, end} = setUp()
-  world.fitsOneEngine = true
+  Object.assign(world, {fitsOneEngine: true, isFreeingSlow})
   /** The newest engine there has been, and those that have been live, one after the other. */
   let newest = 1
   const engines = [1]
@@ -274,7 +287,7 @@ fuzz('has the newest version in the end on a device with room for one engine, an
     Object.assign(world, {isOnline: true, fate: []})
     if (isOnline) {
       const now = engineOf.get(version)
-      mayBeNone = searchTakes > 0 && (mayBeNone || now > ran)
+      mayBeNone = (searchTakes > 0 && (mayBeNone || now > ran)) || (isFreeingSlow && now !== ran)
       ran = now
     }
     return version
@@ -1052,6 +1065,17 @@ describe('while a new engine is on its way', () => {
       expect(phone.told.filter(news => news === 'no-room')).toHaveLength(1)
       phone.world.isOnline = false
       expect(await phone.open()).toBe(2)
+    })
+
+    it.each(['goes on', 'is ended'])('at the start after that at the latest, if another tab holds the one before for a while, and the worker %s', async what => {
+      const phone = await beginFull()
+      Object.assign(phone.world, {urgent: 2, isFreeingSlow: true})
+      for (let i = 0; i < 2; i++) {
+        expect(await phone.open()).toBe(2)
+        await turns(30)
+        if (what === 'is ended') phone.end()
+      }
+      expect([enginesOn(phone), await isKept(phone)]).toEqual([['/assets/sable_wasm_bg-2.wasm'], true])
     })
 
     it('also when nothing leads to the one before any more', async () => {
