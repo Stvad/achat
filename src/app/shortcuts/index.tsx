@@ -60,12 +60,14 @@ export const Shortcuts = () => {
   useEffect(() => { now.current = shortcuts })
   useEffect(() => sheets.close(), [sheets, route]) // something in it led there
 
+  useEffect(() => sheets.onFailed(error => setSaid(reasonOf(error))), [sheets])
+
   const run = useCallback((action: KeyAction, here: Here) => {
     const from = location.hash
     if (action.about === 'message') expectFocus() // actions on messages go to a thread or a panel by themselves
     runHere(action, here, sheets).catch(error => {
       console.warn(`“${action.id}” didn’t work`, error)
-      setSaid(reasonOf(error))
+      sheets.failed(error)
     })
     if (action.about === 'message' && location.hash === from) takeFocus()
   }, [sheets])

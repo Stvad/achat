@@ -53,10 +53,7 @@ const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: M
             ? <button className="not-sent" onClick={() => setMenu(true)}><b>Not sent</b>{message.notSentBecause && `: ${message.notSentBecause}`} ›</button>
             : whenOf(message)}
         </span>
-        {hasMenu && <div className={isPointedAt ? 'message-bar' : undefined}>
-          {isPointedAt && <MessageBar message={message} />}
-          <button className="more" aria-label="Message options" onClick={() => setMenu(true)}>⋯</button>
-        </div>}
+        {hasMenu && <MessageBar message={message} isOpen={isPointedAt}><button className="more" aria-label="Message options" onClick={() => setMenu(true)}>⋯</button></MessageBar>}
       </div>
       {menu && <MessageMenu message={message} tops={tops} onClose={() => setMenu(false)} />}
       <Extras message={message} place="below" />

@@ -16,10 +16,12 @@ const message = (id: string) => ({id, eventId: `$${id}`, roomId: '!r', senderId:
 const all = ['one', 'two'].map(message)
 const chat = {messages: () => all, subscribe: () => () => {}, version: () => 0, room: () => null, threads: {here: null}, drafts: createDevice().reopen(), identities: {others: () => null}} as unknown as ChatApi
 const run = vi.fn()
+let isLate = false
+let fail: (error: Error) => void
 const action = (id: string, more: Partial<MessageAction> = {}) => actionsFacet.of({about: 'message', id, label: id, inBar: id[0], run: () => run(id), ...more})
 const runtime = resolveFacetRuntimeSync([
-  shellShortcuts, action('reply'), action('forward', {inBar: undefined}), action('never', {applies: () => false}),
-  action('fails', {run: async () => { throw new Error('Not now.') }}), action('emoji', {before: 'reply', notIn: ['menu']}),
+  shellShortcuts, action('reply', {applies: () => !isLate}), action('forward', {inBar: undefined}), action('never', {applies: () => false}),
+  action('fails', {run: () => new Promise((_, reject) => { fail = reject })}), action('emoji', {before: 'reply', notIn: ['menu']}),
   messageBarFacet.of({id: 'start', Component: ({message: {id}}) => <button>{id}</button>}),
   messageExtrasFacet.of({id: 'below', place: 'below', Component: () => <i className="reaction" />}),
 ])
@@ -43,7 +45,8 @@ let at = 0
 /** `still`: what's under the mouse has moved, and not the mouse. */
 const point = (what: string, {still = false, ...more}: PointerEventInit & {still?: boolean} = {}) =>
   act(async () => void page.querySelector(what)!.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, pointerType: 'mouse', screenX: still ? at : ++at, ...more})))
-const inBar = () => [...page.querySelectorAll('.message-bar > *')].map(({textContent}) => textContent)
+const leave = () => act(async () => void page.querySelector('[data-id=one]')!.dispatchEvent(new PointerEvent('pointerout', {bubbles: true, relatedTarget: page})))
+const inBar = () => [...page.querySelectorAll('.message-bar button')].map(({textContent}) => textContent)
 
 it('has the buttons that depend on the message, then the actions that asked for it, in the order of the menu, and the menu', async () => {
   expect(inBar()).toEqual([])
@@ -53,9 +56,12 @@ it('has the buttons that depend on the message, then the actions that asked for 
   expect(run).toHaveBeenCalledWith('reply')
 })
 
-it('says why something didn’t work', async () => {
+it('says why something didn’t work, also once the mouse has gone', async () => {
   await point('[data-id=one] .bubble')
   await act(async () => page.querySelector<HTMLElement>('[aria-label=fails]')!.click())
+  await leave()
+  expect(page.querySelector('[role=alert]'), 'not yet').toBeNull()
+  await act(async () => fail(new Error('Not now.')))
   expect(page.querySelector('[role=alert]')!.textContent).toBe('Not now.')
 })
 
@@ -63,7 +69,7 @@ it('comes only when a hand moves the mouse there, or a double click could be for
   await point('[data-id=one] .bubble')
   await point('[data-id=one] .message-bar button')
   expect(inBar()[0], 'it stays while the mouse is on it').toBe('one')
-  await act(async () => void page.querySelector('[data-id=one]')!.dispatchEvent(new PointerEvent('pointerout', {bubbles: true, relatedTarget: page})))
+  await leave()
   expect(inBar()).toEqual([])
   await point('[data-id=two] .bubble', {still: true})
   expect(inBar()).toEqual([])
@@ -92,4 +98,20 @@ it.each([['with', true], ['without', false]])('leaves Enter for the menu of a me
   const enter = Object.defineProperty(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', bubbles: true, cancelable: true}), 'isTrusted', {value: true})
   await act(async () => void document.activeElement!.dispatchEvent(enter))
   expect(page.querySelector('dialog')?.getAttribute('aria-label')).toBe('Message options')
+})
+
+it('leaves the focus where someone was typing', async () => {
+  await point('[data-id=one] .bubble')
+  const press = new MouseEvent('mousedown', {bubbles: true, cancelable: true})
+  page.querySelector('[aria-label=reply]')!.dispatchEvent(press)
+  expect(press.defaultPrevented).toBe(true)
+})
+
+it('does nothing that isn’t possible any more', async () => {
+  await point('[data-id=one] .bubble')
+  isLate = true
+  await act(async () => page.querySelector<HTMLElement>('[aria-label=reply]')!.click())
+  isLate = false
+  expect(run).not.toHaveBeenCalled()
+  expect(page.querySelector('[role=alert]')!.textContent).toBe('That isn’t possible any more.')
 })

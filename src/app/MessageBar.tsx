@@ -1,34 +1,40 @@
-import {useState} from 'react'
+import type {ReactNode} from 'react'
 import type {Message} from '@/chat/api'
 import {doesApply, inOrder, runAction, useActions, usePlaceOf, type ActionAbout} from './actions'
 import {Contributions} from './Boundary'
-import {useFacet} from './context'
+import {useFacet, useSheets} from './context'
 import {messageBarFacet} from './extensionPoints'
 import {showCombination, useKeysOf} from './shortcuts'
 
-/** What's used most with a message, over its corner while a mouse is on it. Fingers have the menu and swiping instead. */
-export const MessageBar = ({message}: {message: Message}) => {
+const Tools = ({message}: {message: Message}) => {
   const {at, start} = usePlaceOf(message)
   const actions = inOrder(useActions('message')).filter(action => action.inBar && doesApply(action, at))
   const keysOf = useKeysOf()
-  const [error, setError] = useState('')
-  const run = async (action: ActionAbout<'message'>) => {
-    setError('')
-    try {
-      await runAction(action, start())
-    } catch (e) {
-      setError((e as Error).message)
-    }
-  }
+  const sheets = useSheets()
+  const run = (action: ActionAbout<'message'>) => void runAction(action, start()).catch(error => {
+    console.warn(`“${action.id}” didn’t work`, error)
+    sheets.failed(error) // the bar can be gone by then
+  })
   const titleOf = ({id, label}: ActionAbout<'message'>) => {
     const keys = keysOf('message', id)
     return keys ? `${label} (${showCombination(keys)})` : label
   }
   return (
-    <>
+    <div className="tools">
       <Contributions items={useFacet(messageBarFacet)} props={{message}} />
-      {actions.map(action => <button key={action.id} tabIndex={-1} aria-label={action.label} title={titleOf(action)} onClick={() => void run(action)}>{action.inBar}</button>)}
-      {error && <span className="error" role="alert">{error}</span>}
-    </>
+      {actions.map(action => <button key={action.id} tabIndex={-1} aria-label={action.label} title={titleOf(action)} onClick={() => run(action)}>{action.inBar}</button>)}
+    </div>
   )
 }
+
+/** What's used most with a message, over its corner while a mouse is on it, and always the button for its menu (`children`). Fingers have
+ *  that and swiping instead. */
+export const MessageBar = ({message, isOpen, children}: {message: Message; isOpen: boolean; children: ReactNode}) => (
+  <div className={isOpen ? 'message-bar-place' : undefined}>
+    {/* The focus stays, and with it what someone was typing. */}
+    <div className={isOpen ? 'message-bar' : undefined} onMouseDown={isOpen ? event => event.preventDefault() : undefined}>
+      {isOpen && <Tools message={message} />}
+      {children}
+    </div>
+  </div>
+)

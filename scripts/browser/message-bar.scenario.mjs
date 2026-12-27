@@ -15,6 +15,11 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   await page.locator('.message.mine[data-status=sent]').waitFor()
   const messageOf = text => page.locator('.message', {hasText: text})
   const bar = page.locator('.message-bar')
+  /** Whether a click on the button for the menu gets there. */
+  const isMenuInReach = () => bar.locator('.more').evaluate(more => {
+    const {x, y, width, height} = more.getBoundingClientRect()
+    return [2, width - 2].every(at => document.elementFromPoint(x + at, y + height / 2) === more)
+  })
   const away = () => page.mouse.move(5, 5)
 
   for (const colorScheme of ['light', 'dark']) {
@@ -29,6 +34,22 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
     }
   }
   await page.emulateMedia({colorScheme: 'light'})
+  for (const text of ['the old map', 'behind the mill']) {
+    await inConversation(page, text).hover()
+    await bar.locator('.tools').evaluate(tools => { for (let i = 0; i < 9; i++) tools.append(tools.lastElementChild.cloneNode(true)) })
+    assert.ok(await isMenuInReach(), 'the menu stays in reach, whatever extensions add')
+    assert.equal(await page.locator('.timeline').evaluate(all => all.scrollWidth - all.clientWidth), 0)
+    await shot(`many-${text.replaceAll(' ', '-')}`)
+    await away()
+  }
+  await page.setViewportSize({width: 390, height: 330})
+  await page.locator('.timeline').evaluate(all => { all.scrollTop = all.querySelector('.message:nth-last-of-type(2)').offsetTop - all.querySelector('.day').offsetHeight })
+  await inConversation(page, 'the old map').hover()
+  await bar.waitFor()
+  await shot('under-the-day')
+  assert.ok(await isMenuInReach(), 'over the day that stays at the top')
+  await away()
+  step('it stays inside the conversation, and over the day at its top')
   await page.setViewportSize({width: 1200, height: 760})
 
   await until('no bar without the mouse', async () => await bar.count() === 0)
@@ -36,10 +57,16 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   await bar.waitFor()
   assert.deepEqual(await bar.getByRole('button').evaluateAll(all => all.map(each => each.getAttribute('aria-label'))),
     ['React with 👍', 'React with ❤️', 'React with 😂', 'React', 'Reply', 'Message options'])
+  const box = page.getByLabel('Message', {exact: true})
+  await box.fill('')
+  await page.keyboard.type('Can you')
   await bar.getByRole('button', {name: 'React with ❤️'}).click()
   await messageOf('the old map').getByRole('button', {name: '❤️ 1'}).waitFor()
   await until('Bob to get it', () => bob.getRoom(roomId).relations.getChildEventsForEvent(map, 'm.annotation', 'm.reaction')?.getRelations().length === 1)
   await bar.locator('[aria-pressed=true]').waitFor()
+  await page.keyboard.type(' bring it?')
+  assert.equal(await box.inputValue(), 'Can you bring it?', 'what someone is typing goes on')
+  await box.fill('')
   await bar.locator('[aria-pressed=true]').click()
   await messageOf('the old map').getByRole('button', {name: '❤️ 1'}).waitFor({state: 'detached'})
   await until('the bar to go with its message', async () => await bar.count() === 0)
