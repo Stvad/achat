@@ -5,6 +5,8 @@ import {useMemo, useSyncExternalStore} from 'react'
 export const roomListHref = '#/'
 const PREFIX = '#/room/'
 export const roomHref = (roomId: string) => PREFIX + encodeURIComponent(roomId)
+/** Shows a room around an old message, under whatever else is open there. */
+const AROUND = 'around'
 /** Opens a thread over or beside its room. `threadId` is null for the room itself, as in `Message`. */
 const THREAD = 'thread'
 export const threadHref = (roomId: string, threadId: string | null) =>
@@ -30,6 +32,10 @@ export const settingsHref = screenHref(SETTINGS)
 export const VERIFY_PERSON = 'verify'
 export const verifyHref = (personId: string) => screenHref(VERIFY_PERSON, personId)
 
+/** Who somebody in a room is, and what can be done about them. A panel, over a thread too. */
+export const PERSON = 'person'
+export const personHref = (roomId: string, personId: string, threadId: string | null) => panelHref(roomId, PERSON, personId, threadId)
+
 /** Opens a room at a message, given the server's id. It leads on to the room itself, so going back skips it. */
 const MESSAGE = 'message'
 export const messageHref = (roomId: string, eventId: string) => panelHref(roomId, MESSAGE, eventId)
@@ -40,16 +46,21 @@ const ARRIVED = 'arrived'
 export const arrivedHref = (roomId: string, eventId: string) => panelHref(roomId, ARRIVED, eventId)
 export const arrivedIn = ({panel, argument}: Pick<Route, 'panel' | 'argument'>) => (panel === ARRIVED ? argument : null)
 
+/** Whether an address goes on to another one by itself, as the two above do. */
+export const leadsOn = (route: Pick<Route, 'panel' | 'argument'>) => messageIn(route) !== null || arrivedIn(route) !== null
+
 export interface Route {
   /** Set only when there's no room. */
   screen: string | null
   roomId: string | null
+  /** The old message around which the room shows. Null for the newest. */
+  around: string | null
   /** Shown over the room or beside it, and under the panel. */
   threadId: string | null
   panel: string | null
   argument: string | null
 }
-const ROOM_LIST: Route = {screen: null, roomId: null, threadId: null, panel: null, argument: null}
+const ROOM_LIST: Route = {screen: null, roomId: null, around: null, threadId: null, panel: null, argument: null}
 
 export const readRoute = (hash: string): Route => {
   const prefix = [PREFIX, SCREEN].find(start => hash.startsWith(start))
@@ -58,13 +69,29 @@ export const readRoute = (hash: string): Route => {
     const parts = hash.slice(prefix.length).split('/').map(decodeURIComponent)
     if (!parts[0]) return ROOM_LIST
     if (prefix === SCREEN) return {...ROOM_LIST, screen: parts[0], argument: parts[1] || null}
-    const [roomId, ...over] = parts
+    const [roomId, ...more] = parts
+    const around = more[0] === AROUND && more[1] ? more[1] : null
+    const over = around === null ? more : more.slice(2)
     const threadId = over[0] === THREAD && over[1] ? over[1] : null
     const [panel, argument] = threadId === null ? over : over.slice(2)
-    return {...ROOM_LIST, roomId, threadId, panel: panel || null, argument: argument || null}
+    return {...ROOM_LIST, roomId, around, threadId, panel: panel || null, argument: argument || null}
   } catch {
     return ROOM_LIST
   }
+}
+
+/** The same address, but with the room around that message under what's open, or with its newest ones. */
+export const aroundHref = (href: string, around: string | null): string => {
+  const {roomId, around: before} = readRoute(href)
+  if (roomId === null) return href
+  const over = href.slice(PREFIX.length).split('/').slice(before === null ? 1 : 3)
+  return [roomHref(roomId), ...(around === null ? [] : [AROUND, encodeURIComponent(around)]), ...over].join('/')
+}
+/** What opens over an older place stays over it, though no link says so. A link to the room itself leads to the newest. */
+const keepAround = (from: string, to: string): string => {
+  const [before, next] = [readRoute(from), readRoute(to)]
+  const isOver = next.threadId !== null || (next.panel !== null && messageIn(next) === null && arrivedIn(next) === null)
+  return before.around !== null && before.roomId === next.roomId && next.around === null && isOver ? aroundHref(to, before.around) : to
 }
 
 interface Place {
@@ -75,17 +102,23 @@ let current = location.hash
 if (history.state === null) history.replaceState({} satisfies Place, '')
 /** Each entry in the browser's history remembers this, because nothing else says where going back leads. */
 const noteWhereFrom = () => {
-  if (history.state === null) history.replaceState({before: current} satisfies Place, '')
+  if (history.state === null) history.replaceState({before: current} satisfies Place, '', keepAround(current, location.hash))
   current = location.hash
 }
 addEventListener('hashchange', noteWhereFrom)
+/** Where someone is. A new address counts at once, before the browser tells of it. */
+export const hrefNow = (): string => (history.state === null ? keepAround(current, location.hash) : location.hash)
+export const routeNow = (): Route => readRoute(hrefNow())
 /** Where the browser's back button leads from here. */
-export const routeBefore = (): Route => readRoute((history.state as Place | null)?.before ?? '')
-/** Goes somewhere in place of where someone is now, so going back leads to what was before that. */
-export const goInstead = (href: string) => {
+export const hrefBefore = (): string => (history.state as Place | null)?.before ?? ''
+export const routeBefore = (): Route => readRoute(hrefBefore())
+/** As `goInstead`, but to the newest messages also where that opens over an older place. */
+export const goExactly = (href: string) => {
   history.replaceState(history.state, '', href)
   dispatchEvent(new HashChangeEvent('hashchange'))
 }
+/** Goes somewhere in place of where someone is now, so going back leads to what was before that. */
+export const goInstead = (href: string) => goExactly(keepAround(hrefNow(), href))
 
 const subscribe = (listener: () => void) => {
   addEventListener('hashchange', listener)
@@ -110,6 +143,6 @@ export const followMatrixLinks = () =>
   })
 
 export const useRoute = (): Route => {
-  const hash = useSyncExternalStore(subscribe, () => location.hash)
+  const hash = useSyncExternalStore(subscribe, hrefNow)
   return useMemo(() => readRoute(hash), [hash])
 }

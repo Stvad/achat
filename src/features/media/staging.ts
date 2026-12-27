@@ -1,6 +1,6 @@
 import {stayOpen} from '@/app/stayOpen'
 import type {ChatApi, Mention, Message, OutgoingText, PlaceIn} from '@/chat/api'
-import {keepFile, toFile} from '../keptFile'
+import {isHidden, keepFile, shownName, toFile} from '../keptFile'
 
 export interface Staged {
   id: number
@@ -35,6 +35,8 @@ type Caption = Pick<OutgoingText, 'body' | 'mentions'>
 
 export interface Staging {
   subscribe(listener: () => void): () => void
+  /** Resolves once those from before achat closed are there. */
+  loaded: Promise<void>
   /** A caption without files is one whose files were taken out or couldn't be kept. It belongs in the text box. */
   of(roomId: string): Stage
   /** `caption` goes under what's written there already. Resolves once nothing would be lost if achat closed:
@@ -54,7 +56,8 @@ export interface Staging {
 }
 
 const EMPTY: Stage = {items: [], caption: '', mentions: [], sending: false, checking: false, error: ''}
-const [FILES, CAPTION, MENTIONS] = ['files', 'caption', 'caption-mentions']
+export const CAPTION = 'caption'
+const [FILES, MENTIONS] = ['files', 'caption-mentions']
 /** Reading a larger one into memory could end achat on a phone, and few servers would take it. */
 const MOST_KEPT = 100_000_000
 
@@ -77,7 +80,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   /** Done when it's known whether the server takes the file with this id. */
   const limits = new Map<number, Promise<void>>()
   const askLimit = async (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>) => {
-    const refused = await attachments.refusal(file)
+    const refused = await attachments.refusal(isHidden(file) ? new File([file], shownName(file)) : file) // it names the file
     if (!refused) return
     looks.get(id)?.stop.abort()
     update(roomId, id, {refused})
@@ -144,7 +147,9 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   /** Resolves once it wouldn't be lost if achat closed. */
   const keep = async (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>): Promise<void> => {
     const letClose = stayOpen({unsent: true})
-    const unkept: Unkept | null = file.size > MOST_KEPT ? 'size' : await keepFile(drafts.files, FILES, roomId, id, file) ? null : 'device'
+    const isTooLarge = file.size > MOST_KEPT
+    if (isTooLarge) drafts.files.hold(FILES, roomId, id)
+    const unkept: Unkept | null = isTooLarge ? 'size' : await keepFile(drafts.files, FILES, roomId, id, file) ? null : 'device'
     if (unkept && of(roomId).items.some(item => item.id === id)) {
       update(roomId, id, {unkept})
       await new Promise<void>(resolve => onlyHere.set(id, resolve))
@@ -165,11 +170,11 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     return left().filter(({place, evenWithPlace}) => place === 'unclear' && !evenWithPlace)
   }
 
-  const listed = (items: readonly Staged[]) => items.map(({file}) => file.name).join(', ')
+  const listed = (items: readonly Staged[]) => items.map(({file}) => shownName(file)).join(', ')
   /** The newest sending of each room. An older one can have been cancelled. */
   const sendings = new Map<string, symbol>()
 
-  drafts.files.all(FILES).catch(error => {
+  const loaded = drafts.files.all(FILES).catch(error => {
     console.warn('Files that weren’t sent couldn’t be brought back', error)
     return []
   }).then(kept => {
@@ -187,6 +192,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
+    loaded,
     of,
     add: async (roomId, files, caption) => {
       const added = files.map(file => ({id: drafts.files.newId(), file}))
@@ -220,7 +226,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
         change(roomId, {checking: false})
         const captioned = replyTo ? 0 : items.length - 1
         for (const [i, {id, file, evenWithPlace}] of items.entries()) {
-          await attachments.send(roomId, {file, evenWithPlace, ...(i === captioned && {caption: caption.trim(), mentions}), replyTo: i === 0 ? replyTo : undefined})
+          await attachments.send(roomId, {file, evenWithPlace, spoiler: isHidden(file), ...(i === captioned && {caption: caption.trim(), mentions}), replyTo: i === 0 ? replyTo : undefined})
           if (i === 0) answered?.()
           if (i === captioned) change(roomId, {caption: of(roomId).caption.slice(caption.length).trim()}) // more may have been added
           remove(roomId, [id])

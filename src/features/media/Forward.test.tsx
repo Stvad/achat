@@ -1,14 +1,19 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {AppProvider} from '@/app/context'
+import {AppProvider, composersOf} from '@/app/context'
 import type {ChatApi, Message, RoomSummary} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
-import {canForward, Forward} from './Forward'
+import {toOutgoing} from '../../../shared/markdown'
+import {losesFormatting} from '@/chat/formatting'
+import {Attach} from './Attach'
+import {canForward, Forward, quoted} from './Forward'
 import {stagingOf} from './staging'
 
 const picture = {id: '1', eventId: '$1', roomId: 'a', kind: 'm.image', caption: 'their words', attachment: {filename: 'lake.jpg'}} as Message
+const text = {...picture, kind: 'm.text', body: 'one\n\ntwo @room', caption: null, attachment: null, content: {}} as Message
 const FROM = '#/room/a/forward/%241'
 let shown: Message[]
 let changed: () => void
@@ -30,12 +35,12 @@ beforeEach(async () => {
   media = Promise.withResolvers()
   shown = [picture]
   version = 0
-  chat = {
-    subscribe: (listener: () => void) => { changed = listener; return () => {} }, version: () => version, ready: () => true, messages: () => shown, media: () => media.promise,
+  chat = standIn({
+    subscribe: (listener: () => void) => { changed = listener; return () => {} }, version: () => version, messages: () => shown, media: () => media.promise,
     rooms: () => ['a', 'b'].map(id => ({id, name: `Room ${id}`, encrypted: true, invited: false, preview: '', lastActivity: 0}) as RoomSummary),
-    attachments: {refusal: async () => null, location: {look: async () => 'none'}, send: vi.fn()},
-    drafts: createDevice().reopen(),
-  } as unknown as ChatApi
+    attachments: {refusal: async () => null, location: {look: async () => 'none', isKept: async () => false}, send: vi.fn()},
+    changes: {losesFormatting}, roomSettings: {mentionsEveryone: () => false},
+  })
   location.hash = FROM
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
@@ -54,6 +59,99 @@ it('puts the picture in the conversation picked, without the sender’s words, a
   expect([file.name, file.type, file.size, caption]).toEqual(['lake.jpg', 'image/jpeg', 1, ''])
   expect(location.hash).toBe('#/room/b')
   expect(chat.attachments.send).not.toHaveBeenCalled()
+})
+
+it('passes a document on under a name that shows what kind of file it is', async () => {
+  await change([{...picture, kind: 'm.file', body: 'plan\u202Efdp.exe', attachment: {filename: 'plan\u202Efdp.exe'}} as Message])
+  await pickB()
+  expect(page.textContent).toContain('Loading planfdp.exe…')
+  await act(async () => media.resolve(new Blob(['x'], {type: 'application/x-msdownload'})))
+  expect(stagingOf(chat).of('b').items[0].file.name).toBe('planfdp.exe')
+  await act(async () => stagingOf(chat).add('b', [new File(['x'], 'own\u202Efdp.exe')]))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Attach roomId="b" /></AppProvider>))
+  expect([...page.querySelectorAll('.staged-file b')].map(({textContent}) => textContent)).toEqual(['planfdp.exe', 'ownfdp.exe'])
+})
+
+it('keeps a photo that its sender hid hidden: it’s neither named nor shown, and goes on with the mark, also after achat closed', async () => {
+  const device = createDevice()
+  chat.drafts = device.reopen()
+  await change([{...picture, attachment: {filename: 'they-marry.jpg', spoiler: ''}} as Message])
+  await pickB()
+  expect(page.textContent).toContain('Loading the hidden photo…')
+  await act(async () => media.resolve(new Blob(['x'], {type: 'image/jpeg'})))
+  await vi.waitFor(async () => expect((await device.reopen().files.all('files')).length).toBe(1))
+  for (const again of [chat, {...chat, drafts: device.reopen()}]) {
+    await stagingOf(again).loaded
+    await act(async () => root.render(<AppProvider chat={again} runtime={resolveFacetRuntimeSync([])}><Attach roomId="b" /></AppProvider>))
+    const staged = page.querySelector('.staging li')!
+    expect(staged.querySelector('img')).toBeNull()
+    expect(staged.textContent).toContain('Hidden photo')
+    expect(staged.innerHTML).not.toContain('they-marry')
+  }
+  await stagingOf(chat).send('b')
+  expect(chat.attachments.send).toHaveBeenCalledWith('b', expect.objectContaining({spoiler: true}))
+})
+
+it('doesn’t name a hidden photo either when something is wrong with it', async () => {
+  const [refusal, look] = [vi.fn(async ({name}: File) => `${name} is too large.`), async () => 'unclear' as const]
+  Object.assign(chat.attachments, {refusal, location: {look, isKept: async () => false}})
+  chat.drafts.files.keep = async () => false
+  await change([{...picture, attachment: {filename: 'they-marry.jpg', spoiler: ''}} as Message])
+  await pickB()
+  await act(async () => media.resolve(new Blob(['x'], {type: 'image/jpeg'})))
+  const said = async () => {
+    await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Attach roomId="b" /></AppProvider>))
+    await act(async () => stagingOf(chat).send('b'))
+    expect(page.innerHTML).not.toContain('they-marry')
+    return page.textContent
+  }
+  expect(await said()).toMatch(/Hidden photo is too large.*Nothing was sent. First take out Hidden photo/)
+  refusal.mockResolvedValue(null as never)
+  stagingOf(chat).clear('b')
+  location.hash = FROM
+  media = Promise.withResolvers()
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Forward roomId="a" argument="$1" /></AppProvider>))
+  await pickB()
+  await act(async () => media.resolve(new Blob(['x'], {type: 'image/jpeg'})))
+  expect(await said()).toMatch(/Hidden photo is not kept on this device.*First decide about Hidden photo.*Hidden photo may say where it was taken/)
+})
+
+it('puts a text in the text box of the conversation picked, as a quote, and sends nothing', async () => {
+  await change([text])
+  await pickB()
+  expect(composersOf(chat).read('b').text).toBe('> one\n>\n> two @room\n')
+  expect(location.hash).toBe('#/room/b')
+})
+
+it('keeps what’s in that text box already, below the quote', async () => {
+  composersOf(chat).setText('b', 'half a thought')
+  await change([{...text, body: 'one'}])
+  await pickB()
+  expect(composersOf(chat).read('b').text).toBe('> one\n\nhalf a thought')
+})
+
+it('forwards one’s own words as they are', async () => {
+  await change([{...text, mine: true}])
+  await pickB()
+  expect(composersOf(chat).read('b').text).toBe(text.body)
+})
+
+it('keeps who was named in one’s own words, but calls nobody whom somebody else named', async () => {
+  const html = 'hi <a href="https://matrix.to/#/@ann:x.org">Ann</a>'
+  await change([{...text, mine: true, body: 'hi Ann', content: {html}}])
+  await pickB()
+  expect(composersOf(chat).read('b')).toMatchObject({text: 'hi Ann', mentions: [{text: 'Ann', userId: '@ann:x.org'}]})
+  composersOf(chat).clear('b')
+  await change([{...text, body: 'hi Ann', content: {html}}])
+  await pickB()
+  expect(composersOf(chat).read('b')).toMatchObject({text: '> hi Ann\n', mentions: []})
+})
+
+it.each(['\r', '\r\n', '\u2028', '\u2029', '\n```\n', '\n\n\n', '\n---\n', '\n- ', '\n\uE000'])('keeps all of it in the quote, and calls nobody, with %j in it', between => {
+  const {formatted, mentions_room} = toOutgoing({body: `${quoted(`one${between}@room`)}and mine`})
+  const {body} = new DOMParser().parseFromString(formatted!, 'text/html')
+  expect([body.children.length, body.lastChild!.textContent, mentions_room]).toEqual([1, 'and mine', false])
+  expect(body.querySelector('blockquote')!.textContent).toMatch(/one.*@room/s)
 })
 
 it('does nothing more once someone left while it was loading', async () => {
@@ -96,8 +194,22 @@ it('says why it failed, and lets you pick again', async () => {
   expect(location.hash).toBe(FROM)
 })
 
-it('is offered for pictures, videos and files that have been sent', () => {
+it.each([
+  ['hidden words', 'it was him', 'it was <span data-mx-spoiler>him</span>'],
+  ['code, which a quote has no room for', '```\nx\n```', '<pre><code>x\n</code></pre>'],
+])('asks before a text goes that would lose %s', async (_, body, html) => {
+  const ask = vi.fn(() => false)
+  vi.stubGlobal('confirm', ask)
+  await change([{...text, body, content: {html}}])
+  await pickB()
+  expect([ask.mock.calls.length, composersOf(chat).read('b').text, location.hash]).toEqual([1, '', FROM])
+  ask.mockReturnValue(true)
+  await pickB()
+  expect(composersOf(chat).read('b').text).toBe(quoted(body))
+})
+
+it('is offered for pictures, videos, files and texts that have been sent', () => {
   const offered = (more: Partial<Message>) => canForward({...picture, ...more})
-  expect([offered({}), offered({kind: 'm.video'}), offered({kind: 'm.file'})]).toEqual([true, true, true])
-  expect([offered({eventId: null}), offered({kind: 'm.audio'}), offered({kind: 'm.sticker'}), offered({kind: 'm.text', attachment: null})]).toEqual([false, false, false, false])
+  expect([offered({}), offered({kind: 'm.video'}), offered({kind: 'm.file'}), canForward(text)]).toEqual([true, true, true, true])
+  expect([offered({eventId: null}), offered({kind: 'm.audio'}), offered({kind: 'm.sticker'}), canForward({...text, eventId: null}), canForward({...text, body: ''}), offered({kind: 'm.poll', attachment: null, caption: null})]).toEqual([false, false, false, false, false, false])
 })

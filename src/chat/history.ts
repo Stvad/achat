@@ -13,17 +13,17 @@ const LOOK_AGAIN_MS = 1000
 /**
  * Loads older messages until `found` says yes or there are none left. Says whether it was found.
  *
- * The engine can also show only the messages around one, without all those in between, but not what
- * came after those up to the newest, which is how achat shows a conversation.
+ * A jump to a message shows only those around it (`around.ts`). This is for what needs all in between, such as
+ * where the unread ones begin.
  */
-export const loadBackTo = async (timeline: Timeline, found: () => boolean): Promise<boolean> => {
+export const loadBackTo = async (timeline: Timeline, found: () => boolean, mostPages = MOST_PAGES): Promise<boolean> => {
   await timeline.opened
   let hasWaited = false
   let pages = 0
   /** Stays there after a failure, which then counts. */
   let page: Promise<void> | null = null
   while (!found()) {
-    if (pages === MOST_PAGES) return false
+    if (pages === mostPages) return false
     if (!timeline.reachedStart) {
       page ??= timeline.loadOlder(PAGE).then(() => {
         page = null
@@ -41,12 +41,14 @@ export const loadBackTo = async (timeline: Timeline, found: () => boolean): Prom
   return true
 }
 
-export const createHistory = (timelineOf: (roomId: string) => Timeline, threadIn: ThreadIn = NO_THREAD): ChatApi['history'] => ({
+export const createHistory = (timelineOf: (roomId: string) => Timeline, threadIn: ThreadIn = NO_THREAD): Omit<ChatApi['history'], 'find'> => ({
   hasOlder: roomId => !timelineOf(roomId).reachedStart,
   isCutOff: roomId => timelineOf(roomId).isCutOff,
   isHeldUp: roomId => timelineOf(roomId).isHeldUp,
   isBehind: roomId => timelineOf(roomId).isBehind,
   loadOlder: roomId => timelineOf(roomId).loadOlder(),
+  hasNewer: roomId => timelineOf(roomId).hasNewer,
+  loadNewer: roomId => timelineOf(roomId).loadNewer(),
   loadBackTo: async (roomId, eventId) => {
     const timeline = timelineOf(roomId)
     const find = (): TimelineItemView | undefined => timeline.items.find(item => item.event_id === eventId)

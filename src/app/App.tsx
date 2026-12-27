@@ -1,6 +1,7 @@
 import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
 import {forgetDrafts, hasDrafts} from '@/chat/drafts'
 import {forgetEverVerified} from '@/chat/everVerified'
+import {forgetMarks} from '@/chat/keptMarks'
 import {createEngineChat} from '@/chat/engineChat'
 import {afterSignOut, finishErasing, isErasing, otherLogins, signOut, wipe, type AfterSignOut} from '@/engine/device'
 import {startEngine, type Engine} from '@/engine/engine'
@@ -128,7 +129,7 @@ const Rejected = ({engine, account, onSignIn, onErase}: {engine: Engine; account
 }
 
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
-  const {screen, roomId: selected, threadId, panel, argument} = useRoute()
+  const {screen, roomId: selected, around, threadId, panel, argument} = useRoute()
   const update = useStill(useUpdate())
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
   const me = useMemo(() => ({engine, session}), [engine, session])
@@ -136,7 +137,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const extensions = useMemo(() => createExtensions({runtime, userId: session.user_id}), [runtime, session])
   useEffect(() => extensions.dispose, [extensions])
   useEffect(() => {
-    const endings = [followBackground(extensions.layers, chat), extensions.connect(chat), passOnArrivals(extensions.layers, chat)]
+    const endings = [followBackground(extensions.contributed, chat), extensions.connect(chat), passOnArrivals(extensions.contributed, chat)]
     return () => {
       endings.forEach(end => end())
       chat.dispose()
@@ -179,7 +180,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
         <main>
           {/* For what breaks while the room below is being left. Its own boundary goes with it. */}
           <Boundary fallback={<Broken />}>
-          {own ?? (selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomProvider value={selected}><RoomView roomId={selected} threadId={threadId} panel={panel} argument={argument} /></RoomProvider></Boundary>
+          {own ?? (selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomProvider value={selected}><RoomView roomId={selected} around={around} threadId={threadId} panel={panel} argument={argument} /></RoomProvider></Boundary>
             : <p className="quiet pad">Pick a room.</p>)}
           </Boundary>
         </main>
@@ -194,12 +195,21 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
 const RESTART_AGAIN_MS = 10 * 60_000
 
 /** Forgets what features keep outside the engine's databases. */
-const outsideEngine = [forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetClaudesRoom, forgetExtensions, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUploadLimit]
+const outsideEngine = [forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetClaudesRoom, forgetExtensions, forgetMarks, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUploadLimit]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 /** A page that can't draw asks before it's loaded again. By itself that could go on forever. */
 const sayErasingFailed = async (show: (phase: Phase) => void) => {
   show({kind: 'failed', message: ERASING_FAILED})
   if (!(await canStillDraw()) && confirm(`${ERASING_FAILED}\n\nTry again now?`)) location.reload()
+}
+
+const LOADED_AGAIN = 'achat.could-not-draw'
+/** For a page that can't draw. By itself only once, or that could go on forever. The page's name says so to the next one,
+ *  because Safari keeps `sessionStorage` in the process that has ended. */
+const mayLoadAgain = () => {
+  const may = window.name !== LOADED_AGAIN || confirm('achat can’t show anything any more. Load it again?')
+  window.name = LOADED_AGAIN
+  return may
 }
 
 type Phase =
@@ -252,6 +262,8 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
   const restartedAt = useRef(-Infinity)
   /** The note about erasing doesn't do for this: Safari can lose it. */
   const erasing = useRef(false)
+  /** The page is about to be loaded again, which would cut off erasing. */
+  const leaving = useRef(false)
 
   useEffect(() => {
     let engine: Engine | null = null
@@ -263,6 +275,20 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       if (stopped || erasing.current) return
       if (next.kind === 'signed-out' && hasRunExtensions()) return location.reload()
       setPhase(next)
+    }
+    /** Where the start has led. The process that React needs for drawing can end while the engine is read from the
+     *  device, and then it would say “Starting…” forever. */
+    const arrive = async (next: Phase) => {
+      const draws = canStillDraw() // asked before React begins, because drawing can take longer than the answer may
+      show(next)
+      // A busy page can answer late, so it's asked twice.
+      if (await draws || await canStillDraw()) window.name = ''
+      else if (!stopped && !erasing.current && mayLoadAgain()) {
+        console.warn('React can’t draw any more, so the page is loaded again')
+        leaving.current = true
+        await stop() // the login may be being saved
+        location.reload()
+      }
     }
     const stop = (atOnce = false) => {
       stopped = true
@@ -312,9 +338,9 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       const finishing = unusedCallback.current
       unusedCallback.current = null
       const error = finishing && await completeOAuth(finishing).then(started.rpc.auth.adoptOauthSession).then(() => null, (e: Error) => e.message)
-      if (!stopped) show(await findSession(started, error ?? undefined))
+      if (!stopped) await arrive(await findSession(started, error ?? undefined))
     }
-    run().catch(e => show({kind: 'failed', message: (e as Error).message}))
+    run().catch(e => arrive({kind: 'failed', message: (e as Error).message}))
     return () => void stop()
   }, [wanted, round])
 
@@ -323,7 +349,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
 
   const startOver = async (erase: typeof signOut, engine: Engine) => {
     const isMine = async () => !!(await claim.current?.isHeld())
-    if (erasing.current) return // asked twice
+    if (erasing.current || leaving.current) return // the former if asked twice
     erasing.current = true
     const done = stayOpen()
     try {

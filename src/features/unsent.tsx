@@ -1,8 +1,11 @@
-import {useState} from 'react'
-import {composersOf, useChat, useChatData, useJump, useWholeChat} from '@/app/context'
+import {useState, useSyncExternalStore} from 'react'
+import {useAction, usePlaceOf} from '@/app/actions'
+import {composersOf, useChat, useChatData, useComposers, useJump, useWholeChat} from '@/app/context'
 import {actionsFacet, roomStatusFacet} from '@/app/extensionPoints'
 import {useLasting} from '@/app/useLasting'
-import type {Message} from '@/chat/api'
+import type {ChatApi, Message} from '@/chat/api'
+import {calledBy} from '@/chat/words'
+import {canKeepAsDraft, keepAsDraft} from './keepAsDraft'
 import './unsent.css'
 
 /** Longer than it takes to send something that nothing holds up. */
@@ -12,35 +15,75 @@ const shortened = (body: string) => {
   const letters = [...body.trim()]
   return letters.length > MOST_LETTERS ? `${letters.slice(0, MOST_LETTERS).join('').trimEnd()}…` : letters.join('')
 }
+/** Those on their way to the drafts. They stay so for whoever leaves the room and comes back meanwhile. */
+const beingKept = new Set<string>()
+const keptListeners = new Set<() => void>()
+const listenToKept = (listener: () => void) => {
+  keptListeners.add(listener)
+  return () => void keptListeners.delete(listener)
+}
+const setBeingKept = (id: string, is: boolean) => {
+  if (is) beingKept.add(id)
+  else beingKept.delete(id)
+  keptListeners.forEach(tell => tell())
+}
+/** Puts a message with the drafts, and only then lets go of it here, or it could be on neither side. For a file that can't be kept
+ *  on the device, that's when it's sent or taken out. */
+const useKeeping = (message: Message, letGo: () => void | Promise<void>) => {
+  const [chat, composers] = [useChat(), useComposers()]
+  // Not `message.id`, which another room can have for something else.
+  const id = (message.transactionId ?? message.eventId)!
+  const isBeingKept = useSyncExternalStore(listenToKept, () => beingKept.has(id))
+  const keep = async () => {
+    setBeingKept(id, true)
+    try {
+      await (await keepAsDraft(chat, composers, message)).kept
+      await letGo()
+    } finally {
+      setBeingKept(id, false)
+    }
+  }
+  return {isBeingKept, keep}
+}
+const useRun = () => {
+  const [error, setError] = useState('')
+  const run = (act: () => Promise<void>) => {
+    setError('')
+    act().catch((e: Error) => setError(e.message))
+  }
+  return {error, run}
+}
 
 const NotSent = ({message, more, roomId}: {message: Message; more: number; roomId: string}) => {
   const {outbox, threads: {here}} = useChat()
+  const at = usePlaceOf(message)
+  const [retry, drop] = [useAction('message', 'retry', at), useAction('message', 'drop', at)]
   const holdsUp = useLasting(useChatData(chat => chat.outbox.isHeldUp(roomId), [roomId]), PATIENCE_MS)
-  const [error, setError] = useState('')
-  const {body, threadId, eventId, notSentBecause: why} = message
+  const {error, run} = useRun()
+  const {threadId, eventId, notSentBecause: why} = message
   const whole = useWholeChat()
   const jump = useJump()
   /** A change to a message that has been sent. */
   const refused = outbox.refusedText(message)
+  /** In a room that was closed meanwhile it can't be sent again, but it can go along to the new one. */
+  const canKeep = useChatData(chat => chat.room(roomId)?.replaced === true, [roomId]) && canKeepAsDraft(message) && !refused
+  const {isBeingKept, keep} = useKeeping(message, () => outbox.drop(message))
   const goOn = () => {
-    const composers = threadId === null ? composersOf(whole) : composersOf(whole).in(threadId)
+    const itsOwn = threadId === null ? composersOf(whole) : composersOf(whole).in(threadId)
     // Its own text is none, so the words count as typed, and starting something else keeps them.
-    composers.start(roomId, {id: message.attachment ? 'edit-caption' : 'edit', message, label: 'Editing your message', text: ''})
-    composers.setText(roomId, refused!.body)
-    refused!.mentions?.forEach(mention => composers.mention(roomId, mention))
-    run(outbox.drop)
+    itsOwn.start(roomId, {id: message.attachment ? 'edit-caption' : 'edit', message, label: 'Editing your message', text: ''})
+    itsOwn.setText(roomId, refused!.body)
+    refused!.mentions?.forEach(mention => itsOwn.mention(roomId, mention))
+    run(() => outbox.drop(message))
     if (threadId !== here) void jump(roomId, eventId!)
-  }
-  const run = (act: typeof outbox.retry) => {
-    setError('')
-    act(message).catch((e: Error) => setError(e.message))
   }
   return (
     <aside className="unsent">
-      <p role="status">{refused && 'Your change '}“{shortened(body)}” wasn’t sent{threadId !== here && (threadId === null ? ' in the room' : ' in a thread')}{why && `: ${why}`}.{more > 0 && ` Nor ${more > 1 ? `were ${more}` : 'was one'} more.`}{holdsUp && ' What you wrote after it waits.'}</p>
-      {outbox.canRetry(message) && <button className="chip" onClick={() => run(outbox.retry)}>Try again</button>}
+      <p role="status">{refused && 'Your change '}“{shortened(calledBy(message))}” wasn’t sent{threadId !== here && (threadId === null ? ' in the room' : ' in a thread')}{why && `: ${why}`}.{more > 0 && ` Nor ${more > 1 ? `were ${more}` : 'was one'} more.`}{holdsUp && ' What you wrote after it waits.'}</p>
+      {retry && <button className="chip" onClick={() => run(retry)}>Try again</button>}
       {refused && <button className="chip" onClick={goOn}>Edit</button>}
-      <button className="chip" onClick={() => run(outbox.drop)}>Don’t send</button>
+      {canKeep && <button className="chip" disabled={isBeingKept} onClick={() => run(keep)}>Keep as a draft</button>}
+      {drop && <button className="chip" onClick={() => run(drop)}>Don’t send</button>}
       {error && <p className="error" role="alert">{error}</p>}
     </aside>
   )
@@ -51,14 +94,41 @@ const FirstNotSent = ({roomId}: {roomId: string}) => {
   return first && <NotSent key={first.id} message={first} more={others.length} roomId={roomId} />
 }
 
+/** It isn't lost, but nobody would know that they have to look there. */
+const SentTooLate = ({message, others}: {message: Message; others: readonly Message[]}) => {
+  const more = others.length
+  const {replaced} = useChat()
+  const {error, run} = useRun()
+  const {isBeingKept, keep} = useKeeping(message, () => replaced.settle(message))
+  return (
+    <aside className="unsent">
+      <p role="status">“{shortened(calledBy(message))}” was sent after this chat was closed, so maybe nobody reads it.{more > 0 && ` So ${more > 1 ? `were ${more}` : 'was one'} more.`}</p>
+      {canKeepAsDraft(message) && <button className="chip" disabled={isBeingKept} onClick={() => run(keep)}>Keep as a draft</button>}
+      <button className="chip" onClick={() => replaced.settle(message)}>Leave it</button>
+      {more > 0 && <button className="chip" onClick={() => replaced.settle(others.at(-1)!)}>Leave all</button>}
+      {error && <p className="error" role="alert">{error}</p>}
+    </aside>
+  )
+}
+const FirstSentTooLate = ({roomId}: {roomId: string}) => {
+  const [first, ...others] = useChatData(({replaced}) => replaced.tooLate(roomId), [roomId])
+  return first && <SentTooLate key={first.id} message={first} others={others} />
+}
+
+const whatIsLost = (message: Message, {outbox}: ChatApi) => outbox.refusedText(message) ? 'Give up on this change? The message stays as it was.' : 'Give up on this message? It’s gone then.'
+
 export const unsentFeature = [
   roomStatusFacet.of({id: 'not-sent', Component: FirstNotSent}),
+  roomStatusFacet.of({id: 'sent-too-late', Component: FirstSentTooLate}),
   actionsFacet.of({
     about: 'message', id: 'retry', label: 'Try again', applies: ({message, chat}) => chat.outbox.canRetry(message) && chat.identities.mayWrite(message.roomId),
     run: ({message, chat}) => chat.outbox.retry(message),
-  }),
+  }, {precedence: -1}), // at the top: it's what someone opens the menu of such a message for
   actionsFacet.of({
     about: 'message', id: 'drop', label: 'Don’t send', destructive: true, applies: ({message, chat}) => chat.outbox.canDrop(message),
-    run: ({message, chat}) => chat.outbox.drop(message),
+    run: async ({message, chat}) => {
+      // Not while it's on its way: it could be sent before anyone has answered.
+      if (message.status === 'sending' || confirm(whatIsLost(message, chat))) await chat.outbox.drop(message)
+    },
   }),
 ]

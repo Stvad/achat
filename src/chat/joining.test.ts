@@ -1,14 +1,18 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import type {ChatCore} from './core'
+import {refusal} from './engine.testing'
 import {createJoining} from './joining'
 
 const BEA = '@b:x'
+/** As from a server that knows of no direct chats. */
+const data = async () => null
 const membership = (of: string, is: unknown) => ({type: 'm.room.member', state_key: of, content: {membership: is}})
 
 const write = async ({server, memory}: {server: () => Promise<unknown[]>; memory: string}) => {
   const invite = vi.fn(async () => null)
   const rpc = {
     rooms: {createDm: async () => '!r:x', invite},
+    account: {data},
     members: {member: async () => ({membership: memory})},
     room_state: {fullState: server},
   }
@@ -38,9 +42,184 @@ it('invites someone who was never in the chat that’s found', async () => {
 it('says so when someone who left can’t be asked back, because nobody would read what’s written', async () => {
   const rpc = {
     rooms: {createDm: async () => '!r:x', invite: async () => { throw new Error('their server doesn’t answer') }},
+    account: {data},
     room_state: {fullState: async () => [membership(BEA, 'leave')]},
   }
   await expect(createJoining({engine: {rpc}, userId: '@me:x', rooms: () => []} as unknown as ChatCore).direct(BEA)).rejects.toThrow('doesn’t answer')
+})
+
+describe('with an invitation that waits', () => {
+  /** As the engine gives a first one: it says that a chat is direct, but not with whom. */
+  const invited = (room_id: string, more: object = {}) => ({room_id, state: 'invited', room_kind: 'text', is_direct: true, direct_targets: [], ...more})
+  const joined = {room_id: '!joined:x', state: 'joined', room_kind: 'text', is_direct: true, direct_targets: [BEA]}
+  const go = async (rooms: object[], from: Record<string, string>, inJoined = 'join') => {
+    const createDm = vi.fn(async () => (rooms.includes(joined) ? joined.room_id : '!made:x'))
+    const inviteTriage = async () => Object.entries(from).map(([room_id, inviter]) => ({room_id, inviter}))
+    const rpc = {rooms: {createDm, invite: async () => null}, account: {data, inviteTriage}, room_state: {fullState: async ({room_id}: {room_id: string}) => [membership(BEA, room_id === joined.room_id ? inJoined : 'join')]}}
+    return createJoining({engine: {rpc}, userId: '@me:x', rooms: () => rooms} as unknown as ChatCore).direct(BEA)
+  }
+
+  it('goes to the one from this person, and makes no second chat', async () => {
+    expect(await go([invited('!cleo:x'), invited('!bea:x')], {'!cleo:x': '@c:x', '!bea:x': BEA})).toBe('!bea:x')
+  })
+
+  it.each([true, false])('goes back to a chat that they ask this person back into (says that it’s direct: %s)', async is_direct => {
+    expect(await go([invited('!bea:x', {is_direct, direct_targets: [BEA]})], {'!bea:x': BEA})).toBe('!bea:x')
+  })
+
+  it.each([
+    ['to a group', invited('!other:x', {is_direct: false}), BEA],
+    ['to a space, whatever that says of itself', invited('!other:x', {room_kind: 'space'}), BEA],
+    ['from somebody else', invited('!other:x'), '@c:x'],
+  ])('takes none %s', async (_, other, inviter) => {
+    expect(await go([other], {'!other:x': inviter})).toBe('!made:x')
+    expect(await go([other, invited('!bea:x')], {'!other:x': inviter, '!bea:x': BEA})).toBe('!bea:x')
+  })
+
+  it('stays with the chat that’s there already, unless they’ve left that one', async () => {
+    const from = {'!bea:x': BEA}
+    expect(await go([invited('!bea:x'), joined], from)).toBe(joined.room_id)
+    expect(await go([invited('!bea:x'), joined], from, 'leave')).toBe('!bea:x')
+  })
+})
+
+describe('with more than one chat with this person', () => {
+  const chat = (room_id: string, at: number, more: object = {}) => ({room_id, state: 'joined', room_kind: 'text', is_direct: true, direct_targets: [BEA], is_tombstoned: false, encrypted: true as boolean | null, latest_event: {timestamp: at}, ...more})
+  /** The engine takes the first that it heard of, whoever is still in it. `is` says who is in a room, unless that's just Bea. */
+  const setUp = (rooms: ReturnType<typeof chat>[], is: Record<string, Record<string, string>>, {invitedBy = {} as Record<string, string>, direct = {} as unknown, offline = false, stateOf = {} as Record<string, 'fails' | 'never comes'>} = {}) => {
+    const [invite, createDm] = [vi.fn(async () => null), vi.fn(async () => rooms.find(({state, is_tombstoned}) => state === 'joined' && !is_tombstoned)?.room_id ?? '!made:x')]
+    const inRoom = (id: string) => is[id] ?? {[BEA]: 'join'}
+    const online = async <T,>(answer: T) => { if (offline) throw new Error('offline'); return answer }
+    const fullState = vi.fn(async ({room_id}: {room_id: string}) => {
+      if (stateOf[room_id] === 'fails') throw new Error('busy')
+      if (stateOf[room_id]) return new Promise<never>(() => {})
+      const isEncrypted = rooms.find(room => room.room_id === room_id)?.encrypted !== false
+      return online([...(isEncrypted ? [{type: 'm.room.encryption', state_key: ''}] : []), membership('@me:x', 'join'), ...Object.entries(inRoom(room_id)).map(([id, there]) => membership(id, there))])
+    })
+    const rpc = {
+      rooms: {createDm, invite}, members: {member: async ({room_id}: {room_id: string}) => ({membership: inRoom(room_id)[BEA]})},
+      account: {data: () => online(direct), inviteTriage: async () => Object.entries(invitedBy).map(([room_id, inviter]) => ({room_id, inviter}))},
+      room_state: {fullState},
+    }
+    return {...createJoining({engine: {rpc}, userId: '@me:x', rooms: () => rooms} as unknown as ChatCore), invite, createDm, fullState}
+  }
+  const go = async (...given: Parameters<typeof setUp>) => {
+    const {direct, invite, createDm} = setUp(...given)
+    return {roomId: await direct(BEA), asked: invite.mock.calls.flat(), made: createDm.mock.calls.length}
+  }
+  const [old, newer] = [chat('!old:x', 5), chat('!new:x', 3)]
+  const [left, invited, banned] = ['leave', 'invite', 'ban'].map(is => ({[BEA]: is}))
+  const isNew = {roomId: '!new:x', asked: [], made: 0}
+
+  it('goes to the one where both are, and asks nobody back into the other', async () => {
+    expect(await go([old, newer], {'!old:x': left})).toEqual(isNew)
+    expect(await go([newer, old], {'!new:x': left})).toEqual({...isNew, roomId: '!old:x'})
+    expect(await go([old, newer], {'!old:x': left}, {offline: true}), 'by what the engine remembers').toEqual(isNew)
+    expect((await go([old], {'!old:x': left}, {offline: true})).asked, 'if there’s no other').toEqual([{room_id: '!old:x', user_id: BEA}])
+  })
+
+  it('goes to the one with the newest message if both are in several', async () => {
+    expect((await go([newer, old], {})).roomId).toBe('!old:x')
+  })
+
+  it('rather goes where they are than where they’re only invited, and there rather than where they left', async () => {
+    expect(await go([old, newer], {'!old:x': invited})).toEqual(isNew)
+    expect(await go([old, newer], {'!old:x': left, '!new:x': invited})).toEqual(isNew)
+    expect(await go([old, newer], {'!old:x': banned})).toEqual(isNew)
+  })
+
+  it.each(['join', 'invite'])('goes to the one that’s for the two of them alone, not where somebody else came later (%s)', async cleoIs => {
+    expect(await go([old, newer], {'!old:x': {[BEA]: 'join', '@c:x': cleoIs}})).toEqual(isNew)
+    expect((await go([old, newer], {'!old:x': {[BEA]: 'join', '@c:x': 'leave'}})).roomId, 'somebody who left').toBe('!old:x')
+  })
+
+  it('asks them back if they left all, unless they’ve invited this person', async () => {
+    const all = {'!old:x': left, '!new:x': left}
+    expect(await go([newer, old], all)).toEqual({roomId: '!new:x', asked: [{room_id: '!new:x', user_id: BEA}], made: 1})
+    expect(await go([newer, old, chat('!third:x', 0, {state: 'invited'})], all, {invitedBy: {'!third:x': BEA}})).toEqual({...isNew, roomId: '!third:x'})
+  })
+
+  it('knows one that was joined a moment ago, which the engine’s list doesn’t call direct yet', async () => {
+    const justJoined = chat('!new:x', 3, {is_direct: false, direct_targets: []})
+    const direct = {[BEA]: ['!old:x', '!new:x']}
+    for (const is of [left, invited, banned]) expect(await go([old, justJoined], {'!old:x': is}, {direct})).toEqual(isNew)
+    expect(await go([justJoined], {}, {direct})).toEqual(isNew)
+  })
+
+  it.each([null, 'x', {[BEA]: null}, {[BEA]: 'x'}, {[BEA]: [7, null]}, {[BEA]: ['!group:x'], '@c:x': ['!group:x']}])('asks them back into the old one if the server says nothing better (%j)', async direct => {
+    const group = chat('!group:x', 9, {is_direct: false, direct_targets: []})
+    expect((await go([old, group], {'!old:x': left}, {direct})).asked).toEqual([{room_id: '!old:x', user_id: BEA}])
+  })
+
+  it('takes none that was closed, that this person left, that’s with others too, or that isn’t direct', async () => {
+    for (const more of [{is_tombstoned: true}, {state: 'left'}, {direct_targets: [BEA, '@c:x']}, {is_direct: false}]) expect((await go([newer, chat('!other:x', 9, more)], {})).roomId).toBe('!new:x')
+  })
+
+  it('goes to an encrypted one before any other, whatever is newer, but first of all where they are', async () => {
+    const plain = chat('!plain:x', 9, {encrypted: false})
+    for (const rooms of [[plain, newer], [newer, plain]]) {
+      expect(await go(rooms, {})).toEqual(isNew)
+      expect((await go(rooms, {'!new:x': invited})).roomId, 'they’d read nothing there').toBe('!plain:x')
+      expect(await go(rooms, {'!new:x': invited, '!plain:x': invited})).toEqual(isNew)
+      expect(await go(rooms, {}, {offline: true}), 'by what the engine’s list says').toEqual(isNew)
+      expect((await go(rooms, {'!new:x': left})).roomId, 'the only one that they’re in').toBe('!plain:x')
+    }
+    const justJoined = chat('!new:x', 3, {is_direct: false, direct_targets: [], encrypted: null})
+    expect(await go([plain, justJoined], {}, {direct: {[BEA]: ['!plain:x', '!new:x']}}), 'one that was joined a moment ago').toEqual(isNew)
+  })
+
+  it('takes a room for theirs without asking who’s in it only if the engine lists it as direct', async () => {
+    const group = chat('!group:x', 9, {is_direct: false, direct_targets: []})
+    const direct = {[BEA]: ['!group:x']}
+    expect((await go([old, group], {'!old:x': left}, {direct, stateOf: {'!group:x': 'fails'}})).roomId).toBe('!old:x')
+    expect(await go([old, newer], {'!old:x': {[BEA]: 'join', '@c:x': 'join'}}, {stateOf: {'!old:x': 'fails'}}), 'and rather one where that’s known').toEqual(isNew)
+  })
+
+  it('doesn’t wait for a room whose state never comes', async () => {
+    vi.useFakeTimers()
+    try {
+      const going = go([old, newer], {}, {stateOf: {'!old:x': 'never comes'}})
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(await Promise.race([going, 'still waiting'])).toEqual(isNew)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('asks about each room only once', async () => {
+    const all = Array.from({length: 50}, (_, i) => chat(`!${i}:x`, i))
+    const {direct, fullState} = setUp(all, Object.fromEntries(all.map(({room_id}) => [room_id, left])))
+    expect(await direct(BEA)).toBe('!0:x')
+    expect(fullState).toHaveBeenCalledTimes(50)
+  })
+
+  it('accepts what they offer rather than wait for them, or lead to a chat that’s closed, that they can’t come back to, or with others in it', async () => {
+    const offer = chat('!offer:x', 0, {state: 'invited'})
+    for (const [room, is] of [[{is_tombstoned: true}, {}], [{}, banned], [{}, {[BEA]: 'join', '@c:x': 'join'}], [{}, invited]] as const) {
+      expect(await go([chat('!old:x', 5, room), offer], {'!old:x': is}, {invitedBy: {'!offer:x': BEA}})).toEqual({...isNew, roomId: '!offer:x'})
+    }
+    expect((await go([old, offer], {}, {invitedBy: {'!offer:x': BEA}})).roomId, 'not if they’re there').toBe('!old:x')
+  })
+
+  it('makes one chat for two taps, also when the second finds out more slowly', async () => {
+    const {direct, createDm, fullState} = setUp([old], {'!old:x': banned})
+    const answer = fullState.getMockImplementation()!
+    let isSlow = false
+    fullState.mockImplementation(async of => {
+      if (isSlow) await new Promise(resolve => setTimeout(resolve))
+      return answer(of)
+    })
+    const first = direct(BEA)
+    isSlow = true
+    await Promise.all([first, direct(BEA)])
+    expect(createDm).toHaveBeenCalledTimes(1)
+  })
+
+  it('says where the engine would ask to verify them, which goes by nothing of that', async () => {
+    const {asEngine, invite} = setUp([old, newer], {'!old:x': left})
+    expect(await asEngine(BEA)).toBe('!old:x')
+    expect(invite).toHaveBeenCalledExactlyOnceWith({room_id: '!old:x', user_id: BEA})
+  })
 })
 
 describe('after writing to somebody for the first time failed', () => {
@@ -72,7 +251,7 @@ describe('after writing to somebody for the first time failed', () => {
       Object.assign(known.find(room => room.room_id === room_id)!, {is_direct: true, direct_targets: [user_id]})
     })
     const fullState = vi.fn(async ({room_id}: {room_id: string}) => states.get(room_id))
-    const rpc = {rooms: {createDm}, account: {setDirect}, room_state: {fullState, sendEvent}}
+    const rpc = {rooms: {createDm}, account: {data, setDirect}, room_state: {fullState, sendEvent}}
     const {direct} = createJoining({engine: {rpc}, userId: '@me:x', rooms: () => known} as unknown as ChatCore)
     return {direct, createDm, sendEvent, setDirect, fullState, known, add, states}
   }
@@ -220,4 +399,10 @@ it('makes another group when somebody was left out after the first try, because 
   const {group} = createJoining({engine: {rpc: {rooms: {create, invite: async () => null}, room_state: {fullState: async () => state}}}, userId: '@me:x', rooms: () => known} as unknown as ChatCore)
   await expect(group({name: 'Holiday', people: [BEA, '@c:x'], encrypted: false})).rejects.toThrow('doesn’t answer')
   expect(await group({name: 'Holiday', people: ['@c:x'], encrypted: false})).toBe('!2:x')
+})
+
+it('says in plain words that a room doesn’t let someone in, and passes on what else went wrong', async () => {
+  const joinWith = (error: Error) => createJoining({engine: {rpc: {rooms: {join: () => Promise.reject(error)}}}, userId: '@me:x', rooms: () => []} as unknown as ChatCore).join({address: '!r:x', via: []})
+  await expect(joinWith(refusal(403))).rejects.toThrow('You may need an invitation')
+  await expect(joinWith(new Error('offline'))).rejects.toThrow('offline')
 })

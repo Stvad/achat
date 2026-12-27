@@ -2,7 +2,8 @@ import fc from 'fast-check'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {expect, vi} from 'vitest'
 import type {ComposerMode} from '@/app/composers'
-import type {ChatApi, Message} from '@/chat/api'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {losesFormatting} from '@/chat/formatting'
 import {fuzz} from '@/fuzz.testing'
 import {plainToHtml, toOutgoing} from '../../shared/markdown'
@@ -10,6 +11,7 @@ import {EDIT, rewrite} from './messageActions'
 import {Formatted} from './text/Formatted'
 
 vi.mock('@/app/context', () => ({useChat: () => ({people: {me: '@me:x.org'}})}))
+vi.mock('@/app/route', async original => ({...await original<object>(), useRoute: () => ({threadId: null})}))
 
 // A message of mine, maybe from another app, that is edited and sent as it is: others see the same as before,
 // or achat asked first. And it doesn't ask when nothing would be lost.
@@ -48,7 +50,7 @@ const written = fc.oneof(...[PIECES, PIECES.filter(({isKept}) => isKept)].map(so
 const marksIn = (body: Element) => [...body.querySelectorAll<HTMLElement>('*:not(span, br, p), .mention')]
   .map(({localName, title, textContent}) => ({kind: localName === 'b' ? 'strong' : localName, title, textContent}))
   .filter(({title, textContent}) => title !== textContent && !textContent.startsWith('#'))
-const draw = (html: string) => new DOMParser().parseFromString(renderToStaticMarkup(<Formatted html={html} />), 'text/html').body
+const draw = (html: string) => new DOMParser().parseFromString(renderToStaticMarkup(<Formatted roomId="!r" html={html} />), 'text/html').body
 const words = (body: Element) => body.textContent.replace(/\s|\(matrix\.to\)/g, '')
 
 fuzz('sends an edited message as it was, or asks first', 200, fc.property(written, fc.constantFrom('m.text', 'caption'), (pieces, kind) => {
@@ -57,7 +59,7 @@ fuzz('sends an edited message as it was, or asks first', 200, fc.property(writte
   const compose = vi.fn<(mode: ComposerMode) => void>()
   const ask = vi.fn(() => false)
   vi.stubGlobal('confirm', ask)
-  rewrite(EDIT, {message, chat: {changes: {losesFormatting}} as unknown as ChatApi, compose})
+  rewrite(EDIT, {message, chat: standIn({changes: {losesFormatting}}), compose})
   expect(ask.mock.calls.length, 'asks only if something would be lost').toBe(pieces.every(({isKept}) => isKept) ? 0 : 1)
   if (!compose.mock.lastCall) return
   const {text = '', mentions} = compose.mock.lastCall[0]

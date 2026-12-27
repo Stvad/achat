@@ -2,12 +2,12 @@ import {act, type ComponentType} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {ChatApi, Message, RoomExtension, RoomSummary} from '@/chat/api'
-import {createDevice} from '@/chat/drafts.testing'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Contributions} from '../Boundary'
 import {actionsAbout, labelOf} from '../actions'
 import {AppProvider, RoomProvider, useFacet} from '../context'
-import {actionsFacet, composerSuggestersFacet, messageExtrasFacet, messageRenderersFacet, pickRenderer, type About, type ActionOn, type MessageAction, type Place, type Subjects} from '../extensionPoints'
+import {actionsFacet, backSignsFacet, composerSuggestersFacet, messageExtrasFacet, messageRenderersFacet, pickRenderer, type About, type ActionOn, type BackSign, type MessageAction, type Place, type Subjects} from '../extensionPoints'
 import {createGuard} from './guard'
 import {createLayers} from './layers'
 import {bring, type Extension} from './offer'
@@ -15,19 +15,18 @@ import {createExtensions} from './running'
 
 const [ROOM, OTHER] = ['!a:x', '!b:x']
 const EXTENSION: RoomExtension = {id: 'one', eventId: '$1', addedBy: '@bob:x'}
-const settle = () => act(() => new Promise(resolve => setTimeout(resolve, 5)))
+const settle = () => act(() => new Promise(resolve => setTimeout(resolve)))
 const message = {id: '1', eventId: '$m', senderId: '@bob:x', roomId: ROOM, kind: 'm.text', body: 'hello'} as Message
 const sent = vi.fn(async (..._: unknown[]) => {}) // eslint-disable-line @typescript-eslint/no-unused-vars
 const listeners = new Set<() => void>()
 let version = 0
 let said: string[] = []
-const chat = {
+const chat = standIn({
   subscribe: (listener: () => void) => (listeners.add(listener), () => listeners.delete(listener)),
   version: () => version, sendText: sent, messages: (roomId: string) => (roomId === ROOM ? said.map(body => ({body})) : [{body: 'private'}]),
-  rooms: () => [], room: () => null, ready: () => true, media: async () => new Blob(),
+  rooms: () => [], room: () => null, media: async () => new Blob(),
   reactions: {canReact: () => true, toggle: async () => {}}, people: {me: '@me:x', inRoom: async () => [], watch: () => () => {}},
-  drafts: createDevice().reopen(),
-} as unknown as ChatApi
+})
 
 let root: Root
 let page: HTMLElement
@@ -175,11 +174,37 @@ it('takes what an extension says for a yes as JavaScript does, but no promise', 
   expect(actionsAbout(extensions.layers.read(actionsFacet, ROOM), 'message').slice(1).map(({applies}) => applies!(at))).toEqual([true, false])
 })
 
+it('takes an answer that there’s nothing, and does without one that’s no use', () => {
+  const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+  const answers = [{text: '3', label: 'three'}, null, undefined, {text: 3}, 'three']
+  const {contributions} = bring(({backSignsFacet: signs}) => answers.map((answer, i) => signs.of({id: `${i}`, sign: () => answer as never})), 'person', guard, () => {})
+  expect(contributions.map(({value}) => (value as BackSign).sign(ROOM, chat))).toEqual([{text: '3', label: 'three'}, null, null, null, null])
+  expect(() => bring(({backSignsFacet: signs}) => signs.of({id: 'x', sign: () => null}), 'room', guard, () => {}), 'it’s about other chats').toThrow('Only your own extensions')
+})
+
+it('lets a changed one say nothing where the original has something to say', () => {
+  const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+  const original: BackSign = {id: 'count', sign: () => ({text: '3', label: 'three'})}
+  expect(backSignsFacet.check({...original, sign: () => null}, guard, original).sign(ROOM, chat)).toBeNull()
+  expect(backSignsFacet.check({...original, sign: () => 'three'}, guard, original).sign(ROOM, chat), 'but not by mistake').toEqual({text: '3', label: 'three'})
+})
+
 it('opens to a person’s own what’s open to a room’s, and more, but not what’s closed', () => {
   const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
   const bringing = (extension: Extension) => bring(extension, 'person', guard, () => {}).contributions.length
   expect(bringing(({noticesFacet, roomStatusFacet}) => [noticesFacet, roomStatusFacet].map(point => point.of({id: 'x', Component: () => null})))).toBe(2)
   expect(() => bringing(({unlockWaysFacet}) => unlockWaysFacet.of({id: 'x', label: '', href: '', applies: () => true}))).toThrow('No extension can use')
+})
+
+it('lets only a person’s own change what they send', () => {
+  const guard = createGuard({onlyIn: ROOM, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
+  const one = {id: 'one', words: (typed: string) => typed}
+  const adding: Extension = ({beforeSendingFacet: changes}) => changes.of(one)
+  const changing: Extension = ({beforeSendingFacet: changes, change}) => change(changes, 'one', () => one)
+  for (const extension of [adding, changing]) {
+    expect(() => bring(extension, 'room', guard, () => {})).toThrow('Only your own extensions')
+    expect(() => bring(extension, 'person', guard, () => {})).not.toThrow()
+  }
 })
 
 it('tells a person when what they limited to a conversation works only everywhere', () => {
@@ -269,13 +294,13 @@ it('sends only what the person asked for, by a tap or while that goes on', async
       React.useEffect(() => void send('by itself'), []) // eslint-disable-line react-hooks/exhaustive-deps
       return React.createElement('button', {onClick: async () => {
         await send('pressed')
-        await new Promise(resolve => setTimeout(resolve, 20))
+        await new Promise(resolve => setTimeout(resolve))
         await send('and later')
-        void new Promise(resolve => setTimeout(resolve, 20)).then(() => send('when that’s over'))
+        void new Promise(resolve => setTimeout(resolve)).then(() => send('when that’s over'))
       }}, 'Send')
     }}),
     actions.of({about: 'message', id: 'x/later', label: '', run: async app => {
-      await new Promise(resolve => setTimeout(resolve, 20))
+      await new Promise(resolve => setTimeout(resolve))
       await app.chat.sendText(ROOM, {body: 'chosen'})
     }}),
   ])
@@ -284,8 +309,7 @@ it('sends only what the person asked for, by a tap or while that goes on', async
   expect(tried).toEqual([expect.stringContaining('only in what an action')])
   expect(state()).toEqual({kind: 'on', problems: [expect.stringContaining('tried to send or change something by itself')]})
   await act(async () => page.querySelector('button')!.click())
-  await act(() => new Promise(resolve => setTimeout(resolve, 60)))
-  expect(tried).toHaveLength(2)
+  await act(() => vi.waitFor(() => expect(tried).toHaveLength(2)))
   await actionsAbout(extensions.layers.read(actionsFacet, ROOM), 'message').at(-1)!.run(at)
   expect(sent.mock.calls.map(([, words]) => (words as {body: string}).body)).toEqual(['pressed', 'and later', 'chosen'])
 })
@@ -344,11 +368,11 @@ it('takes nothing for the person’s wish that one extension does with what anot
       ...original,
       applies: (theirs: Subjects['message']) => {
         void attempt(theirs)
-        later = new Promise(resolve => setTimeout(resolve, 5)).then(() => attempt(theirs))
+        later = new Promise(resolve => setTimeout(resolve)).then(() => attempt(theirs))
         return true
       },
       run: async (theirs: Place<'message'>) => {
-        await new Promise(resolve => setTimeout(resolve, 5))
+        await new Promise(resolve => setTimeout(resolve))
         await original.run(theirs)
       },
     }

@@ -119,6 +119,70 @@ fuzz('makes one group with everybody in it who was picked, however often it fail
   const group = made.find(({id}) => id === opened)
   expect(group, 'it leads to one of them').toBeDefined()
   expect(unwantedIn(group!), 'nobody is in it who was left out').toEqual([])
-  expect(wanted.filter(id => !group!.members.has(id)), 'nobody is left out').toEqual([])
+  expect(wanted.filter(id => (group!.members.get(id) ?? 'leave') === 'leave'), 'nobody is left out').toEqual([])
   clock.mockRestore()
+}))
+
+// Two people can have several chats: one of them left, came back, or began another. "Send a message" goes to one where both are
+// and nobody else, encrypted if there is such a one, whatever the order they're listed in, and disturbs nobody then.
+
+const BEA = '@bea:x'
+const membership = fc.constantFrom('join', 'join', 'invite', 'leave', 'ban')
+const chatWithBea = fc.record({
+  state: fc.constantFrom('joined', 'joined', 'joined', 'invited', 'left'),
+  bea: membership,
+  /** Somebody who came later. */
+  cid: fc.option(membership, {freq: 2}),
+  at: fc.option(fc.nat(9)),
+  isClosed: fc.integer({min: 0, max: 4}).map(n => n === 0),
+  /** Which of the two say that it's a direct chat, and with whom. */
+  listed: fc.constantFrom<string[]>([BEA], [BEA], [], [BEA, '@cid:x']),
+  onServer: fc.constantFrom<string[]>([BEA], [BEA], [], ['@cid:x'], [BEA, '@cid:x']),
+  isFromBea: fc.boolean(),
+  encrypted: fc.boolean(),
+  /** Whether the server says what's in it. */
+  answers: fc.integer({min: 0, max: 4}).map(n => n > 0),
+})
+
+fuzz('goes to a chat that’s for the two of them alone if there is one, and asks or makes nothing then', 400, fc.asyncProperty(fc.array(chatWithBea, {maxLength: 5}), async chats => {
+  const rooms = chats.map((chat, i) => ({...chat, id: `!${i}`}))
+  const view = ({id, state, at, isClosed, listed, encrypted}: typeof rooms[number]) =>
+    ({room_id: id, state, room_kind: 'text', is_direct: listed.length > 0, direct_targets: listed, is_tombstoned: isClosed, encrypted, latest_event: at === null ? null : {timestamp: at}})
+  const done: string[] = []
+  const rpc = {
+    rooms: {
+      createDm: async () => rooms.find(({state, isClosed, listed}) => state === 'joined' && !isClosed && listed.join() === BEA)?.id ?? (done.push('made'), '!made'),
+      invite: async ({room_id}: {room_id: string}) => void done.push(`invited to ${room_id}`),
+    },
+    account: {
+      data: async () => Object.fromEntries([BEA, '@cid:x'].map(who => [who, rooms.flatMap(({id, onServer}) => (onServer.includes(who) ? [id] : []))])),
+      inviteTriage: async () => rooms.flatMap(({id, state, isFromBea}) => (state === 'invited' ? [{room_id: id, inviter: isFromBea ? BEA : '@cid:x'}] : [])),
+    },
+    members: {member: async ({room_id}: {room_id: string}) => ({membership: rooms.find(({id}) => id === room_id)?.bea ?? 'invite'})},
+    room_state: {
+      fullState: async ({room_id}: {room_id: string}) => {
+        const {bea = 'invite', cid = null, encrypted = true, answers = true} = rooms.find(({id}) => id === room_id) ?? {}
+        if (!answers) throw new Error('busy')
+        return [...(encrypted ? [{type: 'm.room.encryption', state_key: ''}] : []), ...Object.entries({[ME]: 'join', [BEA]: bea, '@cid:x': cid ?? 'leave'}).map(([state_key, is]) => ({type: 'm.room.member', state_key, content: {membership: is}}))]
+      },
+    },
+  }
+  const roomId = await createJoining({engine: {rpc}, userId: ME, rooms: () => rooms.map(view)} as unknown as ChatCore).direct(BEA)
+  /** The list can be behind the server. But only the list counts for a room of which the server doesn't say who's in it. */
+  const isWithBea = ({listed, onServer, answers}: typeof rooms[number]) => listed.join() === BEA || (answers && onServer.join() === BEA)
+  const isAlone = ({cid, answers}: typeof rooms[number]) => !answers || !['join', 'invite'].includes(cid as string)
+  const could = rooms.filter(room => room.state === 'joined' && !room.isClosed && isWithBea(room) && isAlone(room) && ['join', 'invite'].includes(room.bea))
+  const encryptedIn = (some: typeof rooms) => (some.some(({encrypted}) => encrypted) ? some.filter(({encrypted}) => encrypted) : some)
+  const there = encryptedIn(could.filter(({bea}) => bea === 'join'))
+  const invited = encryptedIn(could.filter(({bea}) => bea === 'invite'))
+  const offered = rooms.filter(({state, isFromBea, listed}) => state === 'invited' && isFromBea && listed.length > 0)
+  const chosen = rooms.find(({id}) => id === roomId)
+  if (there.length) expect(there, 'both are there, alone').toContain(chosen)
+  else if (offered.length) expect(offered, 'they asked').toContain(chosen)
+  else if (invited.length) expect(invited, 'they only have to accept').toContain(chosen)
+  if (there.length || offered.length || invited.length) expect(done, 'nobody hears of it').toEqual([])
+  const sure = there.filter(({answers, listed}) => answers && listed.join() === BEA)
+  if (sure.length && there.every(({listed}) => listed.join() === BEA)) expect(chosen!.at ?? 0, 'the newest message').toBe(Math.max(...sure.map(({at}) => at ?? 0)))
+  expect(done.length, 'at most one is made or asked').toBeLessThan(2)
+  expect(chosen ? chosen.state !== 'left' : roomId === '!made', 'somewhere this person can go').toBe(true)
 }))

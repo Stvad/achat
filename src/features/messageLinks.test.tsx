@@ -3,7 +3,8 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {actionsFacet, messageExtrasFacet} from '@/app/extensionPoints'
-import type {ChatApi, Message, Quote} from '@/chat/api'
+import type {Message, Quote} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {messageLinksFeature} from './messageLinks'
 
@@ -17,13 +18,13 @@ let live: boolean
 let version: number
 const listeners = new Set<() => void>()
 const load = vi.fn(async () => {})
-const chat = {
+const chat = standIn({
   subscribe: (listener: () => void) => {
     listeners.add(listener)
     return () => listeners.delete(listener)
   },
-  version: () => version, live: () => live, replies: {load}, threads: {here: null},
-} as unknown as ChatApi
+  version: () => version, live: () => live, replies: {load},
+})
 const show = (...linked: Quote[]) =>
   act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Linked message={{roomId: '!r:x', linked} as unknown as Message} /></AppProvider>))
 const connect = (is: boolean) => act(async () => {

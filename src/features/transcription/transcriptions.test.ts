@@ -1,5 +1,6 @@
 import {beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi, Message, RoomSummary} from '@/chat/api'
+import type {ChatApi, Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import type {Transcriber} from './transcriber'
 import {createTranscriptions} from './transcriptions'
 
@@ -13,8 +14,7 @@ const save = vi.fn(async (id: string, text: string) => void saved.set(id, text))
 const get = vi.fn(async (id: string) => saved.get(id) ?? null)
 const inRoom = vi.fn()
 const create = () => createTranscriptions({
-  chat: {media: async () => new Blob(), changes: {addCaption} as unknown as ChatApi['changes'],
-    room: () => ({encrypted: false}) as RoomSummary, people: {inRoom} as unknown as ChatApi['people']},
+  chat: standIn({media: async () => new Blob(), changes: {addCaption}, room: () => ({encrypted: false}), people: {inRoom}}),
   transcriber: {run} as unknown as Transcriber, transcripts: {get, save},
 })
 

@@ -1,5 +1,6 @@
 import {expect, it, vi} from 'vitest'
-import type {ChatApi, Message} from '@/chat/api'
+import type {Message} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {nextVoice, renameOnceSent, trackId, trackOf} from './track'
 
 const message = (id: string, over: object = {}) => ({id, eventId: `$${id}`, roomId: '!r', senderId: '@bea', mine: false, status: 'sent', trustIssue: null, attachment: {voice: true}, ...over}) as unknown as Message
@@ -49,10 +50,10 @@ const chatWith = (shown: Message, there: string) => {
     if (source !== there) throw new Error('unavailable')
     return new Blob(['sound'])
   })
-  const chat = {media, messages: () => [now.shown], subscribe: (listener: () => void) => {
+  const chat = standIn({media, messages: () => [now.shown], subscribe: (listener: () => void) => {
     listeners.add(listener)
     return () => listeners.delete(listener)
-  }} as unknown as ChatApi
+  }})
   return {chat, media, listeners, show: (message: Message) => {
     now.shown = message
     listeners.forEach(listener => listener())

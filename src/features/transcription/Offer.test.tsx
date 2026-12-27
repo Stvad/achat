@@ -2,7 +2,7 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import type {ChatApi} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import * as device from './device'
 import {Offer} from './Offer'
@@ -20,7 +20,7 @@ let page: HTMLElement
 let root: Root
 const accepted = vi.fn()
 const show = () => act(async () => root.render(
-  <AppProvider chat={{} as ChatApi} runtime={resolveFacetRuntimeSync([])}><Offer onAccepted={accepted} /></AppProvider>))
+  <AppProvider chat={standIn()} runtime={resolveFacetRuntimeSync([])}><Offer onAccepted={accepted} /></AppProvider>))
 const press = (name: string) => act(async () => [...page.querySelectorAll('button')].find(button => button.textContent === name)!.click())
 
 beforeEach(() => {

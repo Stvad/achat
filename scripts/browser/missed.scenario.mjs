@@ -47,7 +47,7 @@ export const run = async ({page, app, gate, context, alice, bob, signIn, unlock,
     await openRoom(page, /Holiday/)
     await until('what’s stored', showsRoom)
     await meanwhile()
-    await new Promise(resolve => setTimeout(resolve, 3000)) // Longer than it waits for messages after an answer.
+    await new Promise(resolve => setTimeout(resolve, 3000)) // eslint-disable-line tests/no-waiting -- longer than it waits for messages after an answer
     assert.equal(await text(`${what} 0.`).count() + await line.count(), 0)
     gate.meddle = null
     hearOfRooms()
@@ -70,7 +70,7 @@ export const run = async ({page, app, gate, context, alice, bob, signIn, unlock,
 
   await missing('while writing', 40, () => page.getByLabel('Message', {exact: true}).click())
   await until('the end', async () => await below() < 2)
-  await new Promise(resolve => setTimeout(resolve, 1500)) // Longer than it takes to say that something was read.
+  await new Promise(resolve => setTimeout(resolve, 1500)) // eslint-disable-line tests/no-waiting -- longer than it takes to say that something was read
   assert.ok(!await isRead(read), 'they came in above and below what she was doing')
   await timeline.click({position: {x: 5, y: 100}})
   await readAll()

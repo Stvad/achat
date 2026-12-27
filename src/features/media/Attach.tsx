@@ -1,18 +1,21 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
 import {useAnswering, useChat} from '@/app/context'
+import {GoesAsTyped} from '@/app/Instead'
 import {isComposing} from '@/app/shortcuts'
 import {useLasting} from '@/app/useLasting'
 import {useSettled} from '@/app/settled'
 import {formatSize} from '../format'
+import {isHidden, shownName} from '../keptFile'
 import {TellsEveryone} from '../tellsEveryone'
 import {addHere, takeBack} from './addHere'
 import {stagingOf, type Staged, type Unkept} from './staging'
 
 const Preview = ({staged: {file, url}}: {staged: Staged}) => {
   const [broken, setBroken] = useState(false)
-  if (url && !broken && file.type.startsWith('image/')) return <img src={url} alt={file.name} onError={() => setBroken(true)} />
-  if (url && !broken) return <video src={url} muted playsInline preload="metadata" aria-label={file.name} onError={() => setBroken(true)} />
-  return <span className="staged-file"><b>{file.name}</b><small className="quiet">{formatSize(file.size)}</small></span>
+  if (isHidden(file)) return <span className="staged-file"><b>{shownName(file)}</b><small className="quiet">Others see it after a tap.</small></span>
+  if (url && !broken && file.type.startsWith('image/')) return <img src={url} alt={shownName(file)} onError={() => setBroken(true)} />
+  if (url && !broken) return <video src={url} muted playsInline preload="metadata" aria-label={shownName(file)} onError={() => setBroken(true)} />
+  return <span className="staged-file"><b>{shownName(file)}</b><small className="quiet">{formatSize(file.size)}</small></span>
 }
 
 /** What to do with files that say where they were taken, or may do so. */
@@ -50,7 +53,7 @@ const Places = ({roomId, items, disabled}: {roomId: string; items: readonly Stag
       {kept === false && unclear.length > 0 && (
         <label className="keep-place">
           <input type="checkbox" checked={unclear.every(({evenWithPlace}) => evenWithPlace)} disabled={disabled} onChange={({target: {checked}}) => stagingOf(chat).setEvenWithPlace(roomId, checked)} />
-          <span>Send anyway<small className="quiet">{unclear.map(({file}) => file.name).join(', ')} may say where {several ? 'they were' : 'it was'} taken, and achat can’t take that out.</small></span>
+          <span>Send anyway<small className="quiet">{unclear.map(({file}) => shownName(file)).join(', ')} may say where {several ? 'they were' : 'it was'} taken, and achat can’t take that out.</small></span>
         </label>
       )}
     </>
@@ -63,7 +66,7 @@ const UNKEPT: Record<Unkept, string> = {
 }
 /** Everything else is still there after achat closes, so it has to say so where that isn't so. */
 const FilesNotKept = ({items}: {items: readonly Staged[]}) => (Object.keys(UNKEPT) as Unkept[]).map(why => {
-  const names = items.filter(({unkept}) => unkept === why).map(({file}) => file.name)
+  const names = items.filter(({unkept}) => unkept === why).map(({file}) => shownName(file))
   return names.length > 0 && <p key={why} className="error" role="alert">{names.join(', ')} {names.length > 1 ? 'are' : 'is'} {UNKEPT[why]}. Send {names.length > 1 ? 'them' : 'it'} before you close achat.</p>
 })
 
@@ -111,10 +114,10 @@ export const Attach = ({roomId}: {roomId: string}) => {
   useEffect(() => takeBack(chat, roomId), [chat, roomId, open, caption])
 
   useEffect(() => {
-    /** A thread can be open beside its room. What happens outside both is meant for the thread, which was opened last. */
+    /** A thread can be open beside its room. What happens outside both is meant for the thread, which was opened last, unless a page is over that. */
     const isHere = ({target}: Event) => {
       const at = target instanceof Element ? target.closest(CONVERSATIONS) : null
-      return (at ?? [...document.querySelectorAll(CONVERSATIONS)].at(-1)) === dialog.current!.closest(CONVERSATIONS)
+      return (at ?? [...document.querySelectorAll<HTMLElement>(CONVERSATIONS)].findLast(({inert}) => !inert)) === dialog.current!.closest(CONVERSATIONS)
     }
     const onPaste = (event: ClipboardEvent) => {
       if (!isHere(event)) return
@@ -171,7 +174,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
           {items.map(item => (
             <li key={item.id}>
               <Preview staged={item} />
-              <button className="staged-remove" aria-label={`Remove ${item.file.name}`} disabled={underway} onClick={() => staging.remove(roomId, item.id)}>×</button>
+              <button className="staged-remove" aria-label={`Remove ${shownName(item.file)}`} disabled={underway} onClick={() => staging.remove(roomId, item.id)}>×</button>
             </li>
           ))}
         </ul>
@@ -181,6 +184,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
         {error && <p className="error" role="alert">{error}</p>}
         <textarea ref={captionBox} rows={1} value={caption} readOnly={sending} placeholder="Caption" aria-label="Caption" onChange={event => staging.setCaption(roomId, event.target.value)} onKeyDown={onKeyDown} />
         <TellsEveryone roomId={roomId} text={caption} mentions={mentions} />
+        <GoesAsTyped roomId={roomId} text={caption} mentions={mentions} />
         {items.some(({place}) => place !== 'none') && <Places roomId={roomId} items={items} disabled={sending} />}
         <div className="staging-actions">
           <button className="chip" disabled={underway} onClick={() => staging.clear(roomId)}>Cancel</button>

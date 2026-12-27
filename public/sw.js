@@ -22,6 +22,8 @@ const HEADERS = {
   'Permissions-Policy': 'camera=(), geolocation=(self), microphone=(self), publickey-credentials-get=(), publickey-credentials-create=()',
 }
 const keptPart = path => caches.open(CACHE).then(cache => cache.match(path)).catch(() => undefined)
+/** Without taking it: Chromium doesn't give back the room of a deleted file while somebody holds an answer with it that they haven't read. */
+const isHere = path => caches.open(CACHE).then(cache => cache.keys(path)).then(({length}) => length > 0).catch(() => false)
 /** A page that's kept. The browser can lose anything of what's kept, also only what's in it, and then reading it fails or
  *  brings nothing. achat has to open all the same, so that counts as not kept: null. */
 const keptPage = async (path = '/') => {
@@ -34,7 +36,7 @@ const keptText = async path => await (await keptPage(path))?.text() ?? ''
 
 /** The newest page there was, whether all of its parts are here or not. */
 const NEWEST = '/newest'
-/** The page that was kept before the one that's kept now. */
+/** The page that was kept before the one that's kept now, until that one has run. */
 const BEFORE = '/before'
 
 /** Only with every part it needs to start, which it names itself (vite.config.ts). The connection can drop
@@ -46,23 +48,32 @@ const keepWhole = async (response, start) => {
   beingKept++
   try {
     await tidying
-    await (await caches.open(CACHE)).put(NEWEST, response.clone())
+    if (start >= newestNoted) {
+      newestNoted = start
+      await (await caches.open(CACHE)).put(NEWEST, response.clone())
+    }
     // All of them, also after one has failed: what still comes in needs the browser to wait for it.
     const failed = (await Promise.allSettled(parts.map(keepPart))).find(({status}) => status === 'rejected')
     if (failed) throw failed.reason
-    if (start < newestKept) return
-    newestKept = start
     const cache = await caches.open(CACHE)
     const before = await keptText('/')
-    if (before && !before.includes(entryIn(text))) await cache.put(BEFORE, new Response(before)).catch(() => {})
+    if (start < newestKept) return
+    // Or it's what is out since an engine was taken back. What the server answers now is.
+    if (mayBeOlder(text, start)) return await keepWhole(await fetch('/', {cache: 'no-store'}), ++starts)
+    newestKept = start
+    if (before && !before.includes(entryIn(text)) && ran.entry !== entryIn(text)) await cache.put(BEFORE, new Response(before)).catch(() => {})
     await cache.put('/', response)
     void tell({here: entryIn(text)})
   } finally {
     beingKept--
   }
 }
-/** Counted, because an older version can be complete only after a newer one. */
-let [starts, newestKept] = [0, 0]
+/** Counted, because an older version can be complete only after a newer one, or its page can come only then. */
+let [starts, newestNoted, newestKept] = [0, 0, 0]
+/** The version that ran last, and what had been counted by then. */
+let ran = {}
+/** Whether this page, which was on its way when that version started, has an engine that may be older. */
+const mayBeOlder = (text, start) => ran.engine && start <= ran.starts && metaIn(text, 'engine') !== ran.engine && !olderIn(text).has(ran.engine)
 
 /** Every file that `text` names, and those that these name in turn, as far as they're here. */
 const namedIn = async (text, paths = new Set()) => {
@@ -76,15 +87,18 @@ const namedIn = async (text, paths = new Set()) => {
 }
 /** How many versions are on their way here, and the deleting that they have to wait for. */
 let [beingKept, tidying] = [0, Promise.resolve()]
-/** Deletes the files that only older versions used, if the one that's kept runs. Not what has come of a newer one. */
-const tidy = async entry => {
+/** Deletes the files that none of these needs: what runs from `entry`, the page that `read` brings, and the newest one. Nothing
+ *  if `read` brings no page of achat. Whoever keeps a version waits for it, so `read` mustn't wait for the server. */
+const keepOnly = (entry, read) => (tidying = tidying.then(async () => {
+  const text = await read()
+  if (!entryIn(text)) return
   const cache = await caches.open(CACHE)
-  const text = await keptText('/')
-  if (!text.includes(entry)) return
-  const named = await namedIn(text + await keptText(NEWEST))
-  const isOld = ({url}) => new URL(url).pathname.startsWith('/assets/') && !named.has(new URL(url).pathname)
-  await Promise.all((await cache.keys()).filter(isOld).map(request => cache.delete(request)))
-}
+  const named = await namedIn(entry + text + await keptText(NEWEST))
+  const old = (await cache.keys()).map(({url}) => new URL(url).pathname).filter(path => path.startsWith('/assets/') && !named.has(path))
+  await Promise.all(old.map(path => cache.delete(path)))
+  old.forEach(path => sound.delete(path))
+  hasMadeRoom ||= old.some(engineIn)
+}).catch(error => console.warn('Older versions are still here', error)))
 const partsIn = text => text.match(/\/assets\/[^"\s]+/g) ?? []
 const engineIn = text => /\/assets\/sable_wasm_bg-[\w-]+\.wasm/.exec(text)?.[0]
 const entryIn = text => /<script type="module"[^>]* src="([^"]+)"/.exec(text)?.[1]
@@ -101,6 +115,7 @@ const mayRunOn = async (kept, newer) => {
 const canStart = async text => (await Promise.all(partsIn(text).map(isSound))).every(Boolean)
 /** achat runs, from the script at `entry` and with this engine. */
 const settle = async (entry, engine) => {
+  ran = {entry, engine, starts}
   const cache = await caches.open(CACHE)
   const [kept, newest] = await Promise.all(['/', NEWEST].map(keptText))
   /** The page that runs, unless it's the one that's kept. */
@@ -108,17 +123,42 @@ const settle = async (entry, engine) => {
   if (!own && !kept.includes(entry)) {
     // It didn't come through here, as on the very first visit or when somebody reloads past us, or it couldn't be noted.
     const page = await fetch('/', {cache: 'no-cache'}).catch(() => null)
-    if ((await page?.clone().text())?.includes(entry)) own = page
+    if ((await page?.clone().text().catch(() => ''))?.includes(entry)) own = page // it can break off, too
     // Or a newer one came while this one was starting, and nobody heard.
     else if (kept && kept === newest) void tell({here: entryIn(kept)})
   }
+  // From now on, the version before this one starts only if it came back, and then this one isn't newer any more.
+  if (own || kept.includes(entry)) await cache.delete(BEFORE)
   // An older version mustn't open what a newer engine has written. Until the new one is kept, none does. The kept one is
   // newer if it knows this engine, if it took this version's place, or if this version is from before they named engines.
   const isNewer = !engine || olderIn(kept).has(engine) || (await keptText(BEFORE)).includes(entry)
-  if (kept && metaIn(kept, 'engine') !== engine && !isNewer) await cache.delete('/')
-  if (!(await keptPage())) await keepWhole(own ?? await fetch('/', {cache: 'no-cache'}), ++starts)
+  // Or a newer engine was taken back, and what's out now has no room beside it. Not before that can take its place at once.
+  const makesWay = async () => {
+    const lacksRoom = async part => !await isHere(part) && await hadNoRoom(part)
+    const lacking = await Promise.all(own ? partsIn(await own.clone().text()).map(lacksRoom) : [])
+    return lacking.some(Boolean) && !beingKept
+  }
+  // Looks no further for an older one: the browser can stop this at any time, and then that would open.
+  if (kept && metaIn(kept, 'engine') !== engine && (!isNewer || await makesWay())) await cache.delete('/')
+  if (!(await keptPage())) {
+    const next = own ?? await fetch('/', {cache: 'no-cache'})
+    const text = await next.clone().text()
+    // Older ones don't open any more, and a device can have no room for two engines.
+    const start = ++starts // for both tries, or the second one would count as newer than what has run meanwhile
+    const keep = async () => {
+      if (!beingKept) await keepOnly(entry, () => text)
+      await keepWhole(next.clone(), start)
+    }
+    await keep().catch(async error => {
+      if (error.name !== 'QuotaExceededError' || await keptPage()) throw error
+      await keep() // it had to wait for what was being kept, before it could make room
+    })
+  }
   if (beingKept) return // it may need what would be deleted
-  await (tidying = tidying.then(() => tidy(entry)).catch(error => console.warn('Older versions are still here', error)))
+  await keepOnly(entry, async () => {
+    const text = await keptText('/')
+    return text.includes(entry) ? text : ''
+  })
 }
 
 const page = event => {
@@ -167,6 +207,22 @@ const follow = async ({body}, heard) => {
   const reader = body?.getReader()
   for (let piece; reader && !(piece = await reader.read()).done;) heard(piece.value.byteLength)
 }
+/** By path, what's being stored. The next one waits for it, because each looks first at what's here. */
+const storing = new Map()
+/** Never over what's here: when a file is written over while somebody reads it, WebKit's process for the storage and the
+ *  network ends, and the page never changes again. Deleting it first does no harm. */
+const store = async (path, response, size) => {
+  sound.delete(path)
+  const here = await sizeKept(path)
+  // From another download, which has ended meanwhile. One of them can have ended too early without an error.
+  if (here && here >= size) return
+  const cache = await caches.open(CACHE)
+  if (here) await cache.delete(path)
+  await cache.put(path, response.clone()).catch(async error => {
+    if (error.name === 'QuotaExceededError') await noteNoRoom(path)
+    throw error
+  }).finally(() => sound.delete(path))
+}
 /** From the server, and onto this device. `kept` is for who relies on that. */
 const load = path => {
   const known = coming.get(path)
@@ -186,13 +242,12 @@ const load = path => {
     sound.delete(path)
     if (!await isSound(path)) await (await caches.open(CACHE)).delete(path)
     const isPage = response.headers.get('content-type')?.startsWith('text/html')
-    if (isPage || response.status === 404) void tell('part-missing')
-    if (isPage || !response.ok) throw new Error(`${path} isn’t there`)
-    await (await caches.open(CACHE)).put(path, response.clone()).catch(async error => {
-      if (error.name === 'QuotaExceededError') await noteNoRoom(path)
-      throw error
-    })
-    sound.delete(path)
+    if (isPage || !response.ok) throw Object.assign(new Error(`${path} isn’t there`), {isMissing: isPage || response.status === 404})
+    const size = await sizeOf(response.clone())
+    while (storing.has(path)) await Promise.allSettled([storing.get(path)])
+    const stored = store(path, response, size)
+    storing.set(path, stored)
+    await stored.finally(() => storing.delete(path))
   })
   Object.assign(both, {answer, kept})
   coming.set(path, both)
@@ -200,23 +255,25 @@ const load = path => {
   return both
 }
 
-/** Whether each part is here and can be read to its end, looked at once per visit. */
+const sizeOf = async answer => {
+  let size = 0
+  await follow(answer, bytes => { size += bytes })
+  return size
+}
+/** How much of each part is here, looked at once per visit. Nothing if it can't be read to its end. */
 const sound = new Map()
-const isSound = path => {
+const sizeKept = path => {
   const known = sound.get(path)
   if (known) return known
-  const looked = (async () => {
-    let size = 0
-    await follow(await keptPart(path) ?? {}, bytes => { size += bytes })
-    return size > 0
-  })().catch(() => false)
+  const looked = keptPart(path).then(part => sizeOf(part ?? {})).catch(() => 0)
   sound.set(path, looked)
   return looked
 }
+const isSound = async path => await sizeKept(path) > 0
 const keepPart = async path => {
   if (await isSound(path)) return
   // One that's there but broken did fit.
-  if (!await keptPart(path) && await hadNoRoom(path)) throw new Error(`There was no room for ${path}`)
+  if (!hasMadeRoom && !await isHere(path) && await hadNoRoom(path)) throw new DOMException(`There was no room for ${path}`, 'QuotaExceededError')
   await load(path).kept
 }
 
@@ -224,6 +281,8 @@ const keepPart = async path => {
  *  remembered here, because there can be no room for the note either. */
 const NO_ROOM = '/no-room'
 const noRoom = new Map()
+/** An engine was deleted since something didn't fit. Then it may now. */
+let hasMadeRoom = false
 const DAY_MS = 24 * 60 * 60_000
 const hadNoRoom = async path => {
   const noted = await caches.open(CACHE).then(cache => cache.match(NO_ROOM)).then(note => note?.json()).catch(() => null)
@@ -231,6 +290,7 @@ const hadNoRoom = async path => {
 }
 const noteNoRoom = async path => {
   const isNews = !await hadNoRoom(path)
+  hasMadeRoom = false
   noRoom.set(path, Date.now())
   await caches.open(CACHE).then(cache => cache.put(NO_ROOM, new Response(JSON.stringify(Object.fromEntries(noRoom))))).catch(() => {})
   if (isNews) void tell('no-room')
@@ -249,14 +309,16 @@ const keepNewest = async () => {
   })
 }
 
+/** Only for what a page asks for. It answers with 'keep-newest', so saying it of a part of the newest version would never end. */
+const tellIfMissing = async ({isMissing}) => { if (isMissing) await tell('part-missing') }
 const asset = async (event, path) => {
   const part = await keptPart(path)
   if (part) {
-    event.waitUntil(keepPart(path).catch(() => {})) // reads another copy, and loads it anew if that's broken
+    event.waitUntil(keepPart(path).catch(tellIfMissing)) // reads another copy, and loads it anew if that's broken
     return part
   }
   const {answer, kept} = load(path)
-  event.waitUntil(kept.catch(() => {}))
+  event.waitUntil(kept.catch(tellIfMissing))
   return (await answer).clone()
 }
 
@@ -369,8 +431,11 @@ const lookIn = async roomId => {
 // What it's about, only this device knows (src/features/reminderPush.ts).
 const handleReminder = async ({id}) => {
   const {roomName = 'achat', roomId, eventId} = await stored('achat-reminders-v1', '/reminders', id) ?? {}
-  await self.registration.showNotification(roomName, {
-    body: 'Reminder about a message', ...(isOpen(await chosen()) ? await lookIn(roomId) : LOOK), tag: `reminder:${id}`, renotify: true, data: {roomId, eventId},
+  const {room, show} = await knownOf(roomId)
+  // A reminder has the room's name whatever the person chose for messages, but not if an extension hides it. Nobody knows that once
+  // notifications are off, and one can still be on its way then.
+  await self.registration.showNotification(isOpen(show && leastOf('name', room.look?.show)) ? self.words.oneLine(room.look?.title) || roomName : 'achat', {
+    body: 'Reminder about a message', ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag: `reminder:${id}`, renotify: true, data: {roomId, eventId},
   })
 }
 
@@ -418,13 +483,26 @@ const REMEMBERED = 50
 const chosen = () => stored(KEPT, '/show', 'show')
 /** Whether it may say where something was said. */
 const isOpen = show => show === 'message' || show === 'name'
+/** From the least on. */
+const SAYS = ['nothing', 'name', 'message']
+/** What to show of a room: what the person chose, or less if an extension says so. What it doesn't know counts as the least. */
+const leastOf = (show, most) =>
+  (show === undefined || most === undefined || most === null ? show : SAYS[Math.max(0, Math.min(...[show, most].map(one => SAYS.indexOf(one))))])
+/** What's known of a room, and what to show of it. `look` is how the person's own extensions want it (src/features/notificationLooks.ts).
+ *  It's only data, which the app left here: whatever is wrong with it, achat's own notification comes. */
+const knownOf = async roomId => {
+  const [show, known] = await Promise.all([chosen(), stored(KEPT, '/rooms', roomId)])
+  const room = known ?? {}
+  return {room, show: leastOf(show, room.look?.show)}
+}
 
 /** A notification with one more message in it than `last`, the data of the one it replaces. `text` is undefined if it can't be told. */
 const compose = ({roomId, eventId, sender, ...push}, {room, text, show = 'nothing', last}) => {
   const {words} = self
   const threadId = isOpen(show) ? push.threadId : undefined
   const who = isOpen(show) ? words.oneLine(sender?.name) || words.oneLine(sender?.id) : ''
-  const roomName = isOpen(show) ? room.name ?? words.oneLine(push.room) : ''
+  const title = words.oneLine(room.look?.title)
+  const roomName = isOpen(show) ? title || (room.name ?? words.oneLine(push.room)) : ''
   const {lines: earlier = [], arrived, ids = [arrived]} = last?.show === show ? last : {}
   // The homeserver sends one again if it didn't hear that it arrived.
   const isRepeated = ids.includes(eventId)
@@ -443,27 +521,29 @@ const compose = ({roomId, eventId, sender, ...push}, {room, text, show = 'nothin
 
 const handleMessage = async push => {
   const {roomId, unread} = push
-  const about = stored(KEPT, '/rooms', roomId).then(room => room ?? {})
   const looked = lookIn(roomId)
-  const reading = chosen().then(async show => (show === 'message' ? readMessage(push, (await about).encrypted) : undefined))
+  const reading = knownOf(roomId).then(({room, show}) => (show === 'message' ? readMessage(push, room.encrypted) : undefined))
     .catch(error => console.warn('A message couldn’t be read', error))
   await inTurn(async () => {
-    const [room, text, look] = await Promise.all([about, reading, looked])
+    const [text, look] = await Promise.all([reading, looked])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
     for (;;) {
       const before = given
       // Only now, because it may have changed meanwhile.
-      const show = await chosen()
+      const known = await knownOf(roomId)
+      const {room, show} = known
       const tag = tagOf(roomId, isOpen(show) ? push.threadId : undefined)
       const last = onItsWay.get(tag) ?? (await self.registration.getNotifications({tag}).catch(() => []))[0]?.data
       if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
       const {title, body, data} = compose(push, {room, text, show, last})
+      const isSilent = inUse || room.look?.silent === true
       given++
       onItsWay.set(tag, data)
       // A newer one replaces the last with this tag.
-      await self.registration.showNotification(title, {body, ...(isOpen(show) ? look : LOOK), tag, renotify: !inUse, silent: inUse, data})
+      await self.registration.showNotification(title, {body, ...(isOpen(show) ? look : LOOK), tag, renotify: !isSilent, silent: isSilent, data})
         .finally(() => onItsWay.get(tag) === data && onItsWay.delete(tag))
-      const isOutdated = await chosen() !== show // Signed out, or chose to see less, while it was being put together.
+      const wanted = ({show, room: {look}}) => JSON.stringify([show, look])
+      const isOutdated = wanted(await knownOf(roomId)) !== wanted(known) // Signed out, or chose to see less, while it was being put together.
       // On screen the app shows the message itself, and how many are unread. A newer one stays.
       if (isOutdated || inUse) (await self.registration.getNotifications({tag})).forEach(shown => shown.data?.arrived === data.arrived && shown.close())
       else if (show && Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)

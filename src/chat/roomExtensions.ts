@@ -1,6 +1,7 @@
-import type {CoreEvent, RoomListItemView, TimelineItemView, VectorDiff} from '@/engine/generated/protocol'
+import type {CoreEvent, RoomListItemView} from '@/engine/generated/protocol'
 import type {ChatApi, RoomExtension} from './api'
 import type {ChatCore} from './core'
+import {hasState, inDiffs} from './diffs'
 import {createPeople} from './people'
 import {trustIssueOfSource} from './trust'
 
@@ -23,10 +24,6 @@ const toExtensions = (state: readonly unknown[]): RoomExtension[] => state.flatM
   const eventId = (content as {event?: unknown} | null | undefined)?.event
   return type === POINTER && isId(id) && isText(sender) && isText(eventId) ? [{id, eventId, addedBy: sender}] : []
 }).sort((a, b) => (a.id < b.id ? -1 : 1))
-
-const inDiffs = <Item,>(diffs: readonly VectorDiff<Item>[]) => diffs.flatMap(diff => ('values' in diff ? diff.values : 'value' in diff ? [diff.value] : []) as Item[])
-const hasPointer = (diffs: readonly VectorDiff<TimelineItemView>[]) =>
-  inDiffs(diffs).some(({content}) => content.kind === 'state_event' && content.event_type === POINTER)
 
 interface Carried {
   list: readonly RoomExtension[]
@@ -82,7 +79,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
   /** The engine has no event for this kind of state. An open conversation shows it, and the list of rooms tells of most
    *  other changes. That list also tells of every message, too often for asking the server. */
   const toldOf = (event: CoreEvent): Iterable<string> => {
-    if (event.type === 'timeline_diff') return hasPointer(event.diffs) ? known.keys() : []
+    if (event.type === 'timeline_diff') return hasState(event.diffs, POINTER) ? known.keys() : []
     return event.type === 'room_list_diff' ? inDiffs<RoomListItemView>(event.diffs).map(({room_id}) => room_id).filter(id => !known.get(id)?.behind) : []
   }
   let wasGone = false
@@ -112,7 +109,18 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     await askServer(roomId).catch(() => { throw new Error('That’s done, but couldn’t be read back. Open this page again in a moment.') })
   }
 
+  const current = async (roomId: string) => {
+    await askServer(roomId)
+    return carriedIn(roomId).list
+  }
+  type Levels = Awaited<ReturnType<typeof members.powerLevels>>
+  const levelNeeded = ({events, state_default}: Pick<Levels, 'events' | 'state_default'>): number => events[POINTER] ?? state_default
+
   return {
+    mayChange: async roomId => {
+      const [{own_power_level: own}, levels] = await Promise.all([members.permissions({room_id: roomId}), members.powerLevels({room_id: roomId})])
+      return own >= levelNeeded(levels)
+    },
     list: roomId => known.get(roomId)?.list ?? NONE,
     open: roomId => {
       onScreen = roomId
@@ -120,22 +128,25 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       if (carried.gapsSeen !== gaps) carried.behind = true
       refresh(roomId)
     },
+    current,
     load: async (roomId, {eventId, addedBy}) => {
-      const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: true})
+      const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
       const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {source?: unknown} | undefined>}
       const source = content?.[FIELD]?.source
       if (!isText(sender) || !isText(source)) throw new Error('Its code can’t be read. It was deleted, or this device has no key to that message.')
-      const [there, {events, state_default}] = await Promise.all([people.inRoom(roomId), members.powerLevels({room_id: roomId})])
+      const [there, levels] = await Promise.all([people.inRoom(roomId), members.powerLevels({room_id: roomId})])
       const find = (id: string) => there.find(person => person.id === id)
       const nameOf = (id: string) => find(id)?.name ?? id
+      const isEncrypted = rooms().find(({room_id}) => room_id === roomId)?.encrypted
       return {
-        source, writtenBy: nameOf(sender), addedBy: addedBy === sender ? null : nameOf(addedBy),
-        mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= (events[POINTER] ?? state_default)),
+        source, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
+        mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= levelNeeded(levels)),
+        encrypted: isEncrypted === true,
         // Where nothing is encrypted, saying so about one message would mean nothing.
-        trustIssue: rooms().find(({room_id}) => room_id === roomId)?.encrypted === false ? null : trustIssueOfSource(found, {strict: true}),
+        trustIssue: isEncrypted === false ? null : trustIssueOfSource(found, {strict: true}),
       }
     },
-    put: async (roomId, {name, source}, replacing) => {
+    put: async (roomId, {name, source}, replacing, seen) => {
       const adding = JSON.stringify([roomId, source])
       const id = replacing ?? unfinished.get(adding) ?? crypto.randomUUID()
       const isNew = !known.get(roomId)?.list.some(extension => extension.id === id)
@@ -146,7 +157,10 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       const length = new TextEncoder().encode(JSON.stringify(content)).length
       if (length > MOST_BYTES) throw new Error(`This is too long to send as a message: ${Math.ceil(length / 1000)} KB, and ${MOST_BYTES / 1000} KB is the most.`)
       if (!replacing) unfinished.set(adding, id)
-      await point(roomId, id, await messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content}))
+      const sent = await messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content})
+      if (seen && JSON.stringify(await current(roomId)) !== JSON.stringify(seen))
+        throw new Error('Somebody changed the extensions of this conversation at the same moment. So yours was sent as a message, but the conversation doesn’t have it. Look at theirs first.')
+      await point(roomId, id, sent)
       if (!replacing) unfinished.delete(adding)
     },
     remove: (roomId, id) => point(roomId, id, null),

@@ -1,8 +1,8 @@
 // Mentions and formatted text, both ways.
 import assert from 'node:assert/strict'
-import {menuOf, openRoom, until} from './fixture.mjs'
+import {menuOf, openRoom, until, pressLong} from './fixture.mjs'
 
-export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({context, page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
   await bob.setDisplayName('Bob Stone')
   await page.goto(app)
   await signIn()
@@ -40,6 +40,35 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   const edit = await until('the edit', () => bob.getRoom(roomId).getLiveTimeline().getEvents().map(e => e.replacingEvent()?.getContent()['m.new_content'] ?? e.getContent()).find(c => c.body === 'hey @Bob Stone dinner?'))
   assert.deepEqual(edit['m.mentions'], {user_ids: [bob.getUserId()]}, 'editing must keep the mention')
   step('editing keeps mentions')
+
+  const mention = row('dinner').locator('.mention', {hasText: '@Bob Stone'})
+  await (await pressLong(page, mention)).getByRole('button', {name: 'Reply', exact: true}).waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({state: 'detached'})
+  await mention.tap()
+  const about = page.getByRole('region', {name: 'Person'})
+  await about.getByRole('heading', {name: 'Bob Stone'}).waitFor()
+  await shot('mentioned-person')
+  await about.getByRole('button', {name: 'Back to the conversation'}).click()
+  await mention.waitFor()
+  step('a tap on a mention opens that person, and holding it the menu of the message')
+
+  if (context.browser()?.browserType().name() === 'chromium') { // only there can a test be a phone's keyboard
+    const keyboard = await context.newCDPSession(page)
+    const compose = text => keyboard.send('Input.imeSetComposition', {text, selectionStart: text.length, selectionEnd: text.length})
+    await box.pressSequentially('hey @')
+    await compose('B')
+    await page.getByRole('option', {name: /Bob Stone/}).click()
+    assert.equal(await box.inputValue(), 'hey @Bob Stone ')
+    await compose('x')
+    assert.equal(await box.inputValue(), 'hey @Bob Stone x', 'what the keyboard was writing is over')
+    await box.fill('')
+  }
+
+  await box.pressSequentially(':tada:')
+  assert.equal(await box.inputValue(), ':tada:', 'a phone’s keyboard has emoji itself')
+  assert.equal(await page.getByRole('option').count(), 0)
+  await box.fill('')
 
   const formatted_body = `<h2>Plan</h2><ol start="2"><li>pack <em>light</em></li><li>go</li></ol><blockquote>as they said</blockquote>
     <pre><code class="language-js">const longLine = 'this one is much too wide for a phone, so it has to scroll by itself'</code></pre>

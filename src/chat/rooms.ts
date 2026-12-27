@@ -1,25 +1,22 @@
-import type {LatestEventKind, LatestEventView, NotificationModeView, RoomListItemView} from '@/engine/generated/protocol'
+import type {LatestEventView, NotificationModeView, RoomListItemView} from '@/engine/generated/protocol'
 import type {ChatApi, NotifyMode, RoomSummary} from './api'
 import type {ChatCore} from './core'
 import {placeWords} from './places'
 import {possibleTime} from './time'
+import {markUnreadFrom} from './unreadFrom'
+import {KIND_NAME} from './words'
 
 const NOTIFY: Record<NotificationModeView, NotifyMode> = {all: 'all', mentions: 'mentions', mute: 'none'}
 const ENGINE_MODE: Record<NotifyMode, NotificationModeView> = {all: 'all', mentions: 'mentions', none: 'mute'}
 
-const KIND_NAME: Record<Exclude<LatestEventKind, 'text'>, string> = {
-  image: 'Photo', video: 'Video', audio: 'Audio', voice: 'Voice message', file: 'File', sticker: 'Sticker', location: 'Location', poll: 'Poll',
-}
-
-const toPreview = ({kind, body, own, sender_label}: LatestEventView): string => {
+export const toPreview = ({kind, body, own, sender_label}: Pick<LatestEventView, 'kind' | 'body' | 'own' | 'sender_label'>): string => {
   const words = kind === 'location' ? placeWords(body) : body
   const what = kind === 'text' ? body : [KIND_NAME[kind], words].filter(Boolean).join(': ')
   const who = own ? 'You' : sender_label
   return who && what ? `${who}: ${what}` : what
 }
 
-/** Rooms that were replaced stay: the engine doesn't say whether we're in the new one, and hiding
- *  the old one could hide its history for good. */
+/** Rooms that were replaced are among them: the old messages are only there. `leftBehind` says which the list can do without. */
 export const isShown = (room: RoomListItemView) => (room.state === 'joined' || room.state === 'invited') && room.room_kind !== 'space'
 
 /** The other person in a direct chat of two. */
@@ -42,18 +39,24 @@ export const toRoom = (room: RoomListItemView): RoomSummary => ({
   unreadInRoom: room.counts.notifying, // src/chat/threadNews.ts adds the others to `unread`
   mentions: room.counts.highlight,
   quietNews: room.unread > 0, // `counts` leaves out what the room's setting silences
+  newOnlyInThreads: 0, // src/chat/threadNews.ts knows them
+  newInThreadsMayBeFewer: false,
   markedUnread: room.counts.marked,
   notify: NOTIFY[room.notification.room ?? room.notification.default],
   favourite: room.tags.includes('favourite'),
   lowPriority: room.tags.includes('low_priority'),
   lastActivity: possibleTime(room.latest_event?.timestamp ?? 0),
   preview: room.latest_event ? toPreview(room.latest_event) : '',
-  unsent: room.latest_event?.sending === true,
+  unsent: room.latest_event?.failed ? 'failed' : room.latest_event?.sending ? 'waits' : null,
+  replaced: room.is_tombstoned === true,
+  leftBehind: false, // src/chat/replaced.ts knows, and also this:
+  sentTooLate: false,
 })
 
-export const createMarks = ({engine: {rpc}, rooms}: ChatCore): ChatApi['marks'] => ({
-  unread: async roomId => {
-    await rpc.timeline.markUnread({room_id: roomId})
+export const createMarks = ({engine, engine: {rpc}, rooms}: ChatCore): ChatApi['marks'] => ({
+  unread: async (roomId, from) => {
+    if (from === undefined) await rpc.timeline.markUnread({room_id: roomId})
+    else await markUnreadFrom(engine, roomId, from)
   },
   favourite: async (roomId, on) => {
     // One room can't be both at the top and at the bottom.

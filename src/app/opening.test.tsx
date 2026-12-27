@@ -46,6 +46,7 @@ beforeEach(async () => {
   root = createRoot(document.body.appendChild(document.createElement('div')))
 })
 afterEach(async () => {
+  dispatchEvent(new Event('pointercancel')) // a finger left down would hold up the next one
   await act(async () => root.unmount())
   document.body.replaceChildren()
   vi.useRealTimers()

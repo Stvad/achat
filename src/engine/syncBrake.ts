@@ -25,7 +25,7 @@ interface Asked {
   reach: number
   /** How many before it, in a row, didn't get the engine any further. */
   tries: number
-  /** The same since the server refused last. */
+  /** The same since the server refused last, and only those whose answer the engine failed over. */
   repeats: number
   /** Null as long as there's no answer. By `performance.now()`, which setting the clock doesn't change. */
   ended: number | null
@@ -75,6 +75,9 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
   const rooms = watchArrival(arrives => report(arrives ? 'fine' : 'failing'))
   const last = new Map<string, Asked>()
   let sending = 0
+  /** The `Request`s that are out, each with those it was made from. WebKit loses an abort once any of them was collected as
+   *  garbage, and neither `fetch` nor their signals keep them. */
+  const held = new Set<readonly unknown[]>()
   /** Rooms are asked for, and not all of them are there yet. */
   let isLoading = false
   const waiting = new Set<() => void>()
@@ -91,8 +94,14 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     signal.addEventListener('abort', end)
     waiting.add(end)
   })
+  const waitNoLonger = () => waiting.forEach(end => end())
+  // The first try can still fail, because the device says so before everything on the way works.
+  addEventListener('online', () => {
+    last.forEach(asked => { asked.tries = Math.min(asked.tries, FREE_TRIES) })
+    waitNoLonger()
+  })
   /** Syncing works. If it failed for a while before, the other connection needn't wait any longer. */
-  const getsOn = ({tries}: Asked) => { if (tries > FREE_TRIES) waiting.forEach(end => end()) }
+  const getsOn = ({tries}: Asked) => { if (tries > FREE_TRIES) waitNoLonger() }
   const refused = () => {
     rooms.refused()
     hear(false)
@@ -129,12 +138,15 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     const isStep = isRepeated && isFurther
     /** After what was given up it has to ask again. */
     const isInVain = isRepeated && !isStep && !before.wasLeft
+    /** Otherwise the server stays at this position by itself, as Synapse does while it writes somebody else's keys. Then waiting
+     *  helps, and a fresh engine wouldn't. */
+    const hasFailedOver = isInVain && before.hasFailed
     const asked: Asked = {
-      position, reach, tries: isRepeated ? before.tries + Number(isInVain) : 0, repeats: isRepeated ? before.repeats + Number(isInVain) : 0,
+      position, reach, tries: isRepeated ? before.tries + Number(isInVain) : 0, repeats: isRepeated ? before.repeats + Number(hasFailedOver) : 0,
       ended: null, accepted: false, wasLeft: false, hasFailed: false, unheard: false,
     }
     last.set(connection, asked)
-    if (isInVain && asked.repeats >= STUCK_AFTER && !sending) report('stuck')
+    if (hasFailedOver && asked.repeats >= STUCK_AFTER && !sending) report('stuck')
     if (before?.position && before.accepted && before.position !== position) getsOn(before)
     if (isForRooms) {
       rooms.asked()
@@ -163,8 +175,11 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       unanswered = setTimeout(() => ending.abort(new Error('The server didn’t answer')), NO_ANSWER_MS)
     }
     waitForMore()
+    const sent = new Request(request, {signal: ending.signal})
+    const all = [input, request, sent]
+    held.add(all)
     try {
-      const response = await send(new Request(request, {signal: ending.signal}))
+      const response = await send(sent)
       tookMs = performance.now() - began // here, because a large answer takes a while itself
       const parts = response.clone().body?.getReader() // it can still break off, or stall
       while (parts && !(await parts.read()).done) waitForMore()
@@ -175,6 +190,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       if (isForRooms && !request.signal.aborted) refused()
       throw error
     } finally {
+      held.delete(all)
       clearTimeout(unanswered)
       tookMs ||= performance.now() - began
       asked.ended = performance.now()

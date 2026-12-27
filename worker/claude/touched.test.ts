@@ -2,7 +2,7 @@
 import {readdirSync, readFileSync} from 'node:fs'
 import {dirname, join} from 'node:path'
 import {expect, it} from 'vitest'
-import {sensitiveParts, whyNoButton} from './touched'
+import {sensitiveParts, whyNoButton, workflowsIn} from './touched'
 
 const change = (path: string) => ({files: [{path, removed: 0, isNew: false, lines: []}], complete: true, isOnPage: true}) as unknown as Parameters<typeof sensitiveParts>[0]
 const scripts = readdirSync('scripts').filter(name => /\.(mjs|sh)$/.test(name))
@@ -30,11 +30,17 @@ it('calls these scripts checks, and no others', () => {
   ].sort())
 })
 
-it('lets the button merge everything but a workflow, and what nobody can have read', () => {
-  expect(whyNoButton(change('.github/workflows/check.yml'))).toContain('GitHub')
-  for (const path of ['merge/door.ts', 'worker/claude/touched.ts', 'scripts/upload.mjs', 'package.json', 'wrangler.jsonc', 'new/thing']) expect(whyNoButton(change(path))).toBeNull()
+it('lets the button merge everything but the rest of .github, and what nobody can have read', () => {
+  for (const path of ['.github/CODEOWNERS', '.github/actions/setup/action.yml', '.github/dependabot.yml', '.github/workflows.yml', '.github/workflows/README.md', '.github/workflows/a/b.yml', '.github/workflows/new\u202elmy.yml', '.github/workflows/a b.yml'])
+    for (const files of [change(path).files, [...change('.github/workflows/check.yml').files, ...change(path).files]]) expect([path, whyNoButton({...change(path), files})]).toEqual([path, expect.stringContaining('owner’s computer')])
+  for (const path of ['.github/workflows/check.yml', '.github/workflows/new.yaml', 'merge/door.ts', 'worker/claude/touched.ts', 'scripts/upload.mjs', 'package.json', 'wrangler.jsonc', 'new/thing']) expect(whyNoButton(change(path))).toBeNull()
   expect(whyNoButton({...change('src/app/dates.ts'), complete: false})).toContain('more files')
   expect(whyNoButton({...change('src/app/dates.ts'), isOnPage: false})).toContain('newest main')
+})
+
+it('names the workflows among the files, each once', () => {
+  const files = ['.github/workflows/a.yml', 'src/app/dates.ts', '.github/CODEOWNERS', '.github/workflows/b.yaml', '.github/workflows/a.yml'].flatMap(path => change(path).files)
+  expect(workflowsIn(files)).toEqual(['.github/workflows/a.yml', '.github/workflows/b.yaml'])
 })
 
 // Or it could merge by itself, where the owner's plain requests do.

@@ -1,5 +1,6 @@
 import {expect, it, vi} from 'vitest'
-import type {ChatApi, RoomPerson} from '@/chat/api'
+import type {RoomPerson} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {createCaption, withName} from './spokenName'
 
 // What the model wrote when 3 to 6 computer voices said it, some of them with a strong accent (2026-12-26).
@@ -74,7 +75,7 @@ it.each([
 const claude = {id: '@bot:x', name: 'Claude', me: false, invited: false} as RoomPerson
 const chatWith = (people: Partial<RoomPerson>[], encrypted: boolean | null = false) => {
   const inRoom = vi.fn(async () => people.map(person => ({...claude, ...person})))
-  return {inRoom, chat: {room: () => ({encrypted}), people: {inRoom}} as unknown as Pick<ChatApi, 'room' | 'people'>}
+  return {inRoom, chat: standIn({room: () => ({encrypted}), people: {inRoom}})}
 }
 
 it('mentions Claude’s account where that is in the room', async () => {

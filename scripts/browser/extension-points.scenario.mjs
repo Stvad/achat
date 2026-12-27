@@ -63,6 +63,8 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
     await section.getByText(then).first().waitFor()
     await shot(name.toLowerCase())
     await page.getByRole('button', {name: 'Back to the conversation'}).click()
+    // The browser takes a moment. Loaded again before that, the page would open once more, and hide the next offer.
+    await page.getByRole('region', {name: 'Extensions'}).waitFor({state: 'detached'})
   }
   await turnOn('Example', /^On\.$/)
   await page.getByText('Questions so far: 1').waitFor()
@@ -91,7 +93,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await turnOn('From before', 'messageActionsFacet is now actionsFacet')
   await page.reload()
   await page.getByText('Questions so far: 2').waitFor()
-  assert.equal(await page.getByText('Still here').count(), 0)
+  assert.equal(await page.getByText('Still here', {exact: true}).count(), 0)
   await (await menuOf(page, 'here I am!')).getByRole('button', {name: 'Say it slowly'}).waitFor()
   await page.keyboard.press('Escape')
   step('one that uses an old name says what to write instead, and all else goes on, also after a restart')
@@ -112,7 +114,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await page.emulateMedia({colorScheme: 'dark'})
   await until('the dark ones', async () => await colourOf('.room') === 'rgb(29, 21, 18)')
   await shot('theme-dark')
-  const said = await page.locator('.encryption').evaluate(element => { const {color, backgroundColor} = getComputedStyle(element); return [color, backgroundColor] })
-  assert.deepEqual(said, ['rgb(233, 231, 225)', 'rgb(31, 33, 35)'], 'whether it’s encrypted stays readable, whatever the colours')
+  const said = await page.locator('.conversation .trust.warning').first().evaluate(element => { const {color, backgroundColor} = getComputedStyle(element); return [color, backgroundColor] })
+  assert.deepEqual(said, ['rgb(240, 160, 142)', 'rgb(31, 33, 35)'], 'that it isn’t encrypted stays readable, whatever the colours')
   step('one gives the room other colours, for light and dark, and leaves the rest as it was')
 }

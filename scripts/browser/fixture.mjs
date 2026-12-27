@@ -2,7 +2,7 @@
 import {createReadStream, existsSync, readFileSync, statSync} from 'node:fs'
 import {createServer, request as forward} from 'node:http'
 import {extname, join} from 'node:path'
-import {text} from 'node:stream/consumers'
+import {buffer, text} from 'node:stream/consumers'
 import * as sdk from 'matrix-js-sdk'
 import {RustBackupManager} from 'matrix-js-sdk/lib/rust-crypto/backup.js'
 import {freePort} from '../homeserver.mjs'
@@ -31,6 +31,20 @@ export const until = async (what, check, ms = 10_000) => {
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`)
     await new Promise(resolve => setTimeout(resolve, 100))
   }
+}
+
+/** Waits until `client` has heard of someone's new device, keys or signature, or of a message from device to device.
+ *  Synapse can forget to tell it, when somebody else's were being written meanwhile, until anything else happens to it (#201). */
+export const untilHeard = (client, what, check) => {
+  let wakeAt = Date.now() + 2000
+  return until(what, async () => {
+    const value = await check()
+    if (value || Date.now() < wakeAt) return value
+    wakeAt = Date.now() + 2000
+    await fetch(`${client.baseUrl}/_matrix/client/v3/user/${encodeURIComponent(client.getUserId())}/account_data/test.wake`, {
+      method: 'PUT', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: JSON.stringify({at: wakeAt}), signal: AbortSignal.timeout(2000),
+    }).catch(() => {}) // the wait goes on, and says what it waited for
+  })
 }
 
 // Serves dist/ with the production headers, so a CSP that breaks the app fails here. The only
@@ -112,9 +126,10 @@ export const startGate = async homeserver => {
       if (++gate.pagesAsked > 1) await gate.held
     }
     const gone = Symbol('the page closed meanwhile')
-    const body = gate.meddle && incoming.method !== 'OPTIONS' ? await text(incoming).catch(() => gone) : null
+    const body = gate.meddle && incoming.method !== 'OPTIONS' ? await buffer(incoming).catch(() => gone) : null
     if (body === gone) return response.destroy()
-    const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body, token: gate.token})
+    const ended = new Promise(resolve => response.on('close', resolve))
+    const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body: String(body), token: gate.token, ended})
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
     const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: incoming.headers}, async answer => {
       if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
@@ -226,6 +241,28 @@ export const sendVoice = async (client, roomId, file = readFileSync(new URL('ton
   })
 }
 
+/** A picture of a sky, each `hue` another one. */
+export const sky = (page, hue) => page.evaluate(async hue => {
+  const canvas = Object.assign(document.createElement('canvas'), {width: 400, height: 300})
+  const context = canvas.getContext('2d')
+  const colours = context.createLinearGradient(0, 0, 400, 300)
+  colours.addColorStop(0, `hsl(${hue} 80% 75%)`)
+  colours.addColorStop(1, `hsl(${hue + 90} 60% 30%)`)
+  context.fillStyle = colours
+  context.fillRect(0, 0, 400, 300)
+  return canvas.toDataURL('image/png').split(',')[1]
+}, hue).then(base64 => Buffer.from(base64, 'base64'))
+
+/** What a message has as its `file`. By hand, as in https://spec.matrix.org/latest/client-server-api/#sending-encrypted-attachments */
+export const uploadEncrypted = async (client, bytes) => {
+  const secret = await crypto.subtle.generateKey({name: 'AES-CTR', length: 256}, true, ['encrypt', 'decrypt'])
+  const iv = new Uint8Array(16)
+  const encrypted = await crypto.subtle.encrypt({name: 'AES-CTR', counter: iv, length: 64}, secret, bytes)
+  const base64 = data => Buffer.from(data).toString('base64').replace(/=+$/, '')
+  const {content_uri: url} = await client.uploadContent(new Blob([encrypted]), {type: 'application/octet-stream'})
+  return {v: 'v2', url, key: await crypto.subtle.exportKey('jwk', secret), iv: base64(iv), hashes: {sha256: base64(await crypto.subtle.digest('SHA-256', encrypted))}}
+}
+
 export const encryption = {type: 'm.room.encryption', state_key: '', content: {algorithm: 'm.megolm.v1.aes-sha2'}}
 
 /** Asked over HTTP because the SDK answers from a cache. It waits up to 10s before uploading. */
@@ -282,8 +319,12 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   notePageErrors(page, problems)
   // Taking a screenshot injects a style that WebKit reports as blocked.
   // The engine also looks up the server's name, which here is plain "localhost" and no server at all.
+  // And a picture that's drawn while the page is being left is no picture for WebKit any more, but a "ping", which counts as a connection.
+  const tooLate = new Set()
+  page.on('request', request => { if (request.resourceType() === 'ping' && request.url().startsWith('blob:')) tooLate.add(request.url()) })
+  const isTooLate = message => [...tooLate].some(url => message.text().includes(url) || message.location().url === url)
   if (!shots) page.on('console', message => /Content.Security.Policy|Refused to/i.test(message.text())
-    && !message.text().includes('/localhost/.well-known/') && problems.push(message.text()))
+    && !message.text().includes('/localhost/.well-known/') && !isTooLate(message) && problems.push(message.text()))
   page.on('console', message => ['error', 'warning'].includes(message.type()) && logged.push(message.text().trim().slice(0, 300)))
   const signIn = async () => {
     await fillSignIn(page, gate.url, me)
@@ -291,11 +332,11 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     // What he sends before that isn't encrypted for this device, so it could never read it.
     const [aliceId, deviceId] = [alice.getUserId(), await deviceIdOf(homeserver, gate.token)]
     const known = async () => [...(await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.keys() ?? []]
-    await until('Bob’s app to hear of this device', async () => (await known()).includes(deviceId)).catch(async error => {
+    await untilHeard(bob, 'Bob’s app to hear of this device', async () => (await known()).includes(deviceId)).catch(async error => {
       const inTime = AbortSignal.timeout(5000)
       const keys = await fetch(`${homeserver}/_matrix/client/v3/keys/query`, {method: 'POST', signal: inTime, headers: {Authorization: `Bearer ${bob.getAccessToken()}`}, body: JSON.stringify({device_keys: {[aliceId]: []}})})
         .then(async answer => answer.ok ? Object.keys((await answer.json()).device_keys?.[aliceId] ?? {}) : answer.status).catch(({message}) => message)
-      throw new Error(`${error.message}: ${deviceId}. His app has ${await known()} and is ${bob.getSyncState()}. The server has keys of ${keys}. It is ${new Date().toISOString().slice(14, 23)}, and his app had this:\n${newsForBob.slice(-40).join('\n')}`)
+      throw new Error(`${error.message}: ${deviceId}. His app has ${await known()} and is ${bob.getSyncState()}. The server has keys of ${keys}. It is ${new Date().toISOString().slice(14, 23)}, and his app had this:\n${newsForBob.slice(-100).join('\n')}`)
     })
   }
   const unlock = async (on = page) => {
@@ -323,6 +364,9 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
 
 /** A message in the open conversation. Its room's row in the list can show the same words. */
 export const inConversation = (page, text) => page.getByRole('main').getByRole('listitem').getByText(text)
+
+/** The quiet lines between messages. */
+export const happenedIn = async page => (await page.locator('.happened').allInnerTexts()).map(line => line.replace(/\s+/g, ' '))
 
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
@@ -371,6 +415,27 @@ export const onScreen = row => until(`${row} to be on screen`, async () => await
   return top >= 0 && bottom <= innerHeight && getComputedStyle(element).visibility === 'visible'
 }))
 
+const isAllSent = async () => {
+  const STORES = ['room_send_queue', 'room_dependent_send_queue']
+  const done = request => new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+  for (const {name} of await indexedDB.databases()) {
+    const db = await done(indexedDB.open(name))
+    try {
+      if (!STORES.every(store => db.objectStoreNames.contains(store))) continue
+      const queue = db.transaction(STORES)
+      return (await Promise.all(STORES.map(store => done(queue.objectStore(store).count())))).every(count => count === 0)
+    } finally { db.close() }
+  }
+  throw new Error('The engine’s list of what’s to be sent isn’t where it was.')
+}
+/** Before a start that isn't meant to be in the middle of sending. A message can look sent while the engine still waits for the
+ *  server's answer, and then it's there twice for a moment after a start (#442). Only once the message is on screen: before
+ *  that the engine doesn't have it either. */
+export const untilAllSent = page => until('everything to be sent', () => page.evaluate(isAllSent))
+
 /** Keeps every request the gate would hold under `name` waiting until the returned function is called. */
 export const hold = (gate, name) => {
   let release
@@ -416,4 +481,16 @@ export const pretendPush = async (context, {browserName}) => {
       return current()
     }
   })
+}
+
+/** Adds one of the person's own, as they do, and leads to the list of rooms. */
+export const addExtension = async (page, app, code) => {
+  await page.goto(`${app}/#/screen/extensions`)
+  const mine = page.getByRole('region', {name: 'Your extensions'})
+  await mine.getByRole('button', {name: 'Add an extension'}).click()
+  await mine.getByLabel('Its code').fill(code)
+  await mine.getByRole('button', {name: 'Next'}).click()
+  await mine.getByRole('button', {name: 'Turn on'}).click()
+  await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
+  await mine.getByRole('link', {name: 'Back to rooms'}).click()
 }

@@ -243,12 +243,31 @@ describe('asking', () => {
     ['an edit', OWNER, '* @Claude show it', {'m.relates_to': {rel_type: 'm.replace', event_id: '$x'}}],
     ['an answer that quotes a mention', OWNER, 'good idea', {'m.relates_to': {'m.in_reply_to': {event_id: '$x'}},
       formatted_body: '<mx-reply><blockquote><a href="https://matrix.to/#/@claude:x">Claude</a> hi</blockquote></mx-reply>good idea'}],
+    ['its name in code that somebody shares', OWNER, 'An extension for achat:\n\n```\n/** @name Ask */\n// A button that asks @Claude\n// End\n```', {}],
+    ['its name in code longer than what it reads', OWNER, `Look:\n\`\`\`js\n// asks @Claude\n${'x'.repeat(9000)}\n\`\`\``, {}],
+    ['its name after more than it reads', OWNER, `${'x '.repeat(4500)}@Claude`, {}],
     ['a message that can’t have a thread', OWNER, '@Claude show it', {'m.relates_to': {rel_type: 'm.reference', event_id: '$x'}}],
     ['a program', OWNER, '@Claude show it', {msgtype: 'm.notice'}],
     ['Claude itself', CLAUDE, '@Claude show it', {}],
   ])('ignores %s', async (_, sender, body, more) => {
     expect((await world.write(sender, body, more)).status).toBe(200)
     expect([world.briefs, world.sent]).toEqual([[], []])
+  })
+
+  it.each(['@Claude fix this:\n```\nsay("@Claude ")\n```', '```\nconst a = 1\n```\nWhat does this do, @claude?', '```\na\n```\n@Claude which of them?\n```\nb\n```',
+    'Why does this fail: ```\nnpm test\n```\n@Claude please fix it', '```\nnpm test\n``` @Claude what does this do?', '```npm test``` fails, @Claude fix it', '```\nnpm test```\n@Claude fix it',
+    '```\nnpm test\n````\n@Claude fix it', '```\nnpm test\n\n@Claude fix it', '~~~\nnpm test\n~~~\n@Claude fix it', '~~~\n@Claude fix it'])('hears its name wherever achat shows it as words: %j', async body => {
+    await world.write(OWNER, body)
+    expect(world.briefs).toHaveLength(1)
+  })
+
+  it('takes no time for a message that was made to be slow, and hears it', async () => {
+    for (const line of ['```a\n', ' ```a\n']) {
+      const [before, started] = [world.briefs.length, performance.now()]
+      await world.write(OWNER, `@Claude show it\n${line.repeat(12_000)}`)
+      expect(performance.now() - started).toBeLessThan(500)
+      expect(world.briefs).toHaveLength(before + 1)
+    }
   })
 
   it('understands a mention picked from a list, which is written as a name', async () => {
@@ -569,7 +588,7 @@ describe('approving', () => {
   })
 
   it.each<[string, World['files']]>([
-    ['.github/workflows/check.yml', [{filename: '.github/workflows/check.yml', additions: 1, deletions: 1}]],
+    ['.github/CODEOWNERS', [{filename: '.github/CODEOWNERS', additions: 1, deletions: 1}]],
     ['more files than GitHub lists', Array.from({length: 300}, (_, i) => ({filename: `src/${i}.ts`, additions: 1, deletions: 0}))],
   ])('leaves a change to %s to the owner’s computer', async (_, files) => {
     world.files = files
@@ -648,7 +667,7 @@ describe('merging by itself', () => {
     await goThrough(PLAIN)
     expect(world.merges).toEqual([{sha: 'aaa', number: '12'}])
     expect(world.bodies().slice(-2)).toEqual([expect.stringContaining('merges by itself'), expect.stringContaining('Merged.')])
-    expect(world.tokens).toBeGreaterThan(0)
+    expect(world.tokens.length).toBeGreaterThan(0)
   })
 
   it('waits for the owner all the same unless that was turned on, and says what else to look at', async () => {
@@ -1051,7 +1070,7 @@ describe('going live', () => {
     await world.openPull({number: 13})
     await world.pushToMain('main-1')
     await world.nextMinute()
-    expect(world.rows('SELECT look_at FROM claude_proposals WHERE number = 13')).toEqual([{look_at: null}])
+    expect(world.rows('SELECT looked_at FROM claude_proposals WHERE number = 13')).toEqual([{looked_at: Date.now()}])
   })
 
   it('finds out by itself, when somebody deployed by hand', async () => {

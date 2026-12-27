@@ -24,7 +24,7 @@ const Words = ({message, message: {roomId, content: {html}}, plain}: {message: M
   const find = useTextLinks(roomId)
   const isLoud = useToldEveryone(message)
   if (typeof html !== 'string') return <span className="as-typed"><Plain text={plain} find={find} /></span>
-  const formatted = <Formatted html={html} find={find} isLoud={isLoud} />
+  const formatted = <Formatted roomId={roomId} html={html} find={find} isLoud={isLoud} />
   return isOnlyWords(html) ? <span className="words">{formatted}</span> : formatted
 }
 const endsInWords = ({content: {html, jumbo}}: Message) => typeof jumbo !== 'number' && (typeof html !== 'string' || isOnlyWords(html))
@@ -42,10 +42,8 @@ const Undecryptable = () => (
 
 const Deleted = () => <p className="text quiet" data-ends-in-words>This message was deleted.</p>
 
-const NAMES: Partial<Record<string, string>> = {poll: 'A poll', call_invite: 'A call'}
-
 const Unsupported = ({message}: {message: Message}) =>
-  <p className="text quiet" data-ends-in-words>{NAMES[message.body] ?? 'Something'} achat can’t show yet.</p>
+  <p className="text quiet" data-ends-in-words>{message.body === 'poll' ? 'A poll' : 'Something'} achat can’t show yet.</p>
 
 const Caption = ({message}: {message: Message}) => message.caption && (
   <div className="text" data-ends-in-words={endsInWords(message) || undefined}><Words message={message} plain={message.caption} /></div>

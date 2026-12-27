@@ -2,7 +2,7 @@
 import {readFileSync} from 'node:fs'
 import fc from 'fast-check'
 import {afterEach, describe, expect, it, vi} from 'vitest'
-import {fuzz} from '../src/fuzz.testing'
+import {fuzz, mostly} from '../src/fuzz.testing'
 
 // Opening achat again and again, while deploys go out, the connection drops, hangs or crawls at any request,
 // the server is in trouble, and the browser's storage fails. Runs the real public/sw.js.
@@ -10,6 +10,8 @@ import {fuzz} from '../src/fuzz.testing'
 const turns = async count => { for (let i = 0; i < count; i++) await new Promise(resolve => setImmediate(resolve)) }
 const never = () => new Promise(() => {})
 const DAY = 24 * 60 * 60_000
+/** What comes of a file before its download stalls or ends. */
+const SHORT = 5
 
 /** Each engine has a day of its own, from the one that came after it. `urgent` is the last for which all others had to stop. */
 const olderThan = (engine, urgent) => Array.from({length: engine - 1}, (_, i) => `e${i + 1}=${i + 1 < urgent ? '2026-12-31' : new Date(Date.UTC(2027, 0, 11 + i)).toISOString().slice(0, 10)}`).join(' ')
@@ -18,9 +20,11 @@ const setUp = () => {
   const stored = new Map()
   const engineOf = new Map()
   /** `fate` says what happens to each request, one after the other. After that, they work. */
-  const world = {version: 1, engine: 1, now: Date.parse('2027-01-01'), urgent: 0, isOnline: true, hasTrouble: false, isStorageBroken: false, fate: []}
+  const world = {version: 1, engine: 1, now: Date.parse('2027-01-01'), urgent: 0, isOnline: true, hasTrouble: false, isStorageBroken: false, fate: [], noticesAfter: 0}
   const pathOf = request => new URL(request.url ?? request, 'https://achat.example').pathname
   const partsOf = (version, engine) => [`/assets/index-${version}.js`, `/assets/worker-${version}.js`, `/assets/sable_wasm_bg-${engine}.wasm`]
+  /** One that the page names and nobody asks for before achat runs, such as that of the search. After `searchTakes` turns, if it's there. */
+  const searchOf = version => (world.searchTakes === undefined ? [] : [`/assets/search-${version}.js`])
   const works = value => (world.isStorageBroken ? Promise.reject(new Error('the storage is broken')) : Promise.resolve(value))
   const lose = ({how, which, path}) => {
     const paths = path ? [path] : [...stored.keys()]
@@ -35,24 +39,48 @@ const setUp = () => {
     lose(world.loss)
     world.loss = null
   }
+  const isEngine = path => path.endsWith('.wasm')
+  /** Files that were written while they were here. Only those with a hash in their names: the pages change, and are too small to matter. */
+  const writtenOver = []
+  /** Files of which a whole download has ended since they were last deleted. */
+  const cameWhole = new Set()
+  let isFreeing = false
+  /** Chromium gives the room of a deleted file back only once nobody holds an answer with it that hasn't been read. */
+  const handedOut = []
   const cache = {
     match: async request => {
       mayLose()
-      return works(stored.get(pathOf(request))?.clone())
+      const answer = stored.get(pathOf(request))?.clone()
+      if (answer) handedOut.push({path: pathOf(request), answer})
+      return works(answer)
     },
     // As the real one: nothing is kept of a download that breaks off.
     put: async (request, response) => {
       const [body, headers] = [await response.arrayBuffer(), new Headers(response.headers)]
       await works()
-      if (world.isFullFor && pathOf(request).includes(world.isFullFor)) throw world.trouble ?? new DOMException('the device is full', 'QuotaExceededError')
+      const isAnother = path => isEngine(path) && path !== pathOf(request)
+      const hasNoRoom = world.fitsOneEngine && isEngine(pathOf(request)) && (isFreeing || [...stored.keys()].some(isAnother) || handedOut.some(({path, answer}) => isAnother(path) && !stored.has(path) && !answer.bodyUsed))
+      if (hasNoRoom) await turns(world.noticesAfter) // so long the browser takes to find out
+      if (hasNoRoom || (world.isFullFor && pathOf(request).includes(world.isFullFor))) throw world.trouble ?? new DOMException('the device is full', 'QuotaExceededError')
+      // Somebody may be reading it, and that ends WebKit's process for the storage.
+      if (pathOf(request).startsWith('/assets/') && await stored.get(pathOf(request))?.clone().text().catch(() => '')) writtenOver.push(pathOf(request))
+      if (body.byteLength > SHORT) cameWhole.add(pathOf(request))
       stored.set(pathOf(request), new Response(body, {headers}))
       if (world.isWritingSlow) await turns(2) // it's there before anybody hears of it
     },
-    keys: async () => {
+    keys: async request => {
       if (world.isListingSlow) await turns(20)
-      return works([...stored.keys()].map(path => ({url: `https://achat.example${path}`})))
+      return works([...stored.keys()].filter(path => !request || path === pathOf(request)).map(path => ({url: `https://achat.example${path}`})))
     },
-    delete: async request => works(stored.delete(pathOf(request))),
+    delete: async request => {
+      // As if another tab still held it for a while.
+      if (world.isFreeingSlow && isEngine(pathOf(request)) && stored.has(pathOf(request))) {
+        isFreeing = true
+        void turns(20).then(() => { isFreeing = false })
+      }
+      if (stored.has(pathOf(request))) cameWhole.delete(pathOf(request))
+      return works(stored.delete(pathOf(request)))
+    },
   }
   const network = async request => {
     // Where it had got to when it was asked: a deploy doesn't change an answer that's on its way.
@@ -69,8 +97,8 @@ const setUp = () => {
     const path = pathOf(request)
     if (fate === 'in pieces') return new Response(new ReadableStream({start: body => { world.send = piece => (piece ? body.enqueue(new TextEncoder().encode(piece)) : body.close()) }}), {headers: {'content-type': 'application/wasm'}})
     const inTwo = (text, then) => new ReadableStream({start: body => {
-      body.enqueue(new TextEncoder().encode(text.slice(0, 5)))
-      then(body, () => { body.enqueue(new TextEncoder().encode(text.slice(5))); body.close() })
+      body.enqueue(new TextEncoder().encode(text.slice(0, SHORT)))
+      then(body, () => { body.enqueue(new TextEncoder().encode(text.slice(SHORT))); body.close(); cameWhole.add(path) })
     }})
     const cut = body => body.error(new TypeError('cut'))
     const bodies = {
@@ -78,24 +106,45 @@ const setUp = () => {
       'crawls and breaks off': text => inTwo(text, cut),
       'stalls': text => inTwo(text, (_, end) => void turns(45).then(end)),
       'stalls and breaks off': text => inTwo(text, body => void turns(45).then(() => cut(body))),
+      // Without an error, so nobody can tell.
+      'ends short': text => inTwo(text, body => body.close()),
+      'stalls and ends short': text => inTwo(text, body => void turns(45).then(() => body.close())),
     }
-    const answer = (text, type, headers = {}) => new Response(bodies[fate]?.(text) ?? text, {headers: {...headers, 'content-type': type}})
+    const answer = (text, type, headers = {}) => {
+      if (!bodies[fate]) cameWhole.add(path)
+      return new Response(bodies[fate]?.(text) ?? text, {headers: {...headers, 'content-type': type}})
+    }
     if (path === '/version.txt') return answer('abc', 'text/plain')
-    const parts = partsOf(servedVersion, servedEngine)
-    if (path !== '/' && !parts.includes(path)) return new Response('nothing', {status: 404, headers: {'content-type': 'text/plain'}}) // a deploy took it away
-    return parts.includes(path) ? answer(path.includes('index') ? `${path} import("./emoji-${servedVersion}.js")` : path, 'text/javascript') : answer(`page ${servedVersion} ${servedEngine} <script type="module" crossorigin src="${parts[0]}"></script> <meta name="engine" content="e${servedEngine}"> <meta name="older-engines" content="${olderThan(servedEngine, urgent)}"> ${parts.join(' ')}`, 'text/html; charset=utf-8', {'Content-Security-Policy': `the rules of ${servedVersion}`})
+    const parts = [...partsOf(servedVersion, servedEngine), ...searchOf(servedVersion)]
+    if (path.startsWith('/assets/search-')) await turns(world.searchTakes)
+    if (path !== '/' && (!parts.includes(path) || world.lacks === path)) return new Response('nothing', {status: 404, headers: {'content-type': 'text/plain'}}) // a deploy took it away
+    return parts.includes(path) ? answer(path.includes('index') ? `${path} import("./emoji-${servedVersion}.js") "./worker-${servedVersion}.js"` : path, 'text/javascript') : answer(`page ${servedVersion} ${servedEngine} <script type="module" crossorigin src="${parts[0]}"></script> <meta name="engine" content="e${servedEngine}"> <meta name="older-engines" content="${olderThan(servedEngine, urgent)}"> ${parts.join(' ')}`, 'text/html; charset=utf-8', {'Content-Security-Policy': `the rules of ${servedVersion}`})
   }
   const start = () => {
     const listeners = {}
-    const self = {addEventListener: (type, listener) => (listeners[type] = listener), location: {origin: 'https://achat.example'}, clients: {matchAll: async () => [{postMessage: news => void told.push(news)}]}}
+    const self = {addEventListener: (type, listener) => (listeners[type] = listener), location: {origin: 'https://achat.example'}, clients: {matchAll: async () => [{postMessage: news => {
+      told.push(news)
+      world.hear?.(news)
+    }}]}}
     // Long enough for all that isn't slow.
     const wait = act => void turns(8).then(act)
-    new Function('self', 'caches', 'fetch', 'importScripts', 'setTimeout', 'Date', readFileSync('public/sw.js', 'utf8'))(self, {open: async () => works(cache)}, network, () => {}, wait, {now: () => world.now, parse: Date.parse})
+    /** The browser can stop it at any time: then nothing that it asked for comes any more. After `world.stopsAfter` more questions. */
+    let isStopped = false
+    const alive = act => (...given) => {
+      isStopped ||= world.stopsAfter !== undefined && world.stopsAfter-- <= 0
+      return isStopped ? never() : act(...given)
+    }
+    const itsCache = Object.fromEntries(Object.entries(cache).map(([name, act]) => [name, alive(act)]))
+    new Function('self', 'caches', 'fetch', 'importScripts', 'setTimeout', 'Date', readFileSync('public/sw.js', 'utf8'))(self, {open: async () => works(itsCache)}, alive(network), () => {}, wait, {now: () => world.now, parse: Date.parse})
     return listeners
   }
   /** What its pages have heard. */
   const told = []
   let worker = start()
+  const end = () => {
+    world.stopsAfter = undefined
+    worker = start()
+  }
   const answerTo = (path, mode = 'cors') => {
     let answer
     worker.fetch({request: {method: 'GET', url: `https://achat.example${path}`, mode}, respondWith: promise => (answer = promise), waitUntil: () => {}})
@@ -109,21 +158,34 @@ const setUp = () => {
     worker.message({data: {started: `/assets/index-${version}.js`, engine: `e${engine}`}, waitUntil: promise => waits.push(promise)})
     return Promise.all(waits)
   }
-  /** What the page and the engine's worker ask for, one after the other. Null unless all of it came and fits together. */
-  const open = async () => {
+  /** What the page and the engine's worker ask for, one after the other. Null unless all of it came and fits together.
+   *  With `stopsAfter`, the browser stops the worker after so many of the questions that it asks once achat runs. */
+  const open = async ({stopsAfter} = {}) => {
+    expect(writtenOver, 'written although it was here').toEqual([])
     world.now += 5000 // it takes a while to close it and come back
     try {
       const [, version, engine] = /^page (\d+) (\d+)/.exec(await ask('/', 'navigate')) ?? []
       if (!version) return null
       for (const part of partsOf(version, engine)) if (!(await ask(part)).startsWith(part)) return null
-      void sayStarted(version, engine)
+      if (stopsAfter === undefined) void sayStarted(version, engine)
+      else {
+        await turns(100) // what else it's at
+        world.stopsAfter = stopsAfter
+        void sayStarted(version, engine)
+        await turns(100)
+        end()
+      }
       return Number(version)
     } catch {
       return null
     }
   }
+  /** Parts of the page that's kept which aren't here. */
+  const lacks = async () => ((await stored.get('/')?.clone().text())?.match(/\/assets\/[^"\s]+/g) ?? []).filter(path => !stored.has(path))
+  /** Files that are here only in part, although all of it has come. */
+  const cutShort = async () => (await Promise.all([...cameWhole].map(async path => (await stored.get(path)?.clone().text())?.length <= SHORT && path))).filter(Boolean)
   const sayTo = data => new Promise(resolve => worker.message({data, waitUntil: promise => resolve(promise)}))
-  return {world, open, ask, answerTo, stored, lose, sayStarted, sayTo, told, end: () => { worker = start() }}
+  return {world, open, ask, answerTo, stored, lacks, lose, sayStarted, sayTo, told, end, writtenOver, cutShort}
 }
 
 const fate = fc.oneof({weight: 5, arbitrary: fc.constant('works')}, {weight: 4, arbitrary: fc.constantFrom('fails', 'hangs', 'crawls', 'breaks off')})
@@ -185,23 +247,154 @@ fuzz('opens with a connection, with what’s new or while a new engine is on its
   vi.restoreAllMocks()
 }))
 
+/** So many questions `settle` asks before it knows which of the two that run and that's kept is newer. */
+const BEFORE_IT_KNOWS = 6
+
+const turnsOut = fc.record({
+  act: fc.constantFrom('open', 'open', 'open', 'open', 'open offline', 'reload past us', 'deploy', 'deploy an engine', 'deploy an engine', 'take back', 'take back'),
+  isFull: mostly.map(works => !works), dropsAfter: mostly.map(works => !works), keepsNewest: fc.boolean(), isSlow: fc.boolean(),
+})
+fuzz('opens what’s out at the second start, and without a connection no older engine than ran last unless it came after that, also when versions are taken back and come again', 400, fc.asyncProperty(fc.array(turnsOut, {maxLength: 14, size: 'max'}), async steps => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {world, open, sayStarted, sayTo, stored} = setUp()
+  const engines = new Map([[1, 1]])
+  let live = [1]
+  let ran = null
+  /** What was out since then. */
+  let since = [1]
+  /** Since the last deploy, one after the other. */
+  let starts = 0
+  /** Those that didn't fit aren't tried again for a day. */
+  const didNotFit = new Set()
+  for (const {act, isFull, dropsAfter, keepsNewest, isSlow} of steps) {
+    if (act.startsWith('deploy') || act === 'take back') {
+      if (act === 'take back') {
+        if (live.length < 2) continue
+        // The one before, and next time this one again.
+        live = [...live.slice(0, -2), live.at(-1), live.at(-2)]
+      } else {
+        live.push(engines.size + 1)
+        engines.set(live.at(-1), act === 'deploy' ? world.engine : Math.max(...engines.values()) + 1)
+      }
+      Object.assign(world, {version: live.at(-1), engine: engines.get(live.at(-1))})
+      since.push(world.version)
+      starts = 0
+      if (keepsNewest) await sayTo('keep-newest').catch(() => {})
+      await turns(40)
+      continue
+    }
+    Object.assign(world, {isOnline: act !== 'open offline', isFullFor: isFull ? `worker-${world.version}` : null, fate: act === 'open' && isSlow ? ['crawls'] : []})
+    const out = world.version
+    if (isFull) didNotFit.add(out)
+    let version = out
+    if (act === 'reload past us') {
+      // If the kept one hasn't run yet and nobody answers, the worker can't know which of the two is newer (decision 8).
+      const kept = Number(/^page (\d+)/.exec(await stored.get('/')?.clone().text())?.[1])
+      world.isOnline = !dropsAfter || kept !== ran
+      await sayStarted(out, engines.get(out)).catch(() => {})
+    } else version = await open()
+    if (act === 'open offline' && version !== null && ran !== null) expect(engines.get(version) >= engines.get(ran) || since.includes(version), `${version} after ${ran}`).toBe(true)
+    starts = act === 'open' ? starts + 1 : 0
+    if (starts > 1 && !didNotFit.has(out)) expect(version, 'at the second start').toBe(out)
+    if (version !== null) [ran, since] = [version, [out]]
+    await turns(60)
+    Object.assign(world, {isOnline: true, isFullFor: null, fate: []})
+  }
+  vi.restoreAllMocks()
+}))
+
+fuzz('has the newest version in the end on a device with room for one engine, and until then opens without a connection what it could before', 300, fc.asyncProperty(fc.boolean(), fc.array(fc.record({
+  act: fc.constantFrom('open', 'open', 'open', 'open offline', 'keep the newest', 'deploy', 'deploy an engine', 'a new engine takes over', 'take the engine back', 'take the engine back', 'ten days pass', 'end the worker', 'a tab from before starts', 'a note from before'),
+  stopsAfter: fc.option(fc.integer({min: BEFORE_IT_KNOWS, max: 50}), {freq: 3, nil: undefined}),
+  /** Which version or engine, and how old the note is. */
+  which: fc.nat(20), hours: fc.nat(40),
+  /** Without a connection, right after a start. */
+  andAgain: fc.boolean(),
+  /** The page, and its parts. */
+  slow: fc.array(fc.constantFrom('works', 'works', 'crawls'), {maxLength: 4}),
+  searchTakes: fc.constantFrom(0, 0, 15, 35, 70),
+}), {maxLength: 14, size: 'max'}), async (isFreeingSlow, steps) => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {world, open, sayTo, sayStarted, stored, end} = setUp()
+  Object.assign(world, {fitsOneEngine: true, isFreeingSlow})
+  /** The newest engine there has been, and those that have been live, one after the other. */
+  let newest = 1
+  const engines = [1]
+  /** By version. */
+  const engineOf = new Map([[1, 1]])
+  /** The version. */
+  let ran = 1
+  /** Once a newer engine has run, no older one opens any more, and it can be the next start that keeps the newer one. */
+  let mayBeNone = false
+  const start = async (isOnline = true, slow = [], searchTakes = 0, stopsAfter = undefined) => {
+    Object.assign(world, {isOnline, searchTakes, fate: isOnline ? [...slow] : []})
+    const version = await open({stopsAfter})
+    await turns(40 + searchTakes) // while a part is still on its way, it can take one more start
+    Object.assign(world, {isOnline: true, fate: []})
+    if (isOnline) {
+      mayBeNone = stopsAfter !== undefined || (searchTakes > 0 && (mayBeNone || engineOf.get(version) > engineOf.get(ran)))
+      ran = version
+    } else if (version !== null) expect(version > ran || engineOf.get(version) >= engineOf.get(ran), `${version} after ${ran}: an older engine opens only if it came back`).toBe(true)
+    return version
+  }
+  await start()
+  for (const {act, andAgain, slow, searchTakes, stopsAfter, which, hours} of steps) {
+    const isNewEngine = act === 'deploy an engine' || act === 'a new engine takes over'
+    if (act === 'deploy' || isNewEngine) world.version++
+    if (isNewEngine) engines.push(world.engine = ++newest)
+    if (act === 'take the engine back' && engines.length > 1) {
+      engines.pop()
+      Object.assign(world, {version: world.version + 1, engine: engines.at(-1)})
+    }
+    engineOf.set(world.version, world.engine)
+    if (act === 'ten days pass' || act === 'a new engine takes over') world.now += 11 * DAY
+    if (act === 'end the worker') end()
+    if (act === 'a new engine takes over') expect(await start()).not.toBeNull()
+    if (act === 'keep the newest') await sayTo('keep-newest').catch(() => {}).then(() => turns(40))
+    if (act === 'a tab from before starts') {
+      const version = 1 + which % world.version
+      void sayStarted(version, engineOf.get(version)).catch(() => {})
+      await turns(40)
+      // It went past us, and what's noted as the newest can still need the other engine.
+      mayBeNone ||= engineOf.get(version) !== engineOf.get(ran)
+      ran = version
+    }
+    if (act === 'a note from before') stored.set('/no-room', new Response(JSON.stringify({[`/assets/sable_wasm_bg-${1 + which % newest}.wasm`]: world.now - hours * 60 * 60_000})))
+    if (act === 'open') expect(await start(true, slow, searchTakes, stopsAfter)).not.toBeNull()
+    if (act === 'open offline' || (act === 'open' && andAgain)) expect(await start(false) !== null || mayBeNone || isFreeingSlow).toBe(true)
+    expect([...stored.keys()].filter(path => path.endsWith('.wasm')).length).toBeLessThanOrEqual(1)
+  }
+  world.urgent = world.engine
+  // While another tab holds the engine before, there's no room yet, and it takes one more.
+  for (let i = 0; i < (isFreeingSlow ? 3 : 2); i++) expect(await start()).toBe(world.version)
+  expect(await start(false)).toBe(world.version)
+  vi.restoreAllMocks()
+}))
+
 const loss = fc.record({how: fc.constantFrom('the cache', 'an entry', 'a body', 'a body', 'what’s in one', 'all bodies'), which: fc.nat(20), after: fc.oneof(fc.constant(0), fc.nat(40))})
 /** With the pauses, a download can end long after another one of the same part began. */
 const visits = fc.array(fc.record({
-  act: fc.constantFrom('open', 'open', 'open', 'deploy', 'deploy an engine'),
-  fate: fc.array(fc.oneof({weight: 3, arbitrary: fc.constant('works')}, {weight: 2, arbitrary: fc.constantFrom('stalls', 'crawls and breaks off', 'stalls and breaks off', 'crawls')}), {maxLength: 5}),
+  act: fc.constantFrom('open', 'open', 'open', 'open', 'deploy', 'deploy an engine', 'take back', 'lose the page', 'a newer one runs'),
+  fate: fc.array(fc.oneof({weight: 3, arbitrary: fc.constant('works')}, {weight: 2, arbitrary: fc.constantFrom('stalls', 'crawls and breaks off', 'stalls and breaks off', 'crawls', 'ends short', 'stalls and ends short')}), {maxLength: 5}),
   pause: fc.nat(60),
 }), {maxLength: 8, size: 'max'})
 
 const keepsEveryPart = async steps => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const {world, open, stored} = setUp()
+  const {world, open, stored, lacks, sayStarted, writtenOver, cutShort} = setUp()
   world.isWritingSlow = true
-  const lacks = async () => ((await stored.get('/')?.clone().text())?.match(/\/assets\/[^"\s]+/g) ?? []).filter(path => !stored.has(path))
+  const engines = [1]
   for (const {act, fate, pause} of steps) {
+    if (act === 'take back') [world.version, world.engine] = [Math.max(1, world.version - 1), engines[Math.max(0, world.version - 2)]]
+    else if (act.startsWith('deploy')) {
+      engines.push(act === 'deploy' ? world.engine : Math.max(...engines) + 1)
+      Object.assign(world, {version: engines.length, engine: engines.at(-1)})
+    } else if (act === 'lose the page') stored.delete('/')
+    // In a tab that was loaded past the service worker.
+    else if (act === 'a newer one runs') void sayStarted(engines.length, engines.at(-1)).catch(() => {})
     if (act !== 'open') {
-      world.version++
-      if (act !== 'deploy') world.engine++
+      await turns(act === 'a newer one runs' ? pause : 0)
+      expect(await lacks()).toEqual([])
       continue
     }
     world.fate = [...fate]
@@ -211,12 +404,109 @@ const keepsEveryPart = async steps => {
   }
   await turns(100)
   expect(await lacks(), 'once everything has ended').toEqual([])
+  expect(await cutShort(), 'here only in part').toEqual([])
+  expect(writtenOver, 'written although it was here').toEqual([])
   vi.restoreAllMocks()
 }
 fuzz('keeps every part of the version that’s kept, however its downloads overlap', 400, fc.asyncProperty(visits, keepsEveryPart))
 it('keeps a part that was written just before the download that took over is answered', () => keepsEveryPart([
   {act: 'open', fate: [], pause: 3}, {act: 'deploy an engine'}, {act: 'open', fate: ['works', 'crawls and breaks off'], pause: 10}, {act: 'open', fate: [], pause: 0},
 ]))
+
+it('deletes nothing of a version that has been kept while a newer one broke off', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {world, open, ask, sayStarted, lacks, stored} = setUp()
+  world.searchTakes = 20
+  await ask('/', 'navigate')
+  await turns(10)
+  Object.assign(world, {version: 2, fate: ['works', 'works', 'stalls and breaks off']})
+  // Somebody reloads past the service worker.
+  const settled = sayStarted(2)
+  await turns(10)
+  world.isOnline = false
+  await settled
+  expect([/^page 1/.test(await stored.get('/').clone().text()), await lacks(), await open()]).toEqual([true, [], 1])
+  vi.restoreAllMocks()
+})
+
+it('deletes nothing of a version that has been kept while a newer one turned out not to fit', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {world, open, ask, sayStarted, lacks, stored} = setUp()
+  world.searchTakes = 20
+  await ask('/', 'navigate')
+  await turns(10)
+  Object.assign(world, {version: 2, isFullFor: 'worker-2'})
+  const settled = sayStarted(2)
+  await turns(10)
+  await settled
+  world.isOnline = false
+  expect([/^page 1/.test(await stored.get('/').clone().text()), await lacks(), await open()]).toEqual([true, [], 1])
+  vi.restoreAllMocks()
+})
+
+it('keeps no older engine after a newer one ran, when the connection goes while the older one is still being kept', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {world, open, ask, sayStarted} = setUp()
+  world.searchTakes = 60
+  const older = sayStarted(1) // on the very first visit, so the page didn't come through here
+  await turns(15)
+  Object.assign(world, {version: 2, engine: 2})
+  // In another tab.
+  await ask('/', 'navigate')
+  for (const part of ['index-2.js', 'worker-2.js', 'sable_wasm_bg-2.wasm']) await ask(`/assets/${part}`)
+  const newer = sayStarted(2)
+  await turns(5)
+  world.isOnline = false
+  await Promise.all([older, newer])
+  await turns(100)
+  expect(await open()).toBe(2)
+  vi.restoreAllMocks()
+})
+
+it('loads the engine no third time when it can’t be stored for another reason than a full device', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {world, open} = setUp()
+  Object.assign(world, {isFullFor: 'wasm', trouble: new Error('the storage is broken'), asked: vi.fn()})
+  await open()
+  await turns(100)
+  expect(world.asked.mock.calls.filter(([path]) => path.endsWith('.wasm')).length).toBe(2)
+  vi.restoreAllMocks()
+})
+
+it('names no part that isn’t here, also when one is empty', async () => {
+  const {world, ask, stored, lacks} = setUp()
+  world.fate = ['works', 'works', 'works', 'in pieces']
+  await ask('/', 'navigate')
+  await turns(10)
+  world.send(null)
+  await turns(30)
+  expect([stored.has('/'), await lacks()]).toEqual([true, []])
+})
+
+it('leaves the engine alone that came while achat was in the background, though it asked for it again on coming back', async () => {
+  const {world, open, stored, writtenOver} = setUp()
+  world.fate = ['works', 'works', 'works', 'stalls']
+  const first = open()
+  await turns(20)
+  world.fate = ['works', 'stalls']
+  await open()
+  await first
+  await turns(100)
+  expect([stored.has('/assets/sable_wasm_bg-1.wasm'), writtenOver]).toEqual([true, []])
+})
+
+it.each([['stalls and ends short', 'stalls'], ['stalls', 'stalls and ends short']])('has all of the engine once one of two downloads brought it, though the other one ended short: %s, %s', async (one, other) => {
+  const {world, open, writtenOver} = setUp()
+  world.fate = ['works', 'works', 'works', one]
+  const first = open()
+  await turns(20)
+  world.fate = ['works', other]
+  await open()
+  await first
+  await turns(100)
+  world.isOnline = false
+  expect([await open(), writtenOver]).toEqual([1, []])
+})
 
 fuzz('opens with a connection at the latest at the second start, whatever the browser has lost of what was kept', 150, fc.asyncProperty(fc.array(fc.record({act: acts, fate: fates, loss: fc.option(loss), fullFor: fc.option(fc.constantFrom('wasm', 'worker', 'index', 'newest', 'before'), {freq: 3})}), {maxLength: 12, size: 'max'}), loss, async (steps, last) => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -276,6 +566,7 @@ describe('when the browser has lost something of what was kept', () => {
   it('loads a broken part anew, also one that only a running achat asks for', async () => {
     const phone = await begin()
     phone.lose({how: 'a body', path: ENGINE})
+    phone.end() // it has looked at each part during this visit
     await expect(phone.ask(ENGINE)).rejects.toThrow()
     await turns(10)
     phone.world.isOnline = false
@@ -310,6 +601,7 @@ describe('when the browser has lost something of what was kept', () => {
   it('doesn’t hand out the broken part any more while the new one is on its way', async () => {
     const phone = await begin()
     phone.lose({how: 'a body', path: ENGINE})
+    phone.end() // it has looked at each part during this visit
     phone.world.fate = ['in pieces']
     await expect(phone.ask(ENGINE)).rejects.toThrow()
     await turns(10)
@@ -318,6 +610,37 @@ describe('when the browser has lost something of what was kept', () => {
     phone.world.send('all of it')
     phone.world.send(null)
     expect(await engine).toBe('all of it')
+  })
+
+  it('leaves a part alone that the service worker before this one stored during the download', async () => {
+    const phone = await begin()
+    phone.stored.delete(ENGINE)
+    phone.world.fate = ['in pieces']
+    const engine = phone.ask(ENGINE)
+    await turns(5)
+    phone.stored.set(ENGINE, new Response(ENGINE))
+    phone.world.send(ENGINE)
+    phone.world.send(null)
+    await engine
+    await turns(10)
+    expect(phone.writtenOver).toEqual([])
+  })
+
+  it('knows that a part isn’t here when it had to go for a longer one that couldn’t be stored', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const {world, ask, stored, sayStarted, lacks} = setUp()
+    world.fate = ['works', 'works', 'works', 'in pieces']
+    await ask('/', 'navigate')
+    await turns(10)
+    stored.set(ENGINE, new Response('short'))
+    Object.assign(world, {isFullFor: 'wasm', trouble: new Error('the storage is broken')})
+    world.send(ENGINE)
+    world.send(null)
+    await turns(10)
+    expect(stored.has(ENGINE)).toBe(false)
+    world.isFullFor = null
+    await sayStarted(1)
+    expect([stored.has('/'), await lacks()]).toEqual([true, []])
   })
 
   it.each(['an entry', 'a body'])('opens the new version at once if the one before has lost %s', async how => {
@@ -358,6 +681,21 @@ it('gets a new version onto a phone that is always slow', async () => {
     await turns(40)
     world.fate = ['crawls']
     expect(await open()).toBe(deploy)
+  }
+})
+
+it('gets the version before back onto a phone that is always slow when an engine was taken back, and the next engine too', async () => {
+  const {world, open} = setUp()
+  Object.assign(world, {version: 2, engine: 2})
+  expect(await open()).toBe(2)
+  await turns(30)
+  for (const [version, engine] of [[3, 1], [4, 3]]) {
+    Object.assign(world, {version, engine, fate: ['crawls']})
+    await open()
+    await turns(60)
+    world.fate = ['crawls']
+    expect(await open(), 'at the second start').toBe(version)
+    await turns(60)
   }
 })
 
@@ -879,6 +1217,255 @@ describe('while a new engine is on its way', () => {
     expect([asked.length, await isKept(phone)]).toEqual([1, true])
   })
 
+  describe('with room for one engine only', () => {
+    const enginesOn = ({stored}) => [...stored.keys()].filter(path => path.endsWith('.wasm'))
+    const beginFull = async () => {
+      const phone = await begin()
+      phone.world.fitsOneEngine = true
+      expect(await phone.open(), 'the one before may go on').toBe(1)
+      await turns(30)
+      return phone
+    }
+
+    it('doesn’t load it again for each release that has the same engine', async () => {
+      const phone = await beginFull()
+      const asked = []
+      phone.world.asked = path => path.includes('wasm') && asked.push(path)
+      for (let i = 0; i < 4; i++) {
+        phone.world.version++
+        for (let j = 0; j < 2; j++) {
+          await phone.open()
+          await turns(30)
+        }
+      }
+      expect(asked).toEqual([])
+    })
+
+    it('puts the new one in its place once that runs, on the same day, and says only once that there was no room', async () => {
+      const phone = await beginFull()
+      phone.world.urgent = 2
+      expect(await phone.open()).toBe(2)
+      await turns(30)
+      expect([enginesOn(phone), await isKept(phone)]).toEqual([['/assets/sable_wasm_bg-2.wasm'], true])
+      expect(phone.told.filter(news => news === 'no-room')).toHaveLength(1)
+      phone.world.isOnline = false
+      expect(await phone.open()).toBe(2)
+    })
+
+    it.each(['goes on', 'is ended'])('at the start after that at the latest, if another tab holds the one before for a while, and the worker %s', async what => {
+      const phone = await beginFull()
+      Object.assign(phone.world, {urgent: 2, isFreeingSlow: true})
+      for (let i = 0; i < 2; i++) {
+        expect(await phone.open()).toBe(2)
+        await turns(30)
+        if (what === 'is ended') phone.end()
+      }
+      expect([enginesOn(phone), await isKept(phone)]).toEqual([['/assets/sable_wasm_bg-2.wasm'], true])
+    })
+
+    it('also when nothing leads to the one before any more', async () => {
+      const phone = await beginFull()
+      phone.stored.delete('/')
+      phone.end()
+      expect(await phone.open()).toBe(2)
+      await turns(30)
+      expect([enginesOn(phone), await isKept(phone)]).toEqual([['/assets/sable_wasm_bg-2.wasm'], true])
+    })
+
+    it('loads one that doesn’t fit even then no more than a page asks for it, until a day has passed', async () => {
+      const phone = await beginFull()
+      Object.assign(phone.world, {urgent: 2, isFullFor: 'wasm'})
+      const asked = []
+      phone.world.asked = path => path.includes('wasm') && asked.push(path)
+      const askedAtStart = []
+      for (let i = 0; i < 3; i++) {
+        expect(await phone.open()).toBe(2)
+        await turns(30)
+        askedAtStart.push(asked.splice(0).length)
+      }
+      expect(askedAtStart).toEqual([2, 1, 1])
+      expect(phone.told.filter(news => news === 'no-room')).toHaveLength(1)
+    })
+
+    it('deletes nothing that a version on its way here counts on, although yet another is out by now', async () => {
+      const phone = await begin()
+      phone.stored.delete('/')
+      Object.assign(phone.world, {version: 3, fate: ['works', 'works', 'takes very long']})
+      await phone.ask('/', 'navigate')
+      await turns(10)
+      expect(phone.stored.has('/assets/index-3.js')).toBe(true)
+      Object.assign(phone.world, {version: 4, fate: ['works', 'hangs', 'hangs']}) // the engine is the same
+      void phone.sayTo('keep-newest')
+      await turns(10)
+      void phone.sayStarted(2)
+      await turns(120)
+      expect(await phone.stored.get('/').clone().text()).toMatch(/^page 3/)
+      expect(await phone.lacks()).toEqual([])
+    })
+
+    it('deletes nothing of the version that runs when it’s another that’s kept next', async () => {
+      const phone = await begin()
+      Object.assign(phone.world, {urgent: 2, isFullFor: 'wasm'})
+      for (const path of ['/', '/assets/index-2.js', '/assets/worker-2.js']) await phone.ask(path, path === '/' ? 'navigate' : 'cors')
+      phone.world.version = 3
+      await phone.sayTo('keep-newest').catch(() => {}) // another tab has asked
+      await phone.sayStarted(2)
+      await turns(40)
+      expect([...phone.stored.keys()]).toEqual(expect.arrayContaining(['/assets/index-2.js', '/assets/worker-2.js']))
+    })
+
+    it('keeps no version without the parts that it has deleted, when the new one is taken back', async () => {
+      const phone = await begin()
+      phone.world.fate = ['works', 'works', 'works', 'breaks off']
+      expect(await phone.open()).toBe(1)
+      await turns(30)
+      phone.world.fate = ['fails', 'fails']
+      await phone.sayStarted(2).catch(() => {}) // in another tab
+      await turns(40)
+      Object.assign(phone.world, {version: 1, engine: 1, fate: []})
+      await phone.sayStarted(1)
+      await turns(40)
+      expect(await phone.lacks()).toEqual([])
+    })
+
+    it('goes on keeping versions after a page that never came to its end', async () => {
+      const phone = await begin()
+      for (const path of ['/', '/newest']) phone.stored.delete(path)
+      Object.assign(phone.world, {engine: 1, fate: ['works', 'in pieces']})
+      void phone.sayStarted(1)
+      await turns(60)
+      expect(await phone.open()).toBe(2)
+      await turns(100)
+      phone.world.isOnline = false
+      expect(await phone.open()).toBe(2)
+    })
+
+    it('keeps the new one also when it runs before the browser has noticed that there’s no room for it', async () => {
+      const phone = setUp()
+      phone.world.fitsOneEngine = true
+      const start = async () => {
+        const version = await phone.open()
+        await turns(40)
+        return version
+      }
+      expect(await start()).toBe(1)
+      phone.world.now += 11 * DAY // the one before may not go on
+      Object.assign(phone.world, {version: 2, engine: 2})
+      expect(await start()).toBe(2)
+      Object.assign(phone.world, {version: 3, engine: 3, fate: ['works', 'works', 'works', 'crawls'], noticesAfter: 1})
+      expect(await start()).toBe(3)
+      phone.world.isOnline = false
+      expect(await phone.open()).toBe(3)
+    })
+
+    it('puts the engine before in its place again once the new one is taken back', async () => {
+      const phone = await beginFull()
+      phone.world.urgent = 2
+      expect(await phone.open()).toBe(2)
+      await turns(30)
+      Object.assign(phone.world, {version: 3, engine: 1, urgent: 0})
+      expect(await phone.open()).toBe(3)
+      await turns(30)
+      expect(enginesOn(phone)).toEqual(['/assets/sable_wasm_bg-1.wasm'])
+      phone.world.isOnline = false
+      expect(await phone.open(), 'not the one that was taken back').toBe(3)
+    })
+
+    it('keeps the one that was taken back until the one before can come, and has it at the next start', async () => {
+      const phone = await beginFull()
+      phone.world.urgent = 2
+      expect(await phone.open()).toBe(2)
+      await turns(30)
+      Object.assign(phone.world, {version: 3, engine: 1, urgent: 0, searchTakes: 60})
+      expect(await phone.open()).toBe(3)
+      await turns(100)
+      phone.world.isOnline = false
+      expect(await phone.open(), 'rather than none').toBe(2)
+      phone.world.isOnline = true
+      expect(await phone.open()).toBe(3)
+      await turns(100)
+      phone.world.isOnline = false
+      expect(await phone.open()).toBe(3)
+    })
+
+    it('puts the one before in its place also if it’s only a small part that has no room', async () => {
+      const phone = await begin()
+      Object.assign(phone.world, {urgent: 2, searchTakes: 0})
+      expect(await phone.open()).toBe(2)
+      await turns(30)
+      Object.assign(phone.world, {version: 3, engine: 1, urgent: 0, isFullFor: 'search-3'})
+      expect(await phone.open()).toBe(3)
+      await turns(30)
+      expect(phone.stored.has('/assets/sable_wasm_bg-2.wasm')).toBe(false)
+    })
+
+    it('leaves a newer one alone when the note is an old one, and the engine is here', async () => {
+      const phone = await beginFull()
+      phone.world.urgent = 2
+      expect(await phone.open()).toBe(2)
+      await turns(30)
+      Object.assign(phone.world, {version: 3, engine: 3, urgent: 3, fitsOneEngine: false})
+      expect(await phone.open()).toBe(3)
+      await turns(30)
+      phone.stored.set('/assets/sable_wasm_bg-2.wasm', new Response('/assets/sable_wasm_bg-2.wasm'))
+      Object.assign(phone.world, {version: 4, engine: 2, urgent: 0, lacks: '/assets/search-4.js', searchTakes: 0})
+      expect(await phone.open()).toBe(4)
+      await turns(30)
+      phone.world.isOnline = false
+      expect(await phone.open()).toBe(3)
+    })
+
+    it('leaves a newer one alone that hasn’t run yet, when an older one starts in another tab', async () => {
+      const phone = await begin()
+      phone.world.urgent = 2
+      expect(await phone.open()).toBe(2)
+      await turns(30)
+      Object.assign(phone.world, {version: 3, engine: 3, fitsOneEngine: true})
+      expect(await phone.open()).toBe(2)
+      await turns(30)
+      await phone.sayStarted(1, 1).catch(() => {})
+      phone.world.isOnline = false
+      expect(await phone.open()).toBe(2)
+    })
+
+    it('keeps the one that was taken back, if it’s for another reason that the one before can’t be kept', async () => {
+      const phone = await begin()
+      phone.world.urgent = 2
+      expect(await phone.open()).toBe(2)
+      await turns(30)
+      Object.assign(phone.world, {version: 3, engine: 1, urgent: 0, isFullFor: 'wasm', trouble: new DOMException('something else', 'UnknownError')})
+      expect(await phone.open()).toBe(3)
+      await turns(30)
+      phone.world.isOnline = false
+      expect(await phone.open(), 'rather than none').toBe(2)
+    })
+
+    it('lets no older engine open after a newer one ran, wherever the browser stops the worker once that has looked which of the two is kept', async () => {
+      const opened = []
+      for (let questions = 0; questions < 45; questions++) {
+        const phone = await beginFull()
+        phone.world.urgent = 2
+        for (const path of ['/', '/assets/index-2.js', '/assets/worker-2.js', '/assets/sable_wasm_bg-2.wasm']) await phone.ask(path, path === '/' ? 'navigate' : 'cors')
+        await turns(30)
+        phone.world.stopsAfter = questions
+        void phone.sayStarted(2)
+        await turns(60)
+        phone.end()
+        phone.world.isOnline = false
+        opened.push(await phone.open())
+      }
+      expect(opened.slice(BEFORE_IT_KNOWS)).not.toContain(1)
+    })
+
+    it('deletes nothing for a page that isn’t achat, such as that of a hotel’s wifi', async () => {
+      const phone = await beginFull()
+      phone.world.isWifiPage = true
+      await phone.sayStarted(3, 3).catch(() => {})
+      await turns(30)
+      expect(enginesOn(phone)).toEqual(['/assets/sable_wasm_bg-1.wasm'])
+    })
+  })
+
   it('keeps the new version also when there’s no room to note the one before', async () => {
     const phone = await begin()
     phone.world.isFullFor = 'before'
@@ -911,12 +1498,112 @@ describe('while a new engine is on its way', () => {
     expect(await phone.open()).not.toBe(1)
   })
 
-  it.each(['the connection drops', 'yet another version comes'])('never opens the older engine after somebody reloaded past the service worker into the newer one, and %s', async then => {
+  it.each(['the connection drops', 'the page breaks off', 'yet another version comes'])('never opens the older engine after somebody reloaded past the service worker into the newer one, and %s', async then => {
     const phone = await begin()
     if (then === 'the connection drops') phone.world.isOnline = false
+    else if (then === 'the page breaks off') phone.world.fate = ['breaks off', 'fails']
     else Object.assign(phone.world, {version: 3, engine: 3})
     await phone.sayStarted(2, 2).catch(() => {})
     expect(await phone.open()).not.toBe(1)
+  })
+
+  it('asks once for a part that the server doesn’t have yet, although a page answers that one is missing by asking for the newest', async () => {
+    const phone = await begin()
+    const asked = []
+    Object.assign(phone.world, {lacks: '/assets/sable_wasm_bg-2.wasm', asked: path => path.includes('wasm') && asked.push(path)})
+    phone.world.hear = news => news === 'part-missing' && asked.length < 10 && void phone.sayTo('keep-newest')
+    void phone.sayTo('keep-newest')
+    await turns(200)
+    expect(asked).toHaveLength(1)
+    phone.world.lacks = null
+    await phone.sayTo('keep-newest')
+    expect(await isKept(phone)).toBe(true)
+  })
+
+  it('still says that a part is missing when a page asks for it, also if what’s here of it is broken', async () => {
+    const phone = await begin()
+    const part = '/assets/worker-1.js'
+    phone.lose({how: 'a body', path: part})
+    phone.end() // it has looked at each part during this visit
+    await phone.ask(part).catch(() => {})
+    await turns(10)
+    expect(phone.told).toEqual(['part-missing'])
+    await phone.ask(part)
+    await turns(10)
+    expect(phone.told).toEqual(['part-missing', 'part-missing'])
+  })
+
+  describe('never opens the older engine once the newer one runs again after it was taken back', () => {
+    const takenBack = async () => {
+      const phone = await begin()
+      await phone.sayTo('keep-newest')
+      expect(await phone.open()).toBe(2)
+      await turns(30)
+      Object.assign(phone.world, {version: 3, engine: 1})
+      return phone
+    }
+    /** Somebody reloads past the service worker into it, and it can't be kept. */
+    const reloadInto2 = async (phone, isOnline) => {
+      Object.assign(phone.world, {version: 2, engine: 2, isFullFor: 'worker-2', isOnline})
+      await phone.sayStarted(2).catch(() => {})
+      phone.world.isOnline = false
+    }
+
+    it('and the one in between never ran', async () => {
+      const phone = await takenBack()
+      await phone.sayTo('keep-newest')
+      await reloadInto2(phone, true)
+      expect(await phone.open()).not.toBe(3)
+    })
+
+    it.each(['before', 'after'])('and the one in between started %s all of it was here, and nobody answers any more', async when => {
+      const phone = await takenBack()
+      if (when === 'before') phone.world.fate = ['works', 'takes very long']
+      await phone.ask('/', 'navigate')
+      if (when === 'after') await turns(30)
+      await phone.sayStarted(3)
+      await turns(120)
+      await reloadInto2(phone, false)
+      expect(await phone.open()).toBeNull()
+    })
+
+    it('and the one in between started when yet another one was on its way', async () => {
+      const phone = await takenBack()
+      await phone.sayTo('keep-newest')
+      Object.assign(phone.world, {version: 4, fate: ['works', 'fails', 'fails', 'fails']})
+      await phone.sayTo('keep-newest')
+      await phone.sayStarted(3).catch(() => {})
+      await reloadInto2(phone, false)
+      expect(await phone.open()).toBeNull()
+    })
+  })
+
+  it('keeps the version that took this one’s place, also when an answer with this one comes late', async () => {
+    const phone = await begin()
+    await phone.sayTo('keep-newest')
+    expect(await phone.open()).toBe(2)
+    await turns(30)
+    phone.world.fate = ['takes very long']
+    void phone.ask('/', 'navigate').catch(() => {})
+    Object.assign(phone.world, {version: 3, engine: 1})
+    await phone.sayTo('keep-newest')
+    await turns(100)
+    await phone.sayStarted(2)
+    phone.world.isOnline = false
+    expect(await phone.open()).toBe(3)
+  })
+
+  it('doesn’t keep an older engine that has come only after the newer one runs', async () => {
+    const phone = setUp()
+    phone.world.fate = ['works', 'crawls', 'crawls', 'crawls']
+    await phone.ask('/', 'navigate')
+    await turns(6)
+    Object.assign(phone.world, {version: 2, engine: 2, isFullFor: 'worker-2'})
+    // Somebody reloads past the service worker.
+    await phone.sayStarted(2).catch(() => {})
+    await turns(40)
+    phone.world.isOnline = false
+    expect(await phone.open()).toBeNull()
   })
 
   it('says it to a version that started only after the new one was here', async () => {

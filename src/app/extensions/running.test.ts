@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {actionsFacet, textLinksFacet, type OpenRoomAction, type Place} from '../extensionPoints'
 import {forgetExtensions} from './code'
@@ -415,4 +416,29 @@ it('says whose shortcut it was that failed, and knows at the next start which on
   expect(seen).toHaveLength(1)
   await settle()
   expect(noted()).toEqual([])
+})
+
+it('says which of a person’s own that they have on don’t run: all at first, and then those that can’t', async () => {
+  const [{extensions}, told] = [start(), vi.fn()]
+  const chat = standIn({ownExtensions: {list: () => undefined}, roomExtensions: {}})
+  const waiting = ({contributed}: typeof extensions, roomId = ROOM) => contributed.waiting(roomId)
+  expect(waiting(extensions)).toEqual([])
+  await extensions.own.put({name: 'One', source: 'good', rooms: null}, 'one')
+  await extensions.own.put({name: 'Two', source: 'better', rooms: [ROOM]}, 'two')
+  await settle()
+  expect(waiting(extensions)).toEqual([])
+  expect(extensions.contributed.read(textLinksFacet, ROOM).map(extensions.contributed.broughtBy)).toEqual([['own two']]) // both have the same id
+  const next = start().extensions
+  expect([waiting(next), waiting(next, OTHER)], 'they haven’t begun').toEqual([['own one', 'own two'], ['own one']])
+  next.connect(chat)
+  await vi.waitFor(() => expect(waiting(next)).toEqual([]))
+  expect(waiting(start({safe: true}).extensions)).toEqual(['own one', 'own two'])
+  delete programs.good
+  const broken = start().extensions
+  broken.connect(chat)
+  await vi.waitFor(() => expect(broken.own.state('one').kind).toBe('failed'))
+  expect(waiting(broken)).toEqual(['own one'])
+  broken.contributed.subscribe(told)
+  broken.own.turnOff('one')
+  expect([waiting(broken), told.mock.calls.length > 0], 'off is what they want').toEqual([[], true])
 })

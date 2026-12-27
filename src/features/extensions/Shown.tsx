@@ -29,11 +29,13 @@ export const WORDS = {
 /** What the person says yes to, wherever they turn one on. */
 export const Danger = () => (
   <div className="danger">
-    <p><b>This code can do everything that you can do in achat:</b> read all of your chats, send them somewhere, and write as you. That’s so on all of your devices.</p>
+    <p><b>This code can do everything that you can do in achat:</b> read all of your chats and what you type, also what you don’t send, pass it on, and write as you. That’s so on all of your devices.</p>
     <p>achat’s rules, such as that it sends only when you tap something, keep honest code honest. They don’t stop code that means harm, and turning it off doesn’t undo what it did.</p>
-    <p><b>Only turn on code that you, or a session of yours, wrote.</b></p>
+    <p><b>Only turn on code by someone you’d trust with all of your chats, and with your name.</b></p>
   </div>
 )
+/** The page of a room, for those that it carries. */
+export const PANEL = 'extensions'
 export const OFF = ['new', 'changed', 'off', 'stuck']
 
 /** Words that aren't achat's. */
@@ -41,6 +43,7 @@ export const Claim = ({title, children}: {title: string; children: ReactNode}) =
 
 export const StillRuns = () => <p>What it started can go on until achat is opened again. <button className="chip" onClick={() => location.reload()}>Open again now</button></p>
 
+export const NO_CODE = 'Its code hasn’t arrived on this device yet.'
 export const NO_NAME = 'This has no name. An extension begins with a comment that has its @name and @description.'
 export const CodeField = ({source, onChange}: {source: string; onChange: (source: string) => void}) => (
   <label>Its code<textarea rows={6} value={source} onChange={e => onChange(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>

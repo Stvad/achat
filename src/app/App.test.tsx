@@ -26,14 +26,20 @@ vi.mock('@/chat/engineChat', () => ({
 }))
 /** Says how syncing goes, as each engine that was started would. */
 const account = vi.hoisted(() => ({signedIn: true, backedUp: true, others: [] as {account_id: string; user_id: string}[]}))
-const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>}[])
+const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>; crash?: (message: string) => void}[])
+/** What the engine says when it's asked who is signed in, if it can't start. */
+const broken = vi.hoisted(() => ({reason: null as string | null}))
 vi.mock('@/engine/engine', () => ({
   startEngine: () => {
-    const own = {ended: false, ending: Promise.resolve(), sync: new Set<(state: string) => void>()}
+    const own: (typeof engines)[number] = {ended: false, ending: Promise.resolve(), sync: new Set()}
     engines.push(own)
-    return {onCrash: () => {}, onLoaded: () => {}, onEvent: () => {}, stop: () => { own.ended = true; return own.ending },
+    return {onCrash: (listener: (message: string) => void) => { own.crash = listener }, onLoaded: () => {}, onEvent: () => {}, stop: () => { own.ended = true; return own.ending },
       onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
-      session: {restore: async () => (account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null), listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}, ...account.others]},
+      session: {restore: async () => {
+        if (!broken.reason) return account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null
+        own.crash!(broken.reason) // as the real one: it says so, and the call fails too
+        throw new Error(broken.reason)
+      }, listAccounts: async () => [{user_id: '@me:x', needs_reauth: true}, ...account.others]},
       encryption: {
         status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true}),
         signOutSafety: async () => ({encryption: {recovery: 'enabled', verification: 'verified', backup_unlocked: true}, backup_uploaded: account.backedUp, has_encrypted_rooms: true}),
@@ -562,6 +568,56 @@ describe('erasing this device in a browser whose storage process ends over it, s
     localStorage.setItem('achat.erasing', '1')
     await start()
     await vi.waitFor(() => expect(page.querySelector('.shell')).not.toBeNull(), 3000)
+    expect(reload).not.toHaveBeenCalled()
+  })
+})
+
+describe('starting in a browser whose process for the storage ends meanwhile, so that React never draws again', () => {
+  const [reload, confirm] = [vi.fn(), vi.fn()]
+  beforeEach(() => {
+    vi.spyOn(location, 'reload').mockImplementation(reload.mockReset())
+    vi.stubGlobal('confirm', confirm.mockReset())
+  })
+  afterEach(() => { [broken.reason, window.name] = [null, ''] })
+  const start = async () => {
+    vi.resetModules()
+    const {App} = await import('./App')
+    await act(async () => root.render(<App key={Math.random()} callback={null} />))
+  }
+  const until = (isSo: () => void) => act(() => vi.waitFor(isSo, {timeout: 10_000}))
+
+  it.each([null, 'The engine didn’t start'])('goes on in a new page, by itself only once, because that could go on forever: %s', async reason => {
+    broken.reason = reason
+    vi.stubGlobal('MessageChannel', class { port1 = {}; port2 = {postMessage: () => {}} })
+    await start()
+    await until(() => expect(reload).toHaveBeenCalled())
+    expect([reload.mock.calls.length, confirm.mock.calls.length]).toEqual([1, 0])
+    expect(engines.at(-1)!.ended, 'a login that’s being saved isn’t cut off').toBe(true)
+    for (const [wanted, times] of [[false, 1], [true, 2]] as const) {
+      confirm.mockReset().mockReturnValue(wanted)
+      await start()
+      await until(() => expect([reload.mock.calls.length, confirm.mock.calls.length]).toEqual([times, 1]))
+    }
+  })
+
+  it('stays on the same page when the browser was only too busy to say in time that it can draw', async () => {
+    window.name = 'achat.could-not-draw'
+    vi.stubGlobal('MessageChannel', class {
+      port1 = {onmessage: () => {}}
+      asked = 0
+      port2 = {postMessage: () => { if (++this.asked > 1) this.port1.onmessage() }}
+    })
+    await start()
+    await until(() => expect(window.name).toBe(''))
+    expect([reload.mock.calls.length, confirm.mock.calls.length]).toEqual([0, 0])
+  })
+
+  it.each([null, 'The engine didn’t start'])('stays on the same page in any other browser, and may do it by itself again later: %s', async reason => {
+    broken.reason = reason
+    window.name = 'achat.could-not-draw'
+    await start()
+    await until(() => expect(window.name).toBe(''))
+    expect(reason ? page.textContent!.includes(reason) : !!page.querySelector('.shell')).toBe(true)
     expect(reload).not.toHaveBeenCalled()
   })
 })

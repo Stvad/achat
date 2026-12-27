@@ -1,21 +1,23 @@
 import {createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode} from 'react'
 import type {ChatApi, Message} from '@/chat/api'
-import {placeOf} from '@/chat/timeline'
+import {placeOf, roomOf} from '@/chat/timeline'
 import type {Facet, FacetRuntime} from '@/facets/facet.js'
 import {hasRoomBeside} from './beside'
 import {createComposers, type Composers, type Draft} from './composers'
 import {createLayers, type Layers} from './extensions/layers'
 import type {Extensions} from './extensions/running'
-import {createJumps, type Jumps} from './jumps'
-import {goInstead, threadHref} from './route'
+import {createJumps, type Jump, type Jumps} from './jumps'
+import {leaveOlderPlace} from './leave'
+import {aroundHref, goInstead, hrefNow, routeNow, threadHref} from './route'
 import {createSheets, type Sheets} from './sheets'
 import {stayOpen} from './stayOpen'
 
 export type {ExtensionState} from './extensions/running'
+export type {Composers} from './composers'
 
 interface App {
   chat: ChatApi
-  /** The same as `chat`, except in a thread, where that has only the thread. */
+  /** The same as `chat`, except in a thread or around an old message, where that has only those messages. */
   wholeChat: ChatApi
   layers: Layers
   extensions: Extensions | null
@@ -36,8 +38,10 @@ const viewOf = (chat: ChatApi, makeComposers = () => createComposers(chat.drafts
 }
 /** The text boxes of a chat, or of a thread's, where there's no component to ask with `useComposers`. */
 export const composersOf = (chat: ChatApi): Composers => viewOf(chat).composers
-const viewIn = (whole: ChatApi, roomId: string, threadId: string | null) =>
-  threadId === null ? viewOf(whole) : viewOf(whole.threads.in(roomId, threadId), () => viewOf(whole).composers.in(threadId))
+/** What's written while looking at old messages is written in the room, so it has the same text box. */
+const viewIn = (whole: ChatApi, roomId: string, threadId: string | null, around: string | null = null) =>
+  threadId !== null ? viewOf(whole.threads.in(roomId, threadId), () => viewOf(whole).composers.in(threadId))
+    : around !== null ? viewOf(whole.around.in(roomId, around), () => viewOf(whole).composers) : viewOf(whole)
 
 export const AppProvider = ({chat, runtime, extensions = null, children}: {chat: ChatApi; runtime: FacetRuntime; extensions?: Extensions | null; children: ReactNode}) => {
   const value = useMemo(() => ({...viewOf(chat), wholeChat: chat, layers: extensions?.layers ?? createLayers(runtime), extensions, sheets: createSheets(), shownRooms: {current: []}}), [chat, runtime, extensions])
@@ -57,10 +61,17 @@ export const ThreadProvider = ({roomId, threadId, children}: {roomId: string; th
   return <Context value={value}>{children}</Context>
 }
 
+/** Inside, the room is only what's around this message (`ChatApi.around.in`). Null for the newest. It shows that message first. */
+export const AroundProvider = ({roomId, around, children}: {roomId: string; around: string | null; children: ReactNode}) => {
+  const app = useApp()
+  const value = useMemo(() => ({...app, ...viewIn(app.wholeChat, roomId, null, around)}), [app, roomId, around])
+  return <Context value={value}>{children}</Context>
+}
+
 /** For what isn't inside a conversation: gives what's inside one, as `useChat` and `useComposers` would there. */
 export const useViewIn = () => {
   const {wholeChat} = useApp()
-  return useCallback((roomId: string, threadId: string | null) => viewIn(wholeChat, roomId, threadId), [wholeChat])
+  return useCallback((roomId: string, threadId: string | null, around: string | null = null) => viewIn(wholeChat, roomId, threadId, around), [wholeChat])
 }
 export const useSheets = (): Sheets => useApp().sheets
 export const useShownRooms = () => useApp().shownRooms
@@ -80,8 +91,7 @@ export const useDraft = (roomId: string): Draft => {
   return useSyncExternalStore(composers.subscribe, () => composers.read(roomId))
 }
 let newestJump = 0
-/** What waits unsent in a room's threads, by thread: its text, or nothing where it's only files or a recording.
- *  Not those too big to be kept on the device. */
+/** What waits unsent in a room's threads, by thread: its text, or nothing where it's only files or a recording. */
 export const useThreadDrafts = (roomId: string): ReadonlyMap<string, string> => {
   const whole = useWholeChat()
   const {composers} = viewOf(whole)
@@ -93,34 +103,66 @@ export const useThreadDrafts = (roomId: string): ReadonlyMap<string, string> => 
     return new Map([...texts, ...withFiles.filter(threadId => !texts.has(threadId)).map(threadId => [threadId, ''] as const)])
   }, [roomId, texts, places])
 }
-/** Whether files or a recording wait unsent in a room itself. */
-export const useWaitingFiles = (roomId: string): boolean => {
+/** Whether files or a recording wait unsent in a room itself, or in one of its threads. */
+export const useWaitingFiles = (roomId: string, threadId: string | null = null): boolean => {
   const {files} = useWholeChat().drafts
-  return useSyncExternalStore(files.subscribe, () => files.places().has(roomId))
+  return useSyncExternalStore(files.subscribe, () => files.places().has(placeOf(roomId, threadId)))
+}
+/** The rooms where something waits unsent, also in their threads. */
+export const useRoomsWithDrafts = (): ReadonlySet<string> => {
+  const whole = useWholeChat()
+  const {composers} = viewOf(whole)
+  const withWords = useSyncExternalStore(composers.subscribe, composers.rooms)
+  const places = useSyncExternalStore(whole.drafts.files.subscribe, whole.drafts.files.places)
+  return useMemo(() => new Set([...withWords, ...[...places].map(roomOf)]), [withWords, places])
 }
 /** Returns a function that shows a message, given the server's id, in its room or in the thread it's in.
  *  `messageHref` is the link for it. */
 export const useJump = () => {
   const {wholeChat, chat} = useApp()
   const {here} = chat.threads
+  const room = useContext(Room)
   return useCallback(async (roomId: string, eventId: string, {replace = false} = {}) => {
     const mine = ++newestJump
-    const from = location.hash
+    const from = hrefNow()
+    const route = routeNow()
+    // Someone may be at an old message already, and what's asked for is near it.
+    const around = route.roomId === roomId ? route.around : null
     // The room shows what a thread is about too, but someone who's in the thread stays there.
     const threadId = eventId === here ? here : await wholeChat.threads.of(roomId, eventId)
-    if (mine !== newestJump || location.hash !== from) return // gone elsewhere meanwhile
-    viewIn(wholeChat, roomId, threadId).jumps.ask({roomId, eventId})
-    const to = threadHref(roomId, threadId)
+    if (mine !== newestJump || hrefNow() !== from) return // gone elsewhere meanwhile
+    const to = aroundHref(threadHref(roomId, threadId), around)
     const isBeside = threadId === null && here !== null && hasRoomBeside()
-    if (from === to || isBeside) return
+    const isThere = from === to || isBeside
+    viewIn(wholeChat, roomId, threadId, around).jumps.ask({roomId, eventId, hasMoved: !isThere, fromHere: !replace && roomId === room && (threadId === here || isBeside)})
+    if (isThere) return
     if (replace) goInstead(to)
     else location.hash = to
-  }, [wholeChat, here])
+  }, [wholeChat, here, room])
+}
+/** Calls off a jump that's still finding out in which room or thread its message is. */
+export const forgetNewestJump = () => { newestJump++ }
+/** Changes a room between its newest messages and those around an old one, under whatever else is open, and goes to a
+ *  message there. */
+export const useMove = () => {
+  const {wholeChat} = useApp()
+  return useCallback((roomId: string, around: string | null, jump: Omit<Jump, 'roomId'> | null) => {
+    const route = routeNow()
+    if (route.roomId !== roomId || route.around === around) return
+    if (jump) viewIn(wholeChat, roomId, null, around).jumps.ask({roomId, eventId: jump.eventId, top: jump.top, cameFrom: jump.cameFrom})
+    if (around === null) return void leaveOlderPlace()
+    const to = aroundHref(hrefNow(), around)
+    // One old place at a time, so that going back leads to the conversation, or to where the search was.
+    if (jump?.hasMoved || route.around !== null || route.panel !== null) goInstead(to)
+    else location.hash = to
+  }, [wholeChat])
 }
 /** For the room's view: where someone asked to go, what to call once there, and to go to a message that's in this
  *  view for certain. Elsewhere it's `useJump`. */
 export const useJumpTarget = (roomId: string) => {
-  const {jumps} = useApp()
+  const {jumps, chat: {around: {here}}} = useApp()
+  // An older place opens at its message, whether it's reached by a jump, by going back or by reloading.
+  useState(() => { if (here !== null && !jumps.read(roomId)) jumps.ask({roomId, eventId: here}) })
   return {jump: useSyncExternalStore(jumps.subscribe, () => jumps.read(roomId)), done: jumps.done, ask: jumps.ask}
 }
 /** For controls beside the text box that send something themselves: the message being answered, and
@@ -149,6 +191,8 @@ export const useApart = <Item extends object>(facet: Facet<Item, readonly Item[]
   const all = useRoomFacet(facet, roomId)
   return useMemo(() => ({own: all.filter(each => !isOfRoom(each)), ofRoom: all.filter(isOfRoom)}), [all, isOfRoom])
 }
+/** Whether the person's own extension added something, rather than achat. */
+export const useIsOfPerson = (): ((item: object) => boolean) => useApp().layers.isOfPerson
 /** Everything contributed to a point, by achat and by extensions: the person's own, and inside a room also the room's. */
 export const useFacet = <Input, Output>(facet: Facet<Input, Output>): Output => useRoomFacet(facet, useContext(Room))
 /** Which extensions of rooms are on, and turning them on and off. Draws again when that changes. */

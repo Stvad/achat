@@ -7,6 +7,7 @@ export type EngineRequest =
   | {kind: 'media'; source: string; within: number}
   | {kind: 'upload'; mime: string; bytes: Uint8Array<ArrayBuffer>}
   | {kind: 'attachment'; details: AttachmentDetails; bytes: Uint8Array<ArrayBuffer>}
+  | {kind: 'online'}
   | {kind: 'shutdown'}
 
 /** The engine fills in whatever is left out. */
@@ -20,5 +21,6 @@ export type EngineReply =
   | {sync: SyncState}
   | {roomsAnswered: boolean}
   | {editNews: EditNews}
+  | {deletionRefused: string}
   | {loaded: number}
   | {crashed: string}

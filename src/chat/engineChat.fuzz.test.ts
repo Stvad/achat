@@ -4,7 +4,7 @@ import type {RoomListItemView, TimelineItemView, VectorDiff} from '@/engine/gene
 import {fuzz, share} from '@/fuzz.testing'
 import {fakeEngine, item as message} from './engine.testing'
 import {createEngineChat} from './engineChat'
-import {isMessage, messageId, repliesTo, toMessage} from './message'
+import {isLocked, isMessage, messageId, repliesTo, toMessage} from './message'
 import {isShown, toRoom} from './rooms'
 import {placeOf} from './timeline'
 
@@ -25,11 +25,13 @@ const split = (place: Place) => place.split(' ') as [string, string?]
 const about = fc.record({hidden: fc.nat(3).map(n => n === 3), sender: fc.nat(2), quotes: fc.option(fc.nat(20)), thread: fc.constantFrom(0, 0, 1, 2), state: fc.constantFrom(null, null, null, 'sending', 'waiting', 'failed'), seenBy: fc.nat(3), inClear: fc.boolean()})
 type About = typeof about extends fc.Arbitrary<infer T> ? T : never
 const STATES = {sending: {status: 'sending', progress: null}, waiting: {status: 'failed', recoverable: true}, failed: {status: 'failed', recoverable: false}}
-const itemIn = (threadId?: string) => (id: string, version: number, {hidden, sender, quotes, thread, state: given, seenBy, inClear}: About): TimelineItemView => {
+/** `startedBy` says who sent `$r1` and `$r2`. These are in several lists, and the same message has the same sender in all of them. */
+const itemIn = (startedBy: readonly number[], threadId?: string) => (id: string, version: number, {hidden, sender: anyone, quotes, thread, state: given, seenBy, inClear}: About): TimelineItemView => {
+  const sender = id.startsWith('r') ? startedBy[Number(id.slice(1)) - 1] : anyone
   const state = id.startsWith('r') ? null : given
   const mine = state !== null || sender === 0
   return message(id, {
-    event_id: state === null ? `$${id}` : null, transaction_id: state === null ? null : `sending ${id}`, send_state: state && STATES[state], timestamp: version, is_own: mine, sender: mine ? ME : PEOPLE[sender],
+    event_id: state === null ? `$${id}` : null, transaction_id: state === null ? null : `sending ${id}`, send_state: state && STATES[state], timestamp: version, is_own: mine, sender: mine ? ME : PEOPLE[sender], sender_name: mine ? 'Me' : 'Bea',
     thread_root: hidden ? null : threadId ?? (id.startsWith('r') || thread === 0 ? null : `$r${thread}`), in_reply_to: quotes === null ? null : {event_id: quotes < 3 ? `$r${quotes}` : `$n${quotes}`},
     read_by: PEOPLE.slice(1).filter((_, i) => seenBy & (i + 1)), shield: inClear ? {code: 'sent_in_clear', critical: true} : null,
     content: hidden ? {kind: 'redacted'} : {kind: 'message', msgtype: 'text', body: `${id} ${version}`},
@@ -116,7 +118,7 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
       const rooms: Feed<RoomListItemView> = {source: new Source(room, ({room_id}) => room_id.slice(1), next, ['a', 'b'].map((id, i) => room(id, i, first[i]))), subscription: 0, answer: null}
       const feeds = new Map(PLACES.map((place): [Place, Feed<TimelineItemView>] => {
         const [roomId, threadId] = split(place)
-        const make = itemIn(threadId)
+        const make = itemIn([first[2].sender, first[3].sender], threadId)
         const list = roomId !== '!a' ? [] : (threadId ? [threadId] : ['$r1', '$r2']).map((id, i) => make(id.slice(1), i, first[2 + i]))
         return [place, {source: new Source(make, ({id}) => id, next, list), subscription: -1, answer: null}]
       }))
@@ -197,7 +199,7 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
       feeds.forEach(({answer}) => answer?.())
       await vi.advanceTimersByTimeAsync(1000)
       expect(heard, 'the last change is announced').toEqual(look())
-      expect(chat.rooms()).toMatchObject(rooms.source.list.filter(isShown).map(one => ({...toRoom(one), quietNews: expect.any(Boolean)})))
+      expect(chat.rooms()).toMatchObject(rooms.source.list.filter(isShown).map(one => ({...toRoom(one), quietNews: expect.any(Boolean), newOnlyInThreads: expect.any(Number)})))
       expect(kept.size, 'places left long ago cost nothing').toBeLessThanOrEqual(5)
 
       const fresh = open()
@@ -222,12 +224,25 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
         expect(seen, place).toEqual(await all(fresh))
         const {messages} = seen
         // Beside that a plain reading of the engine's list, for what both could have wrong.
-        const items = feeds.get(place)!.source.list.filter(one => threadId !== null || repliesTo(one) === null)
         const inRoom = feeds.get(roomId as Place)!.source.list
+        const inPlace = feeds.get(place)!.source.list
         /** A deleted message is only shown where a thread begins. The engine often tells only the room that it's gone. */
         const isStart = ({event_id}: TimelineItemView) => event_id !== null && (threadId === null ? inRoom.some(one => repliesTo(one) === event_id && isMessage(one)) : event_id === threadId)
+        // A thread begins with what it's about, also while only the room has that. It stays the same row. But not if the room
+        // knows of a reply, or of something that can't be decrypted, that the thread lacks. The newest may be missing, if the thread
+        // has others already, or if it's one's own and shows there as being sent.
+        const known = inRoom.slice(inRoom.findIndex(isStart) + 1).filter(one => one.event_id !== null && (repliesTo(one) === threadId || isLocked(one)))
+        const has = ({event_id}: TimelineItemView) => inPlace.some(one => one.event_id === event_id)
+        const lacksNewest = known.length > 0 && !has(known.at(-1)!)
+        const mayLack = inPlace.some(({event_id}) => event_id !== null) || (inPlace.length > 0 && known.at(-1)?.is_own)
+        const hasGap = known.slice(0, -1).some(one => !has(one)) || (lacksNewest && !mayLack)
+        const items = threadId === null ? inPlace.filter(one => repliesTo(one) === null)
+          : [...(inPlace.some(isStart) || hasGap ? [] : inRoom.filter(isStart)), ...inPlace].map(one => (isStart(one) ? {...one, id: 'start'} : one))
         const isDeleted = (item: TimelineItemView) => [item, ...(isStart(item) ? inRoom : [])].some(one => one.event_id === item.event_id && one.content.kind === 'redacted')
-        expect(messages).toMatchObject(items.flatMap(one => (!isDeleted(one) ? toMessage(one, roomId, ME, threadId) ?? [] : isStart(one) ? {eventId: one.event_id, kind: 'deleted'} : [])))
+        /** The two others have the same name, which matters only once both wrote. */
+        const isMixedUp = new Set([...inRoom, ...items].flatMap(({sender}) => (sender === ME ? [] : sender))).size > 1
+        const named = (one: TimelineItemView) => ({...one, sender_name_ambiguous: isMixedUp && one.sender !== ME})
+        expect(messages).toMatchObject(items.flatMap(one => (!isDeleted(one) ? toMessage(named(one), roomId, ME, threadId) ?? [] : isStart(one) ? {eventId: one.event_id, kind: 'deleted'} : [])))
         for (const one of messages.filter(({status}) => status !== 'sent')) {
           await chat.outbox.drop(one)
           expect(cancelSend).toHaveBeenLastCalledWith({room_id: roomId, transaction_id: items.find(item => messageId(item, threadId) === one.id)!.transaction_id})

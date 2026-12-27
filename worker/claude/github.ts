@@ -1,4 +1,5 @@
 // What Claude's part of the Worker asks of GitHub, and how it knows a webhook really comes from there.
+import type {Tokens} from './app'
 import {sha256} from './hash'
 import {fields, type Fields} from './matrix'
 import {BASE_BRANCH, REPOSITORY} from './settings'
@@ -46,7 +47,17 @@ export interface Changes {
    *  part of what a merge brings: a branch with an odd history can undo what others did, unseen. */
   isOnPage: boolean
 }
-export type Merge = 'merged' | 'changed' | 'refused'
+/** Something important that the automatic reviewer found. All of it is somebody else's words. */
+export interface Finding {
+  id: number
+  /** The commit it looked at. */
+  sha: string
+  path: string
+  line: number | null
+  words: string
+}
+/** `not allowed`: that takes the permission to change workflows. */
+export type Merge = 'merged' | 'changed' | 'refused' | 'not allowed'
 
 export interface GitHub {
   pull(number: number): Promise<Pull | null>
@@ -57,13 +68,17 @@ export interface GitHub {
   mainCommit(): Promise<string>
   /** What merging would change on the main branch as it is now. */
   changes(pull: Pull): Promise<Changes | 'conflict'>
-  merge(pull: Pull, words: string): Promise<Merge>
+  /** `isApproved`: with the owner's passkey. Only then `mayChangeWorkflows` can be true. That takes a token of its own,
+   *  and so some time, so then `counts` is asked right before merging: whether it's all as it was approved. */
+  merge(pull: Pull, how: {isApproved: boolean; mayChangeWorkflows: boolean; counts: () => Promise<boolean>}): Promise<Merge>
   /** Whether `sha` has everything that `earlier` had. */
   contains(sha: string, earlier: string): Promise<boolean>
   /** Removes what's left of `changes` that were cut off. */
   tidy(now: number): Promise<void>
   /** The latest deploy, unless it's over and worked, or did nothing. */
   unfinishedDeploy(): Promise<{sha: string; url: string; failed: boolean} | null>
+  /** The oldest first. Null if the reviewer wrote more than we read. */
+  findings(number: number): Promise<Finding[] | null>
   screenshots(branch: string): Promise<{name: string; file: Uint8Array<ArrayBuffer>}[]>
 }
 
@@ -74,11 +89,31 @@ const MAX_SCREENSHOT = 3_000_000
 const CHECKS = 'check.yml'
 const DEPLOY = 'deploy.yml'
 const [OWNER] = REPOSITORY.split('/')
+/** The account of the automatic reviewer at GitHub (https://api.github.com/users/chatgpt-codex-connector%5Bbot%5D). Its
+ *  comments are asked for by name, and names can be taken by others, so the number has to fit too. */
+const REVIEWER = {id: 199175422, login: 'chatgpt-codex-connector[bot]'}
+/** What only that account wrote, the oldest first. The repository is public, and among everybody's comments a stranger
+ *  could hide some, or change what we say by writing and deleting. */
+const REVIEWS = `query ($owner: String!, $name: String!, $number: Int!, $author: String!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviews(first: 100, author: $author) {
+    pageInfo { hasNextPage }
+    nodes { author { ... on Bot { databaseId } } comments(first: 100) {
+      pageInfo { hasNextPage }
+      nodes { databaseId body path line originalLine originalCommit { oid } replyTo { databaseId } }
+    } }
+  } } }
+}`
+/** How it begins what it found, by how important that is. */
+const KNOWN = /^\*\*<sub><sub>!\[P\d Badge\]/
+/** How it begins what it takes for important. What follows on that line is the title. */
+const IMPORTANT = /^\*\*<sub><sub>!\[P[01] Badge\]\([^)\s]*\)<\/sub><\/sub>[ \t]*(\S.*?)\*\*\s*/
 const PREVIEWS = 'claude-preview/'
 const MANY_MINUTES = 15 * 60 * 1000
 
 const list = (value: unknown): Fields[] => (Array.isArray(value) ? value.map(fields) : [])
 const text = (value: unknown) => (typeof value === 'string' ? value : '')
+/** One of GraphQL's. */
+const pageOf = (value: unknown) => ({nodes: list(fields(value).nodes), hasMore: fields(fields(value).pageInfo).hasNextPage !== false})
 
 /** Whether `page` has every line of `merged`. It may have more: what's in the main branch by now. */
 const hasAll = (page: Fields[], merged: Fields[]): boolean => merged.every(file => {
@@ -109,12 +144,13 @@ const toPull = (pull: Fields): Pull => {
   }
 }
 
-export const connectGitHub = (token: () => Promise<string>, api: string): GitHub => {
-  const call = async (path: string, init: RequestInit = {}, accept = 'application/vnd.github+json') =>
-    fetch(`${api}/repos/${REPOSITORY}/${path}`, {
+export const connectGitHub = (tokens: Tokens, api: string): GitHub => {
+  const request = async (path: string, init: RequestInit = {}, accept = 'application/vnd.github+json', token?: string) =>
+    fetch(`${api}/${path}`, {
       ...init, signal: AbortSignal.timeout(TIMEOUT),
-      headers: {Authorization: `Bearer ${await token()}`, Accept: accept, 'User-Agent': 'achat', 'X-GitHub-Api-Version': '2022-11-28'},
+      headers: {Authorization: `Bearer ${token ?? await tokens.everyday()}`, Accept: accept, 'User-Agent': 'achat', 'X-GitHub-Api-Version': '2022-11-28'},
     })
+  const call = (path: string, init?: RequestInit, accept?: string, token?: string) => request(`repos/${REPOSITORY}/${path}`, init, accept, token)
   const failure = (path: string, status: number) => new Error(`GitHub answered ${status} to ${path}`)
   /** Null when there's no such thing. Or when the token may not see it: GitHub doesn't tell the difference. */
   const find = async (path: string): Promise<unknown> => {
@@ -195,16 +231,21 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
         await write('DELETE', `git/refs/heads/${branch}`).catch(() => {}) // `tidy` does it then
       }
     },
-    merge: async ({number, title, sha}, words) => {
+    merge: async ({number, title, sha}, {isApproved, mayChangeWorkflows, counts}) => {
+      if (mayChangeWorkflows && !isApproved) throw new Error('A change to a workflow merges only with the owner’s passkey')
+      const token = mayChangeWorkflows ? await tokens.forWorkflows() : undefined
+      if (token === null) return 'not allowed'
+      if (mayChangeWorkflows && !await counts()) return 'changed'
+      const words = isApproved ? 'Approved with the owner’s passkey.' : 'Asked for in the group chat.'
       const response = await call(`pulls/${number}/merge`, {
         // `sha` makes GitHub refuse if anything was pushed since. As one commit, so that no session's own
         // commits become part of the main branch: they could mislead a later comparison. And in our
         // words, because GitHub obeys some in there, such as [skip ci].
         method: 'PUT', body: JSON.stringify({sha, merge_method: 'squash', commit_title: `${title.replaceAll('[', '(')} (#${number})`, commit_message: words}),
-      })
+      }, undefined, token)
       if (response.ok) return 'merged'
       if (response.status === 409) return 'changed'
-      if ([403, 405, 422].includes(response.status)) return 'refused'
+      if ([403, 405, 422].includes(response.status)) return /`?workflows`? permission/i.test(text(fields(await response.json().catch(() => null)).message)) ? 'not allowed' : 'refused'
       throw failure('merge', response.status)
     },
     contains,
@@ -218,6 +259,30 @@ export const connectGitHub = (token: () => Promise<string>, api: string): GitHub
       const failed = latest?.status === 'completed'
       return !latest || (failed && ['success', 'skipped'].includes(text(latest.conclusion))) ? null : {sha: text(latest.head_sha), url: text(latest.html_url), failed}
     })()),
+    findings: async number => {
+      const [owner, name] = REPOSITORY.split('/')
+      const response = await request('graphql', {method: 'POST', body: JSON.stringify({query: REVIEWS, variables: {owner, name, number, author: REVIEWER.login}})})
+      if (!response.ok) throw failure('graphql', response.status)
+      // Also if it couldn't do it, and then it says why instead.
+      const {data, errors} = fields(await response.json())
+      const {reviews: found} = fields(fields(fields(data).repository).pullRequest)
+      if (errors || !found) throw new Error(`GitHub didn’t say what the reviewer found in #${number}`)
+      const reviews = pageOf(found)
+      const pages = reviews.nodes.map(review => ({by: fields(review.author), ...pageOf(review.comments)}))
+      if (reviews.hasMore || pages.some(page => page.hasMore)) return null
+      return pages.flatMap(({by, nodes}) => nodes.flatMap(comment => {
+        if (comment.replyTo || !Number.isSafeInteger(comment.databaseId)) return []
+        const id = comment.databaseId as number
+        const body = text(comment.body)
+        const isTheirs = by.databaseId === REVIEWER.id
+        if (!isTheirs || !KNOWN.test(body)) console.error(`The reviewer may have changed, and then its findings go unnoticed: look at how #${number} was reviewed, comment ${id}`)
+        const [start, title] = (isTheirs && IMPORTANT.exec(body)) || []
+        if (!start) return []
+        const [line] = [comment.originalLine, comment.line].filter(Number.isSafeInteger) as number[]
+        const words = `${title}\n\n${body.slice(start.length)}`.replace(/<!--[^]*?(-->|$)/g, '').replaceAll('<!--', '').replace(/\nUseful\? React with [^\n]*\s*$/, '').trim()
+        return [{id, sha: text(fields(comment.originalCommit).oid), path: text(comment.path), line: line ?? null, words}]
+      })).sort((a, b) => a.id - b.id)
+    },
     screenshots: async branch => {
       const names = list(await find(`contents/?ref=${encodeURIComponent(branch)}`))
         .filter(file => file.type === 'file' && /^[\w.-]+\.png$/.test(text(file.name)) && Number(file.size) <= MAX_SCREENSHOT)

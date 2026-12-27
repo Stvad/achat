@@ -7,5 +7,6 @@ const ANSWER_MS = 1000
 export const canStillDraw = (): Promise<boolean> => new Promise(resolve => {
   port1.onmessage = () => resolve(true)
   port2.postMessage(null)
-  setTimeout(() => resolve(false), ANSWER_MS)
+  // Twice, because in Safari a timer that's due goes before a message that's waiting, when the page was busy for so long.
+  setTimeout(() => setTimeout(() => resolve(false), 100), ANSWER_MS)
 })

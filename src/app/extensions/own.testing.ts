@@ -1,5 +1,6 @@
 import {vi} from 'vitest'
-import type {ChatApi, ExtensionCode, OwnExtensionList} from '@/chat/api'
+import type {OwnExtensionList} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {textLinksFacet} from '../extensionPoints'
@@ -17,6 +18,8 @@ export const createAccount = () => {
     online: true,
     /** What happens between a device asking to change the list and that being done. Once. */
     meanwhile: async () => {},
+    /** The next list is saved, but the device never hears that it was. */
+    losesAnswer: false,
     /** Which list it shows. Normally the last one. */
     shows: null as OwnExtensionList | null | undefined,
   }
@@ -30,7 +33,7 @@ export const createAccount = () => {
     if (server.online && JSON.stringify(heard) !== JSON.stringify(shown())) heard = structuredClone(shown())
     return heard
   }
-  const chat = {
+  const chat = standIn({
     subscribe: (listener: () => void) => (listeners.add(listener), () => listeners.delete(listener)),
     ownExtensions: {
       list: hear,
@@ -44,6 +47,10 @@ export const createAccount = () => {
         lists.push(structuredClone(next))
         server.shows = undefined
         hear()
+        if (server.losesAnswer) {
+          server.losesAnswer = false
+          throw new Error('The connection was lost.')
+        }
       },
       load: async ({at, hash}) => {
         await Promise.resolve()
@@ -64,10 +71,10 @@ export const createAccount = () => {
         need()
         const source = inRoom.get(eventId)
         if (source === undefined) throw new Error('not there')
-        return {source} as ExtensionCode
+        return {source}
       },
-    } as ChatApi['roomExtensions'],
-  } satisfies Pick<ChatApi, 'ownExtensions' | 'roomExtensions' | 'subscribe'>
+    },
+  })
 
   let close = () => {}
   let settled = async () => {}

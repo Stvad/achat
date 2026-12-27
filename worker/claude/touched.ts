@@ -24,6 +24,8 @@ const AREAS: [RegExp, string][] = [
   [/(^|\/)((AGENTS|CLAUDE)(\.local)?\.md$|\.claude\/)|^(docs\/(?!roadmap\.md$)|README\.md$)/i, 'the documents that Claude and people work by'],
   [/^(scripts\/[^/]+|eslint-rules\/.*|tsconfig[^/]*|[^/]*\.config\.[a-z]+|.*\.testing\.tsx?)$/, 'the tools that test, build and deploy'],
 ]
+/** A file that GitHub runs, by its name alone. One with an unusual name doesn't count: it might not read as what it is. */
+const WORKFLOW = /^\.github\/workflows\/[\w.-]+\.ya?ml$/
 const TEST = /\.test\.(tsx?|mjs)$|^scripts\/browser\/.*\.scenario\.mjs$/
 const PLAIN = /^(src\/(app|chat|features)\/.*\.(tsx?|css)$|src\/styles\.css$|scripts\/browser\/.*\.(scenario\.mjs|webm|ogg|png)$|docs\/roadmap\.md$)/
 /** Programs obey such files just because they're there. A `.env`, for one, can redirect a deploy. */
@@ -54,8 +56,12 @@ export const sensitiveParts = ({files, complete, isOnPage}: Changes): string[] =
   return [...complete ? [] : [TOO_MANY], ...isOnPage ? [] : [UNSEEN], ...[...AREAS.map(([, words]) => words), WEAKER_TEST, DELICATE_LINE, TOO_LONG, UNKNOWN].filter(words => found.has(words))]
 }
 
+/** The files among these that GitHub runs, with the secrets for deploying within reach. Our app may change them only with
+ *  a passkey, and the page for that names them. */
+export const workflowsIn = (files: Pick<ChangedFile, 'path'>[]): string[] => [...new Set(files.map(({path}) => path).filter(path => WORKFLOW.test(path)))]
+
 /** Why the owner can't merge it with a passkey. Null if they can. */
 export const whyNoButton = ({files, complete, isOnPage}: Changes): string | null =>
   !complete ? 'It changes more files than GitHub lists, so nobody can see here what it does. That needs the owner’s computer.'
-    : files.some(({path}) => path.startsWith('.github/')) ? 'It changes how checks and deploys run, and GitHub doesn’t let me merge that. It needs the owner’s computer.'
+    : files.some(({path}) => path.startsWith('.github/') && !WORKFLOW.test(path)) ? 'It changes something in .github/ other than a workflow. That needs the owner’s computer.'
     : !isOnPage ? 'Merging it changes something that its page on GitHub may not show. Its branch has to take in the newest main branch first.' : null

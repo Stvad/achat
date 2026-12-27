@@ -104,7 +104,8 @@ export const run = async ({page, app, gate, browserName, context, homeserver, al
   await newer.waitFor()
   await setHeight(844)
   await newer.waitFor({state: 'detached'})
-  assert.ok(await below() < 2)
+  // Older messages can still be loading, and the view follows a moment after they've grown.
+  await until('the end to be in view', async () => await below() < 2)
   step('it’s back at the end when the keyboard closes')
 
   // On a busy device a message can be drawn after somebody has scrolled and before the browser tells of it.
